@@ -1,0 +1,614 @@
+import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
+
+/* =========================================================================================
+ * Nachschlagewerte (R13)
+ * ======================================================================================= */
+
+/**
+ * Verwaltbare Nachschlagetypen. Nur diese Typen dürfen über die Creatable-Select-Komponente
+ * erweitert werden. Feste System-, Workflow- und Sicherheitswerte (z. B. Belegstatus, Rollen)
+ * sind bewusst NICHT enthalten.
+ */
+export const LOOKUP_TYPES = {
+  'contact.category': 'Kontaktkategorien',
+  'contact.level': 'Kontaktstufen',
+  'contact.legalForm': 'Gesellschaftsformen',
+  'contact.salutation': 'Anreden',
+  'contact.relationType': 'Beziehungsarten',
+  'contact.noteSubject': 'Notiz-Betreffe',
+  'article.category': 'Artikelkategorien',
+  'article.type': 'Artikeltypen',
+  'article.brand': 'Marken',
+  'article.unit': 'Einheiten',
+  'inventory.category': 'Inventarkategorien',
+  'inventory.subcategory': 'Inventar-Unterkategorien',
+  'inventory.manufacturer': 'Hersteller',
+  'inventory.condition': 'Zustände',
+  'inventory.os': 'Betriebssysteme',
+  'inventory.location': 'Standorte',
+  'file.tag': 'Datei-Tags',
+  'project.group': 'Projektgruppen',
+} as const;
+export type LookupType = keyof typeof LOOKUP_TYPES;
+
+export interface LookupValue {
+  id: Id;
+  type: LookupType;
+  label: string;
+  /** Normalisierte Form für Duplikatprüfung (trim, Kleinschreibung, Mehrfachleerzeichen). */
+  normalized: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export const normalizeLookupLabel = (label: string): string =>
+  label.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-CH');
+
+/* =========================================================================================
+ * Kontakte (R04, R05, R16, R19)
+ * ======================================================================================= */
+
+export type ContactKind = 'person' | 'organization';
+/** R19: Kontaktstatus „Aktiv“ statt „Start“. */
+export type ContactStatus = 'active' | 'inactive';
+
+export type ChannelType = 'email' | 'phone' | 'mobile' | 'fax' | 'website' | 'other';
+
+export interface CommunicationChannel {
+  id: Id;
+  type: ChannelType;
+  value: string;
+  isDefault: boolean;
+}
+
+/** Ansprechpartner / Kommunikationsblock („Kommunikation“ im Kontakteditor). */
+export interface ContactPerson {
+  id: Id;
+  isDefault: boolean;
+  salutationId: Id | null;
+  firstName: string;
+  lastName: string;
+  jobTitle: string;
+  department: string;
+  role: string;
+  /** „Ansprache“, z. B. „Liebe Ada“. */
+  greeting: string;
+  birthday: IsoDate | null;
+  channels: CommunicationChannel[];
+}
+
+export type AddressKind = 'business' | 'billing' | 'delivery' | 'private' | 'other';
+
+export interface Address {
+  id: Id;
+  kind: AddressKind;
+  isDefault: boolean;
+  /** R07: Als Rechnungsadresse markiert → wird für Beleg-PDF verwendet. */
+  isBilling: boolean;
+  street: string;
+  houseNumber: string;
+  addition: string;
+  poBox: string;
+  postalCode: string;
+  city: string;
+  /** ISO-3166-1 alpha-2, z. B. CH, DE, EE (R19). */
+  countryCode: string;
+  region: string;
+  label: string;
+}
+
+export interface ContactRelation {
+  id: Id;
+  relatedContactId: Id;
+  relationTypeId: Id | null;
+  note: string;
+}
+
+export interface Activity {
+  id: Id;
+  service: string;
+  product: string;
+  durationHours: number | null;
+  info: string;
+  date: IsoDate;
+  time: string; // HH:mm
+  billable: boolean;
+  billed: boolean;
+  /** Herkunft, z. B. 'videoconference' für kontaktgestartete Videokonferenzen (R16). */
+  source: 'manual' | 'videoconference';
+}
+
+export interface Note {
+  id: Id;
+  subjectId: Id | null;
+  date: IsoDate;
+  time: string;
+  text: string;
+}
+
+export interface CustomFieldValue {
+  fieldId: Id;
+  value: string;
+}
+
+export interface Contact extends RecordMeta {
+  kind: ContactKind;
+  displayName: string;
+  /** Personen: Vor- und Nachname (Listenanzeige R04). */
+  firstName: string;
+  lastName: string;
+  /** Organisationen: korrekter Firmenname (R05). */
+  companyName: string;
+  legalFormId: Id | null;
+  website: string;
+  foundedOn: IsoDate | null;
+  customerSince: IsoDate | null;
+  customerNumber: string;
+  hrId: string;
+  status: ContactStatus;
+  /** R05: Personenkennzeichen. Höchstens eine Person je Benutzer. */
+  isMe: boolean;
+  /** R05: Organisationskennzeichen „Unsere Firma / Belegaussteller“. */
+  isOwnCompany: boolean;
+  /** R05: MWST-Nummer, im Editor rechts neben dem Organisationskennzeichen. */
+  vatNumber: string;
+  logoFileId: Id | null;
+  /** Organisation einer Person (Listenspalte „Organisation“). */
+  organizationId: Id | null;
+  persons: ContactPerson[];
+  addresses: Address[];
+  relations: ContactRelation[];
+  categoryIds: Id[];
+  levelId: Id | null;
+  projectIds: Id[];
+  activities: Activity[];
+  notes: Note[];
+  fileIds: Id[];
+  customFields: CustomFieldValue[];
+  responsibleUserId: Id | null;
+}
+
+export type ContactInput = Omit<Contact, keyof RecordMeta>;
+
+/* =========================================================================================
+ * Artikel (R06)
+ * ======================================================================================= */
+
+export type ArticleKind = 'product' | 'service';
+export type VariantStatus = 'available' | 'limited' | 'unavailable' | 'discontinued';
+
+export interface ArticleVariant {
+  id: Id;
+  isDefault: boolean;
+  name: string;
+  number: string;
+  quantity: number | null;
+  size: string;
+  color: string;
+  unitId: Id | null;
+  purchasePrice: number | null; // EK
+  effort: number | null; // Aufwand
+  salesPrice: number | null; // VK
+  costPrice: number | null; // SK
+  status: VariantStatus;
+  receiptDescription: string;
+  onlineShop: boolean;
+}
+
+export interface ArticleSupplier {
+  id: Id;
+  supplierContactId: Id | null;
+  supplierArticleNumber: string;
+  supplierPrice: number | null;
+  source: string;
+  leadTimeDays: number | null;
+  stock: number | null;
+  note: string;
+}
+
+export interface Article extends RecordMeta {
+  title: string;
+  number: string;
+  description: string;
+  kind: ArticleKind;
+  currency: string;
+  active: boolean;
+  imageFileId: Id | null;
+  categoryIds: Id[];
+  typeIds: Id[];
+  brandId: Id | null;
+  variants: ArticleVariant[];
+  suppliers: ArticleSupplier[];
+  fileIds: Id[];
+  notes: Note[];
+  customFields: CustomFieldValue[];
+  responsibleUserId: Id | null;
+}
+export type ArticleInput = Omit<Article, keyof RecordMeta>;
+
+/* =========================================================================================
+ * Belege (R06, R07)
+ * ======================================================================================= */
+
+export type BusinessArea = 'sales' | 'purchase' | 'other';
+export type ReceiptType = 'quote' | 'order_confirmation' | 'delivery_note' | 'invoice' | 'credit_note' | 'receipt';
+export type ReceiptStatus = 'draft' | 'review' | 'sent' | 'accepted' | 'cancelled';
+export type PaymentStatus = 'not_recorded' | 'open' | 'partial' | 'paid' | 'overdue';
+
+/** Positionstypen. Serverposition hat KEIN Titelfeld (R06). */
+export type PositionKind = 'section' | 'article' | 'server' | 'text';
+
+export interface ReceiptPosition {
+  id: Id;
+  kind: PositionKind;
+  /** Nur für section/article/text. Für server bewusst nicht vorhanden bzw. ignoriert. */
+  title: string;
+  articleId: Id | null;
+  variantId: Id | null;
+  serverId: Id | null;
+  quantity: number | null;
+  unitPrice: number | null;
+  discountPercent: number | null;
+  note: string;
+}
+
+export interface PartialPayment {
+  id: Id;
+  date: IsoDate;
+  amount: number;
+  note: string;
+}
+
+export interface Receipt extends RecordMeta {
+  area: BusinessArea;
+  type: ReceiptType;
+  subject: string;
+  /** Wird beim ersten Speichern vergeben. */
+  number: string;
+  introText: string;
+  projectId: Id | null;
+  contactId: Id | null;
+  /** ID der gewählten Rechnungsadresse (R07); Postanschrift wird daraus abgeleitet. */
+  billingAddressId: Id | null;
+  postalAddress: string;
+  positions: ReceiptPosition[];
+  vatPercent: number;
+  receiptDate: IsoDate;
+  dueDate: IsoDate | null;
+  validUntil: IsoDate | null;
+  servicePeriod: string; // YYYY-MM
+  currency: string;
+  bankAccountId: Id | null;
+  paidOn: IsoDate | null;
+  paymentStatus: PaymentStatus;
+  paymentMethod: string;
+  paymentReason: string;
+  paymentTerms: string;
+  status: ReceiptStatus;
+  partialPayments: PartialPayment[];
+  fileIds: Id[];
+  notes: Note[];
+  responsibleUserId: Id | null;
+}
+export type ReceiptInput = Omit<Receipt, keyof RecordMeta>;
+
+/* =========================================================================================
+ * Zahlungen
+ * ======================================================================================= */
+
+export interface BankAccount extends RecordMeta {
+  label: string;
+  bankName: string;
+  iban: string;
+  currency: string;
+  holder: string;
+  active: boolean;
+}
+export type BankAccountInput = Omit<BankAccount, keyof RecordMeta>;
+
+export interface PaymentTransaction extends RecordMeta {
+  bankAccountId: Id | null;
+  bookingDate: IsoDate;
+  amount: number;
+  currency: string;
+  counterparty: string;
+  reference: string;
+  receiptId: Id | null;
+}
+export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
+
+export interface CamtImport {
+  id: Id;
+  fileName: string;
+  importedAt: IsoDateTime;
+  transactionCount: number;
+  simulated: boolean;
+}
+
+/* =========================================================================================
+ * Inventar (R11, R12)
+ * ======================================================================================= */
+
+/** Komponentenstatus (R11): Lager, verliehen, gestohlen, defekt. */
+export type InventoryPartStatus = 'stock' | 'lent' | 'stolen' | 'defective';
+
+export interface InventoryItem extends RecordMeta {
+  /** Automatisch vergeben, z. B. INV-00012. */
+  inventoryNumber: string;
+  name: string;
+  categoryId: Id | null;
+  subcategoryId: Id | null;
+  manufacturerId: Id | null;
+  model: string;
+  serialNumber: string;
+  description: string;
+  conditionId: Id | null;
+  partStatus: InventoryPartStatus;
+  contactId: Id | null;
+  locationId: Id | null;
+  assignedToUserId: Id | null;
+  responsibleUserId: Id | null;
+  tags: string[];
+  notes: string;
+  diskCount: number | null;
+  /** Numerische Grösse in GB. */
+  sizeGb: number | null;
+  osId: Id | null;
+  ipAddress: string;
+  /** Zugehöriges Gerät (Zusammenstellung), falls Komponente. */
+  deviceId: Id | null;
+}
+export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>;
+
+export interface InventoryDevice extends RecordMeta {
+  name: string;
+  description: string;
+  componentIds: Id[];
+}
+export type InventoryDeviceInput = Omit<InventoryDevice, keyof RecordMeta>;
+
+export type HandoverKind = 'issue' | 'return';
+
+export interface InventoryHandover extends RecordMeta {
+  kind: HandoverKind;
+  deviceId: Id | null;
+  itemIds: Id[];
+  contactId: Id | null;
+  plannedDate: IsoDate | null;
+  actualDate: IsoDate | null;
+  performedByUserId: Id | null;
+  accessories: string;
+  note: string;
+}
+export type InventoryHandoverInput = Omit<InventoryHandover, keyof RecordMeta>;
+
+/* =========================================================================================
+ * Dateien (R08)
+ * ======================================================================================= */
+
+export type FileArea = 'files' | 'images' | 'videos' | 'projects' | 'support' | 'emails' | 'business' | 'office' | 'dms';
+
+export interface FileRecord extends RecordMeta {
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  area: FileArea;
+  folderId: Id | null;
+  tagIds: Id[];
+  /** Verknüpfungen zu Datensätzen: "<entity>:<id>". Relational als Zuordnungstabelle. */
+  links: string[];
+  uploadedAt: IsoDateTime;
+  modifiedAt: IsoDateTime;
+  /** Nur Mock: Objekt-URL für Vorschau. */
+  previewUrl: string | null;
+}
+export type FileInput = Omit<FileRecord, keyof RecordMeta>;
+
+export interface Folder {
+  id: Id;
+  name: string;
+  parentId: Id | null;
+  area: FileArea;
+}
+
+export interface VaultState {
+  configured: boolean;
+  unlocked: boolean;
+}
+
+/* =========================================================================================
+ * Projekte, Aufgaben, Tickets (R09)
+ * ======================================================================================= */
+
+export type ProjectStatus = 'planned' | 'in_progress' | 'done' | 'on_hold';
+export type TaskStatus = 'open' | 'in_progress' | 'done';
+export type Priority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface Project extends RecordMeta {
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  progress: number;
+  startDate: IsoDate | null;
+  dueDate: IsoDate | null;
+  contactId: Id | null;
+  groupId: Id | null;
+  responsibleUserId: Id | null;
+  fileIds: Id[];
+}
+export type ProjectInput = Omit<Project, keyof RecordMeta>;
+
+export interface Task extends RecordMeta {
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: Priority;
+  projectId: Id | null;
+  startDate: IsoDate | null;
+  dueDate: IsoDate | null;
+  progress: number;
+  responsibleUserId: Id | null;
+  timeSpentMinutes: number;
+}
+export type TaskInput = Omit<Task, keyof RecordMeta>;
+
+export type TicketStatus = 'open' | 'in_progress' | 'waiting' | 'closed';
+
+export interface Ticket extends RecordMeta {
+  subject: string;
+  description: string;
+  status: TicketStatus;
+  priority: Priority;
+  contactId: Id | null;
+  projectId: Id | null;
+  fileIds: Id[];
+  responsibleUserId: Id | null;
+  timeSpentMinutes: number;
+}
+export type TicketInput = Omit<Ticket, keyof RecordMeta>;
+
+/* =========================================================================================
+ * Server, Instanzen, Snippets, Schlüssel (R10)
+ * ======================================================================================= */
+
+export type HealthStatus = 'active' | 'warning' | 'error' | 'unknown';
+
+export interface Server extends RecordMeta {
+  name: string;
+  status: HealthStatus;
+  hostname: string;
+  ipAddress: string;
+  os: string;
+  ramUsagePercent: number | null;
+  diskUsagePercent: number | null;
+  contactId: Id | null;
+  sshKeyIds: Id[];
+  notes: string;
+  responsibleUserId: Id | null;
+}
+export type ServerInput = Omit<Server, keyof RecordMeta>;
+
+export interface Instance extends RecordMeta {
+  name: string;
+  status: HealthStatus;
+  serverId: Id | null;
+  domain: string;
+  application: string;
+  appVersion: string;
+  contactId: Id | null;
+  notes: string;
+  responsibleUserId: Id | null;
+}
+export type InstanceInput = Omit<Instance, keyof RecordMeta>;
+
+export type SnippetScope = 'general' | 'server' | 'instance';
+
+export interface Snippet extends RecordMeta {
+  name: string;
+  scope: SnippetScope;
+  /** Zuordnung: Server- oder Instanz-ID; null = alle. */
+  targetId: Id | null;
+  content: string;
+}
+export type SnippetInput = Omit<Snippet, keyof RecordMeta>;
+
+/** Ausschliesslich ÖFFENTLICHE SSH-Schlüssel. Private Schlüssel werden nie angenommen. */
+export interface SshPublicKey extends RecordMeta {
+  name: string;
+  keyType: string;
+  fingerprint: string;
+  fileName: string;
+  publicKey: string;
+}
+export type SshPublicKeyInput = Omit<SshPublicKey, keyof RecordMeta | 'fingerprint' | 'keyType'>;
+
+/* =========================================================================================
+ * Einstellungen, Dashboard, Zusatzfelder (R14, R15)
+ * ======================================================================================= */
+
+export type DateFormat = 'dd.MM.yyyy' | 'dd.MM.yy' | 'yyyy-MM-dd';
+
+export interface SystemSettings {
+  dateFormat: DateFormat;
+  defaultCurrency: string;
+  /** Standardländer (R19: inkl. Estland EE/EUR). */
+  defaultCountries: { code: string; name: string; currency: string }[];
+  storageQuotaBytes: number;
+  storageUsedBytes: number;
+}
+
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface UserPreferences {
+  theme: ThemePreference;
+  /** Ausgeblendete Module (Navigation + Dashboard). */
+  hiddenModules: string[];
+  /** Ausgeblendete Dashboard-Kacheln. */
+  hiddenTiles: string[];
+  /** Listen-Spaltenkonfiguration je Liste: "<listKey>" → Spalten in Reihenfolge. */
+  listColumns: Record<string, { key: string; visible: boolean; width: number }[]>;
+  listView: Record<string, 'list' | 'grid'>;
+}
+
+export type CustomFieldType = 'text' | 'number' | 'date' | 'checkbox';
+
+export interface CustomFieldDefinition {
+  id: Id;
+  module: 'contacts' | 'articles';
+  label: string;
+  type: CustomFieldType;
+  sortOrder: number;
+}
+
+export interface UserSummary {
+  id: Id;
+  displayName: string;
+}
+
+export interface Notification {
+  id: Id;
+  at: IsoDateTime;
+  title: string;
+  body: string;
+  read: boolean;
+  href: string | null;
+}
+
+export interface SearchHit {
+  entity: 'contact' | 'article' | 'receipt' | 'project' | 'task' | 'ticket' | 'file' | 'server' | 'instance' | 'inventory';
+  id: Id;
+  title: string;
+  subtitle: string;
+  href: string;
+}
+
+/** Status simulierter externer Dienste (Phase 6 ersetzt durch echte Adapter). */
+export interface ExternalServiceStatus {
+  key: string;
+  label: string;
+  integration: string;
+  state: 'simulated' | 'connected' | 'unavailable';
+  detail: string;
+}
+
+export interface BackupSnapshot {
+  id: Id;
+  at: IsoDateTime;
+  sizeBytes: number;
+  source: string;
+  status: 'ok' | 'failed';
+}
+
+export interface BackupOverview {
+  repository: string;
+  lastRunAt: IsoDateTime | null;
+  snapshots: BackupSnapshot[];
+}
+
+export interface TrashEntry {
+  entity: string;
+  id: Id;
+  title: string;
+  deletedAt: IsoDateTime;
+}
+

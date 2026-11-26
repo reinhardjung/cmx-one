@@ -1,0 +1,502 @@
+import {
+  contactListName,
+  type Activity,
+  type Address,
+  type AddressKind,
+  type ChannelType,
+  type Contact,
+  type ContactInput,
+  type ContactPerson,
+  type Note,
+} from '@cmx/contracts';
+import {
+  Archive,
+  Building2,
+  Button,
+  Camera,
+  Checkbox,
+  ClipboardList,
+  Copy,
+  EditorHeader,
+  ErrorState,
+  ForbiddenState,
+  FormGrid,
+  IconButton,
+  LoadingState,
+  Mail,
+  MapPin,
+  newId,
+  NotebookPen,
+  notify,
+  NumberField,
+  Plus,
+  SectionCard,
+  SelectField,
+  StickyNote,
+  SubCard,
+  TextArea,
+  TextField,
+  todayIso,
+  nowTime,
+  Trash2,
+  User,
+  Users,
+  Video,
+  useFormat,
+  Tags,
+  FolderKanban,
+  ConfirmDialog,
+} from '@cmx/core';
+import { useState } from 'react';
+import { useApp, useCan } from '../../app/context';
+import { href, navigate, useRoute } from '../../app/router';
+import { ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
+import { RecordFiles } from '../shared/RecordFiles';
+import { useEditor } from '../shared/useEditor';
+
+export function emptyContact(userId: string, kind: Contact['kind'] = 'person'): ContactInput {
+  return {
+    kind,
+    displayName: '',
+    firstName: '',
+    lastName: '',
+    companyName: '',
+    legalFormId: null,
+    website: '',
+    foundedOn: null,
+    customerSince: null,
+    customerNumber: '',
+    hrId: '',
+    status: 'active',
+    isMe: false,
+    isOwnCompany: false,
+    vatNumber: '',
+    logoFileId: null,
+    organizationId: null,
+    persons: [],
+    addresses: [],
+    relations: [],
+    categoryIds: [],
+    levelId: null,
+    projectIds: [],
+    activities: [],
+    notes: [],
+    fileIds: [],
+    customFields: [],
+    responsibleUserId: userId, // R14
+  };
+}
+
+const newPerson = (isDefault: boolean): ContactPerson => ({
+  id: newId(),
+  isDefault,
+  salutationId: null,
+  firstName: '',
+  lastName: '',
+  jobTitle: '',
+  department: '',
+  role: '',
+  greeting: '',
+  birthday: null,
+  channels: [],
+});
+const newAddress = (isDefault: boolean, countryCode = 'CH'): Address => ({
+  id: newId(),
+  kind: 'business',
+  isDefault,
+  isBilling: false,
+  street: '',
+  houseNumber: '',
+  addition: '',
+  poBox: '',
+  postalCode: '',
+  city: '',
+  countryCode,
+  region: '',
+  label: '',
+});
+const newActivity = (): Activity => ({ id: newId(), service: '', product: '', durationHours: null, info: '', date: todayIso(), time: nowTime(), billable: true, billed: false, source: 'manual' });
+const newNote = (): Note => ({ id: newId(), subjectId: null, date: todayIso(), time: nowTime(), text: '' });
+
+const CHANNEL_TYPES: { value: ChannelType; label: string }[] = [
+  { value: 'email', label: 'E-Mail' },
+  { value: 'phone', label: 'Telefon' },
+  { value: 'mobile', label: 'Mobil' },
+  { value: 'fax', label: 'Fax' },
+  { value: 'website', label: 'Website' },
+  { value: 'other', label: 'Andere' },
+];
+const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
+  { value: 'business', label: 'Geschäftlich' },
+  { value: 'billing', label: 'Rechnung' },
+  { value: 'delivery', label: 'Lieferung' },
+  { value: 'private', label: 'Privat' },
+  { value: 'other', label: 'Andere' },
+];
+
+export function ContactEditor({ id }: { id: string }) {
+  const { api, session, settings } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'start';
+  const kindParam = route.params.get('kind') === 'organization' ? 'organization' : 'person';
+  const ed = useEditor(api.contacts, id, () => emptyContact(session.user.id, kindParam));
+  const projects = useProjects();
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const d = ed.draft;
+  const ro = !can('contacts.write');
+  const back = () => navigate(href('contacts', mod));
+  const err = (f: string) => ed.fieldErrors[f];
+  const set = ed.update;
+
+  if (ed.status === 'loading') return <LoadingState rows={8} />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diesen Kontakt" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+
+  const title = ed.isNew ? (d.kind === 'organization' ? 'Neue Organisation' : 'Neuer Kontakt') : contactListName({ ...d, displayName: d.displayName });
+  const setPersons = (persons: ContactPerson[]) => set({ persons });
+  const setAddresses = (addresses: Address[]) => set({ addresses });
+
+  const save = async () => {
+    const saved = await ed.save();
+    if (saved && ed.isNew) navigate(href(`contacts/${saved.id}`, mod), { replace: true });
+  };
+
+  const startVideo = () => {
+    if (!ed.record) return notify.info('Bitte den Kontakt zuerst speichern.');
+    if (ed.dirty) return notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach der Konferenz nichts verloren geht.');
+    navigate(href('meeting-call', 'meeting', { contact: ed.record.id, return: `contacts/${ed.record.id}`, returnModule: mod }));
+  };
+
+  return (
+    <div className="pb-6" data-testid="contact-editor">
+      <EditorHeader
+        title={title || 'Kontakt'}
+        subtitle={d.kind === 'organization' ? 'Geschäftlicher Kontakt' : 'Person'}
+        onBack={back}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onSave={ro ? undefined : save}
+        saving={ed.saving}
+        extraActions={
+          <>
+            <IconButton icon={Video} label="Videokonferenz starten" onPress={startVideo} isDisabled={ed.isNew} data-testid="start-video" />
+            <IconButton
+              icon={Copy}
+              label="Duplizieren"
+              isDisabled={ed.isNew || ro}
+              onPress={async () => {
+                const c = await api.contacts.duplicate(ed.record!.id);
+                notify.success('Duplikat angelegt');
+                navigate(href(`contacts/${c.id}`, mod));
+              }}
+            />
+            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={() => setConfirmArchive(true)} />
+          </>
+        }
+      />
+      {ed.conflict ? (
+        <div role="alert" className="mb-4 rounded-xl border border-[var(--warning)] bg-[var(--warning-soft)] p-3 text-sm flex items-center justify-between gap-3" data-testid="conflict-banner">
+          Dieser Kontakt wurde zwischenzeitlich geändert. Lade den aktuellen Stand und übernimm Deine Änderungen erneut.
+          <Button size="sm" onPress={ed.reload}>
+            Neu laden
+          </Button>
+        </div>
+      ) : null}
+
+      {/* Stammdaten */}
+      <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Stammdaten">
+        <div className="flex flex-col md:flex-row gap-6">
+          <div className="relative size-32 shrink-0 self-center md:self-start rounded-full bg-[var(--default)] grid place-items-center text-[var(--muted)]" aria-hidden>
+            {d.kind === 'organization' ? <Building2 size={48} /> : <User size={56} />}
+            <span className="absolute bottom-1 right-1 size-9 rounded-full bg-[var(--muted)] text-white grid place-items-center" title="Bild/Logo-Upload folgt mit Datei-Backend">
+              <Camera size={16} />
+            </span>
+          </div>
+          <div className="flex-1 min-w-0 space-y-3">
+            <FormGrid cols={5}>
+              <SelectField
+                label="Kontaktart"
+                required
+                value={d.kind}
+                isDisabled={ro}
+                onChange={(v) => v && set({ kind: v, isMe: v === 'person' ? d.isMe : false, isOwnCompany: v === 'organization' ? d.isOwnCompany : false })}
+                options={[
+                  { value: 'person', label: 'Person' },
+                  { value: 'organization', label: 'Organisation' },
+                ]}
+                data-testid="field-kind"
+              />
+              <TextField
+                label="Anzeigename"
+                required
+                className="lg:col-span-2"
+                value={d.displayName}
+                onChange={(v) => set({ displayName: v })}
+                placeholder={contactListName({ ...d, displayName: '' }) || undefined}
+                error={err('displayName')}
+                disabled={ro}
+                data-testid="field-displayName"
+              />
+              {d.kind === 'person' ? (
+                <>
+                  <TextField label="Vorname" value={d.firstName} onChange={(v) => set({ firstName: v })} disabled={ro} data-testid="field-firstName" />
+                  <TextField label="Nachname" value={d.lastName} onChange={(v) => set({ lastName: v })} disabled={ro} data-testid="field-lastName" />
+                </>
+              ) : (
+                <>
+                  <TextField label="Firma" value={d.companyName} onChange={(v) => set({ companyName: v })} disabled={ro} data-testid="field-companyName" />
+                  <LookupField label="Gesellschaftsform" type="contact.legalForm" value={d.legalFormId} onChange={(v) => set({ legalFormId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-legalForm" />
+                </>
+              )}
+            </FormGrid>
+            <FormGrid cols={5}>
+              {d.kind === 'organization' ? (
+                <>
+                  <TextField label="Website" type="url" value={d.website} onChange={(v) => set({ website: v })} disabled={ro} />
+                  <TextField label="Firmengründung" type="date" value={d.foundedOn ?? ''} onChange={(v) => set({ foundedOn: v || null })} disabled={ro} />
+                </>
+              ) : (
+                <ContactField label="Organisation" value={d.organizationId} onChange={(v) => set({ organizationId: v })} filter={(c) => c.kind === 'organization'} disabled={ro} testId="field-organization" />
+              )}
+              <TextField label="Kunde seit" type="date" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
+              <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
+              <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
+              <SelectField
+                label="Status"
+                required
+                value={d.status}
+                onChange={(v) => v && set({ status: v })}
+                isDisabled={ro}
+                options={[
+                  { value: 'active', label: 'Aktiv' },
+                  { value: 'inactive', label: 'Inaktiv' },
+                ]}
+              />
+            </FormGrid>
+            {/* R05: getrennte Kennzeichen; MWST rechts neben dem Organisationskennzeichen, responsiv */}
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
+              {d.kind === 'person' ? (
+                <div>
+                  <Checkbox label="Das bin ich" checked={d.isMe} onChange={(v) => set({ isMe: v })} isDisabled={ro} data-testid="flag-isMe" />
+                  {err('isMe') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1">{err('isMe')}</p> : null}
+                </div>
+              ) : (
+                <>
+                  <div className="sm:pb-2.5">
+                    <Checkbox label="Unsere Firma / Belegaussteller" checked={d.isOwnCompany} onChange={(v) => set({ isOwnCompany: v })} isDisabled={ro} data-testid="flag-isOwnCompany" />
+                    {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
+                  </div>
+                  <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="sm:w-72" disabled={ro} data-testid="field-vatNumber" />
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-3 items-start">
+        {/* Kommunikation */}
+        <SectionCard title="Kommunikation" icon={Mail} onAdd={ro ? undefined : () => setPersons([...d.persons, newPerson(d.persons.length === 0)])} addLabel="Ansprechpartner hinzufügen">
+          {d.persons.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Ansprechpartner. Mit „+“ hinzufügen.</p> : null}
+          <div className="space-y-3">
+            {d.persons.map((p, i) => {
+              const up = (patch: Partial<ContactPerson>) => setPersons(d.persons.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
+              return (
+                <SubCard
+                  key={p.id}
+                  testId="person-card"
+                  title={`Ansprechpartner ${i + 1}${p.firstName ? ` · ${p.firstName}` : ''}`}
+                  icon={User}
+                  isDefault={p.isDefault}
+                  onRemove={ro ? undefined : () => setPersons(d.persons.filter((x) => x.id !== p.id))}
+                  actions={!p.isDefault && !ro ? <button type="button" className="text-xs text-[var(--accent)] font-normal" onClick={() => setPersons(d.persons.map((x) => ({ ...x, isDefault: x.id === p.id })))}>als Standard</button> : null}
+                >
+                  <FormGrid cols={3}>
+                    <LookupField label="Anrede" type="contact.salutation" value={p.salutationId} onChange={(v) => up({ salutationId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+                    <TextField label="Vorname" value={p.firstName} onChange={(v) => up({ firstName: v })} disabled={ro} />
+                    <TextField label="Nachname" value={p.lastName} onChange={(v) => up({ lastName: v })} disabled={ro} />
+                    <TextField label="Berufsbezeichnung" value={p.jobTitle} onChange={(v) => up({ jobTitle: v })} disabled={ro} />
+                    <TextField label="Abteilung" value={p.department} onChange={(v) => up({ department: v })} disabled={ro} />
+                    <TextField label="Funktion" value={p.role} onChange={(v) => up({ role: v })} disabled={ro} />
+                  </FormGrid>
+                  <FormGrid cols={2} className="mt-3">
+                    <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
+                    <TextField label="Geburtsdatum" type="date" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
+                  </FormGrid>
+                  <div className="mt-3 space-y-2">
+                    {p.channels.map((ch, j) => (
+                      <div key={ch.id} className="grid grid-cols-[120px_1fr_auto] gap-2 items-start">
+                        <SelectField aria-label="Kanal" value={ch.type} required onChange={(v) => v && up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, type: v } : c)) })} options={CHANNEL_TYPES} isDisabled={ro} />
+                        <TextField
+                          aria-label={CHANNEL_TYPES.find((t) => t.value === ch.type)?.label}
+                          type={ch.type === 'email' ? 'email' : ch.type === 'website' ? 'url' : 'tel'}
+                          value={ch.value}
+                          onChange={(v) => up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, value: v } : c)) })}
+                          error={err(`persons.${i}.channels.${j}`)}
+                          disabled={ro}
+                          data-testid={`channel-${ch.type}`}
+                        />
+                        {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => up({ channels: p.channels.filter((c) => c.id !== ch.id) })} tooltip={false} /> : null}
+                      </div>
+                    ))}
+                    {!ro ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, { id: newId(), type: 'email', value: '', isDefault: !p.channels.some((c) => c.type === 'email') }] })} data-testid="add-email">
+                          E-Mail
+                        </Button>
+                        <Button size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, { id: newId(), type: 'phone', value: '', isDefault: !p.channels.some((c) => c.type === 'phone') }] })} data-testid="add-phone">
+                          Telefon
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </SubCard>
+              );
+            })}
+          </div>
+        </SectionCard>
+
+        {/* Adressen (R19: nicht im Kommunikationsmenü) */}
+        <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, settings.defaultCountries[0]?.code)])} addLabel="Adresse hinzufügen">
+          {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
+          <div className="space-y-3">
+            {d.addresses.map((a, i) => {
+              const up = (patch: Partial<Address>) => setAddresses(d.addresses.map((x) => (x.id === a.id ? { ...x, ...patch } : x)));
+              return (
+                <SubCard key={a.id} testId="address-card" title={ADDRESS_KINDS.find((k) => k.value === a.kind)?.label ?? 'Adresse'} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
+                  <FormGrid cols={3}>
+                    <TextField label="Strasse" value={a.street} onChange={(v) => up({ street: v })} disabled={ro} data-testid="addr-street" />
+                    <TextField label="Hausnummer" value={a.houseNumber} onChange={(v) => up({ houseNumber: v })} disabled={ro} data-testid="addr-no" />
+                    <TextField label="Adresszusatz" value={a.addition} onChange={(v) => up({ addition: v })} disabled={ro} />
+                    <TextField label="Postfach" value={a.poBox} onChange={(v) => up({ poBox: v })} disabled={ro} />
+                    <TextField label="Postleitzahl" value={a.postalCode} onChange={(v) => up({ postalCode: v })} disabled={ro} data-testid="addr-zip" />
+                    <TextField label="Ort" value={a.city} onChange={(v) => up({ city: v })} disabled={ro} data-testid="addr-city" />
+                  </FormGrid>
+                  <FormGrid cols={3} className="mt-3">
+                    <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v })} options={settings.defaultCountries.map((c) => ({ value: c.code, label: `${c.code} – ${c.name}` }))} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
+                    <TextField label="Region" value={a.region} onChange={(v) => up({ region: v })} disabled={ro} />
+                    <SelectField label="Art" required value={a.kind} onChange={(v) => v && up({ kind: v })} options={ADDRESS_KINDS} isDisabled={ro} />
+                  </FormGrid>
+                  <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
+                  <div className="mt-3 flex flex-wrap gap-4">
+                    <Checkbox label="Standard" checked={a.isDefault} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isDefault: x.id === a.id ? v : v ? false : x.isDefault })))} isDisabled={ro} />
+                    {/* R07: diese Adresse für Belege verwenden */}
+                    <Checkbox label="Rechnungsadresse" checked={a.isBilling} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isBilling: x.id === a.id ? v : v ? false : x.isBilling })))} isDisabled={ro} data-testid="addr-billing" />
+                  </div>
+                </SubCard>
+              );
+            })}
+          </div>
+        </SectionCard>
+
+        <div className="space-y-4">
+          {/* R19: Kontaktbeziehungen unter Adressen und vor Projektzuweisungen */}
+          <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">
+            {d.relations.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Beziehungen.</p> : null}
+            <div className="space-y-3">
+              {d.relations.map((r) => {
+                const up = (patch: Partial<typeof r>) => set({ relations: d.relations.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) });
+                return (
+                  <SubCard key={r.id} title="Beziehung" icon={Users} onRemove={ro ? undefined : () => set({ relations: d.relations.filter((x) => x.id !== r.id) })}>
+                    <div className="space-y-3">
+                      <ContactField label="Kontakt" value={r.relatedContactId || null} onChange={(v) => up({ relatedContactId: v ?? '' })} filter={(c) => c.id !== ed.record?.id} disabled={ro} />
+                      <LookupField label="Beziehungsart" type="contact.relationType" value={r.relationTypeId} onChange={(v) => up({ relationTypeId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+                    </div>
+                  </SubCard>
+                );
+              })}
+            </div>
+          </SectionCard>
+          <SectionCard title="Projekte" icon={FolderKanban}>
+            <div className="flex flex-col gap-2">
+              {projects.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Projekte vorhanden.</p> : null}
+              {projects.map((p) => (
+                <Checkbox key={p.id} label={p.name} checked={d.projectIds.includes(p.id)} onChange={(v) => set({ projectIds: v ? [...d.projectIds, p.id] : d.projectIds.filter((x) => x !== p.id) })} isDisabled={ro} />
+              ))}
+            </div>
+          </SectionCard>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+            <SectionCard title="Kategorien" icon={Tags} warm>
+              <LookupField label={undefined} type="contact.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-categories" />
+            </SectionCard>
+            <SectionCard title="Stufe" icon={Tags} warm>
+              <LookupField label={undefined} type="contact.level" value={d.levelId} onChange={(v) => set({ levelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+            </SectionCard>
+          </div>
+          <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
+          <SectionCard title="Zuständig">
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3 mt-4 items-start">
+        <div className="xl:col-span-2 space-y-4">
+          <SectionCard title="Tätigkeiten" icon={ClipboardList} onAdd={ro ? undefined : () => set({ activities: [newActivity(), ...d.activities] })} addLabel="Tätigkeit hinzufügen">
+            {d.activities.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Tätigkeiten.</p> : null}
+            <div className="space-y-3">
+              {d.activities.map((a, i) => {
+                const up = (patch: Partial<Activity>) => set({ activities: d.activities.map((x) => (x.id === a.id ? { ...x, ...patch } : x)) });
+                return (
+                  <SubCard key={a.id} testId="activity-card" title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : ''}`} icon={ClipboardList} onRemove={ro ? undefined : () => set({ activities: d.activities.filter((x) => x.id !== a.id) })}>
+                    <div className="grid gap-3 md:grid-cols-[1fr_1fr_200px]">
+                      <TextField label="Dienstleistung" value={a.service} onChange={(v) => up({ service: v })} disabled={ro} />
+                      <TextField label="Produkt" value={a.product} onChange={(v) => up({ product: v })} disabled={ro} />
+                      <NumberField label="Dauer (h)" value={a.durationHours} onChange={(v) => up({ durationHours: v })} disabled={ro} />
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-[1fr_200px] mt-3">
+                      <TextArea label="Info" rows={4} value={a.info} onChange={(v) => up({ info: v })} disabled={ro} data-testid="activity-info" />
+                      <div className="space-y-3">
+                        <DateWithToday label="Datum" value={a.date} onChange={(v) => up({ date: v ?? todayIso() })} disabled={ro} />
+                        <TimeWithNow label="Uhrzeit" value={a.time} onChange={(v) => up({ time: v })} disabled={ro} />
+                      </div>
+                    </div>
+                    <div className="mt-3 flex gap-4">
+                      <Checkbox label="Verrechenbar" checked={a.billable} onChange={(v) => up({ billable: v })} isDisabled={ro} data-testid="activity-billable" />
+                      <Checkbox label="Verrechnet" checked={a.billed} onChange={(v) => up({ billed: v })} isDisabled={ro} />
+                    </div>
+                  </SubCard>
+                );
+              })}
+            </div>
+          </SectionCard>
+          <SectionCard title="Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [newNote(), ...d.notes] })} addLabel="Notiz hinzufügen">
+            {d.notes.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Notizen.</p> : null}
+            <div className="space-y-3">
+              {d.notes.map((n) => {
+                const up = (patch: Partial<Note>) => set({ notes: d.notes.map((x) => (x.id === n.id ? { ...x, ...patch } : x)) });
+                return (
+                  <SubCard key={n.id} title="Notiz" icon={NotebookPen} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+                      <TextField label="Datum" type="date" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
+                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
+                    </div>
+                    <TextArea label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={ro} />
+                  </SubCard>
+                );
+              })}
+            </div>
+          </SectionCard>
+        </div>
+      </div>
+      <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">
+        Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
+      </p>
+      <ConfirmDialog
+        open={confirmArchive}
+        title={ed.record?.archived ? 'Aus Archiv holen?' : 'Kontakt archivieren?'}
+        message="Archivierte Kontakte erscheinen nicht mehr in der Standardliste."
+        onClose={() => setConfirmArchive(false)}
+        onConfirm={async () => {
+          setConfirmArchive(false);
+          await api.contacts.setArchived(ed.record!.id, !ed.record!.archived);
+          notify.success(ed.record?.archived ? 'Aus Archiv geholt' : 'Archiviert');
+          back();
+        }}
+      />
+    </div>
+  );
+}

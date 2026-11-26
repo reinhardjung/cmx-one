@@ -1,0 +1,253 @@
+import type { Article, ArticleInput, ArticleSupplier, ArticleVariant, VariantStatus } from '@cmx/contracts';
+import {
+  Archive,
+  Box,
+  Copy,
+  EditorHeader,
+  ErrorState,
+  ForbiddenState,
+  FormGrid,
+  IconButton,
+  LoadingState,
+  newId,
+  notify,
+  NumberField,
+  RadioGroup,
+  SectionCard,
+  SelectField,
+  StatusChip,
+  SubCard,
+  TextArea,
+  TextField,
+  Checkbox,
+  Truck,
+  StickyNote,
+  Package,
+  type ColumnDef,
+} from '@cmx/core';
+import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
+import { href, navigate, useRoute } from '../../app/router';
+import { ContactField, CustomFieldsCard, LookupField, UserField } from '../shared/fields';
+import { RecordFiles } from '../shared/RecordFiles';
+import { ResourceListPage } from '../shared/ResourceListPage';
+import { useEditor } from '../shared/useEditor';
+
+export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
+  { value: 'available', label: 'Lieferbar', tone: 'success' },
+  { value: 'limited', label: 'Begrenzt lieferbar', tone: 'warning' },
+  { value: 'unavailable', label: 'Nicht lieferbar', tone: 'danger' },
+  { value: 'discontinued', label: 'Ausgelaufen', tone: 'neutral' },
+];
+
+export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
+  const { api } = useApp();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'business';
+  const lookupLabel = useLookupLabel();
+  const columns: ColumnDef<Article>[] = [
+    { key: 'title', label: 'Name', width: 220, primary: true, render: (a) => a.title },
+    { key: 'number', label: 'Artikelnummer', width: 150, render: (a) => a.number || a.variants[0]?.number || '' },
+    { key: 'category', label: 'Kategorie', width: 160, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
+    { key: 'notes', label: 'Notizen', width: 280, render: (a) => <span className="line-clamp-1">{a.description}</span> },
+    { key: 'price', label: 'VK', width: 120, filter: 'none', sortable: false, defaultVisible: false, render: (a) => (a.variants[0]?.salesPrice != null ? `${a.currency} ${a.variants[0].salesPrice.toFixed(2)}` : '–') },
+    { key: 'shop', label: 'Online-Shop', width: 120, filter: 'none', sortable: false, defaultVisible: !!shopOnly, render: (a) => (a.variants.some((v) => v.onlineShop) ? <StatusChip tone="success">im Shop</StatusChip> : '–') },
+  ];
+  return (
+    <ResourceListPage<Article>
+      listKey={shopOnly ? 'shop-articles' : 'articles'}
+      pageKey="articles"
+      perm="articles"
+      entity="article"
+      exportResource="articles"
+      service={api.articles}
+      columns={columns}
+      rowLabel={(a) => a.title}
+      defaultSort={{ field: 'title', direction: 'asc' }}
+      onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
+      onNew={() => navigate(href('articles/new', mod))}
+    />
+  );
+}
+
+const newVariant = (isDefault: boolean, unitId: string | null = null): ArticleVariant => ({
+  id: newId(),
+  isDefault,
+  name: '',
+  number: '',
+  quantity: null,
+  size: '',
+  color: '',
+  unitId,
+  purchasePrice: null,
+  effort: null,
+  salesPrice: null,
+  costPrice: null,
+  status: 'available',
+  receiptDescription: '',
+  onlineShop: false,
+});
+const newSupplier = (): ArticleSupplier => ({ id: newId(), supplierContactId: null, supplierArticleNumber: '', supplierPrice: null, source: '', leadTimeDays: null, stock: null, note: '' });
+
+export function ArticleEditor({ id }: { id: string }) {
+  const { api, session, settings } = useApp();
+  const can = useCan();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'business';
+  const units = useLookups('article.unit');
+  const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
+    title: '',
+    number: '',
+    description: '',
+    kind: 'product',
+    currency: settings.defaultCurrency,
+    active: true,
+    imageFileId: null,
+    categoryIds: [],
+    typeIds: [],
+    brandId: null,
+    variants: [newVariant(true)],
+    suppliers: [],
+    fileIds: [],
+    notes: [],
+    customFields: [],
+    responsibleUserId: session.user.id,
+  }));
+  const ro = !can('articles.write');
+  const back = () => navigate(href('articles', mod));
+  if (ed.status === 'loading') return <LoadingState rows={8} />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diesen Artikel" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+  const d = ed.draft;
+  const set = ed.update;
+  const setV = (vid: string, p: Partial<ArticleVariant>) => set({ variants: d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v)) });
+  const setS = (sid: string, p: Partial<ArticleSupplier>) => set({ suppliers: d.suppliers.map((v) => (v.id === sid ? { ...v, ...p } : v)) });
+
+  return (
+    <div className="pb-6" data-testid="article-editor">
+      <EditorHeader
+        title={d.title || 'Neuer Artikel'}
+        onBack={back}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onSave={
+          ro
+            ? undefined
+            : async () => {
+                const s = await ed.save();
+                if (s && ed.isNew) navigate(href(`articles/${s.id}`, mod), { replace: true });
+              }
+        }
+        saving={ed.saving}
+        status={!d.active ? <span className="text-sm text-[var(--muted)] mr-2">Deaktiviert</span> : null}
+        extraActions={
+          <>
+            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={async () => (await api.articles.setArchived(ed.record!.id, !ed.record!.archived), notify.success('Gespeichert'), back())} />
+            <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`articles/${(await api.articles.duplicate(ed.record!.id)).id}`, mod))} />
+          </>
+        }
+      />
+      <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Beschreibung">
+            <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
+            <TextArea label="Beschreibung" className="mt-3" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          </SectionCard>
+          <SectionCard title="Varianten" onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
+            <div className="space-y-3">
+              {d.variants.map((v) => (
+                <SubCard key={v.id} title={v.number || v.name || 'Variante'} icon={Box} isDefault={v.isDefault} onRemove={ro || d.variants.length === 1 ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id) })} testId="variant-card">
+                  <FormGrid cols={4}>
+                    <TextField label="Variantenbezeichnung" value={v.name} onChange={(x) => setV(v.id, { name: x })} disabled={ro} />
+                    <TextField label="Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
+                    <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
+                    <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} />
+                    <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} />
+                    <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
+                    <NumberField label="EK" value={v.purchasePrice} onChange={(x) => setV(v.id, { purchasePrice: x })} disabled={ro} />
+                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setV(v.id, { effort: x })} disabled={ro} />
+                    <NumberField label="VK" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
+                    <NumberField label="SK" value={v.costPrice} onChange={(x) => setV(v.id, { costPrice: x })} disabled={ro} />
+                    {/* DB und Marge werden berechnet, nicht erfasst */}
+                    <TextField label="DB" value={v.salesPrice != null && v.costPrice != null ? (v.salesPrice - v.costPrice).toFixed(2) : ''} onChange={() => undefined} readOnly />
+                    <TextField label="Marge" value={v.salesPrice && v.costPrice != null ? `${(((v.salesPrice - v.costPrice) / v.salesPrice) * 100).toFixed(1)} %` : ''} onChange={() => undefined} readOnly />
+                  </FormGrid>
+                  <SelectField
+                    label="Status"
+                    className="mt-3 max-w-xs"
+                    required
+                    value={v.status}
+                    onChange={(x) => x && setV(v.id, { status: x })}
+                    options={VARIANT_STATUS}
+                    isDisabled={ro}
+                    renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
+                  />
+                  <TextArea label="Belegbeschreibung" className="mt-3" rows={2} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} disabled={ro} />
+                  <div className="mt-3 flex gap-4">
+                    <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
+                    {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
+                  </div>
+                </SubCard>
+              ))}
+            </div>
+          </SectionCard>
+          <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
+            {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
+            <div className="space-y-3">
+              {d.suppliers.map((s, i) => (
+                <SubCard key={s.id} title={`Lieferant ${i + 1}`} icon={Truck} onRemove={ro ? undefined : () => set({ suppliers: d.suppliers.filter((x) => x.id !== s.id) })}>
+                  <FormGrid cols={3}>
+                    <ContactField label="Lieferant" value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />
+                    <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} disabled={ro} />
+                    <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} disabled={ro} />
+                    <TextField label="Bezugsquelle" value={s.source} onChange={(x) => setS(s.id, { source: x })} disabled={ro} />
+                    <NumberField label="Lieferzeit (Tage)" value={s.leadTimeDays} onChange={(x) => setS(s.id, { leadTimeDays: x })} disabled={ro} />
+                    <NumberField label="Lagerbestand" value={s.stock} onChange={(x) => setS(s.id, { stock: x })} disabled={ro} />
+                  </FormGrid>
+                  <TextArea label="Lieferanten-Notiz" className="mt-3" rows={2} value={s.note} onChange={(x) => setS(s.id, { note: x })} disabled={ro} />
+                </SubCard>
+              ))}
+            </div>
+          </SectionCard>
+          <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
+          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Notiz hinzufügen">
+            {d.notes.map((n) => (
+              <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })} className="mb-3">
+                <TextArea label="Notiztext" rows={3} value={n.text} onChange={(x) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, text: x } : y)) })} disabled={ro} />
+              </SubCard>
+            ))}
+          </SectionCard>
+        </div>
+        <div className="space-y-4">
+          <SectionCard title="Stammdaten" icon={Package}>
+            <div className="grid gap-3 sm:grid-cols-2 items-end">
+              <RadioGroup
+                label="Art"
+                value={d.kind}
+                onChange={(v) => set({ kind: v })}
+                isDisabled={ro}
+                options={[
+                  { value: 'product', label: 'Produkt' },
+                  { value: 'service', label: 'Dienstleistung' },
+                ]}
+              />
+              <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={Array.from(new Set(['CHF', 'EUR', ...settings.defaultCountries.map((c) => c.currency)])).map((c) => ({ value: c, label: c === 'CHF' ? 'CHF – Schweizer Franken' : c === 'EUR' ? 'EUR – Euro' : c }))} isDisabled={ro} />
+            </div>
+            <div className="mt-3">
+              <Checkbox label="Aktiv" checked={d.active} onChange={(v) => set({ active: v })} isDisabled={ro} />
+            </div>
+          </SectionCard>
+          <SectionCard title="Klassifikation">
+            <div className="space-y-3">
+              <LookupField label="Kategorien" type="article.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
+              <LookupField label="Typen" type="article.type" multiple value={d.typeIds} onChange={(v) => set({ typeIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+              <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+            </div>
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
+          <SectionCard title="Zuständig">
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+        </div>
+      </div>
+    </div>
+  );
+}

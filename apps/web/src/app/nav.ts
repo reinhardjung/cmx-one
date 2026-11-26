@@ -1,0 +1,197 @@
+import type { ModuleKey } from '@cmx/contracts';
+import {
+  Archive,
+  Boxes,
+  Briefcase,
+  Calendar,
+  Code,
+  Compass,
+  CreditCard,
+  FileText,
+  Files,
+  FolderKanban,
+  FolderOpen,
+  GanttChart,
+  Globe,
+  Headset,
+  Image,
+  KeyRound,
+  LayoutDashboard,
+  ListChecks,
+  Lock,
+  Mail,
+  Monitor,
+  Package,
+  Receipt,
+  Server,
+  ServerCog,
+  ShoppingCart,
+  Ticket,
+  Users,
+  Video,
+  Columns3,
+  type LucideIcon,
+} from '@cmx/core';
+
+/**
+ * Navigationsmodell, abgeleitet aus den Referenzaufnahmen (Icon-Rail + Modulnavigation).
+ * Einträge ohne bestätigte Fachansicht sind als `placeholder` markiert und werden ehrlich als
+ * „noch nicht spezifiziert“ dargestellt (kein erfundener Funktionsumfang).
+ */
+export interface NavItem {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  /** Pfad ohne führendes '#/' */
+  path: string;
+  perm?: ModuleKey;
+}
+
+export interface ModuleDef {
+  key: string;
+  label: string;
+  heading: string;
+  icon: LucideIcon;
+  group: 1 | 2 | 3;
+  items: NavItem[];
+}
+
+const dash: NavItem = { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: 'dashboard', perm: 'dashboard' };
+const contacts: NavItem = { key: 'contacts', label: 'Kontakte', icon: Users, path: 'contacts', perm: 'contacts' };
+const articles: NavItem = { key: 'articles', label: 'Artikel', icon: Package, path: 'articles', perm: 'articles' };
+const receipts: NavItem = { key: 'receipts', label: 'Belege', icon: Receipt, path: 'receipts', perm: 'receipts' };
+const payments: NavItem = { key: 'payments', label: 'Zahlungen', icon: CreditCard, path: 'payments', perm: 'payments' };
+const inventory: NavItem = { key: 'inventory', label: 'Inventar', icon: Globe, path: 'inventory', perm: 'inventory' };
+const files: NavItem = { key: 'files', label: 'Dateien', icon: Files, path: 'files', perm: 'files' };
+const projects: NavItem = { key: 'projects', label: 'Projekte', icon: FolderKanban, path: 'projects', perm: 'projects' };
+const servers: NavItem = { key: 'servers', label: 'Server', icon: Server, path: 'servers', perm: 'servers' };
+const instances: NavItem = { key: 'instances', label: 'Instanzen', icon: Boxes, path: 'instances', perm: 'instances' };
+const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, path: 'calendar', perm: 'tasks' };
+
+export const MODULES: ModuleDef[] = [
+  { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files] },
+  {
+    key: 'projects',
+    label: 'Projekte',
+    heading: 'Projekte',
+    icon: FolderKanban,
+    group: 1,
+    items: [
+      dash,
+      contacts,
+      calendar,
+      projects,
+      { key: 'tasks', label: 'Aufgaben', icon: ListChecks, path: 'tasks', perm: 'tasks' },
+      { key: 'kanban', label: 'Kanban', icon: Columns3, path: 'kanban', perm: 'tasks' },
+      { key: 'gantt', label: 'Gantt', icon: GanttChart, path: 'gantt', perm: 'tasks' },
+    ],
+  },
+  { key: 'tickets', label: 'Tickets', heading: 'Tickets', icon: Ticket, group: 1, items: [dash, contacts, { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' }] },
+  {
+    key: 'files',
+    label: 'Dateien',
+    heading: 'Dateien',
+    icon: FolderOpen,
+    group: 1,
+    items: [
+      dash,
+      files,
+      { key: 'images', label: 'Bilder', icon: Image, path: 'images', perm: 'files' },
+      { key: 'videos', label: 'Videos', icon: Video, path: 'videos', perm: 'files' },
+      { key: 'files-projects', label: 'Projekte', icon: FolderKanban, path: 'files-projects', perm: 'files' },
+      { key: 'files-support', label: 'Support', icon: Headset, path: 'files-support', perm: 'files' },
+      { key: 'files-emails', label: 'E-Mails', icon: Mail, path: 'files-emails', perm: 'files' },
+      { key: 'files-business', label: 'Business', icon: Briefcase, path: 'files-business', perm: 'files' },
+      { key: 'files-office', label: 'Office', icon: FileText, path: 'files-office', perm: 'files' },
+      { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' },
+      { key: 'files-dms', label: 'DMS', icon: Files, path: 'files-dms', perm: 'files' },
+    ],
+  },
+  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, contacts, calendar, projects] },
+  {
+    key: 'server',
+    label: 'Server',
+    heading: 'Server',
+    icon: Server,
+    group: 2,
+    items: [
+      dash,
+      contacts,
+      servers,
+      instances,
+      { key: 'credentials', label: 'Zugangsdaten', icon: KeyRound, path: 'credentials', perm: 'credentials' },
+      { key: 'snippets', label: 'Snippets', icon: Code, path: 'snippets', perm: 'snippets' },
+      { key: 'keys', label: 'SSH-Schlüssel', icon: ServerCog, path: 'keys', perm: 'sshkeys' },
+    ],
+  },
+  { key: 'backup', label: 'Backup', heading: 'Backup', icon: Archive, group: 2, items: [dash, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
+  {
+    key: 'video',
+    label: 'Video',
+    heading: 'NVR',
+    icon: Video,
+    group: 2,
+    items: [
+      dash,
+      { key: 'nvr-live', label: 'Live', icon: Video, path: 'nvr-live' },
+      { key: 'nvr-cameras', label: 'Kameras', icon: Monitor, path: 'nvr-cameras' },
+      { key: 'nvr-recordings', label: 'Aufnahmen', icon: FolderOpen, path: 'nvr-recordings' },
+    ],
+  },
+  { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
+  {
+    key: 'support',
+    label: 'Support',
+    heading: 'Support',
+    icon: Headset,
+    group: 3,
+    items: [
+      { key: 'support', label: 'Übersicht', icon: LayoutDashboard, path: 'support', perm: 'tickets' },
+      { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' },
+      contacts,
+    ],
+  },
+  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 3, items: [dash, contacts, articles, servers, instances] },
+];
+
+export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === k) ?? MODULES[0]!;
+
+/** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */
+export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
+  dashboard: { title: 'Dashboard', subtitle: 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' },
+  contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
+  articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
+  receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
+  payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
+  inventory: { title: 'Inventar', subtitle: 'Geräte, Komponenten und Übergaben verwalten.' },
+  files: { title: 'Dateien', subtitle: 'Alles an einem Ort. In Listen oder als Kacheln.' },
+  images: { title: 'Bilder', subtitle: 'Motive, Entwürfe und Erinnerungen übersichtlich sammeln.' },
+  videos: { title: 'Videos', subtitle: 'Aufnahmen und Clips an einem Ort.' },
+  'files-projects': { title: 'Projekte', subtitle: 'Dateien Deiner Projekte.' },
+  'files-support': { title: 'Support', subtitle: 'Dateien aus Support-Anfragen.' },
+  'files-emails': { title: 'E-Mails', subtitle: 'Abgelegte E-Mails und Anhänge.' },
+  'files-business': { title: 'Business', subtitle: 'Dateien aus Belegen, Artikeln und Kontakten.' },
+  'files-office': { title: 'Office', subtitle: 'Dokumente, Tabellen und Präsentationen.' },
+  'files-dms': { title: 'DMS', subtitle: 'Zugeordnete Dateien aus Deiner gemeinsamen Dateiablage.' },
+  vault: { title: 'Tresor', subtitle: 'Deine Dateien werden auf deinem Gerät verschlüsselt.' },
+  projects: { title: 'Projekte', subtitle: 'Vorhaben planen und den Fortschritt im Blick behalten.' },
+  tasks: { title: 'Meine Aufgaben', subtitle: 'Deine zugewiesenen Aufgaben und nächsten Schritte.' },
+  kanban: { title: 'Kanban', subtitle: 'Aufgaben nach Status organisieren und gemeinsam voranbringen.' },
+  calendar: { title: 'Kalender', subtitle: 'Termine, Fälligkeiten und Meilensteine.' },
+  gantt: { title: 'Zeitleiste', subtitle: 'Zeiträume, Fortschritt und Abhängigkeiten.' },
+  tickets: { title: 'Tickets', subtitle: 'Deine Support-Anfragen mit Beschreibung und Anhängen.' },
+  support: { title: 'Übersicht', subtitle: 'Alles im Blick. Gemeinsam weiterkommen.' },
+  servers: { title: 'Server', subtitle: 'Status, Ressourcen und die wichtigsten Informationen Deiner Server.' },
+  instances: { title: 'Instanzen', subtitle: 'Anwendungen, Versionen und Auslastung auf einen Blick.' },
+  snippets: { title: 'Snippets', subtitle: 'Wiederverwendbare Befehle für Deine Server und Instanzen.' },
+  keys: { title: 'Sicherheit', subtitle: 'Deine Public SSH Keys hochladen und bei Deinen Servern auswählen.' },
+  credentials: { title: 'Zugangsdaten', subtitle: 'Zugangsdaten für Server und Instanzen.' },
+  backup: { title: 'Backup', subtitle: 'Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher.' },
+  'nvr-live': { title: 'Live', subtitle: 'Live-Ansicht der Kameras.' },
+  'nvr-cameras': { title: 'Kameras', subtitle: 'Kameraverwaltung.' },
+  'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Aufzeichnungen.' },
+  displays: { title: 'Displays', subtitle: 'Digitale Anzeigen.' },
+  trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
+  catalog: { title: 'CMX Core Katalog', subtitle: 'Alle zentralen Komponenten und Zustände – Grundlage für visuelle Prüfung.' },
+};

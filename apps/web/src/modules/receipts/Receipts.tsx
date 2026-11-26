@@ -1,0 +1,550 @@
+import {
+  companyNameWithLegalForm,
+  contactListName,
+  formatPostalAddress,
+  pickBillingAddress,
+  positionHasTitleField,
+  positionHeading,
+  positionTotal,
+  quickDueDate,
+  receiptTotals,
+  type AuditEntry,
+  type BankAccount,
+  type Contact,
+  type PositionKind,
+  type Receipt,
+  type ReceiptInput,
+  type ReceiptPosition,
+  type ReceiptStatus,
+  type ReceiptType,
+  type Server,
+  type Article,
+} from '@cmx/contracts';
+import {
+  Archive,
+  Box,
+  Button,
+  Copy,
+  Dialog,
+  EditorHeader,
+  ErrorState,
+  FileText,
+  ForbiddenState,
+  FormGrid,
+  IconButton,
+  LoadingState,
+  Mail,
+  newId,
+  notify,
+  NumberField,
+  Plus,
+  Printer,
+  RadioGroup,
+  SectionCard,
+  SelectField,
+  StatusChip,
+  StickyNote,
+  SubCard,
+  TextArea,
+  TextField,
+  todayIso,
+  Trash2,
+  useFormat,
+  formatMoney,
+  ActionMenu,
+  Server as ServerIcon,
+  Package,
+  type ColumnDef,
+  type Tone,
+} from '@cmx/core';
+import { useEffect, useMemo, useState } from 'react';
+import { useApp, useCan, useLookupLabel } from '../../app/context';
+import { href, navigate, useRoute } from '../../app/router';
+import { useContactOptions, UserField, ProjectField, DateWithToday } from '../shared/fields';
+import { RecordFiles } from '../shared/RecordFiles';
+import { ResourceListPage } from '../shared/ResourceListPage';
+import { useEditor } from '../shared/useEditor';
+
+export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
+  draft: { label: 'Entwurf', tone: 'warning' },
+  review: { label: 'In Prüfung', tone: 'neutral' },
+  sent: { label: 'Versendet', tone: 'accent' },
+  accepted: { label: 'Angenommen', tone: 'success' },
+  cancelled: { label: 'Storniert', tone: 'danger' },
+};
+export const RECEIPT_TYPES: { value: ReceiptType; label: string }[] = [
+  { value: 'quote', label: 'Offerte' },
+  { value: 'order_confirmation', label: 'Auftragsbestätigung' },
+  { value: 'delivery_note', label: 'Lieferschein' },
+  { value: 'invoice', label: 'Rechnung' },
+  { value: 'credit_note', label: 'Gutschrift' },
+  { value: 'receipt', label: 'Quittung' },
+];
+const AREAS = [
+  { value: 'sales' as const, label: 'Verkauf' },
+  { value: 'purchase' as const, label: 'Einkauf' },
+  { value: 'other' as const, label: 'Sonstiges' },
+];
+const PAYMENT_STATUS = [
+  { value: 'not_recorded' as const, label: 'Nicht erfasst' },
+  { value: 'open' as const, label: 'Offen' },
+  { value: 'partial' as const, label: 'Teilweise bezahlt' },
+  { value: 'paid' as const, label: 'Bezahlt' },
+  { value: 'overdue' as const, label: 'Überfällig' },
+];
+
+export function ReceiptsList() {
+  const { api } = useApp();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'business';
+  const contacts = useContactOptions();
+  const name = (id: string | null) => contacts.find((c) => c.value === id)?.label ?? '';
+  const columns: ColumnDef<Receipt>[] = [
+    { key: 'subject', label: 'Name', width: 200, primary: true, render: (r) => r.subject },
+    { key: 'number', label: 'Referenz', width: 140, render: (r) => r.number || '–' },
+    { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (r) => name(r.contactId) },
+    { key: 'status', label: 'Status', width: 140, render: (r) => <StatusChip tone={RECEIPT_STATUS[r.status].tone}>{RECEIPT_STATUS[r.status].label}</StatusChip> },
+    { key: 'notes', label: 'Notizen', width: 260, render: (r) => <span className="line-clamp-1">{r.introText}</span> },
+    { key: 'total', label: 'Betrag', width: 140, filter: 'none', sortable: false, defaultVisible: false, render: (r) => formatMoney(receiptTotals(r).gross, r.currency) },
+  ];
+  return (
+    <ResourceListPage<Receipt>
+      listKey="receipts"
+      pageKey="receipts"
+      perm="receipts"
+      entity="receipt"
+      exportResource="receipts"
+      service={api.receipts}
+      columns={columns}
+      rowLabel={(r) => r.subject}
+      defaultSort={{ field: 'number', direction: 'desc' }}
+      onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
+      onNew={() => navigate(href('receipts/new', mod))}
+    />
+  );
+}
+
+const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, note: '' });
+
+export function ReceiptEditor({ id }: { id: string }) {
+  const { api, session, settings } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'business';
+  const contacts = useContactOptions();
+  const lookupLabel = useLookupLabel();
+  const [servers, setServers] = useState<Server[]>([]);
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [banks, setBanks] = useState<BankAccount[]>([]);
+  const [history, setHistory] = useState<AuditEntry[]>([]);
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const ed = useEditor<Receipt, ReceiptInput>(api.receipts, id, () => ({
+    area: 'sales',
+    type: 'quote',
+    subject: '',
+    number: '',
+    introText: '',
+    projectId: null,
+    contactId: null,
+    billingAddressId: null,
+    postalAddress: '',
+    positions: [],
+    vatPercent: 8.1,
+    receiptDate: todayIso(),
+    dueDate: null,
+    validUntil: null,
+    servicePeriod: '',
+    currency: settings.defaultCurrency,
+    bankAccountId: null,
+    paidOn: null,
+    paymentStatus: 'not_recorded',
+    paymentMethod: '',
+    paymentReason: '',
+    paymentTerms: '',
+    status: 'draft',
+    partialPayments: [],
+    fileIds: [],
+    notes: [],
+    responsibleUserId: session.user.id,
+  }));
+  useEffect(() => {
+    api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
+    api.articles.list({ page: 1, pageSize: 500 }).then((r) => setArticles(r.items), () => undefined);
+    api.bankAccounts.list({ page: 1, pageSize: 100 }).then((r) => setBanks(r.items), () => undefined);
+  }, [api]);
+  useEffect(() => {
+    if (ed.record) api.audit('receipt', ed.record.id).then(setHistory, () => setHistory([]));
+  }, [api, ed.record]);
+  const d = ed.draft;
+  const totals = useMemo(() => receiptTotals(d), [d]);
+  const ro = !can('receipts.write');
+  const back = () => navigate(href('receipts', mod));
+  if (ed.status === 'loading') return <LoadingState rows={8} />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diesen Beleg" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+  const set = ed.update;
+  const setP = (pid: string, p: Partial<ReceiptPosition>) => set({ positions: d.positions.map((x) => (x.id === pid ? { ...x, ...p } : x)) });
+  const contact = contacts.find((c) => c.value === d.contactId)?.contact ?? null;
+
+  /** R07: Postanschrift aus Rechnungsadresse des Kontakts ableiten. */
+  const applyContact = (cid: string | null) => {
+    const c = contacts.find((x) => x.value === cid)?.contact ?? null;
+    if (!c) return set({ contactId: cid, billingAddressId: null, postalAddress: '' });
+    const addr = pickBillingAddress(c.addresses);
+    set({ contactId: cid, billingAddressId: addr?.id ?? null, postalAddress: recipientBlock(c, contacts.map((x) => x.contact), lookupLabel).join('\n') });
+  };
+  const typeLabel = RECEIPT_TYPES.find((t) => t.value === d.type)?.label ?? '';
+
+  return (
+    <div className="pb-6" data-testid="receipt-editor">
+      <EditorHeader
+        title={d.subject || 'Neuer Beleg'}
+        subtitle={d.number ? `${typeLabel} ${d.number}` : typeLabel}
+        onBack={back}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onSave={
+          ro
+            ? undefined
+            : async () => {
+                const s = await ed.save();
+                if (s && ed.isNew) navigate(href(`receipts/${s.id}`, mod), { replace: true });
+              }
+        }
+        saving={ed.saving}
+        extraActions={
+          <>
+            <IconButton icon={FileText} label="PDF-Vorschau" onPress={() => setPdfOpen(true)} data-testid="receipt-pdf" />
+            <IconButton icon={Mail} label="Per E-Mail senden (Integration folgt)" onPress={() => notify.info('E-Mail-Versand ist eine simulierte Schnittstelle', 'Die Anbindung an Stalwart folgt in Phase 6.')} />
+            <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} />
+            <IconButton icon={Archive} label="Archivieren" isDisabled={ed.isNew || ro} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} />
+            <IconButton icon={Trash2} label="In Papierkorb" isDisabled={ed.isNew || !can('receipts.delete')} onPress={async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back())} />
+          </>
+        }
+      />
+      <div className="grid gap-4 xl:grid-cols-[1fr_320px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Beleg">
+            <div className="flex flex-wrap gap-x-10 gap-y-3">
+              <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v })} options={AREAS} isDisabled={ro} />
+              <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
+            </div>
+            <p className="mt-4 font-semibold text-sm">
+              {AREAS.find((a) => a.value === d.area)?.label} · {typeLabel}
+            </p>
+            <FormGrid cols={2} className="mt-3">
+              <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
+              <TextField label="Belegnummer" value={d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
+            </FormGrid>
+            <TextArea label="Einleitung" className="mt-3" rows={4} value={d.introText} onChange={(v) => set({ introText: v })} disabled={ro} />
+            <FormGrid cols={2} className="mt-3">
+              <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+              <SelectField label="Kontakt" value={d.contactId} onChange={applyContact} options={contacts.map((c) => ({ value: c.value, label: c.label }))} error={ed.fieldErrors.contactId} isDisabled={ro} data-testid="field-receipt-contact" />
+            </FormGrid>
+            {contact && contact.addresses.length > 1 ? (
+              <SelectField
+                label="Rechnungsadresse"
+                className="mt-3"
+                value={d.billingAddressId}
+                onChange={(aid) => {
+                  const a = contact.addresses.find((x) => x.id === aid) ?? null;
+                  set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
+                }}
+                options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
+                isDisabled={ro}
+              />
+            ) : null}
+            <TextArea label="Postanschrift" className="mt-3" rows={4} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} disabled={ro} data-testid="field-postal" />
+          </SectionCard>
+
+          <SectionCard
+            title="Positionen"
+            actions={
+              ro ? null : (
+                <ActionMenu
+                  label="Position hinzufügen"
+                  trigger={<Plus size={18} aria-hidden />}
+                  testId="add-position"
+                  actions={[
+                    { key: 'article', label: 'Artikelposition', icon: Package, onAction: () => set({ positions: [...d.positions, newPosition('article')] }) },
+                    { key: 'server', label: 'Serverposition', icon: ServerIcon, onAction: () => set({ positions: [...d.positions, newPosition('server')] }) },
+                    { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => set({ positions: [...d.positions, newPosition('section')] }) },
+                    { key: 'text', label: 'Textposition', icon: FileText, onAction: () => set({ positions: [...d.positions, newPosition('text')] }) },
+                  ]}
+                />
+              )
+            }
+          >
+            {d.positions.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Positionen.</p> : null}
+            <div className="space-y-3">
+              {d.positions.map((p, i) => {
+                const art = articles.find((a) => a.id === p.articleId);
+                return (
+                  <SubCard key={p.id} title={positionHeading(i, p.kind)} icon={p.kind === 'server' ? ServerIcon : Box} onRemove={ro ? undefined : () => set({ positions: d.positions.filter((x) => x.id !== p.id) })} testId={`position-${p.kind}`}>
+                    {p.kind === 'article' ? (
+                      <FormGrid cols={2} className="mb-3">
+                        <SelectField
+                          label="Artikel"
+                          value={p.articleId}
+                          onChange={(aid) => {
+                            const a = articles.find((x) => x.id === aid);
+                            const v = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
+                            setP(p.id, { articleId: aid, variantId: v?.id ?? null, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, note: v?.receiptDescription || p.note });
+                          }}
+                          options={articles.map((a) => ({ value: a.id, label: `${a.number} ${a.title}`.trim() }))}
+                          isDisabled={ro}
+                        />
+                        {art && art.variants.length > 1 ? (
+                          <SelectField label="Variante" value={p.variantId} onChange={(vid) => setP(p.id, { variantId: vid, unitPrice: art.variants.find((x) => x.id === vid)?.salesPrice ?? p.unitPrice })} options={art.variants.map((v) => ({ value: v.id, label: v.number || v.name }))} isDisabled={ro} />
+                        ) : null}
+                      </FormGrid>
+                    ) : null}
+                    {p.kind === 'server' ? (
+                      <SelectField label="Server" className="mb-3" value={p.serverId} onChange={(sid) => setP(p.id, { serverId: sid })} options={servers.map((s) => ({ value: s.id, label: `${s.name} (${s.hostname})` }))} isDisabled={ro} data-testid="position-server-select" />
+                    ) : null}
+                    {/* R06: Serverposition ohne redundantes Titelfeld */}
+                    {positionHasTitleField(p.kind) ? <TextField label="Titel" value={p.title} onChange={(v) => setP(p.id, { title: v })} disabled={ro} data-testid="position-title" /> : null}
+                    {p.kind === 'article' || p.kind === 'server' ? (
+                      <div className="grid gap-3 grid-cols-2 md:grid-cols-4 mt-3">
+                        <NumberField label="Menge" value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} />
+                        <NumberField label="Preis" value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} />
+                        <NumberField label="Rabatt %" value={p.discountPercent} onChange={(v) => setP(p.id, { discountPercent: v })} disabled={ro} />
+                        <TextField label="Total" value={formatMoney(positionTotal(p), d.currency)} onChange={() => undefined} readOnly />
+                      </div>
+                    ) : null}
+                    <TextArea label="Zusätzliche Notiz" className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} disabled={ro} />
+                  </SubCard>
+                );
+              })}
+            </div>
+          </SectionCard>
+          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: todayIso(), time: '', text: '' }, ...d.notes] })} addLabel="Notiz hinzufügen">
+            {d.notes.map((n) => (
+              <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })} className="mb-3">
+                <TextArea label="Notiztext" rows={3} value={n.text} onChange={(x) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, text: x } : y)) })} disabled={ro} />
+              </SubCard>
+            ))}
+          </SectionCard>
+        </div>
+
+        <div className="space-y-4">
+          <SectionCard title="Gesamtsumme">
+            <NumberField label="MWST (%)" value={d.vatPercent} onChange={(v) => set({ vatPercent: v ?? 0 })} error={ed.fieldErrors.vatPercent} disabled={ro} />
+            <dl className="mt-3 text-sm space-y-1.5" data-testid="receipt-totals">
+              <Row k="Zwischensumme" v={formatMoney(totals.net, d.currency)} />
+              <Row k={`MWST ${d.vatPercent} %`} v={formatMoney(totals.vat, d.currency)} />
+              <Row k="Gesamtsumme" v={formatMoney(totals.gross, d.currency)} strong />
+              <Row k="Anzahlungen" v={formatMoney(totals.paid, d.currency)} />
+              <div className="border-t border-[var(--border)] my-1" />
+              <Row k="Offen" v={formatMoney(totals.open, d.currency)} strong />
+            </dl>
+            <p className="mt-2 text-xs text-[var(--muted)]">Steuer- und Rundungsregeln sind vereinfacht (ein Satz je Beleg) und noch fachlich zu bestätigen.</p>
+          </SectionCard>
+          <SectionCard title="Konditionen">
+            <div className="space-y-3">
+              <DateWithToday label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v ?? todayIso() })} disabled={ro} />
+              <div>
+                <TextField label="Fällig am" type="date" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} disabled={ro} data-testid="field-due" />
+                {!ro ? (
+                  <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Fälligkeit Schnellwahl">
+                    {(['today', 10, 14, 30, 'month_end'] as const).map((o) => (
+                      <Button key={String(o)} size="sm" variant="ghost" onPress={() => set({ dueDate: quickDueDate(d.receiptDate, o) })}>
+                        {o === 'today' ? 'heute' : o === 'month_end' ? 'Monatsende' : String(o)}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <DateWithToday label="Gültig bis" value={d.validUntil} onChange={(v) => set({ validUntil: v })} disabled={ro} />
+              <TextField
+                label="Leistungszeitraum"
+                type="month"
+                value={d.servicePeriod}
+                onChange={(v) => set({ servicePeriod: v })}
+                disabled={ro}
+                labelAction={ro ? undefined : <button type="button" className="text-xs text-[var(--accent)] mb-1.5" onClick={() => set({ servicePeriod: todayIso().slice(0, 7) })}>Dieser Monat</button>}
+              />
+              <TextField label="Währung" value={d.currency} onChange={(v) => set({ currency: v.toUpperCase() })} maxLength={3} disabled={ro} />
+              <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.map((b) => ({ value: b.id, label: `${b.label} (${b.iban})` }))} isDisabled={ro} />
+              <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
+              <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
+              <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} />
+              <TextField label="Zahlungsgrund" value={d.paymentReason} onChange={(v) => set({ paymentReason: v })} disabled={ro} />
+              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} disabled={ro} />
+              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
+            </div>
+          </SectionCard>
+          <SectionCard title="Teilzahlungen" onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">
+            {d.partialPayments.map((pp) => (
+              <div key={pp.id} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end mb-2">
+                <TextField label="Datum" type="date" value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} disabled={ro} />
+                <NumberField label="Betrag" value={pp.amount} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, amount: v ?? 0 } : x)) })} disabled={ro} />
+                {!ro ? <IconButton icon={Trash2} label="Teilzahlung entfernen" size="sm" onPress={() => set({ partialPayments: d.partialPayments.filter((x) => x.id !== pp.id) })} /> : null}
+              </div>
+            ))}
+          </SectionCard>
+          <SectionCard title="Projektzuordnung">
+            <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
+          <SectionCard title="Aufrufhistorie">
+            {history.length === 0 ? <p className="text-sm">Noch keine Aufrufe.</p> : null}
+            <ul className="space-y-1 text-xs">
+              {history.slice(0, 8).map((h) => (
+                <li key={h.id}>
+                  {fmt.dateTime(h.at)} · {h.summary}
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
+          <SectionCard title="Zuständig">
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+        </div>
+      </div>
+      <ReceiptPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} receipt={d} contacts={contacts.map((c) => c.contact)} banks={banks} servers={servers} articles={articles} />
+    </div>
+  );
+}
+
+function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <dt className={strong ? 'font-semibold' : 'text-[var(--muted)]'}>{k}</dt>
+      <dd className={`tabular-nums ${strong ? 'font-semibold' : ''}`}>{v}</dd>
+    </div>
+  );
+}
+
+/** Empfängerzeilen (R05/R07): Firmenname inkl. Gesellschaftsform; Personen mit Organisation. */
+export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: string | null) => string, addrOverride?: Contact['addresses'][number] | null): string[] {
+  const addr = addrOverride ?? pickBillingAddress(c.addresses);
+  let names: string[];
+  if (c.kind === 'organization') names = [companyNameWithLegalForm(c.companyName || c.displayName, lookupLabel(c.legalFormId))];
+  else {
+    const org = all.find((x) => x.id === c.organizationId);
+    names = [...(org ? [companyNameWithLegalForm(org.companyName || org.displayName, lookupLabel(org.legalFormId))] : []), contactListName(c)];
+    if (!addr && org) return formatPostalAddress(names, pickBillingAddress(org.addresses));
+  }
+  return formatPostalAddress(names, addr);
+}
+
+/** Druckbare PDF-Vorschau. Die serverseitige PDF-Erzeugung folgt in Phase 4 mit derselben Layoutlogik. */
+function ReceiptPdfDialog({ open, onClose, receipt: r, contacts, banks, servers, articles }: { open: boolean; onClose: () => void; receipt: ReceiptInput; contacts: Contact[]; banks: BankAccount[]; servers: Server[]; articles: Article[] }) {
+  const lookupLabel = useLookupLabel();
+  const fmt = useFormat();
+  const issuer = contacts.find((c) => c.isOwnCompany && c.kind === 'organization');
+  const issuerName = issuer ? companyNameWithLegalForm(issuer.companyName || issuer.displayName, lookupLabel(issuer.legalFormId)) : null;
+  const issuerAddr = issuer ? formatPostalAddress([], pickBillingAddress(issuer.addresses)) : [];
+  const t = receiptTotals(r);
+  const bank = banks.find((b) => b.id === r.bankAccountId);
+  const lines = r.postalAddress.split('\n').filter((l) => l.trim());
+  const typeLabel = RECEIPT_TYPES.find((x) => x.value === r.type)?.label ?? '';
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="PDF-Vorschau"
+      size="lg"
+      testId="pdf-dialog"
+      footer={
+        <>
+          <Button onPress={onClose}>Schliessen</Button>
+          <Button variant="primary" icon={Printer} onPress={() => window.print()}>
+            Drucken / als PDF sichern
+          </Button>
+        </>
+      }
+    >
+      {!issuer ? (
+        <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="pdf-no-issuer">
+          Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.
+        </p>
+      ) : null}
+      <article className="cmx-print bg-white text-black rounded-lg border border-[var(--border)] p-8 text-[12px] leading-relaxed font-[Arial,sans-serif]" data-testid="pdf-page">
+        <header className="flex justify-between gap-6">
+          <div>
+            <div className="size-12 rounded bg-slate-200 grid place-items-center text-[10px] text-slate-500 mb-2">Logo</div>
+            <div className="font-bold text-[14px]" data-testid="pdf-issuer">
+              {issuerName ?? '— Aussteller fehlt —'}
+            </div>
+            {issuerAddr.map((l) => (
+              <div key={l}>{l}</div>
+            ))}
+            {issuer?.vatNumber ? <div>{issuer.vatNumber}</div> : null}
+          </div>
+          <div className="text-right">
+            <div className="text-[18px] font-bold">{typeLabel}</div>
+            <div>Nr. {r.number || '(wird beim Speichern vergeben)'}</div>
+            <div>Datum: {fmt.date(r.receiptDate)}</div>
+            {r.dueDate ? <div>Fällig: {fmt.date(r.dueDate)}</div> : null}
+          </div>
+        </header>
+        <section className="mt-10 mb-8 min-h-20" data-testid="pdf-recipient">
+          {lines.map((l, i) => (
+            <div key={i}>{l}</div>
+          ))}
+        </section>
+        <h2 className="text-[15px] font-bold mb-2">{r.subject}</h2>
+        {r.introText ? <p className="mb-4 whitespace-pre-wrap">{r.introText}</p> : null}
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="border-b border-black text-left">
+              <th className="py-1 w-10">Pos.</th>
+              <th className="py-1">Bezeichnung</th>
+              <th className="py-1 text-right w-16">Menge</th>
+              <th className="py-1 text-right w-24">Preis</th>
+              <th className="py-1 text-right w-24">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.positions.map((p, i) => {
+              const srv = servers.find((s) => s.id === p.serverId);
+              const art = articles.find((a) => a.id === p.articleId);
+              const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.title || art?.title || '';
+              return p.kind === 'section' ? (
+                <tr key={p.id}>
+                  <td colSpan={5} className="pt-3 pb-1 font-bold">
+                    {i + 1} {p.title}
+                  </td>
+                </tr>
+              ) : (
+                <tr key={p.id} className="border-b border-slate-200 align-top">
+                  <td className="py-1">{i + 1}</td>
+                  <td className="py-1">
+                    {label}
+                    {p.kind === 'server' && srv ? <div className="text-slate-500">{srv.hostname}</div> : null}
+                    {p.note ? <div className="text-slate-500 whitespace-pre-wrap">{p.note}</div> : null}
+                  </td>
+                  <td className="py-1 text-right">{p.quantity ?? ''}</td>
+                  <td className="py-1 text-right">{p.unitPrice != null ? p.unitPrice.toFixed(2) : ''}</td>
+                  <td className="py-1 text-right">{p.kind === 'text' ? '' : positionTotal(p).toFixed(2)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="mt-4 ml-auto w-64 space-y-0.5">
+          <div className="flex justify-between">
+            <span>Zwischensumme</span>
+            <span>{t.net.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>MWST {r.vatPercent} %</span>
+            <span>{t.vat.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between font-bold border-t border-black pt-1" data-testid="pdf-total">
+            <span>Total {r.currency}</span>
+            <span>{t.gross.toFixed(2)}</span>
+          </div>
+        </div>
+        {r.paymentTerms ? <p className="mt-6">{r.paymentTerms}</p> : null}
+        {bank ? (
+          <p className="mt-2">
+            Bankverbindung: {bank.bankName}, IBAN {bank.iban}, lautend auf {bank.holder}
+          </p>
+        ) : null}
+      </article>
+    </Dialog>
+  );
+}

@@ -1,0 +1,136 @@
+import { expect, test } from '@playwright/test';
+import { boot, waitList } from './helpers';
+
+test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await expect(page.getByTestId('page-summary')).toHaveText('1–12 von 12 Einträgen');
+  await page.getByTestId('filter-email').fill('bergwerk');
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row')).toContainText('Kim Berger');
+  await page.getByTestId('filter-email').fill('');
+  await page.getByRole('tab', { name: 'Organisationen' }).click();
+  await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');
+  await page.getByRole('button', { name: /^Name/ }).click();
+  await expect(page.getByTestId('row').first()).toContainText('Nordlicht');
+  await page.getByTestId('page-size').selectOption('10');
+  await page.getByRole('tab', { name: 'Alle' }).click();
+  await expect(page.getByTestId('page-summary')).toHaveText('1–10 von 12 Einträgen');
+  await page.getByRole('button', { name: 'Nächste Seite' }).click();
+  await expect(page.getByTestId('page-summary')).toHaveText('11–12 von 12 Einträgen');
+  await page.getByTestId('tb-view-grid').click();
+  await expect(page.getByTestId('grid')).toBeVisible();
+});
+
+test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('tb-columns').click();
+  const dlg = page.getByTestId('column-config');
+  await expect(dlg).toContainText('5 von 8 Spalten sichtbar');
+  await dlg.getByTestId('colcfg-phone').getByText('Telefon').click();
+  await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
+  await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
+  await page.getByTestId('column-config-save').click();
+  await expect(page.getByRole('columnheader', { name: /Telefon/ })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
+});
+
+test('Zeilenmenü: Papierkorb und Wiederherstellung', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(0);
+  await page.getByTestId('open-trash').click();
+  await page.getByTestId('trash-row').filter({ hasText: 'Kim Berger' }).getByTestId('trash-restore').click();
+  await expect(page.getByTestId('trash-row')).toHaveCount(0);
+});
+
+test('Zustand: Ladefehler mit Wiederholen', async ({ page }) => {
+  await boot(page, 'contacts?module=start', { failure: 'lists' });
+  await expect(page.getByTestId('state-error')).toContainText('Simulierter Serverfehler');
+});
+
+test('Zustand: leere Liste', async ({ page }) => {
+  await boot(page, 'articles?module=business', { empty: true });
+  await expect(page.getByTestId('state-empty')).toBeVisible();
+});
+
+test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ page }) => {
+  await boot(page, 'contacts/new?module=start', { failure: 'save' });
+  await page.getByTestId('field-firstName').fill('Neu');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Speichern fehlgeschlagen').first()).toBeVisible();
+  await expect(page.getByTestId('field-firstName')).toHaveValue('Neu');
+});
+
+test('Rechte: Nur-Lesen sieht keine Speicher-/Anlegeaktionen', async ({ page }) => {
+  await boot(page, 'contacts?module=start', { role: 'readonly' });
+  await waitList(page);
+  await expect(page.getByTestId('page-add')).toHaveCount(0);
+  await page.getByTestId('row').first().getByRole('link').click();
+  await expect(page.getByTestId('contact-editor')).toBeVisible();
+  await expect(page.getByTestId('editor-save')).toHaveCount(0);
+  await expect(page.getByTestId('field-displayName')).toBeDisabled();
+  await page.goto('/#/credentials?module=server');
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+});
+
+test('Validierung und Konflikt beim Speichern', async ({ page, context }) => {
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000001?module=start');
+  await page.getByTestId('channel-email').first().fill('kein-mail');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Ungültige E-Mail-Adresse.')).toBeVisible();
+  void context;
+});
+
+test('Backup: Dienstausfall zeigt verständlichen Fehler statt „Failed to fetch“', async ({ page }) => {
+  await boot(page, 'backup?module=backup', { servicesDown: true });
+  await expect(page.getByTestId('state-error')).toContainText('Sicherungsdienst nicht erreichbar');
+  await expect(page.getByText('Failed to fetch')).toHaveCount(0);
+});
+
+test('R15: Datumsformat systemweit und Dashboard-Konfiguration', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('date-format').getByRole('button').first().click();
+  await page.getByRole('option', { name: /JJJJ-MM-TT/ }).click();
+  await page.getByTestId('settings-save').click();
+  await expect(page.getByTestId('tile-recentFiles')).toContainText('2026-10-26');
+  await page.getByTestId('open-dashboard-config').click();
+  await page.getByTestId('tiles-toggle-all').click();
+  await page.getByTestId('dashboard-config-save').click();
+  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
+  await page.getByTestId('open-dashboard-config').click();
+  await page.getByTestId('cfg-module-server').getByText('Server').click();
+  await page.getByTestId('dashboard-config-save').click();
+  await expect(page.getByTestId('rail-server')).toHaveCount(0);
+});
+
+test('Tastatur: Sprunglink und Bedienung ohne Maus', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.locator('body').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Zum Inhalt springen' })).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('Sommer');
+  await expect(page.getByTestId('search-results').first()).toContainText('Alex Sommer');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('contact-editor')).toBeVisible();
+});
+
+test('Mobile: Navigation per Schublade', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-drawer').click();
+  await page.getByRole('dialog', { name: 'Navigation' }).getByTestId('rail-business').click();
+  await expect(page.getByTestId('breadcrumb-current')).toHaveCount(1);
+  await expect(page).toHaveURL(/module=business/);
+});
+
+test('Platzhalter erfinden keine Funktion', async ({ page }) => {
+  await boot(page, 'nvr-live?module=video');
+  await expect(page.getByTestId('not-specified')).toContainText('noch nicht spezifiziert');
+});

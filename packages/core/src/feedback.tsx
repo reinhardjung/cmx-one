@@ -1,0 +1,276 @@
+import { Dropdown, Modal, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
+import type { ReactNode } from 'react';
+import { Button } from './controls';
+import { AlertTriangle, Inbox, Lock, MoreHorizontal, RefreshCw, type LucideIcon } from './icons';
+import { cx } from './util';
+
+/* ------------------------------------------------------------------------------------------
+ * Dialoge (ergänzende Dialoge modal – UI-UX-GUIDELINES)
+ * ---------------------------------------------------------------------------------------- */
+
+export interface DialogProps {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  size?: 'sm' | 'md' | 'lg' | 'cover' | 'full';
+  description?: ReactNode;
+  dismissable?: boolean;
+  testId?: string;
+}
+
+export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId }: DialogProps) {
+  return (
+    <Modal.Backdrop isOpen={open} onOpenChange={(o) => !o && onClose()} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable}>
+      <Modal.Container size={size} scroll="inside">
+        <Modal.Dialog className="max-h-[90dvh]" data-testid={testId}>
+          <Modal.CloseTrigger aria-label="Dialog schliessen" />
+          <Modal.Header>
+            <Modal.Heading className="text-xl font-semibold">{title}</Modal.Heading>
+            {description ? <p className="text-sm text-[var(--muted)] mt-1">{description}</p> : null}
+          </Modal.Header>
+          <Modal.Body className="py-2">{children}</Modal.Body>
+          {footer ? <Modal.Footer className="flex flex-wrap justify-end gap-2">{footer}</Modal.Footer> : null}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = 'Bestätigen',
+  danger,
+  onConfirm,
+  onClose,
+  pending,
+}: {
+  open: boolean;
+  title: string;
+  message: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+  pending?: boolean;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={title}
+      size="sm"
+      testId="confirm-dialog"
+      footer={
+        <>
+          <Button onPress={onClose}>Abbrechen</Button>
+          <Button variant={danger ? 'danger' : 'primary'} onPress={onConfirm} isPending={pending} data-testid="confirm-ok">
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="text-sm">{message}</div>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Menüs
+ * ---------------------------------------------------------------------------------------- */
+
+export interface MenuAction {
+  key: string;
+  label: string;
+  icon?: LucideIcon;
+  danger?: boolean;
+  isDisabled?: boolean;
+  onAction: () => void;
+}
+
+/** Kontextmenü „…“ (Zeilenaktionen) bzw. beliebiger Auslöser. */
+export function ActionMenu({ actions, label = 'Aktionen', trigger, testId }: { actions: MenuAction[]; label?: string; trigger?: ReactNode; testId?: string }) {
+  const disabledKeys = actions.filter((a) => a.isDisabled).map((a) => a.key);
+  return (
+    <Dropdown>
+      <Dropdown.Trigger aria-label={label} className="inline-flex size-8 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--muted)]" data-testid={testId}>
+        {trigger ?? <MoreHorizontal size={18} aria-hidden />}
+      </Dropdown.Trigger>
+      <Dropdown.Popover placement="bottom end" className="min-w-48">
+        <Dropdown.Menu
+          aria-label={label}
+          disabledKeys={disabledKeys}
+          onAction={(k) => actions.find((a) => a.key === String(k))?.onAction()}
+        >
+          {actions.map((a) => (
+            <Dropdown.Item key={a.key} id={a.key} textValue={a.label} variant={a.danger ? 'danger' : undefined}>
+              <span className={cx('flex items-center gap-2', a.danger && 'text-[var(--danger)]')}>
+                {a.icon ? <a.icon size={16} aria-hidden /> : null}
+                {a.label}
+              </span>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Tabs
+ * ---------------------------------------------------------------------------------------- */
+
+export function Tabs<K extends string>({
+  tabs,
+  selected,
+  onChange,
+  label,
+  variant = 'underline',
+}: {
+  tabs: { key: K; label: ReactNode; count?: number }[];
+  selected: K;
+  onChange: (k: K) => void;
+  label: string;
+  variant?: 'underline' | 'pills';
+}) {
+  return (
+    <HTabs selectedKey={selected} onSelectionChange={(k) => onChange(String(k) as K)} variant={variant === 'pills' ? 'primary' : 'secondary'}>
+      <HTabs.ListContainer className="overflow-x-auto cmx-scrollbar-thin w-fit max-w-full">
+        <HTabs.List aria-label={label} className="gap-1 w-fit">
+          {tabs.map((t) => (
+            <HTabs.Tab key={t.key} id={t.key} className="whitespace-nowrap px-3">
+              <span className="font-medium">{t.label}</span>
+              {t.count !== undefined ? <span className="ml-2 rounded-md bg-[var(--default)] px-1.5 text-xs text-[var(--muted)]">{t.count}</span> : null}
+              <HTabs.Indicator />
+            </HTabs.Tab>
+          ))}
+        </HTabs.List>
+      </HTabs.ListContainer>
+    </HTabs>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Zustände: Laden, Leer, Fehler, keine Berechtigung
+ * ---------------------------------------------------------------------------------------- */
+
+export function LoadingState({ label = 'Wird geladen …', rows = 4 }: { label?: string; rows?: number }) {
+  return (
+    <div role="status" aria-live="polite" aria-busy="true" className="p-4 space-y-3" data-testid="state-loading">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <HSkeleton key={i} className="h-9 w-full rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
+export function InlineSpinner({ label = 'Wird geladen …' }: { label?: string }) {
+  return (
+    <span role="status" className="inline-flex items-center gap-2 text-sm text-[var(--muted)]">
+      <Spinner size="sm" />
+      {label}
+    </span>
+  );
+}
+
+export function EmptyState({ title = 'Noch keine Einträge', description, action, icon: Icon = Inbox }: { title?: string; description?: ReactNode; action?: ReactNode; icon?: LucideIcon }) {
+  return (
+    <div className="py-10 px-4 text-center" data-testid="state-empty">
+      <Icon size={22} className="mx-auto mb-2 text-[var(--muted)]" aria-hidden />
+      <p className="font-semibold">{title}</p>
+      {description ? <p className="mt-1 text-sm text-[var(--muted)]">{description}</p> : null}
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+    </div>
+  );
+}
+
+export function ErrorState({ title = 'Daten konnten nicht geladen werden', message, onRetry }: { title?: string; message?: ReactNode; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="m-4 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-4 flex items-start gap-3" data-testid="state-error">
+      <AlertTriangle size={20} className="text-[var(--danger)] mt-0.5 shrink-0" aria-hidden />
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold">{title}</p>
+        {message ? <p className="text-sm mt-1 text-[var(--muted)]">{message}</p> : null}
+      </div>
+      {onRetry ? (
+        <Button icon={RefreshCw} onPress={onRetry} size="sm">
+          Erneut versuchen
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export function ForbiddenState({ what = 'diesen Bereich' }: { what?: string }) {
+  return (
+    <div className="py-10 text-center" data-testid="state-forbidden">
+      <Lock size={22} className="mx-auto mb-2 text-[var(--muted)]" aria-hidden />
+      <p className="font-semibold">Keine Berechtigung</p>
+      <p className="mt-1 text-sm text-[var(--muted)]">Deine Rolle erlaubt keinen Zugriff auf {what}.</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Status, Fortschritt, Meldungen
+ * ---------------------------------------------------------------------------------------- */
+
+export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+
+const toneClass: Record<Tone, string> = {
+  neutral: 'bg-[var(--default)] text-[var(--muted)]',
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)]',
+  success: 'bg-[var(--success-soft)] text-[var(--success-soft-foreground)]',
+  warning: 'bg-[var(--warning-soft)] text-[var(--warning-soft-foreground)]',
+  danger: 'bg-[var(--danger-soft)] text-[var(--danger-soft-foreground)]',
+};
+
+export function StatusChip({ tone = 'neutral', children, dot }: { tone?: Tone; children: ReactNode; dot?: boolean }) {
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', toneClass[tone])}>
+      {dot ? <span className="size-1.5 rounded-full bg-current" aria-hidden /> : null}
+      {children}
+    </span>
+  );
+}
+
+export function MiniProgress({ value, label }: { value: number | null; label: string }) {
+  if (value == null) return <span>–</span>;
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  const tone = v >= 90 ? 'var(--danger)' : v >= 75 ? 'var(--warning)' : 'var(--success)';
+  return (
+    <span className="inline-flex items-center gap-2" role="meter" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      <span className="h-1.5 w-10 rounded-full bg-[var(--default)] overflow-hidden" aria-hidden>
+        <span className="block h-full rounded-full" style={{ width: `${v}%`, background: tone }} />
+      </span>
+      <span className="tabular-nums text-xs" style={{ color: tone }}>
+        {v} %
+      </span>
+    </span>
+  );
+}
+
+export function SimulatedBadge({ children = 'Simulierte Schnittstelle' }: { children?: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--warning)]/50 bg-[var(--warning-soft)] px-2 py-0.5 text-xs font-medium text-[var(--warning-soft-foreground)]" data-testid="simulated-badge">
+      <span className="size-1.5 rounded-full bg-[var(--warning)]" aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+export const notify = {
+  success: (msg: ReactNode, description?: ReactNode) => heroToast.success(msg, { description }),
+  error: (msg: ReactNode, description?: ReactNode) => heroToast.danger(msg, { description, timeout: 7000 }),
+  info: (msg: ReactNode, description?: ReactNode) => heroToast.info(msg, { description }),
+  warning: (msg: ReactNode, description?: ReactNode) => heroToast.warning(msg, { description }),
+};
+
+export function ToastHost() {
+  return <Toast.Provider placement="bottom end" />;
+}
+

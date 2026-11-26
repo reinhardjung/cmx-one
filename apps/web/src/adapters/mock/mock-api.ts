@@ -1,0 +1,969 @@
+/**
+ * Mock-Adapter: erfüllt den Vertrag `CmxApi` vollständig mit simulierten Daten.
+ * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
+ */
+import {
+  ApiError,
+  LOOKUP_TYPES,
+  can,
+  contactListName,
+  normalizeLookupLabel,
+  parsePublicSshKey,
+  permissionsForRole,
+  RECEIPT_PREFIX,
+  formatInventoryNumber,
+  type AuditEntry,
+  type CmxApi,
+  type Contact,
+  type FieldError,
+  type Id,
+  type ListQuery,
+  type ListResult,
+  type LookupType,
+  type LookupValue,
+  type ModuleKey,
+  type RecordMeta,
+  type ResourceService,
+  type SaveCommand,
+  type SearchHit,
+  type Session,
+  type SessionUser,
+  type TrashEntry,
+  type ExternalServiceStatus,
+  type Receipt,
+  type InventoryItem,
+  type FileRecord,
+  type Article,
+  type ArticleInput,
+  type InventoryDevice,
+  type InventoryDeviceInput,
+  type InventoryHandover,
+  type InventoryHandoverInput,
+  type Server,
+  type ServerInput,
+  type Instance,
+  type InstanceInput,
+  type Project,
+  type ProjectInput,
+  type Task,
+  type TaskInput,
+  type Ticket,
+  type TicketInput,
+  type Snippet,
+  type SnippetInput,
+  type SshPublicKey,
+  type SshPublicKeyInput,
+  type BankAccount,
+  type BankAccountInput,
+  type PaymentTransaction,
+  type PaymentTransactionInput,
+} from '@cmx/contracts';
+import { MockDb, type Collections, type DbState } from './db';
+import { USER_ADMIN, users } from './seed';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const now = () => new Date().toISOString();
+const uuid = () => crypto.randomUUID();
+const norm = (s: unknown) => String(s ?? '').toLocaleLowerCase('de-CH');
+
+type AnyRecord = RecordMeta & Record<string, unknown>;
+
+interface ResourceOpts<T extends RecordMeta, I> {
+  entity: string;
+  coll: keyof Collections;
+  module: ModuleKey;
+  title: (t: T, db: DbState) => string;
+  text?: (t: T, key: string, db: DbState) => string;
+  searchKeys: string[];
+  validate?: (input: I, existing: T | null, db: DbState) => FieldError[];
+  prepare?: (input: I, existing: T | null, db: DbState) => Partial<T>;
+  /** Folgeänderungen innerhalb derselben Transaktion (z. B. Zuordnungen synchronisieren). */
+  after?: (rec: T, db: DbState) => void;
+  href: (t: T) => string;
+}
+
+export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb } {
+  const user = (): SessionUser => ({
+    id: USER_ADMIN,
+    displayName: 'Testbenutzer',
+    email: 'testbenutzer@example.invalid',
+    role: db.controls.role,
+    permissions: permissionsForRole(db.controls.role),
+  });
+
+  async function gate(perm: `${ModuleKey}.${string}` | null, kind: 'read' | 'write') {
+    await sleep(db.controls.latency);
+    if (!db.controls.signedIn) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
+    if (perm && !can(user(), perm as never)) throw new ApiError('forbidden', 'Für diese Aktion fehlt die Berechtigung.');
+    if (kind === 'read' && db.controls.failure === 'lists') throw new ApiError('unavailable', 'Simulierter Serverfehler beim Laden (Mock-Steuerung).');
+    if (kind === 'write' && db.controls.failure === 'save') throw new ApiError('internal', 'Simulierter Serverfehler beim Speichern (Mock-Steuerung).');
+  }
+
+  const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
+    const u = user();
+    db.state.audit.unshift({ id: uuid(), at: now(), actorId: u.id, actorName: u.displayName, entity, entityId, action, summary });
+    if (db.state.audit.length > 500) db.state.audit.length = 500;
+  };
+
+  /** R13: vorgemerkte Nachschlagewerte atomar anlegen bzw. gleichwertige wiederverwenden. */
+  function resolvePendingLookups<I>(data: I, pending: SaveCommand<I>['pendingLookups']): I {
+    if (!pending?.length) return data;
+    let json = JSON.stringify(data);
+    for (const p of pending) {
+      if (!(p.type in LOOKUP_TYPES)) throw new ApiError('validation', `Nachschlagetyp „${p.type}“ ist nicht erweiterbar.`);
+      if (!json.includes(p.tempId)) continue; // vorgemerkt, aber nicht mehr verwendet → nicht anlegen
+      if (!can(user(), 'lookups.write')) throw new ApiError('forbidden', 'Keine Berechtigung, neue Auswahlwerte anzulegen.');
+      const label = p.label.trim().replace(/\s+/g, ' ');
+      if (!label) throw new ApiError('validation', 'Leerer Auswahlwert.');
+      const n = normalizeLookupLabel(label);
+      let lv = db.state.lookups.find((l) => l.type === p.type && l.normalized === n);
+      if (!lv) {
+        lv = { id: uuid(), type: p.type as LookupType, label, normalized: n, sortOrder: db.state.lookups.filter((l) => l.type === p.type).length, active: true };
+        db.state.lookups.push(lv);
+        audit('lookup', lv.id, 'create', `Auswahlwert „${label}“ (${LOOKUP_TYPES[p.type as LookupType]}) angelegt`);
+      }
+      json = json.split(p.tempId).join(lv.id);
+    }
+    if (json.includes('"tmp:')) throw new ApiError('validation', 'Unaufgelöster vorgemerkter Auswahlwert.');
+    return JSON.parse(json) as I;
+  }
+
+  function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
+    const rows = () => db.state.collections[o.coll] as unknown as T[];
+    const text = (t: T, key: string) => (o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
+    const find = (id: Id) => {
+      const r = rows().find((x) => x.id === id);
+      if (!r) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+      return r;
+    };
+    const svc: ResourceService<T, I> = {
+      async list(q: ListQuery): Promise<ListResult<T>> {
+        await gate(`${o.module}.read`, 'read');
+        if (db.controls.empty) return { items: [], total: 0, page: 1, pageSize: q.pageSize };
+        let items = rows().filter((r) => !r.deletedAt && (q.includeArchived || !r.archived));
+        for (const [k, v] of Object.entries(q.filters ?? {})) {
+          if (!v?.trim()) continue;
+          const needle = norm(v.trim());
+          items = items.filter((r) => text(r, k).includes(needle));
+        }
+        if (q.search?.trim()) {
+          const s = norm(q.search.trim());
+          items = items.filter((r) => o.searchKeys.some((k) => text(r, k).includes(s)));
+        }
+        if (q.sort) {
+          const { field, direction } = q.sort;
+          items = [...items].sort((a, b) => text(a, field).localeCompare(text(b, field), 'de-CH', { numeric: true }) * (direction === 'asc' ? 1 : -1));
+        }
+        const total = items.length;
+        const start = (q.page - 1) * q.pageSize;
+        return { items: structuredClone(items.slice(start, start + q.pageSize)), total, page: q.page, pageSize: q.pageSize };
+      },
+      async get(id) {
+        await gate(`${o.module}.read`, 'read');
+        return structuredClone(find(id));
+      },
+      async save(cmd) {
+        await gate(`${o.module}.write`, 'write');
+        return db.transaction(() => {
+          const existing = cmd.id ? find(cmd.id) : null;
+          if (existing && existing.deletedAt) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
+          if (existing && cmd.expectedVersion !== undefined && existing.version !== cmd.expectedVersion)
+            throw new ApiError('conflict', 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.');
+          const pre = o.validate?.(cmd.data, existing, db.state) ?? [];
+          if (pre.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', pre);
+          const data = resolvePendingLookups(cmd.data, cmd.pendingLookups);
+          const u = user();
+          const extra = o.prepare?.(data, existing, db.state) ?? {};
+          let rec: T;
+          if (existing) {
+            rec = { ...existing, ...data, ...extra, id: existing.id, version: existing.version + 1, updatedAt: now(), updatedBy: u.id } as T;
+            rows().splice(rows().indexOf(existing), 1, rec);
+            audit(o.entity, rec.id, 'update', `${o.title(rec, db.state)} geändert`);
+          } else {
+            rec = { ...data, ...extra, id: cmd.id ?? uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false } as unknown as T;
+            rows().push(rec);
+            audit(o.entity, rec.id, 'create', `${o.title(rec, db.state)} angelegt`);
+          }
+          o.after?.(rec, db.state);
+          return structuredClone(rec);
+        });
+      },
+      async remove(id, expectedVersion) {
+        await gate(`${o.module}.delete`, 'write');
+        db.transaction(() => {
+          const r = find(id);
+          if (expectedVersion !== undefined && r.version !== expectedVersion) throw new ApiError('conflict', 'Datensatz wurde inzwischen geändert.');
+          r.deletedAt = now();
+          r.version++;
+          audit(o.entity, id, 'delete', `${o.title(r, db.state)} in den Papierkorb verschoben`);
+        });
+      },
+      async restore(id) {
+        await gate(`${o.module}.write`, 'write');
+        return db.transaction(() => {
+          const r = find(id);
+          r.deletedAt = null;
+          r.version++;
+          audit(o.entity, id, 'restore', `${o.title(r, db.state)} wiederhergestellt`);
+          return structuredClone(r);
+        });
+      },
+      async setArchived(id, archived) {
+        await gate(`${o.module}.write`, 'write');
+        return db.transaction(() => {
+          const r = find(id);
+          r.archived = archived;
+          r.version++;
+          audit(o.entity, id, 'archive', `${o.title(r, db.state)} ${archived ? 'archiviert' : 'aus Archiv geholt'}`);
+          return structuredClone(r);
+        });
+      },
+      async duplicate(id) {
+        await gate(`${o.module}.write`, 'write');
+        const src = find(id);
+        const copy = structuredClone(src) as unknown as AnyRecord;
+        for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete copy[k];
+        // Unterdatensätze neue IDs geben
+        const json = JSON.stringify(copy).replace(/"id":"[^"]+"/g, () => `"id":"${uuid()}"`);
+        const data = JSON.parse(json) as AnyRecord;
+        if ('isOwnCompany' in data) data.isOwnCompany = false;
+        if ('isMe' in data) data.isMe = false;
+        if ('number' in data && o.coll === 'receipts') data.number = '';
+        return svc.save({ data: data as unknown as I });
+      },
+    };
+    entityRegistry.push({ entity: o.entity, coll: o.coll, module: o.module, title: (t) => o.title(t as unknown as T, db.state), href: (t) => o.href(t as unknown as T), searchKeys: o.searchKeys, text: (t, k) => text(t as unknown as T, k) });
+    return svc;
+  }
+
+  const entityRegistry: Array<{ entity: string; coll: keyof Collections; module: ModuleKey; title: (t: RecordMeta) => string; href: (t: RecordMeta) => string; searchKeys: string[]; text: (t: RecordMeta, k: string) => string }> = [];
+
+  const lookupLabel = (st: DbState, id: Id | null | undefined) => (id ? st.lookups.find((l) => l.id === id)?.label ?? '' : '');
+  const contactName = (st: DbState, id: Id | null | undefined) => {
+    const c = id ? st.collections.contacts.find((x) => x.id === id) : undefined;
+    return c ? contactListName(c) : '';
+  };
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  /* ------------------------------------------------------------------ Kontakte */
+  const contactsBase = resource<Contact, Omit<Contact, keyof RecordMeta>>({
+    entity: 'contact',
+    coll: 'contacts',
+    module: 'contacts',
+    title: (c) => contactListName(c),
+    href: (c) => `#/contacts/${c.id}?module=start`,
+    searchKeys: ['name', 'organization', 'email', 'phone'],
+    text: (c, key, st) => {
+      const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
+      switch (key) {
+        case 'name':
+          return norm(contactListName(c));
+        case 'organization':
+          return norm(c.kind === 'person' ? contactName(st, c.organizationId) : '');
+        case 'email':
+          return norm(p?.channels.find((ch) => ch.type === 'email')?.value);
+        case 'phone':
+          return norm(p?.channels.find((ch) => ch.type === 'phone' || ch.type === 'mobile')?.value);
+        case 'categories':
+          return norm(c.categoryIds.map((id) => lookupLabel(st, id)).join(' '));
+        case 'birthday':
+          return norm(p?.birthday);
+        case 'kind':
+          return c.kind === 'person' ? 'person' : 'organisation';
+        default:
+          return norm((c as unknown as AnyRecord)[key]);
+      }
+    },
+    validate: (c, existing, st) => {
+      const errs: FieldError[] = [];
+      if (c.kind === 'person' && !c.firstName.trim() && !c.lastName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Name ist erforderlich.' });
+      if (c.kind === 'organization' && !c.companyName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Firmenname ist erforderlich.' });
+      if (c.kind === 'organization' && c.isMe) errs.push({ field: 'isMe', message: '„Das bin ich“ gilt nur für Personen.' });
+      if (c.kind === 'person' && c.isOwnCompany) errs.push({ field: 'isOwnCompany', message: '„Unsere Firma / Belegaussteller“ gilt nur für Organisationen.' });
+      const others = st.collections.contacts.filter((x) => x.id !== existing?.id && !x.deletedAt);
+      if (c.isOwnCompany && others.some((x) => x.isOwnCompany))
+        errs.push({ field: 'isOwnCompany', message: 'Es ist bereits eine andere Organisation als Belegaussteller markiert. Bitte dort zuerst entfernen.' });
+      if (c.isMe && others.some((x) => x.isMe)) errs.push({ field: 'isMe', message: 'Eine andere Person ist bereits als „Das bin ich“ markiert.' });
+      c.persons.forEach((p, i) =>
+        p.channels.forEach((ch, j) => {
+          if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
+        }),
+      );
+      c.addresses.forEach((a, i) => {
+        if (a.countryCode && !/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
+      });
+      return errs;
+    },
+    prepare: (c) => ({ displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }) }) as Partial<Contact>,
+  });
+
+  /* ------------------------------------------------------------------ übrige Ressourcen */
+  const articles = resource<Article, ArticleInput>({
+    entity: 'article',
+    coll: 'articles',
+    module: 'articles',
+    title: (a) => a.title,
+    href: (a) => `#/articles/${a.id}?module=business`,
+    searchKeys: ['title', 'number', 'description'],
+    text: (a, k, st) =>
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'number' ? norm(a.number || a.variants[0]?.number) : k === 'notes' || k === 'description' ? norm(a.description) : norm((a as unknown as AnyRecord)[k]),
+    validate: (a) => (a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
+    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
+  });
+
+  const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
+    entity: 'receipt',
+    coll: 'receipts',
+    module: 'receipts',
+    title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
+    href: (r) => `#/receipts/${r.id}?module=business`,
+    searchKeys: ['subject', 'number', 'customer'],
+    text: (r, k, st) =>
+      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : norm((r as unknown as AnyRecord)[k]),
+    validate: (r, _e, st) => {
+      const errs: FieldError[] = [];
+      if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
+      if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
+      if (r.vatPercent < 0 || r.vatPercent > 100) errs.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
+      return errs;
+    },
+    prepare: (r, existing, st) => {
+      if (existing?.number || r.number) return {};
+      const year = (r.receiptDate || now()).slice(0, 4);
+      const key = `${r.type}-${year}`;
+      const next = (st.counters.receipt[key] ?? 0) + 1;
+      st.counters.receipt[key] = next;
+      return { number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(next).padStart(4, '0')}` } as Partial<Receipt>;
+    },
+  });
+
+  const inventory = resource<InventoryItem, Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>>({
+    entity: 'inventory',
+    coll: 'inventory',
+    module: 'inventory',
+    title: (i) => `${i.inventoryNumber} ${i.name}`,
+    href: (i) => `#/inventory/${i.id}?module=business`,
+    searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
+    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : norm((i as unknown as AnyRecord)[k])),
+    validate: (i) => {
+      const e: FieldError[] = [];
+      if (!i.name.trim()) e.push({ field: 'name', message: 'Bezeichnung ist erforderlich.' });
+      if (i.sizeGb != null && (Number.isNaN(i.sizeGb) || i.sizeGb < 0)) e.push({ field: 'sizeGb', message: 'Grösse muss eine positive Zahl sein.' });
+      if (i.ipAddress && !/^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$/.test(i.ipAddress)) e.push({ field: 'ipAddress', message: 'Ungültige IP-Adresse.' });
+      return e;
+    },
+    prepare: (_i, existing, st) => {
+      if (existing) return {};
+      st.counters.inventory += 1;
+      return { inventoryNumber: formatInventoryNumber(st.counters.inventory) } as Partial<InventoryItem>;
+    },
+  });
+
+  const devices = resource<InventoryDevice, InventoryDeviceInput>({
+    entity: 'device',
+    coll: 'devices',
+    module: 'inventory',
+    title: (d) => d.name,
+    href: (d) => `#/inventory?module=business&tab=devices&id=${d.id}`,
+    searchKeys: ['name'],
+    validate: (d, existing, st) => {
+      const e: FieldError[] = d.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
+      const taken = st.collections.inventory.filter((i) => d.componentIds.includes(i.id) && i.deviceId && i.deviceId !== existing?.id);
+      if (taken.length) e.push({ field: 'componentIds', message: `${taken.map((t) => t.inventoryNumber).join(', ')} gehört bereits zu einem anderen Gerät.` });
+      return e;
+    },
+    // Komponentenzuordnung synchron halten (Teil der Transaktion)
+    prepare: (d, existing, st) => {
+      const devId = existing?.id;
+      for (const i of st.collections.inventory) {
+        if (devId && i.deviceId === devId && !d.componentIds.includes(i.id)) i.deviceId = null;
+      }
+      return {};
+    },
+    after: (dev, st) => {
+      for (const i of st.collections.inventory) if (dev.componentIds.includes(i.id)) i.deviceId = dev.id;
+    },
+  });
+  const handovers = resource<InventoryHandover, InventoryHandoverInput>({
+    entity: 'handover',
+    coll: 'handovers',
+    module: 'inventory',
+    title: (h) => `${h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'} ${h.actualDate ?? h.plannedDate ?? ''}`,
+    href: () => `#/inventory?module=business&tab=handovers`,
+    searchKeys: ['accessories', 'note'],
+    validate: (h) => (h.itemIds.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder eine Komponente auswählen.' }]),
+    // Vorläufige Regel (OPEN-QUESTIONS): erst mit tatsächlichem Termin ändert sich der Komponentenstatus
+    prepare: (h, _e, st) => {
+      if (!h.actualDate) return {};
+      for (const i of st.collections.inventory) {
+        if (!h.itemIds.includes(i.id)) continue;
+        if (i.partStatus === 'stolen') continue;
+        i.partStatus = h.kind === 'issue' ? 'lent' : 'stock';
+        i.contactId = h.kind === 'issue' ? h.contactId : null;
+        i.version++;
+      }
+      return {};
+    },
+  });
+
+  const files = resource<FileRecord, Omit<FileRecord, keyof RecordMeta>>({
+    entity: 'file',
+    coll: 'files',
+    module: 'files',
+    title: (f) => f.name,
+    href: (f) => `#/files?module=files&id=${f.id}`,
+    searchKeys: ['name'],
+    text: (f, k, st) =>
+      k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+  });
+
+  const servers = resource<Server, ServerInput>({
+    entity: 'server',
+    coll: 'servers',
+    module: 'servers',
+    title: (s) => s.name,
+    href: (s) => `#/servers/${s.id}?module=server`,
+    searchKeys: ['name', 'hostname', 'ipAddress'],
+    text: (s, k, st) => (k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
+    validate: (s) => (s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }]),
+  });
+  const instances = resource<Instance, InstanceInput>({
+    entity: 'instance',
+    coll: 'instances',
+    module: 'instances',
+    title: (s) => s.name,
+    href: (s) => `#/instances/${s.id}?module=server`,
+    searchKeys: ['name', 'domain'],
+    text: (s, k, st) =>
+      k === 'server' ? norm(st.collections.servers.find((x) => x.id === s.serverId)?.name) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : norm((s as unknown as AnyRecord)[k]),
+    validate: (s) => (s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }]),
+  });
+
+  const projects = resource<Project, ProjectInput>({
+    entity: 'project',
+    coll: 'projects',
+    module: 'projects',
+    title: (p) => p.name,
+    href: (p) => `#/projects/${p.id}?module=projects`,
+    searchKeys: ['name', 'description'],
+    text: (p, k, st) =>
+      k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(PROJECT_STATUS_TEXT[p.status]) : k === 'progress' ? String(p.progress).padStart(3, '0') : norm((p as unknown as AnyRecord)[k]),
+    validate: (p) => {
+      const e: FieldError[] = [];
+      if (!p.name.trim()) e.push({ field: 'name', message: 'Name ist erforderlich.' });
+      if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
+      return e;
+    },
+  });
+  const tasks = resource<Task, TaskInput>({
+    entity: 'task',
+    coll: 'tasks',
+    module: 'tasks',
+    title: (t) => t.title,
+    href: (t) => `#/tasks/${t.id}?module=projects`,
+    searchKeys: ['title'],
+    text: (t, k, st) =>
+      k === 'project' ? norm(st.collections.projects.find((p) => p.id === t.projectId)?.name) : k === 'responsible' ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName) : norm((t as unknown as AnyRecord)[k]),
+    validate: (t) => (t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
+  });
+  const tickets = resource<Ticket, TicketInput>({
+    entity: 'ticket',
+    coll: 'tickets',
+    module: 'tickets',
+    title: (t) => t.subject,
+    href: (t) => `#/tickets/${t.id}?module=tickets`,
+    searchKeys: ['subject', 'description'],
+    text: (t, k) => (k === 'status' ? norm(TICKET_STATUS_TEXT[t.status]) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
+    validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
+  });
+  const snippets = resource<Snippet, SnippetInput>({
+    entity: 'snippet',
+    coll: 'snippets',
+    module: 'snippets',
+    title: (s) => s.name,
+    href: (s) => `#/snippets/${s.id}?module=server`,
+    searchKeys: ['name', 'content'],
+    text: (s, k, st) =>
+      k === 'scope' ? norm(SNIPPET_SCOPE_TEXT[s.scope]) : k === 'target' ? norm(s.targetId ? st.collections.servers.find((x) => x.id === s.targetId)?.name ?? st.collections.instances.find((x) => x.id === s.targetId)?.name : 'Alle Server') : norm((s as unknown as AnyRecord)[k]),
+    validate: (s) => (s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }]),
+  });
+  const sshKeysBase = resource<SshPublicKey, SshPublicKeyInput>({
+    entity: 'sshkey',
+    coll: 'sshKeys',
+    module: 'sshkeys',
+    title: (k) => k.name,
+    href: () => `#/keys?module=server`,
+    searchKeys: ['name', 'fingerprint'],
+    validate: (k) => {
+      const r = parsePublicSshKey(k.publicKey);
+      return 'error' in r ? [{ field: 'publicKey', message: r.error }] : k.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
+    },
+    prepare: (k) => {
+      const r = parsePublicSshKey(k.publicKey);
+      return 'error' in r ? {} : { keyType: r.keyType };
+    },
+  });
+  const bankAccounts = resource<BankAccount, BankAccountInput>({ entity: 'bankaccount', coll: 'bankAccounts', module: 'payments', title: (b) => b.label, href: () => `#/payments?module=business&tab=accounts`, searchKeys: ['label', 'iban'], validate: (b) => (b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]) });
+  const transactions = resource<PaymentTransaction, PaymentTransactionInput>({ entity: 'transaction', coll: 'transactions', module: 'payments', title: (t) => `${t.bookingDate} ${t.counterparty}`, href: () => `#/payments?module=business&tab=transactions`, searchKeys: ['counterparty', 'reference'] });
+
+  const api: CmxApi & { db: MockDb } = {
+    kind: 'mock',
+    db,
+    auth: {
+      async session(): Promise<Session | null> {
+        await sleep(Math.min(db.controls.latency, 100));
+        return db.controls.signedIn ? { user: user(), simulated: true, expiresAt: new Date(Date.now() + 8 * 3600e3).toISOString() } : null;
+      },
+      async login() {
+        await sleep(db.controls.latency);
+        db.setControls({ signedIn: true });
+        audit('session', USER_ADMIN, 'login', 'Simulierte Anmeldung');
+        return { user: user(), simulated: true, expiresAt: new Date(Date.now() + 8 * 3600e3).toISOString() };
+      },
+      async logout() {
+        await sleep(db.controls.latency);
+        audit('session', USER_ADMIN, 'logout', 'Abmeldung');
+        db.setControls({ signedIn: false });
+      },
+    },
+    users: { list: async () => (await gate(null, 'read'), structuredClone(users)) },
+    contacts: {
+      ...contactsBase,
+      async recordVideoConference(contactId, startedAt, durationMinutes) {
+        await gate('contacts.write', 'write');
+        return db.transaction(() => {
+          const c = db.state.collections.contacts.find((x) => x.id === contactId);
+          if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+          const d = new Date(startedAt);
+          const pad = (n: number) => String(n).padStart(2, '0');
+          c.activities.unshift({
+            id: uuid(),
+            service: '',
+            product: '',
+            durationHours: Math.round((durationMinutes / 60) * 100) / 100,
+            info: 'Videokonferenz',
+            date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+            time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+            billable: false,
+            billed: false,
+            source: 'videoconference',
+          });
+          c.version++;
+          c.updatedAt = now();
+          audit('contact', c.id, 'update', `Videokonferenz (${durationMinutes} min) erfasst`);
+          return structuredClone(c);
+        });
+      },
+    },
+    articles,
+    receipts,
+    bankAccounts,
+    transactions: {
+      ...transactions,
+      imports: async () => (await gate('payments.read', 'read'), structuredClone(db.state.camtImports)),
+      async importCamt(fileName) {
+        await gate('payments.import', 'write');
+        if (!/\.(xml|camt|053|054)$/i.test(fileName)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');
+        return db.transaction(() => {
+          const imp = { id: uuid(), fileName, importedAt: now(), transactionCount: 0, simulated: true };
+          db.state.camtImports.unshift(imp);
+          audit('payments', imp.id, 'import', `CAMT-Datei ${fileName} (simuliert, ohne Auswertung)`);
+          return imp;
+        });
+      },
+    },
+    inventory,
+    devices,
+    handovers,
+    files: {
+      ...files,
+      async upload(file, meta, onProgress, signal) {
+        await gate('files.write', 'write');
+        if (file.size > 50 * 1024 * 1024) throw new ApiError('validation', `${file.name}: Datei ist grösser als 50 MB.`);
+        if (/\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar)$/i.test(file.name)) throw new ApiError('validation', `${file.name}: Dateityp ist aus Sicherheitsgründen nicht erlaubt.`);
+        for (let p = 0; p <= 100; p += 20) {
+          if (signal?.aborted) throw new ApiError('unavailable', 'Upload abgebrochen.');
+          onProgress?.(p);
+          await sleep(Math.max(40, db.controls.latency / 3));
+        }
+        if (signal?.aborted) throw new ApiError('unavailable', 'Upload abgebrochen.');
+        const isImg = file.type.startsWith('image/');
+        const isVid = file.type.startsWith('video/');
+        return files.save({
+          data: {
+            name: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            sizeBytes: file.size,
+            area: meta.area ?? (isImg ? 'images' : isVid ? 'videos' : 'files'),
+            folderId: meta.folderId ?? null,
+            tagIds: meta.tagIds ?? [],
+            links: meta.links ?? [],
+            uploadedAt: now(),
+            modifiedAt: now(),
+            previewUrl: isImg && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(file) : null,
+          },
+        });
+      },
+    },
+    vault: {
+      async state() {
+        await gate('vault.read', 'read');
+        return { configured: db.state.vault.configured, unlocked: db.state.vault.unlocked };
+      },
+      async setup(passphrase) {
+        await gate('vault.write', 'write');
+        if (passphrase.length < 12) throw new ApiError('validation', 'Die Passphrase muss mindestens 12 Zeichen lang sein.', [{ field: 'passphrase', message: 'Mindestens 12 Zeichen.' }]);
+        db.state.vault = { configured: true, unlocked: true, hash: await sha256(passphrase) };
+        db.persist();
+        return { configured: true, unlocked: true };
+      },
+      async unlock(passphrase) {
+        await gate('vault.read', 'write');
+        if (!db.state.vault.configured) throw new ApiError('validation', 'Tresor ist noch nicht eingerichtet.');
+        if ((await sha256(passphrase)) !== db.state.vault.hash) throw new ApiError('validation', 'Passphrase ist falsch.', [{ field: 'passphrase', message: 'Passphrase ist falsch.' }]);
+        db.state.vault.unlocked = true;
+        db.persist();
+        return { configured: true, unlocked: true };
+      },
+      async lock() {
+        await gate('vault.read', 'write');
+        db.state.vault.unlocked = false;
+        db.persist();
+        return { configured: db.state.vault.configured, unlocked: false };
+      },
+    },
+    projects,
+    tasks,
+    tickets,
+    servers,
+    instances,
+    snippets,
+    sshKeys: {
+      ...sshKeysBase,
+      // Fingerprint wird „serverseitig“ berechnet, nie vom Client übernommen
+      async save(cmd) {
+        const r = parsePublicSshKey(cmd.data.publicKey);
+        const fp = 'error' in r ? '' : await sshFingerprint(r.body);
+        return sshKeysBase.save({ ...cmd, data: { ...cmd.data, fingerprint: fp } as typeof cmd.data });
+      },
+    },
+    lookups: {
+      async list(type) {
+        await gate(null, 'read');
+        return structuredClone(db.state.lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')));
+      },
+      async all() {
+        await gate(null, 'read');
+        return structuredClone(db.state.lookups);
+      },
+      async create(type, label) {
+        await gate('lookups.write', 'write');
+        return db.transaction(() => {
+          const n = normalizeLookupLabel(label);
+          if (!n) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+          const ex = db.state.lookups.find((l) => l.type === type && l.normalized === n);
+          if (ex) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
+          const lv: LookupValue = { id: uuid(), type, label: label.trim().replace(/\s+/g, ' '), normalized: n, sortOrder: 999, active: true };
+          db.state.lookups.push(lv);
+          audit('lookup', lv.id, 'create', `Auswahlwert „${lv.label}“ angelegt`);
+          return lv;
+        });
+      },
+      async rename(id, label) {
+        await gate('lookups.write', 'write');
+        return db.transaction(() => {
+          const lv = db.state.lookups.find((l) => l.id === id);
+          if (!lv) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+          const n = normalizeLookupLabel(label);
+          if (db.state.lookups.some((l) => l.id !== id && l.type === lv.type && l.normalized === n)) throw new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
+          lv.label = label.trim();
+          lv.normalized = n;
+          audit('lookup', id, 'update', `Auswahlwert umbenannt in „${lv.label}“`);
+          return structuredClone(lv);
+        });
+      },
+      async remove(id) {
+        await gate('lookups.delete', 'write');
+        db.transaction(() => {
+          const lv = db.state.lookups.find((l) => l.id === id);
+          if (!lv) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+          const used = JSON.stringify(db.state.collections).includes(`"${id}"`);
+          if (used) throw new ApiError('conflict', `„${lv.label}“ wird noch verwendet und kann nicht gelöscht werden.`);
+          db.state.lookups = db.state.lookups.filter((l) => l.id !== id);
+          audit('lookup', id, 'delete', `Auswahlwert „${lv.label}“ gelöscht`);
+        });
+      },
+    },
+    customFields: {
+      list: async (module) => (await gate(null, 'read'), structuredClone(db.state.customFields.filter((f) => f.module === module).sort((a, b) => a.sortOrder - b.sortOrder))),
+      async save(def) {
+        await gate('settings.manage', 'write');
+        return db.transaction(() => {
+          if (!def.label.trim()) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+          const d = { ...def, id: def.id ?? uuid() };
+          const i = db.state.customFields.findIndex((f) => f.id === d.id);
+          if (i >= 0) db.state.customFields[i] = d;
+          else db.state.customFields.push(d);
+          return d;
+        });
+      },
+      async remove(id) {
+        await gate('settings.manage', 'write');
+        db.transaction(() => {
+          db.state.customFields = db.state.customFields.filter((f) => f.id !== id);
+        });
+      },
+    },
+    settings: {
+      get: async () => (await gate(null, 'read'), structuredClone(db.state.settings)),
+      async update(patch) {
+        await gate('settings.manage', 'write');
+        return db.transaction(() => {
+          db.state.settings = { ...db.state.settings, ...patch };
+          audit('settings', 'system', 'update', 'Systemeinstellungen geändert');
+          return structuredClone(db.state.settings);
+        });
+      },
+    },
+    preferences: {
+      get: async () => (await sleep(10), structuredClone(db.state.preferences)),
+      async update(patch) {
+        db.state.preferences = { ...db.state.preferences, ...patch };
+        db.persist();
+        return structuredClone(db.state.preferences);
+      },
+    },
+    notifications: {
+      list: async () => (await gate(null, 'read'), structuredClone(db.state.notifications)),
+      async markRead(id) {
+        db.state.notifications.forEach((n) => {
+          if (id === 'all' || n.id === id) n.read = true;
+        });
+        db.persist();
+      },
+    },
+    async search(q) {
+      await gate(null, 'read');
+      const s = norm(q.trim());
+      if (s.length < 2) return [];
+      const u = user();
+      const hits: SearchHit[] = [];
+      for (const e of entityRegistry) {
+        if (!can(u, `${e.module}.read`)) continue;
+        if (e.entity === 'handover' || e.entity === 'device' || e.entity === 'transaction' || e.entity === 'bankaccount') continue;
+        for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) {
+          if (r.deletedAt) continue;
+          if (e.searchKeys.some((k) => e.text(r, k).includes(s))) {
+            hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: ENTITY_LABEL[e.entity] ?? e.entity, href: e.href(r) });
+            if (hits.length >= 30) return hits;
+          }
+        }
+      }
+      return hits;
+    },
+    async audit(entity, entityId) {
+      await gate(null, 'read');
+      return structuredClone(db.state.audit.filter((a) => (!entity || a.entity === entity) && (!entityId || a.entityId === entityId)));
+    },
+    trash: {
+      async list() {
+        await gate(null, 'read');
+        const out: TrashEntry[] = [];
+        for (const e of entityRegistry)
+          for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) if (r.deletedAt) out.push({ entity: e.entity, id: r.id, title: e.title(r), deletedAt: r.deletedAt });
+        return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+      },
+      async restore(entity, id) {
+        const e = entityRegistry.find((x) => x.entity === entity);
+        if (!e) throw new ApiError('not_found', 'Unbekannter Typ.');
+        await gate(`${e.module}.write`, 'write');
+        db.transaction(() => {
+          const r = (db.state.collections[e.coll] as unknown as RecordMeta[]).find((x) => x.id === id);
+          if (!r) throw new ApiError('not_found', 'Nicht gefunden.');
+          r.deletedAt = null;
+          r.version++;
+          audit(entity, id, 'restore', `${e.title(r)} wiederhergestellt`);
+        });
+      },
+      async purge(entity, id) {
+        const e = entityRegistry.find((x) => x.entity === entity);
+        if (!e) throw new ApiError('not_found', 'Unbekannter Typ.');
+        await gate(`${e.module}.delete`, 'write');
+        db.transaction(() => {
+          const arr = db.state.collections[e.coll] as unknown as RecordMeta[];
+          const i = arr.findIndex((x) => x.id === id);
+          if (i < 0) throw new ApiError('not_found', 'Nicht gefunden.');
+          const [r] = arr.splice(i, 1);
+          audit(entity, id, 'delete', `${e.title(r!)} endgültig gelöscht`);
+        });
+      },
+    },
+    portability: {
+      async exportCsv(resource) {
+        const e = entityRegistry.find((x) => x.coll === resource);
+        if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
+        await gate(`${e.module}.export`, 'read');
+        const rows = (db.state.collections[e.coll] as unknown as AnyRecord[]).filter((r) => !r.deletedAt);
+        const keys = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).filter((k) => {
+          const v = rows.find((r) => r[k] != null)?.[k];
+          return v == null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => typeof x !== 'object'));
+        });
+        const esc = (v: unknown) => {
+          const s = Array.isArray(v) ? v.join('|') : v == null ? '' : String(v);
+          return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const content = [keys.join(';'), ...rows.map((r) => keys.map((k) => esc(r[k])).join(';'))].join('\n');
+        audit(e.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert`);
+        db.persist();
+        return { fileName: `cmx-${resource}-${now().slice(0, 10)}.csv`, content };
+      },
+      async importCsv(resource, content) {
+        if (resource !== 'contacts') throw new ApiError('validation', 'CSV-Import ist in der Frontend Edition nur für Kontakte umgesetzt.');
+        await gate('contacts.import', 'write');
+        const lines = content.split(/\r?\n/).filter((l) => l.trim());
+        if (!lines.length) throw new ApiError('validation', 'Datei ist leer.');
+        const sep = lines[0]!.includes(';') ? ';' : ',';
+        const head = lines[0]!.split(sep).map((h) => h.trim().toLowerCase());
+        const idx = (n: string[]) => head.findIndex((h) => n.includes(h));
+        const iFirst = idx(['firstname', 'vorname']);
+        const iLast = idx(['lastname', 'nachname']);
+        const iCompany = idx(['companyname', 'firma', 'organisation']);
+        const iEmail = idx(['email', 'e-mail']);
+        const iPhone = idx(['phone', 'telefon']);
+        if (iFirst < 0 && iLast < 0 && iCompany < 0) throw new ApiError('validation', 'Spalten „Vorname“, „Nachname“ oder „Firma“ fehlen.');
+        let created = 0;
+        let skipped = 0;
+        const errors: string[] = [];
+        for (const [n, line] of lines.slice(1).entries()) {
+          const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+          const first = iFirst >= 0 ? cols[iFirst] ?? '' : '';
+          const last = iLast >= 0 ? cols[iLast] ?? '' : '';
+          const company = iCompany >= 0 ? cols[iCompany] ?? '' : '';
+          const email = iEmail >= 0 ? cols[iEmail] ?? '' : '';
+          if (!first && !last && !company) {
+            skipped++;
+            continue;
+          }
+          if (email && !emailRe.test(email)) {
+            errors.push(`Zeile ${n + 2}: ungültige E-Mail „${email}“`);
+            continue;
+          }
+          const isPerson = !!(first || last);
+          db.state.collections.contacts.push({
+            id: uuid(),
+            version: 1,
+            createdAt: now(),
+            updatedAt: now(),
+            createdBy: USER_ADMIN,
+            updatedBy: USER_ADMIN,
+            deletedAt: null,
+            archived: false,
+            kind: isPerson ? 'person' : 'organization',
+            displayName: isPerson ? `${first} ${last}`.trim() : company,
+            firstName: first,
+            lastName: last,
+            companyName: isPerson ? '' : company,
+            legalFormId: null,
+            website: '',
+            foundedOn: null,
+            customerSince: null,
+            customerNumber: '',
+            hrId: '',
+            status: 'active',
+            isMe: false,
+            isOwnCompany: false,
+            vatNumber: '',
+            logoFileId: null,
+            organizationId: null,
+            persons: isPerson || email
+              ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [...(email ? [{ id: uuid(), type: 'email' as const, value: email, isDefault: true }] : []), ...(iPhone >= 0 && cols[iPhone] ? [{ id: uuid(), type: 'phone' as const, value: cols[iPhone]!, isDefault: true }] : [])] }]
+              : [],
+            addresses: [],
+            relations: [],
+            categoryIds: [],
+            levelId: null,
+            projectIds: [],
+            activities: [],
+            notes: [],
+            fileIds: [],
+            customFields: [],
+            responsibleUserId: user().id,
+          });
+          created++;
+        }
+        audit('contact', 'import', 'import', `${created} Kontakte importiert`);
+        db.persist();
+        return { created, skipped, errors };
+      },
+    },
+    integrations: {
+      async status(): Promise<ExternalServiceStatus[]> {
+        await sleep(Math.min(db.controls.latency, 100));
+        const st = db.controls.servicesDown ? 'unavailable' : 'simulated';
+        return INTEGRATIONS.map((i) => ({ ...i, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle – Integration folgt in Phase 6' }));
+      },
+    },
+    backup: {
+      async overview() {
+        await gate('backup.read', 'read');
+        if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
+        return structuredClone(db.state.backup);
+      },
+      async runNow() {
+        await gate('backup.manage', 'write');
+        if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
+        await sleep(600);
+        return db.transaction(() => {
+          const at = now();
+          db.state.backup.snapshots.unshift({ id: uuid(), at, sizeBytes: 815 * 1024 ** 2, source: 'Datenbank + Dateien', status: 'ok' });
+          db.state.backup.lastRunAt = at;
+          audit('backup', 'run', 'create', 'Simulierte Sicherung ausgeführt');
+          return structuredClone(db.state.backup);
+        });
+      },
+    },
+  };
+  return api;
+}
+
+async function sshFingerprint(b64: string): Promise<string> {
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bin));
+  return `SHA256:${btoa(String.fromCharCode(...h)).replace(/=+$/, '')}`;
+}
+
+async function sha256(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export const PART_STATUS_TEXT = { stock: 'Lager', lent: 'Verliehen', stolen: 'Gestohlen', defective: 'Defekt' } as const;
+export const HEALTH_TEXT = { active: 'Aktiv', warning: 'Warnung', error: 'Fehler', unknown: 'Unbekannt' } as const;
+export const PROJECT_STATUS_TEXT = { planned: 'Geplant', in_progress: 'In Arbeit', done: 'Abgeschlossen', on_hold: 'Pausiert' } as const;
+export const TICKET_STATUS_TEXT = { open: 'Offen', in_progress: 'In Bearbeitung', waiting: 'Wartet', closed: 'Abgeschlossen' } as const;
+export const SNIPPET_SCOPE_TEXT = { general: 'Allgemein', server: 'Server', instance: 'Instanz' } as const;
+const ENTITY_LABEL: Record<string, string> = {
+  contact: 'Kontakt',
+  article: 'Artikel',
+  receipt: 'Beleg',
+  project: 'Projekt',
+  task: 'Aufgabe',
+  ticket: 'Ticket',
+  file: 'Datei',
+  server: 'Server',
+  instance: 'Instanz',
+  inventory: 'Inventar',
+  snippet: 'Snippet',
+  sshkey: 'SSH-Schlüssel',
+};
+
+/** Footer-Dienste: Zuordnung aus INTEGRATION-CONTRACTS.md; Icons der Referenz, Bedeutung vorläufig (OPEN-QUESTIONS). */
+const INTEGRATIONS: Omit<ExternalServiceStatus, 'state' | 'detail'>[] = [
+  { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptime Kuma' },
+  { key: 'servers', label: 'Serverüberwachung', integration: 'Beszel' },
+  { key: 'patch', label: 'Updates', integration: 'PatchMon' },
+  { key: 'security', label: 'Sicherheit', integration: 'Wazuh / CrowdSec' },
+  { key: 'ai', label: 'KI-Assistent', integration: 'Ollama / Qwen (selbst betrieben)' },
+  { key: 'network', label: 'Netzwerk', integration: 'NetBird' },
+  { key: 'search', label: 'Suche & Statistik', integration: 'Meilisearch' },
+];

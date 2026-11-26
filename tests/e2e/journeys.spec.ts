@@ -1,0 +1,127 @@
+import { expect, test } from '@playwright/test';
+import { boot, selectOption, waitList } from './helpers';
+
+const ALEX = '00000000-0003-4000-8000-000000000001';
+const BERGWERK = '00000000-0003-4000-8000-000000000066';
+
+test('J1 Anmeldung/Abmeldung: nach Abmeldung kein Zugriff', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await expect(page.getByTestId('page-contacts')).toBeVisible();
+  await page.getByTestId('logout').click();
+  await expect(page.getByTestId('sign-in')).toBeVisible();
+  await page.goto('/#/contacts?module=start');
+  await expect(page.getByTestId('sign-in')).toBeVisible();
+  await expect(page.getByText('Simulierte Anmeldung – nur Entwicklung/Test')).toBeVisible();
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByTestId('page-contacts')).toBeVisible();
+});
+
+test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ page }) => {
+  await boot(page, 'receipts/new?module=business');
+  await page.getByTestId('field-subject').fill('Jahresabrechnung');
+  await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');
+  // R07: Rechnungsadresse (nicht Hauptsitz) wird verwendet
+  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nPostgasse 7\nCH 8049 Zürich');
+  await page.getByTestId('add-position').click();
+  await page.getByRole('menuitem', { name: 'Artikelposition' }).click();
+  await page.getByTestId('add-position').click();
+  await page.getByRole('menuitem', { name: 'Serverposition' }).click();
+  // R06: Nummer zuerst; Serverposition ohne Titelfeld
+  await expect(page.getByTestId('position-article')).toContainText('1 Artikel');
+  await expect(page.getByTestId('position-server')).toContainText('2 Server');
+  await expect(page.getByTestId('position-server').getByTestId('position-title')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('editor-title')).toHaveText('Jahresabrechnung');
+  await page.getByTestId('receipt-pdf').click();
+  await expect(page.getByTestId('pdf-issuer')).toHaveText('Eigener Betrieb GmbH');
+  await expect(page.getByTestId('pdf-recipient')).toContainText('CH 8049 Zürich');
+  await expect(page.getByTestId('pdf-recipient')).not.toContainText('Schweiz');
+});
+
+test('J3 Geräteausgabe mit Übergabeprotokoll und Rückgabe', async ({ page }) => {
+  await boot(page, 'inventory?module=business&tab=handovers');
+  await page.getByTestId('page-add').click();
+  const dlg = page.getByTestId('handover-dialog');
+  await selectOption(page, 'handover-device', 'Arbeitsplatz Toni');
+  await dlg.getByLabel('Tatsächlicher Termin').fill('2026-11-26');
+  await dlg.getByRole('radio', { name: 'Rückgabe' }).check({ force: true });
+  await page.getByTestId('handover-save').click();
+  await expect(page.getByTestId('handover-pdf')).toContainText('Übergabeprotokoll');
+  await expect(page.getByTestId('handover-pdf')).toContainText('INV-00001');
+  await page.getByTestId('handover-pdf').getByRole('button', { name: 'Schliessen' }).first().click();
+  await page.goto('/#/inventory?module=business');
+  await waitList(page);
+  await expect(page.getByRole('row', { name: /INV-00001/ })).toContainText('Lager');
+});
+
+test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts', async ({ page }) => {
+  await boot(page, `contacts/${ALEX}?module=start`);
+  const field = page.getByTestId('field-categories');
+  await field.getByRole('combobox').fill('Premium');
+  await page.getByRole('option', { name: /„Premium“ anlegen/ }).click();
+  await expect(field).toContainText('(neu)');
+  // Abbrechen → verworfen, kein Eintrag in den Nachschlagetabellen
+  await page.getByRole('button', { name: 'Abbrechen' }).click();
+  await page.getByTestId('open-lookups').click();
+  await expect(page.getByTestId('lookup-values')).not.toContainText('Premium');
+  await page.keyboard.press('Escape');
+  // Erneut und speichern → genau einmal vorhanden
+  await field.getByRole('combobox').fill('premium ');
+  await page.getByRole('option', { name: /anlegen/ }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('open-lookups').click();
+  await expect(page.getByTestId('lookup-values').getByText('premium', { exact: true })).toHaveCount(1);
+  // Duplikat über die Verwaltung wird abgewiesen
+  await page.getByTestId('lookup-new').fill('PREMIUM');
+  await page.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(page.getByTestId('lookup-error')).toContainText('existiert bereits');
+});
+
+test('J5 Datei: Drag-and-drop lädt sofort hoch und verknüpft; Fehler wird angezeigt', async ({ page }) => {
+  await boot(page, `contacts/${ALEX}?module=start`);
+  const drop = page.locator('[data-section="Dateien"]').getByTestId('file-drop');
+  const dt = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(['%PDF-1.4 test'], 'Vertrag.pdf', { type: 'application/pdf' }));
+    d.items.add(new File(['MZ'], 'virus.exe', { type: 'application/octet-stream' }));
+    return d;
+  });
+  await drop.dispatchEvent('drop', { dataTransfer: dt });
+  await expect(page.locator('[data-section="Dateien"] [data-testid="upload-item"][data-state="done"]')).toContainText('Vertrag.pdf');
+  await expect(page.locator('[data-section="Dateien"] [data-testid="upload-item"][data-state="error"]')).toContainText('nicht erlaubt');
+  await expect(page.getByTestId('record-files')).toContainText('Vertrag.pdf');
+  await page.getByTestId('editor-save').click();
+  await page.reload();
+  await expect(page.getByTestId('record-files')).toContainText('Vertrag.pdf');
+});
+
+test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({ page }) => {
+  await boot(page, `contacts/${ALEX}?module=start`);
+  await page.getByTestId('start-video').click();
+  await expect(page.getByTestId('page-meeting-call')).toBeVisible();
+  await page.clock.runFor(5 * 60_000);
+  await page.getByTestId('end-call').click();
+  await expect(page.getByTestId('contact-editor')).toBeVisible();
+  const card = page.getByTestId('activity-card').first();
+  await expect(card).toContainText('Videokonferenz');
+  await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz');
+  await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
+});
+
+test('R14: neuer Datensatz hat angemeldeten Benutzer als Verantwortlichen', async ({ page }) => {
+  await boot(page, 'contacts/new?module=start');
+  await expect(page.getByTestId('field-responsible')).toContainText('Testbenutzer');
+});
+
+test('R05: Kennzeichen getrennt, MWST neben Organisationskennzeichen', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('flag-isOwnCompany')).toBeVisible();
+  await expect(page.getByTestId('flag-isMe')).toHaveCount(0);
+  const flag = await page.getByTestId('flag-isOwnCompany').boundingBox();
+  const vat = await page.getByTestId('field-vatNumber').boundingBox();
+  expect(vat!.x).toBeGreaterThan(flag!.x + flag!.width - 1);
+  await page.goto(`/#/contacts/${ALEX}?module=start`);
+  await expect(page.getByTestId('flag-isMe')).toBeVisible();
+  await expect(page.getByTestId('flag-isOwnCompany')).toHaveCount(0);
+});

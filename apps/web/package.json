@@ -1,0 +1,25 @@
+{
+  "name": "@cmx/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --mode preview",
+    "build": "tsc -p tsconfig.json && vite build --mode production",
+    "build:preview": "vite build --mode preview --outDir dist-preview",
+    "serve:preview": "vite preview --mode preview --outDir dist-preview --port 4173 --strictPort"
+  },
+  "dependencies": {
+    "@cmx/contracts": "0.1.0",
+    "@cmx/core": "0.1.0",
+    "@heroui/react": "3.2.8",
+    "@internationalized/date": "3.12.4",
+    "@react-aria/ssr": "3.10.1",
+    "@react-aria/utils": "3.34.1",
+    "lucide-react": "1.81.0",
+    "react": "19.2.4",
+    "react-aria": "3.53.1",
+    "react-aria-components": "1.22.1",
+    "react-dom": "19.2.4"
+  }
+}

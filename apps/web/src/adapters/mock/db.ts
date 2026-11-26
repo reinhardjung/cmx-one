@@ -1,0 +1,201 @@
+/**
+ * In-Memory-Datenhaltung des Mock-Adapters.
+ * NUR für isolierte Entwicklung/Test (Modus „preview“/„test“). Wird im Produktionsbuild nicht gebündelt.
+ *
+ * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
+ * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
+ */
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview } from '@cmx/contracts';
+import * as seed from './seed';
+
+export interface MockControls {
+  /** Künstliche Latenz in ms. */
+  latency: number;
+  /** Fehlersimulation: 'none' | 'lists' (Lesezugriffe schlagen fehl) | 'save' (Speichern schlägt fehl). */
+  failure: 'none' | 'lists' | 'save';
+  /** Leere Listen simulieren. */
+  empty: boolean;
+  /** Simulierte Rolle des angemeldeten Benutzers. */
+  role: Role;
+  /** Externe Dienste (Backup, Monitoring …) erreichbar? */
+  servicesDown: boolean;
+  /** Angemeldet? (Mock-Anmeldung) */
+  signedIn: boolean;
+}
+
+export const DEFAULT_CONTROLS: MockControls = {
+  latency: 120,
+  failure: 'none',
+  empty: false,
+  role: 'admin',
+  servicesDown: false,
+  signedIn: true,
+};
+
+export type Collections = {
+  contacts: typeof seed.contacts;
+  articles: typeof seed.articles;
+  receipts: typeof seed.receipts;
+  bankAccounts: typeof seed.bankAccounts;
+  transactions: typeof seed.transactions;
+  inventory: typeof seed.inventory;
+  devices: typeof seed.devices;
+  handovers: typeof seed.handovers;
+  files: typeof seed.files;
+  projects: typeof seed.projects;
+  tasks: typeof seed.tasks;
+  tickets: typeof seed.tickets;
+  servers: typeof seed.servers;
+  instances: typeof seed.instances;
+  snippets: typeof seed.snippets;
+  sshKeys: typeof seed.sshKeys;
+};
+
+export interface DbState {
+  collections: Collections;
+  lookups: LookupValue[];
+  audit: AuditEntry[];
+  notifications: Notification[];
+  settings: SystemSettings;
+  preferences: UserPreferences;
+  customFields: CustomFieldDefinition[];
+  camtImports: CamtImport[];
+  counters: { inventory: number; receipt: Record<string, number> };
+  vault: { configured: boolean; unlocked: boolean; hash: string | null };
+  backup: BackupOverview;
+}
+
+const clone = <T,>(v: T): T => structuredClone(v);
+
+export function initialState(): DbState {
+  return {
+    collections: clone({
+      contacts: seed.contacts,
+      articles: seed.articles,
+      receipts: seed.receipts,
+      bankAccounts: seed.bankAccounts,
+      transactions: seed.transactions,
+      inventory: seed.inventory,
+      devices: seed.devices,
+      handovers: seed.handovers,
+      files: seed.files,
+      projects: seed.projects,
+      tasks: seed.tasks,
+      tickets: seed.tickets,
+      servers: seed.servers,
+      instances: seed.instances,
+      snippets: seed.snippets,
+      sshKeys: seed.sshKeys,
+    }),
+    lookups: clone(seed.lookups),
+    audit: [],
+    notifications: [
+      { id: seed.sid(20, 1), at: '2026-11-25T08:00:00.000Z', title: 'Server „Staging“ meldet Fehler', body: 'RAM 94 %, Festplatte 92 % (simulierte Überwachung).', read: false, href: '#/servers?module=server' },
+      { id: seed.sid(20, 2), at: '2026-11-24T16:30:00.000Z', title: 'Beleg ENT-02 wartet auf Prüfung', body: 'Hosting Übersicht für Bergwerk Studio.', read: false, href: '#/receipts?module=business' },
+      { id: seed.sid(20, 3), at: '2026-11-20T10:00:00.000Z', title: 'Willkommen in CMX One', body: 'Dies ist die Frontend Edition mit simulierten Daten.', read: true, href: null },
+    ],
+    settings: {
+      dateFormat: 'dd.MM.yyyy',
+      defaultCurrency: 'CHF',
+      defaultCountries: [
+        { code: 'CH', name: 'Schweiz', currency: 'CHF' },
+        { code: 'LI', name: 'Liechtenstein', currency: 'CHF' },
+        { code: 'DE', name: 'Deutschland', currency: 'EUR' },
+        { code: 'AT', name: 'Österreich', currency: 'EUR' },
+        { code: 'EE', name: 'Estland', currency: 'EUR' },
+        { code: 'FR', name: 'Frankreich', currency: 'EUR' },
+        { code: 'IT', name: 'Italien', currency: 'EUR' },
+      ],
+      storageQuotaBytes: 100 * 1024 ** 3,
+      storageUsedBytes: Math.round(105.6 * 1024 ** 2),
+    },
+    preferences: { theme: 'system', hiddenModules: [], hiddenTiles: [], listColumns: {}, listView: {} },
+    customFields: [],
+    camtImports: [],
+    counters: { inventory: seed.inventory.length, receipt: {} },
+    vault: { configured: false, unlocked: false, hash: null },
+    backup: {
+      repository: 'Kopia · S3-kompatibler Speicher (simuliert)',
+      lastRunAt: '2026-11-26T02:00:00.000Z',
+      snapshots: [
+        { id: seed.sid(21, 3), at: '2026-11-26T02:00:00.000Z', sizeBytes: 812 * 1024 ** 2, source: 'Datenbank + Dateien', status: 'ok' },
+        { id: seed.sid(21, 2), at: '2026-11-25T02:00:00.000Z', sizeBytes: 809 * 1024 ** 2, source: 'Datenbank + Dateien', status: 'ok' },
+        { id: seed.sid(21, 1), at: '2026-11-24T02:00:00.000Z', sizeBytes: 0, source: 'Datenbank + Dateien', status: 'failed' },
+      ],
+    },
+  };
+}
+
+const STATE_KEY = 'cmx.mock.state.v1';
+const CONTROLS_KEY = 'cmx.mock.controls.v1';
+
+function safeStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export class MockDb {
+  state: DbState;
+  controls: MockControls;
+  private listeners = new Set<() => void>();
+
+  constructor() {
+    const ss = safeStorage();
+    let st: DbState | null = null;
+    let ctl: MockControls | null = null;
+    try {
+      const raw = ss?.getItem(STATE_KEY);
+      if (raw) st = JSON.parse(raw) as DbState;
+      const rawC = ss?.getItem(CONTROLS_KEY);
+      if (rawC) ctl = { ...DEFAULT_CONTROLS, ...(JSON.parse(rawC) as Partial<MockControls>) };
+    } catch {
+      st = null;
+    }
+    this.state = st ?? initialState();
+    this.controls = ctl ?? { ...DEFAULT_CONTROLS };
+  }
+
+  persist() {
+    const ss = safeStorage();
+    try {
+      // Objekt-URLs sind nach Reload ungültig → nicht persistieren
+      const copy = { ...this.state, collections: { ...this.state.collections, files: this.state.collections.files.map((f) => (f.previewUrl?.startsWith('blob:') ? { ...f, previewUrl: null } : f)) } };
+      ss?.setItem(STATE_KEY, JSON.stringify(copy));
+      ss?.setItem(CONTROLS_KEY, JSON.stringify(this.controls));
+    } catch {
+      /* Speicher voll / nicht verfügbar – Mock läuft im Speicher weiter */
+    }
+    this.listeners.forEach((l) => l());
+  }
+
+  setControls(patch: Partial<MockControls>) {
+    this.controls = { ...this.controls, ...patch };
+    this.persist();
+  }
+
+  reset() {
+    this.state = initialState();
+    this.persist();
+  }
+
+  subscribe(fn: () => void) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Atomare Ausführung: bei Fehler vollständiger Rollback (simuliert DB-Transaktion). */
+  transaction<R>(fn: () => R): R {
+    const snapshot = structuredClone(this.state);
+    try {
+      const r = fn();
+      this.persist();
+      return r;
+    } catch (e) {
+      this.state = snapshot;
+      throw e;
+    }
+  }
+}

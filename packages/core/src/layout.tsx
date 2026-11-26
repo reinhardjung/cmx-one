@@ -1,0 +1,250 @@
+import type { ReactNode } from 'react';
+import { Button, IconButton } from './controls';
+import { ArrowLeft, LayoutGrid, Plus, Trash2, type LucideIcon } from './icons';
+import { cx } from './util';
+
+/** Seitenkopf einer Liste (Referenz Kontakte): Symbol, Titel, „+“, Untertitel. */
+export function PageHeader({
+  title,
+  subtitle,
+  onAdd,
+  addLabel,
+  icon: Icon = LayoutGrid,
+  actions,
+  badge,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  onAdd?: () => void;
+  addLabel?: string;
+  icon?: LucideIcon;
+  actions?: ReactNode;
+  badge?: ReactNode;
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-3">
+          <Icon size={20} className="text-[var(--muted)] shrink-0" aria-hidden />
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate">{title}</h1>
+          {badge}
+          {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} data-testid="page-add" /> : null}
+        </div>
+        {subtitle ? <p className="mt-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** Kopf einer Ganzseiten-Bearbeitung (Referenz Kontakteditor). */
+export function EditorHeader({
+  title,
+  subtitle,
+  onBack,
+  onCancel,
+  onSave,
+  saving,
+  canSave = true,
+  extraActions,
+  status,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  onBack: () => void;
+  onCancel: () => void;
+  onSave?: () => void;
+  saving?: boolean;
+  canSave?: boolean;
+  extraActions?: ReactNode;
+  status?: ReactNode;
+}) {
+  return (
+    <div className="sticky top-0 z-20 -mx-4 md:-mx-6 px-4 md:px-6 py-3 mb-4 bg-[var(--background)]/95 backdrop-blur flex flex-wrap items-center gap-3 justify-between">
+      <div className="flex items-center gap-3 min-w-0">
+        <IconButton icon={ArrowLeft} label="Zurück zur Liste" onPress={onBack} />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight truncate" data-testid="editor-title">
+            {title}
+          </h1>
+          {subtitle ? <p className="text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}
+        </div>
+      </div>
+      <div className="flex items-center gap-1 flex-wrap justify-end">
+        {status}
+        {extraActions}
+        <Button variant="outline" onPress={onCancel} className="ml-1">
+          Abbrechen
+        </Button>
+        {onSave ? (
+          <Button variant="primary" onPress={onSave} isPending={saving} isDisabled={!canSave} data-testid="editor-save">
+            {saving ? 'Speichert …' : 'Speichern'}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Karte mit Titelzeile (Editorabschnitt). */
+export function SectionCard({
+  title,
+  icon: Icon,
+  warm,
+  onAdd,
+  addLabel,
+  actions,
+  children,
+  className,
+  id,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  warm?: boolean;
+  onAdd?: () => void;
+  addLabel?: string;
+  actions?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  id?: string;
+}) {
+  return (
+    <section className={cx('cmx-card p-4 md:p-5', className)} aria-labelledby={id ? `${id}-h` : undefined} data-section={title}>
+      <div className={cx('flex items-center justify-between gap-2', children ? 'mb-4' : undefined)}>
+        <div className="flex items-center gap-3 min-w-0">
+          {Icon ? (
+            <span
+              className={cx(
+                'size-9 rounded-xl grid place-items-center shrink-0',
+                warm ? 'bg-[var(--cmx-icon-tile-warm)] text-[var(--cmx-icon-warm)]' : 'bg-[var(--cmx-icon-tile)] text-[var(--accent)]',
+              )}
+              aria-hidden
+            >
+              <Icon size={18} />
+            </span>
+          ) : null}
+          <h2 id={id ? `${id}-h` : undefined} className="text-lg font-semibold truncate">
+            {title}
+          </h2>
+        </div>
+        <div className="flex items-center gap-1">
+          {actions}
+          {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title} hinzufügen`} onPress={onAdd} variant="outline" size="sm" /> : null}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Wiederholbarer Unterdatensatz (Ansprechpartner, Adresse, Variante, Position …). */
+export function SubCard({
+  title,
+  icon: Icon,
+  isDefault,
+  onRemove,
+  removeLabel,
+  actions,
+  children,
+  className,
+  testId,
+}: {
+  title: ReactNode;
+  icon?: LucideIcon;
+  isDefault?: boolean;
+  onRemove?: () => void;
+  removeLabel?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <div className={cx('cmx-subcard p-3 md:p-4', className)} data-testid={testId}>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0 font-semibold text-sm">
+          {Icon ? <Icon size={16} className="text-[var(--accent)] shrink-0" aria-hidden /> : null}
+          <span className="truncate">{title}</span>
+          {isDefault ? <span className="rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] px-2 py-0.5 font-medium">Standard</span> : null}
+          {actions}
+        </div>
+        {onRemove ? <IconButton icon={Trash2} label={removeLabel ?? 'Entfernen'} onPress={onRemove} size="sm" /> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Responsives Formularraster. */
+export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 | 4 | 5 | 6; children: ReactNode; className?: string }) {
+  const map: Record<number, string> = {
+    1: 'grid-cols-1',
+    2: 'grid-cols-1 sm:grid-cols-2',
+    3: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
+    4: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+    5: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5',
+    6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
+  };
+  return <div className={cx('grid gap-x-3 gap-y-3', map[cols], className)}>{children}</div>;
+}
+
+/** Kennzahlkachel (Dashboard, Aufgaben, Support). */
+export function StatTile({
+  value,
+  label,
+  hint,
+  icon: Icon,
+  onRemove,
+  onPress,
+  testId,
+}: {
+  value: ReactNode;
+  label: string;
+  hint?: ReactNode;
+  icon?: LucideIcon;
+  onRemove?: () => void;
+  onPress?: () => void;
+  testId?: string;
+}) {
+  const body = (
+    <>
+      {Icon ? (
+        <span className="size-9 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] mb-3" aria-hidden>
+          <Icon size={18} />
+        </span>
+      ) : null}
+      <div className="text-3xl font-semibold tabular-nums">{value}</div>
+      <div className="mt-2 font-semibold text-sm">{label}</div>
+      {hint ? <div className="mt-1 text-xs text-[var(--muted)]">{hint}</div> : null}
+    </>
+  );
+  return (
+    <div className="cmx-card relative p-5 min-w-0" data-testid={testId}>
+      {onPress ? (
+        <button type="button" onClick={onPress} className="text-left w-full rounded-lg focus-visible:outline-2" aria-label={`${label} öffnen`}>
+          {body}
+        </button>
+      ) : (
+        body
+      )}
+      {onRemove ? (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Kachel ${label} ausblenden`}
+          className="absolute top-3 right-3 size-7 rounded-full border border-[var(--border)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)]"
+        >
+          ×
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div role="toolbar" className={cx('flex flex-wrap items-center justify-end gap-2', className)}>
+      {children}
+    </div>
+  );
+}

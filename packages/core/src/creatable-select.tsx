@@ -1,0 +1,246 @@
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, ChevronDown, Plus, X } from './icons';
+import { cx, newId } from './util';
+
+export interface CreatableOption {
+  id: string;
+  label: string;
+}
+
+export interface PendingValue {
+  tempId: string;
+  type: string;
+  label: string;
+}
+
+export const TEMP_PREFIX = 'tmp:';
+export const isTempId = (id: string | null | undefined): boolean => !!id && id.startsWith(TEMP_PREFIX);
+
+const norm = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-CH');
+
+export interface CreatableSelectProps {
+  label?: ReactNode;
+  /** Nachschlagetyp, z. B. 'contact.category'. */
+  type: string;
+  options: CreatableOption[];
+  /** Vorgemerkte, noch nicht gespeicherte Werte (formularweit). */
+  pending: PendingValue[];
+  onPendingChange: (p: PendingValue[]) => void;
+  multiple?: boolean;
+  value: string[] | string | null;
+  onChange: (v: string[] | string | null) => void;
+  /** Recht zum Anlegen neuer Werte (serverseitig erneut geprüft). */
+  canCreate: boolean;
+  placeholder?: string;
+  error?: string | null;
+  className?: string;
+  isDisabled?: boolean;
+  'data-testid'?: string;
+}
+
+/**
+ * Zentrale Creatable-Select-Komponente (R13).
+ * - Neue Werte werden nur vorgemerkt (tmp:-ID) und erst beim erfolgreichen Speichern des Hauptformulars angelegt.
+ * - Gleichwertige Werte (normalisiert) werden wiederverwendet statt doppelt angelegt.
+ * - ARIA-Combobox mit Tastaturbedienung (Pfeile, Enter, Escape, Backspace).
+ */
+export function CreatableSelect({
+  label,
+  type,
+  options,
+  pending,
+  onPendingChange,
+  multiple,
+  value,
+  onChange,
+  canCreate,
+  placeholder,
+  error,
+  className,
+  isDisabled,
+  ...rest
+}: CreatableSelectProps) {
+  const id = useId();
+  const listId = `${id}-list`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+
+  const pendingOfType = pending.filter((p) => p.type === type);
+  const all: CreatableOption[] = useMemo(
+    () => [...options, ...pendingOfType.map((p) => ({ id: p.tempId, label: p.label }))],
+    [options, pendingOfType],
+  );
+  const selectedIds: string[] = multiple ? ((value as string[] | null) ?? []) : value ? [value as string] : [];
+  const selected = selectedIds.map((sid) => all.find((o) => o.id === sid)).filter(Boolean) as CreatableOption[];
+
+  const q = norm(query);
+  const filtered = all.filter((o) => (!q || norm(o.label).includes(q)) && (!multiple || !selectedIds.includes(o.id)));
+  const exact = q ? all.find((o) => norm(o.label) === q) : undefined;
+  const showCreate = canCreate && !!q && !exact;
+  const entries: Array<{ kind: 'opt'; opt: CreatableOption } | { kind: 'create'; label: string }> = [
+    ...filtered.map((opt) => ({ kind: 'opt' as const, opt })),
+    ...(showCreate ? [{ kind: 'create' as const, label: query.trim().replace(/\s+/g, ' ') }] : []),
+  ];
+
+  const choose = (optId: string) => {
+    if (multiple) onChange([...selectedIds.filter((x) => x !== optId), optId]);
+    else {
+      onChange(optId);
+      setOpen(false);
+    }
+    setQuery('');
+    setActive(0);
+  };
+
+  const create = (lbl: string) => {
+    // Gleichwertiger vorgemerkter Wert vorhanden? → wiederverwenden
+    const existing = all.find((o) => norm(o.label) === norm(lbl));
+    if (existing) return choose(existing.id);
+    const p: PendingValue = { tempId: `${TEMP_PREFIX}${newId()}`, type, label: lbl };
+    onPendingChange([...pending, p]);
+    choose(p.tempId);
+  };
+
+  const remove = (optId: string) => {
+    if (multiple) onChange(selectedIds.filter((x) => x !== optId));
+    else onChange(null);
+    // Nicht mehr verwendete vorgemerkte Werte verwerfen
+    if (isTempId(optId)) onPendingChange(pending.filter((p) => p.tempId !== optId));
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => Math.min(a + 1, Math.max(entries.length - 1, 0)));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, 0));
+    } else if (e.key === 'Enter') {
+      if (!open) return;
+      e.preventDefault();
+      const en = entries[active];
+      if (!en) return;
+      if (en.kind === 'opt') choose(en.opt.id);
+      else create(en.label);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    } else if (e.key === 'Backspace' && !query && selectedIds.length) {
+      remove(selectedIds[selectedIds.length - 1]!);
+    }
+  };
+
+  const activeId = open && entries[active] ? `${id}-opt-${active}` : undefined;
+
+  return (
+    <div className={cx('min-w-0 relative', className)} data-testid={rest['data-testid']}>
+      {label !== undefined ? (
+        <label htmlFor={`${id}-input`} className="cmx-label">
+          {label}
+        </label>
+      ) : null}
+      <div
+        className={cx('cmx-field relative flex flex-wrap items-center gap-1 py-1 cursor-text', isDisabled && 'opacity-60')}
+        aria-invalid={!!error || undefined}
+        onClick={() => {
+          if (isDisabled) return;
+          inputRef.current?.focus();
+          setOpen(true);
+        }}
+      >
+        {selected.map((o) =>
+          multiple ? (
+            <span key={o.id} className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)] px-2 py-0.5 text-xs font-medium">
+              {o.label}
+              {isTempId(o.id) ? <span className="opacity-70">(neu)</span> : null}
+              <button type="button" aria-label={`${o.label} entfernen`} onClick={(e) => (e.stopPropagation(), remove(o.id))} disabled={isDisabled}>
+                <X size={12} aria-hidden />
+              </button>
+            </span>
+          ) : null,
+        )}
+        {!multiple && selected[0] && !query ? (
+          <span className="absolute left-3 right-8 truncate text-sm pointer-events-none" data-testid="creatable-value">
+            {selected[0].label}
+            {isTempId(selected[0].id) ? <span className="text-[var(--muted)]"> (neu)</span> : null}
+          </span>
+        ) : null}
+        <input
+          ref={inputRef}
+          id={`${id}-input`}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          disabled={isDisabled}
+          className="flex-1 min-w-16 bg-transparent outline-none text-sm h-7"
+          placeholder={!multiple && selected[0] ? '' : selected.length ? '' : placeholder}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+            setActive(0);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onKeyDown={onKeyDown}
+        />
+        {!multiple && selected[0] && !isDisabled ? (
+          <button type="button" aria-label="Auswahl entfernen" className="text-[var(--muted)]" onClick={(e) => (e.stopPropagation(), remove(selected[0]!.id))}>
+            <X size={14} aria-hidden />
+          </button>
+        ) : (
+          <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
+        )}
+      </div>
+      {open && !isDisabled ? (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-multiselectable={multiple || undefined}
+          className="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg"
+        >
+          {entries.length === 0 ? (
+            <li className="px-3 py-2 text-sm text-[var(--muted)]">{canCreate ? 'Wert eingeben, um ihn anzulegen' : 'Keine Treffer'}</li>
+          ) : (
+            entries.map((en, i) => (
+              <li
+                key={en.kind === 'opt' ? en.opt.id : '__create'}
+                id={`${id}-opt-${i}`}
+                role="option"
+                aria-selected={en.kind === 'opt' && selectedIds.includes(en.opt.id)}
+                className={cx('flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer', i === active && 'bg-[var(--default)]')}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => (en.kind === 'opt' ? choose(en.opt.id) : create(en.label))}
+              >
+                {en.kind === 'opt' ? (
+                  <>
+                    <span className="flex-1">{en.opt.label}</span>
+                    {isTempId(en.opt.id) ? <span className="text-xs text-[var(--muted)]">vorgemerkt</span> : null}
+                    {selectedIds.includes(en.opt.id) ? <Check size={14} aria-hidden /> : null}
+                  </>
+                ) : (
+                  <>
+                    <Plus size={14} className="text-[var(--accent)]" aria-hidden />
+                    <span>
+                      „{en.label}“ anlegen <span className="text-xs text-[var(--muted)]">(beim Speichern)</span>
+                    </span>
+                  </>
+                )}
+              </li>
+            ))
+          )}
+        </ul>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

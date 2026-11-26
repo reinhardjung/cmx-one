@@ -1,0 +1,386 @@
+import {
+  Button as HButton,
+  Checkbox as HCheckbox,
+  Label,
+  ListBox,
+  Radio,
+  RadioGroup as HRadioGroup,
+  Select as HSelect,
+  Switch as HSwitch,
+  Tooltip,
+} from '@heroui/react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
+import type { LucideIcon } from './icons';
+import { cx } from './util';
+
+/* ------------------------------------------------------------------------------------------
+ * Buttons
+ * ---------------------------------------------------------------------------------------- */
+
+export type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'outline' | 'danger' | 'danger-soft';
+
+export interface ButtonProps {
+  children?: ReactNode;
+  variant?: ButtonVariant;
+  size?: 'sm' | 'md' | 'lg';
+  icon?: LucideIcon;
+  onPress?: () => void;
+  isDisabled?: boolean;
+  isPending?: boolean;
+  type?: 'button' | 'submit' | 'reset';
+  className?: string;
+  'aria-label'?: string;
+  'data-testid'?: string;
+  form?: string;
+}
+
+/** Standardbutton (HeroUI). Primäraktionen: variant="primary". */
+export function Button({ children, variant = 'outline', size = 'md', icon: Icon, onPress, isDisabled, isPending, type = 'button', className, ...rest }: ButtonProps) {
+  return (
+    <HButton
+      variant={variant}
+      size={size}
+      onPress={onPress}
+      isDisabled={isDisabled || isPending}
+      type={type}
+      className={cx(variant === 'outline' && 'bg-[var(--surface)]', 'font-medium', className)}
+      {...rest}
+    >
+      {Icon ? <Icon size={16} aria-hidden /> : null}
+      {children}
+    </HButton>
+  );
+}
+
+export interface IconButtonProps {
+  icon: LucideIcon;
+  label: string;
+  onPress?: () => void;
+  variant?: 'ghost' | 'outline' | 'tertiary' | 'primary';
+  size?: 'sm' | 'md';
+  isDisabled?: boolean;
+  isActive?: boolean;
+  tooltip?: boolean;
+  className?: string;
+  badge?: number;
+  'data-testid'?: string;
+}
+
+/** Symbolschaltfläche mit Pflicht-Beschriftung (Screenreader) und Tooltip. */
+export function IconButton({ icon: Icon, label, onPress, variant = 'ghost', size = 'md', isDisabled, isActive, tooltip = true, className, badge, ...rest }: IconButtonProps) {
+  const btn = (
+    <HButton
+      isIconOnly
+      aria-label={label}
+      aria-pressed={isActive === undefined ? undefined : isActive}
+      variant={variant}
+      size={size}
+      onPress={onPress}
+      isDisabled={isDisabled}
+      className={cx(
+        'relative',
+        variant === 'outline' && 'bg-[var(--surface)] border-[var(--border)]',
+        isActive && 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)]',
+        className,
+      )}
+      {...rest}
+    >
+      <Icon size={size === 'sm' ? 16 : 18} aria-hidden />
+      {badge ? (
+        <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-[var(--danger)] text-[10px] leading-4 text-white text-center" aria-hidden>
+          {badge > 99 ? '99+' : badge}
+        </span>
+      ) : null}
+    </HButton>
+  );
+  if (!tooltip) return btn;
+  return (
+    <Tooltip delay={500} closeDelay={0}>
+      <Tooltip.Trigger>{btn}</Tooltip.Trigger>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Felder – einheitliche Beschriftung, Pflichtkennzeichnung, Fehlertext, ARIA-Verknüpfung
+ * ---------------------------------------------------------------------------------------- */
+
+interface FieldShellProps {
+  label?: ReactNode;
+  required?: boolean;
+  error?: string | null;
+  hint?: ReactNode;
+  labelAction?: ReactNode;
+  className?: string;
+  children: (ids: { inputId: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
+}
+
+export function FieldShell({ label, required, error, hint, labelAction, className, children }: FieldShellProps) {
+  const id = useId();
+  const inputId = `f${id}`;
+  const errId = error ? `${inputId}-err` : undefined;
+  const hintId = hint ? `${inputId}-hint` : undefined;
+  const describedBy = [errId, hintId].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className={cx('min-w-0', className)}>
+      {label !== undefined ? (
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor={inputId} className="cmx-label">
+            {label}
+            {required ? <span aria-hidden className="ms-0.5 text-[var(--danger)]">*</span> : null}
+          </label>
+          {labelAction}
+        </div>
+      ) : null}
+      {children({ inputId, describedBy, invalid: !!error })}
+      {hint ? (
+        <p id={hintId} className="mt-1 text-xs text-[var(--muted)]">
+          {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={errId} role="alert" className="mt-1 text-xs text-[var(--danger)]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+type NativeInputProps = Omit<ComponentProps<'input'>, 'onChange' | 'value' | 'type'>;
+
+export interface TextFieldProps extends NativeInputProps {
+  label?: ReactNode;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | null;
+  hint?: ReactNode;
+  required?: boolean;
+  type?: 'text' | 'email' | 'tel' | 'url' | 'password' | 'search' | 'date' | 'time' | 'month' | 'number';
+  labelAction?: ReactNode;
+  fieldClassName?: string;
+  endContent?: ReactNode;
+}
+
+/** Text-, E-Mail-, Datums-, Zeit- und Zahlenfeld (native Eingabe für robuste Tastatur-/Mobilbedienung). */
+export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
+  return (
+    <FieldShell label={label} required={required} error={error} hint={hint} labelAction={labelAction} className={className}>
+      {({ inputId, describedBy, invalid }) => (
+        <div className="relative">
+          <input
+            id={inputId}
+            type={type}
+            className={cx('cmx-field', endContent ? 'pr-10' : undefined, fieldClassName)}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
+            aria-required={required || undefined}
+            {...rest}
+          />
+          {endContent ? <div className="absolute inset-y-0 right-1 flex items-center">{endContent}</div> : null}
+        </div>
+      )}
+    </FieldShell>
+  );
+}
+
+export interface NumberFieldProps extends Omit<TextFieldProps, 'value' | 'onChange' | 'type'> {
+  value: number | null;
+  onChange: (v: number | null) => void;
+  step?: number;
+}
+
+export function NumberField({ value, onChange, step = 0.01, ...rest }: NumberFieldProps) {
+  return (
+    <TextField
+      {...rest}
+      type="text"
+      inputMode="decimal"
+      step={step}
+      value={value == null ? '' : String(value)}
+      onChange={(v) => {
+        const t = v.replace(/'/g, '').replace(',', '.').trim();
+        if (t === '' || t === '-') return onChange(null);
+        const n = Number(t);
+        if (!Number.isNaN(n)) onChange(n);
+      }}
+    />
+  );
+}
+
+export interface TextAreaProps extends Omit<ComponentProps<'textarea'>, 'onChange' | 'value'> {
+  label?: ReactNode;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | null;
+  hint?: ReactNode;
+  required?: boolean;
+}
+
+export function TextArea({ label, value, onChange, error, hint, required, className, rows = 3, ...rest }: TextAreaProps) {
+  return (
+    <FieldShell label={label} required={required} error={error} hint={hint} className={className}>
+      {({ inputId, describedBy, invalid }) => (
+        <textarea
+          id={inputId}
+          rows={rows}
+          className="cmx-field"
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          {...rest}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+export interface Option<V extends string = string> {
+  value: V;
+  label: string;
+  description?: string;
+}
+
+export interface SelectFieldProps<V extends string> {
+  label?: ReactNode;
+  value: V | null;
+  onChange: (v: V | null) => void;
+  options: Option<V>[];
+  placeholder?: string;
+  error?: string | null;
+  required?: boolean;
+  isDisabled?: boolean;
+  className?: string;
+  allowEmpty?: boolean;
+  'aria-label'?: string;
+  'data-testid'?: string;
+  renderValue?: (o: Option<V>) => ReactNode;
+}
+
+/** Auswahlliste (HeroUI Select / React Aria ListBox): Tastatur, Typeahead, Screenreader. */
+export function SelectField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, ...rest }: SelectFieldProps<V>) {
+  const items = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
+  return (
+    <div className={cx('min-w-0', className)}>
+      <HSelect
+        className="w-full"
+        placeholder={placeholder}
+        selectedKey={value ?? null}
+        onSelectionChange={(k) => onChange(k == null || k === '__none__' ? null : (String(k) as V))}
+        isDisabled={isDisabled}
+        isRequired={required}
+        isInvalid={!!error}
+        aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
+        data-testid={rest['data-testid']}
+      >
+        {label !== undefined ? (
+          <Label className="cmx-label">{label}</Label>
+        ) : null}
+        <HSelect.Trigger className="cmx-field flex items-center justify-between text-left">
+          <HSelect.Value>
+            {({ selectedText, isPlaceholder }) => {
+              if (isPlaceholder) return <span className="text-[var(--muted)]">{placeholder}</span>;
+              const o = options.find((x) => x.value === value);
+              return o && renderValue ? renderValue(o) : <span className="truncate">{selectedText}</span>;
+            }}
+          </HSelect.Value>
+          <HSelect.Indicator />
+        </HSelect.Trigger>
+        <HSelect.Popover>
+          <ListBox>
+            {items.map((o) => (
+              <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+                {o.label}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </HSelect.Popover>
+      </HSelect>
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export interface CheckboxProps {
+  label: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  isDisabled?: boolean;
+  className?: string;
+  isIndeterminate?: boolean;
+  hideLabel?: boolean;
+  'data-testid'?: string;
+}
+
+export function Checkbox({ label, checked, onChange, isDisabled, className, isIndeterminate, hideLabel, ...rest }: CheckboxProps) {
+  return (
+    <HCheckbox
+      isSelected={checked}
+      onChange={onChange}
+      isDisabled={isDisabled}
+      isIndeterminate={isIndeterminate}
+      className={cx('inline-flex items-center gap-2', className)}
+      aria-label={hideLabel && typeof label === 'string' ? label : undefined}
+      data-testid={rest['data-testid']}
+    >
+      <HCheckbox.Content>
+        <HCheckbox.Control className="rounded-[5px]">
+          <HCheckbox.Indicator />
+        </HCheckbox.Control>
+        {hideLabel ? null : <Label className="text-sm font-normal cursor-pointer">{label}</Label>}
+      </HCheckbox.Content>
+    </HCheckbox>
+  );
+}
+
+export interface RadioGroupProps<V extends string> {
+  label: ReactNode;
+  value: V;
+  onChange: (v: V) => void;
+  options: Option<V>[];
+  orientation?: 'horizontal' | 'vertical';
+  className?: string;
+  isDisabled?: boolean;
+}
+
+export function RadioGroup<V extends string>({ label, value, onChange, options, orientation = 'horizontal', className, isDisabled }: RadioGroupProps<V>) {
+  return (
+    <HRadioGroup value={value} onChange={(v) => onChange(v as V)} orientation={orientation} className={cx('flex flex-col gap-2', className)} isDisabled={isDisabled}>
+      <Label className="cmx-label mb-0">{label}</Label>
+      <div className={cx('flex gap-x-4 gap-y-2', orientation === 'horizontal' ? 'flex-row flex-wrap' : 'flex-col')}>
+        {options.map((o) => (
+          <Radio key={o.value} value={o.value} className="inline-flex items-center gap-1.5">
+            <Radio.Content>
+              <Radio.Control>
+                <Radio.Indicator />
+              </Radio.Control>
+              <Label className="text-sm font-normal cursor-pointer">{o.label}</Label>
+            </Radio.Content>
+          </Radio>
+        ))}
+      </div>
+    </HRadioGroup>
+  );
+}
+
+export function SwitchField({ label, checked, onChange, isDisabled }: { label: ReactNode; checked: boolean; onChange: (v: boolean) => void; isDisabled?: boolean }) {
+  return (
+    <HSwitch isSelected={checked} onChange={onChange} isDisabled={isDisabled} className="inline-flex items-center gap-2">
+      <HSwitch.Content>
+        <HSwitch.Control>
+          <HSwitch.Thumb />
+        </HSwitch.Control>
+        <Label className="text-sm font-normal">{label}</Label>
+      </HSwitch.Content>
+    </HSwitch>
+  );
+}

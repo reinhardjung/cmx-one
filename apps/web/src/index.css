@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+@import '@heroui/styles';
+@import '@cmx/core/styles.css';
+
+@source '../../../packages/core/src';
+
+@custom-variant dark (&:where(.dark, .dark *));

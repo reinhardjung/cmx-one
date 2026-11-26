@@ -1,0 +1,130 @@
+import { isApiError, type RecordMeta, type ResourceService } from '@cmx/contracts';
+import { notify, type PendingValue } from '@cmx/core';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useApp } from '../../app/context';
+import { errorMessage, useUnsavedGuard, type LoadStatus } from '../../app/hooks';
+
+const META_KEYS = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived'] as const;
+
+export function stripMeta<T extends RecordMeta>(r: T): Omit<T, keyof RecordMeta> {
+  const c = { ...r } as Record<string, unknown>;
+  for (const k of META_KEYS) delete c[k];
+  return c as Omit<T, keyof RecordMeta>;
+}
+
+/**
+ * Gemeinsame Editorlogik: Laden, Entwurf, „ungespeichert“-Schutz, vorgemerkte Nachschlagewerte (R13),
+ * Speichern mit optimistischer Sperre, Feld- und Konfliktfehler.
+ */
+export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, id: string | 'new', empty: () => I) {
+  const { refreshLookups } = useApp();
+  const isNew = id === 'new';
+  const [record, setRecord] = useState<T | null>(null);
+  const [draft, setDraft] = useState<I>(empty);
+  const [initial, setInitial] = useState<string>('');
+  const [status, setStatus] = useState<LoadStatus>(isNew ? 'ready' : 'loading');
+  const [loadError, setLoadError] = useState('');
+  const [pending, setPending] = useState<PendingValue[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [conflict, setConflict] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    if (isNew) {
+      const e = empty();
+      setDraft(e);
+      setInitial(JSON.stringify(e));
+      setRecord(null);
+      setStatus('ready');
+      return;
+    }
+    setStatus('loading');
+    svc.get(id).then(
+      (r) => {
+        if (!alive) return;
+        const d = stripMeta(r) as unknown as I;
+        setRecord(r);
+        setDraft(d);
+        setInitial(JSON.stringify(d));
+        setStatus('ready');
+      },
+      (e) => {
+        if (!alive) return;
+        setLoadError(errorMessage(e));
+        setStatus(isApiError(e) && e.code === 'forbidden' ? 'forbidden' : 'error');
+      },
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, tick]);
+
+  const dirty = useMemo(() => JSON.stringify(draft) !== initial || pending.length > 0, [draft, initial, pending]);
+  useUnsavedGuard(dirty);
+
+  const update = useCallback((patch: Partial<I> | ((d: I) => I)) => {
+    setDraft((d) => (typeof patch === 'function' ? (patch as (d: I) => I)(d) : { ...d, ...patch }));
+  }, []);
+
+  const save = useCallback(
+    async (override?: I): Promise<T | null> => {
+      setSaving(true);
+      setFieldErrors({});
+      try {
+        const saved = await svc.save({
+          id: record?.id,
+          expectedVersion: record?.version,
+          data: override ?? draft,
+          pendingLookups: pending.map((p) => ({ tempId: p.tempId, type: p.type, label: p.label })),
+        });
+        const d = stripMeta(saved) as unknown as I;
+        if (pending.length) await refreshLookups();
+        setRecord(saved);
+        setDraft(d);
+        setInitial(JSON.stringify(d));
+        setPending([]);
+        setConflict(false);
+        notify.success('Gespeichert');
+        return saved;
+      } catch (e) {
+        if (isApiError(e)) {
+          if (e.code === 'conflict') setConflict(true);
+          if (e.fieldErrors.length) setFieldErrors(Object.fromEntries(e.fieldErrors.map((f) => [f.field, f.message])));
+        }
+        notify.error('Speichern fehlgeschlagen', errorMessage(e));
+        return null;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [svc, record, draft, pending, refreshLookups],
+  );
+
+  const reset = useCallback(() => {
+    setDraft(JSON.parse(initial) as I);
+    setPending([]);
+    setFieldErrors({});
+  }, [initial]);
+
+  return {
+    isNew,
+    record,
+    draft,
+    update,
+    setDraft,
+    status,
+    loadError,
+    reload: () => setTick((t) => t + 1),
+    pending,
+    setPending,
+    save,
+    saving,
+    dirty,
+    fieldErrors,
+    conflict,
+    reset,
+  };
+}

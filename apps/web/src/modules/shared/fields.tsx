@@ -1,0 +1,160 @@
+import { contactListName, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project } from '@cmx/contracts';
+import { Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useApp, useCan, useLookups } from '../../app/context';
+
+/** Nachschlagewertfeld (R13) – bindet die zentrale Creatable-Select an Rechte und Formularzustand. */
+export function LookupField({
+  label,
+  type,
+  value,
+  onChange,
+  multiple,
+  pending,
+  setPending,
+  disabled,
+  testId,
+}: {
+  label: ReactNode;
+  type: LookupType;
+  value: string | string[] | null;
+  onChange: (v: string | string[] | null) => void;
+  multiple?: boolean;
+  pending: PendingValue[];
+  setPending: (p: PendingValue[]) => void;
+  disabled?: boolean;
+  testId?: string;
+}) {
+  const options = useLookups(type);
+  const can = useCan();
+  return (
+    <CreatableSelect
+      label={label}
+      type={type}
+      options={options}
+      pending={pending}
+      onPendingChange={setPending}
+      multiple={multiple}
+      value={value}
+      onChange={onChange}
+      canCreate={can('lookups.write') && !disabled}
+      isDisabled={disabled}
+      placeholder={multiple ? '' : 'Bitte wählen'}
+      data-testid={testId}
+    />
+  );
+}
+
+/** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
+export function UserField({ label = 'Verantwortlicher', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
+  const { users } = useApp();
+  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
+}
+
+let contactCache: { at: number; items: Contact[] } | null = null;
+export function useContactOptions(filter?: (c: Contact) => boolean) {
+  const { api } = useApp();
+  const [items, setItems] = useState<Contact[]>(contactCache?.items ?? []);
+  useEffect(() => {
+    if (contactCache && Date.now() - contactCache.at < 5000) return setItems(contactCache.items);
+    api.contacts.list({ page: 1, pageSize: 1000 }).then(
+      (r) => {
+        contactCache = { at: Date.now(), items: r.items };
+        setItems(r.items);
+      },
+      () => setItems([]),
+    );
+  }, [api]);
+  return (filter ? items.filter(filter) : items).map((c) => ({ value: c.id, label: contactListName(c), contact: c }));
+}
+
+export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
+  const opts = useContactOptions(filter);
+  return <SelectField label={label} value={value} onChange={onChange} options={opts} isDisabled={disabled} data-testid={testId} />;
+}
+
+export function useProjects() {
+  const { api } = useApp();
+  const [items, setItems] = useState<Project[]>([]);
+  useEffect(() => {
+    api.projects.list({ page: 1, pageSize: 500 }).then((r) => setItems(r.items), () => setItems([]));
+  }, [api]);
+  return items;
+}
+
+export function ProjectField({ label = 'Projekt', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
+  const projects = useProjects();
+  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={projects.map((p) => ({ value: p.id, label: p.name }))} data-testid="field-project" />;
+}
+
+/** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */
+export function DateWithToday({ label, value, onChange, disabled, error }: { label: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string }) {
+  return (
+    <TextField
+      label={label}
+      type="date"
+      value={value ?? ''}
+      onChange={(v) => onChange(v || null)}
+      disabled={disabled}
+      error={error}
+      labelAction={
+        disabled ? undefined : (
+          <button type="button" className="text-xs text-[var(--accent)] hover:underline mb-1.5" onClick={() => onChange(todayIso())}>
+            heute
+          </button>
+        )
+      }
+    />
+  );
+}
+
+export function TimeWithNow({ label, value, onChange, disabled }: { label: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  return (
+    <TextField
+      label={label}
+      type="time"
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      labelAction={
+        disabled ? undefined : (
+          <button type="button" className="text-xs text-[var(--accent)] hover:underline mb-1.5" onClick={() => onChange(nowTime())}>
+            jetzt
+          </button>
+        )
+      }
+    />
+  );
+}
+
+/** Zusatzfelder (relational: Definition + Wert je Datensatz). */
+export function CustomFieldsCard({ module, values, onChange, disabled }: { module: CustomFieldDefinition['module']; values: CustomFieldValue[]; onChange: (v: CustomFieldValue[]) => void; disabled?: boolean }) {
+  const { api } = useApp();
+  const [defs, setDefs] = useState<CustomFieldDefinition[]>([]);
+  useEffect(() => {
+    api.customFields.list(module).then(setDefs, () => setDefs([]));
+  }, [api, module]);
+  const get = (id: string) => values.find((v) => v.fieldId === id)?.value ?? '';
+  const set = (id: string, value: string) => onChange([...values.filter((v) => v.fieldId !== id), { fieldId: id, value }]);
+  return (
+    <SectionCard title="Zusatzfelder" icon={StickyNote} warm>
+      {defs.length === 0 ? (
+        <p className="text-sm text-[var(--muted)]">Zusatzfelder werden über das Zahnrad in den Einstellungen dieses Moduls angelegt.</p>
+      ) : (
+        <FormGrid cols={2}>
+          {defs.map((d) =>
+            d.type === 'checkbox' ? (
+              <Checkbox key={d.id} label={d.label} checked={get(d.id) === 'true'} onChange={(v) => set(d.id, String(v))} isDisabled={disabled} />
+            ) : d.type === 'number' ? (
+              <NumberField key={d.id} label={d.label} value={get(d.id) ? Number(get(d.id)) : null} onChange={(v) => set(d.id, v == null ? '' : String(v))} disabled={disabled} />
+            ) : (
+              <TextField key={d.id} label={d.label} type={d.type === 'date' ? 'date' : 'text'} value={get(d.id)} onChange={(v) => set(d.id, v)} disabled={disabled} />
+            ),
+          )}
+        </FormGrid>
+      )}
+    </SectionCard>
+  );
+}
+
+export { todayIso };
