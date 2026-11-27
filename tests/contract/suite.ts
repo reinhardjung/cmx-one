@@ -4,6 +4,7 @@
  */
 import { ApiError, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
+import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 export interface Harness {
@@ -136,6 +137,45 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
     it('Suche respektiert Rechte', async () => {
       expect((await api.search('Sommer')).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('O7: CAMT-Import mit automatischer Zuordnung', () => {
+    const IBAN = 'CH9300000000000000000';
+    const file = (xml: string, name = 'auszug.xml') => new File([xml], name, { type: 'application/xml' });
+    it('ordnet Gutschrift mit Rechnungsnummer und exaktem Betrag zu, Rest bleibt manuell', async () => {
+      const inv = await api.receipts.get(sid(5, 2));
+      expect(inv.number).toBe('ENT-02');
+      const xml = camt053(IBAN, [
+        { amount: 765.35, credit: true, date: '2026-11-20', ref: 'Rechnung ENT-02 Hosting', party: 'Bergwerk Studio', acctSvcrRef: 'B-1' },
+        { amount: 100, credit: true, date: '2026-11-21', ref: 'ENT-02 Teilzahlung', party: 'Bergwerk Studio', acctSvcrRef: 'B-2' },
+        { amount: 49.9, credit: false, date: '2026-11-22', ref: 'Lastschrift', party: 'Testlieferant', acctSvcrRef: 'B-3' },
+      ]);
+      const r = await api.transactions.importCamt(file(xml));
+      expect(r).toMatchObject({ transactionCount: 3, matchedCount: 1, duplicateCount: 0, simulated: false });
+      const paid = await api.receipts.get(sid(5, 2));
+      expect(paid).toMatchObject({ paymentStatus: 'paid', paidOn: '2026-11-20' });
+      const tx = (await api.transactions.list({ page: 1, pageSize: 50 })).items;
+      expect(tx.find((t) => t.externalRef === 'B-1')).toMatchObject({ receiptId: sid(5, 2), amount: 765.35, counterparty: 'Bergwerk Studio', bankAccountId: sid(8, 1) });
+      expect(tx.find((t) => t.externalRef === 'B-2')?.receiptId).toBeNull();
+      expect(tx.find((t) => t.externalRef === 'B-3')).toMatchObject({ amount: -49.9, counterparty: 'Testlieferant', receiptId: null });
+      expect((await api.transactions.imports())[0]).toMatchObject({ fileName: 'auszug.xml', matchedCount: 1 });
+    });
+    it('gleiche Datei zweimal → abgewiesen; gleiche Bankreferenz in neuer Datei → übersprungen', async () => {
+      const e = { amount: 10, credit: true, date: '2026-11-20', ref: 'x', party: 'A', acctSvcrRef: 'D-1' };
+      await api.transactions.importCamt(file(camt053(IBAN, [e])));
+      expect(await code(api.transactions.importCamt(file(camt053(IBAN, [e]))))).toBe('duplicate');
+      const r = await api.transactions.importCamt(file(camt053(IBAN, [e, { ...e, acctSvcrRef: 'D-2' }]), 'zweite.xml'));
+      expect(r).toMatchObject({ transactionCount: 1, duplicateCount: 1 });
+    });
+    it('ungültige oder gefährliche Dateien werden abgewiesen', async () => {
+      expect(await code(api.transactions.importCamt(file('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><Document/>')))).toBe('validation');
+      expect(await code(api.transactions.importCamt(file('kein xml')))).toBe('validation');
+      expect(await code(api.transactions.importCamt(file(camt053(IBAN, []), 'auszug.pdf')))).toBe('validation');
+    });
+    it('ohne Importrecht kein Import', async () => {
+      await h().setRole('readonly');
+      expect(await code(api.transactions.importCamt(file(camt053(IBAN, []))))).toBe('forbidden');
     });
   });
 }

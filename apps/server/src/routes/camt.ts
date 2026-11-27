@@ -1,0 +1,92 @@
+import { ApiError, CamtParseError, matchInvoice, parseCamt, receiptTotals, type CamtEntry, type CamtImport, type OpenInvoice, type Receipt } from '@cmx/contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import { actorOf, type AppDeps } from '../app';
+import { audit } from '../audit';
+import { withTx, type Queryable } from '../db/pool';
+import { loadRecords, requirePerm } from '../engine/repo';
+import { isRecord } from '../engine/values';
+import { receipts } from '../entities';
+import { readJson, type Router } from '../http/http';
+
+const MAX_CAMT_BYTES = 20 * 1024 * 1024;
+
+const rowToImport = (r: Record<string, unknown>): CamtImport => ({
+  id: r.id as string,
+  fileName: r.file_name as string,
+  importedAt: r.imported_at as string,
+  transactionCount: r.transaction_count as number,
+  matchedCount: r.matched_count as number,
+  duplicateCount: r.duplicate_count as number,
+  simulated: false,
+});
+
+async function openInvoices(q: Queryable, actor: Parameters<typeof loadRecords>[3]): Promise<OpenInvoice[]> {
+  const ids = (await q.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND type = 'invoice' AND status <> 'cancelled' AND payment_status <> 'paid' AND number IS NOT NULL")).rows.map((r) => r.id as string);
+  const recs = await loadRecords<Receipt>(q, receipts as never, ids, actor);
+  return recs.map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
+}
+
+/** CAMT.053/.054: Import + automatische Zuordnung (Entscheidung O7). Alles in einer Transaktion. */
+export function registerCamtRoutes(r: Router, { db }: AppDeps): void {
+  r.get('/api/v1/transactions/imports', async (req) => {
+    requirePerm(actorOf(req), 'payments.read');
+    return (await db.query('SELECT * FROM camt_import ORDER BY imported_at DESC LIMIT 100')).rows.map(rowToImport);
+  });
+
+  r.post('/api/v1/transactions/imports', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'payments.import');
+    requirePerm(actor, 'payments.write');
+    const b = await readJson(req.raw, MAX_CAMT_BYTES);
+    if (!isRecord(b) || typeof b.fileName !== 'string' || typeof b.content !== 'string') throw new ApiError('validation', 'Datei fehlt.');
+    const fileName = b.fileName.replace(/[\u0000-\u001f/\\]/g, '_').slice(0, 255);
+    if (!/\.(xml|camt|053|054)$/i.test(fileName)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');
+    let entries: CamtEntry[];
+    try {
+      entries = parseCamt(b.content);
+    } catch (e) {
+      throw new ApiError('validation', e instanceof CamtParseError ? e.message : 'CAMT-Datei konnte nicht gelesen werden.');
+    }
+    if (entries.length > 20_000) throw new ApiError('validation', 'Zu viele Buchungen in einer Datei.');
+    const sha = createHash('sha256').update(b.content).digest();
+
+    return withTx(db, async (tx) => {
+      const dup = await tx.query('SELECT file_name, imported_at FROM camt_import WHERE file_sha256 = $1', [sha]);
+      if (dup.rows[0]) throw new ApiError('duplicate', `Diese Datei wurde bereits importiert (${dup.rows[0].file_name}).`);
+      const id = randomUUID();
+      await tx.query('INSERT INTO camt_import (id, file_name, file_sha256, imported_by) VALUES ($1, $2, $3, $4)', [id, fileName, sha, actor.user.id]);
+      const accounts = (await tx.query('SELECT id, iban FROM bank_account WHERE deleted_at IS NULL')).rows.map((a) => ({ id: a.id as string, iban: String(a.iban).replace(/\s+/g, '').toUpperCase() }));
+      let open = await openInvoices(tx, actor);
+      let created = 0;
+      let matched = 0;
+      let duplicates = 0;
+      for (const e of entries) {
+        const accountId = accounts.find((a) => a.iban === e.accountIban)?.id ?? null;
+        if (e.externalRef) {
+          const ex = await tx.query("SELECT 1 FROM payment_transaction WHERE coalesce(bank_account_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce($1::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND external_ref = $2", [accountId, e.externalRef]);
+          if (ex.rowCount) {
+            duplicates++;
+            continue;
+          }
+        }
+        if (!/^[A-Z]{3}$/.test(e.currency)) throw new ApiError('validation', 'Buchung ohne gültige Währung.');
+        const hit = matchInvoice(e, open);
+        await tx.query(
+          `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
+          [randomUUID(), accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id],
+        );
+        created++;
+        if (hit) {
+          await tx.query("UPDATE receipt SET payment_status = 'paid', paid_on = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE id = $1", [hit.id, e.bookingDate, actor.user.id]);
+          await audit(tx, actor, 'receipt', hit.id, 'update', `${hit.number} per CAMT (${fileName}) als bezahlt zugeordnet`);
+          matched++;
+          open = open.filter((i) => i.id !== hit.id);
+        }
+      }
+      const res = await tx.query('UPDATE camt_import SET transaction_count = $2, matched_count = $3, duplicate_count = $4 WHERE id = $1 RETURNING *', [id, created, matched, duplicates]);
+      await audit(tx, actor, 'payments', id, 'import', `CAMT ${fileName}: ${created} Buchungen, ${matched} zugeordnet, ${duplicates} Duplikate`);
+      return rowToImport(res.rows[0]);
+    });
+  });
+}

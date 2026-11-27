@@ -352,7 +352,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id')],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }],
   searchKeys: ['counterparty', 'reference'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,

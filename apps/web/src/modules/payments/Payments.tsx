@@ -74,13 +74,13 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
         <div className="cmx-card p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold">Zuletzt importierte CAMT-Dateien</h2>
-            <SimulatedBadge />
+            {api.kind === 'mock' ? <SimulatedBadge /> : null}
           </div>
           {value?.imports.length ? (
             <ul className="mt-3 text-sm space-y-1">
               {value.imports.slice(0, 5).map((i: CamtImport) => (
                 <li key={i.id}>
-                  {fmt.dateTime(i.importedAt)} · {i.fileName}
+                  {fmt.dateTime(i.importedAt)} · {i.fileName} · {i.transactionCount} Buchungen, {i.matchedCount} zugeordnet
                 </li>
               ))}
             </ul>
@@ -122,8 +122,9 @@ function CamtImportButton() {
         Importhistorie / CAMT importieren
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title="CAMT-Datei importieren" size="md">
-        <SimulatedBadge>Simuliert: Datei wird nur protokolliert, nicht ausgewertet</SimulatedBadge>
-        <p className="text-sm text-[var(--muted)] my-3">Der genaue CAMT-Vertrag (Version, Zuordnungsregeln) ist noch offen und wird nicht erfunden.</p>
+        <p className="text-sm text-[var(--muted)] mb-3">
+          CAMT.053 oder CAMT.054 aus dem E-Banking. Gutschriften werden automatisch einer offenen Rechnung zugeordnet und als bezahlt markiert, wenn die Zahlungsreferenz die Rechnungsnummer enthält und der Betrag exakt dem offenen Betrag entspricht. Alle anderen Buchungen bleiben zur manuellen Zuordnung.
+        </p>
         <FileDrop
           accept=".xml"
           multiple={false}
@@ -131,8 +132,8 @@ function CamtImportButton() {
           onFiles={async ([f]) => {
             setErr('');
             try {
-              await api.transactions.importCamt(f!.name);
-              notify.success('Import protokolliert', f!.name);
+              const r = await api.transactions.importCamt(f!);
+              notify.success('CAMT importiert', `${r.transactionCount} Buchungen, ${r.matchedCount} Rechnungen zugeordnet${r.duplicateCount ? `, ${r.duplicateCount} bereits vorhanden` : ''}`);
               setOpen(false);
             } catch (e) {
               setErr(errorMessage(e));
@@ -181,14 +182,14 @@ function Transactions() {
 
 function TransactionDialog({ value, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const [d, setD] = useState<PaymentTransactionInput>({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null });
+  const [d, setD] = useState<PaymentTransactionInput>({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null });
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   useEffect(() => {
     if (!value) return;
     api.receipts.list({ page: 1, pageSize: 500 }).then((r) => setReceipts(r.items), () => undefined);
     if (value !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId } = value;
-      setD({ bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId });
+      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId } = value;
+      setD({ bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId });
     }
   }, [value, api]);
   return (

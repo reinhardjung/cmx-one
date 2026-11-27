@@ -19,6 +19,12 @@ import {
   SNIPPET_SCOPE_TEXT,
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
+  parseCamt,
+  matchInvoice,
+  receiptTotals,
+  CamtParseError,
+  type CamtEntry,
+  type OpenInvoice,
   type AuditEntry,
   type CmxApi,
   type Contact,
@@ -570,13 +576,51 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     transactions: {
       ...transactions,
       imports: async () => (await gate('payments.read', 'read'), structuredClone(db.state.camtImports)),
-      async importCamt(fileName) {
+      /** Gleiche Auswertung und Zuordnungsregel wie das Backend (packages/contracts/src/camt.ts). */
+      async importCamt(file) {
         await gate('payments.import', 'write');
-        if (!/\.(xml|camt|053|054)$/i.test(fileName)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');
+        if (!/\.(xml|camt|053|054)$/i.test(file.name)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');
+        const content = await file.text();
+        const hash = await sha256(content);
+        if (db.state.camtHashes?.includes(hash)) throw new ApiError('duplicate', `Diese Datei wurde bereits importiert (${file.name}).`);
+        let entries: CamtEntry[];
+        try {
+          entries = parseCamt(content);
+        } catch (e) {
+          throw new ApiError('validation', e instanceof CamtParseError ? e.message : 'CAMT-Datei konnte nicht gelesen werden.');
+        }
         return db.transaction(() => {
-          const imp = { id: uuid(), fileName, importedAt: now(), transactionCount: 0, simulated: true };
-          db.state.camtImports.unshift(imp);
-          audit('payments', imp.id, 'import', `CAMT-Datei ${fileName} (simuliert, ohne Auswertung)`);
+          const st = db.state;
+          const imp = { id: uuid(), fileName: file.name, importedAt: now(), transactionCount: 0, matchedCount: 0, duplicateCount: 0, simulated: false };
+          const u = user();
+          for (const e of entries) {
+            const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
+            if (e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null))) {
+              imp.duplicateCount++;
+              continue;
+            }
+            const open: OpenInvoice[] = st.collections.receipts
+              .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
+              .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
+            const hit = matchInvoice(e, open);
+            st.collections.transactions.push({
+              id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
+              bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
+              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id,
+            });
+            imp.transactionCount++;
+            if (hit) {
+              const r = st.collections.receipts.find((x) => x.id === hit.id)!;
+              r.paymentStatus = 'paid';
+              r.paidOn = e.bookingDate;
+              r.version++;
+              imp.matchedCount++;
+              audit('receipt', r.id, 'update', `${r.number} per CAMT als bezahlt zugeordnet`);
+            }
+          }
+          st.camtImports.unshift(imp);
+          st.camtHashes = [...(st.camtHashes ?? []), hash];
+          audit('payments', imp.id, 'import', `CAMT ${file.name}: ${imp.transactionCount} Buchungen, ${imp.matchedCount} zugeordnet, ${imp.duplicateCount} Duplikate`);
           return imp;
         });
       },

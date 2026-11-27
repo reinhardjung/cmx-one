@@ -152,7 +152,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     articles: resource('articles'),
     receipts: resource('receipts'),
     bankAccounts: resource('bank-accounts'),
-    transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: (fileName) => call('POST', '/transactions/imports', { fileName }) },
+    transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }) },
     inventory: resource('inventory'),
     devices: resource('inventory-devices'),
     handovers: resource('inventory-handovers'),

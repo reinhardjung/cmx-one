@@ -317,6 +317,10 @@ export interface PaymentTransaction extends RecordMeta {
   counterparty: string;
   reference: string;
   receiptId: Id | null;
+  /** Bankreferenz aus CAMT (Duplikaterkennung, Nachvollziehbarkeit); leer bei manueller Erfassung */
+  externalRef: string;
+  /** Herkunft: CAMT-Import, aus dem die Buchung stammt */
+  camtImportId: Id | null;
 }
 export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
 
@@ -324,7 +328,12 @@ export interface CamtImport {
   id: Id;
   fileName: string;
   importedAt: IsoDateTime;
+  /** Neu angelegte Buchungen */
   transactionCount: number;
+  /** Automatisch offenen Rechnungen zugeordnet (O7) */
+  matchedCount: number;
+  /** Bereits vorhandene Buchungen (gleiche Bankreferenz), übersprungen */
+  duplicateCount: number;
   simulated: boolean;
 }
 

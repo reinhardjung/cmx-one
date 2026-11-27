@@ -4,3 +4,4 @@ export * from './domain';
 export * from './api';
 export * from './rules';
 export * from './labels';
+export * from './camt';

@@ -91,8 +91,8 @@ export interface CmxApi {
   bankAccounts: ResourceService<BankAccount, BankAccountInput>;
   transactions: ResourceService<PaymentTransaction, PaymentTransactionInput> & {
     imports(): Promise<CamtImport[]>;
-    /** Simuliert: CAMT-Vertrag noch nicht spezifiziert (OPEN-QUESTIONS). */
-    importCamt(fileName: string): Promise<CamtImport>;
+    /** CAMT.053/.054 importieren und offene Rechnungen automatisch zuordnen (Entscheidung O7). */
+    importCamt(file: File): Promise<CamtImport>;
   };
   inventory: ResourceService<InventoryItem, InventoryItemInput>;
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;

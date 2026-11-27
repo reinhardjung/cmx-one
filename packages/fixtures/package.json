@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Deterministische synthetische Testdaten (keine echten Personen) für Mock-Adapter, Entwicklungsdatenbank und Tests.",
-  "exports": { ".": "./src/seed.ts" }
+  "description": "Deterministische synthetische Testdaten (keine echten Personen) f\u00fcr Mock-Adapter, Entwicklungsdatenbank und Tests.",
+  "exports": {
+    ".": "./src/seed.ts",
+    "./camt": "./src/camt.ts"
+  }
 }

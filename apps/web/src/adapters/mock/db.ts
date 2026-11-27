@@ -60,6 +60,8 @@ export interface DbState {
   preferences: UserPreferences;
   customFields: CustomFieldDefinition[];
   camtImports: CamtImport[];
+  /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
+  camtHashes?: string[];
   counters: { inventory: number; receipt: Record<string, number> };
   vault: { configured: boolean; unlocked: boolean; hash: string | null };
   backup: BackupOverview;

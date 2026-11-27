@@ -6,6 +6,7 @@ import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerAuthRoutes } from './routes/auth';
+import { registerCamtRoutes } from './routes/camt';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -29,6 +30,7 @@ export function createApp(deps: AppDeps) {
   const router = new Router();
   registerAuthRoutes(router, deps);
   registerFileRoutes(router, deps);
+  registerCamtRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);
 
