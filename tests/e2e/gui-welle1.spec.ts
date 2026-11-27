@@ -276,3 +276,34 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   expect(x('Bergwerk Studio AG')).toBeGreaterThan(290);
   expect(x('Datum')).toBeLessThan(100);
 });
+
+test('G40 Logo des Firmenkontakts erscheint im Briefkopf des Beleg-PDFs', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByRole('link', { name: /Eigener Betrieb/ }).first().click();
+  await expect(page.getByTestId('contact-logo')).toContainText('kein Logo');
+  // 2 × 1 Pixel PNG (blau)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGNgYPgPRgwMDAA/9gP9hIhG8wAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('contact-logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('contact-logo-preview')).toBeVisible();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/receipts?module=business');
+  await waitList(page);
+  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
+    w.__opened = [];
+    w.open = (u) => (w.__opened.push(String(u)), {} as Window);
+  });
+  // Logo wird beim Öffnen des Belegs vorbereitet; danach PDF erzeugen
+  await expect(async () => {
+    await page.getByTestId('receipt-pdf').click();
+    const pdf = await page.evaluate(async () => {
+      const o = (window as unknown as { __opened: string[] }).__opened;
+      return (await fetch(o[o.length - 1]!)).text();
+    });
+    expect(pdf).toContain('/Filter [/ASCIIHexDecode /DCTDecode]');
+    expect(pdf).toMatch(/\/Im1 Do/);
+  }).toPass({ timeout: 10_000 });
+});

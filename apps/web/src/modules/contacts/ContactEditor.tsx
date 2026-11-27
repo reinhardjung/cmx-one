@@ -52,6 +52,7 @@ import { useApp, useCan } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { ContactLogo } from './ContactLogo';
 import { useEditor } from '../shared/useEditor';
 
 export function emptyContact(userId: string, kind: Contact['kind'] = 'person'): ContactInput {
@@ -291,6 +292,7 @@ export function ContactEditor({ id }: { id: string }) {
                     {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
                   </div>
                   <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="sm:w-72" disabled={ro} data-testid="field-vatNumber" />
+                  <ContactLogo fileId={d.logoFileId} onChange={(id) => set({ logoFileId: id })} disabled={ro} />
                 </>
               )}
             </div>
