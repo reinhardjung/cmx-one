@@ -235,7 +235,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </span>
           <IconButton icon={Settings} label="Einstellungen" onPress={() => setDialog('settings')} data-testid="open-settings" />
           <span className="hidden sm:inline-flex">
-            <IconButton icon={LifeBuoy} label="Hilfe und Support" onPress={() => navigate(href('support', 'support'))} />
+            <IconButton icon={LifeBuoy} label="Hilfe und Support: neues Ticket" onPress={() => navigate(href('tickets/new', 'tickets'))} data-testid="open-support-ticket" />
           </span>
         </div>
       </header>

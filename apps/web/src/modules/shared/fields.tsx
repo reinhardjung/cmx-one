@@ -1,5 +1,5 @@
 import { contactListName, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project } from '@cmx/contracts';
-import { Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { DateField, Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 
@@ -90,9 +90,8 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled }: {
 /** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */
 export function DateWithToday({ label, value, onChange, disabled, error }: { label: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string }) {
   return (
-    <TextField
+    <DateField
       label={label}
-      type="date"
       value={value ?? ''}
       onChange={(v) => onChange(v || null)}
       disabled={disabled}
@@ -147,8 +146,10 @@ export function CustomFieldsCard({ module, values, onChange, disabled }: { modul
               <Checkbox key={d.id} label={d.label} checked={get(d.id) === 'true'} onChange={(v) => set(d.id, String(v))} isDisabled={disabled} />
             ) : d.type === 'number' ? (
               <NumberField key={d.id} label={d.label} value={get(d.id) ? Number(get(d.id)) : null} onChange={(v) => set(d.id, v == null ? '' : String(v))} disabled={disabled} />
+            ) : d.type === 'date' ? (
+              <DateField key={d.id} label={d.label} value={get(d.id)} onChange={(v) => set(d.id, v)} disabled={disabled} />
             ) : (
-              <TextField key={d.id} label={d.label} type={d.type === 'date' ? 'date' : 'text'} value={get(d.id)} onChange={(v) => set(d.id, v)} disabled={disabled} />
+              <TextField key={d.id} label={d.label} value={get(d.id)} onChange={(v) => set(d.id, v)} disabled={disabled} />
             ),
           )}
         </FormGrid>

@@ -2,6 +2,7 @@ import { Dropdown, Modal, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, 
 import type { ReactNode } from 'react';
 import { Button } from './controls';
 import { AlertTriangle, Inbox, Lock, MoreHorizontal, RefreshCw, type LucideIcon } from './icons';
+import { todayIso, useFormat } from './format';
 import { cx } from './util';
 
 /* ------------------------------------------------------------------------------------------
@@ -238,10 +239,14 @@ export function StatusChip({ tone = 'neutral', children, dot }: { tone?: Tone; c
   );
 }
 
-export function MiniProgress({ value, label }: { value: number | null; label: string }) {
+/**
+ * Kleiner Balken. kind='load' (Standard): Auslastung, hoch = kritisch (rot ab 90 %).
+ * kind='progress': Fortschritt, hoch = gut (grün bei 100 %, sonst Akzentfarbe) – G23.
+ */
+export function MiniProgress({ value, label, kind = 'load' }: { value: number | null; label: string; kind?: 'load' | 'progress' }) {
   if (value == null) return <span>–</span>;
   const v = Math.max(0, Math.min(100, Math.round(value)));
-  const tone = v >= 90 ? 'var(--danger)' : v >= 75 ? 'var(--warning)' : 'var(--success)';
+  const tone = kind === 'progress' ? (v >= 100 ? 'var(--success)' : 'var(--accent)') : v >= 90 ? 'var(--danger)' : v >= 75 ? 'var(--warning)' : 'var(--success)';
   return (
     <span className="inline-flex items-center gap-2" role="meter" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
       <span className="h-1.5 w-10 rounded-full bg-[var(--default)] overflow-hidden" aria-hidden>
@@ -251,6 +256,21 @@ export function MiniProgress({ value, label }: { value: number | null; label: st
         {v} %
       </span>
     </span>
+  );
+}
+
+/** Fälligkeitsdatum; überfällig (vor heute, nicht erledigt) rot mit Text „überfällig“ (G23, G16). */
+export function DueDate({ value, done, today = todayIso() }: { value: string | null | undefined; done?: boolean; today?: string }) {
+  const fmt = useFormat();
+  if (!value) return <span>–</span>;
+  const overdue = !done && value.slice(0, 10) < today;
+  return overdue ? (
+    <span className="inline-flex items-center gap-1 font-medium text-[var(--danger)]" data-testid="due-overdue">
+      {fmt.date(value)}
+      <span className="text-xs">überfällig</span>
+    </span>
+  ) : (
+    <span>{fmt.date(value)}</span>
   );
 }
 

@@ -181,6 +181,11 @@
     font-weight: 500;
     color: var(--foreground);
     margin-bottom: 0.375rem;
+    /* Lange Beschriftungen in schmalen Rasterspalten nicht in die Nachbarspalte laufen lassen (G10/G13) */
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .cmx-table {
     width: 100%;

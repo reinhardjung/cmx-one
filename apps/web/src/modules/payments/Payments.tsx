@@ -1,5 +1,5 @@
 import { receiptTotals, type BankAccount, type BankAccountInput, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { Button, Checkbox, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { DateField, Button, Checkbox, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -61,8 +61,8 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3">
-        <TextField label="Zeitraum von" type="date" value={from} onChange={setFrom} className="w-44" />
-        <TextField label="Zeitraum bis" type="date" value={to} onChange={setTo} className="w-44" />
+        <DateField label="Zeitraum von" value={from} onChange={setFrom} className="w-44" />
+        <DateField label="Zeitraum bis" value={to} onChange={setTo} className="w-44" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {card('Offene Rechnungen', open.length, 'Offene Posten ansehen', () => navigate(href('receipts', 'business')), 'pay-open')}
@@ -218,7 +218,7 @@ function TransactionDialog({ value, onClose, onSaved }: { value: PaymentTransact
       }
     >
       <FormGrid cols={2}>
-        <TextField label="Buchungsdatum" type="date" value={d.bookingDate} onChange={(v) => setD({ ...d, bookingDate: v })} />
+        <DateField label="Buchungsdatum" value={d.bookingDate} onChange={(v) => setD({ ...d, bookingDate: v })} />
         <NumberField label="Betrag" value={d.amount} onChange={(v) => setD({ ...d, amount: v ?? 0 })} />
         <TextField label="Gegenpartei" value={d.counterparty} onChange={(v) => setD({ ...d, counterparty: v })} />
         <TextField label="Referenz" value={d.reference} onChange={(v) => setD({ ...d, reference: v })} />

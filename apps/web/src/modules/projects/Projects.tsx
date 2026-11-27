@@ -1,5 +1,5 @@
 import type { Priority, Project, ProjectInput, ProjectStatus, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus } from '@cmx/contracts';
-import {
+import { DateField,
   Button,
   CalendarDays,
   CheckCheck,
@@ -16,6 +16,7 @@ import {
   IconButton,
   LoadingState,
   MiniProgress,
+  DueDate,
   notify,
   NumberField,
   PageHeader,
@@ -67,15 +68,14 @@ export function ProjectsList() {
   const { api } = useApp();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
-  const fmt = useFormat();
   const userName = useUserName();
   const contacts = useContactOptions();
   const columns: ColumnDef<Project>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (p) => p.name },
     { key: 'status', label: 'Status', width: 140, render: (p) => <StatusChip tone={PROJECT_STATUS[p.status].tone}>{PROJECT_STATUS[p.status].label}</StatusChip> },
     { key: 'responsible', label: 'Verantwortlich', width: 160, render: (p) => userName(p.responsibleUserId) },
-    { key: 'progress', label: 'Fortschritt', width: 140, filter: 'none', render: (p) => <MiniProgress value={p.progress} label={`Fortschritt ${p.name}`} /> },
-    { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => fmt.date(p.dueDate) },
+    { key: 'progress', label: 'Fortschritt', width: 140, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
+    { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => <DueDate value={p.dueDate} done={p.status === 'done'} /> },
     { key: 'customer', label: 'Kunde', width: 170, render: (p) => contacts.find((c) => c.value === p.contactId)?.label ?? '' },
   ];
   return (
@@ -125,8 +125,8 @@ export function ProjectEditor({ id }: { id: string }) {
           <FormGrid cols={2}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v, progress: v === 'done' ? 100 : d.progress })} options={Object.entries(PROJECT_STATUS).map(([value, s]) => ({ value: value as ProjectStatus, label: s.label }))} isDisabled={ro} />
-            <TextField label="Start" type="date" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-            <TextField label="Fälligkeit" type="date" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+            <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
+            <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
             <ContactField label="Kunde" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
             <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
@@ -163,8 +163,7 @@ function useTaskData(reloadKey: unknown, includeArchived: boolean) {
 }
 
 function TaskHeader({ tasks, projects, filters, setFilters, compact }: { tasks: Task[]; projects: Project[]; filters: TaskFilters; setFilters: (f: TaskFilters) => void; compact?: boolean }) {
-  const fmt = useFormat();
-  const { users } = useApp();
+  const { users, session } = useApp();
   const label = useLookupLabel();
   const groups = Array.from(new Set(projects.map((p) => p.groupId).filter(Boolean))) as string[];
   const upcoming = tasks.filter((t) => t.status !== 'done').sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
@@ -189,7 +188,9 @@ function TaskHeader({ tasks, projects, filters, setFilters, compact }: { tasks: 
                     <span className="font-medium block">{t.title}</span>
                     <span className="text-xs text-[var(--muted)]">{TASK_STATUS[t.status].label}</span>
                   </span>
-                  <span className="text-xs">{fmt.date(t.dueDate)}</span>
+                  <span className="text-xs">
+                    <DueDate value={t.dueDate} done={t.status === 'done'} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -200,6 +201,7 @@ function TaskHeader({ tasks, projects, filters, setFilters, compact }: { tasks: 
         <SelectField aria-label="Gruppe" className="w-44" placeholder="Alle Gruppen" value={filters.group || null} onChange={(v) => setFilters({ ...filters, group: v ?? '' })} options={groups.map((g) => ({ value: g, label: label(g) }))} />
         <Checkbox label="Archivierte anzeigen" checked={filters.archived} onChange={(v) => setFilters({ ...filters, archived: v })} />
         <SelectField aria-label="Priorität" className="w-44" placeholder="Alle Prioritäten" value={filters.priority || null} onChange={(v) => setFilters({ ...filters, priority: v ?? '' })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value, label: l }))} />
+        <Checkbox label="Nur meine" checked={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} data-testid="filter-only-mine" />
         <SelectField aria-label="Benutzer" className="w-44" placeholder="Alle Benutzer" value={filters.user || null} onChange={(v) => setFilters({ ...filters, user: v ?? '' })} options={users.map((u) => ({ value: u.id, label: u.displayName }))} />
         <SelectField aria-label="Projekt" className="w-44" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
       </div>
@@ -216,7 +218,6 @@ const EMPTY_FILTERS: TaskFilters = { group: '', archived: false, priority: '', u
 
 export function TasksPage() {
   const { api } = useApp();
-  const fmt = useFormat();
   const userName = useUserName();
   const projects = useProjects();
   const [k, setK] = useState(0);
@@ -238,7 +239,7 @@ export function TasksPage() {
     },
     { key: 'status', label: 'Status', width: 140, render: (t) => <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip> },
     { key: 'responsible', label: 'Verantwortlich', width: 160, render: (t) => userName(t.responsibleUserId) },
-    { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => fmt.date(t.dueDate) },
+    { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
     { key: 'priority', label: 'Priorität', width: 120, render: (t) => PRIORITY[t.priority] },
     { key: 'project', label: 'Projekt', width: 160, render: (t) => projects.find((p) => p.id === t.projectId)?.name ?? '–' },
   ];
@@ -323,8 +324,8 @@ export function TaskDialog({ value, onClose, onSaved, defaults }: { value: Task 
         <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && setD({ ...d, priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
         <ProjectField value={d.projectId} onChange={(v) => setD({ ...d, projectId: v })} disabled={ro} />
         <UserField value={d.responsibleUserId} onChange={(v) => setD({ ...d, responsibleUserId: v })} disabled={ro} />
-        <TextField label="Start" type="date" value={d.startDate ?? ''} onChange={(v) => setD({ ...d, startDate: v || null })} disabled={ro} />
-        <TextField label="Fälligkeit" type="date" value={d.dueDate ?? ''} onChange={(v) => setD({ ...d, dueDate: v || null })} disabled={ro} />
+        <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => setD({ ...d, startDate: v || null })} disabled={ro} />
+        <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => setD({ ...d, dueDate: v || null })} disabled={ro} />
         <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => setD({ ...d, timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
       </FormGrid>
       <TextArea label="Beschreibung" className="mt-3" rows={3} value={d.description} onChange={(v) => setD({ ...d, description: v })} disabled={ro} />
@@ -337,7 +338,6 @@ export function TaskDialog({ value, onClose, onSaved, defaults }: { value: Task 
 export function KanbanPage() {
   const { api } = useApp();
   const can = useCan();
-  const fmt = useFormat();
   const [k, setK] = useState(0);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [edit, setEdit] = useState<Task | 'new' | null>(null);
@@ -392,7 +392,7 @@ export function KanbanPage() {
                       {t.title}
                     </button>
                     <div className="text-xs text-[var(--muted)] mt-1 flex items-center gap-1">
-                      <CalendarDays size={12} aria-hidden /> {fmt.date(t.dueDate)}
+                      <CalendarDays size={12} aria-hidden /> <DueDate value={t.dueDate} done={t.status === 'done'} />
                     </div>
                     {/* Tastaturbedienbare Alternative zum Ziehen */}
                     <SelectField aria-label={`Status von ${t.title}`} className="mt-2" required value={t.status} onChange={(v) => v && void move(t, v)} options={Object.entries(TASK_STATUS).map(([value, x]) => ({ value: value as TaskStatus, label: x.label }))} isDisabled={!write} />
@@ -725,7 +725,7 @@ export function SupportOverview() {
       {items.length === 0 ? <li className="text-sm text-[var(--muted)]">Keine Einträge.</li> : null}
       {items.slice(0, 6).map((t) => (
         <li key={t.id} className="flex justify-between gap-2 text-sm">
-          <a href={href(`tickets/${t.id}`, 'support')} className="min-w-0">
+          <a href={href(`tickets/${t.id}`, 'tickets')} className="min-w-0">
             <span className="font-medium block truncate">{t.subject}</span>
             <span className="text-xs text-[var(--muted)]">{TICKET_STATUS[t.status].label}</span>
           </a>
@@ -736,7 +736,7 @@ export function SupportOverview() {
   );
   return (
     <div data-testid="page-support">
-      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'support'))} />
+      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} />
       <SelectField aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
       <div className="cmx-card p-4">
         <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">

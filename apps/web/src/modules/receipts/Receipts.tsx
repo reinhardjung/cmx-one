@@ -22,7 +22,7 @@ import {
   type Server,
   type Article,
 } from '@cmx/contracts';
-import {
+import { DateField,
   Archive,
   Box,
   Button,
@@ -347,7 +347,7 @@ export function ReceiptEditor({ id }: { id: string }) {
             <div className="space-y-3">
               <DateWithToday label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v ?? todayIso() })} disabled={ro} />
               <div>
-                <TextField label="Fällig am" type="date" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} disabled={ro} data-testid="field-due" />
+                <DateField label="Fällig am" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} disabled={ro} data-testid="field-due" />
                 {!ro ? (
                   <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Fälligkeit Schnellwahl">
                     {(['today', 10, 14, 30, 'month_end'] as const).map((o) => (
@@ -380,7 +380,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           <SectionCard title="Teilzahlungen" onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">
             {d.partialPayments.map((pp) => (
               <div key={pp.id} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end mb-2">
-                <TextField label="Datum" type="date" value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} disabled={ro} />
+                <DateField label="Datum" value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} disabled={ro} />
                 <NumberField label="Betrag" value={pp.amount} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, amount: v ?? 0 } : x)) })} disabled={ro} />
                 {!ro ? <IconButton icon={Trash2} label="Teilzahlung entfernen" size="sm" onPress={() => set({ partialPayments: d.partialPayments.filter((x) => x.id !== pp.id) })} /> : null}
               </div>

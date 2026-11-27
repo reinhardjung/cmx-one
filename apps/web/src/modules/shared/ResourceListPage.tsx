@@ -28,6 +28,7 @@ import {
   type ColumnState,
   type MenuAction,
   type TableQueryState,
+  useIsNarrow,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -80,6 +81,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const [confirm, setConfirm] = useState<T | null>(null);
   const [busy, setBusy] = useState(false);
   const view = prefs.listView[p.listKey] ?? 'list';
+  const narrow = useIsNarrow(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(p.columns, prefs.listColumns[p.listKey]), [p.columns, prefs.listColumns, p.listKey]);
 
   const listQuery = { page: query.page, pageSize: query.pageSize, sort: query.sort, filters: { ...query.filters, ...(p.baseFilters ?? {}) } };
@@ -137,10 +139,12 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           ) : null}
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
           <IconButton icon={SquarePen} label={selected.length ? `Mehrfachbearbeitung (${selected.length})` : 'Mehrfachbearbeitung (zuerst Einträge auswählen)'} variant="outline" isDisabled={!selected.length || !write} onPress={() => setBulkOpen(true)} data-testid="tb-bulk" />
-          <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Ansicht">
-            <IconButton icon={List} label="Listenansicht" isActive={view === 'list'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'list' } })} size="sm" data-testid="tb-view-list" />
-            <IconButton icon={LayoutGrid} label="Kachelansicht" isActive={view === 'grid'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'grid' } })} size="sm" data-testid="tb-view-grid" />
-          </div>
+          {narrow ? null : (
+            <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Ansicht">
+              <IconButton icon={List} label="Listenansicht" isActive={view === 'list'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'list' } })} size="sm" data-testid="tb-view-list" />
+              <IconButton icon={LayoutGrid} label="Kachelansicht" isActive={view === 'grid'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'grid' } })} size="sm" data-testid="tb-view-grid" />
+            </div>
+          )}
           <IconButton icon={Columns3} label="Spalten konfigurieren" variant="outline" onPress={() => setColsOpen(true)} data-testid="tb-columns" />
         </Toolbar>
       )}

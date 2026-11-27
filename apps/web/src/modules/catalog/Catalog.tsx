@@ -1,4 +1,4 @@
-import {
+import { DateField,
   ActionMenu,
   Button,
   Checkbox,
@@ -117,7 +117,7 @@ export function Catalog() {
           <TextField label="Mit Fehler" value="" onChange={() => undefined} error="Dieses Feld ist erforderlich." />
           <TextField label="Deaktiviert" value="nicht änderbar" onChange={() => undefined} disabled />
           <NumberField label="Zahl" value={num} onChange={setNum} />
-          <TextField label="Datum" type="date" value="2026-11-26" onChange={() => undefined} />
+          <DateField label="Datum" value="2026-11-26" onChange={() => undefined} />
           <TextField label="Mit Hinweis" value="" onChange={() => undefined} hint="Zusätzliche Erklärung" />
           <SelectField label="Auswahl" value={sel} onChange={setSel} options={[{ value: 'a', label: 'Option A' }, { value: 'b', label: 'Option B' }]} />
           <CreatableSelect label="Creatable (mehrfach)" type="demo" options={opts} pending={pending} onPendingChange={setPending} multiple value={multi} onChange={(v) => setMulti((v as string[]) ?? [])} canCreate />

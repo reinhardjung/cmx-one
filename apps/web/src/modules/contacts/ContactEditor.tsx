@@ -9,7 +9,7 @@ import {
   type ContactPerson,
   type Note,
 } from '@cmx/contracts';
-import {
+import { DateField,
   Archive,
   Building2,
   Button,
@@ -254,12 +254,12 @@ export function ContactEditor({ id }: { id: string }) {
               {d.kind === 'organization' ? (
                 <>
                   <TextField label="Website" type="url" value={d.website} onChange={(v) => set({ website: v })} disabled={ro} />
-                  <TextField label="Firmengründung" type="date" value={d.foundedOn ?? ''} onChange={(v) => set({ foundedOn: v || null })} disabled={ro} />
+                  <DateField label="Firmengründung" value={d.foundedOn ?? ''} onChange={(v) => set({ foundedOn: v || null })} disabled={ro} />
                 </>
               ) : (
                 <ContactField label="Organisation" value={d.organizationId} onChange={(v) => set({ organizationId: v })} filter={(c) => c.kind === 'organization'} disabled={ro} testId="field-organization" />
               )}
-              <TextField label="Kunde seit" type="date" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
+              <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
               <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
               <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
               <SelectField
@@ -322,7 +322,7 @@ export function ContactEditor({ id }: { id: string }) {
                   </FormGrid>
                   <FormGrid cols={2} className="mt-3">
                     <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
-                    <TextField label="Geburtsdatum" type="date" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
+                    <DateField label="Geburtsdatum" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
                   </FormGrid>
                   <div className="mt-3 space-y-2">
                     {p.channels.map((ch, j) => (
@@ -471,7 +471,7 @@ export function ContactEditor({ id }: { id: string }) {
                   <SubCard key={n.id} title="Notiz" icon={NotebookPen} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
                       <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-                      <TextField label="Datum" type="date" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
+                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
                     </div>
                     <TextArea label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={ro} />

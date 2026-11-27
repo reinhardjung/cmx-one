@@ -84,10 +84,22 @@ export const MODULES: ModuleDef[] = [
       projects,
       { key: 'tasks', label: 'Aufgaben', icon: ListChecks, path: 'tasks', perm: 'tasks' },
       { key: 'kanban', label: 'Kanban', icon: Columns3, path: 'kanban', perm: 'tasks' },
-      { key: 'gantt', label: 'Gantt', icon: GanttChart, path: 'gantt', perm: 'tasks' },
+      { key: 'gantt', label: 'Zeitleiste', icon: GanttChart, path: 'gantt', perm: 'tasks' },
     ],
   },
-  { key: 'tickets', label: 'Tickets', heading: 'Tickets', icon: Ticket, group: 1, items: [dash, contacts, { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' }] },
+  // G27: Tickets und Support zusammengeführt; die frühere Support-Übersicht ist das Tickets-Dashboard
+  {
+    key: 'tickets',
+    label: 'Tickets',
+    heading: 'Tickets',
+    icon: Ticket,
+    group: 1,
+    items: [
+      { key: 'support', label: 'Dashboard', icon: LayoutDashboard, path: 'support', perm: 'tickets' },
+      { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' },
+      contacts,
+    ],
+  },
   {
     key: 'files',
     label: 'Dateien',
@@ -140,22 +152,12 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
-  {
-    key: 'support',
-    label: 'Support',
-    heading: 'Support',
-    icon: Headset,
-    group: 3,
-    items: [
-      { key: 'support', label: 'Übersicht', icon: LayoutDashboard, path: 'support', perm: 'tickets' },
-      { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' },
-      contacts,
-    ],
-  },
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 3, items: [dash, contacts, articles, servers, instances] },
 ];
 
-export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === k) ?? MODULES[0]!;
+/** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets' };
+export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */
 export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
@@ -176,12 +178,12 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'files-dms': { title: 'DMS', subtitle: 'Zugeordnete Dateien aus Deiner gemeinsamen Dateiablage.' },
   vault: { title: 'Tresor', subtitle: 'Persönliche Notizen und Dateien, verschlüsselt gespeichert.' },
   projects: { title: 'Projekte', subtitle: 'Vorhaben planen und den Fortschritt im Blick behalten.' },
-  tasks: { title: 'Meine Aufgaben', subtitle: 'Deine zugewiesenen Aufgaben und nächsten Schritte.' },
+  tasks: { title: 'Aufgaben', subtitle: 'Aufgaben und nächste Schritte – mit „Nur meine“ auf Deine eingeschränkt.' },
   kanban: { title: 'Kanban', subtitle: 'Aufgaben nach Status organisieren und gemeinsam voranbringen.' },
   calendar: { title: 'Kalender', subtitle: 'Termine, Fälligkeiten und Meilensteine.' },
   gantt: { title: 'Zeitleiste', subtitle: 'Zeiträume, Fortschritt und Abhängigkeiten.' },
   tickets: { title: 'Tickets', subtitle: 'Deine Support-Anfragen mit Beschreibung und Anhängen.' },
-  support: { title: 'Übersicht', subtitle: 'Alles im Blick. Gemeinsam weiterkommen.' },
+  support: { title: 'Dashboard', subtitle: 'Alle Tickets im Blick. Gemeinsam weiterkommen.' },
   servers: { title: 'Server', subtitle: 'Status, Ressourcen und die wichtigsten Informationen Deiner Server.' },
   instances: { title: 'Instanzen', subtitle: 'Anwendungen, Versionen und Auslastung auf einen Blick.' },
   snippets: { title: 'Snippets', subtitle: 'Wiederverwendbare Befehle für Deine Server und Instanzen.' },

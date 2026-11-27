@@ -126,9 +126,9 @@ export function FieldShell({ label, required, error, hint, labelAction, classNam
     <div className={cx('min-w-0', className)}>
       {label !== undefined ? (
         <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor={inputId} className="cmx-label">
-            {label}
-            {required ? <span aria-hidden className="ms-0.5 text-[var(--danger)]">*</span> : null}
+          <label htmlFor={inputId} className="cmx-label flex min-w-0" title={typeof label === 'string' ? label : undefined}>
+            <span className="truncate">{label}</span>
+            {required ? <span aria-hidden className="ms-0.5 shrink-0 text-[var(--danger)]">*</span> : null}
           </label>
           {labelAction}
         </div>
@@ -280,15 +280,15 @@ export function SelectField<V extends string>({ label, value, onChange, options,
         {label !== undefined ? (
           <Label className="cmx-label">{label}</Label>
         ) : null}
-        <HSelect.Trigger className="cmx-field flex items-center justify-between text-left">
-          <HSelect.Value>
+        <HSelect.Trigger className="cmx-field flex items-center justify-between gap-2 text-left">
+          <HSelect.Value className="flex-1 min-w-0 truncate">
             {({ selectedText, isPlaceholder }) => {
               if (isPlaceholder) return <span className="text-[var(--muted)]">{placeholder}</span>;
               const o = options.find((x) => x.value === value);
-              return o && renderValue ? renderValue(o) : <span className="truncate">{selectedText}</span>;
+              return o && renderValue ? renderValue(o) : <span className="block truncate" title={selectedText ?? undefined}>{selectedText}</span>;
             }}
           </HSelect.Value>
-          <HSelect.Indicator />
+          <HSelect.Indicator className="shrink-0" />
         </HSelect.Trigger>
         <HSelect.Popover>
           <ListBox>

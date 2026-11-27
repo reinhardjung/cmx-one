@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
+import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical } from './icons';
 import { cx } from './util';
@@ -41,6 +42,21 @@ export function mergeColumnState<T>(cols: ColumnDef<T>[], saved: ColumnState[] |
   const known = saved.filter((s) => cols.some((c) => c.key === s.key));
   const missing = def.filter((d) => !known.some((k) => k.key === d.key));
   return [...known, ...missing].map((s) => (cols.find((c) => c.key === s.key)?.primary ? { ...s, visible: true } : s));
+}
+
+/** true bei schmalen Bildschirmen (Telefon): Listen erscheinen dann als Karten (G07). */
+export function useIsNarrow(query = '(max-width: 639px)'): boolean {
+  const get = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : false);
+  const [narrow, setNarrow] = useState(get);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return narrow;
 }
 
 export interface DataTableProps<T> {
@@ -91,6 +107,8 @@ export function DataTable<T>({
   empty,
   rowLabel,
 }: DataTableProps<T>) {
+  const narrow = useIsNarrow();
+  if (narrow) view = 'grid';
   const visibleCols = columnState
     .filter((s) => s.visible)
     .map((s) => ({ def: columns.find((c) => c.key === s.key)!, width: s.width }))
@@ -121,7 +139,7 @@ export function DataTable<T>({
   return (
     <div data-testid={`list-${listKey}`}>
       <div className="cmx-card overflow-hidden">
-        <div className="overflow-x-auto cmx-scrollbar-thin">
+        <div className="overflow-x-auto cmx-scrollbar-thin" hidden={narrow}>
           <table className="cmx-table" style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
             <thead>
               <tr>
@@ -146,9 +164,18 @@ export function DataTable<T>({
                     ) : (
                       def.label
                     )}
-                    {def.filter !== 'none' ? (
+                    {def.filter === 'date' ? (
+                      <DateField
+                        compact
+                        className="mt-2"
+                        aria-label={`${def.label} filtern`}
+                        value={query.filters[def.key] ?? ''}
+                        onChange={(v) => setFilter(def.key, v)}
+                        data-testid={`filter-${def.key}`}
+                      />
+                    ) : def.filter !== 'none' ? (
                       <input
-                        type={def.filter === 'date' ? 'date' : 'text'}
+                        type="text"
                         aria-label={`${def.label} filtern`}
                         className="cmx-field mt-2 h-9 min-h-9"
                         value={query.filters[def.key] ?? ''}
@@ -328,9 +355,14 @@ export function ColumnConfigDialog<T>({
       testId="column-config"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <Button variant="ghost" onPress={() => setDraft(defaultColumnState(columns))}>
-            Zurücksetzen
-          </Button>
+          <div className="flex gap-1">
+            <Button variant="ghost" onPress={() => setDraft(draft.map((d) => ({ ...d, visible: true })))} isDisabled={visibleCount === draft.length} data-testid="column-config-all">
+              Alle anzeigen
+            </Button>
+            <Button variant="ghost" onPress={() => setDraft(defaultColumnState(columns))} data-testid="column-config-default">
+              Standard
+            </Button>
+          </div>
           <div className="flex gap-2">
             <Button onPress={onClose}>Abbrechen</Button>
             <Button
@@ -348,7 +380,7 @@ export function ColumnConfigDialog<T>({
       }
     >
       <p className="text-sm mb-3">
-        {visibleCount} von {draft.length} Spalten sichtbar. Spalten ziehen oder mit den Pfeilen verschieben.
+        {visibleCount} von {draft.length} Spalten sichtbar. Spalten ziehen oder mit den Pfeilen verschieben. „Standard“ stellt Auswahl, Reihenfolge und Breiten wieder her.
       </p>
       <ul className="space-y-2" aria-label="Spaltenreihenfolge">
         {draft.map((s, i) => {

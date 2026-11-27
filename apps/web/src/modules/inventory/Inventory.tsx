@@ -12,7 +12,7 @@ import {
   type InventoryItemInput,
   type InventoryPartStatus,
 } from '@cmx/contracts';
-import {
+import { DateField,
   Button,
   Checkbox,
   Dialog,
@@ -435,8 +435,8 @@ function HandoverDialog({ value, onClose, onSaved, onPdf }: { value: InventoryHa
           data-testid="handover-device"
         />
         <ContactField label="Kontakt / Empfänger" value={d.contactId} onChange={(v) => setD({ ...d, contactId: v })} />
-        <TextField label="Geplanter Termin" type="date" value={d.plannedDate ?? ''} onChange={(v) => setD({ ...d, plannedDate: v || null })} />
-        <TextField label="Tatsächlicher Termin" type="date" value={d.actualDate ?? ''} onChange={(v) => setD({ ...d, actualDate: v || null })} />
+        <DateField label="Geplanter Termin" value={d.plannedDate ?? ''} onChange={(v) => setD({ ...d, plannedDate: v || null })} />
+        <DateField label="Tatsächlicher Termin" value={d.actualDate ?? ''} onChange={(v) => setD({ ...d, actualDate: v || null })} />
         <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => setD({ ...d, performedByUserId: v })} />
         <TextField label="Zubehör" value={d.accessories} onChange={(v) => setD({ ...d, accessories: v })} />
       </FormGrid>
