@@ -282,6 +282,8 @@ export interface Receipt extends RecordMeta {
   servicePeriod: string; // YYYY-MM
   currency: string;
   bankAccountId: Id | null;
+  /** G03: Zahlungs-QR-Standard; „auto“ = Vorschlag aus IBAN, Währung, SEPA-Fähigkeit und Zahlerland */
+  qrStandard: 'auto' | 'swiss' | 'epc' | 'none';
   paidOn: IsoDate | null;
   paymentStatus: PaymentStatus;
   paymentMethod: string;
@@ -308,6 +310,10 @@ export interface BankAccount extends RecordMeta {
   active: boolean;
   /** G39: Standardbank – wird bei neuen Belegen vorbelegt (höchstens eine) */
   isDefault: boolean;
+  /** G03: Konto nimmt SEPA-Überweisungen in EUR an (Voraussetzung für EPC-QR) */
+  sepaEnabled: boolean;
+  /** BIC/SWIFT; Pflicht für EPC-QR mit IBAN ausserhalb des EWR (z. B. CH) */
+  bic: string;
 }
 export type BankAccountInput = Omit<BankAccount, keyof RecordMeta>;
 

@@ -171,7 +171,9 @@ test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbel
   await page.getByTestId('account-save').click();
   await expect(list.getByRole('row', { name: /QR-Konto/ })).toContainText('Standard');
   await expect(list.getByRole('row', { name: /Geschäftskonto/ })).not.toContainText('Standard');
+  await expect(page.getByTestId('account-dialog')).toBeHidden();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
   await page.goto('/#/receipts/new?module=business');
   await expect(page.getByText(/QR-Konto \(CH44 3199 9123 0008 8901 2\) · QR-IBAN · Standard/).first()).toBeVisible();
   // Vorbelegung gilt nicht als ungespeicherte Änderung: „Abbrechen“ führt direkt zur Liste (sonst: „Änderungen verworfen“)
@@ -218,4 +220,27 @@ test('G38 Dateien: Import-Symbol blendet die Ablagefläche ein und aus (standard
   await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toBeVisible();
   await page.getByTestId('tb-import').click();
   await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
+});
+
+test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder EPC wählbar', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  const field = page.getByTestId('field-qr-standard');
+  await expect(field).toContainText('Automatisch – Swiss QR-Rechnung');
+  await expect(page.getByTestId('qr-standard-hint')).toContainText('CH-IBAN in CHF');
+  // CHF: EPC nicht angeboten
+  await field.getByRole('button').click();
+  await expect(page.getByRole('option')).toHaveText(['Automatisch – Swiss QR-Rechnung', 'Swiss QR-Rechnung', 'Ohne QR-Code (Bankverbindung)']);
+  await page.keyboard.press('Escape');
+  // EUR auf SEPA-fähiger CH-IBAN: beide Standards wählbar
+  await page.getByRole('textbox', { name: 'Währung', exact: true }).fill('EUR');
+  await expect(page.getByTestId('qr-standard-hint')).toContainText('EPC-QR ebenfalls möglich');
+  await field.getByRole('button').click();
+  await page.getByRole('option', { name: 'EPC-QR (SEPA/GiroCode)' }).click();
+  await expect(field).toContainText('EPC-QR (SEPA/GiroCode)');
+  // zurück auf CHF: Wahl wird als nicht möglich gemeldet, nicht stillschweigend ersetzt
+  await page.getByRole('textbox', { name: 'Währung', exact: true }).fill('CHF');
+  await expect(field).toContainText('(nicht möglich)');
+  await expect(page.getByRole('alert').filter({ hasText: 'für diese Bankverbindung nicht möglich' })).toContainText('nur in EUR');
 });

@@ -25,6 +25,10 @@ import {
   buildPaymentPart,
   isQrIban,
   partyFromAddress,
+  qrStandardOptions,
+  resolveQrStandard,
+  QR_STANDARD_LABEL,
+  type QrStandardChoice,
   type PaymentPart,
   type ReceiptPdfData,
   type ReceiptPdfRow,
@@ -162,6 +166,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     servicePeriod: '',
     currency: settings.defaultCurrency,
     bankAccountId: null,
+    qrStandard: 'auto',
     paidOn: null,
     paymentStatus: 'not_recorded',
     paymentMethod: '',
@@ -392,6 +397,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               />
               <TextField label="Währung" value={d.currency} onChange={(v) => set({ currency: v.toUpperCase() })} maxLength={3} disabled={ro} />
               <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
+              {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
               <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
               <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} />
@@ -428,6 +434,32 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Land der Rechnungsadresse (für den QR-Vorschlag bei CH-/LI-IBAN in EUR). */
+function debtorCountryOf(r: Pick<ReceiptInput, 'billingAddressId'>, c: Contact | null | undefined): string | null {
+  if (!c) return null;
+  const a = c.addresses.find((x) => x.id === r.billingAddressId) ?? pickBillingAddress(c.addresses);
+  return a?.countryCode || null;
+}
+
+/** G03: QR-Standard je Rechnung – Vorschlag automatisch, bei gültigen Alternativen manuell wählbar. */
+function QrStandardField({ d, bank, contact, error, onChange, disabled }: { d: ReceiptInput; bank: BankAccount | null; contact: Contact | null; error?: string; onChange: (v: QrStandardChoice) => void; disabled: boolean }) {
+  if (!bank) return <SelectField label="Zahlungs-QR" value={'none' as QrStandardChoice} onChange={() => undefined} options={[{ value: 'none', label: 'Ohne QR – keine Bankverbindung' }]} allowEmpty={false} isDisabled data-testid="field-qr-standard" />;
+  const opts = qrStandardOptions({ iban: bank.iban, currency: d.currency, sepaEnabled: bank.sepaEnabled !== false, bic: bank.bic, debtorCountry: debtorCountryOf(d, contact) });
+  const choice = d.qrStandard || 'auto';
+  const resolved = resolveQrStandard(choice, opts);
+  const options: { value: QrStandardChoice; label: string }[] = [
+    { value: 'auto', label: `Automatisch – ${QR_STANDARD_LABEL[opts.suggested]}` },
+    ...opts.allowed.map((s) => ({ value: s, label: QR_STANDARD_LABEL[s] })),
+    ...(choice !== 'auto' && !opts.allowed.includes(choice) ? [{ value: choice, label: `${QR_STANDARD_LABEL[choice]} (nicht möglich)` }] : []),
+  ];
+  return (
+    <div>
+      <SelectField label="Zahlungs-QR" value={choice} onChange={(v) => v && onChange(v)} options={options} allowEmpty={false} error={error ?? resolved.error} isDisabled={disabled || (opts.allowed.length < 2 && choice === 'auto')} data-testid="field-qr-standard" />
+      {!resolved.error && !error ? <p className="mt-1 text-xs text-[var(--muted)]" data-testid="qr-standard-hint">{opts.reason}</p> : null}
     </div>
   );
 }
@@ -475,7 +507,7 @@ function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: Ban
       total: p.kind === 'text' || p.kind === 'section' ? '' : money(positionTotal(p)),
     };
   });
-  // Zahlungs-QR nur für Rechnungen mit Bankverbindung (G03: QR-IBAN → QRR, CHF → SCOR, EUR → EPC)
+  // Zahlungs-QR nur für Rechnungen mit Bankverbindung (G03: Standard nach IBAN-Land, Währung, SEPA und Wahl am Beleg)
   let payment: PaymentPart | null = null;
   let paymentError: string | null = null;
   if (r.type === 'invoice' && bank) {
@@ -484,6 +516,9 @@ function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: Ban
     const debtorAddr = debtorContact?.addresses.find((a) => a.id === r.billingAddressId) ?? (debtorContact ? pickBillingAddress(debtorContact.addresses) : null);
     const debtorName = debtorContact ? (debtorContact.kind === 'organization' ? companyNameWithLegalForm(debtorContact.companyName || debtorContact.displayName, ctx.lookupLabel(debtorContact.legalFormId)) : contactListName(debtorContact)) : '';
     const res = buildPaymentPart({
+      standard: r.qrStandard,
+      sepaEnabled: bank.sepaEnabled !== false,
+      bic: bank.bic ?? '',
       receiptNumber: r.number || '0',
       message: [RECEIPT_TYPES.find((x) => x.value === r.type)?.label, r.number].filter(Boolean).join(' '),
       currency: r.currency,
@@ -492,8 +527,8 @@ function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: Ban
       creditor: issuer ? partyFromAddress(bank.holder || issuerName, pickBillingAddress(issuer.addresses)) : null,
       debtor: partyFromAddress(debtorName, debtorAddr),
     });
-    if ('part' in res) payment = res.part;
-    else paymentError = res.error;
+    payment = res.part;
+    paymentError = res.error;
   }
   return {
     missingIssuer: !issuer,

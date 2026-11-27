@@ -1,4 +1,4 @@
-import { groupIban, isQrIban, isValidIban, type BankAccount, type BankAccountInput } from '@cmx/contracts';
+import { compactBic, EEA_IBAN_COUNTRIES, groupIban, ibanCountry, isValidBic, isQrIban, isSepaIban, isSwissIban, isValidIban, type BankAccount, type BankAccountInput } from '@cmx/contracts';
 import { Button, Checkbox, Dialog, FormGrid, notify, StatusChip, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -18,7 +18,7 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
     { key: 'label', label: 'Bezeichnung', width: 180, primary: true, render: (b) => b.label },
     { key: 'isDefault', label: 'Standard', width: 110, filter: 'none', render: (b) => (b.isDefault ? <StatusChip tone="accent">Standard</StatusChip> : '') },
     { key: 'iban', label: 'IBAN', width: 250, render: (b) => <span className="font-mono text-xs">{groupIban(b.iban)}</span> },
-    { key: 'kind', label: 'Art', width: 110, filter: 'none', sortable: false, render: (b) => (isQrIban(b.iban) ? <StatusChip tone="success">QR-IBAN</StatusChip> : 'IBAN') },
+    { key: 'kind', label: 'Art', width: 110, filter: 'none', sortable: false, render: (b) => (isQrIban(b.iban) ? <StatusChip tone="success">QR-IBAN</StatusChip> : b.sepaEnabled && isSepaIban(b.iban) ? 'IBAN · SEPA' : 'IBAN') },
     { key: 'currency', label: 'Währung', width: 90, render: (b) => b.currency },
     { key: 'bankName', label: 'Bankname', width: 180, defaultVisible: !compact, render: (b) => b.bankName },
     { key: 'holder', label: 'Kontoinhaber', width: 200, defaultVisible: !compact, render: (b) => b.holder },
@@ -48,16 +48,28 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
 
 function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new' | null; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const empty: BankAccountInput = { label: '', bankName: '', iban: '', currency: settings.defaultCurrency, holder: '', active: true, isDefault: false };
+  const empty: BankAccountInput = { label: '', bankName: '', iban: '', currency: settings.defaultCurrency, holder: '', active: true, isDefault: false, sepaEnabled: true, bic: '' };
   const [d, setD] = useState<BankAccountInput>(empty);
   const [err, setErr] = useState('');
   useEffect(() => {
     if (value === 'new') setD(empty);
-    else if (value) setD({ label: value.label, bankName: value.bankName, iban: value.iban, currency: value.currency, holder: value.holder, active: value.active, isDefault: value.isDefault });
+    else if (value) setD({ label: value.label, bankName: value.bankName, iban: value.iban, currency: value.currency, holder: value.holder, active: value.active, isDefault: value.isDefault, sepaEnabled: value.sepaEnabled !== false, bic: value.bic ?? '' });
     setErr('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
-  const ibanHint = !d.iban.trim() ? undefined : !isValidIban(d.iban) ? null : isQrIban(d.iban) ? 'Gültige QR-IBAN – Rechnungen erhalten eine QR-Rechnung mit QR-Referenz.' : 'Gültige IBAN – Rechnungen in CHF erhalten eine QR-Rechnung mit RF-Referenz, in EUR einen EPC-QR.';
+  // G03: Hinweis, welche QR-Standards dieses Konto ermöglicht (Wahl je Beleg)
+  const sepaPossible = isValidIban(d.iban) && isSepaIban(d.iban) && !isQrIban(d.iban);
+  const ibanHint = !d.iban.trim()
+    ? undefined
+    : !isValidIban(d.iban)
+      ? null
+      : isQrIban(d.iban)
+        ? 'Gültige QR-IBAN – Swiss QR-Rechnung mit QR-Referenz (CHF/EUR); kein SEPA/EPC.'
+        : isSwissIban(d.iban)
+          ? `Gültige ${ibanCountry(d.iban)}-IBAN – Swiss QR-Rechnung mit RF-Referenz (CHF/EUR)${d.sepaEnabled ? '; in EUR wahlweise EPC-QR' : ''}.`
+          : isSepaIban(d.iban)
+            ? d.sepaEnabled ? 'Gültige SEPA-IBAN – Rechnungen in EUR erhalten einen EPC-QR.' : 'Gültige IBAN – ohne SEPA-Fähigkeit kein Zahlungs-QR.'
+            : 'Gültige IBAN ausserhalb des SEPA-Raums – kein Zahlungs-QR, nur Bankverbindung.';
   return (
     <Dialog
       open={!!value}
@@ -72,7 +84,7 @@ function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new'
             data-testid="account-save"
             onPress={async () => {
               try {
-                await api.bankAccounts.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: { ...d, iban: groupIban(d.iban) } });
+                await api.bankAccounts.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: { ...d, iban: groupIban(d.iban), bic: compactBic(d.bic) } });
                 notify.success('Gespeichert');
                 onSaved();
               } catch (e) {
@@ -97,11 +109,21 @@ function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new'
           error={ibanHint === null ? 'IBAN ungültig (Prüfziffer stimmt nicht).' : undefined}
           data-testid="account-iban"
         />
+        <TextField
+          label="BIC"
+          value={d.bic}
+          onChange={(v) => setD({ ...d, bic: v.toUpperCase() })}
+          maxLength={11}
+          error={d.bic.trim() && !isValidBic(d.bic) ? 'BIC ungültig (8 oder 11 Zeichen).' : undefined}
+          hint={sepaPossible && d.sepaEnabled && !EEA_IBAN_COUNTRIES.has(ibanCountry(d.iban)) && !d.bic.trim() ? `Für EPC-QR nötig (${ibanCountry(d.iban)} liegt ausserhalb des EWR).` : undefined}
+          data-testid="account-bic"
+        />
         <TextField label="Währung" value={d.currency} onChange={(v) => setD({ ...d, currency: v.toUpperCase() })} maxLength={3} />
         <TextField label="Kontoinhaber" value={d.holder} onChange={(v) => setD({ ...d, holder: v })} hint="Erscheint als Zahlungsempfänger auf der QR-Rechnung." />
         <div className="self-end pb-2 flex flex-col gap-2">
           <Checkbox label="Aktiv" checked={d.active} onChange={(v) => setD({ ...d, active: v, isDefault: v ? d.isDefault : false })} />
           <Checkbox label="Standardbank für neue Belege" checked={d.isDefault} isDisabled={!d.active} onChange={(v) => setD({ ...d, isDefault: v })} data-testid="account-default" />
+          <Checkbox label="SEPA-fähig (EUR-Überweisungen, EPC-QR)" checked={d.sepaEnabled && sepaPossible} isDisabled={!sepaPossible} onChange={(v) => setD({ ...d, sepaEnabled: v })} data-testid="account-sepa" />
         </div>
       </FormGrid>
       {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}

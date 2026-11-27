@@ -49,6 +49,8 @@ import {
   type TaskInput,
   type Ticket,
   type TicketInput,
+  qrStandardOptions,
+  isValidBic,
 } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { audit } from './audit';
@@ -266,6 +268,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     { f: 'servicePeriod', c: 'service_period', t: 'textnull' },
     text('currency', 'currency'),
     ref('bankAccountId', 'bank_account_id'),
+    oneOf('qrStandard', 'qr_standard', ['auto', 'swiss', 'epc', 'none']),
     date('paidOn', 'paid_on'),
     oneOf('paymentStatus', 'payment_status', ['not_recorded', 'open', 'partial', 'paid', 'overdue']),
     text('paymentMethod', 'payment_method'),
@@ -306,6 +309,15 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Rechnungsadresse gehört nicht zum gewählten Kontakt.' });
     }
     if (!/^[A-Z]{3}$/.test(r.currency)) errs.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    // G03: manuell gewählter QR-Standard muss zu Bankverbindung und Währung passen
+    if (r.qrStandard === 'swiss' || r.qrStandard === 'epc') {
+      const b = r.bankAccountId ? await tx.query('SELECT iban, sepa_enabled, bic FROM bank_account WHERE id = $1 AND deleted_at IS NULL', [r.bankAccountId]) : null;
+      if (!b?.rowCount) errs.push({ field: 'qrStandard', message: 'Für einen Zahlungs-QR ist eine Bankverbindung nötig.' });
+      else {
+        const o = qrStandardOptions({ iban: b.rows[0].iban, currency: r.currency, sepaEnabled: b.rows[0].sepa_enabled, bic: b.rows[0].bic });
+        if (!o.allowed.includes(r.qrStandard)) errs.push({ field: 'qrStandard', message: o.blocked[r.qrStandard] ?? 'QR-Standard nicht zulässig.' });
+      }
+    }
     if (r.servicePeriod && !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.servicePeriod)) errs.push({ field: 'servicePeriod', message: 'Leistungszeitraum als Monat (JJJJ-MM).' });
     r.positions.forEach((p, i) => {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
@@ -315,6 +327,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   },
   /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
   normalize(r) {
+    if (!r.qrStandard) r.qrStandard = 'auto'; // ältere Clients/Sicherungen ohne Feld
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
       if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
@@ -338,7 +351,7 @@ export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
   entity: 'bankaccount',
   module: 'payments',
   table: 'bank_account',
-  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active'), bool('isDefault', 'is_default')],
+  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active'), bool('isDefault', 'is_default'), bool('sepaEnabled', 'sepa_enabled'), text('bic', 'bic')],
   searchKeys: ['label', 'iban'],
   titleExpr: 't.label',
   title: (b) => b.label,
@@ -348,7 +361,11 @@ export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
     if (b.iban.trim() && !/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,40}$/.test(b.iban.trim().toUpperCase())) e.push({ field: 'iban', message: 'Ungültige IBAN.' });
     if (!/^[A-Z]{3}$/.test(b.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     if (b.isDefault && !b.active) e.push({ field: 'isDefault', message: 'Eine inaktive Bank kann nicht Standard sein.' });
+    if (b.bic.trim() && !isValidBic(b.bic)) e.push({ field: 'bic', message: 'BIC ungültig (8 oder 11 Zeichen, z. B. UBSWCHZH80A).' });
     return e;
+  },
+  normalize(b) {
+    if (b.sepaEnabled === undefined || b.sepaEnabled === null) b.sepaEnabled = true; // ältere Sicherungen ohne Feld
   },
   // G39: neue Standardbank löst die bisherige ab (gleiche Transaktion, Version erhöht → Konflikterkennung bleibt korrekt)
   async prepare(b, existing, { tx }) {

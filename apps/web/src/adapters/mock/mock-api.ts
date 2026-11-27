@@ -72,6 +72,8 @@ import {
   type PaymentTransactionInput,
   type Credential,
   type CredentialInput,
+  qrStandardOptions,
+  isValidBic,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -345,15 +347,25 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       r.positions.forEach((p, i) => {
         if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
       });
+      // G03: manuell gewählter QR-Standard muss zu Bankverbindung und Währung passen (wie Server)
+      if (r.qrStandard === 'swiss' || r.qrStandard === 'epc') {
+        const b = st.collections.bankAccounts.find((x) => x.id === r.bankAccountId && !x.deletedAt);
+        if (!b) errs.push({ field: 'qrStandard', message: 'Für einen Zahlungs-QR ist eine Bankverbindung nötig.' });
+        else {
+          const o = qrStandardOptions({ iban: b.iban, currency: r.currency, sepaEnabled: b.sepaEnabled !== false, bic: b.bic });
+          if (!o.allowed.includes(r.qrStandard)) errs.push({ field: 'qrStandard', message: o.blocked[r.qrStandard] ?? 'QR-Standard nicht zulässig.' });
+        }
+      }
       return errs;
     },
     prepare: (r, existing, st) => {
-      if (existing?.number || r.number) return {};
+      const qr = { qrStandard: r.qrStandard || 'auto' } as Partial<Receipt>; // ältere Sicherungen ohne Feld
+      if (existing?.number || r.number) return qr;
       const year = (r.receiptDate || now()).slice(0, 4);
       const key = `${r.type}-${year}`;
       const next = (st.counters.receipt[key] ?? 0) + 1;
       st.counters.receipt[key] = next;
-      return { number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(next).padStart(4, '0')}` } as Partial<Receipt>;
+      return { ...qr, number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(next).padStart(4, '0')}` } as Partial<Receipt>;
     },
   });
 
@@ -533,7 +545,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     validate: (b) => [
       ...(b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]),
       ...(b.isDefault && !b.active ? [{ field: 'isDefault', message: 'Eine inaktive Bank kann nicht Standard sein.' }] : []),
+      ...((b.bic ?? '').trim() && !isValidBic(b.bic) ? [{ field: 'bic', message: 'BIC ungültig (8 oder 11 Zeichen, z. B. UBSWCHZH80A).' }] : []),
     ],
+    prepare: (b) => ({ sepaEnabled: b.sepaEnabled ?? true, bic: b.bic ?? '' }),
     // G39: neue Standardbank löst die bisherige ab
     after: (rec, st) => {
       if (!rec.isDefault) return;

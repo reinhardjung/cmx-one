@@ -113,6 +113,21 @@ export function contractSuite(make: () => Promise<Harness>) {
       const now = await api.bankAccounts.get(sid(8, 2));
       expect(await code(api.bankAccounts.save({ id, expectedVersion: now.version, data: { ...data, isDefault: true, active: false } }))).toBe('validation');
     });
+    it('G03 QR-Standard: manuelle Wahl wird gegen Bankverbindung, Währung und SEPA-Fähigkeit geprüft', async () => {
+      const r = await api.receipts.get(sid(5, 2)); // Bank sid(8,1): CH-IBAN, SEPA-fähig
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = r;
+      expect(r.qrStandard).toBe('auto');
+      // CHF + EPC → abgewiesen (EPC nur EUR)
+      expect(await code(api.receipts.save({ id, expectedVersion: version, data: { ...data, qrStandard: 'epc' } }))).toBe('validation');
+      // EUR + EPC auf SEPA-fähiger CH-IBAN → erlaubt
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: { ...data, currency: 'EUR', qrStandard: 'epc' } });
+      expect(saved.qrStandard).toBe('epc');
+      // QR-IBAN (nicht SEPA) + EPC → abgewiesen; ohne QR immer möglich
+      expect(await code(api.receipts.save({ id, expectedVersion: saved.version, data: { ...data, currency: 'EUR', bankAccountId: sid(8, 2), qrStandard: 'epc' } }))).toBe('validation');
+      const none = await api.receipts.save({ id, expectedVersion: saved.version, data: { ...data, currency: 'EUR', bankAccountId: sid(8, 2), qrStandard: 'none' } });
+      expect(none.qrStandard).toBe('none');
+      await api.receipts.save({ id, expectedVersion: none.version, data });
+    });
     it('G37 Datensicherung: Export → Tabellen → Import stellt geänderte, gelöschte und fehlende Datensätze exakt wieder her', async () => {
       const strip = (r: Record<string, unknown>) => {
         const { version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, isMe: _m, ...rest } = r;
