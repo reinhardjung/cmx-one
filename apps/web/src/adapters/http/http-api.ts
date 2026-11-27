@@ -144,8 +144,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
       logout: async () => {
         const r = await call<{ redirect?: string | null } | undefined>('POST', '/session/logout');
-        // Zentrale Abmeldung bei Pocket ID, falls angeboten; sonst zurück zur Anmeldung
+        // Zentrale Abmeldung bei Pocket ID, falls angeboten; sonst zurück zur Anmeldung.
+        // Danach nicht weiterlaufen: eine weitere Navigation der App würde die Abmeldung bei Pocket ID abbrechen.
         navigate(r?.redirect ?? `${opts.baseUrl ?? ''}/`);
+        if (!opts.fetch) await new Promise(() => {});
       },
     },
     users: { list: () => call('GET', '/users') },
