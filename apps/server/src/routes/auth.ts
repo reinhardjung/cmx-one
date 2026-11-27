@@ -1,6 +1,7 @@
 import { ApiError, type Role, type Session } from '@cmx/contracts';
 import { audit } from '../audit';
-import { clearCookies, createSession, resolveSession, revokeSession, sessionCookies, SESSION_COOKIE } from '../auth/session';
+import { clearCookies, createSession, resolveSession, sessionCookies, SESSION_COOKIE } from '../auth/session';
+import { oidcLogout, registerOidcRoutes } from './oidc';
 import type { AppDeps } from '../app';
 import { RawResponse, type Router } from '../http/http';
 import { isRecord } from '../engine/values';
@@ -13,7 +14,8 @@ export function safeReturnTo(v: string | null): string {
   return v && /^#\/[A-Za-z0-9\-_/?=&.%]*$/.test(v) && v.length <= 300 ? `/${v}` : '/';
 }
 
-export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
+export function registerAuthRoutes(r: Router, deps: AppDeps & { log: (m: string) => void }): void {
+  const { db, config } = deps;
   r.get('/api/v1/health', async () => {
     await db.query('SELECT 1');
     return { ok: true, version: __CMX_VERSION__ };
@@ -24,18 +26,22 @@ export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
     return { user: req.user, simulated: req.sessionKind === 'dev', expiresAt: req.sessionExpiresAt! };
   }, { public: true });
 
+  const oidc = registerOidcRoutes(r, deps);
+
   r.post('/api/v1/session/logout', async (req) => {
+    let redirect: string | null = null;
     if (req.sessionId) {
-      await revokeSession(db, req.sessionId);
+      redirect = await oidcLogout(deps, oidc, req.sessionId);
       await audit(db, req.user ? { user: req.user, ip: req.ip } : null, 'session', req.user?.id ?? 'anonymous', 'logout', 'Abmeldung');
     }
-    return new RawResponse(204, { 'Set-Cookie': clearCookies(config) }, null);
+    // redirect: zentrale Abmeldung bei Pocket ID (RP-Initiated Logout), sonst Startseite
+    return new RawResponse(200, { 'Set-Cookie': clearCookies(config), 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ redirect }));
   });
 
-  // Produktive Anmeldung (Pocket ID/OIDC) folgt in Phase 5. Kein Fallback auf eine simulierte Anmeldung.
   if (!config.devLogin) {
-    r.get('/auth/login', async () => {
-      throw new ApiError('unavailable', 'Die Anmeldung über Pocket ID wird in Phase 5 angebunden.');
+    // Ohne Pocket ID und ohne Entwicklungsmodus gibt es keine Anmeldung – kein Fallback.
+    if (!oidc) r.get('/auth/login', async () => {
+      throw new ApiError('unavailable', 'Pocket ID ist nicht konfiguriert.');
     }, { public: true });
     return;
   }
@@ -62,6 +68,7 @@ export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
     return new RawResponse(200, { 'Set-Cookie': sessionCookies(config, s), 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(session));
   }, { public: true, noCsrf: true });
 
+  if (oidc) return; // mit Pocket ID läuft /auth/login immer über OIDC; Entwicklungsanmeldung nur per API
   r.get('/auth/login', async (req) => {
     const target = safeReturnTo(req.query.get('returnTo'));
     if (req.cookies[SESSION_COOKIE] && req.user) return new RawResponse(302, { Location: target }, null);

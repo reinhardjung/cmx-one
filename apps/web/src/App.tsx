@@ -109,9 +109,26 @@ export function App() {
 }
 
 /** Anmeldeseite. Produktiv: Weiterleitung zu Pocket ID (OIDC). Frontend Edition: simulierte Anmeldung, klar gekennzeichnet. */
+/** Rückmeldungen des Servers nach der Anmeldung bei Pocket ID (?auth_error=…). */
+const AUTH_ERRORS: Record<string, string> = {
+  denied: 'Kein Zugang: Dein Konto ist in Pocket ID keiner CMX-Gruppe zugeordnet. Bitte wende dich an die Administration.',
+  disabled: 'Dein Konto ist in CMX One deaktiviert. Bitte wende dich an die Administration.',
+  cancelled: 'Die Anmeldung wurde abgebrochen.',
+  invalid: 'Die Anmeldung konnte nicht bestätigt werden. Bitte erneut versuchen.',
+  unavailable: 'Pocket ID ist derzeit nicht erreichbar. Bitte später erneut versuchen.',
+};
+
+function initialAuthError(): string {
+  if (typeof window === 'undefined') return '';
+  const code = new URLSearchParams(window.location.search).get('auth_error');
+  if (!code) return '';
+  window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  return AUTH_ERRORS[code] ?? AUTH_ERRORS.invalid!;
+}
+
 function SignIn({ api, onDone }: { api: CmxApi; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(initialAuthError);
   return (
     <ThemeProvider>
       <div className="min-h-dvh grid place-items-center p-6 bg-[var(--background)]">
@@ -148,7 +165,7 @@ function SignIn({ api, onDone }: { api: CmxApi; onDone: () => void }) {
             {ADAPTER_KIND === 'mock' ? 'Simuliert anmelden' : 'Mit Pocket ID anmelden'}
           </Button>
           {err ? (
-            <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+            <p role="alert" className="mt-3 text-sm text-[var(--danger)]" data-testid="sign-in-error">
               {err}
             </p>
           ) : null}

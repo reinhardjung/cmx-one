@@ -28,7 +28,7 @@ export function createApp(deps: AppDeps) {
   const log = deps.log ?? ((m: string) => console.error(m));
   const { config, db } = deps;
   const router = new Router();
-  registerAuthRoutes(router, deps);
+  registerAuthRoutes(router, { ...deps, log });
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
   registerSystemRoutes(router, deps);

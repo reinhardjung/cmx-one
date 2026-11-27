@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 /**
  * Serverkonfiguration ausschliesslich aus Umgebungsvariablen. Keine Zugangsdaten im Repository.
  * Produktionsmodus verbietet die Entwicklungsanmeldung hart (SECURITY.md: Mockauth nie als Produktions-Fallback).
@@ -20,6 +22,27 @@ export interface ServerConfig {
   devLogin: boolean;
   /** Client-IP aus X-Forwarded-For übernehmen (nur hinter vertrauenswürdigem Reverse Proxy, z. B. Caddy). */
   trustProxy: boolean;
+  /** Pocket ID / OIDC (Phase 5). null = nicht konfiguriert (nur ausserhalb Produktion zulässig). */
+  oidc: OidcConfig | null;
+  /** Instanzschlüssel (32 Byte) für verschlüsselte Ablage; Schlüsselversion für Rotation. */
+  instanceKey: Buffer | null;
+}
+
+export interface OidcConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  /** Pocket-ID-Gruppen → CMX-Rolle; ohne passende Gruppe kein Zugang. */
+  groups: { admin: string; member: string; readonly: string };
+  redirectUri: string;
+  postLogoutRedirectUri: string;
+}
+
+/** Wert direkt oder aus Datei (Docker-Secrets: *_FILE). */
+function secret(e: NodeJS.ProcessEnv, name: string): string | undefined {
+  const file = e[`${name}_FILE`];
+  if (file) return readFileSync(file, 'utf8').trim();
+  return e[name];
 }
 
 export class ConfigError extends Error {}
@@ -49,6 +72,30 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const cookieSecure = bool(e.CMX_COOKIE_SECURE, true);
   if (env === 'production' && !cookieSecure) throw new ConfigError('CMX_COOKIE_SECURE=false ist im Produktionsmodus verboten.');
   if (env === 'production' && !publicOrigin.startsWith('https://')) throw new ConfigError('CMX_PUBLIC_ORIGIN muss in Produktion https verwenden.');
+  const issuer = e.CMX_OIDC_ISSUER?.replace(/\/$/, '');
+  let oidc: OidcConfig | null = null;
+  if (issuer) {
+    const clientId = e.CMX_OIDC_CLIENT_ID ?? '';
+    const clientSecret = secret(e, 'CMX_OIDC_CLIENT_SECRET') ?? '';
+    if (!clientId || !clientSecret) throw new ConfigError('CMX_OIDC_CLIENT_ID und CMX_OIDC_CLIENT_SECRET(_FILE) sind erforderlich.');
+    if (env === 'production' && !issuer.startsWith('https://')) throw new ConfigError('CMX_OIDC_ISSUER muss in Produktion https verwenden.');
+    oidc = {
+      issuer,
+      clientId,
+      clientSecret,
+      groups: { admin: e.CMX_OIDC_GROUP_ADMIN ?? 'cmx_admin', member: e.CMX_OIDC_GROUP_MEMBER ?? 'cmx_member', readonly: e.CMX_OIDC_GROUP_READONLY ?? 'cmx_readonly' },
+      redirectUri: `${publicOrigin}/auth/callback`,
+      postLogoutRedirectUri: `${publicOrigin}/`,
+    };
+  }
+  if (env === 'production' && !oidc) throw new ConfigError('Pocket ID (CMX_OIDC_ISSUER …) muss in Produktion konfiguriert sein.');
+  const keyB64 = secret(e, 'CMX_INSTANCE_KEY');
+  let instanceKey: Buffer | null = null;
+  if (keyB64) {
+    instanceKey = Buffer.from(keyB64, 'base64');
+    if (instanceKey.length !== 32) throw new ConfigError('CMX_INSTANCE_KEY muss 32 Byte (Base64) lang sein.');
+  }
+  if (env === 'production' && !instanceKey) throw new ConfigError('CMX_INSTANCE_KEY(_FILE) muss in Produktion gesetzt sein.');
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -62,5 +109,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     maxJsonBytes: int(e.CMX_MAX_JSON_BYTES, 2 * 1024 * 1024, 'CMX_MAX_JSON_BYTES'),
     devLogin,
     trustProxy: bool(e.CMX_TRUST_PROXY, false),
+    oidc,
+    instanceKey,
   };
 }

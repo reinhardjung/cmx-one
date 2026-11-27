@@ -28,7 +28,9 @@ describe('Authentifizierung und Sitzung', () => {
     const c = new Client(s.url);
     await c.login();
     const cookie = c.jar.get('cmx_session')!;
-    expect((await c.req('POST', '/api/v1/session/logout')).status).toBe(204);
+    const out = await c.req('POST', '/api/v1/session/logout');
+    expect(out.status).toBe(200);
+    expect(await out.json()).toEqual({ redirect: null }); // Entwicklungssitzung: keine zentrale Abmeldung
     const replay = await fetch(`${s.url}/api/v1/contacts`, { headers: { Cookie: `cmx_session=${cookie}` } });
     expect(replay.status).toBe(401);
   });
@@ -42,11 +44,24 @@ describe('Authentifizierung und Sitzung', () => {
     expect((await fetch(`${prod.url}/api/v1/dev/login`, { method: 'POST', headers: { Origin: prod.config.publicOrigin } })).status).toBe(404);
   });
   it('Produktionskonfiguration verbietet Entwicklungsanmeldung und unsichere Cookies', () => {
-    const base = { NODE_ENV: 'production', CMX_DATABASE_URL: 'postgres://x', CMX_PUBLIC_ORIGIN: 'https://cmx.example.invalid' };
+    const base = {
+      NODE_ENV: 'production',
+      CMX_DATABASE_URL: 'postgres://x',
+      CMX_PUBLIC_ORIGIN: 'https://cmx.example.invalid',
+      CMX_OIDC_ISSUER: 'https://id.example.invalid',
+      CMX_OIDC_CLIENT_ID: 'cmx',
+      CMX_OIDC_CLIENT_SECRET: 'test-secret-nicht-produktiv',
+      CMX_INSTANCE_KEY: Buffer.alloc(32, 7).toString('base64'),
+    };
     expect(() => loadConfig({ ...base, CMX_DEV_LOGIN: '1' })).toThrow(/verboten/);
     expect(() => loadConfig({ ...base, CMX_COOKIE_SECURE: 'false' })).toThrow(/verboten/);
     expect(() => loadConfig({ ...base, CMX_PUBLIC_ORIGIN: 'http://cmx.example.invalid' })).toThrow(/https/);
     expect(loadConfig(base).devLogin).toBe(false);
+    // Produktion ohne Pocket ID oder ohne Instanzschlüssel startet nicht (kein Betrieb ohne Anmeldung/Verschlüsselung)
+    expect(() => loadConfig({ ...base, CMX_OIDC_ISSUER: '' })).toThrow(/Pocket ID/);
+    expect(() => loadConfig({ ...base, CMX_INSTANCE_KEY: '' })).toThrow(/CMX_INSTANCE_KEY/);
+    expect(() => loadConfig({ ...base, CMX_OIDC_ISSUER: 'http://id.example.invalid' })).toThrow(/https/);
+    expect(() => loadConfig({ ...base, CMX_INSTANCE_KEY: 'kurz' })).toThrow(/32 Byte/);
   });
 });
 
