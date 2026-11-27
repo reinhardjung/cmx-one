@@ -5,6 +5,7 @@
  * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
+import { DEFAULT_RECEIPT_PRINT } from '@cmx/contracts';
 import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
@@ -109,6 +110,7 @@ export function initialState(): DbState {
     ],
     settings: {
       dateFormat: 'dd.MM.yyyy',
+      receiptPrint: structuredClone(DEFAULT_RECEIPT_PRINT),
       defaultCurrency: 'CHF',
       defaultCountries: [
         { code: 'CH', name: 'Schweiz', currency: 'CHF' },
@@ -168,6 +170,8 @@ export class MockDb {
     } catch {
       st = null;
     }
+    // Ältere gespeicherte Zustände (vor G40) ergänzen
+    if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
     this.state = st ?? initialState();
     this.controls = ctl ?? { ...DEFAULT_CONTROLS };
   }

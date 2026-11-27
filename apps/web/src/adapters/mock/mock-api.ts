@@ -74,6 +74,8 @@ import {
   type CredentialInput,
   qrStandardOptions,
   isValidBic,
+  LETTER_PROFILES,
+  RECEIPT_TYPE_ORDER,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -903,8 +905,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       get: async () => (await gate(null, 'read'), structuredClone(db.state.settings)),
       async update(patch) {
         await gate('settings.manage', 'write');
+        const rp = patch.receiptPrint;
+        if (rp) {
+          const bad = Object.entries(rp.types ?? {}).some(([t, v]) => !RECEIPT_TYPE_ORDER.includes(t as never) || !LETTER_PROFILES.some((p) => p.value === v?.profile) || typeof v?.footer !== 'string' || v.footer.length > 4000);
+          if (bad || (rp.exemptNote ?? '').length > 20000 || (rp.terms ?? '').length > 20000) throw new ApiError('validation', 'Ungültige Druckvorlage.');
+        }
         return db.transaction(() => {
-          db.state.settings = { ...db.state.settings, ...patch };
+          db.state.settings = { ...db.state.settings, ...patch, ...(rp ? { receiptPrint: { ...db.state.settings.receiptPrint, ...rp, types: { ...db.state.settings.receiptPrint.types, ...(rp.types ?? {}) } } } : {}) };
           audit('settings', 'system', 'update', 'Systemeinstellungen geändert');
           return structuredClone(db.state.settings);
         });

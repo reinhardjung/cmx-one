@@ -16,6 +16,10 @@ import {
   type SystemSettings,
   type TrashEntry,
   type UserPreferences,
+  type ReceiptType,
+  DEFAULT_RECEIPT_PRINT,
+  LETTER_PROFILES,
+  RECEIPT_TYPE_ORDER,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -34,8 +38,11 @@ async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
   const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
   const used = (await qx.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS n FROM file WHERE deleted_at IS NULL')).rows[0].n as number;
+  const types = { ...DEFAULT_RECEIPT_PRINT.types };
+  for (const r of (await qx.query('SELECT receipt_type, profile, footer FROM receipt_print_type')).rows) types[r.receipt_type as ReceiptType] = { profile: r.profile, footer: r.footer };
   return {
     dateFormat: (kv.get('date_format') ?? 'dd.MM.yyyy') as SystemSettings['dateFormat'],
+    receiptPrint: { exemptNote: kv.get('receipt_exempt_note') ?? '', terms: kv.get('receipt_terms') ?? '', types },
     defaultCurrency: kv.get('default_currency') ?? 'CHF',
     defaultCountries: countries,
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
@@ -171,6 +178,24 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
       if (b.storageQuotaBytes !== undefined) {
         if (!Number.isInteger(b.storageQuotaBytes) || (b.storageQuotaBytes as number) <= 0) throw new ApiError('validation', 'Ungültiges Kontingent.');
         await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'storage_quota_bytes'", [String(b.storageQuotaBytes)]);
+      }
+      if (b.receiptPrint !== undefined) {
+        // G40: Druckvorlage – nur bekannte Belegarten/Profile, Textlängen begrenzt
+        const rp = b.receiptPrint;
+        if (!isRecord(rp)) throw new ApiError('validation', 'Ungültige Druckvorlage.');
+        for (const [k, key] of [['exemptNote', 'receipt_exempt_note'], ['terms', 'receipt_terms']] as const) {
+          if (rp[k] === undefined) continue;
+          if (typeof rp[k] !== 'string' || (rp[k] as string).length > 20000) throw new ApiError('validation', 'Ungültiger Text in der Druckvorlage.', [{ field: `receiptPrint.${k}`, message: 'Text zu lang (max. 20 000 Zeichen).' }]);
+          await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [rp[k], key]);
+        }
+        if (rp.types !== undefined) {
+          if (!isRecord(rp.types)) throw new ApiError('validation', 'Ungültige Druckvorlage.');
+          for (const [type, t] of Object.entries(rp.types)) {
+            if (!RECEIPT_TYPE_ORDER.includes(type as ReceiptType) || !isRecord(t) || !LETTER_PROFILES.some((p) => p.value === t.profile) || typeof t.footer !== 'string' || t.footer.length > 4000)
+              throw new ApiError('validation', 'Ungültige Druckvorlage.', [{ field: `receiptPrint.types.${type}`, message: 'Belegart, Briefprofil oder Fusstext ungültig (Fusstext max. 4000 Zeichen).' }]);
+            await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, t.footer]);
+          }
+        }
       }
       if (b.defaultCountries !== undefined) {
         if (!Array.isArray(b.defaultCountries) || b.defaultCountries.length > 300) throw new ApiError('validation', 'Ungültige Länderliste.');

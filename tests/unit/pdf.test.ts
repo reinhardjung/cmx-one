@@ -1,25 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { buildPaymentPart, creditorReference, isQrIban, isValidBic, isValidCreditorReference, isValidIban, isValidQrReference, mod10Recursive, qrReference, qrStandardOptions, renderReceiptPdf, resolveQrStandard, textWidth, wrapText, type ReceiptPdfData } from '@cmx/contracts';
+import { buildPaymentPart, creditorReference, DEFAULT_RECEIPT_PRINT, isQrIban, isValidBic, isValidCreditorReference, isValidIban, isValidQrReference, mod10Recursive, qrReference, qrStandardOptions, receiptPrintFor, receiptTotals, renderReceiptPdf, resolveQrStandard, round5Rappen, servicePeriodLabel, swissNumber, textWidth, wrapText, type ReceiptPdfData, type ReceiptPdfRow } from '@cmx/contracts';
 
 const ascii = (b: Uint8Array) => Array.from(b, (c) => String.fromCharCode(c)).join('');
 
+const item = (pos: number, label: string, extra: Partial<ReceiptPdfRow> = {}): ReceiptPdfRow => ({ kind: 'item', pos, sku: '', label, details: [], quantity: '12.00', unit: '', unitPrice: '49.00', discount: '', total: '588.00', ...extra });
 const base: ReceiptPdfData = {
-  typeLabel: 'Rechnung',
-  number: 'RE-261126-100000',
-  receiptDate: '26.11.2026',
-  dueDate: '26.12.2026',
-  issuer: { name: 'Eigener Betrieb GmbH', lines: ['Werkstrasse 5', 'CH 8049 Zürich'], vatNumber: 'CHE-123.456.789 MWST' },
+  title: 'Rechnung RE-261126-100000',
+  profile: 'dl_left',
+  letterhead: { lines: ['Eigener Betrieb GmbH', 'Werkstrasse 5', 'CH 8049 Zürich'], contact: [{ text: '+41 44 123 45 67', uri: 'tel:+41441234567' }, { text: 'info@example.invalid' }, { text: 'www.example.invalid', uri: 'https://example.invalid' }], logo: null },
+  senderLine: 'Eigener Betrieb GmbH • Werkstrasse 5 • CH 8049 Zürich',
   recipientLines: ['Bergwerk Studio AG', 'Postgasse 7', 'CH 8049 Zürich'],
+  meta: [{ label: 'Datum', value: '26.11.2026' }, { label: 'Fällig bis', value: '26.12.2026' }],
   subject: 'Hosting (Übersicht)',
   introText: 'Leistungen „November“ – inkl. Support €',
-  rows: [{ kind: 'item', pos: 1, label: 'Managed Hosting', sub: [], quantity: '12', unitPrice: '49.00', total: '588.00' }],
-  net: '588.00',
-  vatLines: [{ label: 'MWST 8.1 % auf 588.00', amount: '47.65' }],
-  totalLabel: 'Total CHF',
-  total: '635.65',
-  paymentTerms: 'Zahlbar innert 30 Tagen netto.',
-  bankLine: null,
+  currency: 'CHF',
+  prices: true,
+  rows: [item(1, 'Managed Hosting')],
+  totals: { subtotal: '588.00', vat: ['zzgl. 8.1% MwSt. 47.65'], total: '635.65' },
+  payments: null,
+  bankLines: null,
+  notes: { mwst: 'MWST-Nr: CHE-123.456.789 MWST', paymentTerms: 'Zahlbar innert 30 Tagen netto.', footer: '**Vielen Dank für den Auftrag**', terms: '' },
 };
+const pageCount = (pdf: string) => Number(/\/Count (\d+)/.exec(pdf)![1]);
 
 /** G03: echtes PDF ohne Fremdbibliothek – Struktur muss für jeden PDF-Viewer gültig sein. */
 describe('PDF-Erzeuger', () => {
@@ -43,15 +45,8 @@ describe('PDF-Erzeuger', () => {
     expect(pdf).toContain('\\204November\\223');
     expect(pdf).toContain('\\226');
     expect(pdf).toContain('\\200');
+    expect(pdf).toContain('\\225'); // • in der Rücksendezeile
     expect(/[^\x00-\x7f]/.test(pdf)).toBe(false);
-  });
-  it('bricht viele Positionen auf mehrere Seiten um und nummeriert sie', () => {
-    const rows = Array.from({ length: 80 }, (_, i) => ({ kind: 'item' as const, pos: i + 1, label: `Position ${i + 1} mit etwas längerer Bezeichnung`, sub: ['Notiz'], quantity: '1', unitPrice: '10.00', total: '10.00' }));
-    const pdf = ascii(renderReceiptPdf({ ...base, rows }));
-    const pages = Number(/\/Count (\d+)/.exec(pdf)![1]);
-    expect(pages).toBeGreaterThan(1);
-    expect(pdf).toContain(`(Seite ${pages} von ${pages})`);
-    expect((pdf.match(/\(Bezeichnung\)/g) ?? []).length).toBe(pages); // Tabellenkopf je Seite
   });
   it('Textbreite und Umbruch', () => {
     expect(textWidth('0000', 10)).toBeCloseTo(22.24, 2);
@@ -59,6 +54,119 @@ describe('PDF-Erzeuger', () => {
     const lines = wrapText('Ein sehr langer Satz der umgebrochen werden muss', 60, 10);
     expect(lines.length).toBeGreaterThan(1);
     lines.forEach((l) => expect(textWidth(l, 10)).toBeLessThanOrEqual(60));
+  });
+});
+
+/** G40: Regeln der Originalvorlage (vorlage_mit_QR.php). */
+describe('Beleg-PDF wie Original', () => {
+  it('Briefkopf, Rücksendezeile, Datumsblock, Titel; Links für Telefon und Website', () => {
+    const pdf = ascii(renderReceiptPdf(base));
+    expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH 8049 Z\\374rich)');
+    expect(pdf).toContain('(Rechnung RE-261126-100000)');
+    expect(pdf).toContain('(F\\344llig bis)');
+    expect(pdf).toContain('/URI (tel:+41441234567)');
+    expect(pdf).toContain('/URI (https://example.invalid)');
+    expect(pdf).toContain('(Summe CHF)');
+    expect(pdf).toContain('(Zwischensumme 588.00)');
+    expect(pdf).toContain('(zzgl. 8.1% MwSt. 47.65)');
+    expect(pdf).toContain('(Total 635.65)');
+    expect(pdf).toContain('(MWST-Nr: CHE-123.456.789 MWST)');
+    expect(pdf).toMatch(/\/F2 [\d.]+ Tf [^(]*\(Vielen Dank f\\374r den Auftrag\)/); // **fett**
+    expect(pdf).not.toContain('Seite 1'); // Original ohne Seitenzahlen
+  });
+  it('Spalten nur bei Bedarf: Pos. ab zwei Positionen, SKU/Einheit/Rabatt nur mit Werten', () => {
+    const one = ascii(renderReceiptPdf(base));
+    for (const h of ['(Pos.)', '(SKU)', '(Einheit)', '(Rabatt)']) expect(one).not.toContain(h);
+    const two = ascii(renderReceiptPdf({ ...base, rows: [item(1, 'A', { sku: 'ART-1', unit: 'Stk.', discount: '10.00' }), item(2, 'B')] }));
+    for (const h of ['(Pos.)', '(SKU)', '(Einheit)', '(Rabatt)', '(ART-1)', '(Stk.)', '(10.00)']) expect(two).toContain(h);
+  });
+  it('Lieferschein ohne Preise, Summen und Zahlungsbedingungen', () => {
+    const pdf = ascii(renderReceiptPdf({ ...base, title: 'Lieferschein LS-1', prices: false, notes: { ...base.notes, mwst: '' } }));
+    for (const h of ['(Einzelpreis)', '(Summe CHF)', '(Total 635.65)', '(588.00)', 'Zahlbar innert']) expect(pdf).not.toContain(h);
+    expect(pdf).toContain('(Menge)');
+  });
+  it('Teilzahlungen und offener Betrag; Eingangsbeleg mit Buchungshinweis', () => {
+    const pdf = ascii(renderReceiptPdf({ ...base, bookingNote: true, payments: { rows: [{ date: '01.12.2026', amount: '100.00' }], sum: '100.00', open: '535.65' } }));
+    expect(pdf).toContain('/F3'); // kursiv
+    expect(pdf).toContain('(Bereits erhaltene Zahlungen)');
+    expect(pdf).toContain('(- 100.00)');
+    expect(pdf).toContain('(Offener Betrag: 535.65)');
+    expect(pdf).toContain('(Buchungsbeleg \\(Org. im Anhang\\))');
+  });
+  it('Folgeseiten mit Belegtitel als Kopf und Tabellenkopf; über 5 Seiten Wechsel auf C4', () => {
+    const rows = Array.from({ length: 30 }, (_, i) => item(i + 1, `Position ${i + 1}`, { details: ['Notiz'] }));
+    const pdf = ascii(renderReceiptPdf({ ...base, rows }));
+    const pages = pageCount(pdf);
+    expect(pages).toBeGreaterThan(1);
+    expect((pdf.match(/\(Rechnung RE-261126-100000\)/g) ?? []).length).toBe(pages + 1); // Titel S. 1, Kopf je Folgeseite, Dokumenttitel
+    expect((pdf.match(/\(Artikel\)/g) ?? []).length).toBe(pages); // Tabellenkopf je Seite
+    // DL-Fenster links: Empfänger bei x ≈ 22,5 pt + 22,77 mm
+    const many = Array.from({ length: 200 }, (_, i) => item(i + 1, `Position ${i + 1}`));
+    const big = ascii(renderReceiptPdf({ ...base, rows: many }));
+    expect(pageCount(big)).toBeGreaterThan(5);
+    const dlY = /([\d.]+) Td \(Bergwerk Studio AG\)/.exec(ascii(renderReceiptPdf(base)))![1];
+    const c4Y = /([\d.]+) Td \(Bergwerk Studio AG\)/.exec(big)![1];
+    expect(Number(dlY) - Number(c4Y)).toBeCloseTo((10 * 72) / 25.4, 0); // C4-Fenster 10 mm tiefer
+  });
+  it('Fenster rechts: Empfänger rechts, Datumsblock links', () => {
+    const left = ascii(renderReceiptPdf(base));
+    const right = ascii(renderReceiptPdf({ ...base, profile: 'dl_right' }));
+    const x = (pdf: string, t: string) => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${t}\\)`).exec(pdf)![1]);
+    expect(x(right, 'Bergwerk Studio AG') - x(left, 'Bergwerk Studio AG')).toBeCloseTo((85 * 72) / 25.4, 0);
+    expect(x(right, 'Datum')).toBeLessThan(100);
+    expect(x(left, 'Datum')).toBeGreaterThan(400);
+  });
+  it('Abschlussgruppe ab 6 Positionen: letzte Position, Summen und Fusstext auf derselben Seite', () => {
+    // So viele Positionen, dass die letzte knapp noch auf Seite 1 passen würde, die Summen aber nicht
+    for (let n = 6; n < 40; n++) {
+      const rows = Array.from({ length: n }, (_, i) => item(i + 1, `Position ${i + 1}`));
+      const pdf = ascii(renderReceiptPdf({ ...base, rows }));
+      const pages = pdf.split('/Type /Page /Parent');
+      const streams = [...pdf.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => m[1]!);
+      const withLast = streams.findIndex((st) => st.includes(`(Position ${n})`));
+      const withTotal = streams.findIndex((st) => st.includes('(Total 635.65)'));
+      const withFooter = streams.findIndex((st) => st.includes('Vielen Dank'));
+      expect(withLast).toBe(withTotal);
+      expect(withTotal).toBe(withFooter);
+      void pages;
+    }
+  });
+  it('JPEG-Logo wird eingebettet (ASCIIHex + DCT) und verlinkt', () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const pdf = ascii(renderReceiptPdf({ ...base, letterhead: { ...base.letterhead, logo: { jpeg, width: 2, height: 1, widthMm: 56, heightMm: 28 }, logoUri: 'https://example.invalid' } }));
+    expect(pdf).toContain('/Subtype /Image /Width 2 /Height 1');
+    expect(pdf).toContain('/Filter [/ASCIIHexDecode /DCTDecode]');
+    expect(pdf).toContain('ffd8ffd9>');
+    expect(pdf).toMatch(/\/Im1 Do/);
+  });
+  it('Zahlteil: Swiss QR am Seitenende, EPC-Block mit Überschrift', () => {
+    const creditor = { name: 'Eigener Betrieb GmbH', street: 'Werkstrasse', houseNumber: '5', postalCode: '8049', town: 'Zürich', country: 'CH' };
+    const swiss = buildPaymentPart({ receiptNumber: 'RE-1', message: 'Rechnung RE-1', amount: 635.65, currency: 'CHF', iban: 'CH93 0076 2011 6238 5295 7', creditor, debtor: null });
+    expect(ascii(renderReceiptPdf({ ...base, payment: swiss.part }))).toContain('(Zahlteil)');
+    const epc = buildPaymentPart({ receiptNumber: 'RE-1', message: 'Rechnung RE-1', amount: 635.65, currency: 'EUR', iban: 'DE89 3704 0044 0532 0130 00', creditor, debtor: null });
+    expect(ascii(renderReceiptPdf({ ...base, payment: epc.part }))).toContain('(SEPA-\\334berweisung \\(EUR\\))');
+  });
+});
+
+describe('Belegregeln G40', () => {
+  it('Zahlen mit Apostroph, CHF-Total steuerpflichtig auf 5 Rappen', () => {
+    expect(swissNumber(1949.75)).toBe("1'949.75");
+    expect(swissNumber(1234567)).toBe("1'234'567.00");
+    expect(swissNumber(1.5)).toBe('1.50');
+    expect(swissNumber(0.125)).toBe('0.125');
+    expect(swissNumber(8.1, 0)).toBe('8.1');
+    expect(swissNumber(-12)).toBe('-12.00');
+    const pos = { id: 'p', kind: 'article' as const, title: '', articleId: null, variantId: null, serverId: null, quantity: 1, unitPrice: 10.01, discountPercent: null, vatPercent: 8.1, note: '' };
+    expect(receiptTotals({ positions: [pos], partialPayments: [], currency: 'CHF' }).gross).toBe(10.8); // 10.82 → 10.80
+    expect(receiptTotals({ positions: [pos], partialPayments: [], currency: 'EUR' }).gross).toBe(10.82);
+    expect(receiptTotals({ positions: [{ ...pos, vatPercent: 0 }], partialPayments: [], currency: 'CHF' }).gross).toBe(10.01);
+    expect(round5Rappen(10.825)).toBe(10.85);
+  });
+  it('Leistungsmonat und Fusstext-Rückfall', () => {
+    expect(servicePeriodLabel('2026-11', '2026-11-27')).toBe('November');
+    expect(servicePeriodLabel('2025-12', '2026-01-05')).toBe('Dezember 2025');
+    expect(receiptPrintFor(undefined, 'order_confirmation').footer).toBe(DEFAULT_RECEIPT_PRINT.types.invoice.footer);
+    expect(receiptPrintFor({ ...DEFAULT_RECEIPT_PRINT, types: { ...DEFAULT_RECEIPT_PRINT.types, quote: { profile: 'c5_right', footer: 'Danke' } } }, 'quote')).toMatchObject({ profile: 'c5_right', footer: 'Danke' });
   });
 });
 

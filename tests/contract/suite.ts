@@ -128,6 +128,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(none.qrStandard).toBe('none');
       await api.receipts.save({ id, expectedVersion: none.version, data });
     });
+    it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
+      const s0 = await api.settings.get();
+      expect(s0.receiptPrint.types.invoice).toEqual({ profile: 'dl_left', footer: '**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**' });
+      expect(s0.receiptPrint.types.order_confirmation.footer).toBe('');
+      const s1 = await api.settings.update({ receiptPrint: { ...s0.receiptPrint, terms: 'AGB unter example.invalid', types: { ...s0.receiptPrint.types, quote: { profile: 'c5_right', footer: 'Danke für Ihre Anfrage' } } } });
+      expect(s1.receiptPrint.types.quote).toEqual({ profile: 'c5_right', footer: 'Danke für Ihre Anfrage' });
+      expect(s1.receiptPrint.terms).toBe('AGB unter example.invalid');
+      expect((await api.settings.get()).receiptPrint.types.invoice.profile).toBe('dl_left');
+      expect(await code(api.settings.update({ receiptPrint: { ...s0.receiptPrint, types: { ...s0.receiptPrint.types, quote: { profile: 'a4_top' as never, footer: '' } } } }))).toBe('validation');
+      await api.settings.update({ receiptPrint: s0.receiptPrint });
+    });
     it('G37 Datensicherung: Export → Tabellen → Import stellt geänderte, gelöschte und fehlende Datensätze exakt wieder her', async () => {
       const strip = (r: Record<string, unknown>) => {
         const { version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, isMe: _m, ...rest } = r;

@@ -4,10 +4,11 @@
  *
  * Umfang bewusst klein: A4-Seiten, Standardschriften Helvetica/Helvetica-Bold mit WinAnsiEncoding
  * (deutsche/französische Sonderzeichen, €, typografische Anführungszeichen), Text, Linien, Rechtecke,
- * Textbreiten für Rechtsbündigkeit und Zeilenumbruch. Ausgabe ist reines ASCII (Sonderzeichen oktal).
+ * Textbreiten für Rechtsbündigkeit und Zeilenumbruch, JPEG-Bilder (Logo) und Links.
+ * Ausgabe ist reines ASCII (Sonderzeichen oktal, Bilddaten hexadezimal).
  */
 
-export type PdfFont = 'regular' | 'bold';
+export type PdfFont = 'regular' | 'bold' | 'italic';
 export type PdfColor = readonly [number, number, number];
 
 export const A4 = { width: 595.28, height: 841.89 } as const;
@@ -112,6 +113,14 @@ export const WHITE: PdfColor = [1, 1, 1];
 export const GRAY: PdfColor = [0.4, 0.42, 0.45];
 export const LIGHT: PdfColor = [0.82, 0.84, 0.87];
 
+/** JPEG-Bild (Baseline oder progressiv), Breite/Höhe in Pixeln; RGB oder Graustufen. */
+export interface PdfImage {
+  jpeg: Uint8Array;
+  width: number;
+  height: number;
+  gray?: boolean;
+}
+
 /** Eine Seite; y wird von oben gemessen (wie im Layout gedacht) und intern umgerechnet. */
 export class PdfPage {
   readonly ops: string[] = [];
@@ -120,7 +129,7 @@ export class PdfPage {
     const size = opts.size ?? 10;
     const font = opts.font ?? 'regular';
     const w = opts.align === 'right' ? textWidth(text, size, font) : 0;
-    this.ops.push(`BT /${font === 'bold' ? 'F2' : 'F1'} ${n2(size)} Tf ${rgb(opts.color ?? BLACK)} rg ${n2(x - w)} ${n2(A4.height - yTop)} Td ${pdfString(text)} Tj ET`);
+    this.ops.push(`BT /${font === 'bold' ? 'F2' : font === 'italic' ? 'F3' : 'F1'} ${n2(size)} Tf ${rgb(opts.color ?? BLACK)} rg ${n2(x - w)} ${n2(A4.height - yTop)} Td ${pdfString(text)} Tj ET`);
   }
   line(x1: number, y1Top: number, x2: number, y2Top: number, opts: { width?: number; color?: PdfColor; dash?: [number, number] } = {}) {
     const dash = opts.dash ? `[${n2(opts.dash[0])} ${n2(opts.dash[1])}] 0 d ` : '';
@@ -146,6 +155,17 @@ export class PdfPage {
     parts.push('f');
     this.ops.push(parts.join(' '));
   }
+  readonly images: PdfImage[] = [];
+  readonly links: { x: number; yTop: number; w: number; h: number; uri: string }[] = [];
+  /** Bild (JPEG) in die Fläche x/yTop/w/h zeichnen. */
+  image(img: PdfImage, x: number, yTop: number, w: number, h: number) {
+    if (!this.images.includes(img)) this.images.push(img);
+    this.ops.push(`q ${n2(w)} 0 0 ${n2(h)} ${n2(x)} ${n2(A4.height - yTop - h)} cm /Im${this.images.indexOf(img) + 1} Do Q`);
+  }
+  /** Anklickbarer Bereich (Website, Telefon). Nur http(s)/tel/mailto. */
+  link(x: number, yTop: number, w: number, h: number, uri: string) {
+    if (/^(https?:\/\/|tel:|mailto:)[\x21-\x7e]+$/.test(uri)) this.links.push({ x, yTop, w, h, uri });
+  }
   rect(x: number, yTop: number, w: number, h: number, opts: { fill?: PdfColor; stroke?: PdfColor } = {}) {
     const y = A4.height - yTop - h;
     if (opts.fill) this.ops.push(`${rgb(opts.fill)} rg ${n2(x)} ${n2(y)} ${n2(w)} ${n2(h)} re f`);
@@ -170,11 +190,28 @@ export class PdfDocument {
     const pagesObj = add('');
     const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const f3 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>');
+    const imageObjs = new Map<PdfImage, number>();
+    const imageObj = (img: PdfImage) => {
+      let id = imageObjs.get(img);
+      if (!id) {
+        let hex = '';
+        for (const b of img.jpeg) hex += b.toString(16).padStart(2, '0');
+        hex += '>';
+        const body = hex.replace(/(.{128})/g, '$1\n');
+        id = add(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /${img.gray ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${body.length} >>\nstream\n${body}\nendstream`);
+        imageObjs.set(img, id);
+      }
+      return id;
+    };
     const kids: number[] = [];
     for (const p of this.pages.length ? this.pages : [new PdfPage()]) {
       const stream = p.ops.join('\n');
       const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
-      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${content} 0 R >>`));
+      const xo = p.images.length ? ` /XObject << ${p.images.map((img, i) => `/Im${i + 1} ${imageObj(img)} 0 R`).join(' ')} >>` : '';
+      const annots = p.links.map((l) => add(`<< /Type /Annot /Subtype /Link /Rect [${n2(l.x)} ${n2(A4.height - l.yTop - l.h)} ${n2(l.x + l.w)} ${n2(A4.height - l.yTop)}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(l.uri)} >> >>`));
+      const an = annots.length ? ` /Annots [${annots.map((a) => `${a} 0 R`).join(' ')}]` : '';
+      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R >>${xo} >> /Contents ${content} 0 R${an} >>`));
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;

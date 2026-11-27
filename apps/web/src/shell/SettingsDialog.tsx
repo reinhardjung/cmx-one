@@ -1,6 +1,7 @@
-import type { CustomFieldDefinition, CustomFieldType, DateFormat } from '@cmx/contracts';
+import { DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings } from '@cmx/contracts';
+import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
-import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
+import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
@@ -16,7 +17,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks'>('general');
+  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks' | 'receipts'>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
   const [currency, setCurrency] = useState(settings.defaultCurrency);
   const [saving, setSaving] = useState(false);
@@ -74,6 +75,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           { key: 'contacts', label: 'Zusatzfelder Kontakte' },
           { key: 'articles', label: 'Zusatzfelder Artikel' },
           { key: 'banks', label: 'Banken' },
+          { key: 'receipts', label: 'Belege' },
         ]}
       />
       <div className="mt-4">
@@ -97,6 +99,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           </div>
         ) : tab === 'banks' ? (
           <BankAccountsManager compact />
+        ) : tab === 'receipts' ? (
+          <ReceiptPrintEditor manage={manage} />
         ) : manage ? (
           <CustomFieldsEditor module={tab} key={tab} />
         ) : (
@@ -161,6 +165,54 @@ function CustomFieldsEditor({ module }: { module: CustomFieldDefinition['module'
           Hinzufügen
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** G40: Druckvorlage der Belege – Briefprofil und Fusstext je Belegart, MWST-befreit-Hinweis, AGB. */
+function ReceiptPrintEditor({ manage }: { manage: boolean }) {
+  const { settings, updateSettings } = useApp();
+  const [d, setD] = useState<ReceiptPrintSettings>(() => structuredClone(settings.receiptPrint ?? DEFAULT_RECEIPT_PRINT));
+  const [saving, setSaving] = useState(false);
+  const setType = (t: keyof ReceiptPrintSettings['types'], patch: Partial<ReceiptPrintSettings['types'][typeof t]>) => setD({ ...d, types: { ...d.types, [t]: { ...d.types[t], ...patch } } });
+  return (
+    <div className="space-y-4" data-testid="receipt-print-settings">
+      <p className="text-sm text-[var(--muted)]">
+        Briefprofil = Fensterkuvert und Fensterseite der Empfängeradresse. Belege über fünf Seiten werden automatisch als C4 gedruckt. Zeilen in <code>**…**</code> erscheinen fett; ein leerer Fusstext übernimmt den der Rechnung.
+      </p>
+      {RECEIPT_TYPE_ORDER.map((t) => (
+        <div key={t} className="grid gap-3 sm:grid-cols-[180px_1fr] items-start" data-testid={`print-type-${t}`}>
+          <SelectField label={RECEIPT_TYPE_LABEL[t]} value={d.types[t].profile} onChange={(v) => v && setType(t, { profile: v as LetterProfile })} options={LETTER_PROFILES} required isDisabled={!manage} data-testid={`print-profile-${t}`} />
+          <TextArea label="Fusstext" rows={2} value={d.types[t].footer} onChange={(v) => setType(t, { footer: v })} disabled={!manage} placeholder={t === 'invoice' ? '' : 'leer = wie Rechnung'} data-testid={`print-footer-${t}`} />
+        </div>
+      ))}
+      <TextArea label="Hinweis bei nicht MWST-pflichtigen Belegen" rows={2} value={d.exemptNote} onChange={(v) => setD({ ...d, exemptNote: v })} disabled={!manage} hint="Erscheint statt der MWST-Nummer, wenn ein Beleg keine Mehrwertsteuer enthält." data-testid="print-exempt" />
+      <TextArea label="AGB / Hinweis am Belegende" rows={3} value={d.terms} onChange={(v) => setD({ ...d, terms: v })} disabled={!manage} data-testid="print-terms" />
+      <div className="flex justify-end gap-2">
+        <Button onPress={() => setD(structuredClone(DEFAULT_RECEIPT_PRINT))} isDisabled={!manage}>
+          Standardtexte
+        </Button>
+        <Button
+          variant="primary"
+          isDisabled={!manage}
+          isPending={saving}
+          data-testid="print-save"
+          onPress={async () => {
+            setSaving(true);
+            try {
+              await updateSettings({ receiptPrint: d });
+              notify.success('Druckvorlage gespeichert');
+            } catch (e) {
+              notify.error('Speichern fehlgeschlagen', errorMessage(e));
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          Speichern
+        </Button>
+      </div>
+      {!manage ? <p className="text-sm text-[var(--muted)]">Die Druckvorlage kann nur ein Admin ändern.</p> : null}
     </div>
   );
 }

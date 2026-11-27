@@ -608,8 +608,25 @@ export type SshPublicKeyInput = Omit<SshPublicKey, keyof RecordMeta | 'fingerpri
 
 export type DateFormat = 'dd.MM.yyyy' | 'dd.MM.yy' | 'yyyy-MM-dd';
 
+/** G40: Briefprofile der Originalvorlage (Fensterkuvert DL/C5/C4, Fenster links oder rechts). */
+export type LetterProfile = 'dl_left' | 'dl_right' | 'c5_left' | 'c5_right' | 'c4_left' | 'c4_right';
+export interface ReceiptPrintType {
+  profile: LetterProfile;
+  /** Fusstext; Zeilen in **…** erscheinen fett. Leer = Fusstext der Rechnung (wie im Original). */
+  footer: string;
+}
+/** G40: Druckvorlage der Belege (systemweit). */
+export interface ReceiptPrintSettings {
+  /** Hinweis für nicht MWST-pflichtige Belege (statt MWST-Nummer) */
+  exemptNote: string;
+  /** AGB / Steuerhinweis am Belegende */
+  terms: string;
+  types: Record<ReceiptType, ReceiptPrintType>;
+}
+
 export interface SystemSettings {
   dateFormat: DateFormat;
+  receiptPrint: ReceiptPrintSettings;
   defaultCurrency: string;
   /** Standardländer (R19: inkl. Estland EE/EUR). */
   defaultCountries: { code: string; name: string; currency: string }[];

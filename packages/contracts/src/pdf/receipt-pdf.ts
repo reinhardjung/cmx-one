@@ -1,183 +1,409 @@
+import type { LetterProfile } from '../domain';
 import type { PaymentPart } from './payment';
-import { A4, BLACK, GRAY, LIGHT, mm, PdfDocument, WHITE, wrapText, type PdfPage } from './pdf-writer';
+import { A4, BLACK, GRAY, mm, PdfDocument, textWidth, WHITE, wrapText, type PdfColor, type PdfFont, type PdfImage, type PdfPage } from './pdf-writer';
 import { qrMatrix } from './qr';
 
 /**
- * Beleg als echtes PDF (G03, erster Schritt ohne QR-Rechnung). Eingabe ist bereits aufgelöst
- * (Namen, Beschriftungen, formatierte Daten), damit Frontend Edition und Server dasselbe Layout nutzen.
+ * Beleg-PDF nach der Originalvorlage von CMX Business (G40; Quelle `vorlage_mit_QR.php`, Briefprofile aus
+ * `vorlage_pdf.php`, Folgeseiten/C4-Regel aus `Pdf.php`). Masse aus der Dompdf-Vorlage (96 dpi → 1 px = 0,75 pt):
+ *  - Ränder 30 px, unten 90 px, Folgeseiten oben 100 px mit Belegtitel als Kopfzeile; keine Seitenzahlen
+ *  - Briefkopf dreiteilig 29 % / 42 % / 29 %: Absender · Logo (max. 56 × 31,5 mm) · Telefon/E-Mail/Website
+ *  - Brieffenster DL/C5 (links 20 mm bzw. rechts 105 mm, oben 45 mm, 85 mm breit), C4 (100 mm / 55 mm / 90 mm),
+ *    Rücksendezeile, Datumsblock 40 mm auf der Gegenseite, Falzmarke; über 5 Seiten automatisch C4
+ *  - Positionsnummer nur bei mehreren Positionen; SKU-, Einheiten- und Rabattspalte nur bei Werten;
+ *    Zebrastreifen je Abschnitt neu; Lieferschein ohne Preise und Summen
+ *  - ab 6 Positionen bleiben letzte Position, Summen, Zahlungen und Fusstexte zusammen
+ * Eingabe ist bereits aufgelöst (Namen, Beschriftungen, formatierte Zahlen), damit Frontend und Server dasselbe Layout nutzen.
  */
 export interface ReceiptPdfRow {
-  kind: 'section' | 'item' | 'text';
-  pos: number;
+  kind: 'section' | 'item';
+  /** Positionsnummer (Preispositionen); null bei Textzeilen */
+  pos: number | null;
+  sku: string;
   label: string;
-  /** Zusatzzeilen grau (z. B. Hostname, Notiz) */
-  sub: string[];
+  /** Belegtext, Variantenangaben, öffentliche Notiz (normale Schrift unter der Bezeichnung) */
+  details: string[];
   quantity: string;
+  unit: string;
   unitPrice: string;
+  /** Rabatt als Geldabzug, leer ohne Rabatt */
+  discount: string;
   total: string;
 }
 
+export interface ReceiptPdfLogo extends PdfImage {
+  widthMm: number;
+  heightMm: number;
+}
+
 export interface ReceiptPdfData {
-  typeLabel: string;
-  number: string;
-  receiptDate: string;
-  dueDate: string | null;
-  issuer: { name: string; lines: string[]; vatNumber: string | null } | null;
+  /** Belegart und Nummer, z. B. „Rechnung RE-2026-0003“ (Titel, Kopfzeile der Folgeseiten) */
+  title: string;
+  profile: LetterProfile;
+  letterhead: { lines: string[]; contact: { text: string; uri?: string }[]; logo: ReceiptPdfLogo | null; logoUri?: string | null };
+  /** Rücksendezeile über der Empfängeradresse („Firma • Strasse • CH 8049 Zürich“) */
+  senderLine: string;
   recipientLines: string[];
+  /** Datumsblock: Datum, Fällig bis / Gültig bis, Leistung für */
+  meta: { label: string; value: string }[];
+  /** Eingangsbeleg: Hinweis „Buchungsbeleg (Org. im Anhang)“ */
+  bookingNote?: boolean;
   subject: string;
   introText: string;
+  currency: string;
+  /** false beim Lieferschein: keine Preise, Rabatte, Summen */
+  prices: boolean;
   rows: ReceiptPdfRow[];
-  net: string;
-  vatLines: { label: string; amount: string }[];
-  totalLabel: string;
-  total: string;
-  paymentTerms: string;
-  bankLine: string | null;
+  totals: { subtotal: string | null; vat: string[]; total: string } | null;
+  payments: { rows: { date: string; amount: string }[]; sum: string; open: string } | null;
+  /** Bankverbindung als Text, wenn kein Zahlungs-QR gedruckt wird */
+  bankLines: string[] | null;
+  notes: { mwst: string; paymentTerms: string; footer: string; terms: string };
   /** Zahlungs-QR (Swiss QR-Rechnung oder EPC-QR), sonst null */
   payment?: PaymentPart | null;
 }
 
-const L = mm(20);
-const R = A4.width - mm(20);
-const BOTTOM = A4.height - mm(22);
-const COL = { pos: L, label: L + mm(12), qty: L + mm(118), price: L + mm(143), total: R };
-const LABEL_W = mm(88);
+const PX = 0.75;
+const X0 = 30 * PX;
+const X1 = A4.width - 30 * PX;
+const CW = X1 - X0;
+const TOP1 = 30 * PX;
+const TOPN = 100 * PX;
+const BOTTOM = A4.height - 90 * PX;
+/** Zahlteil (105 mm) bzw. EPC-Block am Ende der letzten Seite freihalten */
+const QR_LIMIT = A4.height - mm(105) - mm(4);
+const ROW_LINE: PdfColor = [0.467, 0.467, 0.467];
+const SECTION_LINE: PdfColor = [0.6, 0.6, 0.6];
+const ZEBRA: PdfColor = [0.953, 0.953, 0.953];
+const RED: PdfColor = [0.8, 0, 0];
+const MUTED: PdfColor = [0.1, 0.1, 0.1];
+
+/** Grundlinie einer Zeile mit Zeilenhöhe lh·size ab Oberkante top (Helvetica, Versalhöhe ≈ 0,72 em). */
+const base = (top: number, size: number, lh = 1.2) => top + (size * lh - size) / 2 + size * 0.78;
+
+export function profileGeometry(profile: LetterProfile) {
+  const c4 = profile.startsWith('c4');
+  const right = profile.endsWith('_right');
+  return { right, c4, rx: right ? (c4 ? 100 : 105) : 20, ry: c4 ? 55 : 45, rw: c4 ? 90 : 85, hh: c4 ? 110 : 98, metaTop: 38 };
+}
 
 export function renderReceiptPdf(d: ReceiptPdfData): Uint8Array {
-  const doc = new PdfDocument({ title: `${d.typeLabel} ${d.number}`.trim(), author: d.issuer?.name });
+  let doc = layout(d, d.profile);
+  // Originalregel: über fünf Seiten wechselt das Briefprofil zu C4 auf derselben Fensterseite
+  if (doc.pages.length > 5 && !d.profile.startsWith('c4')) doc = layout(d, d.profile.endsWith('_right') ? 'c4_right' : 'c4_left');
+  return doc.toBytes();
+}
+
+/** Text mit **fett**-Zeilen (Fusstexte) in Zeilen zerlegen. */
+function richLines(text: string, width: number, size: number): { text: string; font: PdfFont }[] {
+  const out: { text: string; font: PdfFont }[] = [];
+  for (const raw of text.replace(/\r/g, '').split('\n')) {
+    const m = /^\s*\*\*(.*)\*\*\s*$/.exec(raw);
+    const font: PdfFont = m ? 'bold' : 'regular';
+    for (const l of wrapText(m ? m[1]! : raw, width, size, font)) out.push({ text: l, font });
+  }
+  return out;
+}
+
+function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
+  const doc = new PdfDocument({ title: d.title, author: d.letterhead.lines[0] });
+  const g = profileGeometry(profile);
   let page = doc.addPage();
-  let y = mm(20);
 
-  // Kopf: Aussteller links, Belegart/Nummer/Daten rechts
-  const iss = d.issuer;
-  page.text(L, y + 10, iss?.name ?? '— Aussteller fehlt —', { size: 11, font: 'bold' });
-  let yl = y + 24;
-  for (const l of [...(iss?.lines ?? []), ...(iss?.vatNumber ? [iss.vatNumber] : [])]) {
-    page.text(L, yl, l, { size: 9 });
-    yl += 12;
+  /* ------------------------------------------------------------ Briefkopf (nur Seite 1) */
+  const colW = CW * 0.29;
+  let ly = TOP1;
+  for (const l of d.letterhead.lines.flatMap((x) => wrapText(x, colW, 9))) {
+    page.text(X0, base(ly, 9), l, { size: 9 });
+    ly += 10.8;
   }
-  page.text(R, y + 14, d.typeLabel, { size: 16, font: 'bold', align: 'right' });
-  let yr = y + 30;
-  for (const l of [`Nr. ${d.number || '(wird beim Speichern vergeben)'}`, `Datum: ${d.receiptDate}`, ...(d.dueDate ? [`Fällig: ${d.dueDate}`] : [])]) {
-    page.text(R, yr, l, { size: 9, align: 'right' });
-    yr += 12;
+  let ry = TOP1;
+  for (const c of d.letterhead.contact) {
+    page.text(X1, base(ry, 9), c.text, { size: 9, align: 'right' });
+    if (c.uri) page.link(X1 - textWidth(c.text, 9), ry, textWidth(c.text, 9), 10.8, c.uri);
+    ry += 10.8;
+  }
+  const logo = d.letterhead.logo;
+  if (logo) {
+    const w = mm(logo.widthMm);
+    const h = mm(logo.heightMm);
+    const lx = X0 + CW / 2 - w / 2;
+    const ly0 = Math.max(mm(1), TOP1 - mm(6.35));
+    page.image(logo, lx, ly0, w, h);
+    if (d.letterhead.logoUri) page.link(lx, ly0, w, h, d.letterhead.logoUri);
   }
 
-  // Empfänger (Fensterposition, linksbündig)
-  y = Math.max(mm(55), yl + 12);
-  for (const l of d.recipientLines) {
-    page.text(L, y, l, { size: 10 });
-    y += 13;
+  // Datumsblock (40 mm, breiter nur wenn nötig) auf der dem Fenster gegenüberliegenden Seite
+  if (d.meta.length) {
+    const lw = Math.max(...d.meta.map((m) => textWidth(m.label, 9)));
+    const vw = Math.max(...d.meta.map((m) => textWidth(m.value, 9)));
+    const bw = Math.max(mm(40), lw + vw + mm(3));
+    const mx = g.right ? X0 : X1 - bw;
+    let my = TOP1 + mm(g.metaTop);
+    for (const m of d.meta) {
+      page.text(mx, base(my, 9, 1.1), m.label, { size: 9 });
+      page.text(mx + bw, base(my, 9, 1.1), m.value, { size: 9, align: 'right' });
+      my += 9.9;
+    }
   }
-  y = Math.max(y + mm(12), mm(95));
 
-  // Betreff und Einleitung
-  for (const l of wrapText(d.subject, R - L, 12, 'bold')) {
-    page.text(L, y, l, { size: 12, font: 'bold' });
-    y += 15;
+  // Brieffenster: Rücksendezeile (7,5 pt, bei Überlänge verkleinert) und Empfänger fett
+  const wx = X0 + mm(g.rx - 13.23 + 8);
+  const ww = mm(g.rw);
+  let wy = TOP1 + mm(g.ry);
+  if (d.senderLine) {
+    let sz = 7.5;
+    while (sz > 5 && textWidth(d.senderLine, sz) > ww) sz -= 0.25;
+    page.text(wx, base(wy, sz), d.senderLine, { size: sz });
+    wy += 9 + mm(1.5);
+  }
+  for (const l of d.recipientLines.flatMap((x) => wrapText(x, ww, 10.5, 'bold'))) {
+    page.text(wx, base(wy, 10.5, 1.3), l, { size: 10.5, font: 'bold' });
+    wy += 13.65;
+  }
+
+  /* ------------------------------------------------------------ Belegtitel, Betreff */
+  const contentTop = TOP1 + mm(g.hh + 2) - 51;
+  page.line(X0, contentTop + 16.5, X0 + mm(3), contentTop + 16.5, { width: 0.75, color: SECTION_LINE });
+  let y = contentTop;
+  page.text(X1, base(y, 15), d.title, { size: 15, font: 'bold', align: 'right' });
+  y += 18 + 15 * 0.67;
+  if (d.bookingNote) {
+    y -= 1.5;
+    page.text(X1, base(y, 8.25), 'Buchungsbeleg (Org. im Anhang)', { size: 8.25, color: RED, align: 'right' });
+    y += 9.9;
+  }
+  if (d.subject.trim()) {
+    y += 4.5;
+    for (const l of wrapText(d.subject, CW, 9.75, 'bold')) {
+      page.text(X0, base(y, 9.75), l, { size: 9.75, font: 'bold' });
+      y += 11.7;
+    }
   }
   if (d.introText.trim()) {
-    y += 2;
-    for (const l of wrapText(d.introText, R - L, 9.5)) {
-      page.text(L, y, l, { size: 9.5 });
-      y += 12;
+    y += 1.5;
+    for (const l of wrapText(d.introText, CW, 9)) {
+      page.text(X0, base(y, 9), l, { size: 9 });
+      y += 10.8;
     }
   }
-  y += 10;
+  if ((d.subject.trim() || d.introText.trim()) && d.rows.length) y += mm(4.5);
 
-  const tableHead = (p: PdfPage, top: number) => {
-    p.text(COL.pos, top, 'Pos.', { size: 9, font: 'bold' });
-    p.text(COL.label, top, 'Bezeichnung', { size: 9, font: 'bold' });
-    p.text(COL.qty, top, 'Menge', { size: 9, font: 'bold', align: 'right' });
-    p.text(COL.price, top, 'Preis', { size: 9, font: 'bold', align: 'right' });
-    p.text(COL.total, top, 'Total', { size: 9, font: 'bold', align: 'right' });
-    p.line(L, top + 5, R, top + 5, { width: 0.8 });
-    return top + 18;
-  };
   const newPage = () => {
     page = doc.addPage();
-    return tableHead(page, mm(20));
+    y = TOPN;
   };
-  y = tableHead(page, y);
+  const ensure = (h: number) => {
+    if (y + h > BOTTOM) {
+      newPage();
+      return true;
+    }
+    return false;
+  };
 
-  for (const r of d.rows) {
+  /* ------------------------------------------------------------ Positionstabelle */
+  const items = d.rows.filter((r) => r.kind === 'item');
+  const showPos = items.filter((r) => r.pos != null).length > 1;
+  const showSku = items.some((r) => r.sku.trim());
+  const showUnit = items.some((r) => r.unit.trim());
+  const showDiscount = d.prices && items.some((r) => r.discount.trim());
+  type Col = { key: keyof ReceiptPdfRow | 'pos'; head: string; align: 'left' | 'right'; w: number };
+  const fit = (head: string, values: string[]) => Math.max(textWidth(head, 9, 'bold'), ...values.map((v) => textWidth(v, 9))) + 12;
+  const cols: Col[] = [];
+  if (showPos) cols.push({ key: 'pos', head: 'Pos.', align: 'left', w: fit('Pos.', items.map((r) => (r.pos == null ? '' : String(r.pos)))) });
+  if (showSku) cols.push({ key: 'sku', head: 'SKU', align: 'left', w: Math.max(66 * PX, fit('SKU', items.map((r) => r.sku))) });
+  cols.push({ key: 'label', head: 'Artikel', align: 'left', w: 0 });
+  cols.push({ key: 'quantity', head: 'Menge', align: 'right', w: fit('Menge', items.map((r) => r.quantity)) });
+  if (showUnit) cols.push({ key: 'unit', head: 'Einheit', align: 'left', w: fit('Einheit', items.map((r) => r.unit)) });
+  if (d.prices) cols.push({ key: 'unitPrice', head: 'Einzelpreis', align: 'right', w: fit('Einzelpreis', items.map((r) => r.unitPrice)) });
+  if (showDiscount) cols.push({ key: 'discount', head: 'Rabatt', align: 'right', w: fit('Rabatt', items.map((r) => r.discount)) });
+  if (d.prices) cols.push({ key: 'total', head: `Summe ${d.currency}`.trim(), align: 'right', w: fit(`Summe ${d.currency}`, items.map((r) => r.total)) });
+  const art = cols.find((c) => c.key === 'label')!;
+  art.w = Math.max(mm(40), CW - cols.reduce((s, c) => s + c.w, 0));
+  const colX = (c: Col) => X0 + cols.slice(0, cols.indexOf(c)).reduce((s, x) => s + x.w, 0);
+  const cellX = (c: Col) => (c.align === 'right' ? colX(c) + c.w - 6 : colX(c) + 6);
+  const textW = art.w - 12;
+
+  const HEAD_H = 4.5 * 2 + 10.8;
+  const drawHead = () => {
+    for (const c of cols) page.text(cellX(c), base(y + 4.5, 9), c.head, { size: 9, font: 'bold', align: c.align });
+    y += HEAD_H;
+    page.line(X0, y, X1, y, { width: 0.75 });
+  };
+  const sectionLines = (r: ReceiptPdfRow) => ({ title: wrapText(r.label, CW - 12, 9, 'bold'), text: r.details.flatMap((t) => wrapText(t, CW - 12, 9)) });
+  const rowHeight = (r: ReceiptPdfRow) => {
     if (r.kind === 'section') {
-      if (y + 30 > BOTTOM) y = newPage();
-      y += 4;
-      page.text(COL.pos, y, `${r.pos} ${r.label}`.trim(), { size: 9.5, font: 'bold' });
-      y += 15;
-      continue;
+      const s = sectionLines(r);
+      return 4.5 + 10.8 + s.title.length * 10.8 + (s.text.length ? 3 + s.text.length * 10.8 : 0) + 4.5;
     }
-    const label = wrapText(r.label, LABEL_W, 9.5);
-    const sub = r.sub.flatMap((s) => wrapText(s, LABEL_W, 8.5));
-    const h = label.length * 12 + sub.length * 11 + 6;
-    if (y + h > BOTTOM) y = newPage();
-    page.text(COL.pos, y, String(r.pos), { size: 9.5 });
-    label.forEach((l, i) => page.text(COL.label, y + i * 12, l, { size: 9.5 }));
-    sub.forEach((l, i) => page.text(COL.label, y + label.length * 12 + i * 11, l, { size: 8.5, color: GRAY }));
-    page.text(COL.qty, y, r.quantity, { size: 9.5, align: 'right' });
-    page.text(COL.price, y, r.unitPrice, { size: 9.5, align: 'right' });
-    page.text(COL.total, y, r.total, { size: 9.5, align: 'right' });
+    const name = wrapText(r.label, textW, 9, 'bold').length;
+    const det = r.details.flatMap((t) => wrapText(t, textW, 9)).length;
+    return 4.5 + name * 10.8 + (det ? mm(1.2) + det * 10.8 : 0) + 4.5;
+  };
+  let zebra = 0;
+  const drawRow = (r: ReceiptPdfRow) => {
+    const h = rowHeight(r);
+    if (ensure(h)) drawHead();
+    if (r.kind === 'section') {
+      zebra = 0;
+      const s = sectionLines(r);
+      page.line(X0, y, X1, y, { width: 0.75, color: SECTION_LINE });
+      let ty = y + 4.5 + 10.8;
+      for (const l of s.title) {
+        page.text(X0 + 6, base(ty, 9), l, { size: 9, font: 'bold' });
+        ty += 10.8;
+      }
+      if (s.text.length) ty += 3;
+      for (const l of s.text) {
+        page.text(X0 + 6, base(ty, 9), l, { size: 9 });
+        ty += 10.8;
+      }
+      y += h;
+      page.line(X0, y, X1, y, { width: 0.75, color: SECTION_LINE });
+      return;
+    }
+    zebra++;
+    if (zebra % 2 === 0) page.rect(X0, y, CW, h, { fill: ZEBRA });
+    const top = y + 4.5;
+    for (const c of cols) {
+      if (c.key === 'label') continue;
+      const v = c.key === 'pos' ? (r.pos == null ? '' : String(r.pos)) : String(r[c.key] ?? '');
+      page.text(cellX(c), base(top, 9), v, { size: 9, align: c.align });
+    }
+    let ty = top;
+    for (const l of wrapText(r.label, textW, 9, 'bold')) {
+      page.text(colX(art) + 6, base(ty, 9), l, { size: 9, font: 'bold' });
+      ty += 10.8;
+    }
+    const det = r.details.flatMap((t) => wrapText(t, textW, 9));
+    if (det.length) ty += mm(1.2);
+    for (const l of det) {
+      page.text(colX(art) + 6, base(ty, 9), l, { size: 9 });
+      ty += 10.8;
+    }
     y += h;
-    page.line(L, y - 8, R, y - 8, { width: 0.4, color: LIGHT });
-  }
+    page.line(X0, y, X1, y, { width: 0.75, color: ROW_LINE });
+  };
 
-  // Summen rechts
-  const sumRows = 2 + d.vatLines.length;
-  if (y + sumRows * 14 + 20 > BOTTOM) {
-    page = doc.addPage();
-    y = mm(20);
-  }
-  y += 8;
-  const sx = R - mm(75);
-  page.text(sx, y, 'Zwischensumme', { size: 9.5 });
-  page.text(R, y, d.net, { size: 9.5, align: 'right' });
-  y += 14;
-  for (const v of d.vatLines) {
-    page.text(sx, y, v.label, { size: 9.5 });
-    page.text(R, y, v.amount, { size: 9.5, align: 'right' });
-    y += 14;
-  }
-  page.line(sx, y - 9, R, y - 9, { width: 0.8 });
-  page.text(sx, y + 2, d.totalLabel, { size: 10.5, font: 'bold' });
-  page.text(R, y + 2, d.total, { size: 10.5, font: 'bold', align: 'right' });
-  y += 28;
+  /* ------------------------------------------------------------ Abschluss: Summen, Zahlungen, Texte */
+  const totalLines = d.prices && d.totals ? [...(d.totals.subtotal ? [{ t: `Zwischensumme ${d.totals.subtotal}`, bold: false }] : []), ...d.totals.vat.map((t) => ({ t, bold: false })), { t: `Total ${d.totals.total}`, bold: true }] : [];
+  const totalsH = totalLines.length ? 12 + (totalLines.length - 1) * 12.9 + 17.4 : 0;
+  const pay = d.prices ? d.payments : null;
+  const paymentsH = pay ? 12 + 10.8 + 3 + pay.rows.length * 12.3 + 10.8 + 6 + 10.8 : 0;
+  const bank = d.bankLines?.length ? d.bankLines : null;
+  const bankH = bank ? 9 + bank.length * 10.8 : 0;
+  const n = d.notes;
+  const notesW = CW;
+  const mwstL = n.mwst.trim() ? wrapText(n.mwst, notesW, 8.25) : [];
+  const termsPayL = d.prices && n.paymentTerms.trim() ? wrapText(n.paymentTerms, notesW, 8.25) : [];
+  const footerL = n.footer.trim() ? richLines(n.footer, notesW, 8.25) : [];
+  const agbL = n.terms.trim() ? richLines(n.terms, notesW, 8.25) : [];
+  const hasNotes = mwstL.length + termsPayL.length + footerL.length + agbL.length > 0;
+  const LH8 = 9.9;
+  const notesH = hasNotes ? 15 + mwstL.length * LH8 + (termsPayL.length ? 9 + termsPayL.length * LH8 : 0) + (footerL.length ? 15 + footerL.length * LH8 : 0) + (agbL.length ? 6 + agbL.length * LH8 : 0) : 0;
 
-  // Zahlungsbedingungen und Bankverbindung
-  for (const block of [d.paymentTerms, d.bankLine ?? ''].filter((b) => b.trim())) {
-    const lines = wrapText(block, R - L, 9.5);
-    if (y + lines.length * 12 > BOTTOM) {
-      page = doc.addPage();
-      y = mm(20);
+  const drawTotals = () => {
+    if (!totalLines.length) return;
+    y += 12;
+    totalLines.forEach((l, i) => {
+      const last = i === totalLines.length - 1;
+      if (last) y += 4.5;
+      page.text(X1 - 6, base(y + 1.5, 9, 1.1), l.t, { size: 9, font: l.bold ? 'bold' : 'regular', align: 'right' });
+      y += 12.9;
+    });
+  };
+  const drawPayments = () => {
+    if (!pay) return;
+    y += 12;
+    page.text(X1, base(y, 9), 'Bereits erhaltene Zahlungen', { size: 9, font: 'italic', align: 'right' });
+    y += 10.8 + 3;
+    const aw = Math.max(...pay.rows.map((r) => textWidth(r.amount, 9)), 0);
+    for (const r of pay.rows) {
+      page.text(X1 - aw - 9, base(y, 9), r.date, { size: 9, align: 'right' });
+      page.text(X1, base(y, 9), r.amount, { size: 9, align: 'right' });
+      y += 12.3;
     }
-    for (const l of lines) {
-      page.text(L, y, l, { size: 9.5 });
-      y += 12;
+    page.text(X1, base(y, 9), `- ${pay.sum}`, { size: 9, align: 'right' });
+    y += 10.8 + 6;
+    page.text(X1, base(y, 9), `Offener Betrag: ${pay.open}`, { size: 9, font: 'bold', align: 'right' });
+    y += 10.8;
+  };
+  const drawBank = () => {
+    if (!bank) return;
+    y += 9;
+    for (const l of bank) {
+      page.text(X0, base(y, 9), l, { size: 9 });
+      y += 10.8;
     }
-    y += 6;
+  };
+  const drawNotes = () => {
+    if (!hasNotes) return;
+    ensure(notesH);
+    y += 15;
+    const put = (lines: { text: string; font: PdfFont }[]) => {
+      for (const l of lines) {
+        page.text(X0, base(y, 8.25), l.text, { size: 8.25, font: l.font });
+        y += LH8;
+      }
+    };
+    const plain = (ls: string[]) => ls.map((text) => ({ text, font: 'regular' as PdfFont }));
+    put(plain(mwstL));
+    if (termsPayL.length) {
+      y += 9;
+      put(plain(termsPayL));
+    }
+    if (footerL.length) {
+      y += 15;
+      put(footerL);
+    }
+    if (agbL.length) {
+      y += 6;
+      put(agbL);
+    }
+  };
+
+  if (d.rows.length) {
+    y += 12;
+    if (ensure(HEAD_H + 30)) {
+      /* Kopf auf neuer Seite */
+    }
+    drawHead();
+    // Abschlussgruppe ab 6 Positionen: letzte Position (inkl. direkt davor stehender Abschnitte) mit Summen und Texten
+    const lastItem = d.rows.map((r) => r.kind).lastIndexOf('item');
+    let closingStart = lastItem;
+    while (closingStart > 0 && d.rows[closingStart - 1]!.kind === 'section') closingStart--;
+    const useClosing = d.prices && !!d.totals && hasNotes && items.length >= 6 && closingStart >= 0;
+    d.rows.forEach((r, i) => {
+      if (useClosing && i === closingStart) {
+        const groupH = d.rows.slice(closingStart).reduce((s, x) => s + rowHeight(x), 0) + totalsH + paymentsH + bankH + notesH;
+        if (y + groupH > BOTTOM && groupH <= BOTTOM - TOPN - HEAD_H) {
+          newPage();
+          drawHead();
+        }
+      }
+      drawRow(r);
+    });
+  }
+  if (totalsH && y + totalsH > BOTTOM) newPage();
+  drawTotals();
+  if (paymentsH && y + paymentsH > BOTTOM) newPage();
+  drawPayments();
+  if (bankH && y + bankH > BOTTOM) newPage();
+  drawBank();
+  drawNotes();
+
+  /* ------------------------------------------------------------ Zahlteil am Ende der letzten Seite */
+  if (d.payment) {
+    if (y > QR_LIMIT) newPage();
+    if (d.payment.kind === 'swiss') drawSwissQrBill(page, d.payment);
+    else drawEpcBlock(page, d.payment);
   }
 
-  if (d.payment?.kind === 'swiss') {
-    // Zahlteil braucht die unteren 105 mm einer Seite für sich
-    if (y > A4.height - mm(105) - mm(8)) page = doc.addPage();
-    drawSwissQrBill(page, d.payment);
-  } else if (d.payment?.kind === 'epc') {
-    if (y + mm(40) > BOTTOM) {
-      page = doc.addPage();
-      y = mm(20);
-    }
-    drawEpcBlock(page, d.payment, y + 4);
-  }
-
-  // Fusszeile mit Seitenzahlen
-  const total = doc.pages.length;
+  // Folgeseiten: Belegtitel als Kopfzeile (Original: 50 pt / 55 pt, fett 11 pt)
   doc.pages.forEach((p, i) => {
-    if (d.payment?.kind === 'swiss' && i === total - 1) return; // Zahlteil-Seite: Fusszeile würde den Zahlteil stören
-    const t = `Seite ${i + 1} von ${total}`;
-    p.text(R, A4.height - mm(12), t, { size: 8, color: GRAY, align: 'right' });
-    if (d.number) p.text(L, A4.height - mm(12), `${d.typeLabel} ${d.number}`, { size: 8, color: GRAY });
+    if (i > 0) p.text(50, 55 + 11 * 0.8, d.title, { size: 11, font: 'bold', color: MUTED });
   });
-  return doc.toBytes();
+  return doc;
 }
 
 /** Schweizerkreuz (7 × 7 mm) mittig auf dem QR-Code. */
@@ -281,16 +507,24 @@ function drawSwissQrBill(p: PdfPage, b: PaymentPart) {
   }
 }
 
-/** EPC-QR (GiroCode) für EUR-Zahlungen auf normale IBAN. */
-function drawEpcBlock(p: PdfPage, b: PaymentPart, yTop: number) {
-  const size = mm(30);
-  p.qr(qrMatrix(b.payload), L, yTop, size);
-  const x = L + size + mm(6);
-  let y = yTop + 10;
-  p.text(x, y, 'Mit Banking-App bezahlen (EPC-QR / GiroCode)', { size: 9.5, font: 'bold' });
-  y += 14;
-  for (const l of [`Empfänger: ${b.creditorLines[0] ?? ''}`, `IBAN: ${b.iban}`, `Betrag: ${b.currency} ${b.amount}`, ...(b.reference ? [`Referenz: ${b.reference}`] : [])]) {
-    p.text(x, y, l, { size: 9 });
-    y += 12;
+/**
+ * EPC-QR (SEPA-Überweisung) am Ende der letzten Seite wie im Original (`SepaQr::draw`):
+ * Überschrift 100 mm über dem Seitenende, QR 46 mm mit 4 Modulen Ruhezone, Angaben rechts daneben ab 72 mm.
+ */
+function drawEpcBlock(p: PdfPage, b: PaymentPart) {
+  const top = A4.height - mm(100);
+  p.text(mm(15), top + 9, 'SEPA-Überweisung (EUR)', { size: 11, font: 'bold' });
+  const matrix = qrMatrix(b.payload);
+  const size = mm(46);
+  const module = size / (matrix.length + 8);
+  const y = top + mm(10);
+  p.rect(mm(15), y, size, size, { fill: WHITE });
+  p.qr(matrix, mm(15) + 4 * module, y + 4 * module, matrix.length * module);
+  let ly = y + 7;
+  for (const line of [b.creditorLines[0] ?? '', b.iban, b.bic ?? '', `${b.currency} ${b.amount}`, ...(b.reference ? [`Referenz ${b.reference}`] : []), b.message]) {
+    for (const part of line ? wrapText(line, mm(120), 9) : []) {
+      p.text(mm(72), ly, part, { size: 9 });
+      ly += mm(5);
+    }
   }
 }

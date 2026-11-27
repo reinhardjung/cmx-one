@@ -89,6 +89,8 @@ export interface PaymentPart {
   creditorLines: string[];
   debtorLines: string[] | null;
   referenceType: 'QRR' | 'SCOR' | 'NON';
+  /** EPC: BIC des Empfängers (leer im EWR erlaubt) */
+  bic?: string;
   reference: string | null;
   message: string;
 }
@@ -276,5 +278,5 @@ export function buildPaymentPart(p: PaymentInput): PaymentResult {
   if (errs.length) return fail(standard, ...errs);
   const payload = ['BCD', '002', '1', 'SCT', bic, name, iban, `EUR${amount}`, '', reference, ''].join('\n');
   if (new TextEncoder().encode(payload).length > 331) return fail(standard, 'EPC-QR: Inhalt länger als 331 Byte.');
-  return { standard, error: null, part: { kind: 'epc', payload, currency, amount: swissAmount(p.amount), iban: groupIban(iban), creditorLines: partyLines(p.creditor), debtorLines: null, referenceType: 'SCOR', reference: groupScor(reference), message: p.message.slice(0, 140) } };
+  return { standard, error: null, part: { kind: 'epc', payload, currency, amount: swissAmount(p.amount), iban: groupIban(iban), bic, creditorLines: partyLines(p.creditor), debtorLines: null, referenceType: 'SCOR', reference: groupScor(reference), message: p.message.slice(0, 140) } };
 }

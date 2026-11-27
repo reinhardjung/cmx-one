@@ -2,7 +2,7 @@
  * Fachregeln, die UI, Mock-Adapter und späteres Backend identisch anwenden.
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
-import type { Address, Contact, PositionKind, Receipt, ReceiptPosition } from './domain';
+import type { Address, Contact, LetterProfile, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
 export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
@@ -84,7 +84,10 @@ export interface VatLine {
  * Summen mit MWST je Position (Entscheidung O7, 27.11.2026).
  * Steuer wird je Satz auf die Summe der Positionsbeträge gerechnet und gerundet (Ausweis je Satz auf dem PDF).
  */
-export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'>) {
+/** G40: Total steuerpflichtiger CHF-Belege auf 5 Rappen (Originalregel; EUR und steuerfreie Belege exakt). */
+export const round5Rappen = (n: number): number => round2(Math.round((n + Math.sign(n) * Number.EPSILON) * 20) / 20);
+
+export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string }) {
   const byRate = new Map<number, number>();
   for (const p of r.positions) {
     if (!positionHasAmount(p.kind)) continue;
@@ -96,7 +99,8 @@ export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'>)
     .map(([rate, base]) => ({ rate, base: round2(base), vat: round2((base * rate) / 100) }));
   const net = round2(vatLines.reduce((s, l) => s + l.base, 0));
   const vat = round2(vatLines.reduce((s, l) => s + l.vat, 0));
-  const gross = round2(net + vat);
+  const exact = round2(net + vat);
+  const gross = r.currency?.toUpperCase() === 'CHF' && vat !== 0 ? round5Rappen(exact) : exact;
   const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
   return { net, vat, vatLines, gross, paid, open: round2(gross - paid) };
 }
@@ -141,4 +145,58 @@ export function parsePublicSshKey(text: string): { keyType: string; body: string
   const m = t.match(/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com)\s+([A-Za-z0-9+/=]+)(?:\s+(.*))?$/);
   if (!m) return { error: 'Kein gültiger öffentlicher OpenSSH-Schlüssel.' };
   return { keyType: m[1]!, body: m[2]!, comment: m[3] ?? '' };
+}
+
+/* ------------------------------------------------------------------ G40 Druckvorlage */
+
+export const LETTER_PROFILES: { value: LetterProfile; label: string }[] = [
+  { value: 'dl_left', label: 'DL, Fenster links' },
+  { value: 'dl_right', label: 'DL, Fenster rechts' },
+  { value: 'c5_left', label: 'C5, Fenster links' },
+  { value: 'c5_right', label: 'C5, Fenster rechts' },
+  { value: 'c4_left', label: 'C4, Fenster links' },
+  { value: 'c4_right', label: 'C4, Fenster rechts' },
+];
+export const RECEIPT_TYPE_ORDER: ReceiptType[] = ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note', 'receipt'];
+
+/** Standardtexte der Originalvorlage (TemplateSettings::defaults). */
+export const DEFAULT_RECEIPT_PRINT: ReceiptPrintSettings = {
+  exemptNote: '',
+  terms: '',
+  types: {
+    quote: { profile: 'dl_left', footer: '**Vielen Dank für die Anfrage und das Vertrauen in meine Dienstleistungen**' },
+    order_confirmation: { profile: 'dl_left', footer: '' },
+    delivery_note: { profile: 'dl_left', footer: '**Vielen Dank für das Vertrauen in meine Dienstleistungen**' },
+    invoice: { profile: 'dl_left', footer: '**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**' },
+    credit_note: { profile: 'dl_left', footer: '**Vielen Dank für das Vertrauen in meine Dienstleistungen**' },
+    receipt: { profile: 'dl_left', footer: '**Vielen Dank für das Vertrauen in meine Dienstleistungen**' },
+  },
+};
+
+/** Druckvorlage einer Belegart; leerer Fusstext fällt wie im Original auf den der Rechnung zurück. */
+export function receiptPrintFor(s: Partial<ReceiptPrintSettings> | null | undefined, type: ReceiptType): { profile: LetterProfile; footer: string; exemptNote: string; terms: string } {
+  const types = { ...DEFAULT_RECEIPT_PRINT.types, ...(s?.types ?? {}) };
+  const t = types[type] ?? DEFAULT_RECEIPT_PRINT.types[type];
+  const footer = t.footer.trim() || (type !== 'invoice' ? types.invoice.footer : '');
+  return { profile: t.profile, footer, exemptNote: s?.exemptNote ?? '', terms: s?.terms ?? '' };
+}
+
+/**
+ * Zahl wie im Original-PDF: Tausender mit geradem Apostroph, Punkt als Dezimalzeichen,
+ * mindestens `min` Nachkommastellen, weitere nur wenn vorhanden (max. 4).
+ */
+export function swissNumber(n: number, min = 2): string {
+  const neg = n < 0;
+  const [whole, frac = ''] = Math.abs(Math.round(n * 10000) / 10000).toFixed(4).split('.');
+  const f = frac.replace(/0+$/, '').padEnd(min, '0');
+  return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, "'")}${f ? `.${f}` : ''}`;
+}
+
+/** Leistungszeitraum „JJJJ-MM“ → Monatsname (mit Jahr, falls anderes Jahr als das Belegdatum). */
+export function servicePeriodLabel(period: string, receiptDate: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!m) return period;
+  const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const name = months[Number(m[2]) - 1] ?? period;
+  return receiptDate.slice(0, 4) === m[1] ? name : `${name} ${m[1]}`;
 }

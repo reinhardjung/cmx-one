@@ -244,3 +244,35 @@ test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder E
   await expect(field).toContainText('(nicht möglich)');
   await expect(page.getByRole('alert').filter({ hasText: 'für diese Bankverbindung nicht möglich' })).toContainText('nur in EUR');
 });
+
+test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, Fenster rechts, Datumsblock)', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Belege' }).click();
+  const box = page.getByTestId('receipt-print-settings');
+  await expect(box.getByTestId('print-footer-invoice')).toHaveValue('**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**');
+  await box.getByTestId('print-footer-invoice').fill('**Merci vielmal**');
+  await box.getByTestId('print-profile-invoice').getByRole('button').click();
+  await page.getByRole('option', { name: 'DL, Fenster rechts' }).click();
+  await box.getByTestId('print-save').click();
+  await expect(page.getByText('Druckvorlage gespeichert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
+  await page.goto('/#/receipts?module=business');
+  await waitList(page);
+  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
+    w.__opened = [];
+    w.open = (u) => (w.__opened.push(String(u)), {} as Window);
+  });
+  await page.getByTestId('receipt-pdf').click();
+  const pdf = await page.evaluate(async () => (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text());
+  expect(pdf).toContain('(Merci vielmal)');
+  expect(pdf).toContain('(Leistung f\\374r)');
+  expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH 8049 Z\\374rich)');
+  // Fenster rechts: Empfänger rechts der Seitenmitte, Datumsblock links
+  const x = (t: string) => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${t}\\)`).exec(pdf)![1]);
+  expect(x('Bergwerk Studio AG')).toBeGreaterThan(290);
+  expect(x('Datum')).toBeLessThan(100);
+});
