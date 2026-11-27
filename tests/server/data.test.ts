@@ -47,6 +47,34 @@ describe('Datenportabilität (R17)', () => {
     expect(rows.map((r) => r.split(';')[0])).toEqual(expect.arrayContaining(fx.contacts.map((x) => x.id)));
     expect((await api.audit()).some((a) => a.action === 'export')).toBe(true);
   });
+  it('G34 Exportumfang: markierte → nur diese, gefiltert → nur gefilterte, sonst alle', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const ids = (content: string) => content.split('\n').slice(1).map((r) => r.split(';')[0]);
+    const two = [fx.contacts[0]!.id, fx.contacts[1]!.id];
+    const marked = await api.portability.exportCsv('contacts', { ids: two });
+    expect(marked.count).toBe(2);
+    expect(ids(marked.content).sort()).toEqual([...two].sort());
+    const persons = await api.portability.exportCsv('contacts', { query: { filters: { kind: 'person' } } });
+    expect(persons.count).toBe(fx.contacts.filter((x) => x.kind === 'person' && !x.archived).length);
+    expect(ids(persons.content).every((id) => fx.contacts.find((x) => x.id === id)?.kind === 'person')).toBe(true);
+    const all = await api.portability.exportCsv('contacts');
+    expect(all.count).toBe(fx.contacts.length);
+    const log = await api.audit();
+    expect(log.some((a) => a.action === 'export' && a.summary.includes('(markierte)'))).toBe(true);
+    expect(log.some((a) => a.action === 'export' && a.summary.includes('(gefilterte)'))).toBe(true);
+  });
+  it('G34 Exportumfang: ungültige Auswahl und unbekannte Filter werden abgewiesen', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    await expect(api.portability.exportCsv('contacts', { ids: [] })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.portability.exportCsv('contacts', { ids: ['kein-uuid'] })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.portability.exportCsv('contacts', { query: { filters: { 'x; DROP TABLE': 'a' } } })).rejects.toMatchObject({ code: 'validation' });
+  });
   it('CSV-Export neutralisiert Formel-Injektion', async () => {
     const s = await startServer();
     const c = new Client(s.url);

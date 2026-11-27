@@ -96,6 +96,14 @@ export function contractSuite(make: () => Promise<Harness>) {
       await api.trash.restore('contact', sid(3, 2));
       expect((await api.contacts.list({ page: 1, pageSize: 100 })).items.some((c) => c.id === sid(3, 2))).toBe(true);
     });
+    it('G34 Export: markierte, gefilterte oder alle – gleiches Verhalten in Mock und Server', async () => {
+      const marked = await api.portability.exportCsv('contacts', { ids: [sid(3, 2), sid(3, 3)] });
+      expect(marked.count).toBe(2);
+      const persons = await api.portability.exportCsv('contacts', { query: { filters: { kind: 'person' } } });
+      expect(persons.count).toBe(6);
+      const all = await api.portability.exportCsv('contacts');
+      expect(all.count).toBeGreaterThan(persons.count);
+    });
     it('Filter, Sortierung, Pagination', async () => {
       const r = await api.contacts.list({ page: 1, pageSize: 2, filters: { kind: 'person' }, sort: { field: 'name', direction: 'desc' } });
       expect(r.total).toBe(6);

@@ -934,11 +934,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     portability: {
-      async exportCsv(resource) {
+      async exportCsv(resource, scope) {
         const e = entityRegistry.find((x) => x.coll === resource);
         if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
         await gate(`${e.module}.export`, 'read');
-        const rows = (db.state.collections[e.coll] as unknown as AnyRecord[]).filter((r) => !r.deletedAt);
+        let rows = (db.state.collections[e.coll] as unknown as AnyRecord[]).filter((r) => !r.deletedAt);
+        // G34: markierte → nur diese; gefiltert → Ergebnis der Liste mit denselben Filtern; sonst alle
+        if (scope && 'ids' in scope) {
+          const ids = new Set(scope.ids);
+          rows = rows.filter((r) => ids.has(r.id as string));
+        } else if (scope && 'query' in scope) {
+          const svc = (api as unknown as Record<string, { list: (q: ListQuery) => Promise<ListResult<AnyRecord>> }>)[resource];
+          if (!svc) throw new ApiError('not_found', 'Unbekannte Ressource.');
+          rows = (await svc.list({ ...scope.query, page: 1, pageSize: 100_000 })).items;
+        }
         const keys = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).filter((k) => {
           const v = rows.find((r) => r[k] != null)?.[k];
           return v == null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => typeof x !== 'object'));
@@ -948,9 +957,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
         };
         const content = [keys.join(';'), ...rows.map((r) => keys.map((k) => esc(r[k])).join(';'))].join('\n');
-        audit(e.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert`);
+        const what = scope && 'ids' in scope ? 'markierte' : scope ? 'gefilterte' : 'alle';
+        audit(e.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
         db.persist();
-        return { fileName: `cmx-${resource}-${now().slice(0, 10)}.csv`, content };
+        return { fileName: `cmx-${resource}-${now().slice(0, 10)}.csv`, content, count: rows.length };
       },
       async importCsv(resource, content) {
         if (resource !== 'contacts') throw new ApiError('validation', 'CSV-Import ist in der Frontend Edition nur für Kontakte umgesetzt.');

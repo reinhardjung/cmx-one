@@ -112,6 +112,9 @@ export function ProjectEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="project-editor">
       <EditorHeader
         title={d.name || 'Neues Projekt'}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('projects/new', mod))}
+        addLabel="Projekt: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
         onSave={ro ? undefined : async () => {
@@ -676,6 +679,9 @@ export function TicketEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="ticket-editor">
       <EditorHeader
         title={d.subject || 'Neues Ticket'}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('tickets/new', mod))}
+        addLabel="Ticket: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
         onSave={ro ? undefined : async () => {

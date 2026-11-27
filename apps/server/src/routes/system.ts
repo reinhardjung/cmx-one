@@ -8,9 +8,11 @@ import {
   type ContactInput,
   type CustomFieldDefinition,
   type ExternalServiceStatus,
+  type ListQuery,
   type LookupType,
   type Notification,
   type SearchHit,
+  type SortDirection,
   type SystemSettings,
   type TrashEntry,
   type UserPreferences,
@@ -320,19 +322,43 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
   });
 
   /* ------------------------------------------------------------ Datenportabilität (R17): CSV mit stabilen IDs */
-  r.get('/api/v1/export/:file', async (req) => {
+  // G34: Umfang im Body – { ids } markierte, { query } gefilterte Liste, {} alle. POST wegen Länge der ID-Liste (CSRF-geschützt).
+  r.post('/api/v1/export/:file', async (req) => {
     const actor = actorOf(req);
     const m = /^([a-z-]+)\.csv$/.exec(req.params.file!);
     const def = m ? byResource.get(m[1]!) : undefined;
     if (!def) throw new ApiError('not_found', 'Unbekannte Ressource.');
     if (def.entity === 'credential') throw new ApiError('validation', 'Zugangsdaten werden nicht exportiert.');
     requirePerm(actor, `${def.module}.export`);
-    const rows: Record<string, unknown>[] = [];
+    const b = await req.body();
+    if (b != null && !isRecord(b)) throw new ApiError('validation', 'Ungültiger Exportumfang.');
+    let ids: Set<string> | null = null;
+    let base: ListQuery = { page: 1, pageSize: 1000, includeArchived: true };
+    let what = 'alle';
+    if (b && 'ids' in b) {
+      if (!Array.isArray(b.ids) || b.ids.length === 0 || b.ids.length > 10_000 || !b.ids.every((x) => typeof x === 'string' && UUID_RE.test(x))) throw new ApiError('validation', 'Ungültige Auswahl für den Export.');
+      ids = new Set(b.ids as string[]);
+      what = 'markierte';
+    } else if (b && 'query' in b) {
+      if (!isRecord(b.query)) throw new ApiError('validation', 'Ungültiger Exportumfang.');
+      const q = b.query;
+      const filters: Record<string, string> = {};
+      if (q.filters !== undefined) {
+        if (!isRecord(q.filters)) throw new ApiError('validation', 'Ungültige Filter.');
+        for (const [k, v] of Object.entries(q.filters)) if (typeof v === 'string' && v.trim()) filters[k] = v.slice(0, 200);
+      }
+      const sort = isRecord(q.sort) && typeof q.sort.field === 'string' ? { field: q.sort.field, direction: (q.sort.direction === 'desc' ? 'desc' : 'asc') as SortDirection } : undefined;
+      base = { page: 1, pageSize: 1000, filters, sort, search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined, includeArchived: q.includeArchived === true };
+      what = 'gefilterte';
+    }
+    let rows: Record<string, unknown>[] = [];
     for (let page = 1; ; page++) {
-      const res = await listRecords(db, def as never, { page, pageSize: 1000, includeArchived: true }, actor);
+      const res = await listRecords(db, def as never, { ...base, page }, actor);
       rows.push(...(res.items as unknown as Record<string, unknown>[]));
       if (rows.length >= res.total || !res.items.length) break;
     }
+    // Rechte gelten weiter: markierte IDs ohne Leserecht fallen heraus, statt einen Fehler zu verraten
+    if (ids) rows = rows.filter((x) => ids!.has(String(x.id)));
     const keys = Array.from(new Set(rows.flatMap((x) => Object.keys(x)))).filter((k) => {
       const v = rows.find((x) => x[k] != null)?.[k];
       return v == null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => typeof x !== 'object'));
@@ -344,8 +370,8 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
       return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const content = [keys.join(';'), ...rows.map((x) => keys.map((k) => esc(x[k])).join(';'))].join('\n');
-    await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert`);
-    return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content };
+    await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
+    return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content, count: rows.length };
   });
 
   r.post('/api/v1/import/:file', async (req) => {

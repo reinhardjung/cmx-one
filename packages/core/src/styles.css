@@ -227,6 +227,12 @@
     right: 0;
     background: var(--surface);
     border-left: 1px solid var(--border);
+    /* In allen Listen gleich schmal (wie Kontakte): Prozentbreite 1 % + fester Mindestinhalt,
+       damit übrige Tabellenbreite den Datenspalten zufällt und nicht der Aktionsspalte. */
+    width: 1%;
+    min-width: 3.5rem;
+    white-space: nowrap;
+    text-align: center;
   }
   .cmx-scrollbar-thin {
     scrollbar-width: thin;

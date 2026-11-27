@@ -21,13 +21,15 @@ import {
   type ReceiptType,
   type Server,
   type Article,
+  renderReceiptPdf,
+  type ReceiptPdfData,
+  type ReceiptPdfRow,
 } from '@cmx/contracts';
 import { DateField,
   Archive,
   Box,
   Button,
   Copy,
-  Dialog,
   EditorHeader,
   ErrorState,
   FileText,
@@ -40,7 +42,6 @@ import { DateField,
   notify,
   NumberField,
   Plus,
-  Printer,
   RadioGroup,
   SectionCard,
   SelectField,
@@ -140,7 +141,6 @@ export function ReceiptEditor({ id }: { id: string }) {
   const [articles, setArticles] = useState<Article[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [history, setHistory] = useState<AuditEntry[]>([]);
-  const [pdfOpen, setPdfOpen] = useState(false);
   const ed = useEditor<Receipt, ReceiptInput>(api.receipts, id, () => ({
     area: 'sales',
     type: 'quote',
@@ -202,6 +202,9 @@ export function ReceiptEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.subject || 'Neuer Beleg'}
         subtitle={d.number ? `${typeLabel} ${d.number}` : typeLabel}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('receipts/new', mod))}
+        addLabel="Beleg: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={
@@ -215,7 +218,16 @@ export function ReceiptEditor({ id }: { id: string }) {
         saving={ed.saving}
         extraActions={
           <>
-            <IconButton icon={FileText} label="PDF-Vorschau" onPress={() => setPdfOpen(true)} data-testid="receipt-pdf" />
+            <IconButton
+              icon={FileText}
+              label="PDF öffnen"
+              data-testid="receipt-pdf"
+              onPress={() => {
+                const { data, missingIssuer } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date });
+                if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
+                openPdf(renderReceiptPdf(data), `${data.typeLabel}-${data.number || 'Entwurf'}.pdf`.replace(/\s+/g, '-'));
+              }}
+            />
             <IconButton icon={Mail} label="Per E-Mail senden (Integration folgt)" onPress={() => notify.info('E-Mail-Versand ist eine simulierte Schnittstelle', 'Die Anbindung an Stalwart folgt in Phase 6.')} />
             <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} />
             <IconButton icon={Archive} label="Archivieren" isDisabled={ed.isNew || ro} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} />
@@ -405,7 +417,6 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
       </div>
-      <ReceiptPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} receipt={d} contacts={contacts.map((c) => c.contact)} banks={banks} servers={servers} articles={articles} />
     </div>
   );
 }
@@ -432,126 +443,60 @@ export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: str
   return formatPostalAddress(names, addr);
 }
 
-/** Druckbare PDF-Vorschau. Die serverseitige PDF-Erzeugung folgt in Phase 4 mit derselben Layoutlogik. */
-function ReceiptPdfDialog({ open, onClose, receipt: r, contacts, banks, servers, articles }: { open: boolean; onClose: () => void; receipt: ReceiptInput; contacts: Contact[]; banks: BankAccount[]; servers: Server[]; articles: Article[] }) {
-  const lookupLabel = useLookupLabel();
-  const fmt = useFormat();
-  const issuer = contacts.find((c) => c.isOwnCompany && c.kind === 'organization');
-  const issuerName = issuer ? companyNameWithLegalForm(issuer.companyName || issuer.displayName, lookupLabel(issuer.legalFormId)) : null;
-  const issuerAddr = issuer ? formatPostalAddress([], pickBillingAddress(issuer.addresses)) : [];
+/** Belegdaten für den PDF-Erzeuger aufbereiten (Namen, Beschriftungen, Datumsformat nach Einstellung). */
+function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: BankAccount[]; servers: Server[]; articles: Article[]; lookupLabel: (id: string | null | undefined) => string; date: (v: string | null | undefined) => string }): { data: ReceiptPdfData; missingIssuer: boolean } {
+  const money = (n: number) => new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  const issuer = ctx.contacts.find((c) => c.isOwnCompany && c.kind === 'organization');
   const t = receiptTotals(r);
-  const bank = banks.find((b) => b.id === r.bankAccountId);
-  const lines = r.postalAddress.split('\n').filter((l) => l.trim());
-  const typeLabel = RECEIPT_TYPES.find((x) => x.value === r.type)?.label ?? '';
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="PDF-Vorschau"
-      size="lg"
-      testId="pdf-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Schliessen</Button>
-          <Button variant="primary" icon={Printer} onPress={() => window.print()}>
-            Drucken / als PDF sichern
-          </Button>
-        </>
-      }
-    >
-      {!issuer ? (
-        <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="pdf-no-issuer">
-          Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.
-        </p>
-      ) : null}
-      <article className="cmx-print bg-white text-black rounded-lg border border-[var(--border)] p-8 text-[12px] leading-relaxed font-[Arial,sans-serif]" data-testid="pdf-page">
-        <header className="flex justify-between gap-6">
-          <div>
-            <div className="size-12 rounded bg-slate-200 grid place-items-center text-[10px] text-slate-500 mb-2">Logo</div>
-            <div className="font-bold text-[14px]" data-testid="pdf-issuer">
-              {issuerName ?? '— Aussteller fehlt —'}
-            </div>
-            {issuerAddr.map((l) => (
-              <div key={l}>{l}</div>
-            ))}
-            {issuer?.vatNumber ? <div>{issuer.vatNumber}</div> : null}
-          </div>
-          <div className="text-right">
-            <div className="text-[18px] font-bold">{typeLabel}</div>
-            <div>Nr. {r.number || '(wird beim Speichern vergeben)'}</div>
-            <div>Datum: {fmt.date(r.receiptDate)}</div>
-            {r.dueDate ? <div>Fällig: {fmt.date(r.dueDate)}</div> : null}
-          </div>
-        </header>
-        <section className="mt-10 mb-8 min-h-20" data-testid="pdf-recipient">
-          {lines.map((l, i) => (
-            <div key={i}>{l}</div>
-          ))}
-        </section>
-        <h2 className="text-[15px] font-bold mb-2">{r.subject}</h2>
-        {r.introText ? <p className="mb-4 whitespace-pre-wrap">{r.introText}</p> : null}
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="border-b border-black text-left">
-              <th className="py-1 w-10">Pos.</th>
-              <th className="py-1">Bezeichnung</th>
-              <th className="py-1 text-right w-16">Menge</th>
-              <th className="py-1 text-right w-24">Preis</th>
-              <th className="py-1 text-right w-24">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {r.positions.map((p, i) => {
-              const srv = servers.find((s) => s.id === p.serverId);
-              const art = articles.find((a) => a.id === p.articleId);
-              const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.title || art?.title || '';
-              return p.kind === 'section' ? (
-                <tr key={p.id}>
-                  <td colSpan={5} className="pt-3 pb-1 font-bold">
-                    {i + 1} {p.title}
-                  </td>
-                </tr>
-              ) : (
-                <tr key={p.id} className="border-b border-slate-200 align-top">
-                  <td className="py-1">{i + 1}</td>
-                  <td className="py-1">
-                    {label}
-                    {p.kind === 'server' && srv ? <div className="text-slate-500">{srv.hostname}</div> : null}
-                    {p.note ? <div className="text-slate-500 whitespace-pre-wrap">{p.note}</div> : null}
-                  </td>
-                  <td className="py-1 text-right">{p.quantity ?? ''}</td>
-                  <td className="py-1 text-right">{p.unitPrice != null ? p.unitPrice.toFixed(2) : ''}</td>
-                  <td className="py-1 text-right">{p.kind === 'text' ? '' : positionTotal(p).toFixed(2)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <div className="mt-4 ml-auto w-64 space-y-0.5">
-          <div className="flex justify-between">
-            <span>Zwischensumme</span>
-            <span>{t.net.toFixed(2)}</span>
-          </div>
-          {t.vatLines.map((l) => (
-            <div key={l.rate} className="flex justify-between">
-              <span>
-                MWST {l.rate} % auf {l.base.toFixed(2)}
-              </span>
-              <span>{l.vat.toFixed(2)}</span>
-            </div>
-          ))}
-          <div className="flex justify-between font-bold border-t border-black pt-1" data-testid="pdf-total">
-            <span>Total {r.currency}</span>
-            <span>{t.gross.toFixed(2)}</span>
-          </div>
-        </div>
-        {r.paymentTerms ? <p className="mt-6">{r.paymentTerms}</p> : null}
-        {bank ? (
-          <p className="mt-2">
-            Bankverbindung: {bank.bankName}, IBAN {bank.iban}, lautend auf {bank.holder}
-          </p>
-        ) : null}
-      </article>
-    </Dialog>
-  );
+  const bank = ctx.banks.find((b) => b.id === r.bankAccountId);
+  const rows: ReceiptPdfRow[] = r.positions.map((p, i) => {
+    const srv = ctx.servers.find((x) => x.id === p.serverId);
+    const art = ctx.articles.find((a) => a.id === p.articleId);
+    const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.title || art?.title || '';
+    const sub = [...(p.kind === 'server' && srv ? [srv.hostname] : []), ...(p.note.trim() ? [p.note] : [])];
+    return {
+      kind: p.kind === 'section' ? 'section' : p.kind === 'text' ? 'text' : 'item',
+      pos: i + 1,
+      label,
+      sub,
+      quantity: p.quantity != null ? String(p.quantity) : '',
+      unitPrice: p.unitPrice != null ? money(p.unitPrice) : '',
+      total: p.kind === 'text' || p.kind === 'section' ? '' : money(positionTotal(p)),
+    };
+  });
+  return {
+    missingIssuer: !issuer,
+    data: {
+      typeLabel: RECEIPT_TYPES.find((x) => x.value === r.type)?.label ?? 'Beleg',
+      number: r.number,
+      receiptDate: ctx.date(r.receiptDate),
+      dueDate: r.dueDate ? ctx.date(r.dueDate) : null,
+      issuer: issuer ? { name: companyNameWithLegalForm(issuer.companyName || issuer.displayName, ctx.lookupLabel(issuer.legalFormId)), lines: formatPostalAddress([], pickBillingAddress(issuer.addresses)), vatNumber: issuer.vatNumber || null } : null,
+      recipientLines: r.postalAddress.split('\n').filter((l) => l.trim()),
+      subject: r.subject,
+      introText: r.introText,
+      rows,
+      net: money(t.net),
+      vatLines: t.vatLines.map((l) => ({ label: `MWST ${l.rate} % auf ${money(l.base)}`, amount: money(l.vat) })),
+      totalLabel: `Total ${r.currency}`,
+      total: money(t.gross),
+      paymentTerms: r.paymentTerms,
+      bankLine: bank ? `Bankverbindung: ${bank.bankName}, IBAN ${bank.iban}, lautend auf ${bank.holder}` : null,
+    },
+  };
+}
+
+/** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
+function openPdf(bytes: Uint8Array, fileName: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  const w = window.open(url, '_blank');
+  if (!w) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

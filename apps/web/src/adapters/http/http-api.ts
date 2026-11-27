@@ -208,7 +208,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     search: (q) => call('GET', `/search?q=${encodeURIComponent(q)}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
     trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`) },
-    portability: { exportCsv: (r) => call('GET', `/export/${r}.csv`), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
+    portability: { exportCsv: (r, scope) => call('POST', `/export/${r}.csv`, scope ?? {}), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     integrations: { status: () => call('GET', '/integrations/status') },
     backup: { overview: () => call('GET', '/backup'), runNow: () => call('POST', '/backup/run') },
   };

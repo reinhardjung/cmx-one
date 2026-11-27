@@ -1,4 +1,4 @@
-import type { AuditEntry, Id, ListQuery, ListResult, SaveCommand } from './common';
+import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, SaveCommand } from './common';
 import type {
   Article,
   ArticleInput,
@@ -159,8 +159,8 @@ export interface CmxApi {
     purge(entity: string, id: Id): Promise<void>;
   };
   portability: {
-    /** R17: CSV je Ressource, stabile IDs. */
-    exportCsv(resource: string): Promise<{ fileName: string; content: string }>;
+    /** R17: CSV je Ressource, stabile IDs. G34: Umfang markiert → gefiltert → alle (POST /export/<res>.csv, Body = Umfang). */
+    exportCsv(resource: string, scope?: ExportScope): Promise<{ fileName: string; content: string; count: number }>;
     importCsv(resource: string, content: string): Promise<{ created: number; skipped: number; errors: string[] }>;
   };
   integrations: { status(): Promise<ExternalServiceStatus[]> };

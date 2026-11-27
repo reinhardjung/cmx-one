@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical } from './icons';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Trash2 } from './icons';
 import { cx } from './util';
 
 export interface ColumnDef<T> {
@@ -82,6 +82,9 @@ export interface DataTableProps<T> {
   renderCard?: (row: T) => ReactNode;
   empty?: ReactNode;
   rowLabel?: (row: T) => string;
+  /** Papierkorb im Kopf der Aktionsspalte für alle markierten Einträge (mit Anzahl darüber). */
+  onDeleteSelected?: (ids: string[]) => void;
+  deleteDisabled?: boolean;
 }
 
 export function DataTable<T>({
@@ -106,6 +109,8 @@ export function DataTable<T>({
   renderCard,
   empty,
   rowLabel,
+  onDeleteSelected,
+  deleteDisabled,
 }: DataTableProps<T>) {
   const narrow = useIsNarrow();
   if (narrow) view = 'grid';
@@ -187,8 +192,27 @@ export function DataTable<T>({
                     )}
                   </th>
                 ))}
-                <th className="cmx-sticky-actions" style={{ width: 72 }}>
+                <th className="cmx-sticky-actions !align-bottom">
                   <span className="sr-only">Aktionen</span>
+                  {/* Anzahl und Papierkorb erscheinen erst ab einem markierten Eintrag (G35) */}
+                  {onDeleteSelected && selectable && selected.length ? (
+                    <div className="flex flex-col items-center gap-1">
+                      <span className="text-xs tabular-nums font-semibold text-[var(--accent)]" aria-live="polite" data-testid="selected-count">
+                        {selected.length}
+                        <span className="sr-only"> markiert</span>
+                      </span>
+                      <IconButton
+                        icon={Trash2}
+                        label={`${selected.length} markierte in den Papierkorb`}
+                        variant="outline"
+                        className="text-[var(--danger)]"
+                        size="sm"
+                        isDisabled={deleteDisabled}
+                        onPress={() => onDeleteSelected(selected)}
+                        data-testid="delete-selected"
+                      />
+                    </div>
+                  ) : null}
                 </th>
               </tr>
             </thead>

@@ -169,6 +169,9 @@ export function InventoryEditor({ id }: { id: string }) {
       <EditorHeader
         title={ed.isNew ? 'Neuer Inventareintrag' : `${ed.record?.inventoryNumber} ${d.name}`}
         subtitle="Inventar"
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('inventory/new', mod))}
+        addLabel="Inventarteil: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro ? undefined : async () => {

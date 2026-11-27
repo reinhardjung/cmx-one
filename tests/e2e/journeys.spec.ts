@@ -33,10 +33,23 @@ test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ pa
   await expect(page.getByTestId('position-server').getByTestId('position-title')).toHaveCount(0);
   await page.getByTestId('editor-save').click();
   await expect(page.getByTestId('editor-title')).toHaveText('Jahresabrechnung');
+  // Echtes PDF im neuen Tab (Browser-PDF-Viewer). Headless Chromium hat keinen Viewer → window.open abfangen und das erzeugte PDF lesen
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
+    w.__opened = [];
+    w.open = (u) => (w.__opened.push(String(u)), {} as Window);
+  });
   await page.getByTestId('receipt-pdf').click();
-  await expect(page.getByTestId('pdf-issuer')).toHaveText('Eigener Betrieb GmbH');
-  await expect(page.getByTestId('pdf-recipient')).toContainText('CH 8049 Zürich');
-  await expect(page.getByTestId('pdf-recipient')).not.toContainText('Schweiz');
+  const pdf = await page.evaluate(async () => {
+    const url = (window as unknown as { __opened: string[] }).__opened[0]!;
+    const res = await fetch(url);
+    return `${res.headers.get('content-type')}\n${await res.text()}`;
+  });
+  expect(pdf.startsWith('application/pdf\n')).toBe(true);
+  expect(pdf).toContain('%PDF-1.4');
+  expect(pdf).toContain('(Eigener Betrieb GmbH)');
+  expect(pdf).toContain('(CH 8049 Z\\374rich)'); // „ü“ als WinAnsi-Oktalzeichen
+  expect(pdf).not.toContain('Schweiz');
 });
 
 test('J3 Geräteausgabe mit Übergabeprotokoll und Rückgabe', async ({ page }) => {
@@ -75,7 +88,7 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   await expect(page.getByTestId('lookup-values').getByText('premium', { exact: true })).toHaveCount(1);
   // Duplikat über die Verwaltung wird abgewiesen
   await page.getByTestId('lookup-new').fill('PREMIUM');
-  await page.getByRole('button', { name: 'Anlegen' }).click();
+  await page.getByRole('button', { name: 'Anlegen', exact: true }).click();
   await expect(page.getByTestId('lookup-error')).toContainText('existiert bereits');
 });
 

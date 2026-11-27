@@ -97,6 +97,9 @@ export function ServerEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neuer Server'}
         subtitle={d.hostname}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('servers/new', mod))}
+        addLabel="Server: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
         onSave={ro ? undefined : async () => {
@@ -209,6 +212,9 @@ export function InstanceEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neue Instanz'}
         subtitle={d.domain}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('instances/new', mod))}
+        addLabel="Instanz: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
         onSave={ro ? undefined : async () => {

@@ -174,6 +174,9 @@ export function ContactEditor({ id }: { id: string }) {
       <EditorHeader
         title={title || 'Kontakt'}
         subtitle={d.kind === 'organization' ? 'Geschäftlicher Kontakt' : 'Person'}
+        onAdd={ro || ed.isNew ? undefined : () => navigate(href('contacts/new', mod))}
+        addLabel="Kontakt: neu anlegen"
+        dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro ? undefined : save}

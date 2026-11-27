@@ -1,4 +1,4 @@
-import type { AuditEntry, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
+import type { AuditEntry, ExportScope, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
   Archive,
   Button,
@@ -76,7 +76,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const [selected, setSelected] = useState<string[]>([]);
   const [colsOpen, setColsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkDelete, setBulkDelete] = useState<string[] | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [confirm, setConfirm] = useState<T | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,6 +97,38 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     { key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') },
     { key: 'delete', label: 'In Papierkorb', icon: Trash2, danger: true, isDisabled: !del, onAction: () => setConfirm(r) },
   ];
+
+  /** Markierte (auch über mehrere Seiten) einzeln in den Papierkorb; Teilfehler werden gemeldet, Erfolgreiche bleiben verschoben. */
+  async function bulkRemove(ids: string[]) {
+    setBusy(true);
+    const failedIds: string[] = [];
+    let firstError = '';
+    for (const id of ids) {
+      try {
+        await svc.remove(id);
+      } catch (e) {
+        failedIds.push(id);
+        firstError ||= errorMessage(e);
+      }
+    }
+    setBusy(false);
+    const ok = ids.length - failedIds.length;
+    setSelected(failedIds); // nicht Verschobene bleiben markiert
+    if (ok) notify.success(ok === 1 ? '1 Eintrag in den Papierkorb verschoben' : `${ok} Einträge in den Papierkorb verschoben`);
+    if (failedIds.length) notify.error(`${failedIds.length} nicht verschoben (bleiben markiert)`, firstError);
+    reload();
+  }
+
+  /** G34: markierte → nur diese; sonst gefiltert → nur gefilterte; sonst alle (im Rahmen der Seite, z. B. Reiter). */
+  const hasFilter = Object.values(query.filters).some((v) => v?.trim());
+  const exportScope: ExportScope | undefined = selected.length
+    ? { ids: selected }
+    : hasFilter
+      ? { query: { filters: listQuery.filters, sort: query.sort } }
+      : p.baseFilters && Object.keys(p.baseFilters).length
+        ? { query: { filters: p.baseFilters, includeArchived: true } }
+        : undefined;
+  const exportWhat = selected.length ? `${selected.length} markierte` : hasFilter ? 'gefilterte' : 'alle';
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -122,15 +154,15 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           {p.exportResource ? (
             <IconButton
               icon={Download}
-              label="Exportieren (CSV)"
+              label={`Exportieren (CSV): ${exportWhat}`}
               variant="outline"
               isDisabled={!can(`${p.perm}.export`)}
               data-testid="tb-export"
               onPress={async () => {
                 try {
-                  const f = await api.portability.exportCsv(p.exportResource!);
+                  const f = await api.portability.exportCsv(p.exportResource!, exportScope);
                   downloadText(f.fileName, f.content);
-                  notify.success('Export erstellt', f.fileName);
+                  notify.success(`Export erstellt: ${f.count} ${f.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, f.fileName);
                 } catch (e) {
                   notify.error('Export fehlgeschlagen', errorMessage(e));
                 }
@@ -138,7 +170,6 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             />
           ) : null}
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
-          <IconButton icon={SquarePen} label={selected.length ? `Mehrfachbearbeitung (${selected.length})` : 'Mehrfachbearbeitung (zuerst Einträge auswählen)'} variant="outline" isDisabled={!selected.length || !write} onPress={() => setBulkOpen(true)} data-testid="tb-bulk" />
           {narrow ? null : (
             <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Ansicht">
               <IconButton icon={List} label="Listenansicht" isActive={view === 'list'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'list' } })} size="sm" data-testid="tb-view-list" />
@@ -166,6 +197,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         rowActions={rowActions}
         selected={selected}
         onSelectedChange={setSelected}
+        onDeleteSelected={(ids) => setBulkDelete(ids)}
+        deleteDisabled={!del || busy}
         view={view}
         renderCard={p.renderCard}
         empty={
@@ -192,19 +225,19 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         }}
       />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} entity={p.entity} fmt={fmt.dateTime} />
-      <BulkDialog
-        open={bulkOpen}
-        count={selected.length}
-        canDelete={del}
-        onClose={() => setBulkOpen(false)}
-        onArchive={() => void run(async () => {
-          for (const id of selected) await svc.setArchived(id, true);
-          setSelected([]);
-        }, `${selected.length} Einträge archiviert`).then(() => setBulkOpen(false))}
-        onDelete={() => void run(async () => {
-          for (const id of selected) await svc.remove(id);
-          setSelected([]);
-        }, `${selected.length} Einträge in den Papierkorb verschoben`).then(() => setBulkOpen(false))}
+      <ConfirmDialog
+        open={!!bulkDelete}
+        title="Markierte in den Papierkorb verschieben?"
+        message={bulkDelete ? <>{bulkDelete.length === 1 ? '1 Eintrag wird' : `${bulkDelete.length} Einträge werden`} in den Papierkorb verschoben und können dort wiederhergestellt werden.</> : null}
+        confirmLabel="In Papierkorb"
+        danger
+        pending={busy}
+        onClose={() => setBulkDelete(null)}
+        onConfirm={() => {
+          const ids = bulkDelete!;
+          setBulkDelete(null);
+          void bulkRemove(ids);
+        }}
       />
       {p.importResource ? <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} resource={p.importResource} onDone={reload} /> : null}
     </div>
@@ -232,22 +265,6 @@ function HistoryDialog({ open, onClose, entity, fmt }: { open: boolean; onClose:
           </li>
         ))}
       </ul>
-    </Dialog>
-  );
-}
-
-function BulkDialog({ open, count, canDelete, onClose, onArchive, onDelete }: { open: boolean; count: number; canDelete: boolean; onClose: () => void; onArchive: () => void; onDelete: () => void }) {
-  return (
-    <Dialog open={open} onClose={onClose} title="Mehrfachbearbeitung" size="sm" testId="bulk-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
-      <p className="text-sm mb-4">{count} Einträge ausgewählt.</p>
-      <div className="flex flex-col gap-2">
-        <Button icon={Archive} onPress={onArchive}>
-          Alle archivieren
-        </Button>
-        <Button icon={Trash2} variant="danger-soft" onPress={onDelete} isDisabled={!canDelete} data-testid="bulk-delete">
-          Alle in den Papierkorb
-        </Button>
-      </div>
     </Dialog>
   );
 }

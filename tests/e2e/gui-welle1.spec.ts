@@ -91,3 +91,68 @@ test('G27 Tickets: ein Modul, altes Support-Lesezeichen, Hilfe öffnet neues Tic
   await page.getByTestId('open-support-ticket').click();
   await expect(page.getByTestId('ticket-editor')).toBeVisible();
 });
+
+/* Nachträge zu Welle 1 (27.11.2026): G35 Papierkorb im Kopf der Aktionsspalte, Mehrfachbearbeitung entfernt, G34 Exportumfang */
+
+test('G35 Markierte über den Papierkorb im Spaltenkopf löschen, Mehrfachbearbeitung entfernt', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await expect(page.getByTestId('tb-bulk')).toHaveCount(0);
+  await expect(page.getByTestId('delete-selected')).toHaveCount(0);
+  await expect(page.getByTestId('selected-count')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Nico Meier auswählen' }).check({ force: true });
+  await page.getByRole('checkbox', { name: 'Sam Winter auswählen' }).check({ force: true });
+  await expect(page.getByTestId('selected-count')).toContainText('2');
+  await page.getByTestId('delete-selected').click();
+  await expect(page.getByRole('dialog')).toContainText('2 Einträge werden in den Papierkorb verschoben');
+  await page.getByRole('button', { name: 'In Papierkorb' }).click();
+  await expect(page.getByText('2 Einträge in den Papierkorb verschoben')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Nico Meier/ })).toHaveCount(0);
+  await expect(page.getByTestId('page-summary')).toHaveText('1–10 von 10 Einträgen');
+  await expect(page.getByTestId('delete-selected')).toHaveCount(0);
+});
+
+test('Aktionsspalte ist in allen Listen gleich breit', async ({ page }) => {
+  const widths: number[] = [];
+  for (const hash of ['contacts?module=start', 'articles?module=start', 'receipts?module=start', 'inventory?module=business', 'tickets?module=tickets', 'servers?module=server']) {
+    await boot(page, hash);
+    await waitList(page);
+    const box = await page.locator('thead th.cmx-sticky-actions').first().boundingBox();
+    widths.push(Math.round(box!.width));
+  }
+  expect(new Set(widths).size, `Breiten: ${widths.join(', ')}`).toBe(1);
+});
+
+test('G34 Export: markierte, sonst gefilterte, sonst alle', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  const exportBtn = page.getByTestId('tb-export');
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): alle');
+  await page.getByTestId('filter-name').fill('Berg');
+  await waitList(page);
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): gefilterte');
+  let dl = page.waitForEvent('download');
+  await exportBtn.click();
+  await dl;
+  await expect(page.getByText(/Export erstellt: \d+ Einträge? \(gefilterte\)/)).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Kim Berger auswählen' }).check({ force: true });
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): 1 markierte');
+  dl = page.waitForEvent('download');
+  await exportBtn.click();
+  await dl;
+  await expect(page.getByText('Export erstellt: 1 Eintrag (markierte)')).toBeVisible();
+});
+
+test('G36 „+“ im Bearbeitungsformular: neuer Datensatz, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  await page.getByLabel('KundenNr.', { exact: true }).fill('K-9999');
+  await page.getByTestId('editor-add').click();
+  await expect(page.getByRole('dialog')).toContainText('Ungespeicherte Änderungen verwerfen?');
+  await page.getByRole('button', { name: 'Abbrechen' }).last().click();
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  await page.getByTestId('editor-add').click();
+  await page.getByRole('button', { name: 'Verwerfen und neu anlegen' }).click();
+  await expect(page).toHaveURL(/#\/contacts\/new/);
+  await expect(page.getByTestId('editor-add')).toHaveCount(0);
+});

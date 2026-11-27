@@ -39,6 +39,12 @@ export interface ListQuery {
   includeArchived?: boolean;
 }
 
+/**
+ * Umfang eines Exports (G34): markierte Datensätze (ids), sonst die gefilterte Liste (query),
+ * sonst alle (kein Umfang). Die Liste wählt nach dieser Reihenfolge; Rechte prüft der Server.
+ */
+export type ExportScope = { ids: Id[] } | { query: Pick<ListQuery, 'filters' | 'search' | 'sort' | 'includeArchived'> };
+
 export interface ListResult<T> {
   items: T[];
   total: number;

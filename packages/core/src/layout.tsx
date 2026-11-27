@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
+import { ConfirmDialog } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, type LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -48,9 +49,17 @@ export function EditorHeader({
   canSave = true,
   extraActions,
   status,
+  onAdd,
+  addLabel,
+  dirty,
 }: {
   title: string;
   subtitle?: ReactNode;
+  /** „+“ wie in der Liste: neuen Datensatz direkt aus dem Formular anlegen */
+  onAdd?: () => void;
+  addLabel?: string;
+  /** ungespeicherte Änderungen → Rückfrage vor „+“ */
+  dirty?: boolean;
   onBack: () => void;
   onCancel: () => void;
   onSave?: () => void;
@@ -59,6 +68,7 @@ export function EditorHeader({
   extraActions?: ReactNode;
   status?: ReactNode;
 }) {
+  const [ask, setAsk] = useState(false);
   return (
     <div className="sticky top-0 z-20 -mx-4 md:-mx-6 px-4 md:px-6 py-3 mb-4 bg-[var(--background)]/95 backdrop-blur flex flex-wrap items-center gap-3 justify-between">
       <div className="flex items-center gap-3 min-w-0">
@@ -69,6 +79,7 @@ export function EditorHeader({
           </h1>
           {subtitle ? <p className="text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}
         </div>
+        {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="editor-add" /> : null}
       </div>
       <div className="flex items-center gap-1 flex-wrap justify-end">
         {status}
@@ -82,6 +93,20 @@ export function EditorHeader({
           </Button>
         ) : null}
       </div>
+      {onAdd ? (
+        <ConfirmDialog
+          open={ask}
+          title="Ungespeicherte Änderungen verwerfen?"
+          message="Die Änderungen an diesem Datensatz sind noch nicht gespeichert. Trotzdem einen neuen Datensatz anlegen?"
+          confirmLabel="Verwerfen und neu anlegen"
+          danger
+          onClose={() => setAsk(false)}
+          onConfirm={() => {
+            setAsk(false);
+            onAdd();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
