@@ -8,6 +8,8 @@ import {
   positionTotal,
   quickDueDate,
   receiptTotals,
+  positionHasAmount,
+  DEFAULT_VAT_PERCENT,
   type AuditEntry,
   type BankAccount,
   type Contact,
@@ -124,7 +126,7 @@ export function ReceiptsList() {
   );
 }
 
-const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, note: '' });
+const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, vatPercent: positionHasAmount(kind) ? DEFAULT_VAT_PERCENT : null, note: '' });
 
 export function ReceiptEditor({ id }: { id: string }) {
   const { api, session, settings } = useApp();
@@ -150,7 +152,6 @@ export function ReceiptEditor({ id }: { id: string }) {
     billingAddressId: null,
     postalAddress: '',
     positions: [],
-    vatPercent: 8.1,
     receiptDate: todayIso(),
     dueDate: null,
     validUntil: null,
@@ -305,10 +306,11 @@ export function ReceiptEditor({ id }: { id: string }) {
                     {/* R06: Serverposition ohne redundantes Titelfeld */}
                     {positionHasTitleField(p.kind) ? <TextField label="Titel" value={p.title} onChange={(v) => setP(p.id, { title: v })} disabled={ro} data-testid="position-title" /> : null}
                     {p.kind === 'article' || p.kind === 'server' ? (
-                      <div className="grid gap-3 grid-cols-2 md:grid-cols-4 mt-3">
+                      <div className="grid gap-3 grid-cols-2 md:grid-cols-5 mt-3">
                         <NumberField label="Menge" value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} />
                         <NumberField label="Preis" value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} />
                         <NumberField label="Rabatt %" value={p.discountPercent} onChange={(v) => setP(p.id, { discountPercent: v })} disabled={ro} />
+                        <NumberField label="MWST %" value={p.vatPercent} onChange={(v) => setP(p.id, { vatPercent: v })} error={ed.fieldErrors[`positions.${i}.vatPercent`]} disabled={ro} data-testid="position-vat" />
                         <TextField label="Total" value={formatMoney(positionTotal(p), d.currency)} onChange={() => undefined} readOnly />
                       </div>
                     ) : null}
@@ -329,10 +331,11 @@ export function ReceiptEditor({ id }: { id: string }) {
 
         <div className="space-y-4">
           <SectionCard title="Gesamtsumme">
-            <NumberField label="MWST (%)" value={d.vatPercent} onChange={(v) => set({ vatPercent: v ?? 0 })} error={ed.fieldErrors.vatPercent} disabled={ro} />
-            <dl className="mt-3 text-sm space-y-1.5" data-testid="receipt-totals">
+            <dl className="text-sm space-y-1.5" data-testid="receipt-totals">
               <Row k="Zwischensumme" v={formatMoney(totals.net, d.currency)} />
-              <Row k={`MWST ${d.vatPercent} %`} v={formatMoney(totals.vat, d.currency)} />
+              {totals.vatLines.map((l) => (
+                <Row key={l.rate} k={`MWST ${l.rate} % auf ${formatMoney(l.base, d.currency)}`} v={formatMoney(l.vat, d.currency)} />
+              ))}
               <Row k="Gesamtsumme" v={formatMoney(totals.gross, d.currency)} strong />
               <Row k="Anzahlungen" v={formatMoney(totals.paid, d.currency)} />
               <div className="border-t border-[var(--border)] my-1" />
@@ -529,10 +532,14 @@ function ReceiptPdfDialog({ open, onClose, receipt: r, contacts, banks, servers,
             <span>Zwischensumme</span>
             <span>{t.net.toFixed(2)}</span>
           </div>
-          <div className="flex justify-between">
-            <span>MWST {r.vatPercent} %</span>
-            <span>{t.vat.toFixed(2)}</span>
-          </div>
+          {t.vatLines.map((l) => (
+            <div key={l.rate} className="flex justify-between">
+              <span>
+                MWST {l.rate} % auf {l.base.toFixed(2)}
+              </span>
+              <span>{l.vat.toFixed(2)}</span>
+            </div>
+          ))}
           <div className="flex justify-between font-bold border-t border-black pt-1" data-testid="pdf-total">
             <span>Total {r.currency}</span>
             <span>{t.gross.toFixed(2)}</span>

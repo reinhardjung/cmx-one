@@ -1,0 +1,46 @@
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app';
+import { ConfigError, loadConfig } from './config';
+import { migrate } from './db/migrate';
+import { createPool } from './db/pool';
+
+/**
+ * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
+ * Migrationen laufen beim Serverstart automatisch (vorwärts, idempotent, Advisory Lock).
+ */
+async function main(): Promise<void> {
+  let config;
+  try {
+    config = loadConfig();
+  } catch (e) {
+    if (e instanceof ConfigError) {
+      console.error(`[config] ${e.message}`);
+      process.exit(2);
+    }
+    throw e;
+  }
+  const db = createPool(config.databaseUrl);
+  const dir = process.env.CMX_MIGRATIONS_DIR ?? fileURLToPath(new URL('../migrations/', import.meta.url));
+  const m = await migrate(db, dir, (msg) => console.log(`[migrate] ${msg}`));
+  console.log(`[migrate] ${m.applied.length} angewandt, ${m.skipped} bereits vorhanden`);
+  if (process.argv[2] === 'migrate') {
+    await db.end();
+    return;
+  }
+  if (config.devLogin) console.warn('[warn] CMX_DEV_LOGIN aktiv – Entwicklungsanmeldung ohne Identitätsanbieter. Niemals produktiv verwenden.');
+  const app = createApp({ db, config });
+  const server = createServer({ requestTimeout: 120_000, headersTimeout: 30_000 }, (req, res) => void app(req, res));
+  server.listen(config.port, config.host, () => console.log(`[http] CMX One API ${__CMX_VERSION__} auf http://${config.host}:${config.port} (${config.env})`));
+  const stop = () => {
+    server.close(() => void db.end().then(() => process.exit(0)));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+main().catch((e) => {
+  console.error('[fatal]', (e as Error).message);
+  process.exit(1);
+});

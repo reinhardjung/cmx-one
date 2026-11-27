@@ -1,0 +1,8 @@
+{
+  "name": "@cmx/fixtures",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministische synthetische Testdaten (keine echten Personen) für Mock-Adapter, Entwicklungsdatenbank und Tests.",
+  "exports": { ".": "./src/seed.ts" }
+}

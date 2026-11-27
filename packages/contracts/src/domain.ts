@@ -26,6 +26,8 @@ export const LOOKUP_TYPES = {
   'inventory.condition': 'Zustände',
   'inventory.os': 'Betriebssysteme',
   'inventory.location': 'Standorte',
+  /** Entscheidung O5 (27.11.2026): pflegbarer Inventarstatus, Vorgabe „Verfügbar“. */
+  'inventory.status': 'Inventarstatus',
   'file.tag': 'Datei-Tags',
   'project.group': 'Projektgruppen',
 } as const;
@@ -249,6 +251,8 @@ export interface ReceiptPosition {
   quantity: number | null;
   unitPrice: number | null;
   discountPercent: number | null;
+  /** Entscheidung O7 (27.11.2026): MWST-Satz je Position; bei section/text ohne Bedeutung (null). */
+  vatPercent: number | null;
   note: string;
 }
 
@@ -272,7 +276,6 @@ export interface Receipt extends RecordMeta {
   billingAddressId: Id | null;
   postalAddress: string;
   positions: ReceiptPosition[];
-  vatPercent: number;
   receiptDate: IsoDate;
   dueDate: IsoDate | null;
   validUntil: IsoDate | null;
@@ -343,6 +346,9 @@ export interface InventoryItem extends RecordMeta {
   serialNumber: string;
   description: string;
   conditionId: Id | null;
+  /** „Status“ (pflegbare Nachschlagetabelle inventory.status, Entscheidung O5). */
+  statusId: Id | null;
+  /** „Status des Teils“ (fest, R11). */
   partStatus: InventoryPartStatus;
   contactId: Id | null;
   locationId: Id | null;

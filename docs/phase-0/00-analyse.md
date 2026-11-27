@@ -29,22 +29,24 @@ Stand: 26.11.2026. Quellen: alle Dokumente des Startpakets im Repository-Wurzelv
 
 ## 2. Widersprüche und offene Entscheidungen
 
-| # | Thema | Stand / Bedarf |
+Entscheidungen des Auftraggebers vom 27.11.2026 sind verbindlich und ersetzen die früheren Annahmen.
+
+| # | Thema | Entscheidung / Stand |
 |---|---|---|
-| O1 | CMX Guard (ADR-08) | Widerspruch bleibt; nichts implementiert. |
-| O2 | Connect, Desktop, Security, Control, Ready, Partner | Keine belegte Fachdefinition; nichts implementiert. |
-| O3 | **Backend-Technologie (Phase 4)** | Nicht vorgegeben (OPEN-QUESTIONS 5). Ohne Freigabe kein neues Framework. **Entscheidung erforderlich**, siehe §4. |
-| O4 | Belegaussteller | Annahme: genau eine Organisation; per DB-Index erzwungen. Mehrere Aussteller (z. B. Holding) wären eine Produktentscheidung. |
-| O5 | Inventar „Status“ vs. „Status des Teils“ | INCONSISTENT-Bild zeigt beides, R11 nennt einen Komponentenstatus (Lager/verliehen/gestohlen/defekt). Umgesetzt: ein Status. Klärung nötig. |
-| O6 | Statusübergänge Inventar | Vorläufig: mit tatsächlichem Termin Ausgabe → verliehen, Rückgabe → Lager; „gestohlen“ bleibt. Zu bestätigen. |
-| O7 | Steuern/Zahlungen/CAMT | Ein MWST-Satz je Beleg (wie Referenzeditor); CAMT-Import nur protokolliert. Exakte Regeln offen (R07). |
-| O8 | Footer-Symbole | Zuordnung zu Diensten (Uptime Kuma, Beszel, PatchMon, Wazuh/CrowdSec, Ollama, NetBird, Meilisearch) abgeleitet aus Icons + INTEGRATION-CONTRACTS; zu bestätigen. |
-| O9 | Toolbar-Symbole der Listen | Referenz zeigt 4 Symbole ohne Beschriftung. Umgesetzt: Import, Export, Änderungsverlauf, Mehrfachbearbeitung. Zu bestätigen. |
-| O10 | Zugangsdaten (Server) | Sicherheitskritisch, keine Spezifikation (Verschlüsselung, Freigabe, Protokoll) – bewusst nicht gebaut. |
-| O11 | Video/NVR, Display | Nur Platzhalter belegt – bewusst „nicht spezifiziert“. |
-| O12 | Videokonferenzlösung (R16) | Produkt nicht festgelegt; Ablauf simuliert. |
-| O13 | Meeting-Navigation | Referenz zeigt Dateibereiche unter Meeting; umgesetzt: Dashboard, Kontakte, Kalender, Projekte. |
-| O14 | Tresor-Kryptografie | Clientseitige Verschlüsselung (Argon2id/AES-GCM) und Wiederherstellungsschlüssel vorgesehen; Detailentwurf + Review vor Phase 4/5. |
+| O1 | CMX Guard (ADR-08) | **Entschieden:** existiert nicht. Name gestrichen, nichts bauen. |
+| O2 | Connect, Desktop, Security, Control, Ready, Partner | **Entschieden:** eigene Module; Umfang liefert der Auftraggeber später. Bis dahin nichts bauen. |
+| O3 | Backend-Technologie (Phase 4) | **Freigegeben:** Node.js 22+ mit TypeScript, `@cmx/contracts` serverseitig, reine SQL-Migrationen, kein ORM (siehe §4). |
+| O4 | Belegaussteller | **Entschieden:** genau eine Organisation. DB-Index bleibt. |
+| O5 | Inventar „Status“ vs. „Status des Teils“ | **Entschieden:** zwei Felder. „Status des Teils“ = fest (Lager/verliehen/gestohlen/defekt, R11). „Status“ = pflegbare Nachschlagetabelle `inventory.status`, Vorgabe „Verfügbar“. |
+| O6 | Statusübergänge Inventar | **Bestätigt:** mit tatsächlichem Datum Ausgabe → verliehen, Rückgabe → Lager; „gestohlen“ und „defekt“ bleiben. |
+| O7 | Steuern/Zahlungen/CAMT | **Entschieden:** MWST-Satz je Position, PDF weist MWST je Satz getrennt aus. CAMT.053/.054: Import und automatische Zuordnung zu offenen Rechnungen über Referenz und Betrag; Treffer → bezahlt, unklare Buchungen bleiben zur manuellen Zuordnung. |
+| O8 | Footer-Symbole | **Bestätigt:** Puls = Uptime Kuma, Server = Beszel, Terminal = PatchMon, Schild = Wazuh/CrowdSec, Sechseck = Ollama, Netzwerk = NetBird, Diagramm = Meilisearch. |
+| O9 | Toolbar-Symbole der Listen | **Bestätigt:** CSV-Import, CSV-Export, Änderungsverlauf, Mehrfachbearbeitung. |
+| O10 | Zugangsdaten (Server) | **Entschieden:** wie Tresor (siehe O14). Umsetzung Phase 5 zusammen mit dem Tresor. |
+| O11 | Video/NVR, Display | **Entschieden:** Platzhalter „nicht spezifiziert“ bleiben sichtbar. |
+| O12 | Videokonferenzlösung (R16) | **Entschieden:** MiroTalk (selbst betrieben). Adapter in Phase 6. |
+| O13 | Meeting-Navigation | **Bestätigt:** Dashboard, Kontakte, Kalender, Projekte. |
+| O14 | Tresor-Kryptografie | **Entschieden (ersetzt Passphrase-Entwurf):** Der Besitzer liest seine Einträge immer ohne Passphrase; Admins dürfen ebenfalls lesen, jeder Admin-Zugriff wird protokolliert; andere Benutzer nie. Damit serverseitige Verschlüsselung im Ruhezustand mit Schlüssel je Benutzer (Schlüssel­hülle mit Instanzschlüssel ausserhalb der DB). Entwurf + Review in Phase 5. |
 
 ## 3. Getroffene technische Entscheidungen (innerhalb der Vorgaben)
 

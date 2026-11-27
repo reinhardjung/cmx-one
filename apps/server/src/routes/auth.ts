@@ -1,0 +1,65 @@
+import { ApiError, type Role, type Session } from '@cmx/contracts';
+import { audit } from '../audit';
+import { clearCookies, createSession, resolveSession, revokeSession, sessionCookies, SESSION_COOKIE } from '../auth/session';
+import type { AppDeps } from '../app';
+import { RawResponse, type Router } from '../http/http';
+import { isRecord } from '../engine/values';
+
+/** Feste ID des Entwicklungsbenutzers (entspricht dem Mock-Seed „Testbenutzer“). */
+export const DEV_USER_ID = '00000000-0001-4000-8000-000000000001';
+
+export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
+  r.get('/api/v1/health', async () => {
+    await db.query('SELECT 1');
+    return { ok: true, version: __CMX_VERSION__ };
+  }, { public: true });
+
+  r.get('/api/v1/session', async (req): Promise<Session> => {
+    if (!req.user) throw new ApiError('unauthenticated', 'Nicht angemeldet.');
+    return { user: req.user, simulated: req.sessionKind === 'dev', expiresAt: req.sessionExpiresAt! };
+  }, { public: true });
+
+  r.post('/api/v1/session/logout', async (req) => {
+    if (req.sessionId) {
+      await revokeSession(db, req.sessionId);
+      await audit(db, req.user ? { user: req.user, ip: req.ip } : null, 'session', req.user?.id ?? 'anonymous', 'logout', 'Abmeldung');
+    }
+    return new RawResponse(204, { 'Set-Cookie': clearCookies(config) }, null);
+  });
+
+  // Produktive Anmeldung (Pocket ID/OIDC) folgt in Phase 5. Kein Fallback auf eine simulierte Anmeldung.
+  if (!config.devLogin) {
+    r.get('/auth/login', async () => {
+      throw new ApiError('unavailable', 'Die Anmeldung über Pocket ID wird in Phase 5 angebunden.');
+    }, { public: true });
+    return;
+  }
+
+  /** NUR Entwicklung/Test (CMX_DEV_LOGIN=1, in Produktion durch loadConfig verboten). */
+  const devLogin = async (role: Role, ua: string | null, ip: string | null) => {
+    await db.query(
+      `INSERT INTO app_user (id, oidc_subject, display_name, email, role) VALUES ($1, 'dev:testbenutzer', 'Testbenutzer', 'testbenutzer@example.invalid', $2)
+       ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, active = true, updated_at = now()`,
+      [DEV_USER_ID, role],
+    );
+    const s = await createSession(db, config, DEV_USER_ID, 'dev', ua, ip);
+    const resolved = (await resolveSession(db, config, s.token))!;
+    await audit(db, { user: resolved.user, ip }, 'session', DEV_USER_ID, 'login', `Entwicklungsanmeldung (${role})`);
+    return { s, resolved };
+  };
+
+  r.post('/api/v1/dev/login', async (req) => {
+    const body = await req.body();
+    const role = isRecord(body) && typeof body.role === 'string' ? body.role : 'admin';
+    if (!['admin', 'member', 'readonly'].includes(role)) throw new ApiError('validation', 'Unbekannte Rolle.');
+    const { s, resolved } = await devLogin(role as Role, String(req.raw.headers['user-agent'] ?? ''), req.ip);
+    const session: Session = { user: resolved.user, simulated: true, expiresAt: s.expiresAt.toISOString() };
+    return new RawResponse(200, { 'Set-Cookie': sessionCookies(config, s), 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(session));
+  }, { public: true, noCsrf: true });
+
+  r.get('/auth/login', async (req) => {
+    if (req.cookies[SESSION_COOKIE] && req.user) return new RawResponse(302, { Location: '/' }, null);
+    const { s } = await devLogin('admin', String(req.raw.headers['user-agent'] ?? ''), req.ip);
+    return new RawResponse(302, { Location: '/', 'Set-Cookie': sessionCookies(config, s) }, null);
+  }, { public: true });
+}

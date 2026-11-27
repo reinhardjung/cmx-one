@@ -1,0 +1,461 @@
+import { ApiError, can, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
+import { randomUUID } from 'node:crypto';
+import { audit } from '../audit';
+import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
+import { checkLookupTypes, resolvePendingLookups } from './lookups';
+import type { Actor, ChildDef, Col, EntityDef, Row, SetDef } from './types';
+import { fromDb, isRecord, toDb, UUID_RE } from './values';
+
+/** Bezeichner stammen ausschliesslich aus statischen Definitionen; Quoting zusätzlich als Absicherung. */
+export const q = (ident: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(ident)) throw new Error(`Ungültiger Bezeichner ${ident}`);
+  return `"${ident}"`;
+};
+
+const MAX_CHILDREN = 1000;
+export const MAX_PAGE_SIZE = 1000;
+
+const META_SQL = 'id, version, created_at, updated_at, created_by, updated_by, deleted_at, archived';
+
+function metaFromRow(r: Row): RecordMeta {
+  return {
+    id: r.id as string,
+    version: r.version as number,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+    createdBy: (r.created_by as string) ?? null,
+    updatedBy: (r.updated_by as string) ?? null,
+    deletedAt: (r.deleted_at as string) ?? null,
+    archived: r.archived as boolean,
+  };
+}
+
+function fixedWhere(fixed: Record<string, string> | undefined, startIdx: number): { sql: string; params: string[] } {
+  const params: string[] = [];
+  let sql = '';
+  for (const [c, v] of Object.entries(fixed ?? {})) {
+    params.push(v);
+    sql += ` AND ${q(c)} = $${startIdx + params.length - 1}`;
+  }
+  return { sql, params };
+}
+
+/* ======================================================================== Laden */
+
+async function loadChildren(qx: Queryable, cd: ChildDef, parentIds: string[]): Promise<Map<string, Row[]>> {
+  const out = new Map<string, Row[]>();
+  if (!parentIds.length) return out;
+  const fw = fixedWhere(cd.fixed, 2);
+  const order = cd.position ? `${q(cd.position)}, id` : 'id';
+  const cols = ['id', cd.fk, ...cd.cols.filter((c) => c.f !== 'id').map((c) => c.c)];
+  const r = await qx.query(`SELECT ${[...new Set(cols)].map(q).join(', ')} FROM ${q(cd.table)} WHERE ${q(cd.fk)} = ANY($1::uuid[])${fw.sql} ORDER BY ${order}`, [parentIds, ...fw.params]);
+  const nested = new Map<string, Map<string, Row[]>>();
+  for (const sub of cd.children ?? []) nested.set(sub.f, await loadChildren(qx, sub, r.rows.map((x) => x.id as string)));
+  for (const row of r.rows) {
+    const obj: Row = { id: row.id };
+    for (const c of cd.cols) if (c.f !== 'id') obj[c.f] = fromDb(c, row[c.c]);
+    for (const sub of cd.children ?? []) obj[sub.f] = nested.get(sub.f)!.get(row.id as string) ?? [];
+    const k = row[cd.fk] as string;
+    if (!out.has(k)) out.set(k, []);
+    out.get(k)!.push(obj);
+  }
+  return out;
+}
+
+async function loadSet(qx: Queryable, sd: SetDef, ids: string[]): Promise<Map<string, unknown[]>> {
+  const out = new Map<string, unknown[]>();
+  const fw = fixedWhere(sd.fixed, 2);
+  const order = sd.position ? `${q(sd.position)}, ${q(sd.vc)}` : q(sd.vc);
+  const r = await qx.query(`SELECT ${q(sd.fk)} AS k, ${q(sd.vc)} AS v FROM ${q(sd.table)} WHERE ${q(sd.fk)} = ANY($1::uuid[])${fw.sql} ORDER BY ${order}`, [ids, ...fw.params]);
+  for (const row of r.rows) {
+    if (!out.has(row.k)) out.set(row.k, []);
+    out.get(row.k)!.push(row.v);
+  }
+  return out;
+}
+
+async function loadCustomFields(qx: Queryable, ids: string[], module: 'contacts' | 'articles'): Promise<Map<string, { fieldId: string; value: string }[]>> {
+  const out = new Map<string, { fieldId: string; value: string }[]>();
+  const r = await qx.query(
+    `SELECT v.record_id, v.field_id, d.type, v.value_text, v.value_num, v.value_date, v.value_bool
+     FROM custom_field_value v JOIN custom_field_definition d ON d.id = v.field_id
+     WHERE v.record_id = ANY($1::uuid[]) AND d.module = $2 ORDER BY d.sort_order, d.label`,
+    [ids, module],
+  );
+  for (const row of r.rows) {
+    const value = row.type === 'number' ? String(row.value_num ?? '') : row.type === 'date' ? (row.value_date ?? '') : row.type === 'checkbox' ? String(!!row.value_bool) : (row.value_text ?? '');
+    if (!out.has(row.record_id)) out.set(row.record_id, []);
+    out.get(row.record_id)!.push({ fieldId: row.field_id, value });
+  }
+  return out;
+}
+
+/** Vollständige Datensätze in der Reihenfolge der IDs laden (Hauptzeile + Unterdatensätze + Zuordnungen). */
+export async function loadRecords<T extends RecordMeta>(qx: Queryable, def: EntityDef<T, never>, ids: string[], actor: Actor): Promise<T[]> {
+  if (!ids.length) return [];
+  const cols = def.cols.map((c) => q(c.c)).join(', ');
+  const r = await qx.query(`SELECT ${META_SQL}, ${cols} FROM ${q(def.table)} WHERE id = ANY($1::uuid[])`, [ids]);
+  const byId = new Map(r.rows.map((row) => [row.id as string, row]));
+  const found = ids.filter((id) => byId.has(id));
+  const children = new Map<string, Map<string, Row[]>>();
+  for (const cd of def.children ?? []) children.set(cd.f, await loadChildren(qx, cd, found));
+  const sets = new Map<string, Map<string, unknown[]>>();
+  for (const sd of def.sets ?? []) sets.set(sd.f, await loadSet(qx, sd, found));
+  const custom = def.customFieldsModule ? await loadCustomFields(qx, found, def.customFieldsModule) : null;
+  const recs = found.map((id) => {
+    const row = byId.get(id)!;
+    const obj: Row = { ...metaFromRow(row) };
+    for (const c of def.cols) obj[c.f] = fromDb(c, row[c.c]);
+    for (const cd of def.children ?? []) obj[cd.f] = children.get(cd.f)!.get(id) ?? [];
+    for (const sd of def.sets ?? []) obj[sd.f] = sets.get(sd.f)!.get(id) ?? [];
+    if (custom) obj.customFields = custom.get(id) ?? [];
+    return obj as unknown as T;
+  });
+  await def.decorate?.(recs, { tx: qx as Tx, actor });
+  return recs;
+}
+
+/* ======================================================================== Liste */
+
+/** Erlaubte Filter-/Sortierschlüssel: skalare Spalten + entitätsspezifische Ausdrücke. Unbekannte Schlüssel werden abgewiesen. */
+export function listExpressions(def: EntityDef<never, never>): Record<string, string> {
+  const m: Record<string, string> = { id: 't.id::text', createdAt: "to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')", updatedAt: "to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')" };
+  for (const c of def.cols) m[c.f] = c.t === 'text' || c.t === 'textnull' ? `t.${q(c.c)}::text` : `t.${q(c.c)}::text`;
+  return { ...m, ...(def.listExpr ?? {}) };
+}
+
+const likeParam = (v: string) => `%${v.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+
+export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T, never>, query: ListQuery, actor: Actor): Promise<ListResult<T>> {
+  requirePerm(actor, `${def.module}.read`);
+  const page = Math.max(1, Math.floor(Number(query.page) || 1));
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(Number(query.pageSize) || 25)));
+  const exprs = listExpressions(def as never);
+  const where: string[] = ['t.deleted_at IS NULL'];
+  const params: unknown[] = [];
+  if (!query.includeArchived) where.push('NOT t.archived');
+  for (const [k, v] of Object.entries(query.filters ?? {})) {
+    if (typeof v !== 'string' || !v.trim()) continue;
+    const e = exprs[k];
+    if (!e) throw new ApiError('validation', `Unbekannter Filter „${k}“.`);
+    params.push(likeParam(v.trim()));
+    where.push(`coalesce(${e}, '') ILIKE $${params.length} ESCAPE '\\'`);
+  }
+  if (query.search?.trim()) {
+    params.push(likeParam(query.search.trim()));
+    const n = params.length;
+    where.push(`(${def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $${n} ESCAPE '\\'`).join(' OR ')})`);
+  }
+  let order = 't.created_at DESC, t.id';
+  if (query.sort) {
+    const e = exprs[query.sort.field];
+    if (!e) throw new ApiError('validation', `Unbekannte Sortierung „${query.sort.field}“.`);
+    order = `${e} COLLATE cmx_sort ${query.sort.direction === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, t.id`;
+  }
+  const w = where.join(' AND ');
+  const total = (await db.query(`SELECT count(*)::int AS n FROM ${q(def.table)} t WHERE ${w}`, params)).rows[0].n as number;
+  const idsRes = await db.query(`SELECT t.id FROM ${q(def.table)} t WHERE ${w} ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`, params);
+  const items = await loadRecords(db, def, idsRes.rows.map((x) => x.id as string), actor);
+  return { items, total, page, pageSize };
+}
+
+export async function getRecord<T extends RecordMeta>(qx: Queryable, def: EntityDef<T, never>, id: string, actor: Actor): Promise<T> {
+  requirePerm(actor, `${def.module}.read`);
+  if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  const [rec] = await loadRecords(qx, def, [id], actor);
+  if (!rec) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  return rec;
+}
+
+/* ======================================================================== Speichern */
+
+interface ChildPlanRow {
+  id: string;
+  values: Row;
+  children: ChildPlan[];
+}
+interface ChildPlan {
+  def: ChildDef;
+  rows: ChildPlanRow[];
+}
+interface LookupRef {
+  id: string;
+  type: LookupType;
+  path: string;
+}
+
+function convertCols(cols: Col[], src: Record<string, unknown>, path: string, errs: FieldError[], refs: LookupRef[], mode: 'create' | 'update' | 'child'): Row {
+  const out: Row = {};
+  for (const c of cols) {
+    if (c.f === 'id' || c.readOnly) continue;
+    if (mode === 'update' && c.createOnly) continue;
+    const v = toDb(c, src[c.f], path ? `${path}.${c.f}` : c.f, errs);
+    out[c.c] = v;
+    if (c.lookup && typeof v === 'string') refs.push({ id: v, type: c.lookup, path: path ? `${path}.${c.f}` : c.f });
+  }
+  return out;
+}
+
+function convertChildren(cd: ChildDef, items: unknown, path: string, errs: FieldError[], refs: LookupRef[]): ChildPlan {
+  const plan: ChildPlan = { def: cd, rows: [] };
+  if (items === undefined || items === null) return plan;
+  if (!Array.isArray(items)) {
+    errs.push({ field: path, message: 'Liste erwartet.' });
+    return plan;
+  }
+  if (items.length > MAX_CHILDREN) {
+    errs.push({ field: path, message: 'Zu viele Einträge.' });
+    return plan;
+  }
+  const seen = new Set<string>();
+  items.forEach((it, i) => {
+    const p = `${path}.${i}`;
+    if (!isRecord(it)) {
+      errs.push({ field: p, message: 'Eintrag erwartet.' });
+      return;
+    }
+    let id = typeof it.id === 'string' && UUID_RE.test(it.id) ? it.id.toLowerCase() : randomUUID();
+    if (seen.has(id)) id = randomUUID();
+    seen.add(id);
+    const values = convertCols(cd.cols, it, p, errs, refs, 'child');
+    const children = (cd.children ?? []).map((sub) => convertChildren(sub, it[sub.f], `${p}.${sub.f}`, errs, refs));
+    plan.rows.push({ id, values, children });
+  });
+  return plan;
+}
+
+function convertSet(sd: SetDef, v: unknown, path: string, errs: FieldError[], refs: LookupRef[]): unknown[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) {
+    errs.push({ field: path, message: 'Liste erwartet.' });
+    return [];
+  }
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== 'string' || (sd.t === 'uuid' && !UUID_RE.test(x)) || (sd.t === 'text' && (!x.trim() || x.length > 200))) {
+      errs.push({ field: path, message: 'Ungültiger Eintrag.' });
+      continue;
+    }
+    const val = sd.t === 'uuid' ? x.toLowerCase() : x.trim();
+    if (!out.includes(val)) out.push(val);
+  }
+  if (sd.lookup) for (const id of out) refs.push({ id, type: sd.lookup, path });
+  return out;
+}
+
+/** Fehlende Textfelder → '', fehlende Listen → [] (damit Fachvalidierung nie auf undefined trifft). */
+function fillDefaults(cols: Col[], children: ChildDef[] | undefined, sets: SetDef[] | undefined, obj: Record<string, unknown>): void {
+  for (const c of cols) if ((c.t === 'text' || c.t === 'textnull' || c.t === 'inet' || c.t === 'time') && (obj[c.f] === undefined || obj[c.f] === null)) obj[c.f] = '';
+  for (const s of sets ?? []) if (obj[s.f] === undefined || obj[s.f] === null) obj[s.f] = [];
+  for (const cd of children ?? []) {
+    if (obj[cd.f] === undefined || obj[cd.f] === null) obj[cd.f] = [];
+    if (Array.isArray(obj[cd.f])) for (const it of obj[cd.f] as unknown[]) if (isRecord(it)) fillDefaults(cd.cols, cd.children, undefined, it);
+  }
+}
+
+/** Anzahl gesetzter Wahrheitswerte – Zeilen ohne Kennzeichen zuerst schreiben (partielle Unique-Indizes wie „ein Standard“). */
+const flagWeight = (values: Row) => Object.values(values).filter((v) => v === true).length;
+
+async function writeChildren(tx: Tx, plan: ChildPlan, parentId: string, actor: Actor): Promise<void> {
+  const cd = plan.def;
+  const fw = fixedWhere(cd.fixed, 3);
+  const keep = plan.rows.map((r) => r.id);
+  await tx.query(`DELETE FROM ${q(cd.table)} WHERE ${q(cd.fk)} = $1 AND NOT (id = ANY($2::uuid[]))${fw.sql}`, [parentId, keep, ...fw.params]);
+  const existing = new Set(
+    (await tx.query(`SELECT id FROM ${q(cd.table)} WHERE ${q(cd.fk)} = $1${fixedWhere(cd.fixed, 2).sql}`, [parentId, ...fixedWhere(cd.fixed, 2).params])).rows.map((r) => r.id as string),
+  );
+  // IDs, die bereits zu einem anderen Elterndatensatz gehören (z. B. kopierte Positionen), erhalten neue IDs
+  const foreign = plan.rows.filter((r) => !existing.has(r.id)).map((r) => r.id);
+  if (foreign.length) {
+    const taken = new Set((await tx.query(`SELECT id FROM ${q(cd.table)} WHERE id = ANY($1::uuid[])`, [foreign])).rows.map((r) => r.id as string));
+    for (const r of plan.rows) if (taken.has(r.id)) r.id = randomUUID();
+  }
+  const rows = plan.rows.map((r, i) => ({ ...r, values: cd.position ? { ...r.values, [cd.position]: i } : r.values }));
+  const updates = rows.filter((r) => existing.has(r.id)).sort((a, b) => flagWeight(a.values) - flagWeight(b.values));
+  const inserts = rows.filter((r) => !existing.has(r.id)).sort((a, b) => flagWeight(a.values) - flagWeight(b.values));
+  for (const r of updates) {
+    const keys = Object.keys(r.values);
+    if (keys.length) {
+      await tx.query(`UPDATE ${q(cd.table)} SET ${keys.map((k, i) => `${q(k)} = $${i + 3}`).join(', ')} WHERE id = $1 AND ${q(cd.fk)} = $2`, [r.id, parentId, ...keys.map((k) => r.values[k])]);
+    }
+  }
+  for (const r of inserts) {
+    const values: Row = { ...r.values, ...(cd.fixed ?? {}), [cd.fk]: parentId, id: r.id };
+    if (cd.stampCreatedBy) values[cd.stampCreatedBy] = actor.user.id;
+    const keys = Object.keys(values);
+    await tx.query(`INSERT INTO ${q(cd.table)} (${keys.map(q).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`, keys.map((k) => values[k]));
+  }
+  for (const r of rows) for (const sub of r.children) await writeChildren(tx, sub, r.id, actor);
+}
+
+async function writeSet(tx: Tx, sd: SetDef, parentId: string, values: unknown[]): Promise<void> {
+  const fw = fixedWhere(sd.fixed, 2);
+  await tx.query(`DELETE FROM ${q(sd.table)} WHERE ${q(sd.fk)} = $1${fw.sql}`, [parentId, ...fw.params]);
+  if (!values.length) return;
+  const fixedCols = Object.keys(sd.fixed ?? {});
+  const cols = [sd.fk, sd.vc, ...fixedCols, ...(sd.position ? [sd.position] : [])];
+  const params: unknown[] = [];
+  const tuples = values.map((v, i) => {
+    const row = [parentId, v, ...fixedCols.map((c) => sd.fixed![c]), ...(sd.position ? [i] : [])];
+    return `(${row.map((x) => (params.push(x), `$${params.length}`)).join(', ')})`;
+  });
+  await tx.query(`INSERT INTO ${q(sd.table)} (${cols.map(q).join(', ')}) VALUES ${tuples.join(', ')}`, params);
+}
+
+async function writeCustomFields(tx: Tx, module: 'contacts' | 'articles', recordId: string, input: unknown, errs: FieldError[], dryRun: boolean): Promise<void> {
+  const list = Array.isArray(input) ? input : [];
+  const defs = new Map((await tx.query('SELECT id, type FROM custom_field_definition WHERE module = $1', [module])).rows.map((r) => [r.id as string, r.type as string]));
+  const rows: [string, string | null, number | null, string | null, boolean | null][] = [];
+  list.forEach((cf, i) => {
+    if (!isRecord(cf) || typeof cf.fieldId !== 'string' || typeof cf.value !== 'string') return void errs.push({ field: `customFields.${i}`, message: 'Ungültiges Zusatzfeld.' });
+    const type = defs.get(cf.fieldId);
+    if (!type) return void errs.push({ field: `customFields.${i}`, message: 'Zusatzfeld existiert nicht.' });
+    const v = cf.value.trim();
+    if (!v) return;
+    if (type === 'number') {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return void errs.push({ field: `customFields.${i}`, message: 'Zahl erwartet.' });
+      rows.push([cf.fieldId, null, n, null, null]);
+    } else if (type === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return void errs.push({ field: `customFields.${i}`, message: 'Ungültiges Datum.' });
+      rows.push([cf.fieldId, null, null, v, null]);
+    } else if (type === 'checkbox') {
+      rows.push([cf.fieldId, null, null, null, v === 'true']);
+    } else rows.push([cf.fieldId, v.slice(0, 10_000), null, null, null]);
+  });
+  if (dryRun) return;
+  await tx.query('DELETE FROM custom_field_value WHERE record_id = $1 AND field_id IN (SELECT id FROM custom_field_definition WHERE module = $2)', [recordId, module]);
+  for (const r of rows) await tx.query('INSERT INTO custom_field_value (field_id, record_id, value_text, value_num, value_date, value_bool) VALUES ($1, $2, $3, $4, $5, $6)', [r[0], recordId, r[1], r[2], r[3], r[4]]);
+}
+
+export function requirePerm(actor: Actor, perm: string): void {
+  if (!can(actor.user, perm as never)) throw new ApiError('forbidden', 'Für diese Aktion fehlt die Berechtigung.');
+}
+
+async function lockRow(tx: Tx, def: EntityDef<never, never>, id: string): Promise<{ version: number; deleted: boolean }> {
+  if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  const r = await tx.query(`SELECT version, deleted_at FROM ${q(def.table)} WHERE id = $1 FOR UPDATE`, [id]);
+  if (!r.rows[0]) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  return { version: r.rows[0].version, deleted: r.rows[0].deleted_at !== null };
+}
+
+const CONFLICT_MSG = 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.';
+
+/**
+ * Anlegen/Ändern in einer Transaktion: Rechte → Sperre/Version → Typprüfung → vorgemerkte Nachschlagewerte (R13)
+ * → Fachvalidierung → Hauptzeile → Unterdatensätze/Zuordnungen → Folgeänderungen → Audit.
+ */
+export interface SaveOpts {
+  /** PUT verlangt If-Match */
+  requireVersion?: boolean;
+  /** Nur Seed/Import: feste ID beim Anlegen (stabile IDs, R17) */
+  createId?: string;
+}
+
+export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
+  requirePerm(actor, `${def.module}.write`);
+  if (!isRecord(cmd.data)) throw new ApiError('validation', 'Datensatz fehlt.');
+  const anyDef = def as unknown as EntityDef<never, never>;
+  let existing: T | null = null;
+  if (cmd.id) {
+    const lock = await lockRow(tx, anyDef, cmd.id);
+    if (lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
+    if (cmd.expectedVersion === undefined && opts.requireVersion) throw new ApiError('conflict', 'Versionsangabe (If-Match) fehlt.');
+    if (cmd.expectedVersion !== undefined && lock.version !== cmd.expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
+    [existing] = await loadRecords(tx, anyDef, [cmd.id], actor) as unknown as T[];
+  } else if (def.creatable === false) {
+    throw new ApiError('validation', 'Dieser Datensatztyp kann hier nicht angelegt werden.');
+  }
+  const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
+  fillDefaults(def.cols, def.children, def.sets, data);
+  def.normalize?.(data as I);
+
+  const errs: FieldError[] = [];
+  const refs: LookupRef[] = [];
+  const main = convertCols(def.cols, data, '', errs, refs, existing ? 'update' : 'create');
+  const childPlans = (def.children ?? []).map((cd) => convertChildren(cd, data[cd.f], cd.f, errs, refs));
+  const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
+  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true);
+  errs.push(...(await checkLookupTypes(tx, refs)));
+  if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, { tx, actor })));
+  if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+
+  const extra = (await def.prepare?.(data as I, existing, { tx, actor })) ?? {};
+  const values: Row = { ...main, ...extra };
+  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
+  if (existing) {
+    const keys = Object.keys(values);
+    await tx.query(
+      `UPDATE ${q(def.table)} SET ${[...keys.map((k, i) => `${q(k)} = $${i + 3}`), 'version = version + 1', 'updated_at = now()', 'updated_by = $2'].join(', ')} WHERE id = $1`,
+      [id, actor.user.id, ...keys.map((k) => values[k])],
+    );
+  } else {
+    const all: Row = { ...values, id, created_by: actor.user.id, updated_by: actor.user.id };
+    const keys = Object.keys(all);
+    await tx.query(`INSERT INTO ${q(def.table)} (${keys.map(q).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`, keys.map((k) => all[k]));
+  }
+  for (const plan of childPlans) await writeChildren(tx, plan, id, actor);
+  for (const [sd, vals] of setValues) await writeSet(tx, sd, id, vals);
+  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, id, data.customFields, [], false);
+
+  let [rec] = (await loadRecords(tx, anyDef, [id], actor)) as unknown as T[];
+  if (def.after) {
+    await def.after(rec!, data as I, existing, { tx, actor });
+    [rec] = (await loadRecords(tx, anyDef, [id], actor)) as unknown as T[];
+  }
+  await audit(tx, actor, def.entity, id, existing ? 'update' : 'create', `${def.title(rec!)} ${existing ? 'geändert' : 'angelegt'}`);
+  return rec!;
+}
+
+export async function saveRecord<T extends RecordMeta, I>(db: Db, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
+  return withTx(db, (tx) => saveRecordTx(tx, def, cmd, actor, opts));
+}
+
+/* ======================================================================== Papierkorb, Archiv, Duplikat */
+
+async function touch(db: Db, def: EntityDef<never, never>, id: string, actor: Actor, perm: string, set: string, expectedVersion: number | undefined, action: 'delete' | 'restore' | 'archive', summary: (title: string) => string, mustBeDeleted?: boolean): Promise<RecordMeta> {
+  requirePerm(actor, perm);
+  return withTx(db, async (tx) => {
+    const lock = await lockRow(tx, def, id);
+    if (expectedVersion !== undefined && lock.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
+    if (mustBeDeleted === true && !lock.deleted) throw new ApiError('validation', 'Datensatz liegt nicht im Papierkorb.');
+    if (mustBeDeleted === false && lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
+    await tx.query(`UPDATE ${q(def.table)} SET ${set}, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1`, [id, actor.user.id]);
+    const [rec] = await loadRecords(tx, def, [id], actor);
+    await audit(tx, actor, def.entity, id, action, summary(def.title(rec as never)));
+    return rec as RecordMeta;
+  });
+}
+
+export const removeRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, expectedVersion?: number) =>
+  touch(db, def, id, actor, `${def.module}.delete`, 'deleted_at = now()', expectedVersion, 'delete', (t) => `${t} in den Papierkorb verschoben`, false);
+
+export const restoreRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor) =>
+  touch(db, def, id, actor, `${def.module}.write`, 'deleted_at = NULL', undefined, 'restore', (t) => `${t} wiederhergestellt`, true);
+
+export const archiveRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, archived: boolean) =>
+  touch(db, def, id, actor, `${def.module}.write`, `archived = ${archived ? 'true' : 'false'}`, undefined, 'archive', (t) => `${t} ${archived ? 'archiviert' : 'aus Archiv geholt'}`, false);
+
+function regenerateChildIds(defs: ChildDef[] | undefined, obj: Row): void {
+  for (const cd of defs ?? []) {
+    const arr = obj[cd.f];
+    if (!Array.isArray(arr)) continue;
+    for (const it of arr as Row[]) {
+      it.id = randomUUID();
+      regenerateChildIds(cd.children, it);
+    }
+  }
+}
+
+export async function duplicateRecord<T extends RecordMeta>(db: Db, def: EntityDef<T, unknown>, id: string, actor: Actor): Promise<T> {
+  requirePerm(actor, `${def.module}.write`);
+  if (def.creatable === false) throw new ApiError('validation', 'Dieser Datensatztyp kann nicht dupliziert werden.');
+  return withTx(db, async (tx) => {
+    const src = await getRecord(tx, def as never, id, actor);
+    const data: Row = { ...(src as unknown as Row) };
+    for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete data[k];
+    regenerateChildIds(def.children, data);
+    def.duplicate?.(data);
+    return saveRecordTx(tx, def, { data }, actor);
+  });
+}

@@ -1,0 +1,92 @@
+import { ApiError } from '@cmx/contracts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { csrfValid, resolveSession, SESSION_COOKIE } from './auth/session';
+import type { ServerConfig } from './config';
+import type { Db } from './db/pool';
+import type { Actor } from './engine/types';
+import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
+import { registerAuthRoutes } from './routes/auth';
+import { registerFileRoutes } from './routes/files';
+import { registerResourceRoutes } from './routes/resources';
+import { registerSystemRoutes } from './routes/system';
+
+export interface AppDeps {
+  db: Db;
+  config: ServerConfig;
+  log?: (m: string) => void;
+}
+
+export const actorOf = (req: Req): Actor => {
+  if (!req.user) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
+  return { user: req.user, ip: req.ip };
+};
+
+const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function createApp(deps: AppDeps) {
+  const log = deps.log ?? ((m: string) => console.error(m));
+  const { config, db } = deps;
+  const router = new Router();
+  registerAuthRoutes(router, deps);
+  registerFileRoutes(router, deps);
+  registerSystemRoutes(router, deps);
+  registerResourceRoutes(router, deps);
+
+  return async function handle(raw: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      const url = new URL(raw.url ?? '/', 'http://localhost');
+      const method = (raw.method ?? 'GET').toUpperCase();
+      const m = router.match(method, url.pathname);
+      if (m === null) throw new ApiError('not_found', 'Unbekannte Adresse.');
+      if (m === 'method') {
+        send(res, 405, { code: 'validation', message: 'Methode nicht erlaubt.', fieldErrors: [] });
+        return;
+      }
+      const fwd = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
+      const ip = (config.trustProxy && fwd ? fwd : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null;
+      const cookies = parseCookies(raw.headers.cookie);
+      const req: Req = {
+        raw,
+        method,
+        path: url.pathname,
+        query: url.searchParams,
+        params: m.params,
+        cookies,
+        ip,
+        user: null,
+        sessionId: null,
+        sessionKind: null,
+        sessionExpiresAt: null,
+        body: () => readJson(raw, config.maxJsonBytes),
+      };
+
+      // Origin-Prüfung für alle Mutationen (zusätzlich zu SameSite=Strict und CSRF-Token)
+      if (!SAFE.has(method)) {
+        const origin = raw.headers.origin;
+        const site = raw.headers['sec-fetch-site'];
+        if ((origin && origin !== config.publicOrigin) || (!origin && site && site !== 'same-origin')) throw new ApiError('forbidden', 'Anfrage von fremder Herkunft abgelehnt.');
+      }
+
+      const session = await resolveSession(db, config, cookies[SESSION_COOKIE]);
+      if (session) {
+        req.user = session.user;
+        req.sessionId = session.id;
+        req.sessionKind = session.kind;
+        req.sessionExpiresAt = session.expiresAt;
+      }
+      if (!m.route.opts.public && !session) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
+      if (!SAFE.has(method) && !m.route.opts.noCsrf) {
+        const header = raw.headers['x-csrf-token'];
+        if (!session || !csrfValid(session.csrfHash, Array.isArray(header) ? header[0] : header)) throw new ApiError('forbidden', 'Sicherheitsprüfung (CSRF) fehlgeschlagen. Bitte Seite neu laden.');
+      }
+
+      const out = await m.route.handler(req);
+      if (out instanceof RawResponse) sendRaw(res, out);
+      else send(res, out === undefined ? 204 : 200, out);
+    } catch (e) {
+      const err = toApiError(e, log);
+      if (!res.headersSent) sendError(res, err);
+      else res.destroy();
+    }
+  };
+}

@@ -68,16 +68,37 @@ export function positionTotal(p: ReceiptPosition): number {
 
 export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/** Schweizer Normalsatz als Vorgabe für neue Positionen (änderbar je Position). */
+export const DEFAULT_VAT_PERCENT = 8.1;
+
+/** Positionen mit Betrag (Artikel, Server) tragen einen MWST-Satz; Abschnitte und Texte nicht. */
+export const positionHasAmount = (kind: PositionKind): boolean => kind === 'article' || kind === 'server';
+
+export interface VatLine {
+  rate: number;
+  base: number;
+  vat: number;
+}
+
 /**
- * Summen. Steuerberechnung bewusst einfach (ein MWST-Satz je Beleg, wie im Referenzeditor);
- * exakte Steuer- und Zahlungsregeln werden nicht erfunden (R07, OPEN-QUESTIONS).
+ * Summen mit MWST je Position (Entscheidung O7, 27.11.2026).
+ * Steuer wird je Satz auf die Summe der Positionsbeträge gerechnet und gerundet (Ausweis je Satz auf dem PDF).
  */
-export function receiptTotals(r: Pick<Receipt, 'positions' | 'vatPercent' | 'partialPayments'>) {
-  const net = round2(r.positions.reduce((s, p) => s + positionTotal(p), 0));
-  const vat = round2((net * (r.vatPercent || 0)) / 100);
+export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'>) {
+  const byRate = new Map<number, number>();
+  for (const p of r.positions) {
+    if (!positionHasAmount(p.kind)) continue;
+    const rate = p.vatPercent ?? 0;
+    byRate.set(rate, (byRate.get(rate) ?? 0) + positionTotal(p));
+  }
+  const vatLines: VatLine[] = [...byRate.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([rate, base]) => ({ rate, base: round2(base), vat: round2((base * rate) / 100) }));
+  const net = round2(vatLines.reduce((s, l) => s + l.base, 0));
+  const vat = round2(vatLines.reduce((s, l) => s + l.vat, 0));
   const gross = round2(net + vat);
   const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
-  return { net, vat, gross, paid, open: round2(gross - paid) };
+  return { net, vat, vatLines, gross, paid, open: round2(gross - paid) };
 }
 
 /** Inventarnummer automatisch: INV-00001 … */

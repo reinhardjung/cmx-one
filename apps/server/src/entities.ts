@@ -1,0 +1,696 @@
+/**
+ * Relationale Abbildung aller Ressourcen des Vertrags `CmxApi` inkl. Fachregeln (identisch zum Mock-Adapter).
+ */
+import {
+  ApiError,
+  contactListName,
+  HEALTH_TEXT,
+  PART_STATUS_TEXT,
+  parsePublicSshKey,
+  PRIORITY_TEXT,
+  PROJECT_STATUS_TEXT,
+  RECEIPT_PREFIX,
+  RECEIPT_STATUS_TEXT,
+  SNIPPET_SCOPE_TEXT,
+  TASK_STATUS_TEXT,
+  TICKET_STATUS_TEXT,
+  type Article,
+  type ArticleInput,
+  type BankAccount,
+  type BankAccountInput,
+  type Contact,
+  type ContactInput,
+  type FieldError,
+  type FileInput,
+  type FileRecord,
+  type Instance,
+  type InstanceInput,
+  type InventoryDevice,
+  type InventoryDeviceInput,
+  type InventoryHandover,
+  type InventoryHandoverInput,
+  type InventoryItem,
+  type InventoryItemInput,
+  type PaymentTransaction,
+  type PaymentTransactionInput,
+  type Project,
+  type ProjectInput,
+  type Receipt,
+  type ReceiptInput,
+  type Server,
+  type ServerInput,
+  type Snippet,
+  type SnippetInput,
+  type SshPublicKey,
+  type SshPublicKeyInput,
+  type Task,
+  type TaskInput,
+  type Ticket,
+  type TicketInput,
+} from '@cmx/contracts';
+import { createHash } from 'node:crypto';
+import type { Col, EntityDef } from './engine/types';
+
+/* ------------------------------------------------------------------ SQL-Hilfen */
+const sqlLit = (s: string) => `'${s.replace(/'/g, "''")}'`;
+/** Anzeigetext fester Werte + Rohwert (Filter nach „Offen“ und „open“ möglich). */
+const labelExpr = (col: string, map: Record<string, string>) => `(CASE ${col} ${Object.entries(map).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`;
+const contactNameSql = (a: string) => `(CASE WHEN ${a}.kind = 'person' THEN coalesce(nullif(trim(${a}.first_name || ' ' || ${a}.last_name), ''), ${a}.display_name) ELSE coalesce(nullif(trim(${a}.company_name), ''), ${a}.display_name) END)`;
+const contactNameOf = (col: string) => `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${col})`;
+const userNameOf = (col: string) => `(SELECT u.display_name FROM app_user u WHERE u.id = ${col})`;
+const lookupLabelOf = (col: string) => `(SELECT l.label FROM lookup_value l WHERE l.id = ${col})`;
+const lookupSetLabels = (table: string, fk: string) => `(SELECT string_agg(l.label, ' ' ORDER BY l.label) FROM ${table} x JOIN lookup_value l ON l.id = x.lookup_id WHERE x.${fk} = t.id)`;
+
+/* ------------------------------------------------------------------ Spaltenkürzel */
+const text = (f: string, c: string, extra: Partial<Col> = {}): Col => ({ f, c, t: 'text', ...extra });
+const bool = (f: string, c: string): Col => ({ f, c, t: 'bool' });
+const num = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'num', nullable });
+const int = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'int', nullable });
+const date = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'date', nullable });
+const ref = (f: string, c: string, extra: Partial<Col> = {}): Col => ({ f, c, t: 'uuid', nullable: true, ...extra });
+const oneOf = (f: string, c: string, values: readonly string[]): Col => ({ f, c, t: 'text', oneOf: values });
+const ID: Col = { f: 'id', c: 'id', t: 'uuid' };
+
+const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const required = (cond: boolean, field: string, message: string): FieldError[] => (cond ? [] : [{ field, message }]);
+
+/* ================================================================== Kontakte */
+export const contacts: EntityDef<Contact, ContactInput> = {
+  resource: 'contacts',
+  entity: 'contact',
+  module: 'contacts',
+  table: 'contact',
+  cols: [
+    oneOf('kind', 'kind', ['person', 'organization']),
+    text('displayName', 'display_name'),
+    text('firstName', 'first_name'),
+    text('lastName', 'last_name'),
+    text('companyName', 'company_name'),
+    ref('legalFormId', 'legal_form_id', { lookup: 'contact.legalForm' }),
+    text('website', 'website'),
+    date('foundedOn', 'founded_on'),
+    date('customerSince', 'customer_since'),
+    text('customerNumber', 'customer_number'),
+    text('hrId', 'hr_id'),
+    oneOf('status', 'status', ['active', 'inactive']),
+    bool('isOwnCompany', 'is_own_company'),
+    text('vatNumber', 'vat_number'),
+    ref('logoFileId', 'logo_file_id'),
+    ref('organizationId', 'organization_id'),
+    ref('levelId', 'level_id', { lookup: 'contact.level' }),
+    ref('responsibleUserId', 'responsible_user_id'),
+  ],
+  children: [
+    {
+      f: 'persons',
+      table: 'contact_person',
+      fk: 'contact_id',
+      position: 'position',
+      cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday')],
+      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'other']), text('value', 'value'), bool('isDefault', 'is_default')] }],
+    },
+    {
+      f: 'addresses',
+      table: 'address',
+      fk: 'contact_id',
+      position: 'position',
+      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDefault', 'is_default'), bool('isBilling', 'is_billing'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label')],
+    },
+    { f: 'relations', table: 'contact_relation', fk: 'contact_id', position: 'position', cols: [ID, { f: 'relatedContactId', c: 'related_contact_id', t: 'uuid' }, ref('relationTypeId', 'relation_type_id', { lookup: 'contact.relationType' }), text('note', 'note')] },
+    {
+      f: 'activities',
+      table: 'activity',
+      fk: 'contact_id',
+      position: 'position',
+      stampCreatedBy: 'created_by',
+      cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), text('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference'])],
+    },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'contact' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+  ],
+  sets: [
+    { f: 'categoryIds', table: 'contact_category', fk: 'contact_id', vc: 'lookup_id', t: 'uuid', lookup: 'contact.category' },
+    { f: 'projectIds', table: 'contact_project', fk: 'contact_id', vc: 'project_id', t: 'uuid' },
+    { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'contact' }, position: 'position' },
+  ],
+  customFieldsModule: 'contacts',
+  listExpr: {
+    name: contactNameSql('t'),
+    organization: `(CASE WHEN t.kind = 'person' THEN ${contactNameOf('t.organization_id')} END)`,
+    email: `(SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type = 'email' ORDER BY ch.position LIMIT 1)`,
+    phone: `(SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type IN ('phone','mobile') ORDER BY ch.position LIMIT 1)`,
+    categories: lookupSetLabels('contact_category', 'contact_id'),
+    birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
+    kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
+  },
+  searchKeys: ['name', 'organization', 'email', 'phone'],
+  titleExpr: contactNameSql('t'),
+  title: (c) => contactListName(c),
+  href: (id) => `#/contacts/${id}?module=start`,
+  async decorate(recs, { tx, actor }) {
+    const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
+    const mine = r.rows[0]?.contact_id as string | undefined;
+    for (const c of recs) c.isMe = c.id === mine;
+  },
+  async validate(c, existing, { tx, actor }) {
+    const errs: FieldError[] = [];
+    if (c.kind === 'person' && !c.firstName.trim() && !c.lastName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Name ist erforderlich.' });
+    if (c.kind === 'organization' && !c.companyName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Firmenname ist erforderlich.' });
+    if (typeof c.isMe !== 'boolean') errs.push({ field: 'isMe', message: 'Ja/Nein erwartet.' });
+    if (c.kind === 'organization' && c.isMe) errs.push({ field: 'isMe', message: '„Das bin ich“ gilt nur für Personen.' });
+    if (c.kind === 'person' && c.isOwnCompany) errs.push({ field: 'isOwnCompany', message: '„Unsere Firma / Belegaussteller“ gilt nur für Organisationen.' });
+    if (c.isOwnCompany) {
+      const other = await tx.query('SELECT 1 FROM contact WHERE is_own_company AND deleted_at IS NULL AND id <> $1', [existing?.id ?? '00000000-0000-0000-0000-000000000000']);
+      if (other.rowCount) errs.push({ field: 'isOwnCompany', message: 'Es ist bereits eine andere Organisation als Belegaussteller markiert. Bitte dort zuerst entfernen.' });
+    }
+    if (c.isMe) {
+      const self = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
+      if (self.rows[0] && self.rows[0].contact_id !== existing?.id) errs.push({ field: 'isMe', message: 'Eine andere Person ist bereits als „Das bin ich“ markiert.' });
+    }
+    if (c.organizationId) {
+      const o = await tx.query("SELECT 1 FROM contact WHERE id = $1 AND kind = 'organization' AND deleted_at IS NULL", [c.organizationId]);
+      if (!o.rowCount || c.organizationId === existing?.id) errs.push({ field: 'organizationId', message: 'Organisation existiert nicht.' });
+    }
+    (c.persons ?? []).forEach((p, i) =>
+      (p.channels ?? []).forEach((ch, j) => {
+        if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
+      }),
+    );
+    (c.addresses ?? []).forEach((a, i) => {
+      if (!/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
+    });
+    if ((c.addresses ?? []).filter((a) => a.isBilling).length > 1) errs.push({ field: 'addresses', message: 'Nur eine Adresse darf als Rechnungsadresse markiert sein.' });
+    (c.relations ?? []).forEach((r, i) => {
+      if (existing && r.relatedContactId === existing.id) errs.push({ field: `relations.${i}.relatedContactId`, message: 'Ein Kontakt kann nicht mit sich selbst verknüpft werden.' });
+    });
+    return errs;
+  },
+  prepare: (c) => ({ display_name: c.displayName.trim() || contactListName({ ...c, displayName: '' }) }),
+  async after(rec, input, _existing, { tx, actor }) {
+    // R05 „Das bin ich“ ist benutzergebunden (user_self_contact)
+    if (input.isMe) await tx.query('INSERT INTO user_self_contact (user_id, contact_id) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET contact_id = EXCLUDED.contact_id', [actor.user.id, rec.id]);
+    else await tx.query('DELETE FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, rec.id]);
+  },
+  duplicate: (d) => {
+    d.isOwnCompany = false;
+    d.isMe = false;
+  },
+};
+
+/* ================================================================== Artikel */
+export const articles: EntityDef<Article, ArticleInput> = {
+  resource: 'articles',
+  entity: 'article',
+  module: 'articles',
+  table: 'article',
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), text('currency', 'currency'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
+  children: [
+    {
+      f: 'variants',
+      table: 'article_variant',
+      fk: 'article_id',
+      position: 'position',
+      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), text('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
+    },
+    { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), text('note', 'note')] },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'article' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+  ],
+  sets: [
+    { f: 'categoryIds', table: 'article_category', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.category' },
+    { f: 'typeIds', table: 'article_type', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.type' },
+    { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'article' }, position: 'position' },
+  ],
+  customFieldsModule: 'articles',
+  listExpr: {
+    category: lookupSetLabels('article_category', 'article_id'),
+    number: `coalesce(nullif(t.number, ''), (SELECT v.number FROM article_variant v WHERE v.article_id = t.id ORDER BY v.position LIMIT 1))`,
+    notes: 't.description',
+    price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
+    shop: `(SELECT bool_or(v.online_shop)::text FROM article_variant v WHERE v.article_id = t.id)`,
+  },
+  searchKeys: ['title', 'number', 'description'],
+  titleExpr: 't.title',
+  title: (a) => a.title,
+  href: (id) => `#/articles/${id}?module=business`,
+  validate: (a) => {
+    const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
+    if (!/^[A-Z]{3}$/.test(a.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
+    return e;
+  },
+  prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
+};
+
+/* ================================================================== Belege */
+export const receipts: EntityDef<Receipt, ReceiptInput> = {
+  resource: 'receipts',
+  entity: 'receipt',
+  module: 'receipts',
+  table: 'receipt',
+  cols: [
+    oneOf('area', 'area', ['sales', 'purchase', 'other']),
+    oneOf('type', 'type', ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note', 'receipt']),
+    text('subject', 'subject'),
+    { f: 'number', c: 'number', t: 'textnull', readOnly: true },
+    text('introText', 'intro_text'),
+    ref('projectId', 'project_id'),
+    ref('contactId', 'contact_id'),
+    ref('billingAddressId', 'billing_address_id'),
+    text('postalAddress', 'postal_address'),
+    date('receiptDate', 'receipt_date', false),
+    date('dueDate', 'due_date'),
+    date('validUntil', 'valid_until'),
+    { f: 'servicePeriod', c: 'service_period', t: 'textnull' },
+    text('currency', 'currency'),
+    ref('bankAccountId', 'bank_account_id'),
+    date('paidOn', 'paid_on'),
+    oneOf('paymentStatus', 'payment_status', ['not_recorded', 'open', 'partial', 'paid', 'overdue']),
+    text('paymentMethod', 'payment_method'),
+    text('paymentReason', 'payment_reason'),
+    text('paymentTerms', 'payment_terms'),
+    oneOf('status', 'status', ['draft', 'review', 'sent', 'accepted', 'cancelled']),
+    ref('responsibleUserId', 'responsible_user_id'),
+  ],
+  children: [
+    {
+      f: 'positions',
+      table: 'receipt_position',
+      fk: 'receipt_id',
+      position: 'position',
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('vatPercent', 'vat_percent'), text('note', 'note')],
+    },
+    { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+  ],
+  sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'receipt' }, position: 'position' }],
+  listExpr: {
+    customer: contactNameOf('t.contact_id'),
+    notes: 't.intro_text',
+    status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
+  },
+  searchKeys: ['subject', 'number', 'customer'],
+  titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
+  title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
+  href: (id) => `#/receipts/${id}?module=business`,
+  async validate(r, _e, { tx }) {
+    const errs = required(!!r.subject.trim(), 'subject', 'Betreff ist erforderlich.');
+    if (r.contactId) {
+      const c = await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [r.contactId]);
+      if (!c.rowCount) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
+    }
+    if (r.billingAddressId) {
+      const a = await tx.query('SELECT 1 FROM address WHERE id = $1 AND contact_id = $2', [r.billingAddressId, r.contactId]);
+      if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Rechnungsadresse gehört nicht zum gewählten Kontakt.' });
+    }
+    if (!/^[A-Z]{3}$/.test(r.currency)) errs.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    if (r.servicePeriod && !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.servicePeriod)) errs.push({ field: 'servicePeriod', message: 'Leistungszeitraum als Monat (JJJJ-MM).' });
+    r.positions.forEach((p, i) => {
+      if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
+      if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });
+    });
+    return errs;
+  },
+  /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
+  normalize(r) {
+    for (const p of Array.isArray(r.positions) ? r.positions : []) {
+      if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
+      if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
+    }
+  },
+  /** R06: Nummer beim ersten Speichern; Zähler je Typ und Jahr per UPSERT (zeilengesperrt, konkurrenzsicher). */
+  async prepare(r, existing, { tx }) {
+    if (existing?.number) return {};
+    const year = Number(r.receiptDate.slice(0, 4));
+    const c = await tx.query(
+      `INSERT INTO receipt_number_counter (receipt_type, year, last_value) VALUES ($1, $2, 1)
+       ON CONFLICT (receipt_type, year) DO UPDATE SET last_value = receipt_number_counter.last_value + 1 RETURNING last_value`,
+      [r.type, year],
+    );
+    return { number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(c.rows[0].last_value).padStart(4, '0')}` };
+  },
+};
+/* ================================================================== Zahlungen */
+export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
+  resource: 'bank-accounts',
+  entity: 'bankaccount',
+  module: 'payments',
+  table: 'bank_account',
+  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active')],
+  searchKeys: ['label', 'iban'],
+  titleExpr: 't.label',
+  title: (b) => b.label,
+  href: () => '#/payments?module=business&tab=accounts',
+  validate: (b) => {
+    const e = b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }];
+    if (b.iban.trim() && !/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,40}$/.test(b.iban.trim().toUpperCase())) e.push({ field: 'iban', message: 'Ungültige IBAN.' });
+    if (!/^[A-Z]{3}$/.test(b.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    return e;
+  },
+};
+
+export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput> = {
+  resource: 'transactions',
+  entity: 'transaction',
+  module: 'payments',
+  table: 'payment_transaction',
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id')],
+  searchKeys: ['counterparty', 'reference'],
+  titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
+  title: (t) => `${t.bookingDate} ${t.counterparty}`,
+  href: () => '#/payments?module=business&tab=transactions',
+  validate: (t) => (/^[A-Z]{3}$/.test(t.currency) ? [] : [{ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' }]),
+};
+
+/* ================================================================== Inventar */
+const partStatusCol: Col = oneOf('partStatus', 'part_status', ['stock', 'lent', 'stolen', 'defective']);
+export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
+  resource: 'inventory',
+  entity: 'inventory',
+  module: 'inventory',
+  table: 'inventory_item',
+  cols: [
+    { f: 'inventoryNumber', c: 'inventory_number', t: 'text', readOnly: true },
+    text('name', 'name'),
+    ref('categoryId', 'category_id', { lookup: 'inventory.category' }),
+    ref('subcategoryId', 'subcategory_id', { lookup: 'inventory.subcategory' }),
+    ref('manufacturerId', 'manufacturer_id', { lookup: 'inventory.manufacturer' }),
+    text('model', 'model'),
+    text('serialNumber', 'serial_number'),
+    text('description', 'description'),
+    ref('conditionId', 'condition_id', { lookup: 'inventory.condition' }),
+    ref('statusId', 'status_id', { lookup: 'inventory.status' }),
+    partStatusCol,
+    ref('contactId', 'contact_id'),
+    ref('locationId', 'location_id', { lookup: 'inventory.location' }),
+    ref('assignedToUserId', 'assigned_to_user_id'),
+    ref('responsibleUserId', 'responsible_user_id'),
+    text('notes', 'notes'),
+    int('diskCount', 'disk_count'),
+    num('sizeGb', 'size_gb'),
+    ref('osId', 'os_id', { lookup: 'inventory.os' }),
+    { f: 'ipAddress', c: 'ip_address', t: 'inet' },
+    { f: 'deviceId', c: 'device_id', t: 'uuid', nullable: true, readOnly: true },
+  ],
+  sets: [{ f: 'tags', table: 'inventory_item_tag', fk: 'item_id', vc: 'tag', t: 'text' }],
+  listExpr: {
+    category: lookupLabelOf('t.category_id'),
+    status: lookupLabelOf('t.status_id'),
+    partStatus: labelExpr('t.part_status', PART_STATUS_TEXT),
+    contact: contactNameOf('t.contact_id'),
+  },
+  searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
+  titleExpr: `t.inventory_number || ' ' || t.name`,
+  title: (i) => `${i.inventoryNumber} ${i.name}`,
+  href: (id) => `#/inventory/${id}?module=business`,
+  validate: (i) => {
+    const e = required(!!i.name.trim(), 'name', 'Bezeichnung ist erforderlich.');
+    if (i.sizeGb != null && i.sizeGb < 0) e.push({ field: 'sizeGb', message: 'Grösse muss eine positive Zahl sein.' });
+    if (i.diskCount != null && i.diskCount < 0) e.push({ field: 'diskCount', message: 'Anzahl darf nicht negativ sein.' });
+    return e;
+  },
+};
+
+export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
+  resource: 'inventory-devices',
+  entity: 'device',
+  module: 'inventory',
+  table: 'inventory_device',
+  cols: [text('name', 'name'), text('description', 'description')],
+  listExpr: { components: `(SELECT count(*)::text FROM inventory_item i WHERE i.device_id = t.id AND i.deleted_at IS NULL)` },
+  searchKeys: ['name'],
+  titleExpr: 't.name',
+  title: (d) => d.name,
+  href: (id) => `#/inventory?module=business&tab=devices&id=${id}`,
+  async decorate(recs, { tx }) {
+    if (!recs.length) return;
+    const r = await tx.query('SELECT id, device_id FROM inventory_item WHERE device_id = ANY($1::uuid[]) ORDER BY inventory_number COLLATE cmx_sort', [recs.map((d) => d.id)]);
+    for (const d of recs) d.componentIds = r.rows.filter((x) => x.device_id === d.id).map((x) => x.id);
+  },
+  async validate(d, existing, { tx }) {
+    const e = required(!!d.name.trim(), 'name', 'Name ist erforderlich.');
+    const ids = Array.isArray(d.componentIds) ? d.componentIds : [];
+    if (!Array.isArray(d.componentIds)) e.push({ field: 'componentIds', message: 'Liste erwartet.' });
+    if (ids.length) {
+      const r = await tx.query('SELECT id, inventory_number, device_id FROM inventory_item WHERE id = ANY($1::uuid[]) FOR UPDATE', [ids]);
+      if (r.rowCount !== new Set(ids).size) e.push({ field: 'componentIds', message: 'Komponente existiert nicht.' });
+      const taken = r.rows.filter((x) => x.device_id && x.device_id !== existing?.id);
+      if (taken.length) e.push({ field: 'componentIds', message: `${taken.map((t) => t.inventory_number).join(', ')} gehört bereits zu einem anderen Gerät.` });
+    }
+    return e;
+  },
+  // Komponentenzuordnung (inventory_item.device_id) in derselben Transaktion synchronisieren
+  async after(dev, input, _existing, { tx }) {
+    await tx.query('UPDATE inventory_item SET device_id = NULL, version = version + 1, updated_at = now() WHERE device_id = $1 AND NOT (id = ANY($2::uuid[]))', [dev.id, input.componentIds]);
+    await tx.query('UPDATE inventory_item SET device_id = $1, version = version + 1, updated_at = now() WHERE id = ANY($2::uuid[]) AND device_id IS DISTINCT FROM $1', [dev.id, input.componentIds]);
+  },
+};
+
+export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
+  resource: 'inventory-handovers',
+  entity: 'handover',
+  module: 'inventory',
+  table: 'inventory_handover',
+  cols: [oneOf('kind', 'kind', ['issue', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), text('note', 'note')],
+  sets: [{ f: 'itemIds', table: 'inventory_handover_item', fk: 'handover_id', vc: 'item_id', t: 'uuid' }],
+  listExpr: {
+    kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' ELSE 'Rückgabe return' END)`,
+    contact: contactNameOf('t.contact_id'),
+    performer: userNameOf('t.performed_by_user_id'),
+    items: `(SELECT count(*)::text FROM inventory_handover_item x WHERE x.handover_id = t.id)`,
+    pdf: `''`,
+  },
+  searchKeys: ['accessories', 'note'],
+  titleExpr: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe ' ELSE 'Rückgabe ' END) || coalesce(t.actual_date, t.planned_date)::text`,
+  title: (h) => `${h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'} ${h.actualDate ?? h.plannedDate ?? ''}`.trim(),
+  href: () => '#/inventory?module=business&tab=handovers',
+  validate: (h) => (h.itemIds?.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder eine Komponente auswählen.' }]),
+  /** O6 (bestätigt): mit tatsächlichem Datum Ausgabe → verliehen, Rückgabe → Lager; gestohlen/defekt bleiben. */
+  async after(h, _input, _existing, { tx }) {
+    if (!h.actualDate) return;
+    await tx.query(
+      `UPDATE inventory_item SET part_status = $2, contact_id = $3, version = version + 1, updated_at = now()
+       WHERE id = ANY($1::uuid[]) AND part_status NOT IN ('stolen', 'defective') AND (part_status <> $2 OR contact_id IS DISTINCT FROM $3)`,
+      [h.itemIds, h.kind === 'issue' ? 'lent' : 'stock', h.kind === 'issue' ? h.contactId : null],
+    );
+  },
+};
+
+/* ================================================================== Dateien */
+export const files: EntityDef<FileRecord, FileInput> = {
+  resource: 'files',
+  entity: 'file',
+  module: 'files',
+  table: 'file',
+  creatable: false,
+  cols: [
+    text('name', 'name'),
+    { f: 'mimeType', c: 'mime_type', t: 'text', readOnly: true },
+    { f: 'sizeBytes', c: 'size_bytes', t: 'int', readOnly: true },
+    oneOf('area', 'area', ['files', 'images', 'videos', 'projects', 'support', 'emails', 'business', 'office', 'dms']),
+    ref('folderId', 'folder_id'),
+    { f: 'uploadedAt', c: 'uploaded_at', t: 'text', readOnly: true },
+    { f: 'modifiedAt', c: 'modified_at', t: 'text', readOnly: true },
+  ],
+  sets: [{ f: 'tagIds', table: 'file_tag', fk: 'file_id', vc: 'lookup_id', t: 'uuid', lookup: 'file.tag' }],
+  listExpr: {
+    type: `lower(substring(t.name from '\\.([^.]+)$'))`,
+    size: 'lpad(t.size_bytes::text, 15, \'0\')',
+    tags: lookupSetLabels('file_tag', 'file_id'),
+    modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    uploadedAt: `to_char(t.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+  },
+  searchKeys: ['name'],
+  titleExpr: 't.name',
+  title: (f) => f.name,
+  href: (id) => `#/files?module=files&id=${id}`,
+  async decorate(recs, { tx }) {
+    if (!recs.length) return;
+    const r = await tx.query('SELECT file_id, entity_type, entity_id FROM file_link WHERE file_id = ANY($1::uuid[]) ORDER BY entity_type, entity_id', [recs.map((f) => f.id)]);
+    for (const f of recs) {
+      f.links = r.rows.filter((x) => x.file_id === f.id).map((x) => `${x.entity_type}:${x.entity_id}`);
+      f.uploadedAt = new Date(f.uploadedAt).toISOString();
+      f.modifiedAt = new Date(f.modifiedAt).toISOString();
+      f.previewUrl = f.mimeType.startsWith('image/') ? `/api/v1/files/${f.id}/content` : null;
+    }
+  },
+  validate: (f) => {
+    const e = required(!!f.name.trim(), 'name', 'Name ist erforderlich.');
+    if (/[\\/\u0000]/.test(f.name)) e.push({ field: 'name', message: 'Name darf keine Pfadzeichen enthalten.' });
+    return e;
+  },
+  prepare: () => ({ modified_at: new Date().toISOString() }),
+  async after(f, input, _existing, { tx }) {
+    await writeFileLinks(tx, f.id, input.links);
+  },
+};
+
+const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover):([0-9a-f-]{36})$/i;
+export async function writeFileLinks(tx: import('./db/pool').Tx, fileId: string, links: unknown): Promise<void> {
+  if (links === undefined) return;
+  if (!Array.isArray(links) || links.some((l) => typeof l !== 'string' || !LINK_RE.test(l))) throw new ApiError('validation', 'Ungültige Dateiverknüpfung.', [{ field: 'links', message: 'Ungültige Verknüpfung.' }]);
+  await tx.query('DELETE FROM file_link WHERE file_id = $1', [fileId]);
+  for (const l of new Set(links as string[])) {
+    const [, type, id] = LINK_RE.exec(l)!;
+    await tx.query('INSERT INTO file_link (file_id, entity_type, entity_id, position) VALUES ($1, $2, $3, (SELECT coalesce(max(position) + 1, 0) FROM file_link WHERE entity_type = $2 AND entity_id = $3))', [fileId, type!.toLowerCase(), id!.toLowerCase()]);
+  }
+}
+
+/* ================================================================== Projekte, Aufgaben, Tickets */
+export const projects: EntityDef<Project, ProjectInput> = {
+  resource: 'projects',
+  entity: 'project',
+  module: 'projects',
+  table: 'project',
+  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id')],
+  sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' }],
+  listExpr: { responsible: userNameOf('t.responsible_user_id'), customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', PROJECT_STATUS_TEXT), progress: "lpad(t.progress::text, 3, '0')" },
+  searchKeys: ['name', 'description'],
+  titleExpr: 't.name',
+  title: (p) => p.name,
+  href: (id) => `#/projects/${id}?module=projects`,
+  validate: (p) => {
+    const e = required(!!p.name.trim(), 'name', 'Name ist erforderlich.');
+    if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
+    if (p.progress < 0 || p.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
+    return e;
+  },
+};
+
+export const tasks: EntityDef<Task, TaskInput> = {
+  resource: 'tasks',
+  entity: 'task',
+  module: 'tasks',
+  table: 'task',
+  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  listExpr: {
+    project: `(SELECT p.name FROM project p WHERE p.id = t.project_id)`,
+    responsible: userNameOf('t.responsible_user_id'),
+    status: labelExpr('t.status', TASK_STATUS_TEXT),
+    priority: labelExpr('t.priority', PRIORITY_TEXT),
+    responsibleUserId: 't.responsible_user_id::text',
+    projectId: 't.project_id::text',
+  },
+  searchKeys: ['title'],
+  titleExpr: 't.title',
+  title: (t) => t.title,
+  href: (id) => `#/tasks/${id}?module=projects`,
+  validate: (t) => {
+    const e = required(!!t.title.trim(), 'title', 'Titel ist erforderlich.');
+    if (t.progress < 0 || t.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
+    if (t.timeSpentMinutes < 0) e.push({ field: 'timeSpentMinutes', message: 'Zeit darf nicht negativ sein.' });
+    return e;
+  },
+};
+
+export const tickets: EntityDef<Ticket, TicketInput> = {
+  resource: 'tickets',
+  entity: 'ticket',
+  module: 'tickets',
+  table: 'ticket',
+  cols: [text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
+  listExpr: { status: labelExpr('t.status', TICKET_STATUS_TEXT), priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
+  searchKeys: ['subject', 'description'],
+  titleExpr: 't.subject',
+  title: (t) => t.subject,
+  href: (id) => `#/tickets/${id}?module=tickets`,
+  validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
+};
+
+/* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
+const health = ['active', 'warning', 'error', 'unknown'] as const;
+export const servers: EntityDef<Server, ServerInput> = {
+  resource: 'servers',
+  entity: 'server',
+  module: 'servers',
+  table: 'server',
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id')],
+  sets: [{ f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' }],
+  listExpr: { customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
+  searchKeys: ['name', 'hostname', 'ipAddress'],
+  titleExpr: 't.name',
+  title: (s) => s.name,
+  href: (id) => `#/servers/${id}?module=server`,
+  validate: (s) => {
+    const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    for (const k of ['ramUsagePercent', 'diskUsagePercent'] as const) if (s[k] != null && (s[k]! < 0 || s[k]! > 100)) e.push({ field: k, message: '0–100 %.' });
+    return e;
+  },
+};
+
+export const instances: EntityDef<Instance, InstanceInput> = {
+  resource: 'instances',
+  entity: 'instance',
+  module: 'instances',
+  table: 'instance',
+  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id')],
+  listExpr: { server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
+  searchKeys: ['name', 'domain'],
+  titleExpr: 't.name',
+  title: (s) => s.name,
+  href: (id) => `#/instances/${id}?module=server`,
+  validate: (s) => required(!!s.name.trim(), 'name', 'Name ist erforderlich.'),
+};
+
+/** Snippet.targetId wird je nach Geltungsbereich auf server_id oder instance_id abgebildet. */
+export const snippets: EntityDef<Snippet, SnippetInput> = {
+  resource: 'snippets',
+  entity: 'snippet',
+  module: 'snippets',
+  table: 'snippet',
+  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
+  listExpr: {
+    scope: labelExpr('t.scope', SNIPPET_SCOPE_TEXT),
+    target: `coalesce((SELECT s.name FROM server s WHERE s.id = t.server_id), (SELECT i.name FROM instance i WHERE i.id = t.instance_id), 'Alle Server')`,
+  },
+  searchKeys: ['name', 'content'],
+  titleExpr: 't.name',
+  title: (s) => s.name,
+  href: (id) => `#/snippets/${id}?module=server`,
+  decorate(recs) {
+    for (const s of recs as unknown as Record<string, unknown>[]) {
+      s.targetId = (s._server as string | null) ?? (s._instance as string | null) ?? null;
+      delete s._server;
+      delete s._instance;
+    }
+  },
+  async validate(s, _e, { tx }) {
+    const e = s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }];
+    if (s.targetId != null && (typeof s.targetId !== 'string' || !/^[0-9a-f-]{36}$/i.test(s.targetId))) e.push({ field: 'targetId', message: 'Ungültige Zuordnung.' });
+    else if (s.targetId && s.scope === 'general') e.push({ field: 'targetId', message: 'Allgemeine Snippets haben keine Zuordnung.' });
+    else if (s.targetId) {
+      const t = await tx.query(`SELECT 1 FROM ${s.scope === 'server' ? 'server' : 'instance'} WHERE id = $1`, [s.targetId]);
+      if (!t.rowCount) e.push({ field: 'targetId', message: 'Zuordnung existiert nicht.' });
+    }
+    return e;
+  },
+  prepare: (s) => ({ server_id: s.scope === 'server' ? s.targetId : null, instance_id: s.scope === 'instance' ? s.targetId : null }),
+};
+
+/** Ausschliesslich öffentliche Schlüssel; Fingerprint und Typ berechnet der Server, nie vom Client übernommen. */
+export const sshKeys: EntityDef<SshPublicKey, SshPublicKeyInput> = {
+  resource: 'ssh-keys',
+  entity: 'sshkey',
+  module: 'sshkeys',
+  table: 'ssh_public_key',
+  cols: [text('name', 'name'), { f: 'keyType', c: 'key_type', t: 'text', readOnly: true }, { f: 'fingerprint', c: 'fingerprint', t: 'text', readOnly: true }, text('fileName', 'file_name'), text('publicKey', 'public_key')],
+  searchKeys: ['name', 'fingerprint'],
+  titleExpr: 't.name',
+  title: (k) => k.name,
+  href: () => '#/keys?module=server',
+  validate: (k) => {
+    const r = parsePublicSshKey(k.publicKey);
+    if ('error' in r) return [{ field: 'publicKey', message: r.error }];
+    const bin = Buffer.from(r.body, 'base64');
+    if (bin.length < 32) return [{ field: 'publicKey', message: 'Kein gültiger öffentlicher OpenSSH-Schlüssel.' }];
+    return required(!!k.name.trim(), 'name', 'Name ist erforderlich.');
+  },
+  prepare: (k, _e, { actor }) => {
+    const r = parsePublicSshKey(k.publicKey) as { keyType: string; body: string };
+    const fp = `SHA256:${createHash('sha256').update(Buffer.from(r.body, 'base64')).digest('base64').replace(/=+$/, '')}`;
+    return { key_type: r.keyType, fingerprint: fp, public_key: k.publicKey.trim(), owner_user_id: actor.user.id };
+  },
+};
+
+export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, servers, instances, snippets, sshKeys] as unknown as EntityDef[];
+export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
+export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

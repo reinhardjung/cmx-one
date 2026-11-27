@@ -1,0 +1,104 @@
+import type { FieldError, LookupType, ModuleKey, RecordMeta, SessionUser } from '@cmx/contracts';
+import type { Tx } from '../db/pool';
+
+/**
+ * Spaltentypen der relationalen Abbildung.
+ * text      → NOT NULL text (null → '')
+ * textnull  → text, '' wird als NULL gespeichert (z. B. noch nicht vergebene Belegnummer)
+ * inet      → inet, '' ↔ NULL
+ * time      → time, '' ↔ NULL, Ausgabe HH:mm
+ */
+export type ColType = 'text' | 'textnull' | 'bool' | 'int' | 'num' | 'date' | 'time' | 'uuid' | 'inet';
+
+export interface Col {
+  /** Feldname im Vertrag */
+  f: string;
+  /** Spaltenname in der Tabelle */
+  c: string;
+  t: ColType;
+  /** Darf null sein (für int/num/date/uuid). */
+  nullable?: boolean;
+  /** Vom Server verwaltet; Eingaben werden ignoriert. */
+  readOnly?: boolean;
+  /** Nur beim Anlegen schreibbar. */
+  createOnly?: boolean;
+  /** Fremdschlüssel auf Nachschlagewert dieses Typs (Typprüfung serverseitig). */
+  lookup?: LookupType;
+  /** Erlaubte Werte (feste Systemwerte). */
+  oneOf?: readonly string[];
+}
+
+/** 1:n-Unterdatensätze mit eigener ID (Adressen, Positionen, …). Abgleich per ID (keine Lösch-/Neuanlage), damit Verweise stabil bleiben. */
+export interface ChildDef {
+  f: string;
+  table: string;
+  /** Fremdschlüsselspalte auf den Elterndatensatz */
+  fk: string;
+  cols: Col[];
+  /** Spalte für die Reihenfolge (Index im Array) */
+  position?: string;
+  /** Feste Spaltenwerte (polymorphe Besitzer, z. B. owner_type = 'contact') */
+  fixed?: Record<string, string>;
+  children?: ChildDef[];
+  /** Spalte created_by beim Einfügen mit aktuellem Benutzer füllen */
+  stampCreatedBy?: string;
+}
+
+/** n:m-Zuordnung als Wertliste (IDs oder Texte). */
+export interface SetDef {
+  f: string;
+  table: string;
+  fk: string;
+  /** Wertspalte */
+  vc: string;
+  t: 'uuid' | 'text';
+  fixed?: Record<string, string>;
+  position?: string;
+  lookup?: LookupType;
+}
+
+export interface Actor {
+  user: SessionUser;
+  ip: string | null;
+}
+
+export interface HookCtx {
+  tx: Tx;
+  actor: Actor;
+}
+
+export type Row = Record<string, unknown>;
+
+export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
+  /** URL-Segment und Exportname, z. B. 'contacts' */
+  resource: string;
+  /** Audit-/Papierkorb-Name, z. B. 'contact' */
+  entity: string;
+  module: ModuleKey;
+  table: string;
+  cols: Col[];
+  children?: ChildDef[];
+  sets?: SetDef[];
+  /** Zusatzfelder (EAV) für dieses Modul */
+  customFieldsModule?: 'contacts' | 'articles';
+  /** Filter-/Sortier-/Suchschlüssel → SQL-Textausdruck über Alias `t`. Skalare Felder sind automatisch enthalten. */
+  listExpr?: Record<string, string>;
+  searchKeys: string[];
+  /** SQL-Ausdruck für Titel (Suche, Papierkorb) */
+  titleExpr: string;
+  title: (rec: T) => string;
+  href: (id: string) => string;
+  /** Anlegen über die generische Schnittstelle erlaubt (Dateien nur per Upload). */
+  creatable?: boolean;
+  validate?: (input: I, existing: T | null, ctx: HookCtx) => Promise<FieldError[]> | FieldError[];
+  /** Eingabe vor der Typprüfung normalisieren (z. B. R06: Serverposition ohne Titel). */
+  normalize?: (input: I) => void;
+  /** Zusätzliche Spaltenwerte vor dem Schreiben (z. B. Nummernvergabe). Spaltenname → Wert. */
+  prepare?: (input: I, existing: T | null, ctx: HookCtx) => Promise<Row> | Row;
+  /** Folgeänderungen in derselben Transaktion */
+  after?: (rec: T, input: I, existing: T | null, ctx: HookCtx) => Promise<void> | void;
+  /** Lesend berechnete Felder (z. B. isMe je Benutzer) */
+  decorate?: (recs: T[], ctx: { tx: Tx | import('../db/pool').Db; actor: Actor }) => Promise<void> | void;
+  /** Anpassungen beim Duplizieren */
+  duplicate?: (data: Row) => void;
+}

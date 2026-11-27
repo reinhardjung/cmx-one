@@ -2,7 +2,7 @@
   "name": "cmx-one",
   "private": true,
   "version": "0.1.0",
-  "description": "CMX One – Die Arbeitswelt aus der Cloud. Open Source. Datensouverän. Unabhängig.",
+  "description": "CMX One \u2013 Die Arbeitswelt aus der Cloud. Open Source. Datensouver\u00e4n. Unabh\u00e4ngig.",
   "license": "UNLICENSED",
   "type": "module",
   "workspaces": [
@@ -16,10 +16,15 @@
     "dev": "npm run dev -w @cmx/web",
     "build": "npm run build -w @cmx/web",
     "build:preview": "npm run build:preview -w @cmx/web",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json && tsc -p apps/server/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "check:contracts": "node scripts/check-no-json-columns.mjs && node scripts/check-no-mock-in-prod.mjs"
+    "check:contracts": "node scripts/check-no-json-columns.mjs && node scripts/check-no-mock-in-prod.mjs",
+    "build:server": "npm run build -w @cmx/server",
+    "dev:server": "npm run dev -w @cmx/server",
+    "db:up": "scripts/dev-db.sh up",
+    "db:down": "scripts/dev-db.sh down",
+    "test:server": "vitest run -c vitest.server.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

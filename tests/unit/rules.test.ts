@@ -57,9 +57,17 @@ describe('R05 Firmenname', () => {
 });
 
 describe('Summen, Termine, Kalender', () => {
-  it('Belegsummen', () => {
-    const t = receiptTotals({ vatPercent: 8.1, partialPayments: [{ id: 'p', date: '2026-01-01', amount: 100, note: '' }], positions: [{ id: '1', kind: 'article', title: '', articleId: null, variantId: null, serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, note: '' }, { id: '2', kind: 'section', title: 'X', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, note: '' }] });
-    expect(t).toEqual({ net: 588, vat: 47.63, gross: 635.63, paid: 100, open: 535.63 });
+  it('Belegsummen mit MWST je Position (O7)', () => {
+    const pos = (id: string, kind: 'article' | 'section' | 'server', quantity: number | null, unitPrice: number | null, vatPercent: number | null) => ({ id, kind, title: '', articleId: null, variantId: null, serverId: null, quantity, unitPrice, discountPercent: null, vatPercent, note: '' });
+    const t = receiptTotals({
+      partialPayments: [{ id: 'p', date: '2026-01-01', amount: 100, note: '' }],
+      positions: [pos('1', 'article', 12, 49, 8.1), pos('2', 'section', null, null, null), pos('3', 'server', 1, 120, 8.1), pos('4', 'article', 2, 25, 2.6)],
+    });
+    expect(t.vatLines).toEqual([
+      { rate: 8.1, base: 708, vat: 57.35 },
+      { rate: 2.6, base: 50, vat: 1.3 },
+    ]);
+    expect(t).toMatchObject({ net: 758, vat: 58.65, gross: 816.65, paid: 100, open: 716.65 });
   });
   it('Fälligkeit Schnellwahl', () => {
     expect(quickDueDate('2026-11-26', 30)).toBe('2026-12-26');

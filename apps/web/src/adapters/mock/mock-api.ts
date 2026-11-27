@@ -12,6 +12,13 @@ import {
   permissionsForRole,
   RECEIPT_PREFIX,
   formatInventoryNumber,
+  PART_STATUS_TEXT,
+  HEALTH_TEXT,
+  PROJECT_STATUS_TEXT,
+  TICKET_STATUS_TEXT,
+  SNIPPET_SCOPE_TEXT,
+  ENTITY_LABEL,
+  INTEGRATION_SERVICES,
   type AuditEntry,
   type CmxApi,
   type Contact,
@@ -59,7 +66,7 @@ import {
   type PaymentTransactionInput,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
-import { USER_ADMIN, users } from './seed';
+import { USER_ADMIN, users } from '@cmx/fixtures';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -324,7 +331,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const errs: FieldError[] = [];
       if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
       if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
-      if (r.vatPercent < 0 || r.vatPercent > 100) errs.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
+      r.positions.forEach((p, i) => {
+        if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
+      });
       return errs;
     },
     prepare: (r, existing, st) => {
@@ -344,7 +353,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (i) => `${i.inventoryNumber} ${i.name}`,
     href: (i) => `#/inventory/${i.id}?module=business`,
     searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
-    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : norm((i as unknown as AnyRecord)[k])),
+    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'status' ? norm(lookupLabel(st, i.statusId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : norm((i as unknown as AnyRecord)[k])),
     validate: (i) => {
       const e: FieldError[] = [];
       if (!i.name.trim()) e.push({ field: 'name', message: 'Bezeichnung ist erforderlich.' });
@@ -900,7 +909,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
         const st = db.controls.servicesDown ? 'unavailable' : 'simulated';
-        return INTEGRATIONS.map((i) => ({ ...i, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle – Integration folgt in Phase 6' }));
+        return INTEGRATION_SERVICES.map((i) => ({ ...i, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle – Integration folgt in Phase 6' }));
       },
     },
     backup: {
@@ -937,33 +946,3 @@ async function sha256(s: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const PART_STATUS_TEXT = { stock: 'Lager', lent: 'Verliehen', stolen: 'Gestohlen', defective: 'Defekt' } as const;
-export const HEALTH_TEXT = { active: 'Aktiv', warning: 'Warnung', error: 'Fehler', unknown: 'Unbekannt' } as const;
-export const PROJECT_STATUS_TEXT = { planned: 'Geplant', in_progress: 'In Arbeit', done: 'Abgeschlossen', on_hold: 'Pausiert' } as const;
-export const TICKET_STATUS_TEXT = { open: 'Offen', in_progress: 'In Bearbeitung', waiting: 'Wartet', closed: 'Abgeschlossen' } as const;
-export const SNIPPET_SCOPE_TEXT = { general: 'Allgemein', server: 'Server', instance: 'Instanz' } as const;
-const ENTITY_LABEL: Record<string, string> = {
-  contact: 'Kontakt',
-  article: 'Artikel',
-  receipt: 'Beleg',
-  project: 'Projekt',
-  task: 'Aufgabe',
-  ticket: 'Ticket',
-  file: 'Datei',
-  server: 'Server',
-  instance: 'Instanz',
-  inventory: 'Inventar',
-  snippet: 'Snippet',
-  sshkey: 'SSH-Schlüssel',
-};
-
-/** Footer-Dienste: Zuordnung aus INTEGRATION-CONTRACTS.md; Icons der Referenz, Bedeutung vorläufig (OPEN-QUESTIONS). */
-const INTEGRATIONS: Omit<ExternalServiceStatus, 'state' | 'detail'>[] = [
-  { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptime Kuma' },
-  { key: 'servers', label: 'Serverüberwachung', integration: 'Beszel' },
-  { key: 'patch', label: 'Updates', integration: 'PatchMon' },
-  { key: 'security', label: 'Sicherheit', integration: 'Wazuh / CrowdSec' },
-  { key: 'ai', label: 'KI-Assistent', integration: 'Ollama / Qwen (selbst betrieben)' },
-  { key: 'network', label: 'Netzwerk', integration: 'NetBird' },
-  { key: 'search', label: 'Suche & Statistik', integration: 'Meilisearch' },
-];

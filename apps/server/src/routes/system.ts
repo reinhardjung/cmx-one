@@ -1,0 +1,452 @@
+import {
+  ApiError,
+  can,
+  ENTITY_LABEL,
+  INTEGRATION_SERVICES,
+  LOOKUP_TYPES,
+  normalizeLookupLabel,
+  type ContactInput,
+  type CustomFieldDefinition,
+  type ExternalServiceStatus,
+  type LookupType,
+  type Notification,
+  type SearchHit,
+  type SystemSettings,
+  type TrashEntry,
+  type UserPreferences,
+} from '@cmx/contracts';
+import { randomUUID } from 'node:crypto';
+import { actorOf, type AppDeps } from '../app';
+import { audit, listAudit } from '../audit';
+import { withTx, type Queryable } from '../db/pool';
+import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
+import { listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx } from '../engine/repo';
+import type { EntityDef } from '../engine/types';
+import { isRecord, UUID_RE } from '../engine/values';
+import { byEntity, byResource, contacts, ENTITIES } from '../entities';
+import type { Router } from '../http/http';
+
+const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function loadSettings(qx: Queryable): Promise<SystemSettings> {
+  const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
+  const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
+  const used = (await qx.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS n FROM file WHERE deleted_at IS NULL')).rows[0].n as number;
+  return {
+    dateFormat: (kv.get('date_format') ?? 'dd.MM.yyyy') as SystemSettings['dateFormat'],
+    defaultCurrency: kv.get('default_currency') ?? 'CHF',
+    defaultCountries: countries,
+    storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
+    storageUsedBytes: Number(used),
+  };
+}
+
+async function loadPreferences(qx: Queryable, userId: string): Promise<UserPreferences> {
+  const theme = (await qx.query('SELECT theme FROM user_preference WHERE user_id = $1', [userId])).rows[0]?.theme ?? 'system';
+  const hiddenModules = (await qx.query('SELECT module_key FROM user_hidden_module WHERE user_id = $1 ORDER BY module_key', [userId])).rows.map((r) => r.module_key);
+  const hiddenTiles = (await qx.query('SELECT tile_key FROM user_hidden_tile WHERE user_id = $1 ORDER BY tile_key', [userId])).rows.map((r) => r.tile_key);
+  const listColumns: UserPreferences['listColumns'] = {};
+  for (const r of (await qx.query('SELECT list_key, column_key, visible, width_px FROM user_list_column WHERE user_id = $1 ORDER BY list_key, position', [userId])).rows) {
+    (listColumns[r.list_key] ??= []).push({ key: r.column_key, visible: r.visible, width: r.width_px });
+  }
+  const listView: UserPreferences['listView'] = {};
+  for (const r of (await qx.query('SELECT list_key, view FROM user_list_view WHERE user_id = $1', [userId])).rows) listView[r.list_key] = r.view;
+  return { theme, hiddenModules, hiddenTiles, listColumns, listView };
+}
+
+const KEY_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
+
+export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
+  /* ------------------------------------------------------------ Benutzer */
+  r.get('/api/v1/users', async (req) => {
+    actorOf(req);
+    return (await db.query('SELECT id, display_name FROM app_user WHERE active ORDER BY display_name')).rows.map((u) => ({ id: u.id, displayName: u.display_name }));
+  });
+
+  /* ------------------------------------------------------------ Nachschlagewerte (R13) */
+  r.get('/api/v1/lookups', async (req) => {
+    actorOf(req);
+    const type = req.query.get('type');
+    if (type) {
+      if (!(type in LOOKUP_TYPES)) throw new ApiError('validation', 'Unbekannter Nachschlagetyp.');
+      return (await db.query('SELECT * FROM lookup_value WHERE type = $1 AND active ORDER BY sort_order, label COLLATE cmx_sort', [type])).rows.map(rowToLookup);
+    }
+    return (await db.query('SELECT * FROM lookup_value ORDER BY type, sort_order, label COLLATE cmx_sort')).rows.map(rowToLookup);
+  });
+  r.post('/api/v1/lookups', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'lookups.write');
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.type !== 'string' || !(b.type in LOOKUP_TYPES) || typeof b.label !== 'string') throw new ApiError('validation', 'Typ und Bezeichnung sind erforderlich.');
+    if (!cleanLabel(b.label)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    return withTx(db, async (tx) => {
+      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string);
+      if (!created) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
+      return value;
+    });
+  });
+  r.patch('/api/v1/lookups/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'lookups.write');
+    const id = req.params.id!;
+    const b = await req.body();
+    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+    if (!isRecord(b) || typeof b.label !== 'string' || !cleanLabel(b.label)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    const label = cleanLabel(b.label);
+    return withTx(db, async (tx) => {
+      const res = await tx.query('UPDATE lookup_value SET label = $2, normalized = $3 WHERE id = $1 RETURNING *', [id, label, normalizeLookupLabel(label)]);
+      if (!res.rows[0]) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+      await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert umbenannt in „${label}“`);
+      return rowToLookup(res.rows[0]);
+    });
+  });
+  r.delete('/api/v1/lookups/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'lookups.delete');
+    const id = req.params.id!;
+    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+    await withTx(db, async (tx) => {
+      const lv = (await tx.query('SELECT label FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!lv) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+      try {
+        await tx.query('DELETE FROM lookup_value WHERE id = $1', [id]);
+      } catch (e) {
+        if ((e as { code?: string }).code === '23503') throw new ApiError('conflict', `„${lv.label}“ wird noch verwendet und kann nicht gelöscht werden.`);
+        throw e;
+      }
+      await audit(tx, actor, 'lookup', id, 'delete', `Auswahlwert „${lv.label}“ gelöscht`);
+    });
+  });
+
+  /* ------------------------------------------------------------ Zusatzfelder (EAV) */
+  const cfRow = (x: Record<string, unknown>): CustomFieldDefinition => ({ id: x.id as string, module: x.module as CustomFieldDefinition['module'], label: x.label as string, type: x.type as CustomFieldDefinition['type'], sortOrder: x.sort_order as number });
+  r.get('/api/v1/custom-fields', async (req) => {
+    actorOf(req);
+    const m = req.query.get('module');
+    if (m !== 'contacts' && m !== 'articles') throw new ApiError('validation', 'Unbekanntes Modul.');
+    return (await db.query('SELECT * FROM custom_field_definition WHERE module = $1 ORDER BY sort_order, label', [m])).rows.map(cfRow);
+  });
+  const saveCf = async (actorReq: Parameters<typeof actorOf>[0], id: string | null) => {
+    const actor = actorOf(actorReq);
+    requirePerm(actor, 'settings.manage');
+    const b = await actorReq.body();
+    if (!isRecord(b) || (b.module !== 'contacts' && b.module !== 'articles') || typeof b.label !== 'string' || !b.label.trim() || !['text', 'number', 'date', 'checkbox'].includes(String(b.type))) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    const sortOrder = Number.isInteger(b.sortOrder) ? (b.sortOrder as number) : 0;
+    return withTx(db, async (tx) => {
+      const res = id
+        ? await tx.query('UPDATE custom_field_definition SET module = $2, label = $3, type = $4, sort_order = $5 WHERE id = $1 RETURNING *', [id, b.module, (b.label as string).trim(), b.type, sortOrder])
+        : await tx.query('INSERT INTO custom_field_definition (id, module, label, type, sort_order) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), b.module, (b.label as string).trim(), b.type, sortOrder]);
+      if (!res.rows[0]) throw new ApiError('not_found', 'Zusatzfeld nicht gefunden.');
+      await audit(tx, actor, 'settings', res.rows[0].id, id ? 'update' : 'create', `Zusatzfeld „${res.rows[0].label}“ gespeichert`);
+      return cfRow(res.rows[0]);
+    });
+  };
+  r.post('/api/v1/custom-fields', (req) => saveCf(req, null));
+  r.put('/api/v1/custom-fields/:id', (req) => {
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Zusatzfeld nicht gefunden.');
+    return saveCf(req, req.params.id!);
+  });
+  r.delete('/api/v1/custom-fields/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Zusatzfeld nicht gefunden.');
+    await withTx(db, async (tx) => {
+      await tx.query('DELETE FROM custom_field_definition WHERE id = $1', [req.params.id]);
+      await audit(tx, actor, 'settings', req.params.id!, 'delete', 'Zusatzfeld gelöscht');
+    });
+  });
+
+  /* ------------------------------------------------------------ Einstellungen (R15), Präferenzen */
+  r.get('/api/v1/settings', async (req) => (actorOf(req), loadSettings(db)));
+  r.patch('/api/v1/settings', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Einstellungen erwartet.');
+    return withTx(db, async (tx) => {
+      if (b.dateFormat !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'date_format'", [b.dateFormat]);
+      if (b.defaultCurrency !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'default_currency'", [b.defaultCurrency]);
+      if (b.storageQuotaBytes !== undefined) {
+        if (!Number.isInteger(b.storageQuotaBytes) || (b.storageQuotaBytes as number) <= 0) throw new ApiError('validation', 'Ungültiges Kontingent.');
+        await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'storage_quota_bytes'", [String(b.storageQuotaBytes)]);
+      }
+      if (b.defaultCountries !== undefined) {
+        if (!Array.isArray(b.defaultCountries) || b.defaultCountries.length > 300) throw new ApiError('validation', 'Ungültige Länderliste.');
+        await tx.query('DELETE FROM default_country');
+        for (const [i, c] of (b.defaultCountries as unknown[]).entries()) {
+          if (!isRecord(c) || typeof c.code !== 'string' || typeof c.name !== 'string' || typeof c.currency !== 'string') throw new ApiError('validation', 'Ungültige Länderliste.');
+          await tx.query('INSERT INTO default_country (code, name, currency, sort_order) VALUES ($1, $2, $3, $4)', [c.code, c.name, c.currency, i]);
+        }
+      }
+      await audit(tx, actor, 'settings', 'system', 'update', 'Systemeinstellungen geändert');
+      return loadSettings(tx);
+    });
+  });
+
+  r.get('/api/v1/me/preferences', async (req) => loadPreferences(db, actorOf(req).user.id));
+  r.patch('/api/v1/me/preferences', async (req) => {
+    const uid = actorOf(req).user.id;
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Präferenzen erwartet.');
+    return withTx(db, async (tx) => {
+      if (b.theme !== undefined) {
+        if (!['light', 'dark', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
+        await tx.query('INSERT INTO user_preference (user_id, theme) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme', [uid, b.theme]);
+      }
+      const keyList = (v: unknown) => {
+        if (!Array.isArray(v) || v.length > 200 || v.some((x) => typeof x !== 'string' || !KEY_RE.test(x))) throw new ApiError('validation', 'Ungültige Liste.');
+        return [...new Set(v as string[])];
+      };
+      if (b.hiddenModules !== undefined) {
+        const keys = keyList(b.hiddenModules);
+        await tx.query('DELETE FROM user_hidden_module WHERE user_id = $1', [uid]);
+        for (const k of keys) await tx.query('INSERT INTO user_hidden_module (user_id, module_key) VALUES ($1, $2)', [uid, k]);
+      }
+      if (b.hiddenTiles !== undefined) {
+        const keys = keyList(b.hiddenTiles);
+        await tx.query('DELETE FROM user_hidden_tile WHERE user_id = $1', [uid]);
+        for (const k of keys) await tx.query('INSERT INTO user_hidden_tile (user_id, tile_key) VALUES ($1, $2)', [uid, k]);
+      }
+      if (b.listColumns !== undefined) {
+        if (!isRecord(b.listColumns)) throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
+        await tx.query('DELETE FROM user_list_column WHERE user_id = $1', [uid]);
+        for (const [listKey, cols] of Object.entries(b.listColumns)) {
+          if (!KEY_RE.test(listKey) || !Array.isArray(cols) || cols.length > 100) throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
+          for (const [i, c] of cols.entries()) {
+            if (!isRecord(c) || typeof c.key !== 'string' || !KEY_RE.test(c.key) || typeof c.visible !== 'boolean' || typeof c.width !== 'number') throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
+            await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(60, Math.round(c.width)))]);
+          }
+        }
+      }
+      if (b.listView !== undefined) {
+        if (!isRecord(b.listView)) throw new ApiError('validation', 'Ungültige Ansicht.');
+        await tx.query('DELETE FROM user_list_view WHERE user_id = $1', [uid]);
+        for (const [k, v] of Object.entries(b.listView)) {
+          if (!KEY_RE.test(k) || (v !== 'list' && v !== 'grid')) throw new ApiError('validation', 'Ungültige Ansicht.');
+          await tx.query('INSERT INTO user_list_view (user_id, list_key, view) VALUES ($1, $2, $3)', [uid, k, v]);
+        }
+      }
+      return loadPreferences(tx, uid);
+    });
+  });
+
+  /* ------------------------------------------------------------ Benachrichtigungen */
+  r.get('/api/v1/me/notifications', async (req): Promise<Notification[]> => {
+    const uid = actorOf(req).user.id;
+    return (await db.query('SELECT * FROM notification WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [uid])).rows.map((n) => ({ id: n.id, at: n.created_at, title: n.title, body: n.body, read: n.read_at !== null, href: n.href }));
+  });
+  r.post('/api/v1/me/notifications/:id/read', async (req) => {
+    const uid = actorOf(req).user.id;
+    const id = req.params.id!;
+    if (id === 'all') await db.query('UPDATE notification SET read_at = now() WHERE user_id = $1 AND read_at IS NULL', [uid]);
+    else if (UUID_RE.test(id)) await db.query('UPDATE notification SET read_at = now() WHERE user_id = $1 AND id = $2 AND read_at IS NULL', [uid, id]);
+    else throw new ApiError('not_found', 'Benachrichtigung nicht gefunden.');
+  });
+
+  /* ------------------------------------------------------------ Globale Suche (rechtegefiltert) */
+  const SEARCHABLE = ['contact', 'article', 'receipt', 'project', 'task', 'ticket', 'file', 'server', 'instance', 'inventory', 'snippet', 'sshkey'];
+  r.get('/api/v1/search', async (req): Promise<SearchHit[]> => {
+    const actor = actorOf(req);
+    const term = (req.query.get('q') ?? '').trim().slice(0, 100);
+    if (term.length < 2) return [];
+    const like = `%${term.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+    const hits: SearchHit[] = [];
+    for (const name of SEARCHABLE) {
+      const def = byEntity.get(name)!;
+      if (!can(actor.user, `${def.module}.read` as never)) continue;
+      const exprs = listExpressions(def as never);
+      const cond = def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
+      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond}) ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, [like, 30 - hits.length]);
+      for (const row of res.rows) hits.push({ entity: def.entity as SearchHit['entity'], id: row.id, title: row.title, subtitle: ENTITY_LABEL[def.entity] ?? def.entity, href: def.href(row.id) });
+      if (hits.length >= 30) break;
+    }
+    return hits;
+  });
+
+  /* ------------------------------------------------------------ Audit */
+  r.get('/api/v1/audit', async (req) => {
+    const actor = actorOf(req);
+    const entity = req.query.get('entity') ?? undefined;
+    const id = req.query.get('id') ?? undefined;
+    // Nur Verlauf von Modulen, die der Benutzer lesen darf; Gesamtprotokoll nur mit settings.manage
+    if (entity) {
+      const def = byEntity.get(entity);
+      if (def) requirePerm(actor, `${def.module}.read`);
+      else if (!can(actor.user, 'settings.manage')) throw new ApiError('forbidden', 'Für diese Aktion fehlt die Berechtigung.');
+    } else requirePerm(actor, 'settings.manage');
+    return listAudit(db, entity, id);
+  });
+
+  /* ------------------------------------------------------------ Papierkorb */
+  r.get('/api/v1/trash', async (req): Promise<TrashEntry[]> => {
+    const actor = actorOf(req);
+    const out: TrashEntry[] = [];
+    for (const def of ENTITIES as EntityDef[]) {
+      if (!can(actor.user, `${def.module}.read` as never)) continue;
+      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at FROM ${q(def.table)} t WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC LIMIT 500`);
+      for (const row of res.rows) out.push({ entity: def.entity, id: row.id, title: row.title, deletedAt: row.deleted_at });
+    }
+    return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  });
+  r.post('/api/v1/trash/:entity/:id/restore', async (req) => {
+    const def = byEntity.get(req.params.entity!);
+    if (!def) throw new ApiError('not_found', 'Unbekannter Typ.');
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Nicht gefunden.');
+    await restoreRecord(db, def as never, req.params.id!, actorOf(req));
+  });
+  r.delete('/api/v1/trash/:entity/:id', async (req) => {
+    const actor = actorOf(req);
+    const def = byEntity.get(req.params.entity!);
+    if (!def) throw new ApiError('not_found', 'Unbekannter Typ.');
+    requirePerm(actor, `${def.module}.delete`);
+    const id = req.params.id!;
+    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Nicht gefunden.');
+    await withTx(db, async (tx) => {
+      const row = (await tx.query(`SELECT ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
+      if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
+      try {
+        await tx.query(`DELETE FROM ${q(def.table)} WHERE id = $1`, [id]);
+      } catch (e) {
+        if ((e as { code?: string }).code === '23503') throw new ApiError('conflict', `„${row.title}“ wird noch von anderen Datensätzen verwendet und kann nicht endgültig gelöscht werden.`);
+        throw e;
+      }
+      await audit(tx, actor, def.entity, id, 'delete', `${row.title} endgültig gelöscht`);
+    });
+  });
+
+  /* ------------------------------------------------------------ Datenportabilität (R17): CSV mit stabilen IDs */
+  r.get('/api/v1/export/:file', async (req) => {
+    const actor = actorOf(req);
+    const m = /^([a-z-]+)\.csv$/.exec(req.params.file!);
+    const def = m ? byResource.get(m[1]!) : undefined;
+    if (!def) throw new ApiError('not_found', 'Unbekannte Ressource.');
+    requirePerm(actor, `${def.module}.export`);
+    const rows: Record<string, unknown>[] = [];
+    for (let page = 1; ; page++) {
+      const res = await listRecords(db, def as never, { page, pageSize: 1000, includeArchived: true }, actor);
+      rows.push(...(res.items as unknown as Record<string, unknown>[]));
+      if (rows.length >= res.total || !res.items.length) break;
+    }
+    const keys = Array.from(new Set(rows.flatMap((x) => Object.keys(x)))).filter((k) => {
+      const v = rows.find((x) => x[k] != null)?.[k];
+      return v == null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => typeof x !== 'object'));
+    });
+    const esc = (v: unknown) => {
+      let s = Array.isArray(v) ? v.join('|') : v == null ? '' : String(v);
+      // Schutz vor Formel-Injektion in Tabellenkalkulationen
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const content = [keys.join(';'), ...rows.map((x) => keys.map((k) => esc(x[k])).join(';'))].join('\n');
+    await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert`);
+    return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content };
+  });
+
+  r.post('/api/v1/import/:file', async (req) => {
+    const actor = actorOf(req);
+    if (req.params.file !== 'contacts.csv') throw new ApiError('validation', 'CSV-Import ist derzeit nur für Kontakte umgesetzt.');
+    requirePerm(actor, 'contacts.import');
+    requirePerm(actor, 'contacts.write');
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.content !== 'string') throw new ApiError('validation', 'CSV-Inhalt fehlt.');
+    const lines = b.content.split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) throw new ApiError('validation', 'Datei ist leer.');
+    if (lines.length > 10_001) throw new ApiError('validation', 'Höchstens 10 000 Zeilen je Import.');
+    const sep = lines[0]!.includes(';') ? ';' : ',';
+    const head = lines[0]!.split(sep).map((h) => h.trim().replace(/^"|"$/g, '').toLowerCase());
+    const idx = (n: string[]) => head.findIndex((h) => n.includes(h));
+    const iFirst = idx(['firstname', 'vorname']);
+    const iLast = idx(['lastname', 'nachname']);
+    const iCompany = idx(['companyname', 'firma', 'organisation']);
+    const iEmail = idx(['email', 'e-mail']);
+    const iPhone = idx(['phone', 'telefon']);
+    if (iFirst < 0 && iLast < 0 && iCompany < 0) throw new ApiError('validation', 'Spalten „Vorname“, „Nachname“ oder „Firma“ fehlen.');
+    return withTx(db, async (tx) => {
+      let created = 0;
+      let skipped = 0;
+      const errors: string[] = [];
+      for (const [n, line] of lines.slice(1).entries()) {
+        const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+        const cell = (i: number) => (i >= 0 ? (cols[i] ?? '').slice(0, 500) : '');
+        const first = cell(iFirst);
+        const last = cell(iLast);
+        const company = cell(iCompany);
+        const email = cell(iEmail);
+        const phone = cell(iPhone);
+        if (!first && !last && !company) {
+          skipped++;
+          continue;
+        }
+        if (email && !emailRe.test(email)) {
+          errors.push(`Zeile ${n + 2}: ungültige E-Mail „${email}“`);
+          continue;
+        }
+        const isPerson = !!(first || last);
+        const data: ContactInput = {
+          kind: isPerson ? 'person' : 'organization',
+          displayName: isPerson ? `${first} ${last}`.trim() : company,
+          firstName: first,
+          lastName: last,
+          companyName: isPerson ? '' : company,
+          legalFormId: null,
+          website: '',
+          foundedOn: null,
+          customerSince: null,
+          customerNumber: '',
+          hrId: '',
+          status: 'active',
+          isMe: false,
+          isOwnCompany: false,
+          vatNumber: '',
+          logoFileId: null,
+          organizationId: null,
+          persons:
+            isPerson || email || phone
+              ? [{ id: randomUUID(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [...(email ? [{ id: randomUUID(), type: 'email' as const, value: email, isDefault: true }] : []), ...(phone ? [{ id: randomUUID(), type: 'phone' as const, value: phone, isDefault: true }] : [])] }]
+              : [],
+          addresses: [],
+          relations: [],
+          categoryIds: [],
+          levelId: null,
+          projectIds: [],
+          activities: [],
+          notes: [],
+          fileIds: [],
+          customFields: [],
+          responsibleUserId: actor.user.id,
+        };
+        await saveRecordTx(tx, contacts, { data }, actor);
+        created++;
+      }
+      await audit(tx, actor, 'contact', 'import', 'import', `${created} Kontakte importiert`);
+      return { created, skipped, errors };
+    });
+  });
+
+  /* ------------------------------------------------------------ Externe Dienste (Phase 6) – ehrlich als nicht angebunden */
+  r.get('/api/v1/integrations/status', async (req): Promise<ExternalServiceStatus[]> => {
+    actorOf(req);
+    return INTEGRATION_SERVICES.map((s) => ({ ...s, state: 'unavailable', detail: 'Adapter noch nicht angebunden (Phase 6).' }));
+  });
+  r.get('/api/v1/backup', async (req) => {
+    requirePerm(actorOf(req), 'backup.read');
+    throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist noch nicht angebunden (Phase 6).');
+  });
+  r.post('/api/v1/backup/run', async (req) => {
+    requirePerm(actorOf(req), 'backup.manage');
+    throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist noch nicht angebunden (Phase 6).');
+  });
+
+  /* ------------------------------------------------------------ Tresor (Entscheidung O14 → Phase 5) */
+  r.get('/api/v1/vault', async (req) => {
+    requirePerm(actorOf(req), 'vault.read');
+    return { configured: false, unlocked: false };
+  });
+  for (const p of ['setup', 'unlock', 'lock']) {
+    r.post(`/api/v1/vault/${p}`, async (req) => {
+      requirePerm(actorOf(req), 'vault.read');
+      throw new ApiError('unavailable', 'Der Tresor wird gemäss Entscheidung O14 in Phase 5 umgesetzt.');
+    });
+  }
+
+}

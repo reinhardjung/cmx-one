@@ -1,54 +1,117 @@
 /**
  * Produktiver HTTP-Adapter (Vertrag: packages/contracts/src/api.ts, REST-Abbildung dort dokumentiert).
- * Backend folgt in Phase 4, Pocket ID/OIDC in Phase 5. Bis dahin liefert jeder Aufruf `unavailable`.
+ * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type ApiErrorCode, type CmxApi, type ListQuery, type ResourceService } from '@cmx/contracts';
+import { ApiError, type ApiErrorCode, type CmxApi, type FileRecord, type ListQuery, type ResourceService } from '@cmx/contracts';
 
-const BASE = '/api/v1';
+export interface HttpApiOptions {
+  /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  /** CSRF-Token (Browser: aus Cookie cmx_csrf). */
+  csrf?: () => string;
+  /** Weiterleitung (Browser: window.location.assign). */
+  navigate?: (url: string) => void;
+}
 
-function csrfToken(): string {
+function cookieCsrf(): string {
+  if (typeof document === 'undefined') return '';
   const m = document.cookie.match(/(?:^|; )cmx_csrf=([^;]+)/);
   return m ? decodeURIComponent(m[1]!) : '';
 }
 
-async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${BASE}${path}`, {
-      method,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(method !== 'GET' ? { 'X-CSRF-Token': csrfToken() } : {}),
-        ...headers,
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
-  }
-  if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => null)) as { code?: ApiErrorCode; message?: string; fieldErrors?: { field: string; message: string }[] } | null;
-  if (!res.ok) {
-    const code: ApiErrorCode =
-      data?.code ?? (res.status === 401 ? 'unauthenticated' : res.status === 403 ? 'forbidden' : res.status === 404 ? 'not_found' : res.status === 409 ? 'conflict' : res.status === 422 ? 'validation' : res.status >= 500 ? 'internal' : 'internal');
-    throw new ApiError(code, data?.message ?? `Fehler ${res.status}`, data?.fieldErrors ?? []);
-  }
-  return data as T;
+function errorFrom(status: number, data: { code?: ApiErrorCode; message?: string; fieldErrors?: { field: string; message: string }[] } | null): ApiError {
+  const code: ApiErrorCode =
+    data?.code ?? (status === 401 ? 'unauthenticated' : status === 403 ? 'forbidden' : status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 422 ? 'validation' : status === 503 ? 'unavailable' : 'internal');
+  return new ApiError(code, data?.message ?? `Fehler ${status}`, data?.fieldErrors ?? []);
 }
 
-const qs = (q: ListQuery) => {
-  const p = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
-  if (q.sort) (p.set('sort', q.sort.field), p.set('dir', q.sort.direction));
-  if (q.search) p.set('q', q.search);
-  if (q.includeArchived) p.set('archived', '1');
-  for (const [k, v] of Object.entries(q.filters ?? {})) if (v) p.set(`f.${k}`, v);
-  return p.toString();
-};
+export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
+  const BASE = `${opts.baseUrl ?? ''}/api/v1`;
+  const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const csrfToken = opts.csrf ?? cookieCsrf;
+  const navigate = opts.navigate ?? ((url: string) => window.location.assign(url));
 
-function resource<T, I>(name: string): ResourceService<T, I> {
+  async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    let res: Response;
+    try {
+      res = await doFetch(`${BASE}${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(method !== 'GET' ? { 'X-CSRF-Token': csrfToken() } : {}),
+          ...headers,
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+    }
+    if (res.status === 204) return undefined as T;
+    const data = (await res.json().catch(() => null)) as { code?: ApiErrorCode; message?: string; fieldErrors?: { field: string; message: string }[] } | null;
+    if (!res.ok) throw errorFrom(res.status, data);
+    return data as T;
+  }
+
+  /** Upload als Rohdaten-Stream: im Browser per XHR (Fortschritt + Abbruch), sonst per fetch. */
+  async function upload(file: File, meta: { area?: string; folderId?: string | null; tagIds?: string[]; links?: string[] }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord> {
+    const p = new URLSearchParams();
+    if (meta.area) p.set('area', meta.area);
+    if (meta.folderId) p.set('folderId', meta.folderId);
+    for (const t of meta.tagIds ?? []) p.append('tag', t);
+    for (const l of meta.links ?? []) p.append('link', l);
+    const url = `${BASE}/files/upload?${p}`;
+    const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-CSRF-Token': csrfToken(), Accept: 'application/json' };
+    if (!opts.fetch && typeof XMLHttpRequest !== 'undefined') {
+      return new Promise<FileRecord>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url);
+        xhr.withCredentials = true;
+        for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+        xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100));
+        xhr.onload = () => {
+          let data: unknown = null;
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            /* leer */
+          }
+          if (xhr.status >= 200 && xhr.status < 300) resolve(data as FileRecord);
+          else reject(errorFrom(xhr.status, data as never));
+        };
+        xhr.onerror = () => reject(new ApiError('unavailable', 'Der Server ist nicht erreichbar.'));
+        xhr.onabort = () => reject(new ApiError('unavailable', 'Upload abgebrochen.'));
+        signal?.addEventListener('abort', () => xhr.abort());
+        onProgress?.(0);
+        xhr.send(file);
+      });
+    }
+    onProgress?.(0);
+    let res: Response;
+    try {
+      res = await doFetch(url, { method: 'POST', credentials: 'same-origin', headers, body: file, signal });
+    } catch {
+      throw new ApiError('unavailable', signal?.aborted ? 'Upload abgebrochen.' : 'Der Server ist nicht erreichbar.');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw errorFrom(res.status, data);
+    onProgress?.(100);
+    return data as FileRecord;
+  }
+
+  const qs = (q: ListQuery) => {
+    const p = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
+    if (q.sort) (p.set('sort', q.sort.field), p.set('dir', q.sort.direction));
+    if (q.search) p.set('q', q.search);
+    if (q.includeArchived) p.set('archived', '1');
+    for (const [k, v] of Object.entries(q.filters ?? {})) if (v) p.set(`f.${k}`, v);
+    return p.toString();
+  };
+
+  function resource<T, I>(name: string): ResourceService<T, I> {
   return {
     list: (q) => call('GET', `/${name}?${qs(q)}`),
     get: (id) => call('GET', `/${name}/${encodeURIComponent(id)}`),
@@ -63,7 +126,6 @@ function resource<T, I>(name: string): ResourceService<T, I> {
   };
 }
 
-export function createHttpApi(): CmxApi {
   return {
     kind: 'http',
     auth: {
@@ -77,12 +139,12 @@ export function createHttpApi(): CmxApi {
       },
       login: async () => {
         // OIDC Authorization Code + PKCE läuft serverseitig (Phase 5). Kein clientseitiger Fallback.
-        window.location.assign('/auth/login');
+        navigate(`${opts.baseUrl ?? ''}/auth/login`);
         return new Promise(() => {});
       },
       logout: async () => {
         await call('POST', '/session/logout');
-        window.location.assign('/');
+        navigate(`${opts.baseUrl ?? ''}/`);
       },
     },
     users: { list: () => call('GET', '/users') },
@@ -96,9 +158,7 @@ export function createHttpApi(): CmxApi {
     handovers: resource('inventory-handovers'),
     files: {
       ...resource('files'),
-      upload: async () => {
-        throw new ApiError('unavailable', 'Datei-Upload wird mit dem Backend (Phase 4) bereitgestellt.');
-      },
+      upload: (file, meta, onProgress, signal) => upload(file, meta, onProgress, signal),
     },
     vault: { state: () => call('GET', '/vault'), setup: (p) => call('POST', '/vault/setup', { passphrase: p }), unlock: (p) => call('POST', '/vault/unlock', { passphrase: p }), lock: () => call('POST', '/vault/lock') },
     projects: resource('projects'),

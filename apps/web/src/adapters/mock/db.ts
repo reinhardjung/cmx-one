@@ -6,7 +6,7 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview } from '@cmx/contracts';
-import * as seed from './seed';
+import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
   /** Künstliche Latenz in ms. */

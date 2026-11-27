@@ -1,6 +1,7 @@
 import {
   companyNameWithLegalForm,
   contactListName,
+  normalizeLookupLabel,
   formatPostalAddress,
   pickBillingAddress,
   type InventoryDevice,
@@ -97,7 +98,8 @@ function Items() {
     { key: 'name', label: 'Bezeichnung', width: 220, render: (i) => i.name },
     { key: 'category', label: 'Kategorie', width: 150, render: (i) => label(i.categoryId) },
     { key: 'serialNumber', label: 'Seriennummer', width: 160, render: (i) => i.serialNumber },
-    { key: 'partStatus', label: 'Status', width: 130, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
+    { key: 'status', label: 'Status', width: 130, render: (i) => label(i.statusId) },
+    { key: 'partStatus', label: 'Status des Teils', width: 150, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
     { key: 'contact', label: 'Kontakt', width: 170, filter: 'none', render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
     { key: 'model', label: 'Modell', width: 150, defaultVisible: false, render: (i) => i.model },
     { key: 'ipAddress', label: 'IP-Adresse', width: 150, defaultVisible: false, render: (i) => i.ipAddress },
@@ -122,7 +124,9 @@ function Items() {
 }
 
 export function InventoryEditor({ id }: { id: string }) {
-  const { api, session } = useApp();
+  const { api, session, lookups } = useApp();
+  /** Vorgabe „Verfügbar“ (Entscheidung O5), sofern in der Nachschlagetabelle vorhanden. */
+  const defaultStatusId = lookups.find((l) => l.type === 'inventory.status' && l.active && l.normalized === normalizeLookupLabel('Verfügbar'))?.id ?? null;
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -135,6 +139,7 @@ export function InventoryEditor({ id }: { id: string }) {
     serialNumber: '',
     description: '',
     conditionId: null,
+    statusId: defaultStatusId,
     partStatus: 'stock',
     contactId: null,
     locationId: null,
@@ -182,8 +187,9 @@ export function InventoryEditor({ id }: { id: string }) {
             {lf('Unterkategorie', 'inventory.subcategory', 'subcategoryId')}
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
             <TextField label="Modell" value={d.model} onChange={(v) => set({ model: v })} disabled={ro} />
+            {lf('Status', 'inventory.status', 'statusId')}
             {lf('Zustand', 'inventory.condition', 'conditionId')}
-            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
+            <SelectField label="Status des Teils" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
           </FormGrid>
         </SectionCard>
         <SectionCard title="Zuordnung">
