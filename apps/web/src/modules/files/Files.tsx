@@ -1,29 +1,21 @@
-import type { FileArea, FileRecord, VaultState } from '@cmx/contracts';
+import type { FileArea, FileRecord } from '@cmx/contracts';
 import {
   Button,
   Dialog,
-  ErrorState,
-  Eye,
-  EyeOff,
   FileDrop,
   FileText,
   FileVideo,
   formatBytes,
-  LoadingState,
-  Lock,
   notify,
-  PageHeader,
   SelectField,
   StatusChip,
   TextField,
-  Unlock,
   useFormat,
-  IconButton,
   type ColumnDef,
 } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage } from '../../app/hooks';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -227,72 +219,5 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
 }
 
 /** Tresor: Einrichtung / gesperrt / entsperrt (Fixture-Referenz). Kryptografie selbst folgt mit dem Backend und ist hier simuliert. */
-export function VaultPage() {
-  const { api } = useApp();
-  const { value, setValue, status, error, reload } = useLoad<VaultState>(() => api.vault.state(), [api]);
-  const [pass, setPass] = useState('');
-  const [pass2, setPass2] = useState('');
-  const [show, setShow] = useState(false);
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<VaultState>) => {
-    setBusy(true);
-    setErr('');
-    try {
-      setValue(await fn());
-      setPass('');
-      setPass2('');
-    } catch (e) {
-      setErr(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (status === 'loading') return <LoadingState />;
-  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
-  const eye = <IconButton icon={show ? EyeOff : Eye} label={show ? 'Passphrase verbergen' : 'Passphrase anzeigen'} size="sm" onPress={() => setShow(!show)} tooltip={false} />;
-  return (
-    <div data-testid="page-vault">
-      <PageHeader title="Tresor" badge={<span className="inline-flex items-center gap-1 text-sm text-[var(--muted)]">{value.unlocked ? <Unlock size={14} aria-hidden /> : <Lock size={14} aria-hidden />}{value.unlocked ? 'Entsperrt' : 'Gesperrt'}</span>} subtitle="Deine Dateien werden auf deinem Gerät verschlüsselt." />
-      <div className="cmx-card p-5 mb-4">
-        <h2 className="font-semibold">Tresorstatus</h2>
-        <p className="mt-2 text-sm font-medium" data-testid="vault-status">
-          {value.unlocked ? 'Entsperrt' : 'Gesperrt'}
-        </p>
-        <p className="text-xs text-[var(--muted)]">{value.unlocked ? 'Der Tresor ist geöffnet. Sperre ihn, wenn Du fertig bist.' : 'Entsperre den Tresor, um Deine Einträge anzuzeigen.'}</p>
-        {value.unlocked ? (
-          <Button className="mt-3" icon={Lock} onPress={() => void run(() => api.vault.lock())} data-testid="vault-lock">
-            Tresor sperren
-          </Button>
-        ) : null}
-      </div>
-      {!value.configured ? (
-        <div className="cmx-card p-6 max-w-md" data-testid="vault-setup">
-          <Lock size={24} aria-hidden />
-          <h2 className="text-xl font-semibold mt-3">Persönlichen Tresor einrichten</h2>
-          <p className="text-sm text-[var(--muted)] mt-2">Pocket ID bestätigt deine Identität. Für den Tresor benötigst du zusätzlich deine eigene Tresor-Passphrase oder den Wiederherstellungsschlüssel.</p>
-          <TextField label="Neue Tresor-Passphrase" className="mt-4" type={show ? 'text' : 'password'} value={pass} onChange={setPass} endContent={eye} autoComplete="new-password" data-testid="vault-pass" />
-          <TextField label="Passphrase wiederholen" className="mt-3" type={show ? 'text' : 'password'} value={pass2} onChange={setPass2} autoComplete="new-password" error={pass2 && pass !== pass2 ? 'Passphrasen stimmen nicht überein.' : undefined} data-testid="vault-pass2" />
-          <p className="text-sm text-[var(--muted)] mt-4">Verwende eine lange, einzigartige Passphrase. Ohne Entsperrdaten und Wiederherstellungsschlüssel können auch Administratoren deine Daten nicht wiederherstellen.</p>
-          {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p> : null}
-          <Button variant="primary" className="mt-4" isPending={busy} isDisabled={!pass || pass !== pass2} onPress={() => void run(() => api.vault.setup(pass))} data-testid="vault-setup-submit">
-            Tresor einrichten
-          </Button>
-        </div>
-      ) : !value.unlocked ? (
-        <div className="cmx-card p-6 max-w-md" data-testid="vault-unlock">
-          <h2 className="text-xl font-semibold">Tresor entsperren</h2>
-          <TextField label="Tresor-Passphrase" className="mt-4" type={show ? 'text' : 'password'} value={pass} onChange={setPass} endContent={eye} autoComplete="current-password" data-testid="vault-unlock-pass" />
-          {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p> : null}
-          <Button variant="primary" className="mt-4" isPending={busy} isDisabled={!pass} onPress={() => void run(() => api.vault.unlock(pass))} data-testid="vault-unlock-submit">
-            Entsperren
-          </Button>
-        </div>
-      ) : (
-        <div className="cmx-card p-6 text-sm text-[var(--muted)]" data-testid="vault-content">
-          Der Tresor ist leer. Ablage verschlüsselter Einträge folgt mit dem Datei-Backend (Phase 4) – die Clientverschlüsselung ist in der Frontend Edition simuliert.
-        </div>
-      )}
-    </div>
-  );
-}
+
+export { VaultPage } from './Vault';

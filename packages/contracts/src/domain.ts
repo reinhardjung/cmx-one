@@ -426,9 +426,66 @@ export interface Folder {
   area: FileArea;
 }
 
-export interface VaultState {
-  configured: boolean;
-  unlocked: boolean;
+/* =========================================================================================
+ * Tresor und Zugangsdaten (Entscheidungen O10/O14, 27.11.2026)
+ * Serverseitig verschlüsselt (Schlüssel je Benutzer, verpackt mit dem Instanzschlüssel).
+ * Lesen: Besitzer und Admins (Admin-Zugriff wird protokolliert); Zugangsdaten zusätzlich gezielt freigegeben.
+ * ======================================================================================= */
+
+export type VaultItemKind = 'note' | 'file';
+
+export interface VaultItem {
+  id: Id;
+  version: number;
+  kind: VaultItemKind;
+  title: string;
+  ownerUserId: Id;
+  /** Nur bei Dateien */
+  mimeType: string | null;
+  sizeBytes: number | null;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+export interface VaultNote extends VaultItem {
+  kind: 'note';
+  text: string;
+}
+
+export interface VaultNoteInput {
+  title: string;
+  text: string;
+}
+
+export interface Credential extends RecordMeta {
+  title: string;
+  serverId: Id | null;
+  instanceId: Id | null;
+  username: string;
+  /** URL oder Host */
+  address: string;
+  port: number | null;
+  notes: string;
+  ownerUserId: Id;
+  /** Gezielte Freigaben (nur Lesen) – nur der Besitzer ändert sie */
+  sharedWithUserIds: Id[];
+  /** Passwort hinterlegt? Der Wert selbst kommt nur über reveal() und wird protokolliert. */
+  hasPassword: boolean;
+  /** Darf der angemeldete Benutzer bearbeiten (nur Besitzer)? */
+  canEdit: boolean;
+}
+
+export interface CredentialInput {
+  title: string;
+  serverId: Id | null;
+  instanceId: Id | null;
+  username: string;
+  address: string;
+  port: number | null;
+  notes: string;
+  sharedWithUserIds: Id[];
+  /** Neues Passwort; null = unverändert, '' = entfernen */
+  password: string | null;
 }
 
 /* =========================================================================================

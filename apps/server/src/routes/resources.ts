@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx } from '../db/pool';
-import { archiveRecord, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord } from '../engine/repo';
+import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord } from '../engine/repo';
+import { decField } from '../auth/keys';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import { contacts, ENTITIES } from '../entities';
+import { contacts, credentials, ENTITIES } from '../entities';
 import type { Req, Router } from '../http/http';
 
 export function parseListQuery(qs: URLSearchParams): ListQuery {
@@ -73,6 +74,25 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'contact', id, 'update', `Videokonferenz (${minutes} min) erfasst`);
       const [rec] = await loadRecords<Contact>(tx, contacts as never, [id], actor);
       return rec;
+    });
+  });
+
+  /* O10/O14: Passwort nur auf ausdrücklichen Abruf, jeder Abruf protokolliert */
+  r.post('/api/v1/credentials/:id/reveal', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'credentials.read');
+    const id = validId(req.params.id!);
+    const body = await req.body();
+    const purpose = isRecord(body) && body.purpose === 'copy' ? 'copy' : 'show';
+    return withTx(db, async (tx) => {
+      await checkRowAccess(tx, credentials as never, id, actor, 'read');
+      const row = (await tx.query('SELECT title, owner_user_id, password_enc FROM credential WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+      if (!row) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+      if (!actor.keys) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+      const password = decField(await actor.keys.userKey(tx, row.owner_user_id), 'credential', 'password', id, row.password_enc);
+      const who = row.owner_user_id === actor.user.id ? '' : actor.user.role === 'admin' ? ' (Admin-Zugriff)' : ' (Freigabe)';
+      await audit(tx, actor, 'credential', id, 'access', `Passwort von „${row.title}“ ${purpose === 'copy' ? 'kopiert' : 'angezeigt'}${who}`);
+      return { password };
     });
   });
 

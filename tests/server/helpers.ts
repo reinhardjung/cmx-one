@@ -49,7 +49,7 @@ export interface TestServer {
 export async function startServer(overrides: Partial<ServerConfig> = {}, existing?: Db): Promise<TestServer> {
   const db = existing ?? (await freshDb()).db;
   const storageDir = await mkdtemp(join(tmpdir(), 'cmx-storage-'));
-  const config = { ...loadConfig({ CMX_DATABASE_URL: 'postgres://unused', NODE_ENV: 'test', CMX_DEV_LOGIN: '1', CMX_COOKIE_SECURE: 'false', CMX_PUBLIC_ORIGIN: ORIGIN }), storageDir, maxUploadBytes: 1024 * 1024, ...overrides };
+  const config = { ...loadConfig({ CMX_DATABASE_URL: 'postgres://unused', NODE_ENV: 'test', CMX_DEV_LOGIN: '1', CMX_COOKIE_SECURE: 'false', CMX_PUBLIC_ORIGIN: ORIGIN }), storageDir, maxUploadBytes: 1024 * 1024, instanceKey: randomBytes(32), ...overrides };
   const app = createApp({ db, config, log: () => undefined });
   const server = createServer((req, res) => void app(req, res));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

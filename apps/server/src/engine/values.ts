@@ -59,6 +59,8 @@ export function toDb(col: Col, v: unknown, path: string, errs: FieldError[]): un
       if (v === null || v === '') return null;
       if (typeof v !== 'string' || !isIP(v.trim())) return fail('Ungültige IP-Adresse.');
       return v.trim();
+    case 'bytes':
+      return fail('Feld ist nicht beschreibbar.');
   }
 }
 
@@ -79,6 +81,8 @@ export function fromDb(col: Col, v: unknown): unknown {
       return v == null ? null : Number(v);
     case 'bool':
       return Boolean(v);
+    case 'bytes':
+      return v ?? null;
   }
 }
 

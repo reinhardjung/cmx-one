@@ -20,7 +20,7 @@ import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx } from '../engine/repo';
+import { accessSql, checkRowAccess, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
@@ -244,7 +244,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
   });
 
   /* ------------------------------------------------------------ Globale Suche (rechtegefiltert) */
-  const SEARCHABLE = ['contact', 'article', 'receipt', 'project', 'task', 'ticket', 'file', 'server', 'instance', 'inventory', 'snippet', 'sshkey'];
+  const SEARCHABLE = ['contact', 'article', 'receipt', 'project', 'task', 'ticket', 'file', 'server', 'instance', 'inventory', 'snippet', 'sshkey', 'credential'];
   r.get('/api/v1/search', async (req): Promise<SearchHit[]> => {
     const actor = actorOf(req);
     const term = (req.query.get('q') ?? '').trim().slice(0, 100);
@@ -256,7 +256,9 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
       if (!can(actor.user, `${def.module}.read` as never)) continue;
       const exprs = listExpressions(def as never);
       const cond = def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
-      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond}) ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, [like, 30 - hits.length]);
+      const params: unknown[] = [like, 30 - hits.length];
+      const acc = accessSql(def as never, actor, 'read', params);
+      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond})${acc ? ` AND ${acc}` : ''} ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, params);
       for (const row of res.rows) hits.push({ entity: def.entity as SearchHit['entity'], id: row.id, title: row.title, subtitle: ENTITY_LABEL[def.entity] ?? def.entity, href: def.href(row.id) });
       if (hits.length >= 30) break;
     }
@@ -283,7 +285,9 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     const out: TrashEntry[] = [];
     for (const def of ENTITIES as EntityDef[]) {
       if (!can(actor.user, `${def.module}.read` as never)) continue;
-      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at FROM ${q(def.table)} t WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC LIMIT 500`);
+      const params: unknown[] = [];
+      const acc = accessSql(def as never, actor, 'read', params);
+      const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at FROM ${q(def.table)} t WHERE t.deleted_at IS NOT NULL${acc ? ` AND ${acc}` : ''} ORDER BY t.deleted_at DESC LIMIT 500`, params);
       for (const row of res.rows) out.push({ entity: def.entity, id: row.id, title: row.title, deletedAt: row.deleted_at });
     }
     return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
@@ -302,6 +306,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     const id = req.params.id!;
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Nicht gefunden.');
     await withTx(db, async (tx) => {
+      await checkRowAccess(tx, def as never, id, actor, 'write');
       const row = (await tx.query(`SELECT ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
       if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
       try {
@@ -320,6 +325,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     const m = /^([a-z-]+)\.csv$/.exec(req.params.file!);
     const def = m ? byResource.get(m[1]!) : undefined;
     if (!def) throw new ApiError('not_found', 'Unbekannte Ressource.');
+    if (def.entity === 'credential') throw new ApiError('validation', 'Zugangsdaten werden nicht exportiert.');
     requirePerm(actor, `${def.module}.export`);
     const rows: Record<string, unknown>[] = [];
     for (let page = 1; ; page++) {
@@ -436,17 +442,5 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     requirePerm(actorOf(req), 'backup.manage');
     throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist noch nicht angebunden (Phase 6).');
   });
-
-  /* ------------------------------------------------------------ Tresor (Entscheidung O14 → Phase 5) */
-  r.get('/api/v1/vault', async (req) => {
-    requirePerm(actorOf(req), 'vault.read');
-    return { configured: false, unlocked: false };
-  });
-  for (const p of ['setup', 'unlock', 'lock']) {
-    r.post(`/api/v1/vault/${p}`, async (req) => {
-      requirePerm(actorOf(req), 'vault.read');
-      throw new ApiError('unavailable', 'Der Tresor wird gemäss Entscheidung O14 in Phase 5 umgesetzt.');
-    });
-  }
 
 }

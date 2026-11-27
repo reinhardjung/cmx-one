@@ -99,6 +99,6 @@ export interface AuditEntry {
   actorName: string;
   entity: string;
   entityId: Id;
-  action: 'create' | 'update' | 'delete' | 'restore' | 'archive' | 'login' | 'logout' | 'export' | 'import';
+  action: 'create' | 'update' | 'delete' | 'restore' | 'archive' | 'login' | 'logout' | 'export' | 'import' | 'access';
   summary: string;
 }

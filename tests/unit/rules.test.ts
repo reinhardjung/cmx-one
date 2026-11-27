@@ -87,10 +87,13 @@ describe('Sicherheit & Nachschlagewerte', () => {
   it('Normalisierung für Duplikatprüfung', () => {
     expect(normalizeLookupLabel('  Neu   Kunde ')).toBe(normalizeLookupLabel('neu kunde'));
   });
-  it('Rollen: Leser darf nicht schreiben, Mitarbeitende keine Zugangsdaten ändern', () => {
+  it('Rollen: Leser darf nicht schreiben; Zugangsdaten: Mitglieder eigene (O14), Leser keine', () => {
     expect(permissionsForRole('readonly')).not.toContain('contacts.write');
     expect(permissionsForRole('member')).toContain('contacts.write');
-    expect(permissionsForRole('member')).not.toContain('credentials.write');
+    // Mitglieder verwalten eigene Zugangsdaten; Besitz/Freigabe prüft der Server je Datensatz (tests/server/vault.test.ts)
+    expect(permissionsForRole('member')).toContain('credentials.write');
+    expect(permissionsForRole('member')).not.toContain('credentials.manage');
+    expect(permissionsForRole('readonly').some((p) => p.startsWith('credentials.'))).toBe(false);
     expect(permissionsForRole('admin')).toContain('settings.manage');
   });
 });

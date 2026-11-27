@@ -114,9 +114,13 @@ test('R15: Datumsformat systemweit und Dashboard-Konfiguration', async ({ page }
 test('Tastatur: Sprunglink und Bedienung ohne Maus', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await waitList(page);
-  await page.locator('body').focus();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Zum Inhalt springen' })).toBeFocused();
+  // Erst wenn alle Anfragen (Sitzung, Nachschlagewerte, Benachrichtigungen) fertig sind, ist der Fokus stabil
+  await page.waitForLoadState('networkidle');
+  await expect(async () => {
+    await page.locator('body').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Zum Inhalt springen' })).toBeFocused({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Control+k');
   await page.keyboard.type('Sommer');
   await expect(page.getByTestId('search-results').first()).toContainText('Alex Sommer');

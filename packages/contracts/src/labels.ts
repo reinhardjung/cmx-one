@@ -28,6 +28,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   sshkey: 'SSH-Schlüssel',
   bankaccount: 'Bankkonto',
   transaction: 'Buchung',
+  credential: 'Zugangsdaten',
 };
 
 /** Footer-Dienste (Entscheidung O8, 27.11.2026 bestätigt). */

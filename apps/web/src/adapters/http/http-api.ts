@@ -63,10 +63,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     if (meta.folderId) p.set('folderId', meta.folderId);
     for (const t of meta.tagIds ?? []) p.append('tag', t);
     for (const l of meta.links ?? []) p.append('link', l);
-    const url = `${BASE}/files/upload?${p}`;
+    return rawUpload<FileRecord>(`${BASE}/files/upload?${p}`, file, onProgress, signal);
+  }
+
+  async function rawUpload<T>(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-CSRF-Token': csrfToken(), Accept: 'application/json' };
     if (!opts.fetch && typeof XMLHttpRequest !== 'undefined') {
-      return new Promise<FileRecord>((resolve, reject) => {
+      return new Promise<T>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', url);
         xhr.withCredentials = true;
@@ -79,7 +82,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
           } catch {
             /* leer */
           }
-          if (xhr.status >= 200 && xhr.status < 300) resolve(data as FileRecord);
+          if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
           else reject(errorFrom(xhr.status, data as never));
         };
         xhr.onerror = () => reject(new ApiError('unavailable', 'Der Server ist nicht erreichbar.'));
@@ -99,7 +102,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     const data = await res.json().catch(() => null);
     if (!res.ok) throw errorFrom(res.status, data);
     onProgress?.(100);
-    return data as FileRecord;
+    return data as T;
   }
 
   const qs = (q: ListQuery) => {
@@ -163,7 +166,27 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       ...resource('files'),
       upload: (file, meta, onProgress, signal) => upload(file, meta, onProgress, signal),
     },
-    vault: { state: () => call('GET', '/vault'), setup: (p) => call('POST', '/vault/setup', { passphrase: p }), unlock: (p) => call('POST', '/vault/unlock', { passphrase: p }), lock: () => call('POST', '/vault/lock') },
+    vault: {
+      list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
+      getNote: (id) => call('GET', `/vault/notes/${encodeURIComponent(id)}`),
+      saveNote: (cmd) =>
+        cmd.id
+          ? call('PUT', `/vault/notes/${encodeURIComponent(cmd.id)}`, { data: cmd.data }, cmd.expectedVersion !== undefined ? { 'If-Match': String(cmd.expectedVersion) } : {})
+          : call('POST', '/vault/notes', { data: cmd.data }),
+      upload: (file, onProgress, signal) => rawUpload(`${BASE}/vault/files`, file, onProgress, signal),
+      download: async (id) => {
+        let res: Response;
+        try {
+          res = await doFetch(`${BASE}/vault/files/${encodeURIComponent(id)}/content`, { credentials: 'same-origin' });
+        } catch {
+          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+        }
+        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+        return res.blob();
+      },
+      remove: (id, v) => call('DELETE', `/vault/items/${encodeURIComponent(id)}`, undefined, v !== undefined ? { 'If-Match': String(v) } : {}),
+    },
+    credentials: { ...resource('credentials'), reveal: (id, purpose) => call('POST', `/credentials/${encodeURIComponent(id)}/reveal`, { purpose }) },
     projects: resource('projects'),
     tasks: resource('tasks'),
     tickets: resource('tickets'),

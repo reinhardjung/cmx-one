@@ -33,4 +33,11 @@ npm run typecheck && npm test && npm run test:server && npm run test:e2e && npm 
 
 Struktur: `packages/contracts` (Verträge, Fachregeln, CAMT), `packages/core` (CMX Core Designsystem), `packages/fixtures` (synthetische Testdaten), `apps/web` (Shell + Module, Mock-/HTTP-Adapter), `apps/server` (Backend, SQL-Migrationen), `tests/` (Unit, Vertrag, Server, E2E, visuelle Referenzen), `docs/` (Phasenberichte), `docs/STATUS.md` (Phasenstatus).
 
-Serverkonfiguration ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`): `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_TRUST_PROXY` u. a. `CMX_DEV_LOGIN` ist nur für Entwicklung/Test und im Produktionsmodus gesperrt.
+Anmeldung über Pocket ID gegen eine isolierte Testinstanz (Phase 5):
+
+```bash
+scripts/pocketid-test.sh up      # eigener Wegwerf-Container nur für Tests (127.0.0.1:1412), getrennt von jeder bestehenden Installation
+npm run test:e2e:oidc            # richtet Testbenutzer/Client per Admin-API ein, Server ohne Entwicklungsanmeldung
+```
+
+Serverkonfiguration ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`): `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_TRUST_PROXY`, `CMX_OIDC_ISSUER`, `CMX_OIDC_CLIENT_ID`, `CMX_OIDC_CLIENT_SECRET(_FILE)`, `CMX_OIDC_GROUP_ADMIN|MEMBER|READONLY`, `CMX_INSTANCE_KEY(_FILE)` u. a. Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. Den Instanzschlüssel getrennt von Datenbank-Backups sichern – ohne ihn sind Tresor und Zugangsdaten nicht lesbar.

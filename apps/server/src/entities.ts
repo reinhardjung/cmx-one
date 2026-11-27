@@ -17,6 +17,8 @@ import {
   type Article,
   type ArticleInput,
   type BankAccount,
+  type Credential,
+  type CredentialInput,
   type BankAccountInput,
   type Contact,
   type ContactInput,
@@ -49,6 +51,8 @@ import {
   type TicketInput,
 } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
+import { audit } from './audit';
+import { decField, encField } from './auth/keys';
 import type { Col, EntityDef } from './engine/types';
 
 /* ------------------------------------------------------------------ SQL-Hilfen */
@@ -691,6 +695,98 @@ export const sshKeys: EntityDef<SshPublicKey, SshPublicKeyInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, servers, instances, snippets, sshKeys] as unknown as EntityDef[];
+
+/* ================================================================== Zugangsdaten (O10/O14) */
+type CredRow = Credential & { _username: Buffer | null; _password: Buffer | null; _address: Buffer | null; _notes: Buffer | null };
+const CRED_FIELDS = [
+  ['username', '_username', 'username_enc'],
+  ['address', '_address', 'address_enc'],
+  ['notes', '_notes', 'notes_enc'],
+] as const;
+
+export const credentials: EntityDef<Credential, CredentialInput> = {
+  resource: 'credentials',
+  entity: 'credential',
+  module: 'credentials',
+  table: 'credential',
+  cols: [
+    text('title', 'title'),
+    ref('serverId', 'server_id'),
+    ref('instanceId', 'instance_id'),
+    int('port', 'port'),
+    { f: 'ownerUserId', c: 'owner_user_id', t: 'uuid', readOnly: true },
+    { f: '_username', c: 'username_enc', t: 'bytes', readOnly: true },
+    { f: '_password', c: 'password_enc', t: 'bytes', readOnly: true },
+    { f: '_address', c: 'address_enc', t: 'bytes', readOnly: true },
+    { f: '_notes', c: 'notes_enc', t: 'bytes', readOnly: true },
+  ],
+  sets: [{ f: 'sharedWithUserIds', table: 'credential_share', fk: 'credential_id', vc: 'user_id', t: 'uuid' }],
+  listExpr: {
+    target: `coalesce((SELECT s.name FROM server s WHERE s.id = t.server_id), (SELECT i.name FROM instance i WHERE i.id = t.instance_id), '')`,
+    owner: userNameOf('t.owner_user_id'),
+  },
+  searchKeys: ['title'],
+  titleExpr: 't.title',
+  title: (c) => c.title,
+  href: (id) => `#/credentials?module=server&id=${id}`,
+  /** Lesen: Besitzer, Freigabe, Admins. Ändern: nur Besitzer. */
+  rowAccess: (actor, mode) =>
+    mode === 'write' ? 't.owner_user_id = $UID' : actor.user.role === 'admin' ? null : '(t.owner_user_id = $UID OR EXISTS (SELECT 1 FROM credential_share cs WHERE cs.credential_id = t.id AND cs.user_id = $UID))',
+  async decorate(recs, { tx, actor }) {
+    const rows = recs as unknown as CredRow[];
+    const keys = new Map<string, Buffer>();
+    for (const r of rows) {
+      if (!actor.keys) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+      if (!keys.has(r.ownerUserId)) keys.set(r.ownerUserId, await actor.keys.userKey(tx, r.ownerUserId));
+      const k = keys.get(r.ownerUserId)!;
+      const rec = r as unknown as Record<string, unknown>;
+      for (const [f, hidden, col] of CRED_FIELDS) {
+        rec[f] = decField(k, 'credential', col.replace('_enc', ''), r.id, rec[hidden] as Buffer | null);
+        delete rec[hidden];
+      }
+      r.hasPassword = !!r._password;
+      delete rec._password;
+      r.canEdit = r.ownerUserId === actor.user.id;
+    }
+    const foreign = rows.filter((r) => r.ownerUserId !== actor.user.id && !r.sharedWithUserIds.includes(actor.user.id));
+    if (foreign.length && actor.user.role === 'admin') {
+      await audit(tx, actor, 'credential', foreign.length === 1 ? foreign[0]!.id : 'liste', 'access', `Admin-Zugriff auf ${foreign.length} fremde Zugangsdaten: ${foreign.map((r) => r.title).join(', ').slice(0, 300)}`);
+    }
+  },
+  async validate(c, existing, { tx, actor }) {
+    const e = required(typeof c.title === 'string' && !!c.title.trim(), 'title', 'Bezeichnung ist erforderlich.');
+    for (const f of ['username', 'address', 'notes'] as const) {
+      if (c[f] !== undefined && c[f] !== null && typeof c[f] !== 'string') e.push({ field: f, message: 'Text erwartet.' });
+      else if ((c[f] ?? '').length > 10_000) e.push({ field: f, message: 'Text ist zu lang.' });
+    }
+    if (c.password !== undefined && c.password !== null && (typeof c.password !== 'string' || c.password.length > 4096)) e.push({ field: 'password', message: 'Ungültiges Passwort.' });
+    if (c.serverId && c.instanceId) e.push({ field: 'instanceId', message: 'Entweder Server oder Instanz zuordnen.' });
+    if (c.port != null && (c.port < 1 || c.port > 65535)) e.push({ field: 'port', message: 'Port 1–65535.' });
+    const owner = existing?.ownerUserId ?? actor.user.id;
+    const shares = c.sharedWithUserIds ?? [];
+    if (shares.includes(owner)) e.push({ field: 'sharedWithUserIds', message: 'Der Besitzer braucht keine Freigabe.' });
+    if (shares.length) {
+      const ok = await tx.query('SELECT count(*)::int AS n FROM app_user WHERE id = ANY($1::uuid[]) AND active', [shares]);
+      if (ok.rows[0].n !== shares.length) e.push({ field: 'sharedWithUserIds', message: 'Freigabe nur für aktive Benutzer.' });
+    }
+    return e;
+  },
+  async prepare(c, existing, { tx, actor, recordId }) {
+    if (!actor.keys) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+    const owner = existing?.ownerUserId ?? actor.user.id;
+    const k = await actor.keys.userKey(tx, owner);
+    const out: Record<string, unknown> = {};
+    for (const [f, , col] of CRED_FIELDS) out[col] = encField(k, 'credential', col.replace('_enc', ''), recordId, (c[f] as string | undefined) ?? '');
+    if (c.password !== null && c.password !== undefined) out.password_enc = encField(k, 'credential', 'password', recordId, c.password);
+    if (!existing) out.owner_user_id = owner;
+    return out;
+  },
+  duplicate: (d) => {
+    d.title = `${String(d.title)} (Kopie)`;
+    d.password = null;
+  },
+};
+
+export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

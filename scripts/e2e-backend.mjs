@@ -4,6 +4,7 @@
  * (tests/e2e/helpers.ts). Startet anschliessend den Server im Entwicklungsmodus.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 
 const BASE = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
@@ -15,6 +16,8 @@ const env = {
   CMX_DEV_LOGIN: '1',
   CMX_COOKIE_SECURE: 'false',
   CMX_STORAGE_DIR: 'var/e2e-storage',
+  // zufälliger Instanzschlüssel je Lauf (Tresor/Zugangsdaten), nie gespeichert
+  CMX_INSTANCE_KEY: randomBytes(32).toString('base64'),
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

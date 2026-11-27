@@ -120,7 +120,7 @@ export async function loadRecords<T extends RecordMeta>(qx: Queryable, def: Enti
 /** Erlaubte Filter-/Sortierschlüssel: skalare Spalten + entitätsspezifische Ausdrücke. Unbekannte Schlüssel werden abgewiesen. */
 export function listExpressions(def: EntityDef<never, never>): Record<string, string> {
   const m: Record<string, string> = { id: 't.id::text', createdAt: "to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')", updatedAt: "to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')" };
-  for (const c of def.cols) m[c.f] = c.t === 'text' || c.t === 'textnull' ? `t.${q(c.c)}::text` : `t.${q(c.c)}::text`;
+  for (const c of def.cols) if (!c.f.startsWith('_') && c.t !== 'bytes') m[c.f] = `t.${q(c.c)}::text`;
   return { ...m, ...(def.listExpr ?? {}) };
 }
 
@@ -134,6 +134,8 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
   const where: string[] = ['t.deleted_at IS NULL'];
   const params: unknown[] = [];
   if (!query.includeArchived) where.push('NOT t.archived');
+  const acc = accessSql(def as never, actor, 'read', params);
+  if (acc) where.push(acc);
   for (const [k, v] of Object.entries(query.filters ?? {})) {
     if (typeof v !== 'string' || !v.trim()) continue;
     const e = exprs[k];
@@ -162,6 +164,7 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
 export async function getRecord<T extends RecordMeta>(qx: Queryable, def: EntityDef<T, never>, id: string, actor: Actor): Promise<T> {
   requirePerm(actor, `${def.module}.read`);
   if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  await checkRowAccess(qx, def as never, id, actor, 'read');
   const [rec] = await loadRecords(qx, def, [id], actor);
   if (!rec) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   return rec;
@@ -328,14 +331,35 @@ async function writeCustomFields(tx: Tx, module: 'contacts' | 'articles', record
   for (const r of rows) await tx.query('INSERT INTO custom_field_value (field_id, record_id, value_text, value_num, value_date, value_bool) VALUES ($1, $2, $3, $4, $5, $6)', [r[0], recordId, r[1], r[2], r[3], r[4]]);
 }
 
+/** Datensatzrecht als SQL-Bedingung (mit gebundenem Parameter für den Benutzer) oder null. */
+export function accessSql(def: EntityDef<never, never>, actor: Actor, mode: 'read' | 'write', params: unknown[]): string | null {
+  const cond = def.rowAccess?.(actor, mode);
+  if (!cond) return null;
+  params.push(actor.user.id);
+  return `(${cond.replaceAll('$UID', `$${params.length}::uuid`)})`;
+}
+
+/** Prüft Sicht- und ggf. Schreibrecht auf einen Datensatz: unsichtbar → 404, nur lesbar → 403. */
+export async function checkRowAccess(qx: Queryable, def: EntityDef<never, never>, id: string, actor: Actor, mode: 'read' | 'write'): Promise<void> {
+  if (!def.rowAccess) return;
+  for (const m of mode === 'write' ? (['read', 'write'] as const) : (['read'] as const)) {
+    const params: unknown[] = [id];
+    const cond = accessSql(def, actor, m, params);
+    if (!cond) continue;
+    const r = await qx.query(`SELECT 1 FROM ${q(def.table)} t WHERE t.id = $1 AND ${cond}`, params);
+    if (!r.rowCount) throw m === 'read' ? new ApiError('not_found', 'Datensatz nicht gefunden.') : new ApiError('forbidden', 'Nur der Besitzer darf diesen Datensatz ändern.');
+  }
+}
+
 export function requirePerm(actor: Actor, perm: string): void {
   if (!can(actor.user, perm as never)) throw new ApiError('forbidden', 'Für diese Aktion fehlt die Berechtigung.');
 }
 
-async function lockRow(tx: Tx, def: EntityDef<never, never>, id: string): Promise<{ version: number; deleted: boolean }> {
+async function lockRow(tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor): Promise<{ version: number; deleted: boolean }> {
   if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   const r = await tx.query(`SELECT version, deleted_at FROM ${q(def.table)} WHERE id = $1 FOR UPDATE`, [id]);
   if (!r.rows[0]) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  await checkRowAccess(tx, def, id, actor, 'write');
   return { version: r.rows[0].version, deleted: r.rows[0].deleted_at !== null };
 }
 
@@ -358,7 +382,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const anyDef = def as unknown as EntityDef<never, never>;
   let existing: T | null = null;
   if (cmd.id) {
-    const lock = await lockRow(tx, anyDef, cmd.id);
+    const lock = await lockRow(tx, anyDef, cmd.id, actor);
     if (lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
     if (cmd.expectedVersion === undefined && opts.requireVersion) throw new ApiError('conflict', 'Versionsangabe (If-Match) fehlt.');
     if (cmd.expectedVersion !== undefined && lock.version !== cmd.expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
@@ -377,12 +401,13 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true);
   errs.push(...(await checkLookupTypes(tx, refs)));
-  if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, { tx, actor })));
+  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
+  const ctx = { tx, actor, recordId: id };
+  if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 
-  const extra = (await def.prepare?.(data as I, existing, { tx, actor })) ?? {};
+  const extra = (await def.prepare?.(data as I, existing, ctx)) ?? {};
   const values: Row = { ...main, ...extra };
-  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
   if (existing) {
     const keys = Object.keys(values);
     await tx.query(
@@ -400,7 +425,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
 
   let [rec] = (await loadRecords(tx, anyDef, [id], actor)) as unknown as T[];
   if (def.after) {
-    await def.after(rec!, data as I, existing, { tx, actor });
+    await def.after(rec!, data as I, existing, ctx);
     [rec] = (await loadRecords(tx, anyDef, [id], actor)) as unknown as T[];
   }
   await audit(tx, actor, def.entity, id, existing ? 'update' : 'create', `${def.title(rec!)} ${existing ? 'geändert' : 'angelegt'}`);
@@ -416,7 +441,7 @@ export async function saveRecord<T extends RecordMeta, I>(db: Db, def: EntityDef
 async function touch(db: Db, def: EntityDef<never, never>, id: string, actor: Actor, perm: string, set: string, expectedVersion: number | undefined, action: 'delete' | 'restore' | 'archive', summary: (title: string) => string, mustBeDeleted?: boolean): Promise<RecordMeta> {
   requirePerm(actor, perm);
   return withTx(db, async (tx) => {
-    const lock = await lockRow(tx, def, id);
+    const lock = await lockRow(tx, def, id, actor);
     if (expectedVersion !== undefined && lock.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
     if (mustBeDeleted === true && !lock.deleted) throw new ApiError('validation', 'Datensatz liegt nicht im Papierkorb.');
     if (mustBeDeleted === false && lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');

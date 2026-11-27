@@ -26,6 +26,7 @@ export interface Req {
   sessionKind: 'oidc' | 'dev' | null;
   sessionExpiresAt: string | null;
   body: () => Promise<unknown>;
+  keys: import('../auth/keys').KeyRing;
 }
 
 /** Spezialantworten (CSV-Download, Datei-Stream, Weiterleitung). Alles andere wird als JSON gesendet. */

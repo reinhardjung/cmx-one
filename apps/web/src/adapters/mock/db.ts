@@ -5,7 +5,7 @@
  * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview } from '@cmx/contracts';
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -49,6 +49,7 @@ export type Collections = {
   instances: typeof seed.instances;
   snippets: typeof seed.snippets;
   sshKeys: typeof seed.sshKeys;
+  credentials: Credential[];
 };
 
 export interface DbState {
@@ -63,7 +64,10 @@ export interface DbState {
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   counters: { inventory: number; receipt: Record<string, number> };
-  vault: { configured: boolean; unlocked: boolean; hash: string | null };
+  /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
+  vault: (VaultItem & { text?: string; contentB64?: string })[];
+  /** Passwörter der Zugangsdaten (nie Teil des Datensatzes, nur über reveal) */
+  credentialSecrets: Record<string, string>;
   backup: BackupOverview;
 }
 
@@ -88,6 +92,13 @@ export function initialState(): DbState {
       instances: seed.instances,
       snippets: seed.snippets,
       sshKeys: seed.sshKeys,
+      credentials: [
+        {
+          id: seed.sid(30, 1), version: 1, createdAt: seed.SEED_AT, updatedAt: seed.SEED_AT, createdBy: seed.USER_ADMIN, updatedBy: seed.USER_ADMIN, deletedAt: null, archived: false,
+          title: 'Administrator-Zugang', serverId: seed.servers[0]!.id, instanceId: null, username: 'admin', address: 'ssh://node-1.example.invalid', port: 22, notes: 'Synthetischer Testeintrag',
+          ownerUserId: seed.USER_ADMIN, sharedWithUserIds: [], hasPassword: true, canEdit: true,
+        },
+      ],
     }),
     lookups: clone(seed.lookups),
     audit: [],
@@ -115,7 +126,8 @@ export function initialState(): DbState {
     customFields: [],
     camtImports: [],
     counters: { inventory: seed.inventory.length, receipt: {} },
-    vault: { configured: false, unlocked: false, hash: null },
+    vault: [],
+    credentialSecrets: { [seed.sid(30, 1)]: 'beispiel-nur-test' },
     backup: {
       repository: 'Kopia · S3-kompatibler Speicher (simuliert)',
       lastRunAt: '2026-11-26T02:00:00.000Z',
@@ -128,7 +140,7 @@ export function initialState(): DbState {
   };
 }
 
-const STATE_KEY = 'cmx.mock.state.v1';
+const STATE_KEY = 'cmx.mock.state.v2';
 const CONTROLS_KEY = 'cmx.mock.controls.v1';
 
 function safeStorage(): Storage | null {

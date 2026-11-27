@@ -174,7 +174,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'files-business': { title: 'Business', subtitle: 'Dateien aus Belegen, Artikeln und Kontakten.' },
   'files-office': { title: 'Office', subtitle: 'Dokumente, Tabellen und Präsentationen.' },
   'files-dms': { title: 'DMS', subtitle: 'Zugeordnete Dateien aus Deiner gemeinsamen Dateiablage.' },
-  vault: { title: 'Tresor', subtitle: 'Deine Dateien werden auf deinem Gerät verschlüsselt.' },
+  vault: { title: 'Tresor', subtitle: 'Persönliche Notizen und Dateien, verschlüsselt gespeichert.' },
   projects: { title: 'Projekte', subtitle: 'Vorhaben planen und den Fortschritt im Blick behalten.' },
   tasks: { title: 'Meine Aufgaben', subtitle: 'Deine zugewiesenen Aufgaben und nächsten Schritte.' },
   kanban: { title: 'Kanban', subtitle: 'Aufgaben nach Status organisieren und gemeinsam voranbringen.' },

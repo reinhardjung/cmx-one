@@ -1,5 +1,6 @@
 import { ApiError } from '@cmx/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { KeyRing } from './auth/keys';
 import { csrfValid, resolveSession, SESSION_COOKIE } from './auth/session';
 import type { ServerConfig } from './config';
 import type { Db } from './db/pool';
@@ -10,6 +11,7 @@ import { registerCamtRoutes } from './routes/camt';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
+import { registerVaultRoutes } from './routes/vault';
 
 export interface AppDeps {
   db: Db;
@@ -19,7 +21,7 @@ export interface AppDeps {
 
 export const actorOf = (req: Req): Actor => {
   if (!req.user) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
-  return { user: req.user, ip: req.ip };
+  return { user: req.user, ip: req.ip, keys: req.keys };
 };
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -27,10 +29,12 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 export function createApp(deps: AppDeps) {
   const log = deps.log ?? ((m: string) => console.error(m));
   const { config, db } = deps;
+  const keys = new KeyRing(config.instanceKey);
   const router = new Router();
   registerAuthRoutes(router, { ...deps, log });
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
+  registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);
 
@@ -60,6 +64,7 @@ export function createApp(deps: AppDeps) {
         sessionKind: null,
         sessionExpiresAt: null,
         body: () => readJson(raw, config.maxJsonBytes),
+        keys,
       };
 
       // Origin-Prüfung für alle Mutationen (zusätzlich zu SameSite=Strict und CSRF-Token)

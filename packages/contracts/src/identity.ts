@@ -56,8 +56,8 @@ export function permissionsForRole(role: Role): Permission[] {
     for (const a of ALL_ACTIONS) {
       if (role === 'admin') out.push(`${m}.${a}`);
       else if (role === 'member') {
+        // O14: Mitglieder verwalten eigene Zugangsdaten; Datensatzrechte (Besitzer/Freigabe) prüft der Server zusätzlich
         if (a === 'manage' && (m === 'settings' || m === 'credentials')) continue;
-        if (m === 'credentials' && a !== 'read') continue;
         out.push(`${m}.${a}`);
       } else if (a === 'read' && m !== 'credentials') out.push(`${m}.${a}`);
     }

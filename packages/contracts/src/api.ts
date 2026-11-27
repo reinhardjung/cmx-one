@@ -44,7 +44,11 @@ import type {
   TrashEntry,
   UserPreferences,
   UserSummary,
-  VaultState,
+  VaultItem,
+  VaultNote,
+  VaultNoteInput,
+  Credential,
+  CredentialInput,
 } from './domain';
 import type { Session } from './identity';
 
@@ -100,11 +104,20 @@ export interface CmxApi {
   files: ResourceService<FileRecord, FileInput> & {
     upload(file: File, meta: Partial<FileInput>, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord>;
   };
+  /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */
   vault: {
-    state(): Promise<VaultState>;
-    setup(passphrase: string): Promise<VaultState>;
-    unlock(passphrase: string): Promise<VaultState>;
-    lock(): Promise<VaultState>;
+    list(ownerId?: Id): Promise<VaultItem[]>;
+    getNote(id: Id): Promise<VaultNote>;
+    saveNote(cmd: { id?: Id; expectedVersion?: number; data: VaultNoteInput }): Promise<VaultNote>;
+    upload(file: File, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<VaultItem>;
+    /** Datei herunterladen (entschlüsselt) */
+    download(id: Id): Promise<Blob>;
+    remove(id: Id, expectedVersion?: number): Promise<void>;
+  };
+  /** Zugangsdaten (Server/Instanzen): Besitzer + Admins + gezielte Freigaben. */
+  credentials: ResourceService<Credential, CredentialInput> & {
+    /** Passwort im Klartext; jeder Abruf wird protokolliert. */
+    reveal(id: Id, purpose: 'show' | 'copy'): Promise<{ password: string }>;
   };
   projects: ResourceService<Project, ProjectInput>;
   tasks: ResourceService<Task, TaskInput>;

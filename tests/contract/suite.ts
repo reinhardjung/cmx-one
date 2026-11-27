@@ -178,4 +178,34 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.transactions.importCamt(file(camt053(IBAN, []))))).toBe('forbidden');
     });
   });
+
+  describe('O10/O14: Tresor und Zugangsdaten', () => {
+    it('Zugangsdaten: Passwort nie im Datensatz, nur per reveal; bleibt bei Änderung erhalten', async () => {
+      const data = { title: 'Wartungszugang', serverId: sid(7, 1), instanceId: null, username: 'wartung', address: 'ssh://node-1.example.invalid', port: 22, notes: '', sharedWithUserIds: [], password: 'Pw-Test-1' };
+      const c = await api.credentials.save({ data });
+      expect(c).toMatchObject({ title: 'Wartungszugang', username: 'wartung', hasPassword: true, canEdit: true });
+      expect(c).not.toHaveProperty('password');
+      expect((await api.credentials.reveal(c.id, 'show')).password).toBe('Pw-Test-1');
+      const c2 = await api.credentials.save({ id: c.id, expectedVersion: c.version, data: { ...data, title: 'Neu', password: null } });
+      expect((await api.credentials.reveal(c2.id, 'copy')).password).toBe('Pw-Test-1');
+      expect(await code(api.credentials.save({ data: { ...data, title: '' } }))).toBe('validation');
+      expect(await code(api.credentials.save({ data: { ...data, instanceId: sid(9, 1) } }))).toBe('validation');
+    });
+    it('Tresor: Notiz und Datei speichern, lesen, löschen', async () => {
+      const n = await api.vault.saveNote({ data: { title: 'PIN Tresor', text: '0000-test' } });
+      expect((await api.vault.getNote(n.id)).text).toBe('0000-test');
+      expect(await code(api.vault.saveNote({ id: n.id, expectedVersion: n.version + 5, data: { title: 'x', text: 'y' } }))).toBe('conflict');
+      const f = await api.vault.upload(new File(['tresor-inhalt'], 'notiz.txt', { type: 'text/plain' }));
+      expect(await (await api.vault.download(f.id)).text()).toBe('tresor-inhalt');
+      expect((await api.vault.list()).map((x) => x.title)).toEqual(['notiz.txt', 'PIN Tresor']);
+      await api.vault.remove(f.id);
+      expect((await api.vault.list()).map((x) => x.kind)).toEqual(['note']);
+      expect(await code(api.vault.upload(new File(['x'], 'tool.exe')))).toBe('validation');
+    });
+    it('Nur-Lesen: keine Zugangsdaten, kein Schreiben im Tresor', async () => {
+      await h().setRole('readonly');
+      expect(await code(api.credentials.list({ page: 1, pageSize: 5 }))).toBe('forbidden');
+      expect(await code(api.vault.saveNote({ data: { title: 'x', text: 'y' } }))).toBe('forbidden');
+    });
+  });
 }

@@ -7,8 +7,9 @@ import type { Tx } from '../db/pool';
  * textnull  → text, '' wird als NULL gespeichert (z. B. noch nicht vergebene Belegnummer)
  * inet      → inet, '' ↔ NULL
  * time      → time, '' ↔ NULL, Ausgabe HH:mm
+ * bytes     → bytea, nur lesend (z. B. Chiffretexte für decorate), nie aus Eingaben
  */
-export type ColType = 'text' | 'textnull' | 'bool' | 'int' | 'num' | 'date' | 'time' | 'uuid' | 'inet';
+export type ColType = 'text' | 'textnull' | 'bool' | 'int' | 'num' | 'date' | 'time' | 'uuid' | 'inet' | 'bytes';
 
 export interface Col {
   /** Feldname im Vertrag */
@@ -60,11 +61,15 @@ export interface SetDef {
 export interface Actor {
   user: SessionUser;
   ip: string | null;
+  /** Schlüsselbund der App-Instanz (Tresor/Zugangsdaten); fehlt bei Seed/Systemaktionen */
+  keys?: import('../auth/keys').KeyRing;
 }
 
 export interface HookCtx {
   tx: Tx;
   actor: Actor;
+  /** ID des Datensatzes (beim Anlegen bereits vergeben, z. B. für AAD-Bindung von Chiffretexten) */
+  recordId: string;
 }
 
 export type Row = Record<string, unknown>;
@@ -99,6 +104,11 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
   after?: (rec: T, input: I, existing: T | null, ctx: HookCtx) => Promise<void> | void;
   /** Lesend berechnete Felder (z. B. isMe je Benutzer) */
   decorate?: (recs: T[], ctx: { tx: Tx | import('../db/pool').Db; actor: Actor }) => Promise<void> | void;
+  /**
+   * Datensatzrechte: SQL-Bedingung über Alias `t`; `$UID` wird durch die ID des angemeldeten Benutzers ersetzt.
+   * null = keine Einschränkung. read: sichtbar (sonst 404); write: änderbar (sonst 403).
+   */
+  rowAccess?: (actor: Actor, mode: 'read' | 'write') => string | null;
   /** Anpassungen beim Duplizieren */
   duplicate?: (data: Row) => void;
 }

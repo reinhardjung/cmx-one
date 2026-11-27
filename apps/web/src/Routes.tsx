@@ -10,6 +10,7 @@ import { ContactEditor } from './modules/contacts/ContactEditor';
 import { ContactsList } from './modules/contacts/ContactsList';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
+import { CredentialsPage } from './modules/server/Credentials';
 import { InventoryEditor, InventoryPage } from './modules/inventory/Inventory';
 import { BackupPage } from './modules/misc/Backup';
 import { MeetingCall } from './modules/misc/MeetingCall';
@@ -52,15 +53,7 @@ const ROUTES: Record<string, RouteDef> = {
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
   keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
-  credentials: {
-    perm: 'credentials',
-    render: () => (
-      <NotSpecified
-        pageKey="credentials"
-        reason="Zugangsdaten sind sicherheitskritisch. Speicherung, Verschlüsselung, Freigabe und Protokollierung sind fachlich und sicherheitstechnisch noch nicht entschieden (siehe offene Punkte). Es wird keine provisorische Lösung gebaut."
-      />
-    ),
-  },
+  credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
   backup: { perm: 'backup', render: () => <BackupPage /> },
   trash: { render: () => <TrashPage /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },

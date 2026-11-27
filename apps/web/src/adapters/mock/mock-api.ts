@@ -70,6 +70,8 @@ import {
   type BankAccountInput,
   type PaymentTransaction,
   type PaymentTransactionInput,
+  type Credential,
+  type CredentialInput,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -521,6 +523,33 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const bankAccounts = resource<BankAccount, BankAccountInput>({ entity: 'bankaccount', coll: 'bankAccounts', module: 'payments', title: (b) => b.label, href: () => `#/payments?module=business&tab=accounts`, searchKeys: ['label', 'iban'], validate: (b) => (b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]) });
   const transactions = resource<PaymentTransaction, PaymentTransactionInput>({ entity: 'transaction', coll: 'transactions', module: 'payments', title: (t) => `${t.bookingDate} ${t.counterparty}`, href: () => `#/payments?module=business&tab=transactions`, searchKeys: ['counterparty', 'reference'] });
 
+  /* O10/O14: Zugangsdaten. Mock: ein Benutzer, Passwort getrennt vom Datensatz, Abruf protokolliert. */
+  const credentialsBase = resource<Credential, CredentialInput>({
+    entity: 'credential',
+    coll: 'credentials',
+    module: 'credentials',
+    title: (c) => c.title,
+    href: (c) => `#/credentials?module=server&id=${c.id}`,
+    searchKeys: ['title'],
+    text: (c, k, st) => (k === 'target' ? norm(st.collections.servers.find((x) => x.id === c.serverId)?.name ?? st.collections.instances.find((x) => x.id === c.instanceId)?.name) : norm((c as unknown as AnyRecord)[k])),
+    validate: (c) => {
+      const e: FieldError[] = c.title.trim() ? [] : [{ field: 'title', message: 'Bezeichnung ist erforderlich.' }];
+      if (c.serverId && c.instanceId) e.push({ field: 'instanceId', message: 'Entweder Server oder Instanz zuordnen.' });
+      if (c.port != null && (c.port < 1 || c.port > 65535)) e.push({ field: 'port', message: 'Port 1–65535.' });
+      return e;
+    },
+    prepare: (_c, existing) => (existing ? {} : { ownerUserId: user().id, canEdit: true }) as Partial<Credential>,
+    after: (rec, st) => {
+      const r = rec as unknown as Record<string, unknown>;
+      if (typeof r.password === 'string') {
+        if (r.password) st.credentialSecrets[rec.id] = r.password;
+        else delete st.credentialSecrets[rec.id];
+      }
+      delete r.password;
+      rec.hasPassword = !!st.credentialSecrets[rec.id];
+    },
+  });
+
   const api: CmxApi & { db: MockDb } = {
     kind: 'mock',
     db,
@@ -659,30 +688,83 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     vault: {
-      async state() {
+      async list(ownerId) {
         await gate('vault.read', 'read');
-        return { configured: db.state.vault.configured, unlocked: db.state.vault.unlocked };
+        if (ownerId && ownerId !== user().id) {
+          if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur Admins dürfen fremde Tresore einsehen.');
+          audit('vault', ownerId, 'access', 'Admin-Zugriff auf Tresor (Übersicht)');
+        }
+        const owner = ownerId ?? user().id;
+        return structuredClone(db.state.vault.filter((v) => v.ownerUserId === owner).map(({ text: _t, contentB64: _c, ...v }) => v)).sort((a, b) => a.title.localeCompare(b.title, 'de-CH', { numeric: true }));
       },
-      async setup(passphrase) {
+      async getNote(id) {
+        await gate('vault.read', 'read');
+        const v = db.state.vault.find((x) => x.id === id && x.kind === 'note');
+        if (!v) throw new ApiError('not_found', 'Notiz nicht gefunden.');
+        const { contentB64: _c, ...rest } = v;
+        return structuredClone({ ...rest, kind: 'note' as const, text: v.text ?? '' });
+      },
+      async saveNote(cmd) {
         await gate('vault.write', 'write');
-        if (passphrase.length < 12) throw new ApiError('validation', 'Die Passphrase muss mindestens 12 Zeichen lang sein.', [{ field: 'passphrase', message: 'Mindestens 12 Zeichen.' }]);
-        db.state.vault = { configured: true, unlocked: true, hash: await sha256(passphrase) };
-        db.persist();
-        return { configured: true, unlocked: true };
+        if (!cmd.data.title.trim()) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'title', message: 'Titel ist erforderlich.' }]);
+        return db.transaction(() => {
+          if (cmd.id) {
+            const v = db.state.vault.find((x) => x.id === cmd.id);
+            if (!v) throw new ApiError('not_found', 'Notiz nicht gefunden.');
+            if (cmd.expectedVersion !== undefined && v.version !== cmd.expectedVersion) throw new ApiError('conflict', 'Der Eintrag wurde inzwischen geändert. Bitte neu laden.');
+            Object.assign(v, { title: cmd.data.title.trim(), text: cmd.data.text, version: v.version + 1, updatedAt: now() });
+            audit('vault', v.id, 'update', 'Tresornotiz geändert');
+            return structuredClone({ ...v, kind: 'note' as const, text: v.text ?? '' });
+          }
+          const v = { id: uuid(), version: 1, kind: 'note' as const, title: cmd.data.title.trim(), text: cmd.data.text, ownerUserId: user().id, mimeType: null, sizeBytes: null, createdAt: now(), updatedAt: now() };
+          db.state.vault.push(v);
+          audit('vault', v.id, 'create', 'Tresornotiz angelegt');
+          return structuredClone(v);
+        });
       },
-      async unlock(passphrase) {
-        await gate('vault.read', 'write');
-        if (!db.state.vault.configured) throw new ApiError('validation', 'Tresor ist noch nicht eingerichtet.');
-        if ((await sha256(passphrase)) !== db.state.vault.hash) throw new ApiError('validation', 'Passphrase ist falsch.', [{ field: 'passphrase', message: 'Passphrase ist falsch.' }]);
-        db.state.vault.unlocked = true;
-        db.persist();
-        return { configured: true, unlocked: true };
+      async upload(file, onProgress) {
+        await gate('vault.write', 'write');
+        if (file.size > 50 * 1024 * 1024) throw new ApiError('validation', `${file.name}: Datei ist grösser als 50 MB.`);
+        if (/\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar|vbs|hta|dll)$/i.test(file.name)) throw new ApiError('validation', `${file.name}: Dateityp ist aus Sicherheitsgründen nicht erlaubt.`);
+        onProgress?.(0);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let bin = '';
+        for (const b of bytes) bin += String.fromCharCode(b);
+        onProgress?.(100);
+        return db.transaction(() => {
+          const v = { id: uuid(), version: 1, kind: 'file' as const, title: file.name, ownerUserId: user().id, mimeType: file.type || 'application/octet-stream', sizeBytes: file.size, createdAt: now(), updatedAt: now(), contentB64: btoa(bin) };
+          db.state.vault.push(v);
+          audit('vault', v.id, 'create', 'Tresordatei hochgeladen');
+          const { contentB64: _c, ...item } = v;
+          return structuredClone(item);
+        });
       },
-      async lock() {
-        await gate('vault.read', 'write');
-        db.state.vault.unlocked = false;
+      async download(id) {
+        await gate('vault.read', 'read');
+        const v = db.state.vault.find((x) => x.id === id && x.kind === 'file');
+        if (!v?.contentB64) throw new ApiError('not_found', 'Datei nicht gefunden.');
+        return new Blob([Uint8Array.from(atob(v.contentB64), (c) => c.charCodeAt(0))], { type: 'application/octet-stream' });
+      },
+      async remove(id, expectedVersion) {
+        await gate('vault.delete', 'write');
+        db.transaction(() => {
+          const v = db.state.vault.find((x) => x.id === id);
+          if (!v) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
+          if (expectedVersion !== undefined && v.version !== expectedVersion) throw new ApiError('conflict', 'Der Eintrag wurde inzwischen geändert. Bitte neu laden.');
+          db.state.vault = db.state.vault.filter((x) => x.id !== id);
+          audit('vault', id, 'delete', v.kind === 'file' ? 'Tresordatei gelöscht' : 'Tresornotiz gelöscht');
+        });
+      },
+    },
+    credentials: {
+      ...credentialsBase,
+      async reveal(id, purpose) {
+        await gate('credentials.read', 'write');
+        const c = db.state.collections.credentials.find((x) => x.id === id && !x.deletedAt);
+        if (!c) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+        audit('credential', id, 'access', `Passwort von „${c.title}“ ${purpose === 'copy' ? 'kopiert' : 'angezeigt'}`);
         db.persist();
-        return { configured: db.state.vault.configured, unlocked: false };
+        return { password: db.state.credentialSecrets[id] ?? '' };
       },
     },
     projects,
