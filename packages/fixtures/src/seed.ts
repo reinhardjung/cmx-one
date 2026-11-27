@@ -337,7 +337,9 @@ export const receipts: Receipt[] = [
 
 /* ---------------------------------------------------------------- Zahlungen */
 export const bankAccounts: BankAccount[] = [
-  { ...meta(sid(8, 1)), label: 'Geschäftskonto', bankName: 'Testbank Zürich', iban: 'CH93 0000 0000 0000 0000 0', currency: 'CHF', holder: 'Eigener Betrieb GmbH', active: true },
+  { ...meta(sid(8, 1)), label: 'Geschäftskonto', bankName: 'Testbank Zürich', iban: 'CH93 0076 2011 6238 5295 7', currency: 'CHF', holder: 'Eigener Betrieb GmbH', active: true },
+  // Offizielles Beispiel der Swiss Payment Standards für eine QR-IBAN (Institut 31999)
+  { ...meta(sid(8, 2)), label: 'QR-Konto', bankName: 'Testbank QR', iban: 'CH44 3199 9123 0008 8901 2', currency: 'CHF', holder: 'Eigener Betrieb GmbH', active: true },
 ];
 export const transactions: PaymentTransaction[] = [];
 

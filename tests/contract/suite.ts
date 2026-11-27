@@ -149,7 +149,7 @@ export function contractSuite(make: () => Promise<Harness>) {
   });
 
   describe('O7: CAMT-Import mit automatischer Zuordnung', () => {
-    const IBAN = 'CH9300000000000000000';
+    const IBAN = 'CH9300762011623852957';
     const file = (xml: string, name = 'auszug.xml') => new File([xml], name, { type: 'application/xml' });
     it('ordnet Gutschrift mit Rechnungsnummer und exaktem Betrag zu, Rest bleibt manuell', async () => {
       const inv = await api.receipts.get(sid(5, 2));

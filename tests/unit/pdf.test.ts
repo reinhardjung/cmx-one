@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderReceiptPdf, textWidth, wrapText, type ReceiptPdfData } from '@cmx/contracts';
+import { buildPaymentPart, creditorReference, isQrIban, isValidIban, mod10Recursive, qrReference, renderReceiptPdf, textWidth, wrapText, type ReceiptPdfData } from '@cmx/contracts';
 
 const ascii = (b: Uint8Array) => Array.from(b, (c) => String.fromCharCode(c)).join('');
 
@@ -59,5 +59,43 @@ describe('PDF-Erzeuger', () => {
     const lines = wrapText('Ein sehr langer Satz der umgebrochen werden muss', 60, 10);
     expect(lines.length).toBeGreaterThan(1);
     lines.forEach((l) => expect(textWidth(l, 10)).toBeLessThanOrEqual(60));
+  });
+});
+
+/** G03 Schritt 2: Zahlungs-QR – Prüfungen gegen die offiziellen Beispielwerte. */
+describe('Zahlungs-QR', () => {
+  const creditor = { name: 'Eigener Betrieb GmbH', street: 'Werkstrasse', houseNumber: '5', postalCode: '8049', town: 'Zürich', country: 'CH' };
+  it('IBAN-Prüfung und QR-IBAN-Erkennung', () => {
+    expect(isValidIban('CH44 3199 9123 0008 8901 2')).toBe(true);
+    expect(isValidIban('CH93 0000 0000 0000 0000 0')).toBe(false);
+    expect(isQrIban('CH44 3199 9123 0008 8901 2')).toBe(true);
+    expect(isQrIban('CH93 0076 2011 6238 5295 7')).toBe(false);
+  });
+  it('QR-Referenz: Prüfziffer Modulo 10 rekursiv (SIX-Beispiel 21 00000 00003 13947 14300 09017)', () => {
+    expect(mod10Recursive('21000000000313947143000901')).toBe(7);
+    expect(qrReference('RE-261126-100000')).toMatch(/^\d{27}$/);
+    expect(qrReference('RE-261126-100000').slice(0, 26)).toBe('00000000000000261126100000');
+  });
+  it('Creditor Reference nach ISO 11649 (Beispiel RF18 5390 0754 7034)', () => {
+    expect(creditorReference('539007547034')).toBe('RF18539007547034');
+    expect(creditorReference('RE-261126-100000')).toMatch(/^RF\d{2}RE261126100000$/);
+  });
+  it('QR-IBAN → Swiss QR mit QRR; normale IBAN CHF → Swiss QR mit SCOR; EUR → EPC', () => {
+    const base = { receiptNumber: 'RE-261126-100000', message: 'Rechnung RE-261126-100000', amount: 1949.75, creditor, debtor: null };
+    const qrr = buildPaymentPart({ ...base, currency: 'CHF', iban: 'CH44 3199 9123 0008 8901 2' });
+    expect('part' in qrr && qrr.part.kind === 'swiss' && qrr.part.referenceType === 'QRR').toBe(true);
+    if ('part' in qrr) {
+      const lines = qrr.part.payload.split('\n');
+      expect(lines.slice(0, 4)).toEqual(['SPC', '0200', '1', 'CH4431999123000889012']);
+      expect(lines[18]).toBe('1949.75');
+      expect(lines.at(-1)).toBe('EPD');
+      expect(lines.length).toBe(31);
+      expect(qrr.part.amount).toBe('1 949.75');
+    }
+    const scor = buildPaymentPart({ ...base, currency: 'CHF', iban: 'CH93 0076 2011 6238 5295 7' });
+    expect('part' in scor && scor.part.kind === 'swiss' && scor.part.referenceType === 'SCOR').toBe(true);
+    const epc = buildPaymentPart({ ...base, currency: 'EUR', iban: 'DE89 3704 0044 0532 0130 00' });
+    expect('part' in epc && epc.part.kind === 'epc' && epc.part.payload.startsWith('BCD\n002\n1\nSCT\n')).toBe(true);
+    expect(buildPaymentPart({ ...base, currency: 'CHF', iban: 'CH93 0000 0000 0000 0000 0' })).toMatchObject({ error: expect.stringContaining('ungültig') });
   });
 });

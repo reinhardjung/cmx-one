@@ -22,6 +22,9 @@ import {
   type Server,
   type Article,
   renderReceiptPdf,
+  buildPaymentPart,
+  partyFromAddress,
+  type PaymentPart,
   type ReceiptPdfData,
   type ReceiptPdfRow,
 } from '@cmx/contracts';
@@ -223,8 +226,9 @@ export function ReceiptEditor({ id }: { id: string }) {
               label="PDF öffnen"
               data-testid="receipt-pdf"
               onPress={() => {
-                const { data, missingIssuer } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date });
+                const { data, missingIssuer, paymentError } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date });
                 if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
+                if (paymentError) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
                 openPdf(renderReceiptPdf(data), `${data.typeLabel}-${data.number || 'Entwurf'}.pdf`.replace(/\s+/g, '-'));
               }}
             />
@@ -444,7 +448,7 @@ export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: str
 }
 
 /** Belegdaten für den PDF-Erzeuger aufbereiten (Namen, Beschriftungen, Datumsformat nach Einstellung). */
-function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: BankAccount[]; servers: Server[]; articles: Article[]; lookupLabel: (id: string | null | undefined) => string; date: (v: string | null | undefined) => string }): { data: ReceiptPdfData; missingIssuer: boolean } {
+function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: BankAccount[]; servers: Server[]; articles: Article[]; lookupLabel: (id: string | null | undefined) => string; date: (v: string | null | undefined) => string }): { data: ReceiptPdfData; missingIssuer: boolean; paymentError: string | null } {
   const money = (n: number) => new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
   const issuer = ctx.contacts.find((c) => c.isOwnCompany && c.kind === 'organization');
   const t = receiptTotals(r);
@@ -464,9 +468,31 @@ function buildReceiptPdf(r: ReceiptInput, ctx: { contacts: Contact[]; banks: Ban
       total: p.kind === 'text' || p.kind === 'section' ? '' : money(positionTotal(p)),
     };
   });
+  // Zahlungs-QR nur für Rechnungen mit Bankverbindung (G03: QR-IBAN → QRR, CHF → SCOR, EUR → EPC)
+  let payment: PaymentPart | null = null;
+  let paymentError: string | null = null;
+  if (r.type === 'invoice' && bank) {
+    const issuerName = issuer ? companyNameWithLegalForm(issuer.companyName || issuer.displayName, ctx.lookupLabel(issuer.legalFormId)) : '';
+    const debtorContact = ctx.contacts.find((c) => c.id === r.contactId);
+    const debtorAddr = debtorContact?.addresses.find((a) => a.id === r.billingAddressId) ?? (debtorContact ? pickBillingAddress(debtorContact.addresses) : null);
+    const debtorName = debtorContact ? (debtorContact.kind === 'organization' ? companyNameWithLegalForm(debtorContact.companyName || debtorContact.displayName, ctx.lookupLabel(debtorContact.legalFormId)) : contactListName(debtorContact)) : '';
+    const res = buildPaymentPart({
+      receiptNumber: r.number || '0',
+      message: [RECEIPT_TYPES.find((x) => x.value === r.type)?.label, r.number].filter(Boolean).join(' '),
+      currency: r.currency,
+      amount: t.open,
+      iban: bank.iban,
+      creditor: issuer ? partyFromAddress(bank.holder || issuerName, pickBillingAddress(issuer.addresses)) : null,
+      debtor: partyFromAddress(debtorName, debtorAddr),
+    });
+    if ('part' in res) payment = res.part;
+    else paymentError = res.error;
+  }
   return {
     missingIssuer: !issuer,
+    paymentError,
     data: {
+      payment,
       typeLabel: RECEIPT_TYPES.find((x) => x.value === r.type)?.label ?? 'Beleg',
       number: r.number,
       receiptDate: ctx.date(r.receiptDate),

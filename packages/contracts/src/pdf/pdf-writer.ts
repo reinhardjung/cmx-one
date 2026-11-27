@@ -108,6 +108,7 @@ const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
 const rgb = (c: PdfColor) => `${n2(c[0])} ${n2(c[1])} ${n2(c[2])}`;
 
 export const BLACK: PdfColor = [0, 0, 0];
+export const WHITE: PdfColor = [1, 1, 1];
 export const GRAY: PdfColor = [0.4, 0.42, 0.45];
 export const LIGHT: PdfColor = [0.82, 0.84, 0.87];
 
@@ -121,8 +122,29 @@ export class PdfPage {
     const w = opts.align === 'right' ? textWidth(text, size, font) : 0;
     this.ops.push(`BT /${font === 'bold' ? 'F2' : 'F1'} ${n2(size)} Tf ${rgb(opts.color ?? BLACK)} rg ${n2(x - w)} ${n2(A4.height - yTop)} Td ${pdfString(text)} Tj ET`);
   }
-  line(x1: number, y1Top: number, x2: number, y2Top: number, opts: { width?: number; color?: PdfColor } = {}) {
-    this.ops.push(`${n2(opts.width ?? 0.5)} w ${rgb(opts.color ?? BLACK)} RG ${n2(x1)} ${n2(A4.height - y1Top)} m ${n2(x2)} ${n2(A4.height - y2Top)} l S`);
+  line(x1: number, y1Top: number, x2: number, y2Top: number, opts: { width?: number; color?: PdfColor; dash?: [number, number] } = {}) {
+    const dash = opts.dash ? `[${n2(opts.dash[0])} ${n2(opts.dash[1])}] 0 d ` : '';
+    this.ops.push(`${dash}${n2(opts.width ?? 0.5)} w ${rgb(opts.color ?? BLACK)} RG ${n2(x1)} ${n2(A4.height - y1Top)} m ${n2(x2)} ${n2(A4.height - y2Top)} l S${opts.dash ? ' [] 0 d' : ''}`);
+  }
+  /** QR-Matrix als gefüllte Flächen (waagrechte Läufe zusammengefasst). */
+  qr(matrix: boolean[][], x: number, yTop: number, sizePt: number) {
+    const n = matrix.length;
+    const cell = sizePt / n;
+    const parts: string[] = ['0 0 0 rg'];
+    matrix.forEach((row, ry) => {
+      for (let cx = 0; cx < n; ) {
+        if (!row[cx]) {
+          cx++;
+          continue;
+        }
+        let end = cx;
+        while (end < n && row[end]) end++;
+        parts.push(`${n2(x + cx * cell)} ${n2(A4.height - yTop - (ry + 1) * cell)} ${n2((end - cx) * cell + 0.01)} ${n2(cell + 0.01)} re`);
+        cx = end;
+      }
+    });
+    parts.push('f');
+    this.ops.push(parts.join(' '));
   }
   rect(x: number, yTop: number, w: number, h: number, opts: { fill?: PdfColor; stroke?: PdfColor } = {}) {
     const y = A4.height - yTop - h;

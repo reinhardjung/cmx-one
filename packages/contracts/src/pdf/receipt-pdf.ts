@@ -1,4 +1,6 @@
-import { A4, GRAY, LIGHT, mm, PdfDocument, wrapText, type PdfPage } from './pdf-writer';
+import type { PaymentPart } from './payment';
+import { A4, BLACK, GRAY, LIGHT, mm, PdfDocument, WHITE, wrapText, type PdfPage } from './pdf-writer';
+import { qrMatrix } from './qr';
 
 /**
  * Beleg als echtes PDF (G03, erster Schritt ohne QR-Rechnung). Eingabe ist bereits aufgelöst
@@ -31,6 +33,8 @@ export interface ReceiptPdfData {
   total: string;
   paymentTerms: string;
   bankLine: string | null;
+  /** Zahlungs-QR (Swiss QR-Rechnung oder EPC-QR), sonst null */
+  payment?: PaymentPart | null;
 }
 
 const L = mm(20);
@@ -153,12 +157,140 @@ export function renderReceiptPdf(d: ReceiptPdfData): Uint8Array {
     y += 6;
   }
 
+  if (d.payment?.kind === 'swiss') {
+    // Zahlteil braucht die unteren 105 mm einer Seite für sich
+    if (y > A4.height - mm(105) - mm(8)) page = doc.addPage();
+    drawSwissQrBill(page, d.payment);
+  } else if (d.payment?.kind === 'epc') {
+    if (y + mm(40) > BOTTOM) {
+      page = doc.addPage();
+      y = mm(20);
+    }
+    drawEpcBlock(page, d.payment, y + 4);
+  }
+
   // Fusszeile mit Seitenzahlen
   const total = doc.pages.length;
   doc.pages.forEach((p, i) => {
+    if (d.payment?.kind === 'swiss' && i === total - 1) return; // Zahlteil-Seite: Fusszeile würde den Zahlteil stören
     const t = `Seite ${i + 1} von ${total}`;
     p.text(R, A4.height - mm(12), t, { size: 8, color: GRAY, align: 'right' });
     if (d.number) p.text(L, A4.height - mm(12), `${d.typeLabel} ${d.number}`, { size: 8, color: GRAY });
   });
   return doc.toBytes();
+}
+
+/** Schweizerkreuz (7 × 7 mm) mittig auf dem QR-Code. */
+function swissCross(p: PdfPage, cx: number, cyTop: number) {
+  const s = mm(7);
+  p.rect(cx - s / 2 - mm(0.5), cyTop - s / 2 - mm(0.5), s + mm(1), s + mm(1), { fill: WHITE });
+  p.rect(cx - s / 2, cyTop - s / 2, s, s, { fill: BLACK });
+  const arm = s * 0.6;
+  const bar = s * 0.19;
+  p.rect(cx - bar / 2, cyTop - arm / 2, bar, arm, { fill: WHITE });
+  p.rect(cx - arm / 2, cyTop - bar / 2, arm, bar, { fill: WHITE });
+}
+
+/** Ecken-Markierung für leere Felder (Zahlbar durch / Betrag). */
+function cornerBox(p: PdfPage, x: number, yTop: number, w: number, h: number) {
+  const c = mm(3);
+  const o = { width: 0.75 };
+  p.line(x, yTop, x + c, yTop, o);
+  p.line(x, yTop, x, yTop + c, o);
+  p.line(x + w - c, yTop, x + w, yTop, o);
+  p.line(x + w, yTop, x + w, yTop + c, o);
+  p.line(x, yTop + h - c, x, yTop + h, o);
+  p.line(x, yTop + h, x + c, yTop + h, o);
+  p.line(x + w, yTop + h - c, x + w, yTop + h, o);
+  p.line(x + w - c, yTop + h, x + w, yTop + h, o);
+}
+
+/**
+ * Zahlteil mit Empfangsschein nach Swiss Payment Standards (A6 quer, 210 × 105 mm am Seitenende).
+ * Schrift Helvetica: Titel 11 pt fett, Überschriften 6 pt (Empfangsschein) bzw. 8 pt (Zahlteil) fett,
+ * Werte 8 pt bzw. 10 pt.
+ */
+function drawSwissQrBill(p: PdfPage, b: PaymentPart) {
+  const top = A4.height - mm(105);
+  const X = (v: number) => mm(v);
+  const Y = (v: number) => top + mm(v);
+  p.line(0, top, A4.width, top, { width: 0.5, dash: [3, 2] });
+  p.line(X(62), top, X(62), A4.height, { width: 0.5, dash: [3, 2] });
+  p.text(A4.width / 2 - 40, top - 3, 'Vor der Einzahlung abzutrennen', { size: 7, color: GRAY });
+
+  // Empfangsschein
+  p.text(X(5), Y(9), 'Empfangsschein', { size: 11, font: 'bold' });
+  let y = Y(15);
+  const head = (t: string, size: number, x: number) => {
+    p.text(x, y, t, { size, font: 'bold' });
+    y += size + 3;
+  };
+  const vals = (lines: string[], size: number, x: number) => {
+    for (const l of lines) {
+      p.text(x, y, l, { size });
+      y += size + 1.5;
+    }
+    y += size * 0.6;
+  };
+  head('Konto / Zahlbar an', 6, X(5));
+  vals([b.iban, ...b.creditorLines], 8, X(5));
+  if (b.reference) {
+    head('Referenz', 6, X(5));
+    vals([b.reference], 8, X(5));
+  }
+  if (b.debtorLines) {
+    head('Zahlbar durch', 6, X(5));
+    vals(b.debtorLines, 8, X(5));
+  } else {
+    head('Zahlbar durch (Name/Adresse)', 6, X(5));
+    cornerBox(p, X(5), y - 4, X(52), X(20));
+  }
+  p.text(X(5), Y(70), 'Währung', { size: 6, font: 'bold' });
+  p.text(X(17), Y(70), 'Betrag', { size: 6, font: 'bold' });
+  p.text(X(5), Y(74.5), b.currency, { size: 8 });
+  p.text(X(17), Y(74.5), b.amount, { size: 8 });
+  p.text(X(57), Y(86), 'Annahmestelle', { size: 6, font: 'bold', align: 'right' });
+
+  // Zahlteil
+  p.text(X(67), Y(9), 'Zahlteil', { size: 11, font: 'bold' });
+  const qrSize = X(46);
+  p.qr(qrMatrix(b.payload), X(67), Y(17), qrSize);
+  swissCross(p, X(67) + qrSize / 2, Y(17) + qrSize / 2);
+  p.text(X(67), Y(70), 'Währung', { size: 8, font: 'bold' });
+  p.text(X(80), Y(70), 'Betrag', { size: 8, font: 'bold' });
+  p.text(X(67), Y(75), b.currency, { size: 10 });
+  p.text(X(80), Y(75), b.amount, { size: 10 });
+
+  y = Y(8);
+  head('Konto / Zahlbar an', 8, X(118));
+  vals([b.iban, ...b.creditorLines], 10, X(118));
+  if (b.reference) {
+    head('Referenz', 8, X(118));
+    vals([b.reference], 10, X(118));
+  }
+  if (b.message) {
+    head('Zusätzliche Informationen', 8, X(118));
+    vals(wrapText(b.message, X(87), 10), 10, X(118));
+  }
+  if (b.debtorLines) {
+    head('Zahlbar durch', 8, X(118));
+    vals(b.debtorLines, 10, X(118));
+  } else {
+    head('Zahlbar durch (Name/Adresse)', 8, X(118));
+    cornerBox(p, X(118), y - 5, X(65), X(25));
+  }
+}
+
+/** EPC-QR (GiroCode) für EUR-Zahlungen auf normale IBAN. */
+function drawEpcBlock(p: PdfPage, b: PaymentPart, yTop: number) {
+  const size = mm(30);
+  p.qr(qrMatrix(b.payload), L, yTop, size);
+  const x = L + size + mm(6);
+  let y = yTop + 10;
+  p.text(x, y, 'Mit Banking-App bezahlen (EPC-QR / GiroCode)', { size: 9.5, font: 'bold' });
+  y += 14;
+  for (const l of [`Empfänger: ${b.creditorLines[0] ?? ''}`, `IBAN: ${b.iban}`, `Betrag: ${b.currency} ${b.amount}`, ...(b.reference ? [`Referenz: ${b.reference}`] : [])]) {
+    p.text(x, y, l, { size: 9 });
+    y += 12;
+  }
 }

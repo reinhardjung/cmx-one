@@ -117,6 +117,7 @@ test('Aktionsspalte ist in allen Listen gleich breit', async ({ page }) => {
   for (const hash of ['contacts?module=start', 'articles?module=start', 'receipts?module=start', 'inventory?module=business', 'tickets?module=tickets', 'servers?module=server']) {
     await boot(page, hash);
     await waitList(page);
+    await expect(page.getByTestId('row').first()).toBeVisible();
     const box = await page.locator('thead th.cmx-sticky-actions').first().boundingBox();
     widths.push(Math.round(box!.width));
   }
