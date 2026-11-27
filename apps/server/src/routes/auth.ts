@@ -8,6 +8,11 @@ import { isRecord } from '../engine/values';
 /** Feste ID des Entwicklungsbenutzers (entspricht dem Mock-Seed „Testbenutzer“). */
 export const DEV_USER_ID = '00000000-0001-4000-8000-000000000001';
 
+/** Rücksprungziel nur als App-interner Hash-Pfad (kein Open Redirect). */
+export function safeReturnTo(v: string | null): string {
+  return v && /^#\/[A-Za-z0-9\-_/?=&.%]*$/.test(v) && v.length <= 300 ? `/${v}` : '/';
+}
+
 export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/health', async () => {
     await db.query('SELECT 1');
@@ -58,8 +63,9 @@ export function registerAuthRoutes(r: Router, { db, config }: AppDeps): void {
   }, { public: true, noCsrf: true });
 
   r.get('/auth/login', async (req) => {
-    if (req.cookies[SESSION_COOKIE] && req.user) return new RawResponse(302, { Location: '/' }, null);
+    const target = safeReturnTo(req.query.get('returnTo'));
+    if (req.cookies[SESSION_COOKIE] && req.user) return new RawResponse(302, { Location: target }, null);
     const { s } = await devLogin('admin', String(req.raw.headers['user-agent'] ?? ''), req.ip);
-    return new RawResponse(302, { Location: '/', 'Set-Cookie': sessionCookies(config, s) }, null);
+    return new RawResponse(302, { Location: target, 'Set-Cookie': sessionCookies(config, s) }, null);
   }, { public: true });
 }

@@ -7,7 +7,8 @@
     "dev": "vite --mode preview",
     "build": "tsc -p tsconfig.json && vite build --mode production",
     "build:preview": "vite build --mode preview --outDir dist-preview",
-    "serve:preview": "vite preview --mode preview --outDir dist-preview --port 4173 --strictPort"
+    "serve:preview": "vite preview --mode preview --outDir dist-preview --port 4173 --strictPort",
+    "dev:backend": "vite --mode backend"
   },
   "dependencies": {
     "@cmx/contracts": "0.1.0",

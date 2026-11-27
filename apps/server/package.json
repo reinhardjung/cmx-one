@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "dev": "node ../../scripts/dev-server.mjs",
     "start": "node dist/main.js",
-    "migrate": "node dist/main.js migrate"
+    "migrate": "node dist/main.js migrate",
+    "seed": "node dist/dev-seed.js"
   },
   "dependencies": {
     "@cmx/contracts": "0.1.0",

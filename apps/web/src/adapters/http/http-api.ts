@@ -139,7 +139,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
       login: async () => {
         // OIDC Authorization Code + PKCE läuft serverseitig (Phase 5). Kein clientseitiger Fallback.
-        navigate(`${opts.baseUrl ?? ''}/auth/login`);
+        navigate(`${opts.baseUrl ?? ''}/auth/login${typeof location !== 'undefined' && location.hash ? `?returnTo=${encodeURIComponent(location.hash)}` : ''}`);
         return new Promise(() => {});
       },
       logout: async () => {

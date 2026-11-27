@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, waitList } from './helpers';
+import { boot, mockOnly, waitList } from './helpers';
 
 test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await boot(page, 'contacts?module=start');
@@ -48,16 +48,19 @@ test('Zeilenmenü: Papierkorb und Wiederherstellung', async ({ page }) => {
 });
 
 test('Zustand: Ladefehler mit Wiederholen', async ({ page }) => {
+  mockOnly();
   await boot(page, 'contacts?module=start', { failure: 'lists' });
   await expect(page.getByTestId('state-error')).toContainText('Simulierter Serverfehler');
 });
 
 test('Zustand: leere Liste', async ({ page }) => {
+  mockOnly();
   await boot(page, 'articles?module=business', { empty: true });
   await expect(page.getByTestId('state-empty')).toBeVisible();
 });
 
 test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ page }) => {
+  mockOnly();
   await boot(page, 'contacts/new?module=start', { failure: 'save' });
   await page.getByTestId('field-firstName').fill('Neu');
   await page.getByTestId('editor-save').click();

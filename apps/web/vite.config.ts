@@ -5,11 +5,13 @@ import tailwindcss from '@tailwindcss/vite';
 /**
  * Build-Modi
  *  - preview: Frontend Edition mit Mock-Adapter (isolierte Entwicklung / Test)
+ *  - backend: Entwicklung gegen apps/server (HTTP-Adapter, Proxy /api und /auth → CMX_API_URL)
  *  - production: nur produktiver HTTP-Adapter. Mock-Adapter und Mock-Anmeldung sind ausgeschlossen.
  */
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
-  const adapter = mode === 'production' ? 'http' : (env.VITE_CMX_ADAPTER ?? 'mock');
+  const adapter = mode === 'production' || mode === 'backend' ? 'http' : (env.VITE_CMX_ADAPTER ?? 'mock');
+  const api = process.env.CMX_API_URL ?? 'http://127.0.0.1:8080';
   if (mode === 'production' && env.VITE_CMX_ADAPTER === 'mock') {
     throw new Error('SICHERHEIT: Der Mock-Adapter ist in Produktionsbuilds verboten (SECURITY.md).');
   }
@@ -19,7 +21,11 @@ export default defineConfig(({ mode }) => {
       __CMX_ADAPTER__: JSON.stringify(adapter),
       __CMX_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.1.0'),
     },
-    server: { port: 5173, strictPort: true },
+    server: {
+      port: Number(process.env.CMX_WEB_PORT ?? 5173),
+      strictPort: true,
+      proxy: adapter === 'http' ? { '/api': { target: api }, '/auth': { target: api } } : undefined,
+    },
     build: { sourcemap: mode !== 'production', chunkSizeWarningLimit: 1500 },
   };
 });

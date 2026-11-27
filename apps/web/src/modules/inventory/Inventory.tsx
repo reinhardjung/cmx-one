@@ -180,16 +180,17 @@ export function InventoryEditor({ id }: { id: string }) {
       <div className="space-y-4">
         <SectionCard title="Stammdaten">
           <FormGrid cols={3}>
-            <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
+            {/* Anordnung wie Referenz: Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Status des Teils */}
             <TextField label="Bezeichnung" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="inv-name" />
             <TextField label="Seriennummer" value={d.serialNumber} onChange={(v) => set({ serialNumber: v })} disabled={ro} />
+            <TextField label="Modell" value={d.model} onChange={(v) => set({ model: v })} disabled={ro} />
             {lf('Kategorie', 'inventory.category', 'categoryId')}
             {lf('Unterkategorie', 'inventory.subcategory', 'subcategoryId')}
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
-            <TextField label="Modell" value={d.model} onChange={(v) => set({ model: v })} disabled={ro} />
             {lf('Status', 'inventory.status', 'statusId')}
             {lf('Zustand', 'inventory.condition', 'conditionId')}
             <SelectField label="Status des Teils" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
+            <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
         </SectionCard>
         <SectionCard title="Zuordnung">

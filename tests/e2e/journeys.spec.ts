@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, selectOption, waitList } from './helpers';
+import { BACKEND, boot, selectOption, waitList } from './helpers';
 
 const ALEX = '00000000-0003-4000-8000-000000000001';
 const BERGWERK = '00000000-0003-4000-8000-000000000066';
@@ -11,7 +11,8 @@ test('J1 Anmeldung/Abmeldung: nach Abmeldung kein Zugriff', async ({ page }) => 
   await expect(page.getByTestId('sign-in')).toBeVisible();
   await page.goto('/#/contacts?module=start');
   await expect(page.getByTestId('sign-in')).toBeVisible();
-  await expect(page.getByText('Simulierte Anmeldung – nur Entwicklung/Test')).toBeVisible();
+  // Frontend Edition: klar gekennzeichnete simulierte Anmeldung; Backend: Anmeldung über den Server (Phase 5: Pocket ID)
+  await expect(page.getByText('Simulierte Anmeldung – nur Entwicklung/Test')).toHaveCount(BACKEND ? 0 : 1);
   await page.getByTestId('sign-in-button').click();
   await expect(page.getByTestId('page-contacts')).toBeVisible();
 });
