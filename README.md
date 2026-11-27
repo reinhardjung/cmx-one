@@ -6,13 +6,31 @@ Dieses Paket bereitet einen unabhängigen Neuaufbau vor. Lies zuerst `MASTER-REB
 
 Die zwei beigefügten Kontaktlistenbilder sind anonymisierte Aufnahmen einer lokalen Designvorschau mit Testdaten. Sie belegen weder den Produktivstand noch Backendfunktion. Herkunft, Bildgrössen und Grenzen stehen in `UI-UX-GUIDELINES.md`.
 
-## Entwicklung (Frontend Edition)
+## Entwicklung
+
+Frontend Edition (Mock, ohne Backend):
 
 ```bash
 npm install
 npx playwright install chromium   # einmalig für E2E
 npm run dev                        # http://localhost:5173 – simulierte Daten, Mock-Steuerung über „Simulierte Daten“
-npm run typecheck && npm test && npm run test:e2e && npm run check:contracts
 ```
 
-Struktur: `packages/contracts` (Verträge, Fachregeln), `packages/core` (CMX Core Designsystem), `apps/web` (Shell + Module, Mock-/HTTP-Adapter), `tests/` (Unit, E2E, visuelle Referenzen), `docs/phase-0` (Architektur, Datenmodell, Sicherheit), `docs/STATUS.md` (Phasenstatus).
+Mit Backend (Phase 4, lokal und isoliert, synthetische Daten):
+
+```bash
+npm run db:up                                   # PostgreSQL 16 in Docker, nur 127.0.0.1:55432
+npm run build:server && CMX_DATABASE_URL=postgres://cmx@127.0.0.1:55432/cmx_dev npm run seed -w @cmx/server   # einmalig: Testdaten
+npm run dev:server                              # API auf http://127.0.0.1:8080 (Migrationen laufen beim Start)
+npm run dev:backend -w @cmx/web                 # Web auf http://localhost:5173 mit HTTP-Adapter
+```
+
+Prüfungen:
+
+```bash
+npm run typecheck && npm test && npm run test:server && npm run test:e2e && npm run test:e2e:backend && npm run check:contracts
+```
+
+Struktur: `packages/contracts` (Verträge, Fachregeln, CAMT), `packages/core` (CMX Core Designsystem), `packages/fixtures` (synthetische Testdaten), `apps/web` (Shell + Module, Mock-/HTTP-Adapter), `apps/server` (Backend, SQL-Migrationen), `tests/` (Unit, Vertrag, Server, E2E, visuelle Referenzen), `docs/` (Phasenberichte), `docs/STATUS.md` (Phasenstatus).
+
+Serverkonfiguration ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`): `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_TRUST_PROXY` u. a. `CMX_DEV_LOGIN` ist nur für Entwicklung/Test und im Produktionsmodus gesperrt.

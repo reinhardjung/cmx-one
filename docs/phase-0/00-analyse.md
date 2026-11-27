@@ -61,9 +61,9 @@ Entscheidungen des Auftraggebers vom 27.11.2026 sind verbindlich und ersetzen di
 | ADR-15 | Mock-Adapter nur über Build-Konstante; Produktionsbuild bricht bei Mock ab | SECURITY.md; geprüft durch `scripts/check-no-mock-in-prod.mjs`. |
 | ADR-16 | Vitest 5 + Testing Library + Playwright | Vite-nativ; Playwright in Phase 3 gefordert. |
 
-## 4. Vorschlag zur offenen Backend-Entscheidung (O3) – nicht umgesetzt
+## 4. Backend-Entscheidung (O3) – freigegeben 27.11.2026, umgesetzt in Phase 4
 
-Empfehlung: Node.js 22 LTS + TypeScript, damit `@cmx/contracts` und `rules.ts` unverändert serverseitig gelten; schlanker HTTP-Server, SQL-Migrationen als reine `.sql`-Dateien (`02-datenmodell.sql` als Ausgangspunkt), PostgreSQL-Treiber ohne ORM. Konkrete Bibliotheken erst nach Freigabe.
+Node.js ≥ 22 + TypeScript, damit `@cmx/contracts` und `rules.ts` unverändert serverseitig gelten; HTTP über `node:http`, PostgreSQL-Treiber `pg` ohne ORM, reine SQL-Migrationen (`apps/server/migrations`, Ausgangspunkt `02-datenmodell.sql`), Build über das vorhandene Vite. Bericht: `docs/phase-4/bericht.md`.
 
 ## 5. Risiken
 

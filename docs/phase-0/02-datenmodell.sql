@@ -1,5 +1,6 @@
 -- =====================================================================================
 -- CMX One – relationales Zielmodell (Phase 0, Entwurf für Phase 4)
+-- HISTORISCH: Verbindlich ist ab Phase 4 apps/server/migrations/ (inkl. Entscheidungen O5/O7/O14).
 -- PostgreSQL 16+. Verbindlich: KEINE json-/jsonb-Spalten (ADR-04).
 -- Eine Datenbank je Kundeninstallation (ADR-01) – daher keine tenant_id.
 -- Geprüft: isoliert gegen postgres:16 angewendet (siehe 06-machbarkeit-stack.md).
