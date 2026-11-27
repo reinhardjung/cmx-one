@@ -1,4 +1,5 @@
 import type { CustomFieldDefinition, CustomFieldType, DateFormat } from '@cmx/contracts';
+import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -15,7 +16,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<'general' | 'contacts' | 'articles'>('general');
+  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks'>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
   const [currency, setCurrency] = useState(settings.defaultCurrency);
   const [saving, setSaving] = useState(false);
@@ -72,6 +73,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           { key: 'general', label: 'Allgemein' },
           { key: 'contacts', label: 'Zusatzfelder Kontakte' },
           { key: 'articles', label: 'Zusatzfelder Artikel' },
+          { key: 'banks', label: 'Banken' },
         ]}
       />
       <div className="mt-4">
@@ -93,6 +95,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <div className="text-sm text-[var(--muted)] self-end pb-2">Vorschau: {fmt.date('2026-11-26')}</div>
             {!manage ? <p className="sm:col-span-2 text-sm text-[var(--muted)]">Systemeinstellungen kann nur ein Admin ändern.</p> : null}
           </div>
+        ) : tab === 'banks' ? (
+          <BankAccountsManager compact />
         ) : manage ? (
           <CustomFieldsEditor module={tab} key={tab} />
         ) : (

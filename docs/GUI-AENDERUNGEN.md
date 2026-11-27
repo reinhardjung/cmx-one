@@ -45,7 +45,7 @@ Arbeitsliste für die noch notwendigen Anpassungen der Oberfläche vor Phase 6. 
 | G36 | Alle Editoren – „+“ | „+“ wie in der Liste auch neben dem Titel im Bearbeitungsformular, um jederzeit einen neuen Datensatz anzulegen; bei ungespeicherten Änderungen Rückfrage „verwerfen und neu anlegen“. Nicht bei neuen Datensätzen und ohne Schreibrecht. | A | umgesetzt | Auftraggeber 27.11.2026 |
 | G37 | Alle Listen ausser Dateien – Import/Export als Datensicherung | Export und Import als **ZIP mit Tabellen** (Haupttabelle + Teiltabellen wie Adressen, Ansprechpartner, Positionen, über IDs verknüpft) **inkl. Bildern/Dateien der Datensätze**; Export → Import muss verlustfrei sein. Vor dem Import werden vorhandene Datensätze (gleiche ID) angezeigt und es wird gefragt, wie damit umzugehen ist. Gilt für alle Module ausser Dateien. Exportumfang nach G34. | A | festgelegt | Entscheid 27.11.2026 |
 | G38 | Alle Listen – Import-Bereich statt Dialog | Import-Symbol in allen Listen; Klick blendet einen Ablagebereich (Drag & Drop) in der Seite ein, nach erfolgreichem Import wird er wieder ausgeblendet; **kein modales Fenster beim Import** (andere Dialoge bleiben). In **Dateien** blendet das Symbol den Ablagebereich ein und aus (standardmässig ausgeblendet). | A | festgelegt | Entscheid 27.11.2026 |
-| G39 | Einstellungen – Banken | Bankverbindungen in den Einstellungen pflegen, eine davon als Standard; Standardbank wird bei neuen Belegen vorbelegt und ist je Beleg änderbar. Kennzeichnung QR-IBAN vs. normale IBAN (steuert G03 QR-Rechnung). | A | offen | Auftraggeber 27.11.2026 |
+| G39 | Einstellungen – Banken | Bankverbindungen in den Einstellungen (Reiter „Banken“, gleiche Verwaltung wie unter Zahlungen) pflegen; höchstens eine **Standardbank** (DB-Index; neue Standardbank löst die bisherige ab; inaktive Bank kann nicht Standard sein). Standardbank wird bei neuen Belegen vorbelegt, ohne als ungespeicherte Änderung zu zählen, und ist je Beleg änderbar. IBAN wird beim Erfassen geprüft; QR-IBAN wird automatisch erkannt und angezeigt (steuert G03). Migration `0006_bank_default.sql`. | A | umgesetzt | Entscheid 27.11.2026 |
 
 ## Reihenfolge der Umsetzung
 
@@ -65,7 +65,7 @@ Abhängigkeiten bestimmen die Reihenfolge: Gemeinsames zuerst (wirkt in allen Mo
 
 ## Umsetzungsstand
 
-**Nächste Schritte (Entscheid 27.11.2026):** ~~G03 Schritt 2 (QR)~~ erledigt → G39 Banken → G37/G38 Import/Export.
+**Nächste Schritte (Entscheid 27.11.2026):** ~~G03 Schritt 2 (QR)~~ erledigt → ~~G39 Banken~~ erledigt → G37/G38 Import/Export.
 
 **Welle 1 – umgesetzt und committet (ea4375e).** Nachträge vom 27.11.2026 ebenfalls umgesetzt: G34 Exportumfang, G35 Papierkorb im Spaltenkopf und gleich breite Aktionsspalte, G36 „+“ im Formular, G03 Schritt 1 echtes PDF.
 

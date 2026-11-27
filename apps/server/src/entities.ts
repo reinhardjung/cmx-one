@@ -338,7 +338,7 @@ export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
   entity: 'bankaccount',
   module: 'payments',
   table: 'bank_account',
-  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active')],
+  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active'), bool('isDefault', 'is_default')],
   searchKeys: ['label', 'iban'],
   titleExpr: 't.label',
   title: (b) => b.label,
@@ -347,7 +347,16 @@ export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
     const e = b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }];
     if (b.iban.trim() && !/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,40}$/.test(b.iban.trim().toUpperCase())) e.push({ field: 'iban', message: 'Ungültige IBAN.' });
     if (!/^[A-Z]{3}$/.test(b.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    if (b.isDefault && !b.active) e.push({ field: 'isDefault', message: 'Eine inaktive Bank kann nicht Standard sein.' });
     return e;
+  },
+  // G39: neue Standardbank löst die bisherige ab (gleiche Transaktion, Version erhöht → Konflikterkennung bleibt korrekt)
+  async prepare(b, existing, { tx }) {
+    if (b.isDefault) await tx.query('UPDATE bank_account SET is_default = false, version = version + 1, updated_at = now() WHERE is_default AND deleted_at IS NULL AND id <> $1', [existing?.id ?? '00000000-0000-0000-0000-000000000000']);
+    return {};
+  },
+  duplicate: (d) => {
+    d.isDefault = false;
   },
 };
 

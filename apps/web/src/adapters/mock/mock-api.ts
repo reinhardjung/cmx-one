@@ -520,7 +520,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return 'error' in r ? {} : { keyType: r.keyType };
     },
   });
-  const bankAccounts = resource<BankAccount, BankAccountInput>({ entity: 'bankaccount', coll: 'bankAccounts', module: 'payments', title: (b) => b.label, href: () => `#/payments?module=business&tab=accounts`, searchKeys: ['label', 'iban'], validate: (b) => (b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]) });
+  const bankAccounts = resource<BankAccount, BankAccountInput>({
+    entity: 'bankaccount',
+    coll: 'bankAccounts',
+    module: 'payments',
+    title: (b) => b.label,
+    href: () => `#/payments?module=business&tab=accounts`,
+    searchKeys: ['label', 'iban'],
+    validate: (b) => [
+      ...(b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]),
+      ...(b.isDefault && !b.active ? [{ field: 'isDefault', message: 'Eine inaktive Bank kann nicht Standard sein.' }] : []),
+    ],
+    // G39: neue Standardbank löst die bisherige ab
+    after: (rec, st) => {
+      if (!rec.isDefault) return;
+      for (const o of st.collections.bankAccounts) if (o.id !== rec.id && o.isDefault && !o.deletedAt) Object.assign(o, { isDefault: false, version: o.version + 1, updatedAt: now() });
+    },
+  });
   const transactions = resource<PaymentTransaction, PaymentTransactionInput>({ entity: 'transaction', coll: 'transactions', module: 'payments', title: (t) => `${t.bookingDate} ${t.counterparty}`, href: () => `#/payments?module=business&tab=transactions`, searchKeys: ['counterparty', 'reference'] });
 
   /* O10/O14: Zugangsdaten. Mock: ein Benutzer, Passwort getrennt vom Datensatz, Abruf protokolliert. */

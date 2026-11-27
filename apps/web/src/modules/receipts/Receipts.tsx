@@ -23,6 +23,7 @@ import {
   type Article,
   renderReceiptPdf,
   buildPaymentPart,
+  isQrIban,
   partyFromAddress,
   type PaymentPart,
   type ReceiptPdfData,
@@ -177,6 +178,12 @@ export function ReceiptEditor({ id }: { id: string }) {
     api.articles.list({ page: 1, pageSize: 500 }).then((r) => setArticles(r.items), () => undefined);
     api.bankAccounts.list({ page: 1, pageSize: 100 }).then((r) => setBanks(r.items), () => undefined);
   }, [api]);
+  // G39: neue Belege mit der Standardbank vorbelegen (je Beleg änderbar)
+  const defaultBankId = banks.find((b) => b.isDefault && b.active)?.id ?? null;
+  const { applyDefaults } = ed;
+  useEffect(() => {
+    if (defaultBankId) applyDefaults({ bankAccountId: defaultBankId } as Partial<ReceiptInput>);
+  }, [defaultBankId, applyDefaults]);
   useEffect(() => {
     if (ed.record) api.audit('receipt', ed.record.id).then(setHistory, () => setHistory([]));
   }, [api, ed.record]);
@@ -384,7 +391,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 labelAction={ro ? undefined : <button type="button" className="text-xs text-[var(--accent)] mb-1.5" onClick={() => set({ servicePeriod: todayIso().slice(0, 7) })}>Dieser Monat</button>}
               />
               <TextField label="Währung" value={d.currency} onChange={(v) => set({ currency: v.toUpperCase() })} maxLength={3} disabled={ro} />
-              <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.map((b) => ({ value: b.id, label: `${b.label} (${b.iban})` }))} isDisabled={ro} />
+              <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
               <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
               <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} />

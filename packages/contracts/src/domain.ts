@@ -306,6 +306,8 @@ export interface BankAccount extends RecordMeta {
   currency: string;
   holder: string;
   active: boolean;
+  /** G39: Standardbank – wird bei neuen Belegen vorbelegt (höchstens eine) */
+  isDefault: boolean;
 }
 export type BankAccountInput = Omit<BankAccount, keyof RecordMeta>;
 

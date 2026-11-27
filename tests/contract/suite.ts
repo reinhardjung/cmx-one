@@ -104,6 +104,15 @@ export function contractSuite(make: () => Promise<Harness>) {
       const all = await api.portability.exportCsv('contacts');
       expect(all.count).toBeGreaterThan(persons.count);
     });
+    it('G39 Standardbank: höchstens eine, neue Standardbank löst die bisherige ab, inaktiv nicht erlaubt', async () => {
+      const qr = await api.bankAccounts.get(sid(8, 2));
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = qr;
+      await api.bankAccounts.save({ id, expectedVersion: version, data: { ...data, isDefault: true } });
+      const all = (await api.bankAccounts.list({ page: 1, pageSize: 50 })).items;
+      expect(all.filter((b) => b.isDefault).map((b) => b.id)).toEqual([sid(8, 2)]);
+      const now = await api.bankAccounts.get(sid(8, 2));
+      expect(await code(api.bankAccounts.save({ id, expectedVersion: now.version, data: { ...data, isDefault: true, active: false } }))).toBe('validation');
+    });
     it('Filter, Sortierung, Pagination', async () => {
       const r = await api.contacts.list({ page: 1, pageSize: 2, filters: { kind: 'person' }, sort: { field: 'name', direction: 'desc' } });
       expect(r.total).toBe(6);

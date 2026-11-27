@@ -103,6 +103,19 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
     [svc, record, draft, pending, refreshLookups],
   );
 
+  /** Nachgeladene Vorgaben für neue Datensätze (z. B. Standardbank): ändern Entwurf und Ausgangsstand, gelten also nicht als ungespeicherte Änderung. */
+  const applyDefaults = useCallback(
+    (patch: Partial<I>) => {
+      if (!isNew) return;
+      setDraft((d) => {
+        const next = { ...d, ...patch };
+        setInitial((init) => (init === JSON.stringify(d) ? JSON.stringify(next) : init));
+        return next;
+      });
+    },
+    [isNew],
+  );
+
   const reset = useCallback(() => {
     setDraft(JSON.parse(initial) as I);
     setPending([]);
@@ -126,5 +139,6 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
     fieldErrors,
     conflict,
     reset,
+    applyDefaults,
   };
 }

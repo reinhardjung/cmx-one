@@ -157,3 +157,24 @@ test('G36 „+“ im Bearbeitungsformular: neuer Datensatz, Rückfrage bei unges
   await expect(page).toHaveURL(/#\/contacts\/new/);
   await expect(page.getByTestId('editor-add')).toHaveCount(0);
 });
+
+test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbelegt', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Banken' }).click();
+  const list = page.getByTestId('bank-accounts');
+  await expect(list.getByRole('row', { name: /QR-Konto/ })).toContainText('QR-IBAN');
+  await expect(list.getByRole('row', { name: /Geschäftskonto/ })).toContainText('Standard');
+  await list.getByRole('link', { name: 'QR-Konto' }).click();
+  await expect(page.getByTestId('account-dialog')).toContainText('Gültige QR-IBAN');
+  await page.getByTestId('account-default').click();
+  await page.getByTestId('account-save').click();
+  await expect(list.getByRole('row', { name: /QR-Konto/ })).toContainText('Standard');
+  await expect(list.getByRole('row', { name: /Geschäftskonto/ })).not.toContainText('Standard');
+  await page.keyboard.press('Escape');
+  await page.goto('/#/receipts/new?module=business');
+  await expect(page.getByText(/QR-Konto \(CH44 3199 9123 0008 8901 2\) · QR-IBAN · Standard/).first()).toBeVisible();
+  // Vorbelegung gilt nicht als ungespeicherte Änderung: „Abbrechen“ führt direkt zur Liste (sonst: „Änderungen verworfen“)
+  await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+  await expect(page).toHaveURL(/#\/receipts\?/);
+});

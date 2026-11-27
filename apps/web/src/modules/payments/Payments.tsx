@@ -1,10 +1,11 @@
-import { receiptTotals, type BankAccount, type BankAccountInput, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { DateField, Button, Checkbox, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { receiptTotals, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { BankAccountsManager } from './BankAccounts';
 import { SelectField } from '@cmx/core';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
@@ -29,7 +30,7 @@ export function Payments() {
           ]}
         />
       </div>
-      {tab === 'overview' ? <Overview onGo={setTab} /> : tab === 'transactions' ? <Transactions /> : <Accounts />}
+      {tab === 'overview' ? <Overview onGo={setTab} /> : tab === 'transactions' ? <Transactions /> : <BankAccountsManager />}
     </div>
   );
 }
@@ -228,74 +229,3 @@ function TransactionDialog({ value, onClose, onSaved }: { value: PaymentTransact
   );
 }
 
-function Accounts() {
-  const { api } = useApp();
-  const [edit, setEdit] = useState<BankAccount | 'new' | null>(null);
-  const [k, setK] = useState(0);
-  const columns: ColumnDef<BankAccount>[] = [
-    { key: 'label', label: 'Bezeichnung', width: 180, primary: true, render: (b) => b.label },
-    { key: 'bankName', label: 'Bankname', width: 180, render: (b) => b.bankName },
-    { key: 'iban', label: 'IBAN', width: 240, render: (b) => <span className="font-mono text-xs">{b.iban}</span> },
-    { key: 'currency', label: 'Währung', width: 90, render: (b) => b.currency },
-    { key: 'holder', label: 'Kontoinhaber', width: 200, render: (b) => b.holder },
-    { key: 'active', label: 'Aktiv', width: 90, filter: 'none', render: (b) => (b.active ? 'Ja' : 'Nein') },
-  ];
-  return (
-    <>
-      <ResourceListPage<BankAccount> hideHeader listKey="bankaccounts" pageKey="payments" perm="payments" entity="bankaccount" service={api.bankAccounts} columns={columns} rowLabel={(b) => b.label} onOpen={(b) => setEdit(b)} onNew={() => setEdit('new')} reloadKey={k} emptyTitle="Keine passenden Bankkonten vorhanden." />
-      <AccountDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
-    </>
-  );
-}
-
-function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new' | null; onClose: () => void; onSaved: () => void }) {
-  const { api, settings } = useApp();
-  const empty: BankAccountInput = { label: '', bankName: '', iban: '', currency: settings.defaultCurrency, holder: '', active: true };
-  const [d, setD] = useState<BankAccountInput>(empty);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    if (value === 'new') setD(empty);
-    else if (value) setD({ label: value.label, bankName: value.bankName, iban: value.iban, currency: value.currency, holder: value.holder, active: value.active });
-    setErr('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={value === 'new' ? 'Bankkonto anlegen' : 'Bankkonto bearbeiten'}
-      testId="account-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button
-            variant="primary"
-            onPress={async () => {
-              try {
-                await api.bankAccounts.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                notify.success('Gespeichert');
-                onSaved();
-              } catch (e) {
-                setErr(errorMessage(e));
-              }
-            }}
-          >
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <FormGrid cols={2}>
-        <TextField label="Bezeichnung" required value={d.label} onChange={(v) => setD({ ...d, label: v })} />
-        <TextField label="Bankname" value={d.bankName} onChange={(v) => setD({ ...d, bankName: v })} />
-        <TextField label="IBAN" required value={d.iban} onChange={(v) => setD({ ...d, iban: v.toUpperCase() })} />
-        <TextField label="Währung" value={d.currency} onChange={(v) => setD({ ...d, currency: v.toUpperCase() })} maxLength={3} />
-        <TextField label="Kontoinhaber" value={d.holder} onChange={(v) => setD({ ...d, holder: v })} />
-        <div className="self-end pb-2">
-          <Checkbox label="Aktiv" checked={d.active} onChange={(v) => setD({ ...d, active: v })} />
-        </div>
-      </FormGrid>
-      {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
-    </Dialog>
-  );
-}
