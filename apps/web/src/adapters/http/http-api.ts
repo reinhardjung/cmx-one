@@ -33,6 +33,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   const csrfToken = opts.csrf ?? cookieCsrf;
   const navigate = opts.navigate ?? ((url: string) => window.location.assign(url));
 
+  /** API-Schlüssel der Frontend-Dienste → Ressourcenname auf dem Server */
+  const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys' };
+
   async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
     try {
@@ -57,8 +60,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   }
 
   /** Upload als Rohdaten-Stream: im Browser per XHR (Fortschritt + Abbruch), sonst per fetch. */
-  async function upload(file: File, meta: { area?: string; folderId?: string | null; tagIds?: string[]; links?: string[] }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord> {
+  async function upload(file: File, meta: { id?: string; area?: string; folderId?: string | null; tagIds?: string[]; links?: string[] }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord> {
     const p = new URLSearchParams();
+    if (meta.id) p.set('id', meta.id);
     if (meta.area) p.set('area', meta.area);
     if (meta.folderId) p.set('folderId', meta.folderId);
     for (const t of meta.tagIds ?? []) p.append('tag', t);
@@ -165,6 +169,16 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     files: {
       ...resource('files'),
       upload: (file, meta, onProgress, signal) => upload(file, meta, onProgress, signal),
+      content: async (id) => {
+        let res: Response;
+        try {
+          res = await doFetch(`${BASE}/files/${encodeURIComponent(id)}/content`, { credentials: 'same-origin' });
+        } catch {
+          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+        }
+        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+        return res.blob();
+      },
     },
     vault: {
       list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
@@ -208,7 +222,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     search: (q) => call('GET', `/search?q=${encodeURIComponent(q)}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
     trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`) },
-    portability: { exportCsv: (r, scope) => call('POST', `/export/${r}.csv`, scope ?? {}), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
+    portability: {
+      exportCsv: (r, scope) => call("POST", `/export/${SERVER_RESOURCE[r] ?? r}.csv`, scope ?? {}),
+      existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),
+      importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     integrations: { status: () => call('GET', '/integrations/status') },
     backup: { overview: () => call('GET', '/backup'), runNow: () => call('POST', '/backup/run') },
   };

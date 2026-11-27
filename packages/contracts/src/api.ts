@@ -102,7 +102,10 @@ export interface CmxApi {
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;
   handovers: ResourceService<InventoryHandover, InventoryHandoverInput>;
   files: ResourceService<FileRecord, FileInput> & {
-    upload(file: File, meta: Partial<FileInput>, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord>;
+    /** meta.id: Wiederherstellung mit fester ID (G37); vorhandene ID → Konflikt */
+    upload(file: File, meta: Partial<FileInput> & { id?: Id }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord>;
+    /** Dateiinhalt (G37 Export); in der Frontend Edition nur für in der Sitzung hochgeladene Dateien */
+    content(id: Id): Promise<Blob>;
   };
   /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */
   vault: {
@@ -162,6 +165,10 @@ export interface CmxApi {
     /** R17: CSV je Ressource, stabile IDs. G34: Umfang markiert → gefiltert → alle (POST /export/<res>.csv, Body = Umfang). */
     exportCsv(resource: string, scope?: ExportScope): Promise<{ fileName: string; content: string; count: number }>;
     importCsv(resource: string, content: string): Promise<{ created: number; skipped: number; errors: string[] }>;
+    /** G37: welche der IDs existieren bereits (auch im Papierkorb) – für die Rückfrage vor dem Import */
+    existing(resource: string, ids: Id[]): Promise<{ id: Id; title: string; deleted: boolean }[]>;
+    /** G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen */
+    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip'): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
   };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   backup: { overview(): Promise<BackupOverview>; runNow(): Promise<BackupOverview> };

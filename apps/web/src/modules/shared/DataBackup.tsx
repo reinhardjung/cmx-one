@@ -1,0 +1,248 @@
+import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip, type ExportScope, type FileRecord, type RecordMeta, type ResourceService } from '@cmx/contracts';
+import { Button, FileDrop, notify, RadioGroup, StatusChip } from '@cmx/core';
+import { useState } from 'react';
+import { useApp } from '../../app/context';
+import { errorMessage } from '../../app/hooks';
+
+/**
+ * Datensicherung je Modul (G37/G38): ZIP mit Haupttabelle, Teiltabellen und verknüpften Dateien.
+ * Aufbau:  manifest.csv · <ressource>.csv · <ressource>.<teil>.csv · files.csv · files/<id>/<name>
+ * Gepackt und entpackt wird im Browser; der Server prüft Rechte, Validierung und schreibt mit Audit.
+ */
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const FORMAT = 'cmx-backup-1';
+
+/** Datei-IDs, die ein Datensatz referenziert (Bilder, Anhänge). */
+function referencedFileIds(rec: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, key: string) => {
+    if (typeof v === 'string' && (key === 'imageFileId' || key === 'fileId')) out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => (key === 'fileIds' && typeof x === 'string' ? out.push(x) : walk(x, key)));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(rec, '');
+  return out;
+}
+
+const safeName = (n: string) => n.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'datei';
+
+export function useBackupExport() {
+  const { api } = useApp();
+  return async function exportBackup(resource: string, entity: string, svc: ResourceService<RecordMeta, unknown>, scope: ExportScope | undefined): Promise<{ fileName: string; count: number; missingFiles: number }> {
+    // Umfang G34: markierte → gefiltert → alle (inkl. Archiv)
+    const query = scope && 'query' in scope ? scope.query : { includeArchived: true };
+    let records = (await svc.list({ page: 1, pageSize: 100_000, ...query })).items as unknown as Record<string, unknown>[];
+    if (scope && 'ids' in scope) {
+      const want = new Set(scope.ids);
+      const all = (await svc.list({ page: 1, pageSize: 100_000, includeArchived: true })).items as unknown as Record<string, unknown>[];
+      records = all.filter((r) => want.has(String(r.id)));
+    }
+    records = JSON.parse(JSON.stringify(records)) as Record<string, unknown>[];
+
+    // Verknüpfte Dateien: referenzierte IDs und Dateien mit Verknüpfung „<entity>:<id>“
+    const ids = new Set(records.map((r) => String(r.id)));
+    const fileIds = new Set(records.flatMap(referencedFileIds));
+    let fileRecs: FileRecord[] = [];
+    try {
+      const allFiles = (await api.files.list({ page: 1, pageSize: 100_000, includeArchived: true })).items;
+      fileRecs = allFiles.filter((f) => fileIds.has(f.id) || f.links.some((l) => l.startsWith(`${entity}:`) && ids.has(l.slice(entity.length + 1))));
+    } catch {
+      fileRecs = []; // ohne Leserecht auf Dateien: nur Datensätze sichern
+    }
+    const entries: { name: string; data: Uint8Array }[] = [];
+    let missingFiles = 0;
+    for (const f of fileRecs) {
+      try {
+        const blob = await api.files.content(f.id);
+        entries.push({ name: `files/${f.id}/${safeName(f.name)}`, data: new Uint8Array(await blob.arrayBuffer()) });
+      } catch {
+        missingFiles++;
+      }
+    }
+    const tables = recordsToTables(resource, records as never);
+    const fileTables = fileRecs.length ? recordsToTables('files', JSON.parse(JSON.stringify(fileRecs)) as never, ['previewUrl']) : [];
+    const manifest = toCsv(['schluessel', 'wert'], [
+      ['format', FORMAT],
+      ['ressource', resource],
+      ['entitaet', entity],
+      ['exportiert', new Date().toISOString()],
+      ['datensaetze', String(records.length)],
+      ['dateien', String(fileRecs.length - missingFiles)],
+      ['umfang', scope && 'ids' in scope ? 'markierte' : scope ? 'gefilterte' : 'alle'],
+    ]);
+    const zip = await writeZip([{ name: 'manifest.csv', data: enc.encode(manifest) }, ...[...tables, ...fileTables].map((t) => ({ name: `${t.name}.csv`, data: enc.encode(toCsv(t.header, t.rows)) })), ...entries]);
+    const fileName = `cmx-${resource}-${new Date().toISOString().slice(0, 10)}.zip`;
+    const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return { fileName, count: records.length, missingFiles };
+  };
+}
+
+interface Prepared {
+  fileName: string;
+  records: Record<string, unknown>[];
+  files: { meta: Record<string, unknown>; data: Uint8Array | null }[];
+  existing: { id: string; title: string; deleted: boolean }[];
+}
+
+/** Import-Bereich in der Seite (kein Dialog): ZIP ablegen → Vorschau mit Rückfrage zu vorhandenen → importieren. */
+export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose }: { resource: string; perm: string; csvResource?: string; onDone: () => void; onClose: () => void }) {
+  const { api, session } = useApp();
+  const [prep, setPrep] = useState<Prepared | null>(null);
+  const [mode, setMode] = useState<'overwrite' | 'skip'>('skip');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const canImport = session.user.permissions.includes(`${perm}.import` as never);
+
+  async function analyse(file: File) {
+    setErr('');
+    setBusy(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (/\.csv$/i.test(file.name) && csvResource) {
+        // Bisheriger CSV-Import (nur Kontakte, einzelne Spalten) bleibt möglich
+        const r = await api.portability.importCsv(csvResource, dec.decode(bytes));
+        notify.success(`${r.created} angelegt, ${r.skipped} übersprungen`, r.errors.slice(0, 3).join(' · ') || undefined);
+        onDone();
+        onClose();
+        return;
+      }
+      const entries = await readZip(bytes);
+      const files = new Map(entries.map((e) => [e.name, e]));
+      const text = (n: string) => (files.has(n) ? dec.decode(files.get(n)!.data) : null);
+      const manifest = new Map((parseCsv(text('manifest.csv') ?? '').slice(1) as [string, string][]).map(([k, v]) => [k, v]));
+      if (manifest.get('format') !== FORMAT) throw new Error('Keine CMX-Datensicherung (manifest.csv fehlt oder unbekanntes Format).');
+      if (manifest.get('ressource') !== resource) throw new Error(`Diese Sicherung gehört zu „${manifest.get('ressource')}“ und passt nicht zu dieser Liste.`);
+      const records = tablesToRecords(resource, (n) => text(`${n}.csv`));
+      const fileRecs = text('files.csv') ? tablesToRecords('files', (n) => text(`${n}.csv`)) : [];
+      const fileData = (id: string) => entries.find((e) => e.name.startsWith(`files/${id}/`))?.data ?? null;
+      const existing = await api.portability.existing(resource, records.map((r) => String(r.id)));
+      setPrep({ fileName: file.name, records: records as never, files: fileRecs.map((m) => ({ meta: m as never, data: fileData(String((m as { id: unknown }).id)) })), existing });
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function run() {
+    if (!prep) return;
+    setBusy(true);
+    setErr('');
+    try {
+      let filesOk = 0;
+      for (const f of prep.files) {
+        if (!f.data) continue;
+        const m = f.meta as { id: string; name: string; mimeType: string; area: FileRecord['area']; folderId: string | null; tagIds: string[]; links: string[] };
+        try {
+          await api.files.upload(new File([f.data as BlobPart], m.name, { type: m.mimeType }), { id: m.id, area: m.area, folderId: m.folderId, tagIds: m.tagIds, links: m.links });
+          filesOk++;
+        } catch {
+          /* vorhandene Datei (gleiche ID) bleibt unverändert */
+        }
+      }
+      // Pakete ≤ ~1,5 MB (Server nimmt höchstens 2 MB je Anfrage an)
+      const batches: Record<string, unknown>[][] = [[]];
+      let size = 0;
+      for (const rec of prep.records) {
+        const n = JSON.stringify(rec).length;
+        if (size + n > 1_500_000 && batches.at(-1)!.length) {
+          batches.push([]);
+          size = 0;
+        }
+        batches.at(-1)!.push(rec);
+        size += n;
+      }
+      const r = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+      for (const b of batches) {
+        const x = await api.portability.importRecords(resource, b, mode);
+        r.created += x.created;
+        r.updated += x.updated;
+        r.skipped += x.skipped;
+        r.errors.push(...x.errors);
+      }
+      if (r.errors.length && batches.length > 1) {
+        // Bezüge über Paketgrenzen: Fehlgeschlagene erneut; bereits Importierte werden dabei übersprungen
+        const retry = { created: 0, errors: [] as string[] };
+        for (const b of batches) {
+          const x = await api.portability.importRecords(resource, b, 'skip');
+          retry.created += x.created;
+          retry.errors.push(...x.errors);
+        }
+        r.created += retry.created;
+        r.errors = retry.errors;
+      }
+      const msg = `${r.created} neu, ${r.updated} überschrieben, ${r.skipped} übersprungen${filesOk ? `, ${filesOk} Dateien` : ''}`;
+      if (r.errors.length) notify.error(`Import mit ${r.errors.length} Fehlern: ${msg}`, r.errors.slice(0, 3).join(' · '));
+      else notify.success('Import abgeschlossen', msg);
+      onDone();
+      onClose(); // G38: Bereich nach dem Import wieder ausblenden
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const deleted = prep?.existing.filter((x) => x.deleted).length ?? 0;
+  return (
+    <section className="cmx-card p-4 mb-4" aria-label="Datensicherung importieren" data-testid="import-panel">
+      {!prep ? (
+        <FileDrop
+          onFiles={(fs) => fs[0] && void analyse(fs[0])}
+          multiple={false}
+          accept={csvResource ? '.zip,.csv' : '.zip'}
+          isDisabled={busy || !canImport}
+          compact
+          hint={canImport ? `Datensicherung (ZIP${csvResource ? ' oder CSV' : ''}) hier ablegen – vor dem Import wird angezeigt, was vorhanden ist` : 'Keine Berechtigung zum Importieren.'}
+        />
+      ) : (
+        <div className="space-y-3" data-testid="import-preview">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold">{prep.fileName}</span>
+            <StatusChip tone="accent">{prep.records.length} Datensätze</StatusChip>
+            <StatusChip tone="success">{prep.records.length - prep.existing.length} neu</StatusChip>
+            {prep.existing.length ? <StatusChip tone="warning">{prep.existing.length} bereits vorhanden{deleted ? ` (davon ${deleted} im Papierkorb)` : ''}</StatusChip> : null}
+            {prep.files.length ? <StatusChip tone="neutral">{prep.files.filter((f) => f.data).length} Dateien</StatusChip> : null}
+          </div>
+          {prep.existing.length ? (
+            <>
+              <p className="text-sm text-[var(--muted)]">
+                Vorhanden: {prep.existing.slice(0, 5).map((x) => x.title).join(', ')}
+                {prep.existing.length > 5 ? ` und ${prep.existing.length - 5} weitere` : ''}
+              </p>
+              <RadioGroup
+                label="Wie soll mit den vorhandenen Datensätzen verfahren werden?"
+                value={mode}
+                onChange={(v) => setMode(v)}
+                options={[
+                  { value: 'skip', label: 'Überspringen (unverändert lassen)' },
+                  { value: 'overwrite', label: 'Mit der Sicherung überschreiben' },
+                ]}
+              />
+            </>
+          ) : null}
+          <div className="flex gap-2">
+            <Button variant="primary" onPress={() => void run()} isPending={busy} data-testid="import-run">
+              Importieren
+            </Button>
+            <Button onPress={() => (setPrep(null), onClose())}>Abbrechen</Button>
+          </div>
+        </div>
+      )}
+      {err ? (
+        <p role="alert" className="mt-2 text-sm text-[var(--danger)]" data-testid="import-error">
+          {err}
+        </p>
+      ) : null}
+    </section>
+  );
+}

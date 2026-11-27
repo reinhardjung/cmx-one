@@ -58,7 +58,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       pageKey="articles"
       perm="articles"
       entity="article"
-      exportResource="articles"
+      backup="articles"
       service={api.articles}
       columns={columns}
       rowLabel={(a) => a.title}

@@ -167,7 +167,7 @@ function Transactions() {
         pageKey="payments"
         perm="payments"
         entity="transaction"
-        exportResource="transactions"
+        backup="transactions"
         service={api.transactions}
         columns={columns}
         rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}

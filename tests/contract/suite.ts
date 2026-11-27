@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { ApiError, type CmxApi, type Role } from '@cmx/contracts';
+import { ApiError, recordsToTables, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -112,6 +112,35 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(all.filter((b) => b.isDefault).map((b) => b.id)).toEqual([sid(8, 2)]);
       const now = await api.bankAccounts.get(sid(8, 2));
       expect(await code(api.bankAccounts.save({ id, expectedVersion: now.version, data: { ...data, isDefault: true, active: false } }))).toBe('validation');
+    });
+    it('G37 Datensicherung: Export → Tabellen → Import stellt geänderte, gelöschte und fehlende Datensätze exakt wieder her', async () => {
+      const strip = (r: Record<string, unknown>) => {
+        const { version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, isMe: _m, ...rest } = r;
+        return rest;
+      };
+      for (const res of ['contacts', 'receipts'] as const) {
+        const svc = api[res] as unknown as { list: (q: object) => Promise<{ items: Record<string, unknown>[] }>; get: (id: string) => Promise<Record<string, unknown>>; save: (c: object) => Promise<unknown>; remove: (id: string) => Promise<void> };
+        const before = (await svc.list({ page: 1, pageSize: 500, includeArchived: true })).items;
+        const tables = recordsToTables(res, JSON.parse(JSON.stringify(before)));
+        const files = new Map(tables.map((t) => [t.name, toCsv(t.header, t.rows)]));
+        const back = tablesToRecords(res, (n) => files.get(n) ?? null);
+        // Nach dem Export: einen ändern, einen löschen (Papierkorb)
+        const [a, b] = before.filter((x) => !x.isOwnCompany && !x.archived);
+        const cur = await svc.get(a!.id as string);
+        const { id, version, ...rest } = cur;
+        const { createdAt: _c2, updatedAt: _u2, createdBy: _cb2, updatedBy: _ub2, deletedAt: _d2, ...editable } = rest as Record<string, unknown>;
+        await svc.save({ id, expectedVersion: version, data: { ...editable, ...(res === 'contacts' ? { companyName: 'GEÄNDERT', displayName: 'GEÄNDERT' } : { subject: 'GEÄNDERT' }) } });
+        await svc.remove(b!.id as string);
+        const existing = await api.portability.existing(res, back.map((x) => String(x.id)));
+        expect(existing.length).toBe(before.length);
+        expect(existing.find((x) => x.id === b!.id)?.deleted).toBe(true);
+        expect(await api.portability.importRecords(res, back, 'skip')).toMatchObject({ created: 0, updated: 0, skipped: before.length, errors: [] });
+        const r = await api.portability.importRecords(res, back, 'overwrite');
+        expect(r).toMatchObject({ created: 0, updated: before.length, errors: [] });
+        const after = (await svc.list({ page: 1, pageSize: 500, includeArchived: true })).items;
+        const norm = (xs: Record<string, unknown>[]) => xs.map(strip).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+        expect(norm(after)).toEqual(norm(before));
+      }
     });
     it('Filter, Sortierung, Pagination', async () => {
       const r = await api.contacts.list({ page: 1, pageSize: 2, filters: { kind: 'person' }, sort: { field: 'name', direction: 'desc' } });

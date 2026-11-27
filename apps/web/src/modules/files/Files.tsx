@@ -105,7 +105,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         reloadKey={`${k}-${pageKey}`}
         defaultSort={{ field: 'name', direction: 'asc' }}
         onOpen={setDetail}
-        above={dropZone}
+        importPanel={dropZone}
         emptyTitle="Noch keine Einträge"
         emptyDescription="Lege Dateien hier ab."
         renderCard={(f) => (

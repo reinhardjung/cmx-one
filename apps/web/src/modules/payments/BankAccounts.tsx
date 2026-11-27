@@ -32,6 +32,7 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
         pageKey="payments"
         perm="payments"
         entity="bankaccount"
+        backup="bankAccounts"
         service={api.bankAccounts}
         columns={columns}
         rowLabel={(b) => b.label}

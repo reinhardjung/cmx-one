@@ -10,7 +10,6 @@ import {
   Dialog,
   Download,
   EmptyState,
-  FileDrop,
   History,
   IconButton,
   LayoutGrid,
@@ -34,14 +33,20 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
+import { BackupImportPanel, useBackupExport } from './DataBackup';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
   listKey: string;
   pageKey: string;
   perm: ModuleKey;
-  /** Sammlung für CSV-Export (Datenportabilität R17). */
+  /** Sammlung für CSV-Export (Datenportabilität R17) – nur noch ohne `backup` (z. B. Dateien). */
   exportResource?: string;
+  /** Zusätzlich CSV-Import im Import-Bereich (bisher nur Kontakte). */
   importResource?: string;
+  /** G37: API-Schlüssel für Datensicherung als ZIP (Export und Import mit Teiltabellen und Dateien). */
+  backup?: string;
+  /** G38: eigener Inhalt des Import-Bereichs (z. B. Ablagefläche in Dateien); Symbol blendet ihn ein/aus. */
+  importPanel?: ReactNode;
   service: ResourceService<T, never> | ResourceService<T, unknown>;
   columns: ColumnDef<T>[];
   rowLabel: (r: T) => string;
@@ -81,7 +86,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const [confirm, setConfirm] = useState<T | null>(null);
   const [busy, setBusy] = useState(false);
   const view = prefs.listView[p.listKey] ?? 'list';
-  const narrow = useIsNarrow(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
+  const narrow = useIsNarrow();
+  const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(p.columns, prefs.listColumns[p.listKey]), [p.columns, prefs.listColumns, p.listKey]);
 
   const listQuery = { page: query.page, pageSize: query.pageSize, sort: query.sort, filters: { ...query.filters, ...(p.baseFilters ?? {}) } };
@@ -147,11 +153,41 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     <div data-testid={`page-${p.pageKey}`}>
       {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} />}
       {p.above}
+      {importOpen ? (p.importPanel ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
           {p.hideHeader && p.onNew && write ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
-          {p.importResource ? <IconButton icon={Upload} label="Importieren (CSV)" variant="outline" onPress={() => setImportOpen(true)} isDisabled={!can(`${p.perm}.import`)} data-testid="tb-import" /> : null}
-          {p.exportResource ? (
+          {p.backup || p.importPanel ? (
+            <IconButton
+              icon={Upload}
+              label={importOpen ? 'Import-Bereich ausblenden' : p.importPanel ? 'Ablagebereich einblenden' : 'Importieren (Datensicherung)'}
+              variant="outline"
+              isActive={importOpen}
+              onPress={() => setImportOpen((o) => !o)}
+              isDisabled={!p.importPanel && !can(`${p.perm}.import`)}
+              data-testid="tb-import"
+            />
+          ) : null}
+          {p.backup ? (
+            <IconButton
+              icon={Download}
+              label={`Exportieren (ZIP): ${exportWhat}`}
+              variant="outline"
+              isDisabled={!can(`${p.perm}.export`) || busy}
+              data-testid="tb-export"
+              onPress={async () => {
+                setBusy(true);
+                try {
+                  const r = await exportBackup(p.backup!, p.entity, svc as never, exportScope);
+                  notify.success(`Export erstellt: ${r.count} ${r.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, r.missingFiles ? `${r.fileName} · ${r.missingFiles} Dateien ohne Inhalt` : r.fileName);
+                } catch (e) {
+                  notify.error('Export fehlgeschlagen', errorMessage(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          ) : p.exportResource ? (
             <IconButton
               icon={Download}
               label={`Exportieren (CSV): ${exportWhat}`}
@@ -239,7 +275,6 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           void bulkRemove(ids);
         }}
       />
-      {p.importResource ? <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} resource={p.importResource} onDone={reload} /> : null}
     </div>
   );
 }
@@ -269,42 +304,4 @@ function HistoryDialog({ open, onClose, entity, fmt }: { open: boolean; onClose:
   );
 }
 
-function ImportDialog({ open, onClose, resource, onDone }: { open: boolean; onClose: () => void; resource: string; onDone: () => void }) {
-  const { api } = useApp();
-  const [result, setResult] = useState<{ created: number; skipped: number; errors: string[] } | null>(null);
-  const [err, setErr] = useState('');
-  return (
-    <Dialog open={open} onClose={() => (onClose(), setResult(null), setErr(''))} title="CSV importieren" size="md" testId="import-dialog">
-      <p className="text-sm text-[var(--muted)] mb-3">Spalten: Vorname; Nachname; Firma; E-Mail; Telefon (Trennzeichen ; oder ,). Bestehende Daten werden nicht überschrieben.</p>
-      <FileDrop
-        accept=".csv,text/csv"
-        multiple={false}
-        hint="CSV-Datei hier ablegen – der Import startet sofort"
-        onFiles={async ([f]) => {
-          setErr('');
-          try {
-            const r = await api.portability.importCsv(resource, await f!.text());
-            setResult(r);
-            onDone();
-          } catch (e) {
-            setErr(errorMessage(e));
-          }
-        }}
-      />
-      {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
-      {result ? (
-        <div className="mt-3 text-sm" data-testid="import-result">
-          <p>
-            {result.created} angelegt, {result.skipped} übersprungen.
-          </p>
-          {result.errors.map((e) => (
-            <p key={e} className="text-[var(--danger)]">
-              {e}
-            </p>
-          ))}
-        </div>
-      ) : null}
-    </Dialog>
-  );
-}
 

@@ -84,7 +84,7 @@ export function ProjectsList() {
       pageKey="projects"
       perm="projects"
       entity="project"
-      exportResource="projects"
+      backup="projects"
       service={api.projects}
       columns={columns}
       rowLabel={(p) => p.name}
@@ -257,7 +257,7 @@ export function TasksPage() {
           pageKey="tasks"
           perm="tasks"
           entity="task"
-          exportResource="tasks"
+          backup="tasks"
           service={api.tasks}
           columns={columns}
           rowLabel={(t) => t.title}
@@ -652,7 +652,7 @@ export function TicketsList() {
       pageKey="tickets"
       perm="tickets"
       entity="ticket"
-      exportResource="tickets"
+      backup="tickets"
       service={api.tickets}
       columns={columns}
       rowLabel={(t) => t.subject}

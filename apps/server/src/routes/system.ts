@@ -22,7 +22,7 @@ import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, checkRowAccess, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx } from '../engine/repo';
+import { accessSql, checkRowAccess, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
@@ -372,6 +372,76 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     const content = [keys.join(';'), ...rows.map((x) => keys.map((k) => esc(x[k])).join(';'))].join('\n');
     await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
     return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content, count: rows.length };
+  });
+
+  /* ------------------------------------------------------------ G37: Datensicherung (ZIP wird im Browser gepackt) */
+  const portDef = (res: string) => {
+    const def = byResource.get(res);
+    if (!def || def.resource === 'files') throw new ApiError('not_found', 'Unbekannte Ressource.');
+    if (def.entity === 'credential') throw new ApiError('validation', 'Zugangsdaten werden nicht exportiert oder importiert.');
+    return def;
+  };
+  const idList = (v: unknown): string[] => {
+    if (!Array.isArray(v) || v.length > 10_000 || !v.every((x) => typeof x === 'string' && UUID_RE.test(x))) throw new ApiError('validation', 'Ungültige ID-Liste.');
+    return (v as string[]).map((x) => x.toLowerCase());
+  };
+
+  r.post('/api/v1/portability/:res/existing', async (req) => {
+    const actor = actorOf(req);
+    const def = portDef(req.params.res!);
+    requirePerm(actor, `${def.module}.import`);
+    const b = await req.body();
+    const ids = idList(isRecord(b) ? b.ids : null);
+    if (!ids.length) return [];
+    const params: unknown[] = [ids];
+    const acc = accessSql(def as never, actor, 'read', params);
+    const rows = (await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at IS NOT NULL AS deleted FROM ${q(def.table)} t WHERE t.id = ANY($1::uuid[])${acc ? ` AND ${acc}` : ''}`, params)).rows;
+    return rows.map((x) => ({ id: x.id as string, title: String(x.title ?? ''), deleted: !!x.deleted }));
+  });
+
+  r.post('/api/v1/portability/:res/import', async (req) => {
+    const actor = actorOf(req);
+    const def = portDef(req.params.res!);
+    requirePerm(actor, `${def.module}.import`);
+    requirePerm(actor, `${def.module}.write`);
+    const b = await req.body();
+    if (!isRecord(b) || !Array.isArray(b.records) || (b.mode !== 'overwrite' && b.mode !== 'skip')) throw new ApiError('validation', 'Erwartet { records, mode }.');
+    if (b.records.length > 10_000) throw new ApiError('validation', 'Höchstens 10 000 Datensätze je Import.');
+    const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
+    const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+    let pending = (b.records as unknown[]).filter(isRecord);
+    // Mehrere Durchgänge: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
+    for (let pass = 0; pass < 3 && pending.length; pass++) {
+      const failed: { rec: Record<string, unknown>; msg: string }[] = [];
+      for (const rec of pending) {
+        const id = typeof rec.id === 'string' && UUID_RE.test(rec.id) ? rec.id.toLowerCase() : null;
+        const data: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !META.includes(k)));
+        try {
+          // „Das bin ich“ ist benutzergebunden: aktuelle Zuordnung des Importierenden bleibt, wird nie aus der Sicherung übernommen
+          if (def.entity === 'contact') data.isMe = !!id && !!(await db.query('SELECT 1 FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, id])).rowCount;
+          const ex = id ? (await db.query(`SELECT deleted_at IS NOT NULL AS deleted FROM ${q(def.table)} WHERE id = $1`, [id])).rows[0] : undefined;
+          if (ex && b.mode === 'skip') {
+            res.skipped++;
+            continue;
+          }
+          if (ex) {
+            if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
+            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor);
+            res.updated++;
+          } else {
+            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined });
+            res.created++;
+          }
+        } catch (e) {
+          const fe = e instanceof ApiError && e.fieldErrors.length ? ` (${e.fieldErrors.map((f) => `${f.field}: ${f.message}`).join('; ')})` : '';
+          failed.push({ rec, msg: `${String(rec.id ?? '?')}: ${e instanceof Error ? e.message : String(e)}${fe}` });
+        }
+      }
+      pending = failed.map((f) => f.rec);
+      if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
+    }
+    await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);
+    return res;
   });
 
   r.post('/api/v1/import/:file', async (req) => {

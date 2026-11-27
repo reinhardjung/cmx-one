@@ -82,7 +82,11 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
       const rec = await withTx(db, async (tx) => {
         const errs = await checkLookupTypes(tx, tagIds.map((id) => ({ id, type: 'file.tag' as const, path: 'tagIds' })));
         if (errs.length) throw new ApiError('validation', 'Ungültiger Tag.', errs);
-        const id = randomUUID();
+        // G37: Wiederherstellung mit fester ID aus einer Datensicherung
+        const wanted = req.query.get('id');
+        if (wanted && !UUID_RE.test(wanted)) throw new ApiError('validation', 'Ungültige Datei-ID.');
+        if (wanted && (await tx.query('SELECT 1 FROM file WHERE id = $1', [wanted])).rowCount) throw new ApiError('conflict', `${name}: Datei mit dieser ID existiert bereits.`);
+        const id = wanted ? wanted.toLowerCase() : randomUUID();
         await tx.query(
           `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,

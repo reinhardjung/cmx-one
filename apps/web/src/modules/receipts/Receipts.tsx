@@ -120,7 +120,7 @@ export function ReceiptsList() {
       pageKey="receipts"
       perm="receipts"
       entity="receipt"
-      exportResource="receipts"
+      backup="receipts"
       service={api.receipts}
       columns={columns}
       rowLabel={(r) => r.subject}

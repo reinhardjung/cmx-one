@@ -97,6 +97,9 @@ interface ResourceOpts<T extends RecordMeta, I> {
   href: (t: T) => string;
 }
 
+/** Dateiinhalte der Sitzung (Frontend Edition speichert keine Dateien dauerhaft) */
+const mockFileContent = new Map<string, Blob>();
+
 export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb } {
   const user = (): SessionUser => ({
     id: USER_ADMIN,
@@ -687,7 +690,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (signal?.aborted) throw new ApiError('unavailable', 'Upload abgebrochen.');
         const isImg = file.type.startsWith('image/');
         const isVid = file.type.startsWith('video/');
-        return files.save({
+        if (meta.id && db.state.collections.files.some((f) => f.id === meta.id)) throw new ApiError('conflict', `${file.name}: Datei mit dieser ID existiert bereits.`);
+        const saved = await files.save({
           data: {
             name: file.name,
             mimeType: file.type || 'application/octet-stream',
@@ -701,6 +705,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             previewUrl: isImg && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(file) : null,
           },
         });
+        // G37: Wiederherstellung mit fester ID; Inhalt für spätere Exporte in der Sitzung behalten
+        const id = meta.id ?? saved.id;
+        const row = db.state.collections.files.find((f) => f.id === saved.id)!;
+        row.id = id;
+        mockFileContent.set(id, file);
+        db.persist();
+        return { ...saved, id };
+      },
+      async content(id) {
+        await gate('files.read', 'read');
+        const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+        if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+        const kept = mockFileContent.get(id);
+        if (kept) return kept;
+        if (f.previewUrl) return await (await fetch(f.previewUrl)).blob();
+        throw new ApiError('not_found', `${f.name}: In der Frontend Edition ist kein Dateiinhalt vorhanden (nur Metadaten).`);
       },
     },
     vault: {
@@ -977,6 +997,58 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit(e.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
         db.persist();
         return { fileName: `cmx-${resource}-${now().slice(0, 10)}.csv`, content, count: rows.length };
+      },
+      async existing(resource, ids) {
+        const e = entityRegistry.find((x) => x.coll === resource);
+        if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
+        await gate(`${e.module}.import`, 'read');
+        const set = new Set(ids);
+        return (db.state.collections[e.coll] as unknown as AnyRecord[]).filter((r) => set.has(r.id as string)).map((r) => ({ id: r.id as string, title: e.title(r as never), deleted: !!r.deletedAt }));
+      },
+      async importRecords(resource, records, mode) {
+        const e = entityRegistry.find((x) => x.coll === resource);
+        if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
+        await gate(`${e.module}.import`, 'write');
+        await gate(`${e.module}.write`, 'write');
+        const svc = (api as unknown as Record<string, ResourceService<AnyRecord & RecordMeta, unknown>>)[resource]!;
+        const rows = () => db.state.collections[e.coll] as unknown as AnyRecord[];
+        const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
+        const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+        let pending = records as AnyRecord[];
+        // Mehrere Durchgänge: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
+        for (let pass = 0; pass < 3 && pending.length; pass++) {
+          const failed: { rec: AnyRecord; msg: string }[] = [];
+          for (const rec of pending) {
+            const id = String(rec.id ?? '');
+            const data: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !META.includes(k)));
+            try {
+              const ex = rows().find((r) => r.id === id);
+              // „Das bin ich“ ist benutzergebunden: aktuelle Zuordnung bleibt, wird nie aus der Sicherung übernommen
+              if (e.entity === 'contact') data.isMe = !!ex?.isMe;
+              if (ex && mode === 'skip') {
+                res.skipped++;
+                continue;
+              }
+              if (ex) {
+                if (ex.deletedAt) await svc.restore(id);
+                const cur = rows().find((r) => r.id === id)!;
+                await svc.save({ id, expectedVersion: cur.version as number, data });
+                res.updated++;
+              } else {
+                const saved = await svc.save({ data });
+                const row = rows().find((r) => r.id === saved.id)!;
+                if (/^[0-9a-f-]{36}$/i.test(id)) row.id = id;
+                res.created++;
+              }
+            } catch (err) {
+              failed.push({ rec, msg: `${String(rec.id)}: ${err instanceof Error ? err.message : String(err)}` });
+            }
+          }
+          pending = failed.map((f) => f.rec);
+          if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
+        }
+        db.persist();
+        return res;
       },
       async importCsv(resource, content) {
         if (resource !== 'contacts') throw new ApiError('validation', 'CSV-Import ist in der Frontend Edition nur für Kontakte umgesetzt.');

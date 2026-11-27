@@ -128,16 +128,16 @@ test('G34 Export: markierte, sonst gefilterte, sonst alle', async ({ page }) => 
   await boot(page, 'contacts?module=start');
   await waitList(page);
   const exportBtn = page.getByTestId('tb-export');
-  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): alle');
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): alle');
   await page.getByTestId('filter-name').fill('Berg');
   await waitList(page);
-  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): gefilterte');
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): gefilterte');
   let dl = page.waitForEvent('download');
   await exportBtn.click();
   await dl;
   await expect(page.getByText(/Export erstellt: \d+ Einträge? \(gefilterte\)/)).toBeVisible();
   await page.getByRole('checkbox', { name: 'Kim Berger auswählen' }).check({ force: true });
-  await expect(exportBtn).toHaveAccessibleName('Exportieren (CSV): 1 markierte');
+  await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): 1 markierte');
   dl = page.waitForEvent('download');
   await exportBtn.click();
   await dl;
@@ -177,4 +177,45 @@ test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbel
   // Vorbelegung gilt nicht als ungespeicherte Änderung: „Abbrechen“ führt direkt zur Liste (sonst: „Änderungen verworfen“)
   await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
   await expect(page).toHaveURL(/#\/receipts\?/);
+});
+
+test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich importieren mit Rückfrage, überschreiben', async ({ page }) => {
+  await boot(page, 'articles?module=start');
+  await waitList(page);
+  // Export (alle) als ZIP
+  const dl = page.waitForEvent('download');
+  await page.getByTestId('tb-export').click();
+  const zipPath = await (await dl).path();
+  expect((await (await dl).suggestedFilename())).toMatch(/^cmx-articles-\d{4}-\d{2}-\d{2}\.zip$/);
+  // Einen Artikel ändern
+  await page.getByRole('link', { name: 'Wartung' }).click();
+  await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Wartung GEÄNDERT');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('editor-title')).toHaveText('Wartung GEÄNDERT');
+  await page.goto('/#/articles?module=start');
+  await waitList(page);
+  // Import-Bereich erscheint in der Seite, kein Dialog
+  await expect(page.getByTestId('import-panel')).toHaveCount(0);
+  await page.getByTestId('tb-import').click();
+  await expect(page.getByTestId('import-panel')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByTestId('import-panel').locator('input[type=file]').setInputFiles(zipPath!);
+  const preview = page.getByTestId('import-preview');
+  await expect(preview).toContainText('3 Datensätze');
+  await expect(preview).toContainText('3 bereits vorhanden');
+  await page.getByText('Mit der Sicherung überschreiben').click();
+  await page.getByTestId('import-run').click();
+  await expect(page.getByText('Import abgeschlossen')).toBeVisible();
+  await expect(page.getByTestId('import-panel')).toHaveCount(0); // nach dem Import wieder ausgeblendet
+  await expect(page.getByRole('row', { name: /Wartung/ })).not.toContainText('GEÄNDERT');
+});
+
+test('G38 Dateien: Import-Symbol blendet die Ablagefläche ein und aus (standardmässig aus)', async ({ page }) => {
+  await boot(page, 'files?module=files');
+  await waitList(page);
+  await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
+  await page.getByTestId('tb-import').click();
+  await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toBeVisible();
+  await page.getByTestId('tb-import').click();
+  await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
 });

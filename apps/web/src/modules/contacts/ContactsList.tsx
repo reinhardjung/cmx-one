@@ -69,7 +69,7 @@ export function ContactsList() {
       pageKey="contacts"
       perm="contacts"
       entity="contact"
-      exportResource="contacts"
+      backup="contacts"
       importResource="contacts"
       service={api.contacts}
       columns={columns}

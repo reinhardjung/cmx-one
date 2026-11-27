@@ -63,7 +63,7 @@ export function ServersList() {
       pageKey="servers"
       perm="servers"
       entity="server"
-      exportResource="servers"
+      backup="servers"
       service={api.servers}
       columns={columns}
       rowLabel={(s) => s.name}
@@ -179,7 +179,7 @@ export function InstancesList() {
       pageKey="instances"
       perm="instances"
       entity="instance"
-      exportResource="instances"
+      backup="instances"
       service={api.instances}
       columns={columns}
       rowLabel={(s) => s.name}
@@ -272,7 +272,7 @@ export function SnippetsList() {
         pageKey="snippets"
         perm="snippets"
         entity="snippet"
-        exportResource="snippets"
+        backup="snippets"
         service={api.snippets}
         columns={columns}
         rowLabel={(s) => s.name}
@@ -388,7 +388,7 @@ export function SshKeysPage() {
           {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
         </div>
       </div>
-      <ResourceListPage<SshPublicKey> hideHeader listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+      <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
       <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg">
         <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
         <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />

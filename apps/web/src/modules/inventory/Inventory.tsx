@@ -111,7 +111,7 @@ function Items() {
       pageKey="inventory"
       perm="inventory"
       entity="inventory"
-      exportResource="inventory"
+      backup="inventory"
       service={api.inventory}
       columns={columns}
       rowLabel={(i) => `${i.inventoryNumber} ${i.name}`}
@@ -257,7 +257,7 @@ function Devices() {
   ];
   return (
     <>
-      <ResourceListPage<InventoryDevice> hideHeader listKey="devices" pageKey="inventory" perm="inventory" entity="device" service={api.devices} columns={columns} rowLabel={(d) => d.name} onOpen={(d) => setEdit(d)} onNew={() => setEdit('new')} reloadKey={k} emptyTitle="Noch keine Geräte zusammengestellt." />
+      <ResourceListPage<InventoryDevice> hideHeader backup="devices" listKey="devices" pageKey="inventory" perm="inventory" entity="device" service={api.devices} columns={columns} rowLabel={(d) => d.name} onOpen={(d) => setEdit(d)} onNew={() => setEdit('new')} reloadKey={k} emptyTitle="Noch keine Geräte zusammengestellt." />
       <DeviceDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
@@ -348,6 +348,7 @@ function Handovers() {
   return (
     <>
       <ResourceListPage<InventoryHandover>
+        backup="handovers"
         listKey="handovers"
         hideHeader
         pageKey="inventory"
