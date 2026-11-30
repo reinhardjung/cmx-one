@@ -47,7 +47,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** G37: API-Schlüssel für Datensicherung als ZIP (Export und Import mit Teiltabellen und Dateien). */
   backup?: string;
   /** G38: eigener Inhalt des Import-Bereichs (z. B. Ablagefläche in Dateien); Symbol blendet ihn ein/aus. */
-  importPanel?: ReactNode;
+  /** Eigener Import-Bereich; als Funktion erhält er „neu laden“ und „schliessen“. */
+  importPanel?: ReactNode | ((ctx: { onDone: () => void; onClose: () => void }) => ReactNode);
   service: ResourceService<T, never> | ResourceService<T, unknown>;
   columns: ColumnDef<T>[];
   rowLabel: (r: T) => string;
@@ -176,7 +177,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     <div data-testid={`page-${p.pageKey}`}>
       {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} />}
       {p.above}
-      {importOpen ? (p.importPanel ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
+      {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
           {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}

@@ -23,12 +23,15 @@ export function toCsv(header: string[], rows: string[][]): string {
   return `﻿${[header, ...rows].map((r) => r.map(esc).join(';')).join('\r\n')}\r\n`;
 }
 
-export function parseCsv(text: string): string[][] {
-  const s = text.replace(/^﻿/, '');
-  const sep = (() => {
-    const first = s.split(/\r?\n/, 1)[0] ?? '';
-    return first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
-  })();
+/** Trennzeichen aus der Kopfzeile erkennen (Semikolon, Tabulator, sonst Komma). */
+export function detectCsvSeparator(text: string): ';' | '\t' | ',' {
+  const first = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
+  return first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
+}
+
+export function parseCsv(text: string, separator?: string): string[][] {
+  const s = text.replace(/^\uFEFF/, '');
+  const sep = separator ?? detectCsvSeparator(s);
   const out: string[][] = [];
   let row: string[] = [];
   let cell = '';

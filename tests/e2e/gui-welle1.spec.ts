@@ -467,3 +467,36 @@ test('Altversion: Kontaktbild hochladen und vCard exportieren', async ({ page })
   expect(text).toContain('KIND:org');
   expect(text).toContain('PHOTO:data:image/png;base64,');
 });
+
+test('Altversion: Kontakte aus CSV (Feldzuordnung, Semikolon) und vCard (mit Bild) importieren', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByTestId('tb-import').click();
+  const panel = page.getByTestId('contact-import');
+  await expect(panel).toBeVisible();
+  const csv = 'Vorname;Nachname;E-Mail;Natel;Kategorie;Unbekannt\r\nLena;Importa;lena@import.example;+41 79 000 11 22;Kunde;x\r\nTim;Tabelle;tim@import.example;;Neue Kategorie;y\r\n';
+  await panel.locator('input[type=file]').setInputFiles({ name: 'kontakte.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(panel).toContainText('2 Kontakte erkannt');
+  const mapping = page.getByTestId('import-mapping');
+  await expect(page.getByTestId('import-map-0')).toContainText('Vorname');
+  await expect(page.getByTestId('import-map-3')).toContainText('Mobil');
+  await expect(page.getByTestId('import-map-5')).toContainText('Nicht importieren');
+  await expect(mapping).toContainText('lena@import.example');
+  await page.getByTestId('contact-import-run').click();
+  await expect(page.getByText('2 Kontakte importiert')).toBeVisible();
+  await page.getByTestId('filter-name').fill('Importa');
+  await expect(page.getByRole('row', { name: /Lena Importa/ })).toContainText('lena@import.example');
+
+  await page.getByTestId('tb-import').click();
+  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'N:Karte;Vera;;Frau;', 'FN:Vera Karte', 'EMAIL;TYPE=WORK:vera@vcard.example', 'IMPP;X-SERVICE-TYPE=Signal:sgnl:+41790001122',
+    'PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'END:VCARD', ''].join('\r\n');
+  await page.getByTestId('contact-import').locator('input[type=file]').setInputFiles({ name: 'vera.vcf', mimeType: 'text/vcard', buffer: Buffer.from(vcf) });
+  await expect(page.getByTestId('contact-import-preview')).toContainText('Vera Karte');
+  await expect(page.getByTestId('contact-import-preview')).toContainText('mit Bild');
+  await page.getByTestId('contact-import-run').click();
+  await expect(page.getByText('1 Kontakte importiert')).toBeVisible();
+  await page.getByTestId('filter-name').fill('Vera Karte');
+  await page.getByRole('link', { name: 'Vera Karte' }).click();
+  await expect(page.getByTestId('contact-photo-preview')).toBeVisible();
+  await expect(page.getByTestId('channel-messenger')).toHaveValue('+41790001122');
+});

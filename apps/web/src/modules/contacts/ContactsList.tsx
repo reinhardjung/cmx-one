@@ -5,6 +5,7 @@ import { useApp, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
+import { ContactImportPanel } from './ContactImportPanel';
 
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
@@ -76,6 +77,7 @@ export function ContactsList() {
       entity="contact"
       backup="contacts"
       importResource="contacts"
+      importPanel={(ctx) => <ContactImportPanel {...ctx} />}
       service={api.contacts}
       columns={columns}
       rowLabel={contactListName}

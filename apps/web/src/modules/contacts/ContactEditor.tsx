@@ -8,9 +8,7 @@ import {
   type AddressKind,
   type ChannelType,
   type CommunicationChannel,
-  type Contact,
   type ContactStatus,
-  type ContactInput,
   type ContactPerson,
   type Note,
 } from '@cmx/contracts';
@@ -62,39 +60,8 @@ import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
 import { useEditor } from '../shared/useEditor';
 
-export function emptyContact(userId: string, kind: Contact['kind'] = 'person'): ContactInput {
-  return {
-    kind,
-    displayName: '',
-    firstName: '',
-    lastName: '',
-    companyName: '',
-    legalFormId: null,
-    website: '',
-    foundedOn: null,
-    customerSince: null,
-    customerNumber: '',
-    hrId: '',
-    status: 'active',
-    isMe: false,
-    isOwnCompany: false,
-    vatNumber: '',
-    logoFileId: null,
-    photoFileId: null,
-    organizationId: null,
-    persons: [],
-    addresses: [],
-    relations: [],
-    categoryIds: [],
-    levelId: null,
-    projectIds: [],
-    activities: [],
-    notes: [],
-    fileIds: [],
-    customFields: [],
-    responsibleUserId: userId, // R14
-  };
-}
+export { emptyContact } from './contactModel';
+import { emptyContact } from './contactModel';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
