@@ -76,7 +76,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 
 | | Funktion | Art | Status |
 |---|---|---|---|
-| 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☐ |
+| 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☑ (Aufgaben, Tickets, Projekte) |
 | 5.2 | Zeiterfassung mit Korrektur | A | ☑ Zeitbuchungen je Aufgabe |
 | 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ◐ ohne Durchlauf-/Wartezeit |
 | 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |

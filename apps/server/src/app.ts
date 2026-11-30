@@ -8,6 +8,7 @@ import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerAuthRoutes } from './routes/auth';
 import { registerCamtRoutes } from './routes/camt';
+import { registerCommentRoutes } from './routes/comments';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -34,6 +35,7 @@ export function createApp(deps: AppDeps) {
   registerAuthRoutes(router, { ...deps, log });
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
+  registerCommentRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

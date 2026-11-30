@@ -725,3 +725,23 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
   await expect(page.getByTestId('task-children')).toContainText('Bilder übertragen');
 });
+
+test('Altversion: Kommentare an Tickets – intern/öffentlich, bearbeiten, löschen', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Zertifikat läuft ab' }).click();
+  await page.getByTestId('comment-text').fill('Zertifikat wird erneuert');
+  await page.getByTestId('comment-add').click();
+  await expect(page.getByTestId('comment')).toHaveCount(1);
+  await page.getByTestId('comment-visibility-public').click();
+  await page.getByTestId('comment-text').fill('Wir kümmern uns darum.');
+  await page.getByTestId('comment-add').click();
+  await expect(page.getByTestId('comment').nth(1)).toContainText('Öffentliche Antwort');
+  await page.getByTestId('comment').first().getByRole('button', { name: 'Kommentar bearbeiten' }).click();
+  await page.getByRole('textbox', { name: 'Kommentar bearbeiten' }).fill('Zertifikat erneuert');
+  await page.getByRole('button', { name: 'Korrektur speichern' }).click();
+  await expect(page.getByTestId('comment').first()).toContainText('bearbeitet');
+  await page.getByTestId('comment').nth(1).getByRole('button', { name: 'Kommentar löschen' }).click();
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Löschen', exact: true }).click();
+  await expect(page.getByTestId('comment')).toHaveCount(1);
+});

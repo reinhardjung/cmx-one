@@ -225,6 +225,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     settings: { get: () => call('GET', '/settings'), update: (p) => call('PATCH', '/settings', p) },
     preferences: { get: () => call('GET', '/me/preferences'), update: (p) => call('PATCH', '/me/preferences', p) },
     notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`) },
+    comments: {
+      list: (entity, id) => call('GET', `/comments?entity=${entity}&id=${encodeURIComponent(id)}`),
+      add: (entity, entityId, text, visibility) => call('POST', '/comments', { entity, entityId, text, visibility }),
+      edit: (id, text) => call('PATCH', `/comments/${id}`, { text }),
+      remove: async (id) => void (await call('DELETE', `/comments/${id}`)),
+    },
     search: (q) => call('GET', `/search?q=${encodeURIComponent(q)}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
     trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`) },

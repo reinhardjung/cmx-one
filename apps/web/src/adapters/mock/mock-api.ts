@@ -79,6 +79,8 @@ import {
   CONTACT_STATUS,
   TRANSACTION_STATE_TEXT,
   transactionState,
+  COMMENT_MODULE,
+  type RecordComment,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -1096,6 +1098,48 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (id === 'all' || n.id === id) n.read = true;
         });
         db.persist();
+      },
+    },
+    comments: {
+      async list(entity, entityId) {
+        await gate(`${COMMENT_MODULE[entity]}.read`, 'read');
+        return structuredClone((db.state.comments ?? []).filter((c) => c.entity === entity && c.entityId === entityId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      },
+      async add(entity, entityId, text, visibility) {
+        await gate(`${COMMENT_MODULE[entity]}.write`, 'write');
+        if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+        const coll = db.state.collections[COMMENT_MODULE[entity]] as unknown as { id: string; deletedAt: string | null }[];
+        if (!coll.some((x) => x.id === entityId && !x.deletedAt)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+        const u = user();
+        const c: RecordComment = { id: uuid(), entity, entityId, authorUserId: u.id, authorName: u.displayName, createdAt: now(), editedAt: null, text, visibility };
+        db.transaction(() => {
+          db.state.comments = [...(db.state.comments ?? []), c];
+          audit(entity, entityId, 'update', `${visibility === 'public' ? 'Öffentlicher' : 'Interner'} Kommentar hinzugefügt`);
+        });
+        return structuredClone(c);
+      },
+      async edit(id, text) {
+        const c = (db.state.comments ?? []).find((x) => x.id === id);
+        if (!c) throw new ApiError('not_found', 'Kommentar nicht gefunden.');
+        await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
+        if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
+        if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+        db.transaction(() => {
+          c.text = text;
+          c.editedAt = now();
+          audit(c.entity, c.entityId, 'update', 'Kommentar bearbeitet');
+        });
+        return structuredClone(c);
+      },
+      async remove(id) {
+        const c = (db.state.comments ?? []).find((x) => x.id === id);
+        if (!c) throw new ApiError('not_found', 'Kommentar nicht gefunden.');
+        await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
+        if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
+        db.transaction(() => {
+          db.state.comments = (db.state.comments ?? []).filter((x) => x.id !== id);
+          audit(c.entity, c.entityId, 'update', 'Kommentar gelöscht');
+        });
       },
     },
     async search(q) {

@@ -6,7 +6,7 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import { DEFAULT_RECEIPT_PRINT } from '@cmx/contracts';
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem } from '@cmx/contracts';
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -64,6 +64,8 @@ export interface DbState {
   camtImports: CamtImport[];
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
+  /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */
+  comments?: RecordComment[];
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];

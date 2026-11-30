@@ -212,6 +212,29 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Kommentare (Altversion CMX Projects)', () => {
+    it('anlegen intern/öffentlich, bearbeiten, löschen; Rechte und Protokoll', async () => {
+      const t = (await api.tasks.list({ page: 1, pageSize: 1 })).items[0]!;
+      const c1 = await api.comments.add('task', t.id, 'Erste Analyse', 'internal');
+      const c2 = await api.comments.add('task', t.id, 'Antwort an den Kunden', 'public');
+      expect(c1).toMatchObject({ entity: 'task', entityId: t.id, text: 'Erste Analyse', visibility: 'internal', editedAt: null });
+      expect(c1.authorName).toBeTruthy();
+      expect((await api.comments.list('task', t.id)).map((c) => c.text)).toEqual(['Erste Analyse', 'Antwort an den Kunden']);
+      const e = await api.comments.edit(c1.id, 'Erste Analyse (korrigiert)');
+      expect(e.text).toBe('Erste Analyse (korrigiert)');
+      expect(e.editedAt).toBeTruthy();
+      await api.comments.remove(c2.id);
+      expect((await api.comments.list('task', t.id)).map((c) => c.id)).toEqual([c1.id]);
+      expect(await code(api.comments.add('task', t.id, '   ', 'internal'))).toBe('validation');
+      expect(await code(api.comments.add('task', '00000000-0000-4000-8000-00000000ffff', 'x', 'internal'))).toBe('not_found');
+      const log = (await api.audit('task', t.id)).map((a) => a.summary).join(' | ');
+      expect(log).toContain('Kommentar gelöscht');
+      await h().setRole('readonly');
+      expect((await api.comments.list('task', t.id)).length).toBe(1);
+      expect(await code(api.comments.add('task', t.id, 'Lesen genügt nicht', 'internal'))).toBe('forbidden');
+    });
+  });
+
   describe('O7: CAMT-Import mit automatischer Zuordnung', () => {
     const IBAN = 'CH9300762011623852957';
     const file = (xml: string, name = 'auszug.xml') => new File([xml], name, { type: 'application/xml' });

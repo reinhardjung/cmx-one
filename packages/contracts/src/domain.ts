@@ -592,6 +592,22 @@ export interface Project extends RecordMeta {
 }
 export type ProjectInput = Omit<Project, keyof RecordMeta>;
 
+/** Altversion „Kommentare“ (CMX Projects): an Aufgaben, Tickets und Projekten; intern oder öffentlich. */
+export type CommentEntity = 'task' | 'ticket' | 'project';
+export interface RecordComment {
+  id: Id;
+  entity: CommentEntity;
+  entityId: Id;
+  authorUserId: Id | null;
+  authorName: string;
+  createdAt: IsoDateTime;
+  editedAt: IsoDateTime | null;
+  text: string;
+  /** internal = nur Team; public = für den Kunden bestimmt (Versand per E-Mail folgt mit der Mail-Integration) */
+  visibility: 'internal' | 'public';
+}
+export const COMMENT_MODULE: Record<CommentEntity, 'tasks' | 'tickets' | 'projects'> = { task: 'tasks', ticket: 'tickets', project: 'projects' };
+
 /** Altversion „Arbeitszeit erfassen“: Zeitbuchung je Person und Tag. */
 export interface TimeEntry {
   id: Id;

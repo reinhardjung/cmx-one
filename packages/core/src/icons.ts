@@ -82,6 +82,7 @@ export {
   Package,
   ImagePlus,
   Pencil,
+  MessageSquare,
   Phone,
   Plus,
   Printer,

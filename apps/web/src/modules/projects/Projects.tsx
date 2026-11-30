@@ -48,6 +48,7 @@ import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { CommentsCard } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
@@ -280,6 +281,7 @@ export function ProjectEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
         <SectionCard title="Projekt" icon={FolderKanban}>
           <FormGrid cols={2}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
@@ -292,6 +294,8 @@ export function ProjectEditor({ id }: { id: string }) {
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
+        {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" /> : null}
+        </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
@@ -657,6 +661,7 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Beschreibung">
             <TextArea label="Beschreibung" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           </SectionCard>
+          {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
@@ -923,10 +928,13 @@ export function TicketEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
+        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" /> : null}
+        </div>
         <div className="space-y-4">
           <SectionCard title="Status">
             <div className="space-y-3">

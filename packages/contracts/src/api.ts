@@ -7,6 +7,8 @@ import type {
   BankAccountInput,
   CamtImport,
   CamtPreview,
+  CommentEntity,
+  RecordComment,
   Contact,
   ContactInput,
   ContactDuplicateGroup,
@@ -164,6 +166,13 @@ export interface CmxApi {
   notifications: {
     list(): Promise<Notification[]>;
     markRead(id: Id | 'all'): Promise<void>;
+  };
+  /** Altversion „Kommentare“: eigene bearbeiten/löschen, Administration alle; jede Änderung im Protokoll. */
+  comments: {
+    list(entity: CommentEntity, entityId: Id): Promise<RecordComment[]>;
+    add(entity: CommentEntity, entityId: Id, text: string, visibility: RecordComment['visibility']): Promise<RecordComment>;
+    edit(id: Id, text: string): Promise<RecordComment>;
+    remove(id: Id): Promise<void>;
   };
   search(q: string): Promise<SearchHit[]>;
   audit(entity?: string, entityId?: Id): Promise<AuditEntry[]>;
