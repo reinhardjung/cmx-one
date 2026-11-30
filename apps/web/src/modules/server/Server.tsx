@@ -29,7 +29,7 @@ import {
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, useContactOptions, UserField } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -97,7 +97,7 @@ export function ServerEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neuer Server'}
         subtitle={d.hostname}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('servers/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod))}
         addLabel="Server: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -212,7 +212,7 @@ export function InstanceEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neue Instanz'}
         subtitle={d.domain}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('instances/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod))}
         addLabel="Instanz: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -281,20 +281,26 @@ export function SnippetsList() {
         reloadKey={k}
         extraRowActions={(s) => [{ key: 'copy', label: 'Befehl kopieren', icon: Copy, onAction: () => void navigator.clipboard?.writeText(s.content).then(() => notify.success('In die Zwischenablage kopiert')) }]}
       />
-      <SnippetDialog value={edit} targets={targets} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <SnippetDialog value={edit} onNew={() => setEdit('new')} targets={targets} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
 }
 
-function SnippetDialog({ value, targets, onClose, onSaved }: { value: Snippet | 'new' | null; targets: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
+function SnippetDialog({ value, onNew, targets, onClose, onSaved }: { value: Snippet | 'new' | null; onNew: () => void; targets: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
   const { api } = useApp();
   const can = useCan();
   const [d, setD] = useState<SnippetInput>({ name: '', scope: 'general', targetId: null, content: '' });
   const [err, setErr] = useState('');
-  useEffect(() => {
-    if (!value) return;
+  const base = useDraftBaseline(d);
+  const load = (v: Snippet | 'new') => {
     setErr('');
-    setD(value === 'new' ? { name: '', scope: 'general', targetId: null, content: '' } : { name: value.name, scope: value.scope, targetId: value.targetId, content: value.content });
+    const next: SnippetInput = v === 'new' ? { name: '', scope: 'general', targetId: null, content: '' } : { name: v.name, scope: v.scope, targetId: v.targetId, content: v.content };
+    setD(next);
+    base.mark(next);
+  };
+  useEffect(() => {
+    if (value) load(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   const ro = !can('snippets.write');
   return (
@@ -302,6 +308,9 @@ function SnippetDialog({ value, targets, onClose, onSaved }: { value: Snippet | 
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Neues Snippet' : 'Snippet bearbeiten'}
+      onAdd={ro ? undefined : () => (value === 'new' ? load('new') : onNew())}
+      addLabel="Snippet: neu anlegen"
+      dirty={base.dirty}
       size="lg"
       testId="snippet-dialog"
       footer={

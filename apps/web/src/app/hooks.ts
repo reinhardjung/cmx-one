@@ -86,3 +86,13 @@ export function downloadText(fileName: string, content: string, mime = 'text/csv
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Ausgangsstand eines Dialog-Entwurfs (G36 „+“ im Formular): `mark` beim Laden/Zurücksetzen aufrufen,
+ * `dirty` meldet danach jede Abweichung des Entwurfs.
+ */
+export function useDraftBaseline<T>(draft: T) {
+  const [base, setBase] = useState<string | null>(null);
+  const mark = useCallback((v: T) => setBase(JSON.stringify(v)), []);
+  return { dirty: base !== null && JSON.stringify(draft) !== base, mark };
+}

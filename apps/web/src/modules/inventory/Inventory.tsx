@@ -41,7 +41,7 @@ import { DateField,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
 import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
@@ -169,7 +169,7 @@ export function InventoryEditor({ id }: { id: string }) {
       <EditorHeader
         title={ed.isNew ? 'Neuer Inventareintrag' : `${ed.record?.inventoryNumber} ${d.name}`}
         subtitle="Inventar"
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('inventory/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory/new', mod))}
         addLabel="Inventarteil: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -258,21 +258,28 @@ function Devices() {
   return (
     <>
       <ResourceListPage<InventoryDevice> hideHeader backup="devices" listKey="devices" pageKey="inventory" perm="inventory" entity="device" service={api.devices} columns={columns} rowLabel={(d) => d.name} onOpen={(d) => setEdit(d)} onNew={() => setEdit('new')} reloadKey={k} emptyTitle="Noch keine Geräte zusammengestellt." />
-      <DeviceDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <DeviceDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
 }
 
-function DeviceDialog({ value, onClose, onSaved }: { value: InventoryDevice | 'new' | null; onClose: () => void; onSaved: () => void }) {
+function DeviceDialog({ value, onNew, onClose, onSaved }: { value: InventoryDevice | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api } = useApp();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [d, setD] = useState<InventoryDeviceInput>({ name: '', description: '', componentIds: [] });
   const [err, setErr] = useState('');
+  const base = useDraftBaseline(d);
+  const load = (v: InventoryDevice | 'new') => {
+    setErr('');
+    const next: InventoryDeviceInput = v === 'new' ? { name: '', description: '', componentIds: [] } : { name: v.name, description: v.description, componentIds: v.componentIds };
+    setD(next);
+    base.mark(next);
+  };
   useEffect(() => {
     if (!value) return;
-    setErr('');
     api.inventory.list({ page: 1, pageSize: 1000 }).then((r) => setItems(r.items), () => undefined);
-    setD(value === 'new' ? { name: '', description: '', componentIds: [] } : { name: value.name, description: value.description, componentIds: value.componentIds });
+    load(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, api]);
   const ownId = value && value !== 'new' ? value.id : null;
   return (
@@ -280,6 +287,9 @@ function DeviceDialog({ value, onClose, onSaved }: { value: InventoryDevice | 'n
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Gerät zusammenstellen' : 'Gerät bearbeiten'}
+      onAdd={() => (value === 'new' ? load('new') : onNew())}
+      addLabel="Gerät: neu zusammenstellen"
+      dirty={base.dirty}
       size="lg"
       testId="device-dialog"
       footer={

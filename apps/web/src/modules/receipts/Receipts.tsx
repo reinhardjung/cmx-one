@@ -228,7 +228,7 @@ export function ReceiptEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.subject || 'Neuer Beleg'}
         subtitle={d.number ? `${typeLabel} ${d.number}` : typeLabel}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('receipts/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('receipts/new', mod))}
         addLabel="Beleg: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

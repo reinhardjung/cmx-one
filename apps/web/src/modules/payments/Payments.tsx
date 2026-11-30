@@ -2,7 +2,7 @@ import { receiptTotals, type CamtImport, type PaymentTransaction, type PaymentTr
 import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { BankAccountsManager } from './BankAccounts';
@@ -176,28 +176,40 @@ function Transactions() {
         reloadKey={k}
         emptyDescription="Transaktionen entstehen durch CAMT-Import (Integration offen) oder manuelle Erfassung."
       />
-      <TransactionDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <TransactionDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
 }
 
-function TransactionDialog({ value, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onClose: () => void; onSaved: () => void }) {
+function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const [d, setD] = useState<PaymentTransactionInput>({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null });
+  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null });
+  const [d, setD] = useState<PaymentTransactionInput>(empty);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const base = useDraftBaseline(d);
+  const load = (v: PaymentTransaction | 'new') => {
+    let next = empty();
+    if (v !== 'new') {
+      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId } = v;
+      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId };
+    }
+    setD(next);
+    base.mark(next);
+  };
   useEffect(() => {
     if (!value) return;
     api.receipts.list({ page: 1, pageSize: 500 }).then((r) => setReceipts(r.items), () => undefined);
-    if (value !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId } = value;
-      setD({ bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId });
-    }
+    load(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, api]);
   return (
     <Dialog
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Transaktion erfassen' : 'Transaktion'}
+      onAdd={() => (value === 'new' ? load('new') : onNew())}
+      addLabel="Transaktion: neu erfassen"
+      dirty={base.dirty}
       footer={
         <>
           <Button onPress={onClose}>Abbrechen</Button>

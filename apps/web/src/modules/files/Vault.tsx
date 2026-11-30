@@ -24,7 +24,7 @@ import {
 } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 
 /**
  * Persönlicher Tresor (Entscheidung O14, 27.11.2026): Notizen und Dateien.
@@ -41,6 +41,12 @@ export function VaultPage() {
   const { value, status, error, reload } = useLoad<VaultItem[]>(() => api.vault.list(own ? undefined : owner), [api, owner]);
   const [note, setNote] = useState<{ id?: string; version?: number; title: string; text: string } | null>(null);
   const [noteErr, setNoteErr] = useState<Record<string, string>>({});
+  const noteBase = useDraftBaseline(note && { title: note.title, text: note.text });
+  const showNote = (n: { id?: string; version?: number; title: string; text: string }) => {
+    setNoteErr({});
+    setNote(n);
+    noteBase.mark({ title: n.title, text: n.text });
+  };
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState<VaultItem | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -49,8 +55,7 @@ export function VaultPage() {
   const openNote = async (it: VaultItem) => {
     try {
       const n = await api.vault.getNote(it.id);
-      setNoteErr({});
-      setNote({ id: n.id, version: n.version, title: n.title, text: n.text });
+      showNote({ id: n.id, version: n.version, title: n.title, text: n.text });
     } catch (e) {
       notify.error('Notiz konnte nicht geöffnet werden', errorMessage(e));
     }
@@ -111,7 +116,7 @@ export function VaultPage() {
       ) : null}
       {writable ? (
         <div className="grid gap-4 md:grid-cols-[auto_1fr] items-start mb-4">
-          <Button variant="primary" icon={StickyNote} onPress={() => (setNoteErr({}), setNote({ title: '', text: '' }))} data-testid="vault-new-note">
+          <Button variant="primary" icon={StickyNote} onPress={() => showNote({ title: '', text: '' })} data-testid="vault-new-note">
             Neue Notiz
           </Button>
           <FileDrop
@@ -165,6 +170,9 @@ export function VaultPage() {
         open={!!note}
         onClose={() => setNote(null)}
         title={note?.id ? (own ? 'Notiz bearbeiten' : 'Notiz') : 'Neue Notiz'}
+        onAdd={writable ? () => showNote({ title: '', text: '' }) : undefined}
+        addLabel="Notiz: neu anlegen"
+        dirty={noteBase.dirty}
         size="lg"
         testId="vault-note-dialog"
         footer={

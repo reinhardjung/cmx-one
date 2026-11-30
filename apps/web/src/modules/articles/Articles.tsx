@@ -126,7 +126,7 @@ export function ArticleEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="article-editor">
       <EditorHeader
         title={d.title || 'Neuer Artikel'}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('articles/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('articles/new', mod))}
         addLabel="Artikel: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

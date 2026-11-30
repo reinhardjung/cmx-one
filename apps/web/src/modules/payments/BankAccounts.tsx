@@ -2,7 +2,7 @@ import { compactBic, EEA_IBAN_COUNTRIES, groupIban, ibanCountry, isValidBic, isQ
 import { Button, Checkbox, Dialog, FormGrid, notify, StatusChip, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
 /**
@@ -41,20 +41,24 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
         reloadKey={k}
         emptyTitle="Noch keine Bankverbindung hinterlegt."
       />
-      <AccountDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <AccountDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </div>
   );
 }
 
-function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new' | null; onClose: () => void; onSaved: () => void }) {
+function AccountDialog({ value, onNew, onClose, onSaved }: { value: BankAccount | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
   const empty: BankAccountInput = { label: '', bankName: '', iban: '', currency: settings.defaultCurrency, holder: '', active: true, isDefault: false, sepaEnabled: true, bic: '' };
   const [d, setD] = useState<BankAccountInput>(empty);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    if (value === 'new') setD(empty);
-    else if (value) setD({ label: value.label, bankName: value.bankName, iban: value.iban, currency: value.currency, holder: value.holder, active: value.active, isDefault: value.isDefault, sepaEnabled: value.sepaEnabled !== false, bic: value.bic ?? '' });
+  const base = useDraftBaseline(d);
+  const load = (v: BankAccount | 'new' | null) => {
+    const next = v === 'new' ? empty : v ? { label: v.label, bankName: v.bankName, iban: v.iban, currency: v.currency, holder: v.holder, active: v.active, isDefault: v.isDefault, sepaEnabled: v.sepaEnabled !== false, bic: v.bic ?? '' } : null;
+    if (next) (setD(next), base.mark(next));
     setErr('');
+  };
+  useEffect(() => {
+    load(value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   // G03: Hinweis, welche QR-Standards dieses Konto ermöglicht (Wahl je Beleg)
@@ -75,6 +79,9 @@ function AccountDialog({ value, onClose, onSaved }: { value: BankAccount | 'new'
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Bankverbindung anlegen' : 'Bankverbindung bearbeiten'}
+      onAdd={() => (value === 'new' ? load('new') : onNew())}
+      addLabel="Bankverbindung: neu anlegen"
+      dirty={base.dirty}
       testId="account-dialog"
       footer={
         <>

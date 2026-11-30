@@ -35,7 +35,7 @@ import { DateField,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
@@ -112,7 +112,7 @@ export function ProjectEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="project-editor">
       <EditorHeader
         title={d.name || 'Neues Projekt'}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('projects/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('projects/new', mod))}
         addLabel="Projekt: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -267,25 +267,30 @@ export function TasksPage() {
           headerBadge={null}
         />
       </div>
-      <TaskDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
 }
 
-export function TaskDialog({ value, onClose, onSaved, defaults }: { value: Task | 'new' | null; onClose: () => void; onSaved: () => void; defaults?: Partial<TaskInput> }) {
+export function TaskDialog({ value, onNew, onClose, onSaved, defaults }: { value: Task | 'new' | null; onNew?: () => void; onClose: () => void; onSaved: () => void; defaults?: Partial<TaskInput> }) {
   const { api, session } = useApp();
   const can = useCan();
   const empty = (): TaskInput => ({ title: '', description: '', status: 'open', priority: 'normal', projectId: null, startDate: todayIso(), dueDate: null, progress: 0, responsibleUserId: session.user.id, timeSpentMinutes: 0, ...defaults });
   const [d, setD] = useState<TaskInput>(empty);
   const [err, setErr] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!value) return;
+  const base = useDraftBaseline(d);
+  const load = (v: Task | 'new') => {
     setErr({});
-    if (value === 'new') setD(empty());
-    else {
-      const { title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes } = value;
-      setD({ title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes });
+    let next = empty();
+    if (v !== 'new') {
+      const { title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes } = v;
+      next = { title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes };
     }
+    setD(next);
+    base.mark(next);
+  };
+  useEffect(() => {
+    if (value) load(value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   const ro = !can('tasks.write');
@@ -294,6 +299,9 @@ export function TaskDialog({ value, onClose, onSaved, defaults }: { value: Task 
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Neue Aufgabe' : 'Aufgabe bearbeiten'}
+      onAdd={ro ? undefined : value === 'new' ? () => load('new') : onNew}
+      addLabel="Aufgabe: neu anlegen"
+      dirty={base.dirty}
       size="lg"
       testId="task-dialog"
       footer={
@@ -406,7 +414,7 @@ export function KanbanPage() {
           );
         })}
       </div>
-      <TaskDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </div>
   );
 }
@@ -561,7 +569,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
           })}
         </div>
       ) : null}
-      <TaskDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} defaults={newDate ? { startDate: newDate, dueDate: newDate } : undefined} />
+      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} defaults={newDate ? { startDate: newDate, dueDate: newDate } : undefined} />
     </div>
   );
 }
@@ -629,7 +637,7 @@ export function GanttPage() {
           ))}
         </div>
       </div>
-      <TaskDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </div>
   );
 }
@@ -679,7 +687,7 @@ export function TicketEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="ticket-editor">
       <EditorHeader
         title={d.subject || 'Neues Ticket'}
-        onAdd={ro || ed.isNew ? undefined : () => navigate(href('tickets/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tickets/new', mod))}
         addLabel="Ticket: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

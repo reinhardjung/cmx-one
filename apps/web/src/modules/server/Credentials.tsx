@@ -2,7 +2,7 @@ import type { Credential, CredentialInput, Instance, Server } from '@cmx/contrac
 import { Button, Checkbox, Copy, Dialog, Eye, EyeOff, FormGrid, IconButton, notify, NumberField, SelectField, ShieldCheck, TextArea, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
@@ -68,12 +68,12 @@ export function CredentialsPage() {
         reloadKey={k}
         extraRowActions={(c) => (c.hasPassword ? [{ key: 'copy-password', label: 'Passwort kopieren', icon: Copy, onAction: () => void copy(c) }] : [])}
       />
-      <CredentialDialog value={edit} servers={servers} instances={instances} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      <CredentialDialog value={edit} onNew={() => setEdit('new')} servers={servers} instances={instances} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
 }
 
-function CredentialDialog({ value, servers, instances, onClose, onSaved }: { value: Credential | 'new' | null; servers: Server[]; instances: Instance[]; onClose: () => void; onSaved: () => void }) {
+function CredentialDialog({ value, onNew, servers, instances, onClose, onSaved }: { value: Credential | 'new' | null; onNew: () => void; servers: Server[]; instances: Instance[]; onClose: () => void; onSaved: () => void }) {
   const { api, session, users } = useApp();
   const can = useCan();
   const userName = useUserName();
@@ -83,12 +83,18 @@ function CredentialDialog({ value, servers, instances, onClose, onSaved }: { val
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
   const rec = value && value !== 'new' ? value : null;
-  useEffect(() => {
-    if (!value) return;
+  const base = useDraftBaseline(d);
+  const load = (r: Credential | null) => {
     setErr('');
     setErrs({});
     setRevealed(null);
-    setD(rec ? { title: rec.title, serverId: rec.serverId, instanceId: rec.instanceId, username: rec.username, address: rec.address, port: rec.port, notes: rec.notes, sharedWithUserIds: rec.sharedWithUserIds, password: null } : EMPTY);
+    const next = r ? { title: r.title, serverId: r.serverId, instanceId: r.instanceId, username: r.username, address: r.address, port: r.port, notes: r.notes, sharedWithUserIds: r.sharedWithUserIds, password: null } : EMPTY;
+    setD(next);
+    base.mark(next);
+  };
+  useEffect(() => {
+    if (!value) return;
+    load(rec);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   const ro = !can('credentials.write') || (rec !== null && !rec.canEdit);
@@ -118,6 +124,9 @@ function CredentialDialog({ value, servers, instances, onClose, onSaved }: { val
       open={!!value}
       onClose={onClose}
       title={value === 'new' ? 'Neue Zugangsdaten' : ro ? 'Zugangsdaten' : 'Zugangsdaten bearbeiten'}
+      onAdd={can('credentials.write') ? () => (value === 'new' ? load(null) : onNew()) : undefined}
+      addLabel="Zugangsdaten: neu anlegen"
+      dirty={base.dirty}
       size="lg"
       testId="credential-dialog"
       footer={

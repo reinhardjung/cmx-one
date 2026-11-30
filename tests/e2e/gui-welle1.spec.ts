@@ -155,7 +155,29 @@ test('G36 „+“ im Bearbeitungsformular: neuer Datensatz, Rückfrage bei unges
   await page.getByTestId('editor-add').click();
   await page.getByRole('button', { name: 'Verwerfen und neu anlegen' }).click();
   await expect(page).toHaveURL(/#\/contacts\/new/);
-  await expect(page.getByTestId('editor-add')).toHaveCount(0);
+  // „+“ bleibt auch im neuen Formular: leert es wieder (mit Rückfrage bei Eingaben)
+  const name = page.getByLabel('Anzeigename', { exact: false }).first();
+  await name.fill('Entwurf');
+  await page.getByTestId('editor-add').click();
+  await page.getByRole('button', { name: 'Verwerfen und neu anlegen' }).click();
+  await expect(name).toHaveValue('');
+  await expect(page).toHaveURL(/#\/contacts\/new/);
+});
+
+test('G36 „+“ auch in Dialog-Editoren (Snippet): neuer Eintrag, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
+  await boot(page, 'snippets?module=server');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Speicherplatz prüfen' }).click();
+  const dlg = page.getByTestId('snippet-dialog');
+  await expect(dlg).toContainText('Snippet bearbeiten');
+  await dlg.getByLabel('Name', { exact: false }).first().fill('Geändert');
+  await dlg.getByTestId('dialog-add').click();
+  await page.getByRole('button', { name: 'Verwerfen und neu anlegen' }).click();
+  await expect(dlg).toContainText('Neues Snippet');
+  await expect(dlg.getByLabel('Name', { exact: false }).first()).toHaveValue('');
+  // ohne Änderungen keine Rückfrage
+  await dlg.getByTestId('dialog-add').click();
+  await expect(page.getByText('Ungespeicherte Änderungen verwerfen?')).toHaveCount(0);
 });
 
 test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbelegt', async ({ page }) => {

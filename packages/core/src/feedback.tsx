@@ -1,7 +1,7 @@
 import { Dropdown, Modal, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
-import type { ReactNode } from 'react';
-import { Button } from './controls';
-import { AlertTriangle, Inbox, Lock, MoreHorizontal, RefreshCw, type LucideIcon } from './icons';
+import { useState, type ReactNode } from 'react';
+import { Button, IconButton } from './controls';
+import { AlertTriangle, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
 import { cx } from './util';
 
@@ -19,16 +19,26 @@ export interface DialogProps {
   description?: ReactNode;
   dismissable?: boolean;
   testId?: string;
+  /** „+“ wie in der Liste: neuen Datensatz direkt aus dem Dialog anlegen */
+  onAdd?: () => void;
+  addLabel?: string;
+  /** ungespeicherte Änderungen → Rückfrage vor „+“ */
+  dirty?: boolean;
 }
 
-export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId }: DialogProps) {
+export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId, onAdd, addLabel, dirty }: DialogProps) {
+  const [ask, setAsk] = useState(false);
   return (
+    <>
     <Modal.Backdrop isOpen={open} onOpenChange={(o) => !o && onClose()} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable}>
       <Modal.Container size={size} scroll="inside">
         <Modal.Dialog className="max-h-[90dvh]" data-testid={testId}>
           <Modal.CloseTrigger aria-label="Dialog schliessen" />
           <Modal.Header>
-            <Modal.Heading className="text-xl font-semibold">{title}</Modal.Heading>
+            <div className="flex items-center gap-2 pr-8">
+              <Modal.Heading className="text-xl font-semibold">{title}</Modal.Heading>
+              {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} size="sm" onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="dialog-add" /> : null}
+            </div>
             {description ? <p className="text-sm text-[var(--muted)] mt-1">{description}</p> : null}
           </Modal.Header>
           <Modal.Body className="py-2">{children}</Modal.Body>
@@ -36,6 +46,21 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
+    {onAdd && ask ? (
+      <ConfirmDialog
+        open
+        title="Ungespeicherte Änderungen verwerfen?"
+        message="Die Änderungen in diesem Dialog sind noch nicht gespeichert. Trotzdem einen neuen Eintrag anlegen?"
+        confirmLabel="Verwerfen und neu anlegen"
+        danger
+        onClose={() => setAsk(false)}
+        onConfirm={() => {
+          setAsk(false);
+          onAdd();
+        }}
+      />
+    ) : null}
+    </>
   );
 }
 
