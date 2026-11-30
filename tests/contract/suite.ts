@@ -238,6 +238,33 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Ansprechpartner als verknüpfte Kontakte (Altversion)', () => {
+    it('verknüpfen, sortieren (erste = Hauptkontakt), lösen ohne Löschen; nur Personen', async () => {
+      // Seed: Alex Sommer gehört zu Atelier Nord, Kim Berger zu Bergwerk Studio
+      expect((await api.contacts.people(ORG.atelier)).map((c) => c.id)).toEqual([sid(3, 1)]);
+      const kimBefore = await api.contacts.get(sid(3, 2));
+      const two = await api.contacts.setPeople(ORG.atelier, [sid(3, 2), sid(3, 1)]);
+      expect(two.map((c) => c.id)).toEqual([sid(3, 2), sid(3, 1)]);
+      const kim = await api.contacts.get(sid(3, 2));
+      expect(kim.organizationId).toBe(ORG.atelier);
+      expect(kim.version).toBe(kimBefore.version + 1);
+      expect((await api.contacts.people(ORG.bergwerk)).map((c) => c.id)).not.toContain(sid(3, 2));
+      // reine Sortierung ändert die Personenversion nicht
+      const alexV = (await api.contacts.get(sid(3, 1))).version;
+      expect((await api.contacts.setPeople(ORG.atelier, [sid(3, 1), sid(3, 2)])).map((c) => c.id)).toEqual([sid(3, 1), sid(3, 2)]);
+      expect((await api.contacts.get(sid(3, 1))).version).toBe(alexV);
+      // lösen: Kontakt bleibt, nur die Zuordnung entfällt
+      expect((await api.contacts.setPeople(ORG.atelier, [sid(3, 1)])).map((c) => c.id)).toEqual([sid(3, 1)]);
+      const freed = await api.contacts.get(sid(3, 2));
+      expect(freed.organizationId).toBeNull();
+      expect(freed.deletedAt).toBeNull();
+      // Organisation als Ansprechpartner, Doppelte, Person als „Organisation“ → abgewiesen
+      expect(await code(api.contacts.setPeople(ORG.atelier, [ORG.bergwerk]))).toBe('validation');
+      expect(await code(api.contacts.setPeople(ORG.atelier, [sid(3, 1), sid(3, 1)]))).toBe('validation');
+      expect(await code(api.contacts.setPeople(sid(3, 1), []))).toBe('validation');
+    });
+  });
+
   describe('Nachschlagetabellen: aktiv, Reihenfolge, verwendet in (Altversion)', () => {
     it('deaktivieren, Reihenfolge setzen, Verwendung zählen; verwendete Werte nicht löschbar', async () => {
       const c = (await api.contacts.list({ page: 1, pageSize: 100 })).items.find((x) => x.categoryIds.length)!;

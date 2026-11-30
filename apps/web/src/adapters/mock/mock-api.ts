@@ -284,6 +284,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const entityRegistry: Array<{ entity: string; coll: keyof Collections; module: ModuleKey; title: (t: RecordMeta) => string; href: (t: RecordMeta) => string; searchKeys: string[]; text: (t: RecordMeta, k: string) => string }> = [];
 
   const lookupLabel = (st: DbState, id: Id | null | undefined) => (id ? st.lookups.find((l) => l.id === id)?.label ?? '' : '');
+  /** Verknüpfte Personen einer Organisation in Ansprechpartner-Reihenfolge (erste = Hauptkontakt). */
+  const orgPeopleOf = (orgId: Id) => {
+    const order = db.state.orgPeople?.[orgId] ?? [];
+    const pos = (id: Id) => (order.includes(id) ? order.indexOf(id) : Number.MAX_SAFE_INTEGER);
+    return structuredClone(
+      db.state.collections.contacts
+        .filter((c) => c.organizationId === orgId && c.kind === 'person' && !c.deletedAt)
+        .sort((a, b) => pos(a.id) - pos(b.id) || contactListName(a).localeCompare(contactListName(b), 'de-CH') || a.id.localeCompare(b.id)),
+    );
+  };
   const contactName = (st: DbState, id: Id | null | undefined) => {
     const c = id ? st.collections.contacts.find((x) => x.id === id) : undefined;
     return c ? contactListName(c) : '';
@@ -734,6 +744,49 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           .filter((g) => g.ids.size > 1)
           .sort((a, b) => a.reason.localeCompare(b.reason) || a.value.localeCompare(b.value))
           .map((g) => ({ reason: g.reason, value: g.value, contacts: [...g.ids].map((id) => ({ id, name: name(id) })) }));
+      },
+      async people(orgId) {
+        await gate('contacts.read', 'read');
+        return orgPeopleOf(orgId);
+      },
+      async setPeople(orgId, personIds) {
+        await gate('contacts.write', 'write');
+        const want = personIds.map((x) => x.toLowerCase());
+        if (new Set(want).size !== want.length) throw new ApiError('validation', 'Eine Person ist doppelt aufgeführt.');
+        return db.transaction(() => {
+          const all = db.state.collections.contacts;
+          const org = all.find((c) => c.id === orgId && !c.deletedAt);
+          if (!org) throw new ApiError('not_found', 'Organisation nicht gefunden.');
+          if (org.kind !== 'organization') throw new ApiError('validation', 'Ansprechpartner lassen sich nur einer Organisation zuordnen.');
+          const errs: FieldError[] = [];
+          want.forEach((id, i) => {
+            const p = all.find((c) => c.id === id && !c.deletedAt);
+            if (!p) errs.push({ field: `personIds.${i}`, message: 'Person nicht gefunden.' });
+            else if (p.kind !== 'person') errs.push({ field: `personIds.${i}`, message: `„${contactListName(p)}“ ist keine Person.` });
+          });
+          if (errs.length) throw new ApiError('validation', 'Ansprechpartner ungültig.', errs);
+          const stamp = (c: Contact) => {
+            c.version += 1;
+            c.updatedAt = new Date().toISOString();
+            c.updatedBy = user().id;
+          };
+          for (const id of want) {
+            const p = all.find((c) => c.id === id)!;
+            if (p.organizationId !== orgId) {
+              p.organizationId = orgId;
+              stamp(p);
+              audit('contact', id, 'update', 'Als Ansprechpartner mit Organisation verknüpft');
+            }
+          }
+          for (const p of all.filter((c) => c.organizationId === orgId && c.kind === 'person' && !c.deletedAt && !want.includes(c.id))) {
+            p.organizationId = null;
+            stamp(p);
+            audit('contact', p.id, 'update', 'Verknüpfung als Ansprechpartner gelöst (Kontakt bleibt erhalten)');
+          }
+          db.state.orgPeople = { ...(db.state.orgPeople ?? {}), [orgId]: want };
+          audit('contact', orgId, 'update', 'Ansprechpartner geändert');
+          return orgPeopleOf(orgId);
+        });
       },
       async merge({ keepId, expectedVersion, removeId, data, pendingLookups }) {
         await gate('contacts.delete', 'write');

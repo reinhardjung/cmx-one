@@ -95,6 +95,13 @@ export interface CmxApi {
     recordVideoConference(contactId: Id, startedAt: string, durationMinutes: number): Promise<Contact>;
     /** Altversion: mögliche Dubletten (gleiche E-Mail, gleicher Name oder gleiche Telefonnummer). */
     duplicates(): Promise<ContactDuplicateGroup[]>;
+    /** Altversion: Ansprechpartner als verknüpfte Personenkontakte einer Organisation (Reihenfolge; erste Person = Hauptkontakt). */
+    people(orgId: Id): Promise<Contact[]>;
+    /**
+     * Vollständige, geordnete Liste der verknüpften Personen setzen – verknüpfen, lösen und sortieren in einer Transaktion.
+     * Gelöste Personen bleiben als eigenständige Kontakte erhalten.
+     */
+    setPeople(orgId: Id, personIds: Id[]): Promise<Contact[]>;
     /**
      * Altversion „Kontakte zusammenführen“: Kontakt A (keepId) erhält die gewählten Werte, alle Verweise auf B
      * (Belege, Projekte, Aufgaben, Server, Inventar, Beziehungen …) zeigen danach auf A, B liegt im Papierkorb.

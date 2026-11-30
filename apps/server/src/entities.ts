@@ -203,7 +203,9 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     return errs;
   },
   prepare: (c) => ({ display_name: c.displayName.trim() || contactListName({ ...c, displayName: '' }) }),
-  async after(rec, input, _existing, { tx, actor }) {
+  async after(rec, input, existing, { tx, actor }) {
+    // Ansprechpartner-Reihenfolge gilt je Organisation: Wechsel der Organisation → hinten anfügen
+    if (existing && existing.organizationId !== input.organizationId) await tx.query('UPDATE contact SET org_position = NULL WHERE id = $1', [rec.id]);
     // R05 „Das bin ich“ ist benutzergebunden (user_self_contact)
     if (input.isMe) await tx.query('INSERT INTO user_self_contact (user_id, contact_id) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET contact_id = EXCLUDED.contact_id', [actor.user.id, rec.id]);
     else await tx.query('DELETE FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, rec.id]);

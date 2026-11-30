@@ -1,11 +1,11 @@
-import { ApiError, type Contact, type ListQuery, type PendingLookup, type SortDirection } from '@cmx/contracts';
+import { ApiError, type Contact, type FieldError, type ListQuery, type PendingLookup, type SortDirection } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
-import { withTx } from '../db/pool';
+import { withTx, type Queryable, type Tx } from '../db/pool';
 import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import { decField } from '../auth/keys';
-import type { EntityDef } from '../engine/types';
+import type { Actor, EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { contactNameSql, contacts, credentials, ENTITIES } from '../entities';
 import type { Req, Router } from '../http/http';
@@ -102,6 +102,65 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       allIds.length ? (await db.query(`SELECT id::text, ${contactNameSql('t')} AS name FROM contact t WHERE id = ANY($1::uuid[])`, [allIds])).rows.map((x) => [x.id as string, x.name as string]) : [],
     );
     return rows.map((r) => ({ reason: r.reason, value: r.value, contacts: r.ids.map((id) => ({ id, name: names.get(id) ?? '' })) }));
+  });
+
+  /* Altversion: Ansprechpartner als verknüpfte Personenkontakte einer Organisation */
+  const orgPeople = async (qx: Queryable, orgId: string, actor: Actor) => {
+    const ids = (
+      await qx.query("SELECT id::text FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL ORDER BY org_position NULLS LAST, display_name COLLATE cmx_sort, id", [orgId])
+    ).rows.map((x) => x.id as string);
+    const recs = ids.length ? await loadRecords<Contact>(qx as Tx, contacts as never, ids, actor) : [];
+    return ids.map((id) => recs.find((c) => c.id === id)).filter((c): c is Contact => !!c);
+  };
+  r.get('/api/v1/contacts/:id/people', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.read');
+    return orgPeople(db, validId(req.params.id!), actor);
+  });
+  r.put('/api/v1/contacts/:id/people', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.write');
+    const orgId = validId(req.params.id!);
+    const b = await req.body();
+    if (!isRecord(b) || !Array.isArray(b.personIds) || b.personIds.length > 500 || b.personIds.some((x) => typeof x !== 'string' || !UUID_RE.test(x)))
+      throw new ApiError('validation', 'Erwartet { personIds: UUID[] }.');
+    const want = (b.personIds as string[]).map((x) => x.toLowerCase());
+    if (new Set(want).size !== want.length) throw new ApiError('validation', 'Eine Person ist doppelt aufgeführt.');
+    return withTx(db, async (tx) => {
+      const org = (await tx.query('SELECT kind, deleted_at FROM contact WHERE id = $1 FOR UPDATE', [orgId])).rows[0];
+      if (!org || org.deleted_at) throw new ApiError('not_found', 'Organisation nicht gefunden.');
+      if (org.kind !== 'organization') throw new ApiError('validation', 'Ansprechpartner lassen sich nur einer Organisation zuordnen.');
+      const cur = (await tx.query("SELECT id::text, org_position FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL ORDER BY id FOR UPDATE", [orgId])).rows as { id: string; org_position: number | null }[];
+      const people = want.length ? (await tx.query(`SELECT id::text, kind, deleted_at, organization_id::text AS org, ${contactNameSql('t')} AS name FROM contact t WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [want])).rows : [];
+      const errs: FieldError[] = [];
+      want.forEach((id, i) => {
+        const p = people.find((x) => x.id === id);
+        if (!p || p.deleted_at) errs.push({ field: `personIds.${i}`, message: 'Person nicht gefunden.' });
+        else if (p.kind !== 'person') errs.push({ field: `personIds.${i}`, message: `„${p.name}“ ist keine Person.` });
+      });
+      if (errs.length) throw new ApiError('validation', 'Ansprechpartner ungültig.', errs);
+      const linked: string[] = [];
+      const unlinked: string[] = [];
+      for (const [i, id] of want.entries()) {
+        const p = people.find((x) => x.id === id)!;
+        if (p.org !== orgId) {
+          await tx.query('UPDATE contact SET organization_id = $2, org_position = $3, version = version + 1, updated_at = now(), updated_by = $4 WHERE id = $1', [id, orgId, i, actor.user.id]);
+          await audit(tx, actor, 'contact', id, 'update', 'Als Ansprechpartner mit Organisation verknüpft');
+          linked.push(p.name);
+        } else if (cur.find((x) => x.id === id)?.org_position !== i) {
+          // reine Sortierung: Personenversion bleibt unverändert (wie Altversion)
+          await tx.query('UPDATE contact SET org_position = $2 WHERE id = $1', [id, i]);
+        }
+      }
+      for (const c of cur.filter((x) => !want.includes(x.id))) {
+        await tx.query('UPDATE contact SET organization_id = NULL, org_position = NULL, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [c.id, actor.user.id]);
+        await audit(tx, actor, 'contact', c.id, 'update', 'Verknüpfung als Ansprechpartner gelöst (Kontakt bleibt erhalten)');
+        unlinked.push(c.id);
+      }
+      const what = [linked.length ? `verknüpft: ${linked.join(', ')}` : '', unlinked.length ? `${unlinked.length} gelöst` : ''].filter(Boolean).join('; ');
+      await audit(tx, actor, 'contact', orgId, 'update', `Ansprechpartner ${what || 'neu sortiert'}`);
+      return orgPeople(tx, orgId, actor);
+    });
   });
 
   /* Altversion „Kontakte zusammenführen“: A erhält die gewählten Werte, alle Verweise auf B zeigen auf A, B → Papierkorb */

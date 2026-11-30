@@ -64,6 +64,7 @@ import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
+import { ContactPeopleCard } from './ContactPeople';
 
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
@@ -154,7 +155,9 @@ export function ContactEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'start';
   const kindParam = route.params.get('kind') === 'organization' ? 'organization' : 'person';
-  const ed = useEditor(api.contacts, id, () => emptyContact(session.user.id, kindParam));
+  // „Neue Person“ aus den Ansprechpartnern einer Organisation: Organisation vorbelegen
+  const orgParam = route.params.get('org');
+  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null }));
   const projects = useProjects();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -425,6 +428,7 @@ export function ContactEditor({ id }: { id: string }) {
           </div>
         </SectionCard>
 
+        {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
         {/* Adressen (R19: nicht im Kommunikationsmenü) */}
         <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, countryOptions[0]?.value)])} addLabel="Adresse hinzufügen">
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}

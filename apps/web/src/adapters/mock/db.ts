@@ -66,6 +66,8 @@ export interface DbState {
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */
   comments?: RecordComment[];
+  /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */
+  orgPeople?: Record<string, string[]>;
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];

@@ -163,6 +163,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       ...resource('contacts'),
       recordVideoConference: (id, startedAt, durationMinutes) => call('POST', `/contacts/${id}/video-conference`, { startedAt, durationMinutes }),
       duplicates: () => call('GET', '/contacts/duplicates'),
+      people: (orgId) => call('GET', `/contacts/${orgId}/people`),
+      setPeople: (orgId, personIds) => call('PUT', `/contacts/${orgId}/people`, { personIds }),
       merge: ({ keepId, expectedVersion, removeId, data, pendingLookups }) => call('POST', `/contacts/${keepId}/merge`, { removeId, expectedVersion, data, pendingLookups: pendingLookups ?? [] }),
     },
     articles: resource('articles'),

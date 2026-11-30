@@ -35,7 +35,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☑ |
 | 1.9 | Liste: Filter Kategorien/Stufe, UND/ODER, Sortierung Neueste/Älteste/Zuletzt bearbeitet, Statusspalte | A | ☑ (Sortierung über Spalten Erstellt/Letzte Änderung) |
 | 1.10 | Tätigkeiten: zugeordneter Artikel, Reihenfolge per Ziehen/Pfeiltasten | A | ☑ (Pfeil-Knöpfe) |
-| 1.11 | Ansprechpartner als verknüpfte Kontakte (Person ↔ Organisation), „Das bin ich“ | A | ◐ |
+| 1.11 | Ansprechpartner als verknüpfte Kontakte (Person ↔ Organisation), „Das bin ich“ | A | ☑ 0022 (verknüpfen, Reihenfolge/Hauptkontakt, lösen ohne Löschen, neue Person aus der Organisation; „Das bin ich“ vorhanden) |
 | 1.12 | Adressbücher (Global/Team/Privat) + Stalwart-Synchronisation, Konfliktentscheid | I | ☐ |
 | 1.13 | Videochat starten/planen aus dem Kontakt | I | ☐ |
 | 1.14 | KI-Auswertung | I | ☐ |

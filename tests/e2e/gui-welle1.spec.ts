@@ -802,3 +802,22 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
   await expect(dlg.getByTestId('country-currencies')).not.toContainText('JPY');
 });
+
+test('Altversion: Ansprechpartner als verknüpfte Kontakte – verknüpfen, Hauptkontakt, lösen, neue Person', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('row').filter({ has: page.getByRole('checkbox', { name: 'Atelier Nord auswählen' }) }).click();
+  const card = page.getByTestId('org-people');
+  await expect(card.getByTestId('org-person')).toHaveCount(1);
+  await expect(card.getByTestId('org-person').first()).toContainText('Alex Sommer');
+  await expect(card.getByTestId('org-person').first()).toContainText('Hauptkontakt');
+  await selectOption(page, 'org-person-link', 'Kim Berger');
+  await expect(card.getByTestId('org-person')).toHaveCount(2);
+  await card.locator('button[aria-label="Kim Berger nach oben"]').click();
+  await expect(card.getByTestId('org-person').first()).toContainText('Kim Berger');
+  await expect(card.getByTestId('org-person').first()).toContainText('Hauptkontakt');
+  await card.locator('button[aria-label^="Kim Berger lösen"]').click();
+  await expect(card.getByTestId('org-person')).toHaveCount(1);
+  await page.getByTestId('org-person-new').click();
+  await expect(page.getByTestId('editor-title')).toHaveText('Neuer Kontakt');
+  await expect(page.getByTestId('field-organization')).toContainText('Atelier Nord');
+});
