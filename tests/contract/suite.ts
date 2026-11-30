@@ -243,6 +243,16 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Belege: Preise inkl. MWST und Belegbetrag (Altversion)', () => {
+    it('werden gespeichert und geladen', async () => {
+      const r = await api.receipts.get(sid(5, 2));
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = r;
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: { ...data, vatIncluded: true, manualAmount: 123.45 } });
+      expect(saved).toMatchObject({ vatIncluded: true, manualAmount: 123.45 });
+      expect((await api.receipts.get(id)).vatIncluded).toBe(true);
+    });
+  });
+
   describe('Inventar: Unterkategorien je Kategorie, Tag-Vorschläge (Altversion)', () => {
     it('Unterkategorie einer Kategorie zuordnen; nur Unterkategorien, nur echte Kategorien', async () => {
       const all = await api.lookups.all();

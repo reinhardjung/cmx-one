@@ -87,22 +87,35 @@ export interface VatLine {
 /** G40: Total steuerpflichtiger CHF-Belege auf 5 Rappen (Originalregel; EUR und steuerfreie Belege exakt). */
 export const round5Rappen = (n: number): number => round2(Math.round((n + Math.sign(n) * Number.EPSILON) * 20) / 20);
 
-export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string }) {
+/**
+ * Belegsummen. Altversion: Preise exkl. MWST („zzgl. MWST“) oder inkl. MWST („davon MWST“, aus dem Betrag
+ * herausgerechnet); ohne Betragspositionen gilt der manuell erfasste Belegbetrag (z. B. Fremdbeleg).
+ */
+export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string; vatIncluded?: boolean; manualAmount?: number | null }) {
   const byRate = new Map<number, number>();
   for (const p of r.positions) {
     if (!positionHasAmount(p.kind)) continue;
     const rate = p.vatPercent ?? 0;
     byRate.set(rate, (byRate.get(rate) ?? 0) + positionTotal(p));
   }
+  if (!byRate.size && r.manualAmount != null) {
+    const amount = round2(r.manualAmount);
+    const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
+    return { net: amount, vat: 0, vatLines: [] as VatLine[], gross: amount, paid, open: round2(amount - paid), vatIncluded: !!r.vatIncluded, manual: true };
+  }
   const vatLines: VatLine[] = [...byRate.entries()]
     .sort((a, b) => b[0] - a[0])
-    .map(([rate, base]) => ({ rate, base: round2(base), vat: round2((base * rate) / 100) }));
+    .map(([rate, sum]) => {
+      if (!r.vatIncluded) return { rate, base: round2(sum), vat: round2((sum * rate) / 100) };
+      const vat = round2((sum * rate) / (100 + rate));
+      return { rate, base: round2(sum - vat), vat };
+    });
   const net = round2(vatLines.reduce((s, l) => s + l.base, 0));
   const vat = round2(vatLines.reduce((s, l) => s + l.vat, 0));
   const exact = round2(net + vat);
   const gross = r.currency?.toUpperCase() === 'CHF' && vat !== 0 ? round5Rappen(exact) : exact;
   const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
-  return { net, vat, vatLines, gross, paid, open: round2(gross - paid) };
+  return { net, vat, vatLines, gross, paid, open: round2(gross - paid), vatIncluded: !!r.vatIncluded, manual: false };
 }
 
 /** Inventarnummer automatisch: INV-00001 … */

@@ -993,3 +993,14 @@ test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', a
   await expect(page.getByTestId('inv-subcategoryId')).not.toContainText('Rack');
   await expect(page.locator('#dl-inventory-tags option')).toHaveCount(3);
 });
+
+test('Altversion: Beleg mit Preisen inkl. MWST zeigt „Davon MWST“', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await page.getByTestId('row').filter({ hasText: 'ENT-02' }).first().click();
+  const totals = page.getByTestId('receipt-totals');
+  await expect(totals).toContainText('Zuzüglich MWST 8.1 %');
+  await page.getByTestId('field-vat-included').locator('label').first().click();
+  await expect(totals).toContainText('Davon MWST 8.1 %');
+  await expect(totals).toContainText('Zwischensumme (netto)');
+});

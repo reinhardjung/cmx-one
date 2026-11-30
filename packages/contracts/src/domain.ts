@@ -324,6 +324,10 @@ export interface Receipt extends RecordMeta {
   origin: ReceiptOrigin;
   /** Originalbeleg des Fremdbelegs (nur bei origin = received). */
   originalFileId: Id | null;
+  /** Altversion: Preise inkl. MWST („davon MWST“) statt zuzüglich. */
+  vatIncluded?: boolean;
+  /** Altversion „Belegbetrag“: Betrag ohne Positionen (z. B. Fremdbeleg). */
+  manualAmount?: number | null;
   subject: string;
   /** Wird beim ersten Speichern vergeben. */
   number: string;

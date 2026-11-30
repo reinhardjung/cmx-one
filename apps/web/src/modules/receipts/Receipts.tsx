@@ -50,6 +50,7 @@ import { DateField,
   newId,
   notify,
   NumberField,
+  Checkbox,
   Plus,
   RadioGroup,
   SectionCard,
@@ -439,16 +440,23 @@ export function ReceiptEditor({ id }: { id: string }) {
         <div className="space-y-4">
           <SectionCard title="Gesamtsumme">
             <dl className="text-sm space-y-1.5" data-testid="receipt-totals">
-              <Row k="Zwischensumme" v={formatMoney(totals.net, d.currency)} />
+              <Row k={d.vatIncluded ? 'Zwischensumme (netto)' : 'Zwischensumme'} v={formatMoney(totals.net, d.currency)} />
               {totals.vatLines.map((l) => (
-                <Row key={l.rate} k={`MWST ${l.rate} % auf ${formatMoney(l.base, d.currency)}`} v={formatMoney(l.vat, d.currency)} />
+                <Row key={l.rate} k={d.vatIncluded ? `Davon MWST ${l.rate} %` : `Zuzüglich MWST ${l.rate} % auf ${formatMoney(l.base, d.currency)}`} v={formatMoney(l.vat, d.currency)} />
               ))}
               <Row k="Gesamtsumme" v={formatMoney(totals.gross, d.currency)} strong />
               <Row k="Anzahlungen" v={formatMoney(totals.paid, d.currency)} />
               <div className="border-t border-[var(--border)] my-1" />
               <Row k="Offen" v={formatMoney(totals.open, d.currency)} strong />
             </dl>
-            <p className="mt-2 text-xs text-[var(--muted)]">Steuer- und Rundungsregeln sind vereinfacht (ein Satz je Beleg) und noch fachlich zu bestätigen.</p>
+            {/* Altversion: Preise inkl./exkl. MWST; ohne Betragspositionen manueller Belegbetrag */}
+            <div className="mt-3 space-y-2">
+              <Checkbox label="Preise inkl. MWST" checked={!!d.vatIncluded} onChange={(v) => set({ vatIncluded: v })} isDisabled={ro} data-testid="field-vat-included" />
+              {!d.positions.some((p) => positionHasAmount(p.kind)) ? (
+                <NumberField label="Belegbetrag" value={d.manualAmount ?? null} onChange={(v) => set({ manualAmount: v })} disabled={ro} data-testid="field-manual-amount" />
+              ) : null}
+            </div>
+            <p className="mt-2 text-xs text-[var(--muted)]">MWST je Position und Satz; Gesamtsumme in CHF auf 5 Rappen gerundet.</p>
           </SectionCard>
           <SectionCard title="Konditionen">
             <div className="space-y-3">

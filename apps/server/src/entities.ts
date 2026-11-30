@@ -283,6 +283,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     oneOf('type', 'type', ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note', 'receipt']),
     oneOf('origin', 'origin', ['created', 'received']),
     ref('originalFileId', 'original_file_id'),
+    bool('vatIncluded', 'vat_included'),
+    num('manualAmount', 'manual_amount'),
     text('subject', 'subject'),
     { f: 'number', c: 'number', t: 'textnull', readOnly: true },
     text('introText', 'intro_text'),

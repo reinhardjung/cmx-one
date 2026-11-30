@@ -157,7 +157,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
   // Summen (Original: Zwischensumme und MWST nur bei Steuerpflicht; Total ohne Währungszusatz)
   const taxable = t.vatLines.some((l) => l.rate > 0);
   const totals = prices && r.positions.some((p) => p.kind === 'article' || p.kind === 'server')
-    ? { subtotal: taxable ? swissNumber(t.net) : null, vat: t.vatLines.filter((l) => l.rate > 0).map((l) => `zzgl. ${swissNumber(l.rate, 0)}% MwSt. ${swissNumber(l.vat)}`), total: swissNumber(t.gross) }
+    ? { subtotal: taxable ? swissNumber(t.net) : null, vat: t.vatLines.filter((l) => l.rate > 0).map((l) => `${t.vatIncluded ? 'inkl.' : 'zzgl.'} ${swissNumber(l.rate, 0)}% MwSt. ${swissNumber(l.vat)}`), total: swissNumber(t.gross) }
     : null;
   const openText = swissNumber(t.open).replace(/^-/, '- ');
   const payments = prices && r.type !== 'credit_note' && r.partialPayments.length ? { rows: r.partialPayments.map((pp) => ({ date: ctx.date(pp.date), amount: swissNumber(pp.amount) })), sum: swissNumber(t.paid), open: openText } : null;
