@@ -1,6 +1,10 @@
 import {
   ApiError,
   can,
+  checkCountrySelection,
+  COUNTRY_MODULES,
+  countryName,
+  type CountryModule,
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
   LOOKUP_DESCRIBED, LOOKUP_TYPES,
@@ -27,6 +31,7 @@ import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
+import { loadModuleCountries } from '../engine/countries';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
 import { accessSql, checkRowAccess, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
@@ -40,6 +45,7 @@ async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
   const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
   const used = (await qx.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS n FROM file WHERE deleted_at IS NULL')).rows[0].n as number;
+  const moduleCountries = await loadModuleCountries(qx);
   const types = { ...DEFAULT_RECEIPT_PRINT.types };
   for (const r of (await qx.query('SELECT receipt_type, profile, footer FROM receipt_print_type')).rows) types[r.receipt_type as ReceiptType] = { profile: r.profile, footer: r.footer };
   return {
@@ -47,6 +53,7 @@ async function loadSettings(qx: Queryable): Promise<SystemSettings> {
     receiptPrint: { exemptNote: kv.get('receipt_exempt_note') ?? '', terms: kv.get('receipt_terms') ?? '', types },
     defaultCurrency: kv.get('default_currency') ?? 'CHF',
     defaultCountries: countries,
+    moduleCountries,
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
     storageUsedBytes: Number(used),
   };
@@ -229,6 +236,23 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
               throw new ApiError('validation', 'Ungültige Druckvorlage.', [{ field: `receiptPrint.types.${type}`, message: 'Belegart, Briefprofil oder Fusstext ungültig (Fusstext max. 4000 Zeichen).' }]);
             await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, t.footer]);
           }
+        }
+      }
+      if (b.moduleCountries !== undefined) {
+        if (!isRecord(b.moduleCountries)) throw new ApiError('validation', 'Ungültige Länderauswahl.');
+        const before = await loadModuleCountries(tx);
+        for (const [m, codes] of Object.entries(b.moduleCountries)) {
+          if (!(m in COUNTRY_MODULES)) throw new ApiError('validation', 'Ungültiger Fachbereich für die Länderauswahl.');
+          const msg = checkCountrySelection(codes);
+          if (msg) throw new ApiError('validation', msg, [{ field: `moduleCountries.${m}`, message: msg }]);
+          const list = codes as string[];
+          if (list.join() === before[m as CountryModule].join()) continue; // exakte Wiederholung ohne Protokolleintrag
+          await tx.query('DELETE FROM module_country WHERE module = $1', [m]);
+          for (const [i, code] of list.entries()) await tx.query('INSERT INTO module_country (module, code, sort_order) VALUES ($1, $2, $3)', [m, code, i]);
+          const added = list.filter((c) => !before[m as CountryModule].includes(c)).map(countryName);
+          const removed = before[m as CountryModule].filter((c) => !list.includes(c)).map(countryName);
+          const what = [added.length ? `hinzugefügt: ${added.join(', ')}` : '', removed.length ? `entfernt: ${removed.join(', ')}` : '', !added.length && !removed.length ? 'Reihenfolge geändert' : ''].filter(Boolean).join('; ');
+          await audit(tx, actor, 'settings', 'system', 'update', `Länderauswahl ${COUNTRY_MODULES[m as CountryModule]}: ${what}`);
         }
       }
       if (b.defaultCountries !== undefined) {

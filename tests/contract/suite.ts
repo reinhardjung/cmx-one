@@ -128,6 +128,32 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(none.qrStandard).toBe('none');
       await api.receipts.save({ id, expectedVersion: none.version, data });
     });
+    it('Länder je Fachbereich (Altversion): Auswahl pflegen, Währungen folgen, historische Werte bleiben gültig', async () => {
+      const s0 = await api.settings.get();
+      expect(s0.moduleCountries.receipts).toEqual(expect.arrayContaining(['CH', 'DE', 'US', 'GB']));
+      expect(await code(api.settings.update({ moduleCountries: { ...s0.moduleCountries, receipts: [] } }))).toBe('validation');
+      expect(await code(api.settings.update({ moduleCountries: { ...s0.moduleCountries, receipts: ['CH', 'XX'] } }))).toBe('validation');
+      expect(await code(api.settings.update({ moduleCountries: { ...s0.moduleCountries, receipts: ['CH', 'CH'] } }))).toBe('validation');
+      const r = await api.receipts.get(sid(5, 2));
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = r;
+      // JPY gehört zu keinem gewählten Land → abgewiesen; nach Aufnahme von Japan erlaubt
+      expect(await code(api.receipts.save({ id, expectedVersion: version, data: { ...data, currency: 'JPY' } }))).toBe('validation');
+      const s1 = await api.settings.update({ moduleCountries: { ...s0.moduleCountries, receipts: [...s0.moduleCountries.receipts, 'JP'] } });
+      expect(s1.moduleCountries.receipts).toContain('JP');
+      expect(s1.moduleCountries.articles).toEqual(s0.moduleCountries.articles); // andere Fachbereiche unberührt
+      const jp = await api.receipts.save({ id, expectedVersion: version, data: { ...data, currency: 'JPY' } });
+      expect(jp.currency).toBe('JPY');
+      // Japan wieder entfernen: der bestehende Beleg bleibt unverändert speicherbar (historischer Wert)
+      await api.settings.update({ moduleCountries: s0.moduleCountries });
+      const again = await api.receipts.save({ id, expectedVersion: jp.version, data: { ...data, currency: 'JPY', subject: data.subject + ' ' } });
+      expect(again.currency).toBe('JPY');
+      await api.receipts.save({ id, expectedVersion: again.version, data });
+      // Kontaktadresse mit Land ausserhalb der Auswahl → abgewiesen
+      const c = (await api.contacts.list({ page: 1, pageSize: 50 })).items.find((x) => x.addresses.length)!;
+      const { id: cid, version: cv, createdAt: _c2, updatedAt: _u2, createdBy: _cb2, updatedBy: _ub2, deletedAt: _d2, archived: _a2, ...cdata } = c;
+      const res = await code(api.contacts.save({ id: cid, expectedVersion: cv, data: { ...cdata, addresses: cdata.addresses.map((a, i) => (i === 0 ? { ...a, countryCode: 'JP' } : a)) } as never }));
+      expect(res).toBe('validation');
+    });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
       expect(s0.receiptPrint.types.invoice).toEqual({ profile: 'dl_left', footer: '**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**' });

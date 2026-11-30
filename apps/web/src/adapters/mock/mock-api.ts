@@ -4,6 +4,12 @@
  */
 import {
   ApiError,
+  allowedOrUnchanged,
+  checkCountrySelection,
+  COUNTRY_MODULES,
+  countryName,
+  currenciesFor,
+  selectedCountries,
   LOOKUP_DESCRIBED,
   LOOKUP_TYPES,
   can,
@@ -85,6 +91,13 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
+
+/** Vollständige Länderauswahl aller Fachbereiche (ältere gespeicherte Mockdaten ohne Auswahl → Anfangsauswahl). */
+const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', string[]>> | undefined) => ({
+  contacts: selectedCountries(sel, 'contacts'),
+  articles: selectedCountries(sel, 'articles'),
+  receipts: selectedCountries(sel, 'receipts'),
+});
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -325,8 +338,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
         }),
       );
+      const allowed = selectedCountries(st.settings.moduleCountries, 'contacts');
+      const previous = (existing?.addresses ?? []).map((a) => a.countryCode);
       c.addresses.forEach((a, i) => {
         if (a.countryCode && !/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
+        else if (a.countryCode && !allowedOrUnchanged(a.countryCode, allowed, previous))
+          errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
       });
       return errs;
     },
@@ -343,7 +360,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
       k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'number' ? norm(a.number || a.variants[0]?.number) : k === 'notes' || k === 'description' ? norm(a.description) : norm((a as unknown as AnyRecord)[k]),
-    validate: (a) => (a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
+    validate: (a, existing, st) => [
+      ...(a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
+      ...(allowedOrUnchanged(a.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'articles')), existing ? [existing.currency] : [])
+        ? []
+        : [{ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` }]),
+    ],
     prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
   });
 
@@ -356,9 +378,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
       k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : norm((r as unknown as AnyRecord)[k]),
-    validate: (r, _e, st) => {
+    validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
+      if (!allowedOrUnchanged(r.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'receipts')), existing ? [existing.currency] : []))
+        errs.push({ field: 'currency', message: `Währung ${r.currency} gehört zu keinem Land der Beleg-Länderauswahl.` });
       if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });
       if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
       r.positions.forEach((p, i) => {
@@ -1117,7 +1141,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const bad = Object.entries(rp.types ?? {}).some(([t, v]) => !RECEIPT_TYPE_ORDER.includes(t as never) || !LETTER_PROFILES.some((p) => p.value === v?.profile) || typeof v?.footer !== 'string' || v.footer.length > 4000);
           if (bad || (rp.exemptNote ?? '').length > 20000 || (rp.terms ?? '').length > 20000) throw new ApiError('validation', 'Ungültige Druckvorlage.');
         }
+        for (const [m, codes] of Object.entries(patch.moduleCountries ?? {})) {
+          const msg = m in COUNTRY_MODULES ? checkCountrySelection(codes) : 'Ungültiger Fachbereich für die Länderauswahl.';
+          if (msg) throw new ApiError('validation', msg, [{ field: `moduleCountries.${m}`, message: msg }]);
+        }
         return db.transaction(() => {
+          if (patch.moduleCountries) patch = { ...patch, moduleCountries: { ...selectedAll(db.state.settings.moduleCountries), ...patch.moduleCountries } };
           db.state.settings = { ...db.state.settings, ...patch, ...(rp ? { receiptPrint: { ...db.state.settings.receiptPrint, ...rp, types: { ...db.state.settings.receiptPrint.types, ...(rp.types ?? {}) } } } : {}) };
           audit('settings', 'system', 'update', 'Systemeinstellungen geändert');
           return structuredClone(db.state.settings);

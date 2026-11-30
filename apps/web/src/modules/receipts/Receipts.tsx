@@ -67,7 +67,7 @@ import { DateField,
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { useContactOptions, UserField, ProjectField, DateWithToday } from '../shared/fields';
+import { useContactOptions, useCurrencyOptions, UserField, ProjectField, DateWithToday } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -216,6 +216,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     };
   }, [api, logoFileId]);
   const d = ed.draft;
+  const currencyOptions = useCurrencyOptions('receipts', ed.record?.currency);
   const totals = useMemo(() => receiptTotals(d), [d]);
   const ro = !can('receipts.write');
   const back = () => navigate(href('receipts', mod));
@@ -431,7 +432,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               />
               <DateField label="Leistung von" value={d.serviceFrom ?? ''} onChange={(v) => set({ serviceFrom: v || null })} disabled={ro} data-testid="field-serviceFrom" />
               <DateField label="Leistung bis" value={d.serviceTo ?? ''} onChange={(v) => set({ serviceTo: v || null })} error={ed.fieldErrors.serviceTo} disabled={ro} data-testid="field-serviceTo" />
-              <TextField label="Währung" value={d.currency} onChange={(v) => set({ currency: v.toUpperCase() })} maxLength={3} disabled={ro} />
+              <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
               <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />

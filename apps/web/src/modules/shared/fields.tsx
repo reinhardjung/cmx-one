@@ -1,4 +1,4 @@
-import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project } from '@cmx/contracts';
+import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule } from '@cmx/contracts';
 import { DateField, Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -187,3 +187,18 @@ export function CustomFieldsCard({ module, values, onChange, disabled }: { modul
 }
 
 export { todayIso };
+
+/**
+ * Altversion: Länder-/Währungsauswahl je Fachbereich. Bereits gespeicherte Werte ausserhalb der Auswahl bleiben
+ * wählbar (gekennzeichnet), damit bestehende Datensätze unverändert gespeichert werden können.
+ */
+export function useCountryOptions(module: CountryModule, keep: readonly string[] = []) {
+  const { settings } = useApp();
+  const sel = selectedCountries(settings.moduleCountries, module);
+  return [...sel, ...keep.filter((c, i) => c && !sel.includes(c) && keep.indexOf(c) === i)].map((c) => ({ value: c, label: sel.includes(c) ? `${c} – ${countryName(c)}` : `${c} – ${countryName(c)} (nicht in Auswahl)` }));
+}
+export function useCurrencyOptions(module: CountryModule, keep: string | null | undefined) {
+  const { settings } = useApp();
+  const cur = currenciesFor(selectedCountries(settings.moduleCountries, module));
+  return [...cur, ...(keep && !cur.includes(keep) ? [keep] : [])].map((c) => ({ value: c, label: cur.includes(c) ? currencyLabel(c) : `${currencyLabel(c)} (nicht in Auswahl)` }));
+}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, waitList } from './helpers';
+import { boot, selectOption, waitList } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -258,13 +258,14 @@ test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder E
   await expect(page.getByRole('option')).toHaveText(['Automatisch – Swiss QR-Rechnung', 'Swiss QR-Rechnung', 'Ohne QR-Code (Bankverbindung)']);
   await page.keyboard.press('Escape');
   // EUR auf SEPA-fähiger CH-IBAN: beide Standards wählbar
-  await page.getByRole('textbox', { name: 'Währung', exact: true }).fill('EUR');
+  // Altversion: Währung aus der Beleg-Länderauswahl
+  await selectOption(page, 'field-currency', 'EUR – Euro');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('EPC-QR ebenfalls möglich');
   await field.getByRole('button').click();
   await page.getByRole('option', { name: 'EPC-QR (SEPA/GiroCode)' }).click();
   await expect(field).toContainText('EPC-QR (SEPA/GiroCode)');
   // zurück auf CHF: Wahl wird als nicht möglich gemeldet, nicht stillschweigend ersetzt
-  await page.getByRole('textbox', { name: 'Währung', exact: true }).fill('CHF');
+  await selectOption(page, 'field-currency', 'CHF – Schweizer Franken');
   await expect(field).toContainText('(nicht möglich)');
   await expect(page.getByRole('alert').filter({ hasText: 'für diese Bankverbindung nicht möglich' })).toContainText('nur in EUR');
 });
@@ -778,4 +779,26 @@ test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtba
   await page.getByTestId('row').filter({ has: page.getByRole('checkbox', { name: 'Atelier Nord auswählen' }) }).click();
   await expect(page.getByTestId('editor-title')).toBeVisible();
   await expect(page.getByTestId('level-description')).toHaveText('Top-Kunden mit monatlichem Kontakt');
+});
+
+test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, entfernen', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-countries-receipts').click();
+  const sel = dlg.getByTestId('country-selection');
+  await expect(sel.getByRole('heading', { name: 'Länder – Belege' })).toBeVisible();
+  await expect(sel.getByTestId('country-currencies')).toContainText('CHF – Schweizer Franken');
+  await expect(sel.getByTestId('country-currencies')).not.toContainText('JPY');
+  await sel.getByTestId('country-search').fill('Japan');
+  await sel.getByTestId('country-hits').getByRole('button', { name: /Japan/ }).click();
+  await expect(sel.getByTestId('country-row').filter({ hasText: 'Japan' })).toBeVisible();
+  await expect(sel.getByTestId('country-currencies')).toContainText('JPY');
+  // andere Fachbereiche bleiben unverändert
+  await dlg.getByTestId('lookup-countries-contacts').click();
+  await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
+  await dlg.getByTestId('lookup-countries-receipts').click();
+  await dlg.locator('button[aria-label="Japan aus der Auswahl entfernen"]').click();
+  await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
+  await expect(dlg.getByTestId('country-currencies')).not.toContainText('JPY');
 });

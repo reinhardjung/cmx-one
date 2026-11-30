@@ -742,6 +742,8 @@ export interface SystemSettings {
   defaultCurrency: string;
   /** Standardländer (R19: inkl. Estland EE/EUR). */
   defaultCountries: { code: string; name: string; currency: string }[];
+  /** Altversion: eigene Länderauswahl je Fachbereich (ISO-Codes, Reihenfolge = Anzeige); Währungen folgen den Ländern. */
+  moduleCountries: Record<'contacts' | 'articles' | 'receipts', string[]>;
   storageQuotaBytes: number;
   storageUsedBytes: number;
 }

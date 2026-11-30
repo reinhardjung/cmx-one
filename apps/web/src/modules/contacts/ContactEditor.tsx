@@ -58,7 +58,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
+import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
@@ -142,7 +142,7 @@ const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
 ];
 
 export function ContactEditor({ id }: { id: string }) {
-  const { api, session, settings, lookups } = useApp();
+  const { api, session, lookups } = useApp();
   const labelOptions = (type: ChannelType, current?: string) => {
     const lt = channelLabelLookup(type);
     const opts = lt ? lookups.filter((l) => l.type === lt && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')).map((l) => ({ value: l.label, label: l.label })) : [];
@@ -159,6 +159,8 @@ export function ContactEditor({ id }: { id: string }) {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const d = ed.draft;
+  // Altversion: Länderauswahl der Kontakte; gespeicherte Länder ausserhalb der Auswahl bleiben erhalten
+  const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
   const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
   const ro = !can('contacts.write');
   const back = () => navigate(href('contacts', mod));
@@ -424,7 +426,7 @@ export function ContactEditor({ id }: { id: string }) {
         </SectionCard>
 
         {/* Adressen (R19: nicht im Kommunikationsmenü) */}
-        <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, settings.defaultCountries[0]?.code)])} addLabel="Adresse hinzufügen">
+        <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, countryOptions[0]?.value)])} addLabel="Adresse hinzufügen">
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
           <div className="space-y-3">
             {d.addresses.map((a, i) => {
@@ -440,7 +442,7 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ort" value={a.city} onChange={(v) => up({ city: v })} disabled={ro} data-testid="addr-city" />
                   </FormGrid>
                   <FormGrid cols={3} className="mt-3">
-                    <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v, region: regionsFor(v).includes(a.region) ? a.region : v === a.countryCode ? a.region : '' })} options={settings.defaultCountries.map((c) => ({ value: c.code, label: `${c.code} – ${c.name}` }))} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
+                    <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v, region: regionsFor(v).includes(a.region) ? a.region : v === a.countryCode ? a.region : '' })} options={countryOptions} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
                     {regionsFor(a.countryCode).length ? (
                       <SelectField
                         label={a.countryCode === 'CH' ? 'Kanton' : a.countryCode === 'LI' ? 'Gemeinde' : a.countryCode === 'DE' || a.countryCode === 'AT' ? 'Bundesland' : 'Region'}

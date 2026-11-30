@@ -1,14 +1,15 @@
-import { LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, type LookupType } from '@cmx/contracts';
+import { LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
 import { ArrowDown, ArrowUp, Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, X } from '@cmx/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
+import { CountrySelection } from './CountrySelection';
 
 /** Gruppen der Seitenleiste nach Modul (Designentscheid 30.11.2026). */
-const GROUPS: { label: string; prefix: string }[] = [
-  { label: 'Kontakte', prefix: 'contact.' },
-  { label: 'Artikel', prefix: 'article.' },
-  { label: 'Belege', prefix: 'receipt.' },
+const GROUPS: { label: string; prefix: string; countries?: CountryModule }[] = [
+  { label: 'Kontakte', prefix: 'contact.', countries: 'contacts' },
+  { label: 'Artikel', prefix: 'article.', countries: 'articles' },
+  { label: 'Belege', prefix: 'receipt.', countries: 'receipts' },
   { label: 'Inventar', prefix: 'inventory.' },
   { label: 'Dateien', prefix: 'file.' },
   { label: 'Projekte', prefix: 'project.' },
@@ -20,7 +21,7 @@ const TYPES = Object.keys(LOOKUP_TYPES) as LookupType[];
  * und „+ Neuer Wert“ (rechts, blau). „+“ fügt oben eine hervorgehobene Zeile ein: Enter speichert, Esc bricht ab.
  */
 export function LookupTablesDialog({ open, onClose, initialType }: { open: boolean; onClose: () => void; initialType?: LookupType }) {
-  const { api, lookups, refreshLookups } = useApp();
+  const { api, lookups, refreshLookups, settings } = useApp();
   const can = useCan();
   const [type, setType] = useState<LookupType>(initialType ?? 'contact.category');
   const [search, setSearch] = useState('');
@@ -28,6 +29,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const [editing, setEditing] = useState<{ id: string; label: string; description: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Altversion: Länder je Fachbereich als eigener Reiter der Nachschlagetabellen
+  const [countries, setCountries] = useState<CountryModule | null>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const write = can('lookups.write');
   const del = can('lookups.delete');
@@ -43,6 +46,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   useEffect(() => {
     if (open) {
       setType(initialType ?? 'contact.category');
+      setCountries(null);
       void loadUsage();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -53,6 +57,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
 
   const select = (t: LookupType) => {
     setType(t);
+    setCountries(null);
     setSearch('');
     setAdding(null);
     setEditing(null);
@@ -116,18 +121,31 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                 <button
                   key={t}
                   type="button"
-                  aria-current={t === type ? 'true' : undefined}
+                  aria-current={t === type && !countries ? 'true' : undefined}
                   onClick={() => select(t)}
-                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', t === type ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
+                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', t === type && !countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
                   data-testid={`lookup-type-${t}`}
                 >
                   <span className="flex-1">{LOOKUP_TYPES[t]}</span>
                   <span className="text-xs text-[var(--muted)] font-normal">{count(t)}</span>
                 </button>
               ))}
+              {g.countries ? (
+                <button
+                  type="button"
+                  aria-current={countries === g.countries ? 'true' : undefined}
+                  onClick={() => setCountries(g.countries!)}
+                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', countries === g.countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
+                  data-testid={`lookup-countries-${g.countries}`}
+                >
+                  <span className="flex-1">Länder</span>
+                  <span className="text-xs text-[var(--muted)] font-normal">{selectedCountries(settings.moduleCountries, g.countries).length}</span>
+                </button>
+              ) : null}
             </div>
           ))}
         </nav>
+        {countries ? <CountrySelection module={countries} /> : (
         <section className="md:pl-5 min-w-0 flex flex-col gap-3" aria-label={LOOKUP_TYPES[type]}>
           <div className="flex items-baseline gap-2 flex-wrap">
             <h3 className="text-lg font-semibold">{LOOKUP_TYPES[type]}</h3>
@@ -261,6 +279,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
             {values.length === 0 && adding === null ? <li className="px-3 py-4 text-sm text-[var(--muted)]">{needle ? 'Kein Wert passt zur Suche.' : 'Noch keine Werte.'}</li> : null}
           </ul>
         </section>
+        )}
       </div>
     </Dialog>
   );

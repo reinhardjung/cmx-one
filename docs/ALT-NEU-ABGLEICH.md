@@ -17,7 +17,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 0.3 | Kontaktstufen mit Beschreibung | A | ☑ 0020 (Pflege im Nachschlagedialog, Anzeige im Kontakt) |
 | 0.4 | Artikelgrössen und -farben (Varianten) | A | ☑ 0017 |
 | 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☑ 0014 |
-| 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |
+| 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ☑ 0021 (ISO-Verzeichnis CLDR, Auswahl je Kontakte/Artikel/Belege, Währungen folgen, historische Werte bleiben) |
 | 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
 | 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☑ |
 

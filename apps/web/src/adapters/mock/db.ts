@@ -5,7 +5,7 @@
  * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
-import { DEFAULT_RECEIPT_PRINT } from '@cmx/contracts';
+import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
 import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
@@ -123,6 +123,7 @@ export function initialState(): DbState {
         { code: 'FR', name: 'Frankreich', currency: 'EUR' },
         { code: 'IT', name: 'Italien', currency: 'EUR' },
       ],
+      moduleCountries: structuredClone(DEFAULT_MODULE_COUNTRIES),
       storageQuotaBytes: 100 * 1024 ** 3,
       storageUsedBytes: Math.round(105.6 * 1024 ** 2),
     },

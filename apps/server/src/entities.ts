@@ -1,7 +1,11 @@
 /**
  * Relationale Abbildung aller Ressourcen des Vertrags `CmxApi` inkl. Fachregeln (identisch zum Mock-Adapter).
  */
+import { loadModuleCountries } from './engine/countries';
 import {
+  allowedOrUnchanged,
+  countryName,
+  currenciesFor,
   ApiError,
   contactListName,
   HEALTH_TEXT,
@@ -185,8 +189,12 @@ export const contacts: EntityDef<Contact, ContactInput> = {
         if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
       }),
     );
+    const contactCountries = (c.addresses ?? []).length ? (await loadModuleCountries(tx)).contacts : [];
+    const previousCountries = (existing?.addresses ?? []).map((a) => a.countryCode);
     (c.addresses ?? []).forEach((a, i) => {
       if (!/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
+      else if (!allowedOrUnchanged(a.countryCode, contactCountries, previousCountries))
+        errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
     });
     if ((c.addresses ?? []).filter((a) => a.isBilling).length > 1) errs.push({ field: 'addresses', message: 'Nur eine Adresse darf als Rechnungsadresse markiert sein.' });
     (c.relations ?? []).forEach((r, i) => {
@@ -241,9 +249,11 @@ export const articles: EntityDef<Article, ArticleInput> = {
   titleExpr: 't.title',
   title: (a) => a.title,
   href: (id) => `#/articles/${id}?module=business`,
-  validate: (a) => {
+  validate: async (a, existing, { tx }) => {
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
     if (!/^[A-Z]{3}$/.test(a.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
+      e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
     if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
     return e;
   },
@@ -308,7 +318,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  async validate(r, _e, { tx }) {
+  async validate(r, existing, { tx }) {
     const errs = required(!!r.subject.trim(), 'subject', 'Betreff ist erforderlich.');
     if (r.contactId) {
       const c = await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [r.contactId]);
@@ -319,6 +329,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Rechnungsadresse gehört nicht zum gewählten Kontakt.' });
     }
     if (!/^[A-Z]{3}$/.test(r.currency)) errs.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
+    else if (!allowedOrUnchanged(r.currency, currenciesFor((await loadModuleCountries(tx)).receipts), existing ? [existing.currency] : []))
+      errs.push({ field: 'currency', message: `Währung ${r.currency} gehört zu keinem Land der Beleg-Länderauswahl.` });
     // G03: manuell gewählter QR-Standard muss zu Bankverbindung und Währung passen
     if (r.qrStandard === 'swiss' || r.qrStandard === 'epc') {
       const b = r.bankAccountId ? await tx.query('SELECT iban, sepa_enabled, bic FROM bank_account WHERE id = $1 AND deleted_at IS NULL', [r.bankAccountId]) : null;

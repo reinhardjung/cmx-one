@@ -28,7 +28,7 @@ import {
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, LookupField, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, LookupField, useCurrencyOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
@@ -130,6 +130,7 @@ export function ArticleEditor({ id }: { id: string }) {
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Artikel" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
+  const currencyOptions = useCurrencyOptions('articles', ed.record?.currency);
   const set = ed.update;
   const setV = (vid: string, p: Partial<ArticleVariant>) => set({ variants: d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v)) });
   const setS = (sid: string, p: Partial<ArticleSupplier>) => set({ suppliers: d.suppliers.map((v) => (v.id === sid ? { ...v, ...p } : v)) });
@@ -252,7 +253,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   { value: 'service', label: 'Dienstleistung' },
                 ]}
               />
-              <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={Array.from(new Set(['CHF', 'EUR', ...settings.defaultCountries.map((c) => c.currency)])).map((c) => ({ value: c, label: c === 'CHF' ? 'CHF – Schweizer Franken' : c === 'EUR' ? 'EUR – Euro' : c }))} isDisabled={ro} />
+              <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} isDisabled={ro} />
             </div>
             <div className="mt-3">
               <Checkbox label="Aktiv" checked={d.active} onChange={(v) => set({ active: v })} isDisabled={ro} />
