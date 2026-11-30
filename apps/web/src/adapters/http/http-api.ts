@@ -115,6 +115,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     if (q.search) p.set('q', q.search);
     if (q.includeArchived) p.set('archived', '1');
     for (const [k, v] of Object.entries(q.filters ?? {})) if (v) p.set(`f.${k}`, v);
+    if (q.orFilters?.length) p.set('or', q.orFilters.join(','));
     return p.toString();
   };
 

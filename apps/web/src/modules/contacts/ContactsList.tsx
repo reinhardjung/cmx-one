@@ -87,6 +87,7 @@ export function ContactsList() {
         </span>
       ),
     },
+    { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
     { key: 'status', label: 'Status', width: 150, defaultVisible: false, render: (c) => <StatusChip tone={STATUS_TONE[c.status] ?? 'neutral'}>{CONTACT_STATUS[c.status]?.label ?? c.status}</StatusChip> },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },

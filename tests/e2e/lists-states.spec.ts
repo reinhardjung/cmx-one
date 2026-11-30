@@ -26,7 +26,7 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await boot(page, 'contacts?module=start');
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('5 von 9 Spalten sichtbar');
+  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
   await dlg.getByTestId('colcfg-phone').getByText('Telefon').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();

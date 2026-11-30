@@ -136,13 +136,16 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
   if (!query.includeArchived) where.push('NOT t.archived');
   const acc = accessSql(def as never, actor, 'read', params);
   if (acc) where.push(acc);
+  const orKeys = new Set(Array.isArray(query.orFilters) ? query.orFilters : []);
+  const anyOf: string[] = [];
   for (const [k, v] of Object.entries(query.filters ?? {})) {
     if (typeof v !== 'string' || !v.trim()) continue;
     const e = exprs[k];
     if (!e) throw new ApiError('validation', `Unbekannter Filter „${k}“.`);
     params.push(likeParam(v.trim()));
-    where.push(`coalesce(${e}, '') ILIKE $${params.length} ESCAPE '\\'`);
+    (orKeys.has(k) ? anyOf : where).push(`coalesce(${e}, '') ILIKE $${params.length} ESCAPE '\\'`);
   }
+  if (anyOf.length) where.push(`(${anyOf.join(' OR ')})`);
   if (query.search?.trim()) {
     params.push(likeParam(query.search.trim()));
     const n = params.length;

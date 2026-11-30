@@ -164,11 +164,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(`${o.module}.read`, 'read');
         if (db.controls.empty) return { items: [], total: 0, page: 1, pageSize: q.pageSize };
         let items = rows().filter((r) => !r.deletedAt && (q.includeArchived || !r.archived));
+        const orKeys = new Set(q.orFilters ?? []);
+        const anyOf: [string, string][] = [];
         for (const [k, v] of Object.entries(q.filters ?? {})) {
           if (!v?.trim()) continue;
           const needle = norm(v.trim());
-          items = items.filter((r) => text(r, k).includes(needle));
+          if (orKeys.has(k)) anyOf.push([k, needle]);
+          else items = items.filter((r) => text(r, k).includes(needle));
         }
+        if (anyOf.length) items = items.filter((r) => anyOf.some(([k, n]) => text(r, k).includes(n)));
         if (q.search?.trim()) {
           const s = norm(q.search.trim());
           items = items.filter((r) => o.searchKeys.some((k) => text(r, k).includes(s)));
@@ -291,6 +295,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return norm(c.categoryIds.map((id) => lookupLabel(st, id)).join(' '));
         case 'status':
           return norm(`${CONTACT_STATUS[c.status]?.label ?? ''} ${c.status}`);
+        case 'level':
+          return norm(lookupLabel(st, c.levelId));
         case 'birthday':
           return norm(p?.birthday);
         case 'kind':

@@ -92,3 +92,22 @@ describe('Dubletten und Zusammenführen (Altversion)', () => {
     await expect(ro.api().contacts.merge({ keepId: a.id, expectedVersion: version, removeId: crypto.randomUUID(), data: data as never })).rejects.toThrow();
   });
 });
+
+describe('Filter UND/ODER (Altversion)', () => {
+  it('orFilters verknüpft Spaltenfilter mit ODER, übrige Filter bleiben UND', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const all = (await api.contacts.list({ page: 1, pageSize: 200 })).items;
+    const [x, y] = all.filter((k) => k.kind === 'organization').slice(0, 2);
+    const nx = x!.companyName || x!.displayName;
+    const ny = y!.companyName || y!.displayName;
+    const and = await api.contacts.list({ page: 1, pageSize: 200, filters: { name: nx, organization: ny } });
+    const or = await api.contacts.list({ page: 1, pageSize: 200, filters: { name: nx, organization: ny }, orFilters: ['name', 'organization'] });
+    expect(or.total).toBeGreaterThan(and.total);
+    expect(or.items.map((i) => i.id)).toContain(x!.id);
+    const orWithKind = await api.contacts.list({ page: 1, pageSize: 200, filters: { name: nx, organization: ny, kind: 'organisation' }, orFilters: ['name', 'organization'] });
+    expect(orWithKind.items.every((i) => i.kind === 'organization')).toBe(true);
+  });
+});

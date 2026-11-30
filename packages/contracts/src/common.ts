@@ -34,6 +34,11 @@ export interface ListQuery {
   sort?: { field: string; direction: SortDirection };
   /** Spaltenfilter: Feldname → Suchtext (enthält, ohne Gross-/Kleinschreibung). */
   filters?: Record<string, string>;
+  /**
+   * Altversion „Mindestens eine Bedingung (ODER)“: diese Filterschlüssel werden untereinander mit ODER verknüpft,
+   * alle übrigen Filter (z. B. feste Reiter) weiterhin mit UND.
+   */
+  orFilters?: string[];
   /** Freitextsuche über die durchsuchbaren Felder. */
   search?: string;
   includeArchived?: boolean;

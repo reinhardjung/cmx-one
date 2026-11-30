@@ -117,7 +117,18 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(p.columns, prefs.listColumns[p.listKey]), [p.columns, prefs.listColumns, p.listKey]);
 
-  const listQuery = { page: query.page, pageSize: query.pageSize, sort: query.sort, filters: { ...query.filters, ...(p.baseFilters ?? {}) } };
+  // Altversion: „Alle Bedingungen (UND)“ / „Mindestens eine Bedingung (ODER)“ für die Spaltenfilter; feste Filter bleiben UND
+  const [filterMode, setFilterMode] = useState<'and' | 'or'>('and');
+  const activeFilterKeys = Object.entries(query.filters)
+    .filter(([k, v]) => v?.trim() && !(p.baseFilters && k in p.baseFilters))
+    .map(([k]) => k);
+  const listQuery = {
+    page: query.page,
+    pageSize: query.pageSize,
+    sort: query.sort,
+    filters: { ...query.filters, ...(p.baseFilters ?? {}) },
+    ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
+  };
   const svc = p.service as ResourceService<T, unknown>;
   const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
   const write = can(`${p.perm}.write`);
@@ -185,6 +196,17 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         <Toolbar className="mb-4">
           {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
           {p.hideHeader && p.onNew && write ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
+          {activeFilterKeys.length > 1 ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => setFilterMode((m) => (m === 'and' ? 'or' : 'and'))}
+              aria-label={filterMode === 'and' ? 'Alle aktiven Filter müssen zutreffen. Klicken wechselt zu ODER.' : 'Ein aktiver Filter genügt. Klicken wechselt zu UND.'}
+              data-testid="tb-filter-mode"
+            >
+              {filterMode === 'and' ? 'Alle Bedingungen (UND)' : 'Mindestens eine Bedingung (ODER)'}
+            </Button>
+          ) : null}
           {p.toolbarEnd}
           {p.backup || p.importPanel ? (
             <IconButton

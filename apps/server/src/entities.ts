@@ -150,6 +150,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
     kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
     status: labelExpr('t.status', Object.fromEntries(Object.entries(CONTACT_STATUS).map(([k, v]) => [k, v.label]))),
+    level: lookupLabelOf('t.level_id'),
   },
   searchKeys: ['name', 'organization', 'email', 'phone'],
   titleExpr: contactNameSql('t'),

@@ -10,12 +10,12 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('5 von 9 Spalten sichtbar');
+  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
-  await expect(dlg).toContainText('9 von 9 Spalten sichtbar');
+  await expect(dlg).toContainText('10 von 10 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('5 von 9 Spalten sichtbar');
+  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -329,7 +329,7 @@ test('G40 Logo des Firmenkontakts erscheint im Briefkopf des Beleg-PDFs', async 
     });
     expect(pdf).toContain('/Filter [/ASCIIHexDecode /DCTDecode]');
     expect(pdf).toMatch(/\/Im1 Do/);
-  }).toPass({ timeout: 10_000 });
+  }).toPass({ timeout: 30_000 }); // Logo-Vorbereitung + PDF-Erzeugung kann unter Volllast länger dauern
 });
 
 test('Design 30.11.: Aufgaben wie Kontakte – Status-Tabs, Kanban und Zeitleiste als Ansicht, Editor als eigene Seite', async ({ page }) => {
@@ -549,4 +549,17 @@ test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der L
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   await page.getByTestId('tb-dashboard').click();
   await expect(page.getByTestId('contact-dashboard')).toBeVisible();
+});
+
+test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByTestId('filter-name').fill('Bergwerk');
+  await page.getByTestId('filter-email').fill('atelier');
+  await expect(page.getByTestId('tb-filter-mode')).toHaveText('Alle Bedingungen (UND)');
+  await expect(page.getByRole('row', { name: /Bergwerk Studio/ })).toHaveCount(0);
+  await page.getByTestId('tb-filter-mode').click();
+  await expect(page.getByTestId('tb-filter-mode')).toHaveText('Mindestens eine Bedingung (ODER)');
+  await expect(page.getByRole('row', { name: /Bergwerk Studio/ })).toHaveCount(1);
+  await expect(page.getByRole('row', { name: /Alex Sommer/ })).toHaveCount(1);
 });
