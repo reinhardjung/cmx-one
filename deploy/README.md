@@ -16,7 +16,8 @@ deploy/cmx.sh status
 
 Pocket-ID-Client: Redirect-URI `<CMX_PUBLIC_ORIGIN>/auth/callback`, Back-Channel-Logout
 `<CMX_PUBLIC_ORIGIN>/auth/backchannel-logout`, Abmelde-Weiterleitung `<CMX_PUBLIC_ORIGIN>/`.
-Zugang nur mit einer der Gruppen `cmx_admin`, `cmx_member`, `cmx_readonly`.
+Zugang nur mit einer der Gruppen aus `CMX_OIDC_GROUP_ADMIN/MEMBER/READONLY` (Vorgabe `cmx_admin`,
+`cmx_member`, `cmx_readonly`; auf bestehende Pocket-ID-Gruppen abbildbar).
 
 **`deploy/secrets/instance_key` zusätzlich ausserhalb des Servers sichern.** Ohne ihn sind Tresor und
 Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung.
@@ -26,6 +27,28 @@ Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung.
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf
   `127.0.0.1:${CMX_HTTP_PORT}`; der Proxy leitet die Domain dorthin und setzt `X-Forwarded-*`.
 - **Caddy macht TLS selbst**: `CMX_TLS=1`, `CMX_SITE_ADDRESS=<domain>`; Ports 80/443 müssen frei sein.
+- **Hinter einem Proxy-Container** (z. B. zentraler Caddy der CMX-Plattform): `CMX_PROXY_NETWORK=<netz>`.
+  `up` legt das Docker-Netz bei Bedarf an; den Proxy-Container damit verbinden
+  (`docker network connect <netz> <proxy>`) und die Domain auf `reverse_proxy cmx-one-web:80` leiten.
+
+## Ohne git auf dem Server
+
+Paket vom Arbeitsplatz aus bauen und hochladen (enthält `VERSION`, keine Secrets):
+
+```sh
+deploy/package.sh                       # → var/cmx-one-next-<commit>.tar.gz
+scp var/cmx-one-next-*.tar.gz server:/tmp/ && ssh server 'sudo tar -C /opt/cmx-one-next -xzf /tmp/cmx-one-next-*.tar.gz'
+```
+
+## Pocket-ID-Client anlegen
+
+```sh
+python3 deploy/pocket-client.py --pocket http://127.0.0.1:1411 --origin https://one.example.ch \
+  --client-id cmx-one-next --groups cmx_admins,cmx_users < api-key-datei
+```
+
+Legt den Client an bzw. gleicht ihn ab, gibt die Gruppen frei und speichert das Client-Secret nur in
+`deploy/secrets/oidc_client_secret`. Ein vorhandenes Secret wird nicht rotiert.
 
 ## Aktualisieren
 

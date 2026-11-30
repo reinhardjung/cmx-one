@@ -1,0 +1,13 @@
+# Betrieb hinter einem bestehenden Proxy-Container (z. B. zentraler Caddy auf dem VPS).
+# Aktiv, wenn CMX_PROXY_NETWORK in deploy/.env gesetzt ist. Der Proxy erreicht die App dann als
+# cmx-one-web:80 im Netz CMX_PROXY_NETWORK (deploy/cmx.sh up legt das Netz bei Bedarf an).
+services:
+  web:
+    networks:
+      internal: {}
+      proxy:
+        aliases: [cmx-one-web]
+networks:
+  proxy:
+    external: true
+    name: ${CMX_PROXY_NETWORK}

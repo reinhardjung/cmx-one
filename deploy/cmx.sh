@@ -14,9 +14,14 @@ compose() {
   local files=(-f compose.yaml)
   if [[ "${CMX_TLS:-0}" == "1" ]]; then files+=(-f compose.tls.yaml); fi
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
+  # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
+  if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
   if [[ -n "${CMX_COMPOSE_EXTRA:-}" ]]; then files+=(-f "$CMX_COMPOSE_EXTRA"); fi
   docker compose "${files[@]}" "$@"
 }
+
+# Version: git-Stand, sonst VERSION-Datei des ausgelieferten Pakets
+version() { git rev-parse --short HEAD 2>/dev/null || cat ../VERSION 2>/dev/null || echo latest; }
 
 load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
@@ -54,7 +59,11 @@ case "${1:-}" in
     ;;
   up)
     need_env; load_env
-    CMX_TAG="$(git rev-parse --short HEAD 2>/dev/null || echo latest)" compose up -d --build
+    if [[ -n "${CMX_PROXY_NETWORK:-}" ]] && ! docker network inspect "$CMX_PROXY_NETWORK" >/dev/null 2>&1; then
+      docker network create "$CMX_PROXY_NETWORK" >/dev/null
+      echo "Docker-Netz $CMX_PROXY_NETWORK angelegt – den Proxy-Container damit verbinden."
+    fi
+    CMX_TAG="$(version)" compose up -d --build
     compose ps
     ;;
   down) load_env; compose down ;;
@@ -73,7 +82,7 @@ case "${1:-}" in
     trap 'rm -rf "$tmp"' EXIT
     compose exec -T db pg_dump -U cmx -d cmx --format=custom > "$tmp/db.dump"
     compose exec -T app tar -C /data -cf - storage > "$tmp/storage.tar"
-    git rev-parse HEAD > "$tmp/VERSION" 2>/dev/null || true
+    version > "$tmp/VERSION"
     tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
     chmod 600 "$dir/cmx-$ts.tar.gz"
     find "$dir" -name 'cmx-*.tar.gz' -mtime "+${CMX_BACKUP_KEEP_DAYS:-14}" -delete
