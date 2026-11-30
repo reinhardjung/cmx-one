@@ -56,8 +56,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 3.1 | MWST je Position/Satz, „Davon MWST“, Belegbetrag | A | ◐ |
-| 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ◐ von/bis ☑ |
-| 3.3 | Originalbeleg (Fremdbeleg) anhängen, Belegdateien | A | ◐ |
+| 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ☑ 0028 (Belegherkunft Eigen-/Fremdbeleg folgt dem Geschäftsbereich, Projekt und Kontakt zugeordnet, Spalte „Belegherkunft“) |
+| 3.3 | Originalbeleg (Fremdbeleg) anhängen, Belegdateien | A | ☑ (Originalbeleg PDF/PNG/JPEG nur beim Fremdbeleg, nicht dupliziert; Belegdateien) |
 | 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ Mahnung ☑, Signatur offen |
 | 3.5 | E-Mail-Versand mit Versandauftrag, Terminversand, Versandhistorie, SMTP-Einstellungen | I | ☐ |
 | 3.6 | Payrexx „Jetzt online bezahlen“ | I | ☐ |

@@ -9,6 +9,7 @@ export const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = { planned: 'Ge
 export const TASK_STATUS_TEXT: Record<TaskStatus, string> = { open: 'Offen', in_progress: 'In Arbeit', done: 'Abgeschlossen' };
 export const TICKET_STATUS_TEXT: Record<TicketStatus, string> = { open: 'Offen', in_progress: 'In Bearbeitung', waiting: 'Wartet', closed: 'Abgeschlossen' };
 export const SNIPPET_SCOPE_TEXT: Record<SnippetScope, string> = { general: 'Allgemein', server: 'Server', instance: 'Instanz' };
+export const RECEIPT_ORIGIN_TEXT = { created: 'Eigenbeleg', received: 'Fremdbeleg' } as const;
 export const RECEIPT_STATUS_TEXT: Record<ReceiptStatus, string> = { draft: 'Entwurf', review: 'In Prüfung', sent: 'Versendet', accepted: 'Angenommen', cancelled: 'Storniert' };
 
 export const ENTITY_LABEL: Record<string, string> = {

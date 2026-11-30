@@ -308,9 +308,19 @@ export interface PartialPayment {
   note: string;
 }
 
+export type ReceiptOrigin = 'created' | 'received';
+/** Altversion „Belegherkunft“: Verkauf → Eigenbeleg, Einkauf → Fremdbeleg (manuell änderbar). */
+export const defaultReceiptOrigin = (area: BusinessArea): ReceiptOrigin => (area === 'purchase' ? 'received' : 'created');
+/** Originalbeleg (Fremdbeleg): genau eine PDF-, PNG- oder JPEG-Datei. */
+export const ORIGINAL_RECEIPT_MIME = ['application/pdf', 'image/png', 'image/jpeg'] as const;
+
 export interface Receipt extends RecordMeta {
   area: BusinessArea;
   type: ReceiptType;
+  /** Altversion: Eigenbeleg (selbst erstellt) oder Fremdbeleg (erhalten). */
+  origin: ReceiptOrigin;
+  /** Originalbeleg des Fremdbelegs (nur bei origin = received). */
+  originalFileId: Id | null;
   subject: string;
   /** Wird beim ersten Speichern vergeben. */
   number: string;

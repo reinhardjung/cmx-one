@@ -15,7 +15,9 @@ import {
   PRIORITY_TEXT,
   PROJECT_STATUS_TEXT,
   RECEIPT_PREFIX,
+  RECEIPT_ORIGIN_TEXT,
   RECEIPT_STATUS_TEXT,
+  ORIGINAL_RECEIPT_MIME,
   SNIPPET_SCOPE_TEXT,
   TASK_STATUS_TEXT,
   TICKET_STATUS_TEXT,
@@ -279,6 +281,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   cols: [
     oneOf('area', 'area', ['sales', 'purchase', 'other']),
     oneOf('type', 'type', ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note', 'receipt']),
+    oneOf('origin', 'origin', ['created', 'received']),
+    ref('originalFileId', 'original_file_id'),
     text('subject', 'subject'),
     { f: 'number', c: 'number', t: 'textnull', readOnly: true },
     text('introText', 'intro_text'),
@@ -319,17 +323,29 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     customer: contactNameOf('t.contact_id'),
     notes: 't.intro_text',
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
+    origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
     serviceFrom: 't.service_from::text',
     serviceTo: 't.service_to::text',
   },
   searchKeys: ['subject', 'number', 'customer'],
+  // Originalbeleg gehört nur zum Ursprungsbeleg
+  duplicate: (d) => {
+    d.originalFileId = null;
+  },
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
   async validate(r, existing, { tx }) {
     const errs = required(!!r.subject.trim(), 'subject', 'Betreff ist erforderlich.');
+    // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
+    if (r.originalFileId) {
+      if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
+      const f = (await tx.query('SELECT mime_type FROM file WHERE id = $1 AND deleted_at IS NULL', [r.originalFileId])).rows[0];
+      if (!f) errs.push({ field: 'originalFileId', message: 'Originalbeleg nicht gefunden.' });
+      else if (!(ORIGINAL_RECEIPT_MIME as readonly string[]).includes(f.mime_type)) errs.push({ field: 'originalFileId', message: 'Originalbeleg muss PDF, PNG oder JPEG sein.' });
+    }
     if (r.contactId) {
       const c = await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [r.contactId]);
       if (!c.rowCount) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });

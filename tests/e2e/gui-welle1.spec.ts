@@ -960,3 +960,18 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
     await expect(page.getByText('Der Papierkorb ist leer')).toBeVisible();
   }
 });
+
+test('Altversion: Fremdbeleg mit Originalbeleg (PDF) – Herkunft folgt dem Geschäftsbereich', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await page.getByTestId('row').filter({ hasText: 'ENT-02' }).first().click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  await page.getByRole('radio', { name: 'Einkauf' }).check({ force: true });
+  await expect(page.getByRole('radio', { name: 'Fremdbeleg' })).toBeChecked();
+  await page.getByTestId('original-input').setInputFiles({ name: 'lieferant.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 Testbeleg') });
+  await expect(page.getByTestId('original-file')).toContainText('lieferant.pdf');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Eigenbeleg' }).check({ force: true });
+  await expect(page.getByTestId('original-file')).toHaveCount(0);
+});

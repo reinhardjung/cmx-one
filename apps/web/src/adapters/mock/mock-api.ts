@@ -5,6 +5,8 @@
 import {
   ApiError,
   allowedOrUnchanged,
+  ORIGINAL_RECEIPT_MIME,
+  RECEIPT_ORIGIN_TEXT,
   type Folder,
   favoriteLinkIssue,
   TILE_SIZES,
@@ -311,6 +313,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
         if ('number' in data && o.coll === 'receipts') data.number = '';
+        if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
         return svc.save({ data: data as unknown as I });
       },
     };
@@ -429,10 +432,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (r) => `#/receipts/${r.id}?module=business`,
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
-      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : norm((r as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
+      if (r.originalFileId) {
+        const f = st.collections.files.find((x) => x.id === r.originalFileId && !x.deletedAt);
+        if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
+        if (!f) errs.push({ field: 'originalFileId', message: 'Originalbeleg nicht gefunden.' });
+        else if (!(ORIGINAL_RECEIPT_MIME as readonly string[]).includes(f.mimeType)) errs.push({ field: 'originalFileId', message: 'Originalbeleg muss PDF, PNG oder JPEG sein.' });
+      }
       if (!allowedOrUnchanged(r.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'receipts')), existing ? [existing.currency] : []))
         errs.push({ field: 'currency', message: `Währung ${r.currency} gehört zu keinem Land der Beleg-Länderauswahl.` });
       if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });

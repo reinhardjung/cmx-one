@@ -243,6 +243,24 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Belegherkunft und Originalbeleg (Altversion)', () => {
+    it('Fremdbeleg mit genau einem Original (PDF/PNG/JPEG); Eigenbeleg ohne; Duplikat ohne Original', async () => {
+      const r = await api.receipts.get(sid(5, 2));
+      expect(r.origin).toBe('created');
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = r;
+      const pdf = await api.files.upload(new File(['%PDF-1.4 Lieferantenrechnung'], 'lieferant.pdf', { type: 'application/pdf' }), { area: 'business' });
+      const txt = await api.files.upload(new File(['notiz'], 'notiz.txt', { type: 'text/plain' }), { area: 'business' });
+      expect(await code(api.receipts.save({ id, expectedVersion: version, data: { ...data, originalFileId: pdf.id } }))).toBe('validation');
+      expect(await code(api.receipts.save({ id, expectedVersion: version, data: { ...data, origin: 'received', originalFileId: txt.id } }))).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: { ...data, area: 'purchase', origin: 'received', originalFileId: pdf.id } });
+      expect(saved).toMatchObject({ origin: 'received', originalFileId: pdf.id });
+      expect((await api.receipts.list({ page: 1, pageSize: 50, filters: { origin: 'Fremdbeleg' } })).items.map((x) => x.id)).toContain(id);
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.originalFileId).toBeNull();
+      expect(copy.origin).toBe('received');
+    });
+  });
+
   describe('Dateien: Ordner und Verschieben (Altversion CMX Files)', () => {
     it('Ordner anlegen, Unterordner, eindeutige Namen, verschieben, nur leere löschen, keine Kreise', async () => {
       const file = (await api.files.list({ page: 1, pageSize: 50 })).items[0]!;

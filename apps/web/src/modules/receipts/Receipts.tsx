@@ -1,6 +1,8 @@
 import {
   companyNameWithLegalForm,
   defaultVariant,
+  defaultReceiptOrigin,
+  RECEIPT_ORIGIN_TEXT,
   moduleDefaultCurrency,
   contactListName,
   formatPostalAddress,
@@ -75,6 +77,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { errorMessage, useDashboardToggle } from '../../app/hooks';
 import { ReceiptDashboard } from './ReceiptDashboard';
+import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
@@ -118,6 +121,7 @@ export function ReceiptsList() {
     { key: 'number', label: 'Referenz', width: 140, render: (r) => r.number || '–' },
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (r) => name(r.contactId) },
     { key: 'status', label: 'Status', width: 140, render: (r) => <StatusChip tone={RECEIPT_STATUS[r.status].tone}>{RECEIPT_STATUS[r.status].label}</StatusChip> },
+    { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
     { key: 'notes', label: 'Notizen', width: 260, render: (r) => <span className="line-clamp-1">{r.introText}</span> },
     { key: 'total', label: 'Betrag', width: 140, filter: 'none', sortable: false, defaultVisible: false, render: (r) => formatMoney(receiptTotals(r).gross, r.currency) },
     { key: 'receiptDate', label: 'Belegdatum', width: 140, defaultVisible: false, render: (r) => fmt.date(r.receiptDate) },
@@ -166,6 +170,8 @@ export function ReceiptEditor({ id }: { id: string }) {
   const ed = useEditor<Receipt, ReceiptInput>(api.receipts, id, () => ({
     area: 'sales',
     type: 'quote',
+    origin: 'created',
+    originalFileId: null,
     subject: '',
     number: '',
     introText: '',
@@ -316,8 +322,20 @@ export function ReceiptEditor({ id }: { id: string }) {
         <div className="space-y-4 min-w-0">
           <SectionCard title="Beleg">
             <div className="flex flex-wrap gap-x-10 gap-y-3">
-              <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v })} options={AREAS} isDisabled={ro} />
+              <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, ...(d.origin === defaultReceiptOrigin(d.area) ? { origin: defaultReceiptOrigin(v) } : {}) })} options={AREAS} isDisabled={ro} />
               <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
+              {/* Altversion „Belegherkunft“: folgt dem Geschäftsbereich, bis sie manuell geändert wird */}
+              <RadioGroup
+                label="Belegherkunft"
+                value={d.origin}
+                onChange={(v) => set({ origin: v, ...(v === 'created' ? { originalFileId: null } : {}) })}
+                options={[
+                  { value: 'created', label: RECEIPT_ORIGIN_TEXT.created },
+                  { value: 'received', label: RECEIPT_ORIGIN_TEXT.received },
+                ]}
+                isDisabled={ro}
+                data-testid="field-origin"
+              />
             </div>
             <p className="mt-4 font-semibold text-sm">
               {AREAS.find((a) => a.value === d.area)?.label} · {typeLabel}
@@ -511,6 +529,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           <SectionCard title="Projektzuordnung">
             <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
           </SectionCard>
+          {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           <SectionCard title="Aufrufhistorie">
             {history.length === 0 ? <p className="text-sm">Noch keine Aufrufe.</p> : null}
