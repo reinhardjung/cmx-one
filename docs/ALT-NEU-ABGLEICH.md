@@ -80,7 +80,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 5.2 | Zeiterfassung mit Korrektur | A | ☑ Zeitbuchungen je Aufgabe |
 | 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☑ 0024 (Tickets: Statushistorie, Durchlauf-/Wartezeit getrennt von Arbeitszeit) |
 | 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |
-| 5.5 | Dateien aus CMX Files verknüpfen | A | ◐ |
+| 5.5 | Dateien aus CMX Files verknüpfen | A | ☑ (vorhandene Datei suchen und verknüpfen in allen Datensatz-Dateikarten, Upload mit Verknüpfung) |
 | 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ☑ (Filter Verantwortlich/Priorität/Fälligkeit/Projekt, Spalten Erstellt/Letzte Änderung; „Archiv anzeigen“ in allen Listen) |
 | 5.7 | Ticket-E-Mail-Eingang, öffentliche Kundenantwort per E-Mail | I | ☐ |
 
@@ -101,7 +101,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 7.2 | Plattformdienste, Prüfaufträge, begrenzter Supportzugang | I | ☐ |
 | 7.3 | WordPress: Plugins/Themes, Backup, Updates, Sicherheit/GeoBlocking | I | ☐ |
 | 7.4 | Host-Sicherheit (CrowdSec, Coraza, Wazuh) | I | ☐ |
-| 7.5 | SSH-Schlüssel hochladen/Sicherheitsschlüssel | A | ◐ |
+| 7.5 | SSH-Schlüssel hochladen/Sicherheitsschlüssel | A | ☑ (.pub hochladen, private Schlüssel abgewiesen, Sicherheitsschlüssel sk-ssh-ed25519 und sk-ecdsa) |
 
 ## 8. Portal / Dashboard / Einstellungen
 

@@ -155,7 +155,7 @@ export function isoWeek(date: Date): number {
 export function parsePublicSshKey(text: string): { keyType: string; body: string; comment: string } | { error: string } {
   const t = text.trim();
   if (/PRIVATE KEY/.test(t)) return { error: 'Private Schlüssel werden nicht angenommen. Bitte nur den öffentlichen Schlüssel (.pub) hochladen.' };
-  const m = t.match(/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com)\s+([A-Za-z0-9+/=]+)(?:\s+(.*))?$/);
+  const m = t.match(/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+([A-Za-z0-9+/=]+)(?:\s+(.*))?$/);
   if (!m) return { error: 'Kein gültiger öffentlicher OpenSSH-Schlüssel.' };
   return { keyType: m[1]!, body: m[2]!, comment: m[3] ?? '' };
 }

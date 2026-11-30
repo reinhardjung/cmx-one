@@ -1020,3 +1020,17 @@ test('Altversion: „Archiv anzeigen“ blendet archivierte Einträge abgeschwä
   await page.getByTestId('tb-archived').click();
   await expect(page.getByTestId('row')).toHaveCount(before - 1);
 });
+
+test('Altversion: vorhandene Datei aus CMX Files mit einem Projekt verknüpfen', async ({ page }) => {
+  await boot(page, 'projects?module=projects');
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  const before = await page.getByTestId('record-files').getByRole('listitem').count();
+  await page.getByTestId('link-file-open').click();
+  await expect(page.getByTestId('link-file-hit').first()).toBeVisible();
+  const name = (await page.getByTestId('link-file-hit').first().locator('span').first().textContent())!.trim();
+  await page.getByTestId('link-file-hit').first().click();
+  await expect(page.getByTestId('record-files').getByRole('listitem')).toHaveCount(before + 1);
+  await expect(page.getByTestId('record-files')).toContainText(name);
+});
