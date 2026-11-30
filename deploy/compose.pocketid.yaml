@@ -1,0 +1,44 @@
+# Pocket ID im selben Stack (frischer Server ohne vorhandenen Identitätsanbieter, lokaler Probebetrieb).
+# Aktiv mit CMX_POCKETID=1 in deploy/.env. Erste Einrichtung: https://<CMX_LOGIN_HOST>/setup
+services:
+  pocket-id:
+    image: ${CMX_POCKETID_IMAGE:-pocketid/pocket-id:v2.19.1}
+    restart: unless-stopped
+    environment:
+      APP_URL: https://${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt}
+      TRUST_PROXY: "true"
+      ENCRYPTION_KEY_FILE: /run/secrets/pocketid_encryption_key
+      # nur während `cmx.sh pocket-setup` gesetzt (kurzlebiger API-Schlüssel), sonst leer = keine API ohne Anmeldung
+      STATIC_API_KEY: ${CMX_POCKETID_STATIC_API_KEY:-}
+      ANALYTICS_DISABLED: "true"
+      TZ: ${TZ:-Europe/Zurich}
+    secrets: [pocketid_encryption_key]
+    volumes:
+      - pocketid:/app/data
+    ports:
+      - "127.0.0.1:${CMX_POCKETID_PORT:-1411}:1411"
+    healthcheck:
+      test: ["CMD", "/app/pocket-id", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [internal]
+
+  app:
+    environment:
+      CMX_OIDC_INTERNAL_URL: http://pocket-id:1411
+    depends_on:
+      pocket-id: { condition: service_healthy }
+
+  web:
+    environment:
+      CMX_LOGIN_SITE_ADDRESS: ${CMX_LOGIN_SITE_ADDRESS:-${CMX_LOGIN_HOST}}
+    volumes:
+      - ./Caddyfile.pocketid:/etc/caddy/sites/pocketid.caddy:ro
+
+secrets:
+  pocketid_encryption_key: { file: ./secrets/pocketid_encryption_key }
+
+volumes:
+  pocketid:

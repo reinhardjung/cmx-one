@@ -30,6 +30,11 @@ export interface ServerConfig {
 
 export interface OidcConfig {
   issuer: string;
+  /**
+   * Optional: interne Adresse desselben Pocket ID für Server-zu-Server-Aufrufe (Discovery, JWKS, Token),
+   * z. B. http://pocket-id:1411 im gemeinsamen Docker-Netz. Der Browser nutzt weiter den öffentlichen Issuer.
+   */
+  internalUrl?: string;
   clientId: string;
   clientSecret: string;
   /** Pocket-ID-Gruppen → CMX-Rolle; ohne passende Gruppe kein Zugang. */
@@ -79,8 +84,11 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     const clientSecret = secret(e, 'CMX_OIDC_CLIENT_SECRET') ?? '';
     if (!clientId || !clientSecret) throw new ConfigError('CMX_OIDC_CLIENT_ID und CMX_OIDC_CLIENT_SECRET(_FILE) sind erforderlich.');
     if (env === 'production' && !issuer.startsWith('https://')) throw new ConfigError('CMX_OIDC_ISSUER muss in Produktion https verwenden.');
+    const internalUrl = e.CMX_OIDC_INTERNAL_URL?.replace(/\/$/, '') || undefined;
+    if (internalUrl && !/^https?:\/\/[^/?#@]+$/.test(internalUrl)) throw new ConfigError('CMX_OIDC_INTERNAL_URL muss eine reine http(s)-Adresse ohne Pfad sein.');
     oidc = {
       issuer,
+      internalUrl,
       clientId,
       clientSecret,
       groups: { admin: e.CMX_OIDC_GROUP_ADMIN ?? 'cmx_admin', member: e.CMX_OIDC_GROUP_MEMBER ?? 'cmx_member', readonly: e.CMX_OIDC_GROUP_READONLY ?? 'cmx_readonly' },

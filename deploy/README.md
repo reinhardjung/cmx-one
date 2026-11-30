@@ -22,6 +22,32 @@ Zugang nur mit einer der Gruppen aus `CMX_OIDC_GROUP_ADMIN/MEMBER/READONLY` (Vor
 **`deploy/secrets/instance_key` zusätzlich ausserhalb des Servers sichern.** Ohne ihn sind Tresor und
 Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung.
 
+## Pocket ID im selben Stack (frischer Server)
+
+Ohne vorhandenen Identitätsanbieter: `CMX_POCKETID=1`, `CMX_LOGIN_HOST=login.<domain>`,
+`CMX_OIDC_ISSUER=https://login.<domain>`, `CMX_OIDC_CLIENT_ID=cmx-one`.
+
+```sh
+deploy/cmx.sh init           # zusätzlich secrets/pocketid_encryption_key
+deploy/cmx.sh pocket-setup   # Gruppen cmx_admin/cmx_member/cmx_readonly + Client, Secret nach secrets/
+deploy/cmx.sh up
+# https://login.<domain>/setup → ersten Administrator mit Passkey anlegen, dann:
+deploy/cmx.sh pocket-setup   # trägt die Pocket-ID-Administratoren in die leere Gruppe cmx_admin ein
+```
+
+`pocket-setup` startet Pocket ID kurz mit einem zufälligen API-Schlüssel, der nur für diesen Lauf gilt.
+Danach startet Pocket ID ohne Schlüssel neu, und das Skript prüft, dass der Schlüssel abgelehnt wird.
+Die App spricht Pocket ID intern über `http://pocket-id:1411` an (`CMX_OIDC_INTERNAL_URL`), der Browser
+über `https://login.<domain>`. `backup`/`restore` sichern die Pocket-ID-Daten mit (Dienst hält dafür kurz an).
+
+## Probebetrieb auf dem Mac (OrbStack)
+
+`CMX_ORBSTACK=1` mit `CMX_PUBLIC_HOST=one.cmx.local`, `CMX_LOGIN_HOST=login.cmx.local`,
+`CMX_LOGIN_SITE_ADDRESS=http://login.cmx.local`, `CMX_SITE_ADDRESS=:80` und einem freien `CMX_POCKETID_PORT`.
+OrbStack stellt beide Adressen mit vertrauenswürdigem HTTPS bereit; ablaufen wie auf dem Server (Produktionsmodus,
+echte Anmeldung). Einschränkung: Back-Channel-Logout erreicht die App lokal nicht (Container lösen
+`*.local` nicht auf); die Abmeldung über den Browser funktioniert.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

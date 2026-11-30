@@ -73,6 +73,18 @@ describe('Anmeldung über OIDC (Code-Flow + PKCE)', () => {
   });
 });
 
+describe('Interne Pocket-ID-Adresse (CMX_OIDC_INTERNAL_URL)', () => {
+  it('Discovery, Token und JWKS laufen intern; Browser und iss bleiben beim öffentlichen Issuer', async () => {
+    const { idp, srv } = await setup({ internal: true });
+    const start = await new Client(srv.url).fetch(`${srv.url}/auth/login`, { redirect: 'manual' });
+    expect(new URL(start.headers.get('location')!).origin).toBe('https://login.example.invalid');
+    const { c, location } = await login(srv, idp);
+    expect(location).toBe('/#/contacts?module=start');
+    const session = await (await c.req('GET', '/api/v1/session')).json();
+    expect(session).toMatchObject({ simulated: false, user: { role: 'admin' } });
+  });
+});
+
 describe('Negativfälle der Anmeldung', () => {
   const cases: [string, (idp: FakeIdp) => void][] = [
     ['falsche Signatur', (idp) => (idp.tamper.signWith = idp.otherKey)],

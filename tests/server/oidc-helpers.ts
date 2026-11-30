@@ -4,13 +4,17 @@ import { startFakeIdp, type FakeIdp } from './fake-idp';
 import { Client, ORIGIN, startServer, type TestServer } from './helpers';
 
 /** Server mit Test-Identitätsanbieter (OIDC) statt Entwicklungsanmeldung. */
-export async function setupOidc(opts: { devLogin?: boolean } = {}): Promise<{ idp: FakeIdp; srv: TestServer }> {
+export async function setupOidc(opts: { devLogin?: boolean; internal?: boolean } = {}): Promise<{ idp: FakeIdp; srv: TestServer }> {
   const idp = await startFakeIdp();
+  // internal: öffentlicher Issuer ist unerreichbar, Server-zu-Server-Aufrufe laufen über die interne Adresse
+  const internalUrl = opts.internal ? idp.issuer : undefined;
+  if (opts.internal) idp.issuer = 'https://login.example.invalid';
   const srv = await startServer({
     devLogin: opts.devLogin ?? false,
     instanceKey: randomBytes(32),
     oidc: {
       issuer: idp.issuer,
+      internalUrl,
       clientId: idp.clientId,
       clientSecret: idp.clientSecret,
       groups: { admin: 'cmx_admin', member: 'cmx_member', readonly: 'cmx_readonly' },

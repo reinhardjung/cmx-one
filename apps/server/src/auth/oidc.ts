@@ -83,9 +83,15 @@ export class OidcClient {
     private readonly now: () => number = () => Date.now(),
   ) {}
 
+  /** Server-zu-Server-Adresse: öffentlichen Issuer-Präfix durch die interne Adresse ersetzen (falls konfiguriert). */
+  private internal(url: string): string {
+    const { issuer, internalUrl } = this.cfg;
+    return internalUrl && (url === issuer || url.startsWith(`${issuer}/`)) ? internalUrl + url.slice(issuer.length) : url;
+  }
+
   async meta(): Promise<Discovery> {
     if (this.discovery && this.now() - this.discovery.at < 3600_000) return this.discovery.value;
-    const d = await getJson<Discovery>(`${this.cfg.issuer}/.well-known/openid-configuration`);
+    const d = await getJson<Discovery>(this.internal(`${this.cfg.issuer}/.well-known/openid-configuration`));
     if (d.issuer !== this.cfg.issuer) throw new OidcError('config', 'Issuer der Discovery stimmt nicht mit der Konfiguration überein.');
     for (const k of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const) if (typeof d[k] !== 'string') throw new OidcError('config', `Discovery ohne ${k}.`);
     this.discovery = { value: d, at: this.now() };
@@ -101,7 +107,7 @@ export class OidcClient {
     let k = pick();
     // Unbekannte kid → JWKS neu laden (Schlüsselrotation), höchstens alle 30 s
     if (!k && this.now() - this.keysAt > 30_000) {
-      const jwks = await getJson<{ keys: (JsonWebKeyInput['key'] & { kid?: string; use?: string; alg?: string })[] }>((await this.meta()).jwks_uri);
+      const jwks = await getJson<{ keys: (JsonWebKeyInput['key'] & { kid?: string; use?: string; alg?: string })[] }>(this.internal((await this.meta()).jwks_uri));
       this.keys.clear();
       for (const j of jwks.keys ?? []) {
         if (j.use && j.use !== 'sig') continue;
@@ -187,7 +193,7 @@ export class OidcClient {
   async exchangeCode(code: string, verifier: string): Promise<{ id_token: string }> {
     const m = await this.meta();
     const basic = Buffer.from(`${encodeURIComponent(this.cfg.clientId)}:${encodeURIComponent(this.cfg.clientSecret)}`).toString('base64');
-    const r = await getJson<{ id_token?: string; token_type?: string }>(m.token_endpoint, {
+    const r = await getJson<{ id_token?: string; token_type?: string }>(this.internal(m.token_endpoint), {
       method: 'POST',
       headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: this.cfg.redirectUri, code_verifier: verifier }).toString(),

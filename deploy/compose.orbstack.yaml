@@ -1,0 +1,7 @@
+# Lokaler Probebetrieb auf dem Mac mit OrbStack: OrbStack liefert https://<CMX_PUBLIC_HOST> und
+# https://<CMX_LOGIN_HOST> mit vertrauenswürdigem Zertifikat und leitet auf web:80. Aktiv mit CMX_ORBSTACK=1.
+services:
+  web:
+    labels:
+      dev.orbstack.domains: ${CMX_PUBLIC_HOST:?CMX_PUBLIC_HOST fehlt},${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt}
+      dev.orbstack.http-port: "80"

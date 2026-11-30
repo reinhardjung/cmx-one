@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""OIDC-Client für CMX One Next in Pocket ID anlegen oder abgleichen.
+"""OIDC-Client für CMX One Next in Pocket ID (v2) anlegen oder abgleichen.
 
-  python3 deploy/pocket-client.py --pocket http://127.0.0.1:1411 --origin https://one.example.ch \
-      --client-id cmx-one-next --groups cmx_admins,cmx_users  < api-key
+  python3 deploy/pocket-client.py --pocket http://127.0.0.1:1411 --origin https://one.example.ch \\
+      --client-id cmx-one --groups cmx_admin,cmx_member,cmx_readonly [--create-groups] [--bootstrap-admins] < api-key
 
-Der API-Schlüssel kommt über stdin (nie als Argument). Das Client-Secret wird nur erzeugt, wenn
-deploy/secrets/oidc_client_secret fehlt; es landet ausschliesslich in dieser Datei (0600).
-Bestehende Secrets werden nicht rotiert.
+Der API-Schlüssel kommt über stdin (nie als Argument). Das Client-Secret landet ausschliesslich in
+deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch aktives Secret wird nicht rotiert.
+--bootstrap-admins: ist die erste Gruppe (Admin) leer, werden die Pocket-ID-Administratoren hinzugefügt.
 """
 import argparse
 import json
@@ -18,11 +18,12 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 SECRET = Path(__file__).resolve().parent / 'secrets' / 'oidc_client_secret'
+FRIENDLY = {'admin': 'CMX Administration', 'member': 'CMX Mitarbeit', 'readonly': 'CMX Nur lesen'}
 
 
 class Pocket:
     def __init__(self, base, key):
-        self.base, self.key = base.rstrip('/'), key
+        self.base, self.key = base.rstrip('/') + '/api', key
 
     def __call__(self, method, path, data=None):
         body = None if data is None else json.dumps(data).encode()
@@ -34,7 +35,7 @@ class Pocket:
                 return json.loads(raw) if raw else None
         except HTTPError as e:
             # Antworttext nicht ausgeben: er kann Secrets enthalten.
-            raise SystemExit(f'Pocket ID: {method} {path.split("?")[0]} → HTTP {e.code}') from None
+            raise SystemExit(f'Pocket ID: {method} /api{path.split("?")[0]} → HTTP {e.code}') from None
 
     def all(self, path):
         page, items = 1, []
@@ -57,11 +58,13 @@ def save_secret(value):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--pocket', required=True, help='Basis-URL der Pocket-ID-API')
+    ap.add_argument('--pocket', required=True, help='Basis-URL von Pocket ID (intern, z. B. http://127.0.0.1:1411)')
     ap.add_argument('--origin', required=True, help='öffentliche Adresse von CMX One Next (https://…)')
-    ap.add_argument('--client-id', default='cmx-one-next')
+    ap.add_argument('--client-id', default='cmx-one')
     ap.add_argument('--name', default='CMX One')
-    ap.add_argument('--groups', default='', help='Pocket-ID-Gruppen, die sich anmelden dürfen (Komma-Liste)')
+    ap.add_argument('--groups', default='', help='Gruppen Admin,Mitarbeit,Nur-lesen (Komma-Liste), die sich anmelden dürfen')
+    ap.add_argument('--create-groups', action='store_true', help='fehlende Gruppen anlegen')
+    ap.add_argument('--bootstrap-admins', action='store_true', help='leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen')
     a = ap.parse_args()
     origin = a.origin.rstrip('/')
     if not origin.startswith('https://'):
@@ -70,44 +73,61 @@ def main():
     if not key:
         raise SystemExit('API-Schlüssel über stdin fehlt.')
     api = Pocket(a.pocket, key)
+    cid = a.client_id
 
+    # Gruppen
+    wanted = [g.strip() for g in a.groups.split(',') if g.strip()]
+    groups = {g['name']: g['id'] for g in api.all('/user-groups')}
+    for name, role in zip(wanted, ('admin', 'member', 'readonly')):
+        if name not in groups and a.create_groups:
+            groups[name] = api('POST', '/user-groups', {'name': name, 'friendlyName': FRIENDLY[role]})['id']
+            print(f'Gruppe {name} angelegt.')
+    missing = [g for g in wanted if g not in groups]
+    if missing:
+        raise SystemExit('Gruppen fehlen in Pocket ID: ' + ', '.join(missing) + ' (oder --create-groups)')
+
+    # Client
     payload = {
-        'id': a.client_id, 'name': a.name,
+        'name': a.name,
         'callbackURLs': [origin + '/auth/callback'],
         'logoutCallbackURLs': [origin + '/'],
         'launchURL': origin + '/',
-        'isPublic': False, 'pkceEnabled': True, 'skipConsent': True,
-        'isGroupRestricted': bool(a.groups),
         'backchannelLogoutURL': origin + '/auth/backchannel-logout',
+        'isPublic': False, 'pkceEnabled': True, 'skipConsent': True,
+        'isGroupRestricted': bool(wanted),
     }
-    existing = next((c for c in api.all('/api/oidc/clients') if c['id'] == a.client_id), None)
+    existing = next((c for c in api.all('/oidc/clients') if c['id'] == cid), None)
     if existing:
-        api('PUT', '/api/oidc/clients/' + a.client_id, payload)
-        print(f'Client {a.client_id} aktualisiert.')
+        api('PUT', '/oidc/clients/' + cid, payload)
+        print(f'Client {cid} abgeglichen.')
+        stored = SECRET.read_text().strip() if SECRET.is_file() else ''
+        active = [s for s in api('GET', f'/oidc/clients/{cid}/secrets') or [] if s.get('isActive')]
+        if stored and any(s.get('prefix') and stored.startswith(s['prefix']) for s in active):
+            print('Client-Secret vorhanden und aktiv, nicht rotiert.')
+        else:
+            save_secret(api('POST', f'/oidc/clients/{cid}/secrets', {})['secret'])
+            print(f'Neues Client-Secret in {SECRET} gespeichert.')
     else:
-        api('POST', '/api/oidc/clients', payload)
-        print(f'Client {a.client_id} angelegt.')
+        created = api('POST', '/oidc/clients', {'id': cid, **payload})
+        save_secret(created['createdSecret']['secret'])
+        print(f'Client {cid} angelegt, Secret in {SECRET} gespeichert.')
+    if wanted:
+        api('PUT', f'/oidc/clients/{cid}/allowed-user-groups', {'userGroupIds': sorted(groups[g] for g in wanted)})
+        print('Anmeldung erlaubt für: ' + ', '.join(wanted))
 
-    if a.groups:
-        wanted = [g.strip() for g in a.groups.split(',') if g.strip()]
-        groups = {g['name']: g['id'] for g in api.all('/api/user-groups')}
-        missing = [g for g in wanted if g not in groups]
-        if missing:
-            raise SystemExit('Gruppen fehlen in Pocket ID: ' + ', '.join(missing))
-        api('PUT', f'/api/oidc/clients/{a.client_id}/allowed-user-groups', {'userGroupIds': sorted(groups[g] for g in wanted)})
-        print('Freigegebene Gruppen: ' + ', '.join(wanted))
-
-    if SECRET.is_file() and SECRET.read_text().strip() and existing:
-        print('Client-Secret vorhanden, nicht rotiert.')
-    else:
-        res = api('POST', f'/api/oidc/clients/{a.client_id}/secret')
-        if not isinstance(res, dict) or not res.get('secret'):
-            raise SystemExit('Pocket ID lieferte kein Client-Secret.')
-        save_secret(res['secret'])
-        print(f'Client-Secret in {SECRET} gespeichert.')
-    current = api('GET', '/api/oidc/clients/' + a.client_id)
-    if current.get('backchannelLogoutURL', payload['backchannelLogoutURL']) != payload['backchannelLogoutURL']:
-        print('Hinweis: Diese Pocket-ID-Version übernimmt keine Back-Channel-Logout-URL.')
+    # Erster Administrator
+    if a.bootstrap_admins and wanted:
+        admin_group = api('GET', '/user-groups/' + groups[wanted[0]])
+        if admin_group.get('users'):
+            print(f'{wanted[0]} hat bereits Mitglieder.')
+        else:
+            admins = [u for u in api.all('/users') if u.get('isAdmin') and not u['username'].startswith('static-api-user')]
+            if not admins:
+                print('Noch kein Pocket-ID-Administrator – nach der Ersteinrichtung erneut ausführen.')
+            for u in admins:
+                current = [g['id'] for g in (api('GET', '/users/' + u['id']).get('userGroups') or [])]
+                api('PUT', f'/users/{u["id"]}/user-groups', {'userGroupIds': sorted(set(current) | {groups[wanted[0]]})})
+                print(f'{u["username"]} → {wanted[0]}')
 
 
 if __name__ == '__main__':

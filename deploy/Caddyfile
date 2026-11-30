@@ -3,6 +3,10 @@
 # dann holt Caddy das TLS-Zertifikat selbst (Ports 80/443 veröffentlichen, compose.tls.yaml).
 {
 	admin off
+	servers {
+		# vorgeschalteter Proxy im privaten Netz (zentraler Caddy, OrbStack): dessen X-Forwarded-* übernehmen
+		trusted_proxies static private_ranges
+	}
 }
 
 {$CMX_SITE_ADDRESS::80} {
@@ -18,9 +22,7 @@
 
 	@api path /api/* /auth/*
 	handle @api {
-		reverse_proxy app:8080 {
-			header_up X-Forwarded-Proto {scheme}
-		}
+		reverse_proxy app:8080
 	}
 
 	@assets path /assets/*
@@ -34,3 +36,6 @@
 		file_server
 	}
 }
+
+# Zusätzliche Sites (z. B. Pocket ID aus compose.pocketid.yaml); ohne Treffer wird nichts geladen.
+import /etc/caddy/sites/*.caddy

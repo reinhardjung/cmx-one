@@ -7,12 +7,16 @@
 #   logs [dienst]     Protokolle folgen
 #   backup            Datenbank (pg_dump) + Dateiablage sichern, alte Sicherungen nach CMX_BACKUP_KEEP_DAYS löschen
 #   restore <datei>   Sicherung zurückspielen (überschreibt Datenbank und Dateiablage, mit Rückfrage)
+#   pocket-setup      (CMX_POCKETID=1) Gruppen + OIDC-Client in Pocket ID anlegen/abgleichen, Client-Secret
+#                     speichern; leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen
 set -euo pipefail
 cd "$(dirname "$0")"
 
 compose() {
   local files=(-f compose.yaml)
   if [[ "${CMX_TLS:-0}" == "1" ]]; then files+=(-f compose.tls.yaml); fi
+  if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.pocketid.yaml); fi
+  if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.yaml); fi
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
   if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
@@ -27,11 +31,21 @@ load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
 }
 
+# Volume von Pocket ID (Name aus Compose) und tar über einen Hilfscontainer
+pocket_volume() { compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["pocketid"]["name"])'; }
+tar_volume_out() { docker run --rm -v "$1:/d:ro" "${CMX_DB_IMAGE:-postgres:16-alpine}" tar -C /d -cf - .; }
+tar_volume_in() { docker run --rm -i -v "$1:/d" "${CMX_DB_IMAGE:-postgres:16-alpine}" sh -c 'rm -rf /d/* && tar -C /d -xf -'; }
+
 need_env() {
   [[ -f .env ]] || { echo "deploy/.env fehlt – zuerst: deploy/cmx.sh init" >&2; exit 1; }
-  for f in db_password database_url oidc_client_secret instance_key; do
+  for f in db_password database_url instance_key; do
     [[ -s secrets/$f ]] || { echo "Secret secrets/$f fehlt oder ist leer." >&2; exit 1; }
   done
+  if [[ ! -s secrets/oidc_client_secret ]]; then
+    if [[ "${CMX_POCKETID:-0}" == "1" ]]; then echo "Client-Secret fehlt – zuerst: deploy/cmx.sh pocket-setup" >&2
+    else echo "Secret secrets/oidc_client_secret fehlt oder ist leer." >&2; fi
+    exit 1
+  fi
 }
 
 case "${1:-}" in
@@ -47,14 +61,19 @@ case "${1:-}" in
       openssl rand -base64 32 > secrets/instance_key
       echo "secrets/instance_key erzeugt – zusätzlich ausserhalb des Servers sichern (ohne ihn sind Tresor und Zugangsdaten nicht lesbar)."
     fi
+    if [[ ! -s secrets/pocketid_encryption_key ]]; then
+      openssl rand -base64 32 > secrets/pocketid_encryption_key
+    fi
+    if [[ ! -f .env ]]; then cp .env.example .env; echo "deploy/.env aus Vorlage angelegt – Werte prüfen (Adresse, Pocket ID)."; fi
+    load_env
     if [[ ! -s secrets/oidc_client_secret ]]; then
       if [[ -n "${CMX_OIDC_CLIENT_SECRET:-}" ]]; then printf '%s' "$CMX_OIDC_CLIENT_SECRET" > secrets/oidc_client_secret
+      elif [[ "${CMX_POCKETID:-0}" == "1" ]]; then : > secrets/oidc_client_secret; echo "Pocket ID im Stack: Client-Secret folgt mit deploy/cmx.sh pocket-setup"
       else
         read -rsp "Pocket-ID Client-Secret: " s; echo
         printf '%s' "$s" > secrets/oidc_client_secret
       fi
     fi
-    if [[ ! -f .env ]]; then cp .env.example .env; echo "deploy/.env aus Vorlage angelegt – Werte prüfen (Adresse, Pocket ID)."; fi
     chmod 600 secrets/* .env
     ;;
   up)
@@ -82,6 +101,12 @@ case "${1:-}" in
     trap 'rm -rf "$tmp"' EXIT
     compose exec -T db pg_dump -U cmx -d cmx --format=custom > "$tmp/db.dump"
     compose exec -T app tar -C /data -cf - storage > "$tmp/storage.tar"
+    if [[ "${CMX_POCKETID:-0}" == "1" ]]; then
+      # SQLite von Pocket ID konsistent sichern: Dienst kurz anhalten (wenige Sekunden)
+      compose stop pocket-id >/dev/null
+      tar_volume_out "$(pocket_volume)" > "$tmp/pocketid.tar" || { compose start pocket-id >/dev/null; exit 1; }
+      compose start pocket-id >/dev/null
+    fi
     version > "$tmp/VERSION"
     tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
     chmod 600 "$dir/cmx-$ts.tar.gz"
@@ -102,11 +127,39 @@ case "${1:-}" in
     compose exec -T db psql -U cmx -d postgres -c "DROP DATABASE IF EXISTS cmx WITH (FORCE);" -c "CREATE DATABASE cmx OWNER cmx;"
     compose exec -T db pg_restore -U cmx -d cmx --no-owner < "$tmp/db.dump"
     compose run --rm --no-deps -T --entrypoint sh app -c 'rm -rf /data/storage/* && tar -C /data -xf -' < "$tmp/storage.tar"
+    if [[ -f "$tmp/pocketid.tar" && "${CMX_POCKETID:-0}" == "1" ]]; then
+      compose stop pocket-id
+      tar_volume_in "$(pocket_volume)" < "$tmp/pocketid.tar"
+      compose start pocket-id
+    fi
     compose start app
     echo "Wiederhergestellt aus $file"
     ;;
+  pocket-setup)
+    load_env
+    [[ "${CMX_POCKETID:-0}" == "1" ]] || { echo "Nur mit Pocket ID im Stack (CMX_POCKETID=1)." >&2; exit 1; }
+    [[ -s secrets/pocketid_encryption_key ]] || { echo "Zuerst: deploy/cmx.sh init" >&2; exit 1; }
+    [[ -e secrets/oidc_client_secret ]] || : > secrets/oidc_client_secret
+    pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}"
+    # kurzlebiger API-Schlüssel nur für diesen Lauf; danach Pocket ID ohne Schlüssel neu starten und prüfen
+    key="$(openssl rand -hex 32)"
+    close_api() {
+      CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+      code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+      if [[ "$code" == "401" || "$code" == "403" ]]; then echo "Temporärer API-Schlüssel wieder deaktiviert."
+      else echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2; fi
+    }
+    trap close_api EXIT
+    CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
+      --client-id "${CMX_OIDC_CLIENT_ID:?CMX_OIDC_CLIENT_ID fehlt}" \
+      --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin},${CMX_OIDC_GROUP_MEMBER:-cmx_member},${CMX_OIDC_GROUP_READONLY:-cmx_readonly}" \
+      --create-groups --bootstrap-admins
+    chmod 600 secrets/oidc_client_secret
+    if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
+    ;;
   *)
-    sed -n '2,10p' "$0"
+    sed -n '2,12p' "$0"
     exit 1
     ;;
 esac
