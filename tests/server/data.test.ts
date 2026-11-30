@@ -151,7 +151,7 @@ describe('Einstellungen und Präferenzen (R15)', () => {
     expect((await api.settings.update({ dateFormat: 'yyyy-MM-dd' })).dateFormat).toBe('yyyy-MM-dd');
     await expect(api.settings.update({ dateFormat: 'MM/dd/yyyy' as never })).rejects.toMatchObject({ code: 'validation' });
     const p = await api.preferences.update({ theme: 'dark', hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 5 }] }, listView: { contacts: 'grid' } });
-    expect(p).toEqual({ theme: 'dark', hiddenModules: [], hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 60 }] }, listView: { contacts: 'grid' } });
+    expect(p).toEqual({ theme: 'dark', hiddenModules: [], hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 60 }] }, listView: { contacts: 'grid' }, tileSizes: {}, favoriteLinks: [] });
     // Designentscheid 30.11.2026: Kanban und Zeitleiste als gespeicherte Ansicht (Migration 0009)
     expect((await api.preferences.update({ listView: { tasks: 'kanban', projects: 'timeline' } })).listView).toEqual({ tasks: 'kanban', projects: 'timeline' });
     await expect(api.preferences.update({ listView: { tasks: 'chart' as never } })).rejects.toMatchObject({ code: 'validation' });

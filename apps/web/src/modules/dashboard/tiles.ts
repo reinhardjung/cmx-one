@@ -11,5 +11,12 @@ export const DASHBOARD_TILES = [
   { key: 'serverStatus', label: 'Serverstatus', module: 'server' },
   { key: 'projectsOverview', label: 'Projekte im Blick', module: 'projects' },
   { key: 'recentFiles', label: 'Zuletzt geänderte Dateien', module: 'files' },
+  // Altversion Portal: Übersichtskarten mit Grösse klein/mittel/gross
+  { key: 'appointments', label: 'Nächste Termine', module: 'projects' },
+  { key: 'anniversaries', label: 'Jahrestage', module: 'start' },
+  { key: 'recentContacts', label: 'Aktuelle Kontakte', module: 'start' },
+  { key: 'favoriteLinks', label: 'Lieblinks', module: 'start' },
+  { key: 'recentReceipts', label: 'Letzte Belege', module: 'business' },
+  { key: 'unpaidInvoices', label: 'Offene Rechnungen', module: 'business' },
 ] as const;
 export type TileKey = (typeof DASHBOARD_TILES)[number]['key'];

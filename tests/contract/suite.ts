@@ -243,6 +243,18 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Portal: Kachelgrösse und Lieblinks (Altversion)', () => {
+    it('persönlich gespeichert, geprüft und in Reihenfolge', async () => {
+      const p = await api.preferences.update({ tileSizes: { recentContacts: 'large' }, favoriteLinks: [{ id: '', title: 'Wiki', url: 'https://wiki.example.invalid' }, { id: '', title: 'Status', url: 'http://status.example.invalid/' }] });
+      expect(p.tileSizes).toEqual({ recentContacts: 'large' });
+      expect(p.favoriteLinks!.map((l) => l.title)).toEqual(['Wiki', 'Status']);
+      expect(p.favoriteLinks!.every((l) => /^[0-9a-f-]{36}$/.test(l.id))).toBe(true);
+      expect((await api.preferences.get()).favoriteLinks!.map((l) => l.url)).toEqual(['https://wiki.example.invalid', 'http://status.example.invalid/']);
+      expect(await code(api.preferences.update({ favoriteLinks: [{ id: '', title: 'Böse', url: 'javascript:alert(1)' }] }))).toBe('validation');
+      expect(await code(api.preferences.update({ tileSizes: { recentContacts: 'riesig' as never } }))).toBe('validation');
+    });
+  });
+
   describe('Zusatzfelder: Ganzzahl und geschützter Wert (Altversion)', () => {
     it('Ganzzahl geprüft; geschützter Wert nur für Berechtigte lesbar und änderbar, sonst unverändert übernommen', async () => {
       const int = await api.customFields.save({ module: 'contacts', label: 'Mitarbeitende', type: 'integer', sortOrder: 1 });

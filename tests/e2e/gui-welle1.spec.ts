@@ -914,3 +914,22 @@ test('Altversion: Zusatzfelder Ganzzahl und geschützter Wert', async ({ page })
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
 });
+
+test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrösse wählen, ausblenden', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  const cards = page.getByTestId('overview-cards');
+  await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(6);
+  await cards.getByTestId('tile-recentContacts').getByTestId('tile-size').selectOption('small');
+  await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(3);
+  await expect(cards.getByTestId('tile-recentContacts')).toHaveAttribute('data-size', 'small');
+  const fav = cards.getByTestId('tile-favoriteLinks');
+  await fav.getByTestId('favorite-add').click();
+  await fav.getByTestId('favorite-title').fill('Wiki');
+  await fav.getByTestId('favorite-url').fill('https://wiki.example.invalid');
+  await fav.getByTestId('favorite-save').click();
+  await expect(fav.getByTestId('favorite-link')).toHaveCount(1);
+  await expect(fav.getByRole('link', { name: 'Wiki' })).toHaveAttribute('href', 'https://wiki.example.invalid');
+  await expect(cards.getByTestId('tile-unpaidInvoices')).toBeVisible();
+  await cards.getByRole('button', { name: 'Kachel Jahrestage ausblenden' }).click();
+  await expect(cards.getByTestId('tile-anniversaries')).toHaveCount(0);
+});

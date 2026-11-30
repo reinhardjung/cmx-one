@@ -5,6 +5,7 @@ import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { moduleByKey, PAGE_TEXT } from '../../app/nav';
 import { href, useRoute } from '../../app/router';
+import { OverviewCards } from './OverviewCards';
 import { DASHBOARD_TILES, type TileKey } from './tiles';
 
 const ALL = { page: 1, pageSize: 1000 };
@@ -113,6 +114,7 @@ export function Dashboard() {
           ) : null}
         </div>
       ) : null}
+      {tab === 'general' ? <OverviewCards visible={visible} onRemove={hide} /> : null}
     </div>
   );
 }

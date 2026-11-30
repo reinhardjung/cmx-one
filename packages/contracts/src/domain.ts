@@ -815,6 +815,30 @@ export interface UserPreferences {
   /** Listen-Spaltenkonfiguration je Liste: "<listKey>" → Spalten in Reihenfolge. */
   listColumns: Record<string, { key: string; visible: boolean; width: number }[]>;
   listView: Record<string, ListView>;
+  /** Altversion Portal: Kachelgrösse je Übersichtskarte (klein/mittel/gross). */
+  tileSizes?: Record<string, TileSize>;
+  /** Altversion Portal „Lieblinks“: persönliche Links in eigener Reihenfolge. */
+  favoriteLinks?: FavoriteLink[];
+}
+
+export type TileSize = 'small' | 'medium' | 'large';
+export const TILE_SIZES: readonly TileSize[] = ['small', 'medium', 'large'];
+export interface FavoriteLink {
+  id: Id;
+  title: string;
+  url: string;
+}
+
+/** Lieblink prüfen: Bezeichnung 1–100 Zeichen, nur http(s)-Adressen. Liefert Fehlermeldung oder null. */
+export function favoriteLinkIssue(l: { title: unknown; url: unknown }): string | null {
+  if (typeof l.title !== 'string' || !l.title.trim() || l.title.length > 100) return 'Bezeichnung (1–100 Zeichen) ist erforderlich.';
+  if (typeof l.url !== 'string' || l.url.length > 2000) return 'Ungültiger Link.';
+  try {
+    const u = new URL(l.url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? null : 'Nur http- und https-Links sind erlaubt.';
+  } catch {
+    return 'Ungültiger Link.';
+  }
 }
 
 /** Listenansicht: Tabelle, Kacheln, Kanban oder Zeitleiste (Gantt). */

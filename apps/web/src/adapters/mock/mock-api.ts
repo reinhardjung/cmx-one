@@ -5,6 +5,8 @@
 import {
   ApiError,
   allowedOrUnchanged,
+  favoriteLinkIssue,
+  TILE_SIZES,
   customValueIssue,
   mergeSecretValues,
   redactSecretValues,
@@ -1268,6 +1270,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     preferences: {
       get: async () => (await sleep(10), structuredClone(db.state.preferences)),
       async update(patch) {
+        for (const [i, l] of (patch.favoriteLinks ?? []).entries()) {
+          const issue = favoriteLinkIssue(l);
+          if (issue) throw new ApiError('validation', issue, [{ field: `favoriteLinks.${i}`, message: issue }]);
+        }
+        if ((patch.favoriteLinks?.length ?? 0) > 50) throw new ApiError('validation', 'Höchstens 50 Lieblinks.');
+        if (Object.values(patch.tileSizes ?? {}).some((v) => !TILE_SIZES.includes(v))) throw new ApiError('validation', 'Ungültige Kachelgrösse.');
+        if (patch.favoriteLinks) patch = { ...patch, favoriteLinks: patch.favoriteLinks.map((l) => ({ id: l.id || uuid(), title: l.title.trim(), url: l.url })) };
         db.state.preferences = { ...db.state.preferences, ...patch };
         db.persist();
         return structuredClone(db.state.preferences);

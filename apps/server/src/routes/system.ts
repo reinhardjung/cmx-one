@@ -2,6 +2,9 @@ import {
   ApiError,
   can,
   checkCountrySelection,
+  favoriteLinkIssue,
+  TILE_SIZES,
+  type TileSize,
   CUSTOM_FIELD_TYPE_LABEL,
   COUNTRY_MODULES,
   countryName,
@@ -72,7 +75,10 @@ async function loadPreferences(qx: Queryable, userId: string): Promise<UserPrefe
   }
   const listView: UserPreferences['listView'] = {};
   for (const r of (await qx.query('SELECT list_key, view FROM user_list_view WHERE user_id = $1', [userId])).rows) listView[r.list_key] = r.view;
-  return { theme, hiddenModules, hiddenTiles, listColumns, listView };
+  const tileSizes: Record<string, TileSize> = {};
+  for (const r of (await qx.query('SELECT tile_key, size FROM user_tile_size WHERE user_id = $1', [userId])).rows) tileSizes[r.tile_key] = r.size;
+  const favoriteLinks = (await qx.query('SELECT id, title, url FROM user_favorite_link WHERE user_id = $1 ORDER BY position', [userId])).rows.map((r) => ({ id: r.id, title: r.title, url: r.url }));
+  return { theme, hiddenModules, hiddenTiles, listColumns, listView, tileSizes, favoriteLinks };
 }
 
 const KEY_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
@@ -315,6 +321,25 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
             if (!isRecord(c) || typeof c.key !== 'string' || !KEY_RE.test(c.key) || typeof c.visible !== 'boolean' || typeof c.width !== 'number') throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
             await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(60, Math.round(c.width)))]);
           }
+        }
+      }
+      if (b.tileSizes !== undefined) {
+        if (!isRecord(b.tileSizes) || Object.keys(b.tileSizes).length > 50) throw new ApiError('validation', 'Ungültige Kachelgrössen.');
+        await tx.query('DELETE FROM user_tile_size WHERE user_id = $1', [uid]);
+        for (const [k, v] of Object.entries(b.tileSizes)) {
+          if (!KEY_RE.test(k) || !TILE_SIZES.includes(v as TileSize)) throw new ApiError('validation', 'Ungültige Kachelgrösse.');
+          await tx.query('INSERT INTO user_tile_size (user_id, tile_key, size) VALUES ($1, $2, $3)', [uid, k, v]);
+        }
+      }
+      if (b.favoriteLinks !== undefined) {
+        if (!Array.isArray(b.favoriteLinks) || b.favoriteLinks.length > 50) throw new ApiError('validation', 'Höchstens 50 Lieblinks.');
+        await tx.query('DELETE FROM user_favorite_link WHERE user_id = $1', [uid]);
+        for (const [i, l] of (b.favoriteLinks as unknown[]).entries()) {
+          if (!isRecord(l)) throw new ApiError('validation', 'Ungültiger Lieblink.');
+          const issue = favoriteLinkIssue({ title: l.title, url: l.url });
+          if (issue) throw new ApiError('validation', issue, [{ field: `favoriteLinks.${i}`, message: issue }]);
+          const id = typeof l.id === 'string' && UUID_RE.test(l.id) ? l.id : randomUUID();
+          await tx.query('INSERT INTO user_favorite_link (id, user_id, position, title, url) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING', [id, uid, i, (l.title as string).trim(), l.url]);
         }
       }
       if (b.listView !== undefined) {
