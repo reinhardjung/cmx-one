@@ -20,6 +20,8 @@ import { DateField,
   Checkbox,
   ClipboardList,
   Copy,
+  ArrowDown,
+  ArrowUp,
   BookUser,
   GitMerge,
   EditorHeader,
@@ -56,7 +58,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
+import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
@@ -94,7 +96,15 @@ const newAddress = (isDefault: boolean, countryCode = 'CH'): Address => ({
   region: '',
   label: '',
 });
-const newActivity = (): Activity => ({ id: newId(), service: '', product: '', durationHours: null, info: '', date: todayIso(), time: nowTime(), billable: true, billed: false, source: 'manual' });
+const newActivity = (): Activity => ({ id: newId(), service: '', product: '', durationHours: null, info: '', date: todayIso(), time: nowTime(), billable: true, billed: false, source: 'manual', articleId: null });
+/** Eintrag in einer Liste verschieben (Altversion: Reihenfolge der Tätigkeiten per Ziehen/Pfeiltasten). */
+const moveItem = <T,>(list: T[], from: number, to: number): T[] => {
+  if (to < 0 || to >= list.length) return list;
+  const next = [...list];
+  const [x] = next.splice(from, 1);
+  next.splice(to, 0, x!);
+  return next;
+};
 const newNote = (): Note => ({ id: newId(), subjectId: null, date: todayIso(), time: nowTime(), text: '' });
 
 const CHANNEL_TYPES: { value: ChannelType; label: string }[] = [
@@ -505,8 +515,36 @@ export function ContactEditor({ id }: { id: string }) {
               {d.activities.map((a, i) => {
                 const up = (patch: Partial<Activity>) => set({ activities: d.activities.map((x) => (x.id === a.id ? { ...x, ...patch } : x)) });
                 return (
-                  <SubCard key={a.id} testId="activity-card" title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : ''}`} icon={ClipboardList} onRemove={ro ? undefined : () => set({ activities: d.activities.filter((x) => x.id !== a.id) })}>
-                    <div className="grid gap-3 md:grid-cols-[1fr_1fr_200px]">
+                  <SubCard
+                    key={a.id}
+                    testId="activity-card"
+                    title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : ''}`}
+                    icon={ClipboardList}
+                    onRemove={ro ? undefined : () => set({ activities: d.activities.filter((x) => x.id !== a.id) })}
+                    actions={
+                      ro || d.activities.length < 2 ? null : (
+                        <span className="inline-flex">
+                          <IconButton icon={ArrowUp} size="sm" label="Tätigkeit nach oben" isDisabled={i === 0} onPress={() => set({ activities: moveItem(d.activities, i, i - 1) })} tooltip={false} data-testid="activity-up" />
+                          <IconButton icon={ArrowDown} size="sm" label="Tätigkeit nach unten" isDisabled={i === d.activities.length - 1} onPress={() => set({ activities: moveItem(d.activities, i, i + 1) })} tooltip={false} data-testid="activity-down" />
+                        </span>
+                      )
+                    }
+                  >
+                    <ArticleField
+                      label="Zugeordneter Artikel"
+                      value={a.articleId}
+                      onChange={(v, art) =>
+                        up({
+                          articleId: v,
+                          // leere Felder aus dem Artikel vorbelegen (Dienstleistung bzw. Produkt)
+                          ...(art && art.kind === 'service' && !a.service.trim() ? { service: art.title } : {}),
+                          ...(art && art.kind === 'product' && !a.product.trim() ? { product: art.title } : {}),
+                        })
+                      }
+                      disabled={ro}
+                      testId="activity-article"
+                    />
+                    <div className="grid gap-3 md:grid-cols-[1fr_1fr_200px] mt-3">
                       <TextField label="Dienstleistung" value={a.service} onChange={(v) => up({ service: v })} disabled={ro} />
                       <TextField label="Produkt" value={a.product} onChange={(v) => up({ product: v })} disabled={ro} />
                       <NumberField label="Dauer (h)" value={a.durationHours} onChange={(v) => up({ durationHours: v })} disabled={ro} />

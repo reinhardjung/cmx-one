@@ -33,8 +33,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 1.6 | vCard-Export je Kontakt; Import CSV/vCard/JSContact mit Feldzuordnung, Trennzeichen, Bildern | A | ☑ (ohne JSContact) |
 | 1.7 | Dubletten erkennen, Kontakte zusammenführen (Feld für Feld A/B) | A | ☑ |
 | 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☑ |
-| 1.9 | Liste: Filter Kategorien/Stufe, UND/ODER, Sortierung Neueste/Älteste/Zuletzt bearbeitet, Statusspalte | A | ◐ |
-| 1.10 | Tätigkeiten: zugeordneter Artikel, Reihenfolge per Ziehen/Pfeiltasten | A | ☐ |
+| 1.9 | Liste: Filter Kategorien/Stufe, UND/ODER, Sortierung Neueste/Älteste/Zuletzt bearbeitet, Statusspalte | A | ☑ (Sortierung über Spalten Erstellt/Letzte Änderung) |
+| 1.10 | Tätigkeiten: zugeordneter Artikel, Reihenfolge per Ziehen/Pfeiltasten | A | ☑ (Pfeil-Knöpfe) |
 | 1.11 | Ansprechpartner als verknüpfte Kontakte (Person ↔ Organisation), „Das bin ich“ | A | ◐ |
 | 1.12 | Adressbücher (Global/Team/Privat) + Stalwart-Synchronisation, Konfliktentscheid | I | ☐ |
 | 1.13 | Videochat starten/planen aus dem Kontakt | I | ☐ |

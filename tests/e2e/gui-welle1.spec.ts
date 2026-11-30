@@ -563,3 +563,24 @@ test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
   await expect(page.getByRole('row', { name: /Bergwerk Studio/ })).toHaveCount(1);
   await expect(page.getByRole('row', { name: /Alex Sommer/ })).toHaveCount(1);
 });
+
+test('Altversion: Tätigkeit mit zugeordnetem Artikel, Reihenfolge verschieben', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  const acts = page.locator('[data-section="Tätigkeiten"]');
+  await acts.getByRole('button', { name: 'Tätigkeit hinzufügen' }).first().click();
+  await page.getByTestId('activity-info').first().fill('Zweite');
+  await acts.getByRole('button', { name: 'Tätigkeit hinzufügen' }).first().click();
+  await page.getByTestId('activity-info').first().fill('Erste');
+  const first = page.getByTestId('activity-card').first();
+  await first.getByTestId('activity-article').click();
+  await page.getByRole('option', { name: /Wartung/ }).first().click();
+  await expect(first.getByLabel('Dienstleistung')).toHaveValue(/Wartung/);
+  await first.getByTestId('activity-down').click();
+  await expect(page.getByTestId('activity-info').first()).toHaveValue('Zweite');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('activity-info').nth(1)).toHaveValue('Erste');
+  await expect(page.getByTestId('activity-card').nth(1).getByTestId('activity-article')).toContainText('Wartung');
+});

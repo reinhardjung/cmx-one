@@ -131,7 +131,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       fk: 'contact_id',
       position: 'position',
       stampCreatedBy: 'created_by',
-      cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), text('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference'])],
+      cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), text('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference']), ref('articleId', 'article_id')],
     },
     { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'contact' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
   ],

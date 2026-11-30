@@ -694,6 +694,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             billable: false,
             billed: false,
             source: 'videoconference',
+            articleId: null,
           });
           c.version++;
           c.updatedAt = now();

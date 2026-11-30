@@ -1,4 +1,4 @@
-import { contactListName, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project } from '@cmx/contracts';
+import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project } from '@cmx/contracts';
 import { DateField, Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -71,6 +71,30 @@ export function useContactOptions(filter?: (c: Contact) => boolean) {
 export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
   const opts = useContactOptions(filter);
   return <SelectField label={label} value={value} onChange={onChange} options={opts} isDisabled={disabled} data-testid={testId} />;
+}
+
+let articleCache: { at: number; items: Article[] } | null = null;
+export function useArticles() {
+  const { api } = useApp();
+  const [items, setItems] = useState<Article[]>(articleCache?.items ?? []);
+  useEffect(() => {
+    if (articleCache && Date.now() - articleCache.at < 5000) return setItems(articleCache.items);
+    api.articles.list({ page: 1, pageSize: 1000 }).then(
+      (r) => {
+        articleCache = { at: Date.now(), items: r.items };
+        setItems(r.items);
+      },
+      () => setItems([]),
+    );
+  }, [api]);
+  return items;
+}
+
+/** Artikel aus dem Artikelstamm (Altversion „Zugeordneter Artikel“). */
+export function ArticleField({ label = 'Artikel', value, onChange, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null, a: Article | null) => void; disabled?: boolean; testId?: string }) {
+  const items = useArticles();
+  const opts = items.filter((a) => a.active || a.id === value).map((a) => ({ value: a.id, label: a.number ? `${a.number} · ${a.title}` : a.title }));
+  return <SelectField label={label} placeholder="Kein Artikel" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} isDisabled={disabled} data-testid={testId} />;
 }
 
 export function useProjects() {

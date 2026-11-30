@@ -138,6 +138,8 @@ export interface Activity {
   billed: boolean;
   /** Herkunft, z. B. 'videoconference' für kontaktgestartete Videokonferenzen (R16). */
   source: 'manual' | 'videoconference';
+  /** Altversion „Zugeordneter Artikel“ (Dienstleistung/Produkt aus dem Artikelstamm). */
+  articleId: Id | null;
 }
 
 export interface Note {
