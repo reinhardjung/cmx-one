@@ -1,4 +1,5 @@
 import {
+  regionsFor,
   contactToVCard,
   channelLabelLookup,
   CONTACT_STATUS,
@@ -424,8 +425,20 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ort" value={a.city} onChange={(v) => up({ city: v })} disabled={ro} data-testid="addr-city" />
                   </FormGrid>
                   <FormGrid cols={3} className="mt-3">
-                    <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v })} options={settings.defaultCountries.map((c) => ({ value: c.code, label: `${c.code} – ${c.name}` }))} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
-                    <TextField label="Region" value={a.region} onChange={(v) => up({ region: v })} disabled={ro} />
+                    <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v, region: regionsFor(v).includes(a.region) ? a.region : v === a.countryCode ? a.region : '' })} options={settings.defaultCountries.map((c) => ({ value: c.code, label: `${c.code} – ${c.name}` }))} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
+                    {regionsFor(a.countryCode).length ? (
+                      <SelectField
+                        label={a.countryCode === 'CH' ? 'Kanton' : a.countryCode === 'LI' ? 'Gemeinde' : a.countryCode === 'DE' || a.countryCode === 'AT' ? 'Bundesland' : 'Region'}
+                        placeholder="Bitte wählen"
+                        value={a.region || null}
+                        onChange={(v) => up({ region: v ?? '' })}
+                        options={[...regionsFor(a.countryCode), ...(a.region && !regionsFor(a.countryCode).includes(a.region) ? [a.region] : [])].map((r) => ({ value: r, label: r }))}
+                        isDisabled={ro}
+                        data-testid="addr-region"
+                      />
+                    ) : (
+                      <TextField label="Region" value={a.region} onChange={(v) => up({ region: v })} disabled={ro} data-testid="addr-region" />
+                    )}
                     <SelectField label="Art" required value={a.kind} onChange={(v) => v && up({ kind: v })} options={ADDRESS_KINDS} isDisabled={ro} />
                   </FormGrid>
                   <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />

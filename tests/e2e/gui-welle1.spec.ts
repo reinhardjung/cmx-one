@@ -500,3 +500,13 @@ test('Altversion: Kontakte aus CSV (Feldzuordnung, Semikolon) und vCard (mit Bil
   await expect(page.getByTestId('contact-photo-preview')).toBeVisible();
   await expect(page.getByTestId('channel-messenger')).toHaveValue('+41790001122');
 });
+
+test('Altversion: Kanton/Bundesland als Auswahl je Land', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  const card = page.getByTestId('address-card').first();
+  await card.getByTestId('addr-region').click();
+  await expect(page.getByRole('option', { name: 'Appenzell Innerrhoden' })).toBeVisible();
+  await page.getByRole('option', { name: 'Zürich' }).click();
+  await expect(card.getByTestId('addr-region')).toContainText('Zürich');
+});
