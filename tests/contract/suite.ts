@@ -212,6 +212,26 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Nachschlagetabellen: aktiv, Reihenfolge, verwendet in (Altversion)', () => {
+    it('deaktivieren, Reihenfolge setzen, Verwendung zählen; verwendete Werte nicht löschbar', async () => {
+      const c = (await api.contacts.list({ page: 1, pageSize: 100 })).items.find((x) => x.categoryIds.length)!;
+      const used = c.categoryIds[0]!;
+      const usage = await api.lookups.usage();
+      expect(usage[used]).toBeGreaterThan(0);
+      const off = await api.lookups.update(used, { active: false });
+      expect(off.active).toBe(false);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === used)).toBe(false);
+      expect((await api.contacts.get(c.id)).categoryIds).toContain(used);
+      const moved = await api.lookups.update(used, { sortOrder: 5, active: true });
+      expect(moved).toMatchObject({ sortOrder: 5, active: true });
+      expect(await code(api.lookups.remove(used))).toBe('conflict');
+      const fresh = await api.lookups.create('contact.category', 'Nie verwendet');
+      expect((await api.lookups.usage())[fresh.id]).toBeUndefined();
+      expect(await code(api.lookups.update(fresh.id, { sortOrder: -1 }))).toBe('validation');
+      await api.lookups.remove(fresh.id);
+    });
+  });
+
   describe('Kommentare (Altversion CMX Projects)', () => {
     it('anlegen intern/öffentlich, bearbeiten, löschen; Rechte und Protokoll', async () => {
       const t = (await api.tasks.list({ page: 1, pageSize: 1 })).items[0]!;

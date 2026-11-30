@@ -1035,6 +1035,41 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return structuredClone(lv);
         });
       },
+      async update(id, patch) {
+        await gate('lookups.write', 'write');
+        return db.transaction(() => {
+          const lv = db.state.lookups.find((l) => l.id === id);
+          if (!lv) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+          if (patch.label !== undefined) {
+            const n = normalizeLookupLabel(patch.label);
+            if (!n) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+            if (db.state.lookups.some((l) => l.id !== id && l.type === lv.type && l.normalized === n)) throw new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
+            lv.label = patch.label.trim().replace(/\s+/g, ' ');
+            lv.normalized = n;
+          }
+          if (patch.active !== undefined) lv.active = patch.active;
+          if (patch.sortOrder !== undefined) {
+            if (!Number.isInteger(patch.sortOrder) || patch.sortOrder < 0) throw new ApiError('validation', 'Ungültige Reihenfolge.');
+            lv.sortOrder = patch.sortOrder;
+          }
+          audit('lookup', id, 'update', `Auswahlwert „${lv.label}“ geändert`);
+          return structuredClone(lv);
+        });
+      },
+      async usage() {
+        await gate('lookups.write', 'read');
+        // gleiche Bedeutung wie das Backend: Verweise aus nicht gelöschten Datensätzen
+        const counts: Record<string, number> = {};
+        const ids = new Set(db.state.lookups.map((l) => l.id));
+        const walk = (v: unknown) => {
+          if (typeof v === 'string') {
+            if (ids.has(v)) counts[v] = (counts[v] ?? 0) + 1;
+          } else if (Array.isArray(v)) v.forEach(walk);
+          else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+        };
+        for (const coll of Object.values(db.state.collections)) for (const rec of coll as unknown as { deletedAt?: string | null }[]) if (!rec.deletedAt) walk(rec);
+        return counts;
+      },
       async remove(id) {
         await gate('lookups.delete', 'write');
         db.transaction(() => {

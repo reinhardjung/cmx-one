@@ -1,5 +1,5 @@
 import { LOOKUP_TYPES, normalizeLookupLabel, type LookupType } from '@cmx/contracts';
-import { Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, Trash2, X } from '@cmx/core';
+import { ArrowDown, ArrowUp, Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, X } from '@cmx/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
@@ -31,14 +31,20 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const newRef = useRef<HTMLInputElement>(null);
   const write = can('lookups.write');
   const del = can('lookups.delete');
-  const all = lookups.filter((l) => l.type === type).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
+  // Altversion: Reihenfolge pflegbar – Anzeige nach Reihenfolge, dann Bezeichnung
+  const all = lookups.filter((l) => l.type === type).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
+  const [usage, setUsage] = useState<Record<string, number>>({});
+  const loadUsage = () => (write ? api.lookups.usage().then(setUsage, () => setUsage({})) : undefined);
   const needle = normalizeLookupLabel(search);
   const values = needle ? all.filter((l) => l.normalized.includes(needle)) : all;
   const duplicate = adding !== null && adding.trim() !== '' && all.some((l) => l.normalized === normalizeLookupLabel(adding));
   const count = (t: LookupType) => lookups.filter((l) => l.type === t).length;
 
   useEffect(() => {
-    if (open) setType(initialType ?? 'contact.category');
+    if (open) {
+      setType(initialType ?? 'contact.category');
+      void loadUsage();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => {
@@ -58,7 +64,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
     try {
       await fn();
       await refreshLookups();
-      notify.success(ok);
+      void loadUsage();
+      if (ok) notify.success(ok);
       return true;
     } catch (e) {
       setError(errorMessage(e));
@@ -71,6 +78,16 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
     const label = (adding ?? '').trim();
     if (!label) return;
     if (await run(() => api.lookups.create(type, label), `„${label}“ angelegt`)) setAdding(null);
+  };
+  /** Wert um eine Position verschieben: Reihenfolge der ganzen Tabelle neu durchnummerieren, nur Geänderte speichern. */
+  const move = (id: string, dir: -1 | 1) => {
+    const list = [...all];
+    const i = list.findIndex((x) => x.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j]!, list[i]!];
+    const changes = list.map((x, k) => ({ x, k: (k + 1) * 10 })).filter(({ x, k }) => x.sortOrder !== k);
+    void run(() => Promise.all(changes.map(({ x, k }) => api.lookups.update(x.id, { sortOrder: k }))), '');
   };
   const escape = (e: KeyboardEvent, fn: () => void) => {
     if (e.key !== 'Escape') return;
@@ -182,9 +199,34 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                   </>
                 ) : (
                   <>
-                    <span className="flex-1 text-sm">{v.label}</span>
+                    {write && !needle ? (
+                      <span className="inline-flex flex-col -my-1">
+                        <IconButton icon={ArrowUp} label={`${v.label} nach oben`} size="sm" variant="ghost" isDisabled={busy || all[0]?.id === v.id} onPress={() => move(v.id, -1)} tooltip={false} />
+                        <IconButton icon={ArrowDown} label={`${v.label} nach unten`} size="sm" variant="ghost" isDisabled={busy || all[all.length - 1]?.id === v.id} onPress={() => move(v.id, 1)} tooltip={false} />
+                      </span>
+                    ) : null}
+                    <span className={cx('flex-1 text-sm', !v.active && 'text-[var(--muted)] line-through')}>{v.label}</span>
+                    {!v.active ? <StatusChip tone="neutral">inaktiv</StatusChip> : null}
+                    {write ? (
+                      <span className="text-xs text-[var(--muted)] whitespace-nowrap" data-testid="lookup-usage">
+                        {usage[v.id] ? `verwendet in ${usage[v.id]}` : 'nicht verwendet'}
+                      </span>
+                    ) : null}
+                    {write ? (
+                      <span title={v.active ? 'Aktiv – für neue Einträge wählbar' : 'Inaktiv – bleibt in bestehenden Einträgen sichtbar'}>
+                        <span data-testid="lookup-active"><SwitchField label={<span className="sr-only">{v.label} aktiv</span>} checked={v.active} onChange={(on) => void run(() => api.lookups.update(v.id, { active: on }), on ? `„${v.label}“ aktiviert` : `„${v.label}“ deaktiviert`)} isDisabled={busy} /></span>
+                      </span>
+                    ) : null}
                     {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label })} /> : null}
-                    {del ? <IconButton icon={Trash2} label={`${v.label} löschen`} size="sm" onPress={() => void run(() => api.lookups.remove(v.id), `„${v.label}“ gelöscht`)} /> : null}
+                    {del ? (
+                      <IconButton
+                        icon={Trash2}
+                        label={usage[v.id] ? `${v.label} wird verwendet – stattdessen deaktivieren` : `${v.label} löschen`}
+                        size="sm"
+                        isDisabled={!!usage[v.id]}
+                        onPress={() => void run(() => api.lookups.remove(v.id), `„${v.label}“ gelöscht`)}
+                      />
+                    ) : null}
                   </>
                 )}
               </li>

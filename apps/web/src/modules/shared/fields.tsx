@@ -25,7 +25,11 @@ export function LookupField({
   disabled?: boolean;
   testId?: string;
 }) {
-  const options = useLookups(type);
+  const active = useLookups(type);
+  const { lookups } = useApp();
+  // Deaktivierte Werte bleiben in bestehenden Datensätzen sichtbar, sind aber nicht neu wählbar
+  const chosen = new Set(Array.isArray(value) ? value : value ? [value] : []);
+  const options = [...active, ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
   const can = useCan();
   return (
     <CreatableSelect

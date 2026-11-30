@@ -43,7 +43,14 @@ export function useCan() {
 
 export function useLookups(type: LookupType) {
   const { lookups } = useApp();
-  return useMemo(() => lookups.filter((l) => l.type === type && l.active).map((l) => ({ id: l.id, label: l.label })), [lookups, type]);
+  return useMemo(
+    () =>
+      lookups
+        .filter((l) => l.type === type && l.active)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
+        .map((l) => ({ id: l.id, label: l.label })),
+    [lookups, type],
+  );
 }
 
 export function useLookupLabel() {

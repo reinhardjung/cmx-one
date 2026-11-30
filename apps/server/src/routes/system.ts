@@ -96,18 +96,48 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
       return value;
     });
   });
+  /* Altversion „verwendet in“: alle Fremdschlüssel auf lookup_value zählen (ohne gelöschte Datensätze) */
+  r.get('/api/v1/lookups/usage', async (req) => {
+    requirePerm(actorOf(req), 'lookups.write');
+    const fks = (
+      await db.query(
+        `SELECT c.conrelid::regclass::text AS tbl, a.attname AS col,
+                EXISTS (SELECT 1 FROM pg_attribute d WHERE d.attrelid = c.conrelid AND d.attname = 'deleted_at' AND NOT d.attisdropped) AS soft
+           FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+          WHERE c.contype = 'f' AND c.confrelid = 'lookup_value'::regclass AND array_length(c.conkey, 1) = 1`,
+      )
+    ).rows as { tbl: string; col: string; soft: boolean }[];
+    if (!fks.length) return {};
+    const q2 = (x: string) => `"${x.replace(/"/g, '')}"`;
+    const union = fks.map((f) => `SELECT ${q2(f.col)} AS id FROM ${q2(f.tbl)} WHERE ${q2(f.col)} IS NOT NULL${f.soft ? ' AND deleted_at IS NULL' : ''}`).join(' UNION ALL ');
+    const rows = (await db.query(`SELECT id::text, count(*)::int AS n FROM (${union}) u GROUP BY id`)).rows as { id: string; n: number }[];
+    return Object.fromEntries(rows.map((r2) => [r2.id, r2.n]));
+  });
   r.patch('/api/v1/lookups/:id', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'lookups.write');
     const id = req.params.id!;
     const b = await req.body();
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
-    if (!isRecord(b) || typeof b.label !== 'string' || !cleanLabel(b.label)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
-    const label = cleanLabel(b.label);
+    if (!isRecord(b)) throw new ApiError('validation', 'Ungültige Änderung.');
+    if (b.label !== undefined && (typeof b.label !== 'string' || !cleanLabel(b.label))) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    if (b.active !== undefined && typeof b.active !== 'boolean') throw new ApiError('validation', 'Ungültiger Aktiv-Wert.');
+    if (b.sortOrder !== undefined && (typeof b.sortOrder !== 'number' || !Number.isInteger(b.sortOrder) || b.sortOrder < 0 || b.sortOrder > 100000)) throw new ApiError('validation', 'Ungültige Reihenfolge.');
+    if (b.label === undefined && b.active === undefined && b.sortOrder === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
+    const label = typeof b.label === 'string' ? cleanLabel(b.label) : null;
     return withTx(db, async (tx) => {
-      const res = await tx.query('UPDATE lookup_value SET label = $2, normalized = $3 WHERE id = $1 RETURNING *', [id, label, normalizeLookupLabel(label)]);
-      if (!res.rows[0]) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
-      await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert umbenannt in „${label}“`);
+      const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+      if (label !== null) {
+        const dup = await tx.query('SELECT 1 FROM lookup_value WHERE type = $1 AND normalized = $2 AND id <> $3', [cur.type, normalizeLookupLabel(label), id]);
+        if (dup.rowCount) throw new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
+      }
+      const res = await tx.query(
+        'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order) WHERE id = $1 RETURNING *',
+        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null],
+      );
+      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : ''].filter(Boolean);
+      if (what.length) await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert „${res.rows[0].label}“ ${what.join(', ')}`);
       return rowToLookup(res.rows[0]);
     });
   });

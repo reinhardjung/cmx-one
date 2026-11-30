@@ -148,6 +148,10 @@ export interface CmxApi {
     all(): Promise<LookupValue[]>;
     create(type: LookupType, label: string): Promise<LookupValue>;
     rename(id: Id, label: string): Promise<LookupValue>;
+    /** Altversion: aktiv/inaktiv und Reihenfolge pflegen (inaktive Werte bleiben in bestehenden Datensätzen lesbar). */
+    update(id: Id, patch: { label?: string; active?: boolean; sortOrder?: number }): Promise<LookupValue>;
+    /** Altversion „verwendet in“: Anzahl Verweise je Nachschlagewert (nur verwendete Werte). */
+    usage(): Promise<Record<Id, number>>;
     remove(id: Id): Promise<void>;
   };
   customFields: {

@@ -19,7 +19,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☑ 0014 |
 | 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |
 | 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
-| 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☐ |
+| 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☑ |
 
 ## 1. Kontakte (zentrale Referenz)
 

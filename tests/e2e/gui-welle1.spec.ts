@@ -745,3 +745,19 @@ test('Altversion: Kommentare an Tickets – intern/öffentlich, bearbeiten, lös
   await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Löschen', exact: true }).click();
   await expect(page.getByTestId('comment')).toHaveCount(1);
 });
+
+test('Altversion: Nachschlagewerte deaktivieren, verschieben, „verwendet in“, verwendete nicht löschbar', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-type-contact.category').click();
+  const rows = dlg.getByTestId('lookup-values').getByRole('listitem');
+  const kunde = rows.filter({ hasText: 'Kunde' }).first();
+  await expect(kunde.getByTestId('lookup-usage')).toContainText('verwendet in');
+  await expect(kunde.locator('button[aria-label*="wird verwendet"]')).toBeDisabled();
+  await kunde.getByTestId('lookup-active').locator('label').first().click();
+  await expect(kunde).toContainText('inaktiv');
+  const first = await rows.first().textContent();
+  await rows.nth(1).getByRole('button', { name: /nach oben/ }).click();
+  await expect(rows.first()).not.toHaveText(first ?? '');
+});

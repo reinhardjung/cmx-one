@@ -219,6 +219,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       all: () => call('GET', '/lookups'),
       create: (type, label) => call('POST', '/lookups', { type, label }),
       rename: (id, label) => call('PATCH', `/lookups/${id}`, { label }),
+      update: (id, patch) => call('PATCH', `/lookups/${id}`, patch),
+      usage: () => call('GET', '/lookups/usage'),
       remove: (id) => call('DELETE', `/lookups/${id}`),
     },
     customFields: { list: (m) => call('GET', `/custom-fields?module=${m}`), save: (d) => call(d.id ? 'PUT' : 'POST', d.id ? `/custom-fields/${d.id}` : '/custom-fields', d), remove: (id) => call('DELETE', `/custom-fields/${id}`) },
