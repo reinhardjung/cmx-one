@@ -1,10 +1,14 @@
 import {
+  channelLabelLookup,
+  CONTACT_STATUS,
   contactListName,
   type Activity,
   type Address,
   type AddressKind,
   type ChannelType,
+  type CommunicationChannel,
   type Contact,
+  type ContactStatus,
   type ContactInput,
   type ContactPerson,
   type Note,
@@ -124,8 +128,26 @@ const CHANNEL_TYPES: { value: ChannelType; label: string }[] = [
   { value: 'phone', label: 'Telefon' },
   { value: 'mobile', label: 'Mobil' },
   { value: 'fax', label: 'Fax' },
-  { value: 'website', label: 'Website' },
+  { value: 'website', label: 'Webseite' },
+  { value: 'messenger', label: 'Messenger' },
+  { value: 'social', label: 'Soziales Netzwerk' },
   { value: 'other', label: 'Andere' },
+];
+/** Neue Kanäle wie in der Altversion: E-Mail/Telefon/Web „Geschäftlich“ vorbelegt, Dienste leer zur Auswahl. */
+const newChannel = (type: ChannelType, channels: CommunicationChannel[]): CommunicationChannel => ({
+  id: newId(),
+  type,
+  value: '',
+  isDefault: !channels.some((c) => c.type === type),
+  label: channelLabelLookup(type) === 'contact.channelPurpose' ? 'Geschäftlich' : '',
+});
+const CHANNEL_INPUT: Partial<Record<ChannelType, 'email' | 'url' | 'tel' | 'text'>> = { email: 'email', website: 'url', social: 'url', messenger: 'text', other: 'text' };
+const ADD_CHANNEL: { type: ChannelType; label: string }[] = [
+  { type: 'email', label: 'E-Mail' },
+  { type: 'phone', label: 'Telefon' },
+  { type: 'messenger', label: 'Messenger' },
+  { type: 'social', label: 'Soziales Netzwerk' },
+  { type: 'website', label: 'Webseite' },
 ];
 const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
   { value: 'business', label: 'Geschäftlich' },
@@ -136,7 +158,13 @@ const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
 ];
 
 export function ContactEditor({ id }: { id: string }) {
-  const { api, session, settings } = useApp();
+  const { api, session, settings, lookups } = useApp();
+  const labelOptions = (type: ChannelType, current?: string) => {
+    const lt = channelLabelLookup(type);
+    const opts = lt ? lookups.filter((l) => l.type === lt && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')).map((l) => ({ value: l.label, label: l.label })) : [];
+    // gespeicherte Bezeichnung bleibt wählbar, auch wenn sie inzwischen umbenannt/entfernt wurde
+    return current && !opts.some((o) => o.value === current) ? [...opts, { value: current, label: current }] : opts;
+  };
   const can = useCan();
   const fmt = useFormat();
   const route = useRoute();
@@ -270,12 +298,10 @@ export function ContactEditor({ id }: { id: string }) {
                 label="Status"
                 required
                 value={d.status}
-                onChange={(v) => v && set({ status: v })}
+                onChange={(v) => v && set({ status: v as ContactStatus })}
                 isDisabled={ro}
-                options={[
-                  { value: 'active', label: 'Aktiv' },
-                  { value: 'inactive', label: 'Inaktiv' },
-                ]}
+                options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
+                data-testid="contact-status"
               />
             </FormGrid>
             {/* R05: getrennte Kennzeichen; MWST rechts neben dem Organisationskennzeichen, responsiv */}
@@ -334,30 +360,56 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
                     <DateField label="Geburtsdatum" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
                   </FormGrid>
-                  <div className="mt-3 space-y-2">
-                    {p.channels.map((ch, j) => (
-                      <div key={ch.id} className="grid grid-cols-[120px_1fr_auto] gap-2 items-start">
-                        <SelectField aria-label="Kanal" value={ch.type} required onChange={(v) => v && up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, type: v } : c)) })} options={CHANNEL_TYPES} isDisabled={ro} />
-                        <TextField
-                          aria-label={CHANNEL_TYPES.find((t) => t.value === ch.type)?.label}
-                          type={ch.type === 'email' ? 'email' : ch.type === 'website' ? 'url' : 'tel'}
-                          value={ch.value}
-                          onChange={(v) => up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, value: v } : c)) })}
-                          error={err(`persons.${i}.channels.${j}`)}
-                          disabled={ro}
-                          data-testid={`channel-${ch.type}`}
-                        />
-                        {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => up({ channels: p.channels.filter((c) => c.id !== ch.id) })} tooltip={false} /> : null}
-                      </div>
-                    ))}
+                  <div className="mt-3 space-y-2 @container">
+                    {p.channels.map((ch, j) => {
+                      const upCh = (patch: Partial<CommunicationChannel>) => up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)) });
+                      const labels = labelOptions(ch.type, ch.label);
+                      return (
+                        <div key={ch.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @md:grid-cols-[120px_130px_minmax(0,1fr)_auto] gap-2 items-start" data-testid="channel-row">
+                          <SelectField
+                            aria-label="Kanal"
+                            value={ch.type}
+                            required
+                            onChange={(v) => v && upCh({ type: v, label: channelLabelLookup(v) === channelLabelLookup(ch.type) ? ch.label : channelLabelLookup(v) === 'contact.channelPurpose' ? 'Geschäftlich' : '' })}
+                            options={CHANNEL_TYPES}
+                            isDisabled={ro}
+                          />
+                          {channelLabelLookup(ch.type) ? (
+                            <SelectField
+                              aria-label={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
+                              placeholder={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
+                              value={ch.label || null}
+                              onChange={(v) => upCh({ label: v ?? '' })}
+                              options={labels}
+                              isDisabled={ro}
+                              data-testid="channel-label"
+                            />
+                          ) : (
+                            <span />
+                          )}
+                          <div className="order-last col-span-3 @md:order-none @md:col-span-1">
+                          <TextField
+                            aria-label={CHANNEL_TYPES.find((t) => t.value === ch.type)?.label}
+                            type={CHANNEL_INPUT[ch.type] ?? 'tel'}
+                            placeholder={ch.type === 'messenger' ? 'Nummer oder Benutzername' : ch.type === 'social' ? 'Profil-Adresse' : undefined}
+                            value={ch.value}
+                            onChange={(v) => upCh({ value: v })}
+                            error={err(`persons.${i}.channels.${j}`)}
+                            disabled={ro}
+                            data-testid={`channel-${ch.type}`}
+                          />
+                          </div>
+                          {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => up({ channels: p.channels.filter((c) => c.id !== ch.id) })} tooltip={false} /> : null}
+                        </div>
+                      );
+                    })}
                     {!ro ? (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, { id: newId(), type: 'email', value: '', isDefault: !p.channels.some((c) => c.type === 'email') }] })} data-testid="add-email">
-                          E-Mail
-                        </Button>
-                        <Button size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, { id: newId(), type: 'phone', value: '', isDefault: !p.channels.some((c) => c.type === 'phone') }] })} data-testid="add-phone">
-                          Telefon
-                        </Button>
+                        {ADD_CHANNEL.map((a) => (
+                          <Button key={a.type} size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, newChannel(a.type, p.channels)] })} data-testid={`add-${a.type}`}>
+                            {a.label}
+                          </Button>
+                        ))}
                       </div>
                     ) : null}
                   </div>

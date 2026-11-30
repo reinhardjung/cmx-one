@@ -16,6 +16,9 @@ export const LOOKUP_TYPES = {
   'contact.salutation': 'Anreden',
   'contact.relationType': 'Beziehungsarten',
   'contact.noteSubject': 'Notiz-Betreffe',
+  'contact.channelPurpose': 'Kommunikationsarten',
+  'contact.messenger': 'Messenger-Dienste',
+  'contact.social': 'Soziale Netzwerke',
   'article.category': 'Artikelkategorien',
   'article.type': 'Artikeltypen',
   'article.brand': 'Marken',
@@ -52,16 +55,33 @@ export const normalizeLookupLabel = (label: string): string =>
 
 export type ContactKind = 'person' | 'organization';
 /** R19: Kontaktstatus „Aktiv“ statt „Start“. */
-export type ContactStatus = 'active' | 'inactive';
+/** Kontaktstatus wie CMX One (Altversion): Pause, Stop und Kontakt-Verbot zusätzlich zu Aktiv/Inaktiv. */
+export type ContactStatus = 'active' | 'inactive' | 'pause' | 'stop' | 'blocked';
+export const CONTACT_STATUS: Record<ContactStatus, { label: string; hint: string }> = {
+  active: { label: 'Aktiv', hint: 'Für neue Geschäftsvorgänge' },
+  inactive: { label: 'Inaktiv', hint: 'Keine neuen Geschäftsvorgänge' },
+  pause: { label: 'Pause', hint: 'Vorübergehend ruhend' },
+  stop: { label: 'Stop', hint: 'Kontakt-Stop: nicht mehr kontaktieren' },
+  blocked: { label: 'Kontakt-Verbot', hint: 'Jede Kontaktaufnahme untersagt' },
+};
 
-export type ChannelType = 'email' | 'phone' | 'mobile' | 'fax' | 'website' | 'other';
+export type ChannelType = 'email' | 'phone' | 'mobile' | 'fax' | 'website' | 'messenger' | 'social' | 'other';
 
 export interface CommunicationChannel {
   id: Id;
   type: ChannelType;
   value: string;
   isDefault: boolean;
+  /**
+   * Art (E-Mail, Telefon, Web: Geschäftlich/Privat/Sonstige) bzw. Dienst (Messenger: WhatsApp …, soziale Netzwerke:
+   * LinkedIn …). Werte aus den Nachschlagetabellen, als Bezeichnung gespeichert wie in der Altversion.
+   */
+  label?: string;
 }
+
+/** Nachschlagetabelle für die Art bzw. den Dienst eines Kanals. */
+export const channelLabelLookup = (type: ChannelType): LookupType | null =>
+  type === 'messenger' ? 'contact.messenger' : type === 'social' ? 'contact.social' : type === 'other' ? null : 'contact.channelPurpose';
 
 /** Ansprechpartner / Kommunikationsblock („Kommunikation“ im Kontakteditor). */
 export interface ContactPerson {

@@ -10,12 +10,12 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('5 von 8 Spalten sichtbar');
+  await expect(dlg).toContainText('5 von 9 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
-  await expect(dlg).toContainText('8 von 8 Spalten sichtbar');
+  await expect(dlg).toContainText('9 von 9 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('5 von 8 Spalten sichtbar');
+  await expect(dlg).toContainText('5 von 9 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -425,4 +425,29 @@ test('G45 Kontakt-Editor ohne Leerraum: Tätigkeiten direkt unter Kommunikation/
     expect(s.x).toBeGreaterThan(act.x + act.width - 1);
     expect(act.y).toBeLessThan(s.y + s.height);
   }
+});
+
+test('Altversion: Messenger/soziales Netzwerk mit Dienst, Kommunikationsart, Status Kontakt-Verbot', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  await page.locator('[data-section="Kommunikation"]').getByRole('button', { name: 'Ansprechpartner hinzufügen' }).first().click();
+  const card = page.getByTestId('person-card').first();
+  await card.getByTestId('add-messenger').click();
+  const row = card.getByTestId('channel-row').last();
+  await row.getByTestId('channel-label').click();
+  await page.getByRole('option', { name: 'Signal' }).click();
+  await row.getByTestId('channel-messenger').fill('+41 79 123 45 67');
+  await card.getByTestId('add-social').click();
+  const social = card.getByTestId('channel-row').last();
+  await social.getByTestId('channel-label').click();
+  await page.getByRole('option', { name: 'LinkedIn' }).click();
+  await social.getByTestId('channel-social').fill('https://www.linkedin.com/company/bergwerk');
+  await page.getByTestId('contact-status').click();
+  await page.getByRole('option', { name: /Kontakt-Verbot/ }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(card.getByTestId('channel-messenger')).toHaveValue('+41 79 123 45 67');
+  await expect(card.getByTestId('channel-row').filter({ has: page.getByTestId('channel-social') }).getByTestId('channel-label')).toContainText('LinkedIn');
+  await expect(page.getByTestId('contact-status')).toContainText('Kontakt-Verbot');
 });

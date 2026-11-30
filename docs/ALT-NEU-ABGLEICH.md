@@ -1,0 +1,121 @@
+# Abgleich CMX One (Altversion) → CMX One Next
+
+Stand: 30.11.2026. Quelle: `/Volumes/Daten/VPS/cmx-one` (core/ui, apps/business, apps/projects, apps/server,
+apps/files, portal) gegen `apps/web` + `packages`. Methode: alle Bedientexte der Altoberflächen, die in der neuen
+Version nicht vorkommen (≈ 2700, inkl. Testtexte), dazu die Moduldokumente (`apps/*/docs`) und Migrationen.
+
+Legende: **A** = reine App-Funktion, ohne Fremddienst umsetzbar · **I** = braucht eine Integration
+(Stalwart/Mail, Meet, Kalender, KI, Karten-/Adressdienst, Termix, WordPress, Kopia, SMS, Payrexx …).
+Status: ☐ offen · ◐ teilweise · ☑ erledigt.
+
+## 0. Nachschlagetabellen und Stammdaten
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 0.1 | Standardwerte (Anreden, Gesellschaftsformen, Beziehungsarten, Artikeltypen/-kategorien/Marken/Einheiten, Inventar) | A | ☑ 0010 |
+| 0.2 | Kommunikationsarten: E-Mail/Telefon/Web je Geschäftlich/Privat/Sonstige, Messenger (WhatsApp, Signal, Telegram, Matrix, Skype), soziale Netzwerke (LinkedIn, X, Facebook, Instagram, Mastodon), Adressarten | A | ☑ 0011 (Adressarten fest) |
+| 0.3 | Kontaktstufen mit Beschreibung | A | ☐ |
+| 0.4 | Artikelgrössen und -farben (Varianten) | A | ☐ |
+| 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☐ |
+| 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ☐ |
+| 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
+| 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☐ |
+
+## 1. Kontakte (zentrale Referenz)
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 1.1 | Status: Aktiv, Inaktiv, Pause, Stop, Kontakt-Verbot (+ Archiv) mit Statusspalte/-markierung in der Liste | A | ☑ |
+| 1.2 | Kontaktbild/Logo hochladen, Avatar in Liste und Kacheln | A | ◐ (Logo nur Organisation) |
+| 1.3 | Kommunikation je Typ inkl. Messenger, soziale Netzwerke, Webseiten | A | ☑ |
+| 1.4 | Adressen: Region-Auswahl je Land, Adressart, Kartenvorschau + Route | A/I | ☐ |
+| 1.5 | Strassen-/Adresssuche (lokaler Adressindex) | I | ☐ |
+| 1.6 | vCard-Export je Kontakt; Import CSV/vCard/JSContact mit Feldzuordnung, Trennzeichen, Bildern | A | ☐ |
+| 1.7 | Dubletten erkennen, Kontakte zusammenführen (Feld für Feld A/B) | A | ☐ |
+| 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☐ |
+| 1.9 | Liste: Filter Kategorien/Stufe, UND/ODER, Sortierung Neueste/Älteste/Zuletzt bearbeitet, Statusspalte | A | ◐ |
+| 1.10 | Tätigkeiten: zugeordneter Artikel, Reihenfolge per Ziehen/Pfeiltasten | A | ☐ |
+| 1.11 | Ansprechpartner als verknüpfte Kontakte (Person ↔ Organisation), „Das bin ich“ | A | ◐ |
+| 1.12 | Adressbücher (Global/Team/Privat) + Stalwart-Synchronisation, Konfliktentscheid | I | ☐ |
+| 1.13 | Videochat starten/planen aus dem Kontakt | I | ☐ |
+| 1.14 | KI-Auswertung | I | ☐ |
+
+## 2. Artikel
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 2.1 | Varianten mit Grösse, Farbe, Menge, Einheit, Online-Shop-Kennzeichen, Variantenstatus | A | ◐ (Felder vorhanden; Grössen/Farben als Nachschlagetabelle fehlen) |
+| 2.2 | Artikelbilder (PNG/JPEG), Rich-Text-Beschreibung | A | ☐ |
+| 2.3 | Lieferanten mit Bezugsquelle, Kosten, Deckungsbeitrag, Verkaufspreis in der Liste | A | ◐ |
+| 2.4 | Artikel-Dashboard: meistverkaufte Artikel, Kunden mit höchstem Artikelumsatz | A | ☐ |
+| 2.5 | „Beleg erstellen“ aus dem Artikel, Duplizieren, Statusfilter | A | ◐ |
+| 2.6 | Artikeleinstellungen (Vorgaben) | A | ☐ |
+
+## 3. Belege
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 3.1 | MWST je Position/Satz, „Davon MWST“, Belegbetrag | A | ◐ |
+| 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ☐ |
+| 3.3 | Originalbeleg (Fremdbeleg) anhängen, Belegdateien | A | ◐ |
+| 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ |
+| 3.5 | E-Mail-Versand mit Versandauftrag, Terminversand, Versandhistorie, SMTP-Einstellungen | I | ☐ |
+| 3.6 | Payrexx „Jetzt online bezahlen“ | I | ☐ |
+| 3.7 | Zuletzt bearbeitete Belege, Belegeinstellungen | A | ☐ |
+
+## 4. Zahlungen
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 4.1 | CAMT-Import mit Vorschau, Prüfsumme, Duplikatprüfung | A | ◐ |
+| 4.2 | Automatische/manuelle Zuordnung, mehrere Zuordnungen, offener Restbetrag | A | ◐ |
+| 4.3 | Rückbuchungen, ungeklärte Transaktionen, Transaktionsexport | A | ☐ |
+| 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ☐ |
+
+## 5. Projekte / Aufgaben / Tickets
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☐ |
+| 5.2 | Zeiterfassung mit Korrektur | A | ◐ |
+| 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☐ |
+| 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |
+| 5.5 | Dateien aus CMX Files verknüpfen | A | ◐ |
+| 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ◐ |
+| 5.7 | Ticket-E-Mail-Eingang, öffentliche Kundenantwort per E-Mail | I | ☐ |
+
+## 6. Dateien / Tresor
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 6.1 | Filter Typ/Grösse/Datum, Verschieben in Ordner, Import/Export | A | ◐ |
+| 6.2 | Papierkorb mit endgültigem Löschen | A | ◐ |
+| 6.3 | Tresor mit Ende-zu-Ende-Verschlüsselung im Browser (Passphrase) | A | ◐ (serverseitig) |
+| 6.4 | DMS/OCR-Verarbeitung, Office-Bearbeitung, WebDAV-Zugang, Video-Player | I | ☐ |
+
+## 7. Server / Instanzen
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 7.1 | Snippets in CMX ausführen (Terminal), Termix | I | ☐ |
+| 7.2 | Plattformdienste, Prüfaufträge, begrenzter Supportzugang | I | ☐ |
+| 7.3 | WordPress: Plugins/Themes, Backup, Updates, Sicherheit/GeoBlocking | I | ☐ |
+| 7.4 | Host-Sicherheit (CrowdSec, Coraza, Wazuh) | I | ☐ |
+| 7.5 | SSH-Schlüssel hochladen/Sicherheitsschlüssel | A | ◐ |
+
+## 8. Portal / Dashboard / Einstellungen
+
+| | Funktion | Art | Status |
+|---|---|---|---|
+| 8.1 | Dashboard-Kacheln mit Grösse, Ein-/Ausblenden, Lieblinks | A | ◐ |
+| 8.2 | Kacheln: Aktuelle Kontakte, Jahrestage, Letzte Belege, Kürzlich bearbeitet, Nächste Termine, Offene Rechnungen | A | ◐ |
+| 8.3 | Wetter, neue E-Mails, Server-Status, Mitteilungen | I | ◐ |
+| 8.4 | Zusatzfelder verwalten (Feldtypen inkl. Ganzzahl, geschützte Werte) | A | ◐ |
+| 8.5 | Support, SMS, Alarmierung, Remote-Desktop (RustDesk) | I | ☐ |
+
+## Reihenfolge
+
+1. Abschnitt 0 (Nachschlagetabellen) und 1 (Kontakte), Teil **A**.
+2. Belege und Zahlungen (3, 4), dann Artikel (2).
+3. Projekte (5), Dateien (6), Dashboard (8).
+4. Integrationen (**I**) je Dienst einzeln mit Abnahme, sobald der jeweilige Dienst verfügbar ist.

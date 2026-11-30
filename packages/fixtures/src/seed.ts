@@ -77,6 +77,9 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['project.group', ['Kundenprojekte', 'Intern']],
   // Am Ende angehängt, damit bestehende Seed-IDs stabil bleiben
   ['inventory.status', ['Verfügbar', 'Reserviert']],
+  ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige']],
+  ['contact.messenger', ['WhatsApp', 'Signal', 'Telegram', 'Matrix', 'Skype']],
+  ['contact.social', ['LinkedIn', 'X', 'Facebook', 'Instagram', 'Mastodon']],
 ];
 export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
   labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true })),
@@ -193,8 +196,8 @@ export const contacts: Contact[] = [
         greeting: `Liebe:r ${first}`,
         birthday: `198${i}-0${(i % 9) + 1}-1${i}`,
         channels: [
-          { id: sid(33, i * 2 + 1), type: 'email', value: email, isDefault: true },
-          { id: sid(33, i * 2 + 2), type: 'phone', value: phone, isDefault: true },
+          { id: sid(33, i * 2 + 1), type: 'email', value: email, isDefault: true, label: 'Geschäftlich' },
+          { id: sid(33, i * 2 + 2), type: 'phone', value: phone, isDefault: true, label: i % 3 === 2 ? 'Privat' : 'Geschäftlich' },
         ],
       }),
     ],

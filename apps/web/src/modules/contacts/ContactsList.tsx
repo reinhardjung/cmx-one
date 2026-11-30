@@ -1,4 +1,4 @@
-import { contactListName, type Contact } from '@cmx/contracts';
+import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } from '@cmx/contracts';
 import { StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useLookupLabel } from '../../app/context';
@@ -9,6 +9,8 @@ export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
   return p?.channels.find((ch) => types.includes(ch.type))?.value ?? '';
 };
+
+const STATUS_TONE: Record<ContactStatus, 'success' | 'neutral' | 'warning' | 'danger'> = { active: 'success', inactive: 'neutral', pause: 'warning', stop: 'danger', blocked: 'danger' };
 
 export function ContactsList() {
   const { api } = useApp();
@@ -38,6 +40,7 @@ export function ContactsList() {
           {contactListName(c)}
           {c.isMe ? <StatusChip tone="accent">Das bin ich</StatusChip> : null}
           {c.isOwnCompany ? <StatusChip tone="accent">Belegaussteller</StatusChip> : null}
+          {c.status !== 'active' && c.status !== 'inactive' ? <StatusChip tone={STATUS_TONE[c.status]}>{CONTACT_STATUS[c.status].label}</StatusChip> : null}
         </span>
       ),
     },
@@ -58,6 +61,7 @@ export function ContactsList() {
         </span>
       ),
     },
+    { key: 'status', label: 'Status', width: 150, defaultVisible: false, render: (c) => <StatusChip tone={STATUS_TONE[c.status] ?? 'neutral'}>{CONTACT_STATUS[c.status]?.label ?? c.status}</StatusChip> },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
     { key: 'createdAt', label: 'Erstellt', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.createdAt) },

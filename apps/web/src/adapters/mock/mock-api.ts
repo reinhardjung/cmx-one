@@ -76,6 +76,7 @@ import {
   isValidBic,
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
+  CONTACT_STATUS,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -288,6 +289,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return norm(p?.channels.find((ch) => ch.type === 'phone' || ch.type === 'mobile')?.value);
         case 'categories':
           return norm(c.categoryIds.map((id) => lookupLabel(st, id)).join(' '));
+        case 'status':
+          return norm(`${CONTACT_STATUS[c.status]?.label ?? ''} ${c.status}`);
         case 'birthday':
           return norm(p?.birthday);
         case 'kind':

@@ -51,6 +51,7 @@ import {
   type TicketInput,
   qrStandardOptions,
   isValidBic,
+  CONTACT_STATUS,
 } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { audit } from './audit';
@@ -98,7 +99,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     date('customerSince', 'customer_since'),
     text('customerNumber', 'customer_number'),
     text('hrId', 'hr_id'),
-    oneOf('status', 'status', ['active', 'inactive']),
+    oneOf('status', 'status', ['active', 'inactive', 'pause', 'stop', 'blocked']),
     bool('isOwnCompany', 'is_own_company'),
     text('vatNumber', 'vat_number'),
     ref('logoFileId', 'logo_file_id'),
@@ -113,7 +114,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       fk: 'contact_id',
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday')],
-      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'other']), text('value', 'value'), bool('isDefault', 'is_default')] }],
+      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] }],
     },
     {
       f: 'addresses',
@@ -147,6 +148,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     categories: lookupSetLabels('contact_category', 'contact_id'),
     birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
     kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
+    status: labelExpr('t.status', Object.fromEntries(Object.entries(CONTACT_STATUS).map(([k, v]) => [k, v.label]))),
   },
   searchKeys: ['name', 'organization', 'email', 'phone'],
   titleExpr: contactNameSql('t'),
