@@ -6,6 +6,7 @@ import type {
   BankAccount,
   BankAccountInput,
   CamtImport,
+  CamtPreview,
   Contact,
   ContactInput,
   ContactDuplicateGroup,
@@ -105,6 +106,8 @@ export interface CmxApi {
     imports(): Promise<CamtImport[]>;
     /** CAMT.053/.054 importieren und offene Rechnungen automatisch zuordnen (Entscheidung O7). */
     importCamt(file: File): Promise<CamtImport>;
+    /** Altversion „CAMT-Datei prüfen“: Vorschau ohne Buchung (neu, Duplikat, erkannte Zuordnung). */
+    previewCamt(file: File): Promise<CamtPreview>;
   };
   inventory: ResourceService<InventoryItem, InventoryItemInput>;
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;

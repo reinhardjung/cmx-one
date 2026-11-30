@@ -656,3 +656,22 @@ test('Altversion: Rechnung als bezahlt erfassen, Transaktionen nach Zustand, Rü
   await page.getByRole('tab', { name: 'Ungeklärt' }).click();
   await expect(page.getByRole('row', { name: /Kunde Muster/ })).toHaveCount(1);
 });
+
+test('Altversion: CAMT-Datei prüfen (Importvorschau) und Import bestätigen', async ({ page }) => {
+  const { camt053 } = await import('../../packages/fixtures/src/camt');
+  const xml = camt053('CH9300762011623852957', [
+    { amount: 765.35, credit: true, date: '2026-11-20', ref: 'Rechnung ENT-02 Hosting', party: 'Bergwerk Studio', acctSvcrRef: 'E2E-1' },
+    { amount: 12, credit: true, date: '2026-11-21', ref: 'Unklar', party: 'Jemand', acctSvcrRef: 'E2E-2' },
+  ]);
+  await boot(page, 'payments?module=business');
+  await page.getByRole('button', { name: 'Importhistorie / CAMT importieren' }).click();
+  const dlg = page.getByTestId('camt-dialog');
+  await dlg.locator('input[type=file]').setInputFiles({ name: 'auszug.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  const pv = page.getByTestId('camt-preview');
+  await expect(pv).toContainText('2 neu');
+  await expect(pv).toContainText('1 Rechnungen erkannt');
+  await expect(pv).toContainText('Rechnung ENT-02');
+  await expect(pv).toContainText('Neu, ungeklärt');
+  await page.getByTestId('camt-confirm').click();
+  await expect(page.getByText('CAMT importiert')).toBeVisible();
+});

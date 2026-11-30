@@ -730,6 +730,38 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...transactions,
       imports: async () => (await gate('payments.read', 'read'), structuredClone(db.state.camtImports)),
       /** Gleiche Auswertung und Zuordnungsregel wie das Backend (packages/contracts/src/camt.ts). */
+      async previewCamt(file) {
+        await gate('payments.import', 'read');
+        if (!/\.(xml|camt|053|054)$/i.test(file.name)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');
+        const content = await file.text();
+        const hash = await sha256(content);
+        let entries: CamtEntry[];
+        try {
+          entries = parseCamt(content);
+        } catch (e) {
+          throw new ApiError('validation', e instanceof CamtParseError ? e.message : 'CAMT-Datei konnte nicht gelesen werden.');
+        }
+        const st = db.state;
+        let open: OpenInvoice[] = st.collections.receipts
+          .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
+          .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
+        const out = entries.map((e) => {
+          const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
+          const duplicate = !!e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null));
+          const hit = duplicate ? null : matchInvoice(e, open);
+          if (hit) open = open.filter((i) => i.id !== hit.id);
+          return { bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference, status: duplicate ? ('duplicate' as const) : ('new' as const), match: hit ? { id: hit.id, number: hit.number } : null, account: account ? account.iban.replace(/\s+/g, '').toUpperCase() : '' };
+        });
+        return {
+          fileName: file.name,
+          sha256: hash,
+          alreadyImported: !!db.state.camtHashes?.includes(hash),
+          entries: out,
+          newCount: out.filter((x) => x.status === 'new').length,
+          duplicateCount: out.filter((x) => x.status === 'duplicate').length,
+          matchedCount: out.filter((x) => x.match).length,
+        };
+      },
       async importCamt(file) {
         await gate('payments.import', 'write');
         if (!/\.(xml|camt|053|054)$/i.test(file.name)) throw new ApiError('validation', 'Bitte eine CAMT-Datei (XML) wählen.');

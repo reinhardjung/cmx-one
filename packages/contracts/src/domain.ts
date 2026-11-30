@@ -378,6 +378,32 @@ export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reve
   t.reversalOfId ? 'reversal' : t.receiptId ? 'assigned' : 'open';
 export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
 
+/** Altversion „Importvorschau“: Ergebnis der Prüfung vor dem Import (nichts wird gebucht). */
+export interface CamtPreviewEntry {
+  bookingDate: IsoDate;
+  amount: number;
+  currency: string;
+  counterparty: string;
+  reference: string;
+  /** neu = wird angelegt, duplicate = gleiche Bankreferenz bereits vorhanden (wird übersprungen) */
+  status: 'new' | 'duplicate';
+  /** Automatisch erkannte offene Rechnung (O7) */
+  match: { id: Id; number: string } | null;
+  /** Bekanntes Bankkonto (IBAN), sonst leer */
+  account: string;
+}
+export interface CamtPreview {
+  fileName: string;
+  /** SHA-256 der Datei (Altversion „Dateiprüfsumme“) */
+  sha256: string;
+  /** Datei wurde bereits importiert → Import nicht möglich */
+  alreadyImported: boolean;
+  entries: CamtPreviewEntry[];
+  newCount: number;
+  duplicateCount: number;
+  matchedCount: number;
+}
+
 export interface CamtImport {
   id: Id;
   fileName: string;

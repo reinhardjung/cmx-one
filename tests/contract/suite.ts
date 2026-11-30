@@ -233,6 +233,23 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(tx.find((t) => t.externalRef === 'B-3')).toMatchObject({ amount: -49.9, counterparty: 'Testlieferant', receiptId: null });
       expect((await api.transactions.imports())[0]).toMatchObject({ fileName: 'auszug.xml', matchedCount: 1 });
     });
+    it('Importvorschau (Altversion): prüft ohne zu buchen, zeigt Zuordnung, Duplikate und bereits importierte Datei', async () => {
+      const xml = camt053(IBAN, [
+        { amount: 765.35, credit: true, date: '2026-11-20', ref: 'Rechnung ENT-02 Hosting', party: 'Bergwerk Studio', acctSvcrRef: 'P-1' },
+        { amount: 12, credit: true, date: '2026-11-21', ref: 'Unklar', party: 'Jemand', acctSvcrRef: 'P-2' },
+      ]);
+      const before = (await api.transactions.list({ page: 1, pageSize: 50 })).total;
+      const pv = await api.transactions.previewCamt(file(xml, 'vorschau.xml'));
+      expect(pv).toMatchObject({ fileName: 'vorschau.xml', alreadyImported: false, newCount: 2, matchedCount: 1, duplicateCount: 0 });
+      expect(pv.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(pv.entries[0]).toMatchObject({ status: 'new', match: { number: 'ENT-02' }, account: IBAN });
+      expect(pv.entries[1]).toMatchObject({ status: 'new', match: null });
+      expect((await api.transactions.list({ page: 1, pageSize: 50 })).total).toBe(before);
+      expect((await api.receipts.get(sid(5, 2))).paymentStatus).not.toBe('paid');
+      await api.transactions.importCamt(file(xml, 'vorschau.xml'));
+      const again = await api.transactions.previewCamt(file(xml, 'vorschau.xml'));
+      expect(again).toMatchObject({ alreadyImported: true, newCount: 0, duplicateCount: 2, matchedCount: 0 });
+    });
     it('gleiche Datei zweimal → abgewiesen; gleiche Bankreferenz in neuer Datei → übersprungen', async () => {
       const e = { amount: 10, credit: true, date: '2026-11-20', ref: 'x', party: 'A', acctSvcrRef: 'D-1' };
       await api.transactions.importCamt(file(camt053(IBAN, [e])));

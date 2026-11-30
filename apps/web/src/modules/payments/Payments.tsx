@@ -1,4 +1,4 @@
-import { receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
 import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -115,38 +115,130 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
 function CamtImportButton() {
   const { api } = useApp();
   const can = useCan();
+  const fmt = useFormat();
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<CamtPreview | null>(null);
+  const close = () => (setOpen(false), setFile(null), setPreview(null), setErr(''));
+  // Altversion: erst „CAMT-Datei prüfen“ (Vorschau), dann „Import bestätigen“
+  const check = async (f: File) => {
+    setErr('');
+    setBusy(true);
+    try {
+      setPreview(await api.transactions.previewCamt(f));
+      setFile(f);
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirm = async () => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const r = await api.transactions.importCamt(file);
+      notify.success('CAMT importiert', `${r.transactionCount} Buchungen, ${r.matchedCount} Rechnungen zugeordnet${r.duplicateCount ? `, ${r.duplicateCount} Duplikate übersprungen` : ''}`);
+      close();
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <Button variant="ghost" size="sm" className="mt-3 -ml-2" onPress={() => setOpen(true)} isDisabled={!can('payments.import')}>
         Importhistorie / CAMT importieren
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="CAMT-Datei importieren" size="md">
-        <p className="text-sm text-[var(--muted)] mb-3">
-          CAMT.053 oder CAMT.054 aus dem E-Banking. Gutschriften werden automatisch einer offenen Rechnung zugeordnet und als bezahlt markiert, wenn die Zahlungsreferenz die Rechnungsnummer enthält und der Betrag exakt dem offenen Betrag entspricht. Alle anderen Buchungen bleiben zur manuellen Zuordnung.
-        </p>
-        <FileDrop
-          accept=".xml"
-          multiple={false}
-          hint="CAMT.053/054-XML hier ablegen"
-          onFiles={async ([f]) => {
-            setErr('');
-            try {
-              const r = await api.transactions.importCamt(f!);
-              notify.success('CAMT importiert', `${r.transactionCount} Buchungen, ${r.matchedCount} Rechnungen zugeordnet${r.duplicateCount ? `, ${r.duplicateCount} bereits vorhanden` : ''}`);
-              setOpen(false);
-            } catch (e) {
-              setErr(errorMessage(e));
-            }
-          }}
-        />
-        {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p> : null}
+      <Dialog
+        open={open}
+        onClose={close}
+        title={preview ? 'Importvorschau' : 'CAMT-Datei importieren'}
+        size={preview ? 'lg' : 'md'}
+        testId="camt-dialog"
+        footer={
+          preview ? (
+            <>
+              <Button onPress={() => (setPreview(null), setFile(null))} isDisabled={busy}>
+                Andere Datei
+              </Button>
+              <Button variant="primary" onPress={() => void confirm()} isPending={busy} isDisabled={preview.alreadyImported || !preview.newCount} data-testid="camt-confirm">
+                Import bestätigen
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {!preview ? (
+          <>
+            <p className="text-sm text-[var(--muted)] mb-3">
+              CAMT.053 oder CAMT.054 aus dem E-Banking. Die Datei wird zuerst geprüft: Du siehst neue Buchungen, Duplikate und erkannte Rechnungen, bevor etwas gebucht wird. Gutschriften werden einer offenen Rechnung zugeordnet, wenn die Zahlungsreferenz die Rechnungsnummer enthält und der Betrag exakt dem offenen Betrag entspricht.
+            </p>
+            <FileDrop accept=".xml" multiple={false} hint={busy ? 'Datei wird geprüft …' : 'CAMT.053/054-XML hier ablegen'} onFiles={([f]) => void check(f!)} />
+          </>
+        ) : (
+          <div className="space-y-3" data-testid="camt-preview">
+            <div className="flex flex-wrap gap-2 text-sm">
+              <StatusChip tone="accent">{preview.newCount} neu</StatusChip>
+              <StatusChip tone="success">{preview.matchedCount} Rechnungen erkannt</StatusChip>
+              {preview.duplicateCount ? <StatusChip tone="warning">{preview.duplicateCount} Duplikate werden übersprungen</StatusChip> : null}
+              <span className="text-[var(--muted)] ml-auto truncate" title={preview.sha256}>
+                {preview.fileName} · Prüfsumme {preview.sha256.slice(0, 12)}…
+              </span>
+            </div>
+            {preview.alreadyImported ? (
+              <p role="alert" className="text-sm text-[var(--danger)]">
+                Diese Datei wurde bereits importiert. Ein erneuter Import ist nicht möglich.
+              </p>
+            ) : null}
+            <div className="rounded-xl border border-[var(--border)] overflow-auto max-h-[50dvh]">
+              <table className="w-full text-sm">
+                <thead className="bg-[var(--surface-secondary)] text-xs text-[var(--muted)] sticky top-0">
+                  <tr>
+                    <th className="text-left px-3 py-2">Datum</th>
+                    <th className="text-left px-3 py-2">Gegenpartei</th>
+                    <th className="text-left px-3 py-2">Referenz</th>
+                    <th className="text-right px-3 py-2">Betrag</th>
+                    <th className="text-left px-3 py-2">Prüfergebnis</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.entries.map((e, i) => (
+                    <tr key={i} className="border-t border-[var(--separator)]">
+                      <td className="px-3 py-1.5 whitespace-nowrap">{fmt.date(e.bookingDate)}</td>
+                      <td className="px-3 py-1.5">{e.counterparty || '–'}</td>
+                      <td className="px-3 py-1.5 max-w-[220px] truncate" title={e.reference}>
+                        {e.reference || '–'}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap">{formatMoney(e.amount, e.currency)}</td>
+                      <td className="px-3 py-1.5">
+                        {e.status === 'duplicate' ? (
+                          <StatusChip tone="warning">Duplikat</StatusChip>
+                        ) : e.match ? (
+                          <StatusChip tone="success">Rechnung {e.match.number}</StatusChip>
+                        ) : (
+                          <StatusChip tone="neutral">Neu, ungeklärt</StatusChip>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {err ? (
+          <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+            {err}
+          </p>
+        ) : null}
       </Dialog>
     </>
   );
 }
-
 function Transactions() {
   const { api } = useApp();
   const fmt = useFormat();
