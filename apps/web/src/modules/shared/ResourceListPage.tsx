@@ -57,7 +57,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Feste Filter (z. B. Dateibereich), nicht sichtbar. */
   baseFilters?: Record<string, string>;
   /** Inhalte zwischen Kopf und Tabelle (z. B. Reiter, Kennzahlen). */
-  above?: ReactNode;
+  /** Bereich über der Liste; als Funktion erhält er aktive Filter, Markierung und Neuladen (z. B. Kontakt-Dashboard). */
+  above?: ReactNode | ((ctx: ListExtraViewContext & { selected: string[] }) => ReactNode);
   renderCard?: (r: T) => ReactNode;
   extraRowActions?: (r: T) => MenuAction[];
   emptyTitle?: string;
@@ -178,7 +179,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   return (
     <div data-testid={`page-${p.pageKey}`}>
       {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} />}
-      {p.above}
+      {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">

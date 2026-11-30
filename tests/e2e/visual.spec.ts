@@ -24,6 +24,9 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize({ width: vp.w, height: vp.h });
         await boot(page, v.hash);
+        // Erst auf den Inhalt warten, sonst kann unter Last die Ladeanzeige fotografiert werden
+        if (v.name.endsWith('editor')) await expect(page.getByTestId('editor-title')).toBeVisible({ timeout: 30_000 });
+        if (v.name === 'contacts') await expect(page.getByTestId('contact-dashboard')).not.toContainText('werden geladen', { timeout: 30_000 });
         await waitList(page);
         await page.waitForTimeout(400);
         await expect(page).toHaveScreenshot(`${v.name}-${vp.w}x${vp.h}-${scheme}.png`, { mask: [page.locator('[data-testid="app-version"]')] });

@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } from '@cmx/contracts';
-import { GitMerge, IconButton, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { GitMerge, IconButton, LayoutDashboard, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -7,6 +7,16 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
 import { ContactImportPanel } from './ContactImportPanel';
 import { ContactDuplicatesDialog } from './ContactMergeDialog';
+import { ContactDashboard } from './ContactDashboard';
+
+const DASH_KEY = 'cmx.contacts.dashboard';
+const readDash = () => {
+  try {
+    return localStorage.getItem(DASH_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
 
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
@@ -25,6 +35,16 @@ export function ContactsList() {
   const can = useCan();
   const [dupes, setDupes] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [dash, setDash] = useState(readDash);
+  const toggleDash = () =>
+    setDash((v) => {
+      try {
+        localStorage.setItem(DASH_KEY, v ? '0' : '1');
+      } catch {
+        /* nur Komfort */
+      }
+      return !v;
+    });
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
   useEffect(() => {
@@ -89,11 +109,18 @@ export function ContactsList() {
       rowLabel={contactListName}
       baseFilters={kind === 'all' ? undefined : { kind }}
       reloadKey={`${kind}|${reloadTick}`}
-      toolbarEnd={can('contacts.delete') ? <IconButton icon={GitMerge} label="Dubletten prüfen und zusammenführen" variant="outline" onPress={() => setDupes(true)} data-testid="tb-duplicates" /> : null}
+      toolbarEnd={
+        <>
+          <IconButton icon={LayoutDashboard} label={dash ? 'Kontakt-Dashboard ausblenden' : 'Kontakt-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />
+          {can('contacts.delete') ? <IconButton icon={GitMerge} label="Dubletten prüfen und zusammenführen" variant="outline" onPress={() => setDupes(true)} data-testid="tb-duplicates" /> : null}
+        </>
+      }
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
       onNew={() => navigate(href('contacts/new', mod))}
-      above={
+      above={(ctx) => (
+        <>
+          {dash ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} /> : null}
         <div className="mb-3 -mt-2">
           <Tabs
             label="Kontaktart"
@@ -106,7 +133,8 @@ export function ContactsList() {
             ]}
           />
         </div>
-      }
+        </>
+      )}
       renderCard={(c) => (
         <div className="flex items-start gap-3">
           {c.photoFileId ? (

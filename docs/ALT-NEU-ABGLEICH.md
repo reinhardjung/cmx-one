@@ -17,7 +17,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 0.3 | Kontaktstufen mit Beschreibung | A | ☐ |
 | 0.4 | Artikelgrössen und -farben (Varianten) | A | ☐ |
 | 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☐ |
-| 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ☐ |
+| 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |
 | 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
 | 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☐ |
 
@@ -26,13 +26,13 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 1.1 | Status: Aktiv, Inaktiv, Pause, Stop, Kontakt-Verbot (+ Archiv) mit Statusspalte/-markierung in der Liste | A | ☑ |
-| 1.2 | Kontaktbild/Logo hochladen, Avatar in Liste und Kacheln | A | ◐ (Logo nur Organisation) |
+| 1.2 | Kontaktbild/Logo hochladen, Avatar in Liste und Kacheln | A | ☑ |
 | 1.3 | Kommunikation je Typ inkl. Messenger, soziale Netzwerke, Webseiten | A | ☑ |
-| 1.4 | Adressen: Region-Auswahl je Land, Adressart, Kartenvorschau + Route | A/I | ☐ |
+| 1.4 | Adressen: Region-Auswahl je Land, Adressart, Kartenvorschau + Route | A/I | ◐ Region ☑, Karte offen (I) |
 | 1.5 | Strassen-/Adresssuche (lokaler Adressindex) | I | ☐ |
-| 1.6 | vCard-Export je Kontakt; Import CSV/vCard/JSContact mit Feldzuordnung, Trennzeichen, Bildern | A | ☐ |
-| 1.7 | Dubletten erkennen, Kontakte zusammenführen (Feld für Feld A/B) | A | ☐ |
-| 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☐ |
+| 1.6 | vCard-Export je Kontakt; Import CSV/vCard/JSContact mit Feldzuordnung, Trennzeichen, Bildern | A | ☑ (ohne JSContact) |
+| 1.7 | Dubletten erkennen, Kontakte zusammenführen (Feld für Feld A/B) | A | ☑ |
+| 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☑ |
 | 1.9 | Liste: Filter Kategorien/Stufe, UND/ODER, Sortierung Neueste/Älteste/Zuletzt bearbeitet, Statusspalte | A | ◐ |
 | 1.10 | Tätigkeiten: zugeordneter Artikel, Reihenfolge per Ziehen/Pfeiltasten | A | ☐ |
 | 1.11 | Ansprechpartner als verknüpfte Kontakte (Person ↔ Organisation), „Das bin ich“ | A | ◐ |

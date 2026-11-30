@@ -532,3 +532,21 @@ test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papi
   await expect(page.getByText('Kontakte zusammengeführt')).toBeVisible();
   await expect(page.getByTestId('duplicates-dialog')).toContainText('Keine Dubletten gefunden.');
 });
+
+test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der Liste, ein-/ausblendbar', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  const dash = page.getByTestId('contact-dashboard');
+  await expect(dash).toBeVisible();
+  await expect(dash.getByTestId('dash-receipts')).not.toContainText('werden geladen');
+  await expect(dash.getByTestId('dash-receipts').getByRole('listitem').first()).toBeVisible();
+  await expect(dash.getByTestId('dash-infra')).toContainText(/Server|Instanz|Keine zugeordnete/);
+  await expect(dash.getByTestId('dash-events')).not.toContainText('werden geladen');
+  await page.getByTestId('tb-dashboard').click();
+  await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
+  await page.reload();
+  await waitList(page);
+  await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
+  await page.getByTestId('tb-dashboard').click();
+  await expect(page.getByTestId('contact-dashboard')).toBeVisible();
+});
