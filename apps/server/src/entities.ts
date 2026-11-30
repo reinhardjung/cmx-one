@@ -103,6 +103,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     bool('isOwnCompany', 'is_own_company'),
     text('vatNumber', 'vat_number'),
     ref('logoFileId', 'logo_file_id'),
+    ref('photoFileId', 'photo_file_id'),
     ref('organizationId', 'organization_id'),
     ref('levelId', 'level_id', { lookup: 'contact.level' }),
     ref('responsibleUserId', 'responsible_user_id'),

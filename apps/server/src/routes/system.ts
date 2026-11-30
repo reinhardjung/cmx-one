@@ -528,6 +528,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
           isOwnCompany: false,
           vatNumber: '',
           logoFileId: null,
+          photoFileId: null,
           organizationId: null,
           persons:
             isPerson || email || phone

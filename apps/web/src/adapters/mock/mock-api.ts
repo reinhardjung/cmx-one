@@ -1131,6 +1131,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             isOwnCompany: false,
             vatNumber: '',
             logoFileId: null,
+            photoFileId: null,
             organizationId: null,
             persons: isPerson || email
               ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [...(email ? [{ id: uuid(), type: 'email' as const, value: email, isDefault: true }] : []), ...(iPhone >= 0 && cols[iPhone] ? [{ id: uuid(), type: 'phone' as const, value: cols[iPhone]!, isDefault: true }] : [])] }]

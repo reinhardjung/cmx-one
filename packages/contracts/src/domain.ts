@@ -175,6 +175,8 @@ export interface Contact extends RecordMeta {
   /** R05: MWST-Nummer, im Editor rechts neben dem Organisationskennzeichen. */
   vatNumber: string;
   logoFileId: Id | null;
+  /** Kontaktbild (Avatar in Editor und Kartenansicht), unabhängig vom Briefkopf-Logo. */
+  photoFileId: Id | null;
   /** Organisation einer Person (Listenspalte „Organisation“). */
   organizationId: Id | null;
   persons: ContactPerson[];

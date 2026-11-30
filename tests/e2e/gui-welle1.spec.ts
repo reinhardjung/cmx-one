@@ -451,3 +451,19 @@ test('Altversion: Messenger/soziales Netzwerk mit Dienst, Kommunikationsart, Sta
   await expect(card.getByTestId('channel-row').filter({ has: page.getByTestId('channel-social') }).getByTestId('channel-label')).toContainText('LinkedIn');
   await expect(page.getByTestId('contact-status')).toContainText('Kontakt-Verbot');
 });
+
+test('Altversion: Kontaktbild hochladen und vCard exportieren', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('contact-photo-input').setInputFiles({ name: 'bild.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('contact-photo-preview')).toBeVisible();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-vcard').click()]);
+  expect(download.suggestedFilename()).toBe('Bergwerk Studio.vcf');
+  const text = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'));
+  expect(text.startsWith('BEGIN:VCARD\r\nVERSION:4.0')).toBe(true);
+  expect(text).toContain('KIND:org');
+  expect(text).toContain('PHOTO:data:image/png;base64,');
+});

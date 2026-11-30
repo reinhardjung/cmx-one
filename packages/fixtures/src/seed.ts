@@ -136,6 +136,7 @@ const baseContact = (): Omit<Contact, keyof RecordMeta> => ({
   isOwnCompany: false,
   vatNumber: '',
   logoFileId: null,
+  photoFileId: null,
   organizationId: null,
   persons: [],
   addresses: [],

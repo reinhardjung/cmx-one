@@ -1,4 +1,5 @@
 import {
+  contactToVCard,
   channelLabelLookup,
   CONTACT_STATUS,
   contactListName,
@@ -17,10 +18,10 @@ import { DateField,
   Archive,
   Building2,
   Button,
-  Camera,
   Checkbox,
   ClipboardList,
   Copy,
+  BookUser,
   EditorHeader,
   ErrorState,
   ForbiddenState,
@@ -53,10 +54,12 @@ import { DateField,
 } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ContactLogo } from './ContactLogo';
+import { ContactPhoto } from './ContactPhoto';
 import { useEditor } from '../shared/useEditor';
 
 export function emptyContact(userId: string, kind: Contact['kind'] = 'person'): ContactInput {
@@ -77,6 +80,7 @@ export function emptyContact(userId: string, kind: Contact['kind'] = 'person'): 
     isOwnCompany: false,
     vatNumber: '',
     logoFileId: null,
+    photoFileId: null,
     organizationId: null,
     persons: [],
     addresses: [],
@@ -187,6 +191,27 @@ export function ContactEditor({ id }: { id: string }) {
   const setPersons = (persons: ContactPerson[]) => set({ persons });
   const setAddresses = (addresses: Address[]) => set({ addresses });
 
+  /** Altversion: „Diesen Kontakt als vCard herunterladen“ – gespeicherter Stand inkl. Kontaktbild. */
+  const exportVCard = async () => {
+    const c = ed.record;
+    if (!c) return;
+    try {
+      const org = c.kind === 'person' && c.organizationId ? await api.contacts.get(c.organizationId).then(contactListName, () => '') : '';
+      let photo: { mime: string; base64: string } | null = null;
+      if (c.photoFileId) {
+        const blob = await api.files.content(c.photoFileId);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let bin = '';
+        for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+        photo = { mime: blob.type || 'image/jpeg', base64: btoa(bin) };
+      }
+      const text = contactToVCard(c, { lookupLabel: (id) => lookups.find((l) => l.id === id)?.label ?? '', organizationName: org, photo });
+      const name = (contactListName(c) || 'kontakt').replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'kontakt';
+      downloadText(`${name}.vcf`, text, 'text/vcard;charset=utf-8');
+    } catch (e) {
+      notify.error('vCard-Export fehlgeschlagen', errorMessage(e));
+    }
+  };
   const save = async () => {
     const saved = await ed.save();
     if (saved && ed.isNew) navigate(href(`contacts/${saved.id}`, mod), { replace: true });
@@ -223,6 +248,7 @@ export function ContactEditor({ id }: { id: string }) {
                 navigate(href(`contacts/${c.id}`, mod));
               }}
             />
+            <IconButton icon={BookUser} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
             <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={() => setConfirmArchive(true)} />
           </>
         }
@@ -239,12 +265,7 @@ export function ContactEditor({ id }: { id: string }) {
       {/* Stammdaten */}
       <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Stammdaten">
         <div className="flex flex-col md:flex-row gap-6">
-          <div className="relative size-32 shrink-0 self-center md:self-start rounded-full bg-[var(--default)] grid place-items-center text-[var(--muted)]" aria-hidden>
-            {d.kind === 'organization' ? <Building2 size={48} /> : <User size={56} />}
-            <span className="absolute bottom-1 right-1 size-9 rounded-full bg-[var(--muted)] text-white grid place-items-center" title="Bild/Logo-Upload folgt mit Datei-Backend">
-              <Camera size={16} />
-            </span>
-          </div>
+          <ContactPhoto fileId={d.photoFileId} kind={d.kind} onChange={(id) => set({ photoFileId: id })} disabled={ro} />
           <div className="flex-1 min-w-0 space-y-3">
             <FormGrid cols={5}>
               <SelectField

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { ContactAvatar } from './ContactPhoto';
 
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
@@ -99,9 +100,13 @@ export function ContactsList() {
       }
       renderCard={(c) => (
         <div className="flex items-start gap-3">
-          <span className="size-10 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center shrink-0" aria-hidden>
-            {c.kind === 'organization' ? <Building2 size={18} /> : <User size={18} />}
-          </span>
+          {c.photoFileId ? (
+            <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={40} />
+          ) : (
+            <span className="size-10 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center shrink-0" aria-hidden>
+              {c.kind === 'organization' ? <Building2 size={18} /> : <User size={18} />}
+            </span>
+          )}
           <span className="min-w-0">
             <span className="block font-semibold truncate">{contactListName(c)}</span>
             <span className="block text-sm text-[var(--muted)] truncate">{primaryChannel(c, ['email']) || '–'}</span>

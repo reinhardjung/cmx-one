@@ -11,3 +11,4 @@ export * from './pdf/qr';
 export * from './pdf/payment';
 export * from './portability/zip';
 export * from './portability/tables';
+export * from './vcard';
