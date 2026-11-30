@@ -77,8 +77,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☐ |
-| 5.2 | Zeiterfassung mit Korrektur | A | ◐ |
-| 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☐ |
+| 5.2 | Zeiterfassung mit Korrektur | A | ☑ Zeitbuchungen je Aufgabe |
+| 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ◐ ohne Durchlauf-/Wartezeit |
 | 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |
 | 5.5 | Dateien aus CMX Files verknüpfen | A | ◐ |
 | 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ◐ |

@@ -469,6 +469,10 @@ const task = (n: number, title: string, status: Task['status'], prio: Task['prio
   progress: status === 'done' ? 100 : 0,
   responsibleUserId: resp,
   timeSpentMinutes: 0,
+  parentTaskId: null,
+  isMilestone: false,
+  dependsOnIds: [],
+  timeEntries: [],
 });
 export const tasks: Task[] = [
   task(1, 'Inhalte migrieren', 'open', 'normal', PROJ.website, '2026-11-20', '2026-11-30', USER_ADMIN),

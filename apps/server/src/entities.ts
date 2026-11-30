@@ -614,8 +614,23 @@ export const tasks: EntityDef<Task, TaskInput> = {
   entity: 'task',
   module: 'tasks',
   table: 'task',
-  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false), ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
+  children: [
+    {
+      f: 'timeEntries',
+      table: 'task_time_entry',
+      fk: 'task_id',
+      position: 'position',
+      stampCreatedBy: 'created_by',
+      cols: [ID, date('date', 'entry_date', false), int('minutes', 'minutes', false), text('note', 'note'), ref('userId', 'user_id')],
+    },
+  ],
+  sets: [{ f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' }],
+  // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (Altversion)
+  prepare: (t) => (t.timeEntries?.length ? { time_spent_minutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}),
   listExpr: {
+    parent: `(SELECT p.title FROM task p WHERE p.id = t.parent_task_id)`,
+    parentTaskId: 't.parent_task_id::text',
     project: `(SELECT p.name FROM project p WHERE p.id = t.project_id)`,
     responsible: userNameOf('t.responsible_user_id'),
     status: labelExpr('t.status', TASK_STATUS_TEXT),
@@ -627,10 +642,35 @@ export const tasks: EntityDef<Task, TaskInput> = {
   titleExpr: 't.title',
   title: (t) => t.title,
   href: (id) => `#/tasks/${id}?module=projects`,
-  validate: (t) => {
+  async validate(t, existing, { tx }) {
     const e = required(!!t.title.trim(), 'title', 'Titel ist erforderlich.');
     if (t.progress < 0 || t.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
     if (t.timeSpentMinutes < 0) e.push({ field: 'timeSpentMinutes', message: 'Zeit darf nicht negativ sein.' });
+    t.timeEntries?.forEach((x, i) => {
+      if (!(x.minutes > 0 && x.minutes <= 1440)) e.push({ field: `timeEntries.${i}.minutes`, message: 'Dauer 1–1440 Minuten.' });
+    });
+    const id = existing?.id ?? null;
+    if (t.parentTaskId) {
+      if (t.parentTaskId === id) e.push({ field: 'parentTaskId', message: 'Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.' });
+      else if (id) {
+        // keine Zyklen: die übergeordnete Aufgabe darf nicht unter dieser Aufgabe liegen
+        const cyc = await tx.query(
+          `WITH RECURSIVE up(id, parent) AS (SELECT id, parent_task_id FROM task WHERE id = $1 UNION SELECT t.id, t.parent_task_id FROM task t JOIN up ON t.id = up.parent) SELECT 1 FROM up WHERE id = $2`,
+          [t.parentTaskId, id],
+        );
+        if (cyc.rowCount) e.push({ field: 'parentTaskId', message: 'Diese Zuordnung würde einen Kreis bilden.' });
+      }
+    }
+    if (t.dependsOnIds?.length) {
+      if (id && t.dependsOnIds.includes(id)) e.push({ field: 'dependsOnIds', message: 'Eine Aufgabe kann nicht von sich selbst abhängen.' });
+      else if (id) {
+        const cyc = await tx.query(
+          `WITH RECURSIVE req(id) AS (SELECT unnest($1::uuid[]) UNION SELECT d.requires_task_id FROM task_dependency d JOIN req ON d.task_id = req.id) SELECT 1 FROM req WHERE id = $2`,
+          [t.dependsOnIds, id],
+        );
+        if (cyc.rowCount) e.push({ field: 'dependsOnIds', message: 'Die Abhängigkeit würde einen Kreis bilden.' });
+      }
+    }
     return e;
   },
 };

@@ -1,5 +1,10 @@
-import type { ListQuery, ListResult, Priority, Project, ProjectInput, ProjectStatus, RecordMeta, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus } from '@cmx/contracts';
+import type { ListQuery, ListResult, Priority, Project, ProjectInput, ProjectStatus, RecordMeta, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus, TimeEntry } from '@cmx/contracts';
 import { DateField,
+  Checkbox,
+  Diamond,
+  GitBranch,
+  newId,
+  Trash2,
   Button,
   CalendarDays,
   CheckCheck,
@@ -523,8 +528,16 @@ export function TaskEditor({ id }: { id: string }) {
     progress: 0,
     responsibleUserId: session.user.id,
     timeSpentMinutes: 0,
+    parentTaskId: p.get('parent'),
+    isMilestone: false,
+    dependsOnIds: [],
+    timeEntries: [],
   }));
   const projectList = useProjects();
+  const [allTasks, setAllTasks] = useState<Task[]>([]);
+  useEffect(() => {
+    listAll(api.tasks, {}).then(setAllTasks, () => setAllTasks([]));
+  }, [api, ed.record?.version]);
   const ro = !can('tasks.write');
   const back = () => navigate(href(ret, mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -532,6 +545,16 @@ export function TaskEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  const children = allTasks.filter((x) => ed.record && x.parentTaskId === ed.record.id);
+  // Nachfahren dürfen nicht übergeordnete Aufgabe werden (keine Kreise)
+  const descendantIds = new Set<string>();
+  if (ed.record) {
+    const stack = [ed.record.id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      for (const x of allTasks) if (x.parentTaskId === cur && !descendantIds.has(x.id)) (descendantIds.add(x.id), stack.push(x.id));
+    }
+  }
   return (
     <div className="pb-6" data-testid="task-editor">
       <EditorHeader
@@ -559,8 +582,78 @@ export function TaskEditor({ id }: { id: string }) {
               <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
               <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
               <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+              <SelectField
+                label="Übergeordnete Aufgabe"
+                placeholder="Keine"
+                value={d.parentTaskId}
+                onChange={(v) => set({ parentTaskId: v })}
+                options={allTasks.filter((x) => x.id !== ed.record?.id && !descendantIds.has(x.id)).map((x) => ({ value: x.id, label: x.title }))}
+                error={ed.fieldErrors.parentTaskId}
+                isDisabled={ro}
+                data-testid="task-parent"
+              />
+              <div className="sm:pt-7">
+                <Checkbox label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
+              </div>
             </FormGrid>
           </SectionCard>
+          {/* Altversion „Erforderliche Aufgabe“ */}
+          <SectionCard title="Abhängigkeiten" icon={GitBranch}>
+            {d.dependsOnIds.length ? (
+              <ul className="space-y-1 mb-3" data-testid="task-dependencies">
+                {d.dependsOnIds.map((rid) => {
+                  const t = allTasks.find((x) => x.id === rid);
+                  return (
+                    <li key={rid} className="flex items-center gap-2 text-sm">
+                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${rid}`, mod))}>
+                        {t?.title ?? 'Aufgabe nicht verfügbar'}
+                      </button>
+                      {t ? <StatusChip tone={t.status === 'done' ? 'success' : 'warning'}>{TASK_STATUS[t.status].label}</StatusChip> : null}
+                      {!ro ? <IconButton icon={Trash2} size="sm" label="Abhängigkeit entfernen" onPress={() => set({ dependsOnIds: d.dependsOnIds.filter((x) => x !== rid) })} tooltip={false} /> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--muted)] mb-3">Keine Abhängigkeiten.</p>
+            )}
+            {!ro ? (
+              <SelectField
+                label="Erforderliche Aufgabe hinzufügen"
+                placeholder="Erforderliche Aufgabe wählen"
+                value={null}
+                onChange={(v) => v && set({ dependsOnIds: [...d.dependsOnIds, v] })}
+                options={allTasks.filter((x) => x.id !== ed.record?.id && !d.dependsOnIds.includes(x.id)).map((x) => ({ value: x.id, label: x.title }))}
+                error={ed.fieldErrors.dependsOnIds}
+                data-testid="task-add-dependency"
+              />
+            ) : null}
+          </SectionCard>
+          {!ed.isNew ? (
+            <SectionCard
+              title="Unteraufgaben"
+              icon={ListChecks}
+              onAdd={ro ? undefined : () => navigate(href('tasks/new', mod, { parent: ed.record!.id, ...(d.projectId ? { project: d.projectId } : {}), return: `tasks/${ed.record!.id}` }))}
+              addLabel="Unteraufgabe hinzufügen"
+            >
+              {children.length ? (
+                <ul className="divide-y divide-[var(--separator)]" data-testid="task-children">
+                  {children.map((c) => (
+                    <li key={c.id} className="py-1.5 flex items-center gap-2 text-sm">
+                      {c.isMilestone ? <Diamond size={14} className="text-[var(--accent)] shrink-0" aria-label="Meilenstein" /> : null}
+                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${c.id}`, mod))}>
+                        {c.title}
+                      </button>
+                      <StatusChip tone={c.status === 'done' ? 'success' : c.status === 'in_progress' ? 'accent' : 'neutral'}>{TASK_STATUS[c.status].label}</StatusChip>
+                      <span className="ml-auto"><MiniProgress value={c.progress} label={`Fortschritt ${c.title}`} /></span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--muted)]">Noch keine untergeordneten Einträge.</p>
+              )}
+            </SectionCard>
+          ) : null}
           <SectionCard title="Beschreibung">
             <TextArea label="Beschreibung" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           </SectionCard>
@@ -569,8 +662,30 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
-          <SectionCard title="Zeiterfassung" icon={Clock}>
-            <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
+          <SectionCard title="Zeiterfassung" icon={Clock} onAdd={ro ? undefined : () => set({ timeEntries: [...d.timeEntries, newTimeEntry(session.user.id)] })} addLabel="Arbeitszeit erfassen">
+            {d.timeEntries.length ? (
+              <div className="space-y-2" data-testid="time-entries">
+                {d.timeEntries.map((x, i) => {
+                  const up = (patch: Partial<TimeEntry>) => set({ timeEntries: d.timeEntries.map((y) => (y.id === x.id ? { ...y, ...patch } : y)) });
+                  return (
+                    <div key={x.id} className="rounded-lg border border-[var(--border)] p-2 space-y-2" data-testid="time-entry">
+                      <div className="grid grid-cols-[minmax(0,1fr)_96px_auto] gap-2 items-start">
+                        <DateField aria-label="Datum" value={x.date} onChange={(v) => up({ date: v || todayIso() })} disabled={ro} />
+                        <NumberField aria-label="Dauer (min)" value={x.minutes} onChange={(v) => up({ minutes: Math.max(0, Math.round(v ?? 0)) })} error={ed.fieldErrors[`timeEntries.${i}.minutes`]} disabled={ro} data-testid="time-minutes" />
+                        {!ro ? <IconButton icon={Trash2} size="sm" label="Zeitbuchung entfernen" onPress={() => set({ timeEntries: d.timeEntries.filter((y) => y.id !== x.id) })} tooltip={false} /> : <span />}
+                      </div>
+                      <UserField label="Person" value={x.userId} onChange={(v) => up({ userId: v })} disabled={ro} />
+                      <TextField aria-label="Notiz" placeholder="Notiz" value={x.note} onChange={(v) => up({ note: v })} disabled={ro} />
+                    </div>
+                  );
+                })}
+                <p className="text-sm font-semibold text-right" data-testid="time-total">
+                  Total {formatMinutes(d.timeEntries.reduce((s2, x) => s2 + (x.minutes || 0), 0))}
+                </p>
+              </div>
+            ) : (
+              <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} hint="Mit „+“ einzelne Arbeitszeiten erfassen; die Summe ersetzt dann diesen Wert." disabled={ro} />
+            )}
           </SectionCard>
         </div>
       </div>
@@ -581,6 +696,9 @@ export function TaskEditor({ id }: { id: string }) {
     return pid ? (projectList.find((x) => x.id === pid)?.name ?? '') : '';
   }
 }
+
+const newTimeEntry = (userId: string): TimeEntry => ({ id: newId(), date: todayIso(), minutes: 30, note: '', userId });
+const formatMinutes = (m: number) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 
 /** Alte Lesezeichen #/kanban und #/gantt: öffnen die Aufgabenliste in der passenden Ansicht. */
 export function TaskViewRedirect({ view }: { view: 'kanban' | 'timeline' }) {

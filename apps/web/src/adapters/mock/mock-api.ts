@@ -509,8 +509,51 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (t) => `#/tasks/${t.id}?module=projects`,
     searchKeys: ['title'],
     text: (t, k, st) =>
-      k === 'project' ? norm(st.collections.projects.find((p) => p.id === t.projectId)?.name) : k === 'responsible' ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName) : norm((t as unknown as AnyRecord)[k]),
-    validate: (t) => (t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
+      k === 'project'
+        ? norm(st.collections.projects.find((p) => p.id === t.projectId)?.name)
+        : k === 'responsible'
+          ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName)
+          : k === 'parent'
+            ? norm(st.collections.tasks.find((p) => p.id === t.parentTaskId)?.title)
+            : norm((t as unknown as AnyRecord)[k]),
+    // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (gleiche Regel wie das Backend)
+    prepare: (t) => (t.timeEntries.length ? { timeSpentMinutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}),
+    validate: (t, existing, st) => {
+      const e: FieldError[] = t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }];
+      t.timeEntries.forEach((x, i) => {
+        if (!(x.minutes > 0 && x.minutes <= 1440)) e.push({ field: `timeEntries.${i}.minutes`, message: 'Dauer 1–1440 Minuten.' });
+      });
+      const id = existing?.id;
+      const byId = new Map(st.collections.tasks.map((x) => [x.id, x]));
+      if (t.parentTaskId && id) {
+        if (t.parentTaskId === id) e.push({ field: 'parentTaskId', message: 'Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.' });
+        else {
+          for (let cur = byId.get(t.parentTaskId), n = 0; cur && n < 1000; cur = cur.parentTaskId ? byId.get(cur.parentTaskId) : undefined, n++)
+            if (cur.id === id) {
+              e.push({ field: 'parentTaskId', message: 'Diese Zuordnung würde einen Kreis bilden.' });
+              break;
+            }
+        }
+      }
+      if (id && t.dependsOnIds.length) {
+        if (t.dependsOnIds.includes(id)) e.push({ field: 'dependsOnIds', message: 'Eine Aufgabe kann nicht von sich selbst abhängen.' });
+        else {
+          const seen = new Set<string>();
+          const stack = [...t.dependsOnIds];
+          while (stack.length) {
+            const cur = stack.pop()!;
+            if (cur === id) {
+              e.push({ field: 'dependsOnIds', message: 'Die Abhängigkeit würde einen Kreis bilden.' });
+              break;
+            }
+            if (seen.has(cur)) continue;
+            seen.add(cur);
+            stack.push(...(byId.get(cur)?.dependsOnIds ?? []));
+          }
+        }
+      }
+      return e;
+    },
   });
   const tickets = resource<Ticket, TicketInput>({
     entity: 'ticket',

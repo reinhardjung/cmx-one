@@ -697,3 +697,31 @@ test('Altversion: Artikelbild, Grössen/Farben aus Nachschlagetabelle, Artikel-D
   await page.getByRole('link', { name: 'Wartung' }).click();
   await expect(page.getByTestId('article-image-preview')).toBeVisible();
 });
+
+test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unteraufgabe', async ({ page }) => {
+  await boot(page, 'tasks?module=projects');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Inhalte migrieren' }).click();
+  await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
+  const zeit = page.locator('[data-section="Zeiterfassung"]');
+  await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
+  await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
+  await page.getByTestId('time-minutes').nth(0).fill('90');
+  await page.getByTestId('time-minutes').nth(1).fill('45');
+  await expect(page.getByTestId('time-total')).toHaveText('Total 2 h 15 min');
+  await page.getByTestId('task-add-dependency').click();
+  await page.getByRole('option', { name: 'Rollen abstimmen' }).click();
+  await expect(page.getByTestId('task-dependencies')).toContainText('Rollen abstimmen');
+  await page.getByTestId('task-milestone').click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  // Unteraufgabe über „+“ anlegen
+  await page.locator('[data-section="Unteraufgaben"]').getByRole('button', { name: 'Unteraufgabe hinzufügen' }).first().click();
+  await page.getByTestId('task-title').fill('Bilder übertragen');
+  await expect(page.getByTestId('task-parent')).toContainText('Inhalte migrieren');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Zurück zur Liste' }).first().click();
+  await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
+  await expect(page.getByTestId('task-children')).toContainText('Bilder übertragen');
+});

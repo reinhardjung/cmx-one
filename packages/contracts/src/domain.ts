@@ -592,6 +592,15 @@ export interface Project extends RecordMeta {
 }
 export type ProjectInput = Omit<Project, keyof RecordMeta>;
 
+/** Altversion „Arbeitszeit erfassen“: Zeitbuchung je Person und Tag. */
+export interface TimeEntry {
+  id: Id;
+  date: IsoDate;
+  minutes: number;
+  note: string;
+  userId: Id | null;
+}
+
 export interface Task extends RecordMeta {
   title: string;
   description: string;
@@ -602,7 +611,15 @@ export interface Task extends RecordMeta {
   dueDate: IsoDate | null;
   progress: number;
   responsibleUserId: Id | null;
+  /** Summe der Zeitbuchungen; ohne Buchungen manuell erfasst */
   timeSpentMinutes: number;
+  /** Altversion „Unteraufgaben“: übergeordnete Aufgabe */
+  parentTaskId: Id | null;
+  /** Altversion „Aufgaben und Meilensteine“ */
+  isMilestone: boolean;
+  /** Altversion „Erforderliche Aufgabe“ (Abhängigkeiten) */
+  dependsOnIds: Id[];
+  timeEntries: TimeEntry[];
 }
 export type TaskInput = Omit<Task, keyof RecordMeta>;
 

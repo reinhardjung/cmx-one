@@ -115,6 +115,7 @@ export {
   User,
   UserRound,
   Users,
+  Diamond,
   GitMerge,
   Video,
   VideoOff,
