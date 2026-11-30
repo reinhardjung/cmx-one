@@ -86,9 +86,11 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('open-lookups').click();
   await expect(page.getByTestId('lookup-values').getByText('premium', { exact: true })).toHaveCount(1);
-  // Duplikat über die Verwaltung wird abgewiesen
+  // Duplikat über die Verwaltung: sofort markiert und beim Anlegen abgewiesen
+  await page.getByTestId('lookup-add').click();
   await page.getByTestId('lookup-new').fill('PREMIUM');
-  await page.getByRole('button', { name: 'Anlegen', exact: true }).click();
+  await expect(page.getByTestId('lookup-new-row')).toContainText('existiert bereits');
+  await page.getByTestId('lookup-new-row').getByLabel('Anlegen').click();
   await expect(page.getByTestId('lookup-error')).toContainText('existiert bereits');
 });
 

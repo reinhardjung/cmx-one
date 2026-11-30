@@ -1,4 +1,4 @@
-import type { AuditEntry, ExportScope, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
+import type { AuditEntry, ExportScope, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
   Archive,
   Button,
@@ -27,6 +27,7 @@ import {
   type ColumnState,
   type MenuAction,
   type TableQueryState,
+  type LucideIcon,
   useIsNarrow,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -69,6 +70,24 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   hideToolbar?: boolean;
   /** Seitenkopf unterdrücken, wenn die Liste in eine Seite mit eigenem Kopf eingebettet ist. */
   hideHeader?: boolean;
+  /** Zusätzliche Ansichten im Umschalter (Kanban, Zeitleiste) – gleiche Seite, gleiche Filter. */
+  views?: ListExtraView[];
+  /** Links in der Werkzeugleiste, z. B. Schalter „Nur meine“. */
+  toolbarStart?: ReactNode;
+}
+
+export interface ListExtraViewContext {
+  /** Aktive Filter (Spaltenfilter der Liste + feste Filter der Seite). */
+  filters: Record<string, string>;
+  reloadKey: unknown;
+  reload: () => void;
+}
+
+export interface ListExtraView {
+  key: Extract<ListView, 'kanban' | 'timeline'>;
+  label: string;
+  icon: LucideIcon;
+  render: (ctx: ListExtraViewContext) => ReactNode;
 }
 
 /** Listenseite nach Referenz „Kontakte“: Kopf, Werkzeugleiste, Spaltenfilter, Auswahl, Zeilenmenü, Pagination. */
@@ -85,8 +104,12 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const [importOpen, setImportOpen] = useState(false);
   const [confirm, setConfirm] = useState<T | null>(null);
   const [busy, setBusy] = useState(false);
-  const view = prefs.listView[p.listKey] ?? 'list';
   const narrow = useIsNarrow();
+  const savedView = prefs.listView[p.listKey] ?? 'list';
+  const extra = narrow ? undefined : p.views?.find((v) => v.key === savedView);
+  const view: 'list' | 'grid' = savedView === 'grid' ? 'grid' : 'list';
+  const setView = (v: ListView) => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: v } });
+  const [extraTick, setExtraTick] = useState(0);
   const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(p.columns, prefs.listColumns[p.listKey]), [p.columns, prefs.listColumns, p.listKey]);
 
@@ -156,6 +179,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       {importOpen ? (p.importPanel ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
+          {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
           {p.hideHeader && p.onNew && write ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
           {p.backup || p.importPanel ? (
             <IconButton
@@ -208,13 +232,19 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
           {narrow ? null : (
             <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Ansicht">
-              <IconButton icon={List} label="Listenansicht" isActive={view === 'list'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'list' } })} size="sm" data-testid="tb-view-list" />
-              <IconButton icon={LayoutGrid} label="Kachelansicht" isActive={view === 'grid'} onPress={() => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: 'grid' } })} size="sm" data-testid="tb-view-grid" />
+              <IconButton icon={List} label="Listenansicht" isActive={!extra && view === 'list'} onPress={() => setView('list')} size="sm" data-testid="tb-view-list" />
+              <IconButton icon={LayoutGrid} label="Kachelansicht" isActive={!extra && view === 'grid'} onPress={() => setView('grid')} size="sm" data-testid="tb-view-grid" />
+              {(p.views ?? []).map((v) => (
+                <IconButton key={v.key} icon={v.icon} label={`${v.label}-Ansicht`} isActive={extra?.key === v.key} onPress={() => setView(v.key)} size="sm" data-testid={`tb-view-${v.key}`} />
+              ))}
             </div>
           )}
           <IconButton icon={Columns3} label="Spalten konfigurieren" variant="outline" onPress={() => setColsOpen(true)} data-testid="tb-columns" />
         </Toolbar>
       )}
+      {extra ? (
+        <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1) })}</div>
+      ) : (
       <DataTable<T>
         listKey={p.listKey}
         caption={text.title}
@@ -245,6 +275,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           )
         }
       />
+      )}
       <ColumnConfigDialog open={colsOpen} onClose={() => setColsOpen(false)} columns={p.columns} state={columnState} onSave={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })} />
       <ConfirmDialog
         open={!!confirm}

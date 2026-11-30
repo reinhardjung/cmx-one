@@ -1,4 +1,4 @@
-import type { Priority, Project, ProjectInput, ProjectStatus, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus } from '@cmx/contracts';
+import type { ListQuery, ListResult, Priority, Project, ProjectInput, ProjectStatus, RecordMeta, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus } from '@cmx/contracts';
 import { DateField,
   Button,
   CalendarDays,
@@ -6,7 +6,6 @@ import { DateField,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Dialog,
   EditorHeader,
   ErrorState,
   FolderKanban,
@@ -28,20 +27,25 @@ import { DateField,
   TextField,
   todayIso,
   useFormat,
-  Checkbox,
   cx,
+  Columns3,
+  GanttChart,
+  ListChecks,
+  SwitchField,
+  Tabs,
   type ColumnDef,
   type Tone,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
-import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
-import { ResourceListPage } from '../shared/ResourceListPage';
-import { useEditor } from '../shared/useEditor';
+import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
+import { stripMeta, useEditor } from '../shared/useEditor';
+import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 
 export const PROJECT_STATUS: Record<ProjectStatus, { label: string; tone: Tone }> = {
   planned: { label: 'Geplant', tone: 'neutral' },
@@ -62,14 +66,47 @@ export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone }> 
   closed: { label: 'Abgeschlossen', tone: 'success' },
 };
 
+/* ======================================================================= Gemeinsam: Status-Tabs, „Nur meine“ */
+
+/** „Nur meine“ als Schalter in der Werkzeugleiste (Designentscheid 30.11.2026, ersetzt die Filterzeile). */
+function OnlyMine({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <span data-testid="filter-only-mine">
+      <SwitchField label="Nur meine" checked={value} onChange={onChange} />
+    </span>
+  );
+}
+
+/** Anzahl je Status für die Reiter (ein leichter Abruf je Status). */
+function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown) {
+  const { value } = useLoad(async () => {
+    const all = await svc.list({ page: 1, pageSize: 1, filters: base });
+    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, status: k } })));
+    return { all: all.total, ...Object.fromEntries(keys.map((k, i) => [k, per[i]!.total])) } as Record<K | 'all', number>;
+  }, [svc, JSON.stringify(base), reloadKey]);
+  return value;
+}
+
+const saveStatus = async <T extends RecordMeta & { status: string; progress: number }>(svc: { save(c: { id: string; expectedVersion: number; data: never }): Promise<unknown> }, r: T, status: string) => {
+  const data = stripMeta(r) as unknown as Record<string, unknown>;
+  await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, status, progress: status === 'done' ? 100 : r.progress } as never });
+};
+
 /* ======================================================================= Projekte */
 
 export function ProjectsList() {
-  const { api } = useApp();
+  const { api, session } = useApp();
+  const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
   const contacts = useContactOptions();
+  const [tab, setTab] = useState<ProjectStatus | 'all'>('all');
+  const [mine, setMine] = useState(false);
+  const [k, setK] = useState(0);
+  const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
+  const counts = useStatusCounts(api.projects, Object.keys(PROJECT_STATUS) as ProjectStatus[], base, k);
+  const open = (p: Project) => navigate(href(`projects/${p.id}`, mod));
   const columns: ColumnDef<Project>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (p) => p.name },
     { key: 'status', label: 'Status', width: 140, render: (p) => <StatusChip tone={PROJECT_STATUS[p.status].tone}>{PROJECT_STATUS[p.status].label}</StatusChip> },
@@ -77,6 +114,15 @@ export function ProjectsList() {
     { key: 'progress', label: 'Fortschritt', width: 140, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => <DueDate value={p.dueDate} done={p.status === 'done'} /> },
     { key: 'customer', label: 'Kunde', width: 170, render: (p) => contacts.find((c) => c.value === p.contactId)?.label ?? '' },
+  ];
+  const views: ListExtraView[] = [
+    {
+      key: 'kanban',
+      label: 'Kanban',
+      icon: Columns3,
+      render: (ctx) => <ProjectKanban filters={ctx.filters} reloadKey={ctx.reloadKey} onChanged={() => (ctx.reload(), setK((x) => x + 1))} onOpen={open} onAdd={(st) => navigate(href('projects/new', mod, { status: st }))} canWrite={can('projects.write')} />,
+    },
+    { key: 'timeline', label: 'Zeitleiste', icon: GanttChart, render: (ctx) => <ProjectTimeline filters={ctx.filters} reloadKey={ctx.reloadKey} mod={mod} /> },
   ];
   return (
     <ResourceListPage<Project>
@@ -89,9 +135,112 @@ export function ProjectsList() {
       columns={columns}
       rowLabel={(p) => p.name}
       defaultSort={{ field: 'name', direction: 'asc' }}
-      onOpen={(p) => navigate(href(`projects/${p.id}`, mod))}
+      onOpen={open}
       onNew={() => navigate(href('projects/new', mod))}
+      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: tab }) }}
+      reloadKey={`${tab}-${mine}-${k}`}
+      toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
+      views={views}
+      above={
+        <div className="mb-3 -mt-2">
+          <Tabs
+            label="Projektstatus"
+            selected={tab}
+            onChange={setTab}
+            tabs={[{ key: 'all' as const, label: 'Alle', count: counts?.all }, ...(Object.keys(PROJECT_STATUS) as ProjectStatus[]).map((st) => ({ key: st, label: PROJECT_STATUS[st].label, count: counts?.[st] }))]}
+          />
+        </div>
+      }
+      renderCard={(p) => (
+        <span className="block min-w-0">
+          <span className="flex items-center gap-2">
+            <span className="font-semibold truncate flex-1">{p.name}</span>
+            <StatusChip tone={PROJECT_STATUS[p.status].tone}>{PROJECT_STATUS[p.status].label}</StatusChip>
+          </span>
+          <span className="block text-sm text-[var(--muted)] truncate">{contacts.find((c) => c.value === p.contactId)?.label ?? ''}</span>
+          <span className="block mt-2"><MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /></span>
+        </span>
+      )}
     />
+  );
+}
+
+function ProjectKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (p: Project) => void; onAdd: (s: ProjectStatus) => void; canWrite: boolean }) {
+  const { api } = useApp();
+  const userName = useUserName();
+  const contacts = useContactOptions();
+  const { value, status, error, reload } = useLoad(() => listAll(api.projects, filters), [api, JSON.stringify(filters), reloadKey]);
+  if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
+  return (
+    <KanbanBoard<Project, ProjectStatus>
+      label="Projekte nach Status"
+      columns={(Object.keys(PROJECT_STATUS) as ProjectStatus[]).map((k) => ({ key: k, ...PROJECT_STATUS[k] }))}
+      items={value}
+      statusOf={(p) => p.status}
+      title={(p) => p.name}
+      canWrite={canWrite}
+      onOpen={onOpen}
+      onAdd={onAdd}
+      onMove={async (p, to) => {
+        try {
+          await saveStatus(api.projects as never, p, to);
+          notify.success(`„${p.name}“ → ${PROJECT_STATUS[to].label}`);
+          onChanged();
+        } catch (e) {
+          notify.error('Verschieben fehlgeschlagen', errorMessage(e));
+        }
+      }}
+      renderCard={(p) => (
+        <>
+          <span className="font-semibold">{p.name}</span>
+          <span className="text-xs text-[var(--muted)] truncate">{contacts.find((c) => c.value === p.contactId)?.label ?? ''}</span>
+          <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} />
+          <span className="flex items-center gap-2 text-xs">
+            <DueDate value={p.dueDate} done={p.status === 'done'} />
+            <span className="flex-1" />
+            <Initials name={userName(p.responsibleUserId)} />
+          </span>
+        </>
+      )}
+    />
+  );
+}
+
+function ProjectTimeline({ filters, reloadKey, mod }: { filters: Record<string, string>; reloadKey: unknown; mod: string }) {
+  const { api } = useApp();
+  const userName = useUserName();
+  const { value, status, error, reload } = useLoad(async () => {
+    const [projects, tasks] = await Promise.all([listAll(api.projects, filters), listAll(api.tasks, {})]);
+    return { projects, tasks };
+  }, [api, JSON.stringify(filters), reloadKey]);
+  if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
+  const rows: TimelineRow[] = value.projects.map((p) => ({
+    id: p.id,
+    title: p.name,
+    sub: userName(p.responsibleUserId),
+    start: p.startDate,
+    end: p.dueDate,
+    progress: p.progress,
+    done: p.status === 'done',
+    open: () => navigate(href(`projects/${p.id}`, mod)),
+    children: value.tasks
+      .filter((t) => t.projectId === p.id)
+      .map((t) => ({ id: t.id, title: t.title, sub: userName(t.responsibleUserId), start: t.startDate, end: t.dueDate, progress: t.progress, done: t.status === 'done', open: () => navigate(href(`tasks/${t.id}`, mod, { return: 'projects' })) })),
+  }));
+  return <Timeline rows={rows} label="Zeitleiste der Projekte" nameHeader="Projekt / Aufgabe" />;
+}
+
+function Initials({ name }: { name: string }) {
+  const ini = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+  return (
+    <span className="size-6 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] text-[11px] font-semibold grid place-items-center" title={name} aria-label={name}>
+      {ini || '–'}
+    </span>
   );
 }
 
@@ -100,7 +249,8 @@ export function ProjectEditor({ id }: { id: string }) {
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: 'planned', progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
+  const initialStatus = (route.params.get('status') as ProjectStatus | null) ?? 'planned';
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: PROJECT_STATUS[initialStatus] ? initialStatus : 'planned', progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
   const ro = !can('projects.write');
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -140,6 +290,7 @@ export function ProjectEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          {ed.record ? <ProjectTasksCard projectId={ed.record.id} mod={mod} canWrite={!ro && can('tasks.write')} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
         </div>
       </div>
@@ -147,86 +298,74 @@ export function ProjectEditor({ id }: { id: string }) {
   );
 }
 
-/* ======================================================================= Aufgaben-Kopf (gemeinsam) */
+/** Aufgaben des Projekts im Projekt-Editor, „+“ legt eine Aufgabe in diesem Projekt an. */
+function ProjectTasksCard({ projectId, mod, canWrite }: { projectId: string; mod: string; canWrite: boolean }) {
+  const { api } = useApp();
+  const { value } = useLoad(() => listAll(api.tasks, { projectId }), [api, projectId]);
+  return (
+    <SectionCard title="Aufgaben" onAdd={canWrite ? () => navigate(href('tasks/new', mod, { project: projectId, return: `projects/${projectId}` })) : undefined} addLabel="Aufgabe in diesem Projekt anlegen">
+      {!value ? null : value.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Aufgaben.</p> : null}
+      <ul className="space-y-1.5">
+        {(value ?? []).map((t) => (
+          <li key={t.id}>
+            <a href={href(`tasks/${t.id}`, mod, { return: `projects/${projectId}` })} className="flex items-center gap-2 text-sm hover:text-[var(--accent)]">
+              <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip>
+              <span className="truncate flex-1">{t.title}</span>
+              <DueDate value={t.dueDate} done={t.status === 'done'} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
+  );
+}
+
+/* ======================================================================= Aufgaben: Filter (Kalender) */
 
 interface TaskFilters {
-  group: string;
-  archived: boolean;
-  priority: string;
   user: string;
   project: string;
 }
 
-function useTaskData(reloadKey: unknown, includeArchived: boolean) {
+function useTaskData(reloadKey: unknown) {
   const { api } = useApp();
   return useLoad(async () => {
-    const [t, p] = await Promise.all([api.tasks.list({ page: 1, pageSize: 1000, includeArchived }), api.projects.list({ page: 1, pageSize: 1000 })]);
-    return { tasks: t.items, projects: p.items };
-  }, [api, reloadKey, includeArchived]);
+    const [t, p] = await Promise.all([listAll(api.tasks, {}), listAll(api.projects, {})]);
+    return { tasks: t, projects: p };
+  }, [api, reloadKey]);
 }
 
-function TaskHeader({ tasks, projects, filters, setFilters, compact }: { tasks: Task[]; projects: Project[]; filters: TaskFilters; setFilters: (f: TaskFilters) => void; compact?: boolean }) {
-  const { users, session } = useApp();
-  const label = useLookupLabel();
-  const groups = Array.from(new Set(projects.map((p) => p.groupId).filter(Boolean))) as string[];
-  const upcoming = tasks.filter((t) => t.status !== 'done').sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
-  const minutes = tasks.reduce((s, t) => s + t.timeSpentMinutes, 0);
+/** Kalender: dieselben Bedienelemente wie in den Listen (Schalter „Nur meine“, Projekt) statt Kennzahlen und Filterzeile. */
+function TaskFilterBar({ projects, filters, setFilters }: { projects: Project[]; filters: TaskFilters; setFilters: (f: TaskFilters) => void }) {
+  const { session } = useApp();
   return (
-    <>
-      <div className="cmx-card p-4 mb-4">
-        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
-          <StatTile value={projects.filter((p) => p.status !== 'done').length} label="Aktive Projekte" icon={FolderKanban} />
-          <StatTile value={upcoming.length} label="Offene Aufgaben" icon={Headset} />
-          <StatTile value={tasks.filter((t) => t.status === 'done').length} label="Abgeschlossen" icon={CheckCheck} />
-          <StatTile value={`${minutes} min`} label="Erfasste Arbeitszeit" icon={Clock} />
-        </div>
-        {!compact ? (
-          <div className="cmx-card p-4 mt-4 shadow-none">
-            <h2 className="font-semibold pb-2 border-b border-[var(--border)]">Anstehende Aufgaben</h2>
-            {upcoming.length === 0 ? <p className="text-sm text-[var(--muted)] mt-2">Keine anstehenden Aufgaben.</p> : null}
-            <ul className="mt-2 space-y-2">
-              {upcoming.slice(0, 4).map((t) => (
-                <li key={t.id} className="flex justify-between gap-2 text-sm">
-                  <span>
-                    <span className="font-medium block">{t.title}</span>
-                    <span className="text-xs text-[var(--muted)]">{TASK_STATUS[t.status].label}</span>
-                  </span>
-                  <span className="text-xs">
-                    <DueDate value={t.dueDate} done={t.status === 'done'} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-end gap-3 mb-4" role="group" aria-label="Filter">
-        <SelectField aria-label="Gruppe" className="w-44" placeholder="Alle Gruppen" value={filters.group || null} onChange={(v) => setFilters({ ...filters, group: v ?? '' })} options={groups.map((g) => ({ value: g, label: label(g) }))} />
-        <Checkbox label="Archivierte anzeigen" checked={filters.archived} onChange={(v) => setFilters({ ...filters, archived: v })} />
-        <SelectField aria-label="Priorität" className="w-44" placeholder="Alle Prioritäten" value={filters.priority || null} onChange={(v) => setFilters({ ...filters, priority: v ?? '' })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value, label: l }))} />
-        <Checkbox label="Nur meine" checked={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} data-testid="filter-only-mine" />
-        <SelectField aria-label="Benutzer" className="w-44" placeholder="Alle Benutzer" value={filters.user || null} onChange={(v) => setFilters({ ...filters, user: v ?? '' })} options={users.map((u) => ({ value: u.id, label: u.displayName }))} />
-        <SelectField aria-label="Projekt" className="w-44" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
-      </div>
-    </>
+    <div className="flex flex-wrap items-center gap-3 mb-4" role="group" aria-label="Filter">
+      <OnlyMine value={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} />
+      <SelectField aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+    </div>
   );
 }
 
-const applyFilters = (tasks: Task[], projects: Project[], f: TaskFilters) =>
-  tasks.filter((t) => (!f.priority || t.priority === f.priority) && (!f.user || t.responsibleUserId === f.user) && (!f.project || t.projectId === f.project) && (!f.group || projects.find((p) => p.id === t.projectId)?.groupId === f.group));
+const applyFilters = (tasks: Task[], f: TaskFilters) => tasks.filter((t) => (!f.user || t.responsibleUserId === f.user) && (!f.project || t.projectId === f.project));
 
-const EMPTY_FILTERS: TaskFilters = { group: '', archived: false, priority: '', user: '', project: '' };
+const EMPTY_FILTERS: TaskFilters = { user: '', project: '' };
 
-/* ======================================================================= Aufgabenliste */
+/* ======================================================================= Aufgaben */
 
 export function TasksPage() {
-  const { api } = useApp();
+  const { api, session } = useApp();
+  const can = useCan();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
   const projects = useProjects();
+  const [tab, setTab] = useState<TaskStatus | 'all'>('all');
+  const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
-  const [edit, setEdit] = useState<Task | 'new' | null>(null);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const data = useTaskData(k, filters.archived);
+  const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
+  const counts = useStatusCounts(api.tasks, Object.keys(TASK_STATUS) as TaskStatus[], base, k);
+  const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
+  const open = (t: Task) => navigate(href(`tasks/${t.id}`, mod));
   const columns: ColumnDef<Task>[] = [
     {
       key: 'title',
@@ -236,7 +375,7 @@ export function TasksPage() {
       render: (t) => (
         <span>
           {t.title}
-          <span className="block text-xs text-[var(--muted)] font-normal">{projects.find((p) => p.id === t.projectId)?.name ?? ''}</span>
+          <span className="block text-xs text-[var(--muted)] font-normal">{projectName(t.projectId)}</span>
         </span>
       ),
     },
@@ -244,179 +383,213 @@ export function TasksPage() {
     { key: 'responsible', label: 'Verantwortlich', width: 160, render: (t) => userName(t.responsibleUserId) },
     { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
     { key: 'priority', label: 'Priorität', width: 120, render: (t) => PRIORITY[t.priority] },
-    { key: 'project', label: 'Projekt', width: 160, render: (t) => projects.find((p) => p.id === t.projectId)?.name ?? '–' },
+    { key: 'project', label: 'Projekt', width: 160, render: (t) => projectName(t.projectId) || '–' },
+  ];
+  const views: ListExtraView[] = [
+    {
+      key: 'kanban',
+      label: 'Kanban',
+      icon: Columns3,
+      render: (ctx) => <TaskKanban filters={ctx.filters} reloadKey={ctx.reloadKey} onChanged={() => (ctx.reload(), setK((x) => x + 1))} onOpen={open} onAdd={(st) => navigate(href('tasks/new', mod, { status: st }))} canWrite={can('tasks.write')} projectName={projectName} />,
+    },
+    { key: 'timeline', label: 'Zeitleiste', icon: GanttChart, render: (ctx) => <TaskTimeline filters={ctx.filters} reloadKey={ctx.reloadKey} mod={mod} /> },
   ];
   return (
-    <>
-      <PageHeader title={PAGE_TEXT.tasks!.title} subtitle={PAGE_TEXT.tasks!.subtitle} onAdd={() => setEdit('new')} />
-      {data.value ? <TaskHeader tasks={data.value.tasks} projects={data.value.projects} filters={filters} setFilters={setFilters} /> : null}
-      <div>
-        <ResourceListPage<Task>
-          listKey="tasks"
-          hideHeader
-          pageKey="tasks"
-          perm="tasks"
-          entity="task"
-          backup="tasks"
-          service={api.tasks}
-          columns={columns}
-          rowLabel={(t) => t.title}
-          onOpen={(t) => setEdit(t)}
-          baseFilters={{ ...(filters.priority ? { priority: filters.priority } : {}), ...(filters.user ? { responsibleUserId: filters.user } : {}), ...(filters.project ? { projectId: filters.project } : {}) }}
-          reloadKey={`${k}-${JSON.stringify(filters)}`}
-          headerBadge={null}
-        />
-      </div>
-      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
-    </>
+    <ResourceListPage<Task>
+      listKey="tasks"
+      pageKey="tasks"
+      perm="tasks"
+      entity="task"
+      backup="tasks"
+      service={api.tasks}
+      columns={columns}
+      rowLabel={(t) => t.title}
+      onOpen={open}
+      onNew={() => navigate(href('tasks/new', mod))}
+      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: tab }) }}
+      reloadKey={`${tab}-${mine}-${k}`}
+      toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
+      views={views}
+      defaultSort={{ field: 'dueDate', direction: 'asc' }}
+      above={
+        <div className="mb-3 -mt-2">
+          <Tabs
+            label="Aufgabenstatus"
+            selected={tab}
+            onChange={setTab}
+            tabs={[{ key: 'all' as const, label: 'Alle', count: counts?.all }, ...(Object.keys(TASK_STATUS) as TaskStatus[]).map((st) => ({ key: st, label: TASK_STATUS[st].label, count: counts?.[st] }))]}
+          />
+        </div>
+      }
+      renderCard={(t) => (
+        <span className="block min-w-0">
+          <span className="flex items-center gap-2">
+            <span className="font-semibold truncate flex-1">{t.title}</span>
+            <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip>
+          </span>
+          <span className="block text-sm text-[var(--muted)] truncate">{projectName(t.projectId)}</span>
+          <span className="flex items-center gap-2 text-xs mt-2">
+            <DueDate value={t.dueDate} done={t.status === 'done'} />
+            <span className="flex-1" />
+            <Initials name={userName(t.responsibleUserId)} />
+          </span>
+        </span>
+      )}
+    />
   );
 }
 
-export function TaskDialog({ value, onNew, onClose, onSaved, defaults }: { value: Task | 'new' | null; onNew?: () => void; onClose: () => void; onSaved: () => void; defaults?: Partial<TaskInput> }) {
+const PRIORITY_TONE: Record<Priority, Tone> = { low: 'success', normal: 'neutral', high: 'warning', urgent: 'danger' };
+
+function TaskKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite, projectName }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (t: Task) => void; onAdd: (s: TaskStatus) => void; canWrite: boolean; projectName: (id: string | null) => string }) {
+  const { api } = useApp();
+  const userName = useUserName();
+  const { value, status, error, reload } = useLoad(() => listAll(api.tasks, filters), [api, JSON.stringify(filters), reloadKey]);
+  if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
+  return (
+    <KanbanBoard<Task, TaskStatus>
+      label="Aufgaben nach Status"
+      columns={(Object.keys(TASK_STATUS) as TaskStatus[]).map((k) => ({ key: k, ...TASK_STATUS[k] }))}
+      items={value}
+      statusOf={(t) => t.status}
+      title={(t) => t.title}
+      canWrite={canWrite}
+      onOpen={onOpen}
+      onAdd={onAdd}
+      onMove={async (t, to) => {
+        try {
+          await saveStatus(api.tasks as never, t, to);
+          notify.success(`„${t.title}“ → ${TASK_STATUS[to].label}`);
+          onChanged();
+        } catch (e) {
+          notify.error('Verschieben fehlgeschlagen', errorMessage(e));
+        }
+      }}
+      renderCard={(t) => (
+        <>
+          <span className="flex items-center">
+            <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip>
+          </span>
+          <span className="font-semibold">{t.title}</span>
+          <span className="text-xs text-[var(--muted)] truncate">{projectName(t.projectId)}</span>
+          <span className="flex items-center gap-2 text-xs">
+            <CalendarDays size={12} aria-hidden className="text-[var(--muted)]" />
+            <DueDate value={t.dueDate} done={t.status === 'done'} />
+            <span className="flex-1" />
+            <Initials name={userName(t.responsibleUserId)} />
+          </span>
+        </>
+      )}
+    />
+  );
+}
+
+function TaskTimeline({ filters, reloadKey, mod }: { filters: Record<string, string>; reloadKey: unknown; mod: string }) {
+  const { api } = useApp();
+  const userName = useUserName();
+  const { value, status, error, reload } = useLoad(async () => {
+    const [tasks, projects] = await Promise.all([listAll(api.tasks, filters), listAll(api.projects, {})]);
+    return { tasks, projects };
+  }, [api, JSON.stringify(filters), reloadKey]);
+  if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
+  const toRow = (t: Task): TimelineRow => ({ id: t.id, title: t.title, sub: userName(t.responsibleUserId), start: t.startDate, end: t.dueDate, progress: t.progress, done: t.status === 'done', open: () => navigate(href(`tasks/${t.id}`, mod)) });
+  const rows: TimelineRow[] = [
+    ...value.projects
+      .filter((p) => value.tasks.some((t) => t.projectId === p.id))
+      .map((p) => ({ id: p.id, title: p.name, sub: 'Projekt', start: p.startDate, end: p.dueDate, progress: p.progress, done: p.status === 'done', open: () => navigate(href(`projects/${p.id}`, mod)), children: value.tasks.filter((t) => t.projectId === p.id).map(toRow) })),
+    ...value.tasks.filter((t) => !t.projectId).map(toRow),
+  ];
+  return <Timeline rows={rows} label="Zeitleiste der Aufgaben" nameHeader="Projekt / Aufgabe" />;
+}
+
+/** Aufgabe als eigene Seite wie der Kontakt-Editor (Designentscheid 30.11.2026, ersetzt den Dialog). */
+export function TaskEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();
-  const empty = (): TaskInput => ({ title: '', description: '', status: 'open', priority: 'normal', projectId: null, startDate: todayIso(), dueDate: null, progress: 0, responsibleUserId: session.user.id, timeSpentMinutes: 0, ...defaults });
-  const [d, setD] = useState<TaskInput>(empty);
-  const [err, setErr] = useState<Record<string, string>>({});
-  const base = useDraftBaseline(d);
-  const load = (v: Task | 'new') => {
-    setErr({});
-    let next = empty();
-    if (v !== 'new') {
-      const { title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes } = v;
-      next = { title, description, status, priority, projectId, startDate, dueDate, progress, responsibleUserId, timeSpentMinutes };
-    }
-    setD(next);
-    base.mark(next);
-  };
-  useEffect(() => {
-    if (value) load(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'projects';
+  const ret = route.params.get('return') ?? 'tasks';
+  const p = route.params;
+  const st = p.get('status') as TaskStatus | null;
+  const ed = useEditor<Task, TaskInput>(api.tasks, id, () => ({
+    title: '',
+    description: '',
+    status: st && TASK_STATUS[st] ? st : 'open',
+    priority: 'normal',
+    projectId: p.get('project'),
+    startDate: p.get('start') ?? todayIso(),
+    dueDate: p.get('due') ?? p.get('start'),
+    progress: 0,
+    responsibleUserId: session.user.id,
+    timeSpentMinutes: 0,
+  }));
+  const projectList = useProjects();
   const ro = !can('tasks.write');
+  const back = () => navigate(href(ret, mod));
+  if (ed.status === 'loading') return <LoadingState />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diese Aufgabe" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+  const d = ed.draft;
+  const set = ed.update;
   return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={value === 'new' ? 'Neue Aufgabe' : 'Aufgabe bearbeiten'}
-      onAdd={ro ? undefined : value === 'new' ? () => load('new') : onNew}
-      addLabel="Aufgabe: neu anlegen"
-      dirty={base.dirty}
-      size="lg"
-      testId="task-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          {!ro ? (
-            <Button
-              variant="primary"
-              data-testid="task-save"
-              onPress={async () => {
-                try {
-                  await api.tasks.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                  notify.success('Aufgabe gespeichert');
-                  onSaved();
-                } catch (e) {
-                  const fe = (e as { fieldErrors?: { field: string; message: string }[] }).fieldErrors ?? [];
-                  setErr(Object.fromEntries(fe.map((f) => [f.field, f.message])));
-                  notify.error('Speichern fehlgeschlagen', errorMessage(e));
-                }
-              }}
-            >
-              Speichern
-            </Button>
-          ) : null}
-        </>
-      }
-    >
-      <FormGrid cols={2}>
-        <TextField label="Titel" required className="sm:col-span-2" value={d.title} onChange={(v) => setD({ ...d, title: v })} error={err.title} disabled={ro} data-testid="task-title" />
-        <SelectField label="Status" required value={d.status} onChange={(v) => v && setD({ ...d, status: v, progress: v === 'done' ? 100 : d.progress })} options={Object.entries(TASK_STATUS).map(([value, s]) => ({ value: value as TaskStatus, label: s.label }))} isDisabled={ro} />
-        <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && setD({ ...d, priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
-        <ProjectField value={d.projectId} onChange={(v) => setD({ ...d, projectId: v })} disabled={ro} />
-        <UserField value={d.responsibleUserId} onChange={(v) => setD({ ...d, responsibleUserId: v })} disabled={ro} />
-        <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => setD({ ...d, startDate: v || null })} disabled={ro} />
-        <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => setD({ ...d, dueDate: v || null })} disabled={ro} />
-        <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => setD({ ...d, timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
-      </FormGrid>
-      <TextArea label="Beschreibung" className="mt-3" rows={3} value={d.description} onChange={(v) => setD({ ...d, description: v })} disabled={ro} />
-    </Dialog>
-  );
-}
-
-/* ======================================================================= Kanban */
-
-export function KanbanPage() {
-  const { api } = useApp();
-  const can = useCan();
-  const [k, setK] = useState(0);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [edit, setEdit] = useState<Task | 'new' | null>(null);
-  const [drag, setDrag] = useState<string | null>(null);
-  const { value, status, error, reload } = useTaskData(k, filters.archived);
-  const write = can('tasks.write');
-  const move = async (t: Task, s: TaskStatus) => {
-    if (t.status === s) return;
-    try {
-      const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, ...rest } = t;
-      void createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived;
-      await api.tasks.save({ id, expectedVersion: version, data: { ...rest, status: s, progress: s === 'done' ? 100 : rest.progress } });
-      setK((x) => x + 1);
-    } catch (e) {
-      notify.error('Verschieben fehlgeschlagen', errorMessage(e));
-    }
-  };
-  if (status === 'loading' && !value) return <LoadingState />;
-  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
-  const tasks = applyFilters(value.tasks, value.projects, filters);
-  return (
-    <div data-testid="page-kanban">
-      <PageHeader title={PAGE_TEXT.kanban!.title} subtitle={PAGE_TEXT.kanban!.subtitle} onAdd={write ? () => setEdit('new') : undefined} />
-      <TaskHeader tasks={value.tasks} projects={value.projects} filters={filters} setFilters={setFilters} />
-      <div className="grid gap-4 md:grid-cols-3" role="list" aria-label="Kanban-Spalten">
-        {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => {
-          const col = tasks.filter((t) => t.status === s);
-          return (
-            <section
-              key={s}
-              role="listitem"
-              aria-label={TASK_STATUS[s].label}
-              className={cx('rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 min-h-40', drag && 'outline-dashed outline-1 outline-[var(--accent)]')}
-              onDragOver={(e) => write && e.preventDefault()}
-              onDrop={() => {
-                const t = value.tasks.find((x) => x.id === drag);
-                setDrag(null);
-                if (t) void move(t, s);
-              }}
-              data-testid={`kanban-col-${s}`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-semibold text-sm">{TASK_STATUS[s].label}</h2>
-                <span className="text-xs rounded-md border border-[var(--border)] px-1.5">{col.length}</span>
-              </div>
-              {col.length === 0 ? <p className="text-xs text-[var(--muted)]">Keine Aufgaben</p> : null}
-              <ul className="space-y-2">
-                {col.map((t) => (
-                  <li key={t.id} draggable={write} onDragStart={() => setDrag(t.id)} className="cmx-card p-3 cursor-grab" data-testid="kanban-card">
-                    <div className="text-xs text-[var(--muted)]">{PRIORITY[t.priority]}</div>
-                    <button type="button" className="font-semibold text-sm text-left hover:text-[var(--accent)]" onClick={() => setEdit(t)}>
-                      {t.title}
-                    </button>
-                    <div className="text-xs text-[var(--muted)] mt-1 flex items-center gap-1">
-                      <CalendarDays size={12} aria-hidden /> <DueDate value={t.dueDate} done={t.status === 'done'} />
-                    </div>
-                    {/* Tastaturbedienbare Alternative zum Ziehen */}
-                    <SelectField aria-label={`Status von ${t.title}`} className="mt-2" required value={t.status} onChange={(v) => v && void move(t, v)} options={Object.entries(TASK_STATUS).map(([value, x]) => ({ value: value as TaskStatus, label: x.label }))} isDisabled={!write} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+    <div className="pb-6" data-testid="task-editor">
+      <EditorHeader
+        title={d.title || 'Neue Aufgabe'}
+        subtitle={['Aufgabe', projectsName(d.projectId)].filter(Boolean).join(' · ')}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tasks/new', mod, d.projectId ? { project: d.projectId } : {}))}
+        addLabel="Aufgabe: neu anlegen"
+        dirty={ed.dirty}
+        onBack={back}
+        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onSave={ro ? undefined : async () => {
+          const s = await ed.save();
+          if (s && ed.isNew) navigate(href(`tasks/${s.id}`, mod, ret !== 'tasks' ? { return: ret } : {}), { replace: true });
+        }}
+        saving={ed.saving}
+      />
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4">
+          <SectionCard title="Aufgabe" icon={ListChecks}>
+            <FormGrid cols={2}>
+              <TextField label="Titel" required className="sm:col-span-2" value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
+              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v, progress: v === 'done' ? 100 : d.progress })} options={Object.entries(TASK_STATUS).map(([value, s]) => ({ value: value as TaskStatus, label: s.label }))} isDisabled={ro} />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+              <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+              <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
+              <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
+              <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+            </FormGrid>
+          </SectionCard>
+          <SectionCard title="Beschreibung">
+            <TextArea label="Beschreibung" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          </SectionCard>
+        </div>
+        <div className="space-y-4">
+          <SectionCard title="Zuständig">
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <SectionCard title="Zeiterfassung" icon={Clock}>
+            <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
+          </SectionCard>
+        </div>
       </div>
-      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </div>
   );
+
+  function projectsName(pid: string | null) {
+    return pid ? (projectList.find((x) => x.id === pid)?.name ?? '') : '';
+  }
+}
+
+/** Alte Lesezeichen #/kanban und #/gantt: öffnen die Aufgabenliste in der passenden Ansicht. */
+export function TaskViewRedirect({ view }: { view: 'kanban' | 'timeline' }) {
+  const { prefs, updatePrefs } = useApp();
+  const route = useRoute();
+  useEffect(() => {
+    void updatePrefs({ listView: { ...prefs.listView, tasks: view } }).finally(() => navigate(href('tasks', route.params.get('module') ?? 'projects'), { replace: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <LoadingState />;
 }
 
 /* ======================================================================= Kalender */
@@ -440,22 +613,24 @@ interface CalEvent {
 }
 
 export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean }) {
-  const [k, setK] = useState(0);
+  void hideHeaderStats;
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'projects';
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [view, setView] = useState<CalView>('month');
   const [cursor, setCursor] = useState(() => new Date());
-  const [edit, setEdit] = useState<Task | 'new' | null>(null);
-  const [newDate, setNewDate] = useState<string | null>(null);
-  const { value, status, error, reload } = useTaskData(k, filters.archived);
+  const openTask = (t: Task) => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }));
+  const newTask = (date?: string) => navigate(href('tasks/new', mod, { return: 'calendar', ...(date ? { start: date } : {}) }));
+  const { value, status, error, reload } = useTaskData(0);
   const today = iso(new Date());
 
   const events = useMemo<CalEvent[]>(() => {
     if (!value) return [];
-    const tasks = applyFilters(value.tasks, value.projects, filters);
+    const tasks = applyFilters(value.tasks, filters);
     const ev: CalEvent[] = [];
     for (const t of tasks) {
-      if (t.startDate) ev.push({ id: `${t.id}-s`, date: t.startDate, title: t.title, kind: 'Beginn', onOpen: () => setEdit(t) });
-      if (t.dueDate) ev.push({ id: `${t.id}-d`, date: t.dueDate, title: t.title, kind: 'Fällig', onOpen: () => setEdit(t) });
+      if (t.startDate) ev.push({ id: `${t.id}-s`, date: t.startDate, title: t.title, kind: 'Beginn', onOpen: () => openTask(t) });
+      if (t.dueDate) ev.push({ id: `${t.id}-d`, date: t.dueDate, title: t.title, kind: 'Fällig', onOpen: () => openTask(t) });
     }
     for (const p of value.projects.filter((p) => !filters.project || p.id === filters.project)) {
       if (p.startDate) ev.push({ id: `${p.id}-s`, date: p.startDate, title: p.name, kind: 'Beginn', onOpen: () => navigate(href(`projects/${p.id}`, 'projects')) });
@@ -479,7 +654,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
     const ds = iso(d);
     const evs = events.filter((e) => e.date === ds);
     return (
-      <div key={ds} className={cx('border-r border-b border-[var(--border)] p-1.5 min-w-0', tall ? 'min-h-24' : 'min-h-12', !inMonth && 'bg-[var(--surface-secondary)]')} data-testid={`cal-day-${ds}`} onDoubleClick={() => (setNewDate(ds), setEdit('new'))}>
+      <div key={ds} className={cx('border-r border-b border-[var(--border)] p-1.5 min-w-0', tall ? 'min-h-24' : 'min-h-12', !inMonth && 'bg-[var(--surface-secondary)]')} data-testid={`cal-day-${ds}`} onDoubleClick={() => newTask(ds)}>
         <span className={cx('text-xs inline-grid place-items-center min-w-6 h-6 rounded-md', ds === today ? 'bg-[var(--accent)] text-white font-semibold' : 'text-[var(--muted)]')}>{d.getDate()}</span>
         <ul className="mt-1 space-y-1">
           {evs.slice(0, 3).map((e) => (
@@ -519,9 +694,8 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-calendar">
-      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => (setNewDate(null), setEdit('new'))} />
-      {hideHeaderStats ? null : <TaskHeader tasks={value.tasks} projects={value.projects} filters={filters} setFilters={setFilters} />}
-      {hideHeaderStats ? <TaskHeader tasks={value.tasks} projects={value.projects} filters={filters} setFilters={setFilters} compact /> : null}
+      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newTask()} addLabel="Aufgabe: neu anlegen" />
+      <TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
           <IconButton icon={ChevronLeft} label="Zurück" onPress={() => shift(-1)} size="sm" />
@@ -569,75 +743,6 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
           })}
         </div>
       ) : null}
-      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} defaults={newDate ? { startDate: newDate, dueDate: newDate } : undefined} />
-    </div>
-  );
-}
-
-/* ======================================================================= Zeitleiste / Gantt */
-
-export function GanttPage() {
-  const [k, setK] = useState(0);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [edit, setEdit] = useState<Task | 'new' | null>(null);
-  const fmt = useFormat();
-  const { value, status, error, reload } = useTaskData(k, filters.archived);
-  if (status === 'loading' && !value) return <LoadingState />;
-  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
-  const tasks = applyFilters(value.tasks, value.projects, filters);
-  const rows: Array<{ id: string; title: string; start: string; end: string; progress: number; open: () => void; kind: string }> = [
-    ...value.projects.filter((p) => p.startDate && p.dueDate && (!filters.project || p.id === filters.project)).map((p) => ({ id: p.id, title: p.name, start: p.startDate!, end: p.dueDate!, progress: p.progress, open: () => navigate(href(`projects/${p.id}`, 'projects')), kind: 'Projekt' })),
-    ...tasks.filter((t) => t.startDate && t.dueDate).map((t) => ({ id: t.id, title: t.title, start: t.startDate!, end: t.dueDate!, progress: t.progress, open: () => setEdit(t), kind: 'Aufgabe' })),
-  ];
-  const min = rows.length ? rows.reduce((m, r) => (r.start < m ? r.start : m), rows[0]!.start) : iso(new Date());
-  const max = rows.length ? rows.reduce((m, r) => (r.end > m ? r.end : m), rows[0]!.end) : iso(new Date());
-  const t0 = new Date(`${min}T00:00:00`).getTime();
-  const span = Math.max(1, (new Date(`${max}T00:00:00`).getTime() - t0) / 86400000 + 1);
-  const pos = (d: string) => (((new Date(`${d}T00:00:00`).getTime() - t0) / 86400000) / span) * 100;
-  const ticks = Array.from({ length: 6 }, (_, i) => iso(new Date(t0 + ((span - 1) * i * 86400000) / 5)));
-  return (
-    <div data-testid="page-gantt">
-      <PageHeader title={PAGE_TEXT.gantt!.title} subtitle={PAGE_TEXT.gantt!.subtitle} onAdd={() => setEdit('new')} />
-      <TaskHeader tasks={value.tasks} projects={value.projects} filters={filters} setFilters={setFilters} />
-      <div className="cmx-card overflow-x-auto">
-        <div className="min-w-[720px]">
-          <div className="grid grid-cols-[220px_1fr] border-b border-[var(--border)] text-xs font-semibold">
-            <div className="p-3">Aufgabe / Projekt</div>
-            <div className="relative h-10">
-              {ticks.map((t) => (
-                <span key={t} className="absolute top-3 -translate-x-1/2 text-[var(--muted)] font-normal" style={{ left: `${pos(t)}%` }}>
-                  {fmt.date(t).slice(0, 6)}
-                </span>
-              ))}
-            </div>
-          </div>
-          {rows.length === 0 ? <p className="p-6 text-sm text-[var(--muted)]">Keine Einträge mit Start und Fälligkeit.</p> : null}
-          {rows.map((r) => (
-            <div key={r.id} className="grid grid-cols-[220px_1fr] border-b border-[var(--separator)]" data-testid="gantt-row">
-              <div className="p-3 min-w-0">
-                <button type="button" className="font-semibold text-sm truncate block text-left hover:text-[var(--accent)]" onClick={r.open}>
-                  {r.title}
-                </button>
-                <div className="text-[11px] text-[var(--muted)]">
-                  {r.kind} · {fmt.date(r.start)} – {fmt.date(r.end)}
-                </div>
-              </div>
-              <div className="relative">
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 h-6 rounded-md bg-[var(--accent-soft)] overflow-hidden text-[10px] grid place-items-center text-[var(--accent-soft-foreground)]"
-                  style={{ left: `${pos(r.start)}%`, width: `${Math.max(1.5, pos(r.end) - pos(r.start) + 100 / span)}%` }}
-                  role="img"
-                  aria-label={`${r.title}: ${fmt.date(r.start)} bis ${fmt.date(r.end)}, ${r.progress} %`}
-                >
-                  <span className="absolute inset-y-0 left-0 bg-[var(--accent)]/30" style={{ width: `${r.progress}%` }} aria-hidden />
-                  <span className="relative">{r.progress}%</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <TaskDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </div>
   );
 }

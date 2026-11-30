@@ -69,7 +69,9 @@ test('G07 Telefon: Listen als Karten ohne Umschalter', async ({ page }) => {
 test('G23 Projekte: Zeitleiste, Aufgaben mit „Nur meine“, überfällig markiert, 100 % nicht rot', async ({ page }) => {
   await boot(page, 'projects?module=projects');
   await waitList(page);
-  await expect(page.getByRole('navigation', { name: 'Projekte Navigation' }).getByRole('link', { name: 'Zeitleiste' })).toBeVisible();
+  // Kanban und Zeitleiste sind Ansichten der Liste, keine Menüpunkte mehr (Designentscheid 30.11.2026)
+  await expect(page.getByRole('navigation', { name: 'Projekte Navigation' }).getByRole('link', { name: 'Zeitleiste' })).toHaveCount(0);
+  await expect(page.getByTestId('tb-view-timeline')).toBeVisible();
   // „Archiv aufräumen“ fällig am 13.11.2026, geplant → überfällig; „Büro-Umzug“ abgeschlossen → nicht überfällig
   await expect(page.getByRole('row', { name: /Archiv aufräumen/ }).getByTestId('due-overdue')).toBeVisible();
   await expect(page.getByRole('row', { name: /Büro-Umzug/ }).getByTestId('due-overdue')).toHaveCount(0);
@@ -328,4 +330,74 @@ test('G40 Logo des Firmenkontakts erscheint im Briefkopf des Beleg-PDFs', async 
     expect(pdf).toContain('/Filter [/ASCIIHexDecode /DCTDecode]');
     expect(pdf).toMatch(/\/Im1 Do/);
   }).toPass({ timeout: 10_000 });
+});
+
+test('Design 30.11.: Aufgaben wie Kontakte – Status-Tabs, Kanban und Zeitleiste als Ansicht, Editor als eigene Seite', async ({ page }) => {
+  await boot(page, 'tasks?module=projects');
+  await waitList(page);
+  // keine Kennzahlen/Filterzeile mehr über der Liste
+  await expect(page.getByText('Erfasste Arbeitszeit')).toHaveCount(0);
+  await page.getByRole('tab', { name: /In Arbeit/ }).click();
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await page.getByRole('tab', { name: /Alle/ }).click();
+  // Kanban: Ziehen per Tastatur (Alt+Pfeil) ändert den Status
+  await page.getByTestId('tb-view-kanban').click();
+  const open = page.getByTestId('kanban-col-open');
+  await expect(open.getByTestId('kanban-card')).toHaveCount(2);
+  const card = open.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' });
+  await card.focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(page.getByTestId('kanban-col-in_progress').getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
+  // Zeitleiste: Projekte mit ihren Aufgaben, Überfälliges markiert
+  await page.getByTestId('tb-view-timeline').click();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+  await expect(page.getByTestId('timeline-overdue').first()).toBeVisible();
+  await page.getByTestId('timeline-scale-month').click();
+  await expect(page.getByTestId('timeline')).toContainText('Nov');
+  // Klick öffnet die Aufgabe als eigene Seite mit „+“
+  await page.getByTestId('tb-view-list').click();
+  await waitList(page);
+  await page.getByRole('link', { name: 'Rollen abstimmen' }).click();
+  await expect(page).toHaveURL(/#\/tasks\/[0-9a-f-]+/);
+  await expect(page.getByTestId('task-editor')).toBeVisible();
+  await expect(page.getByTestId('editor-add')).toBeVisible();
+  // alte Lesezeichen führen in die passende Ansicht
+  await page.goto('/#/kanban?module=projects');
+  await expect(page.getByTestId('kanban')).toBeVisible();
+  await expect(page).toHaveURL(/#\/tasks/);
+});
+
+test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', async ({ page }) => {
+  await boot(page, 'projects?module=projects');
+  await waitList(page);
+  await page.getByTestId('tb-view-kanban').click();
+  await expect(page.getByTestId('kanban-col-done').getByTestId('kanban-card')).toContainText('Büro-Umzug');
+  const src = page.getByTestId('kanban-col-planned').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' });
+  await src.dragTo(page.getByTestId('kanban-col-on_hold'));
+  await expect(page.getByTestId('kanban-col-on_hold').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' })).toBeVisible();
+  await page.getByTestId('tb-view-timeline').click();
+  await expect(page.getByTestId('gantt-row')).toHaveCount(4);
+  await expect(page.getByTestId('timeline-child').first()).toBeVisible();
+});
+
+test('Design 30.11.: Nachschlagetabellen – Suche links, „+ Neuer Wert“ als Zeile oben, Esc bricht ab', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-type-article.unit').click();
+  await expect(dlg.getByRole('heading', { name: 'Einheiten' })).toBeVisible();
+  await dlg.getByTestId('lookup-search').fill('zzz');
+  await expect(dlg.getByTestId('lookup-values')).toContainText('Kein Wert passt zur Suche.');
+  await dlg.getByTestId('lookup-search').fill('');
+  await dlg.getByTestId('lookup-add').click();
+  await expect(dlg.getByTestId('lookup-new')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dlg.getByTestId('lookup-new-row')).toHaveCount(0);
+  await expect(dlg).toBeVisible();
+  await dlg.getByTestId('lookup-add').click();
+  await dlg.getByTestId('lookup-new').fill('Palette');
+  await page.keyboard.press('Enter');
+  await expect(dlg.getByTestId('lookup-values')).toContainText('Palette');
+  await expect(dlg.getByTestId('lookup-new-row')).toHaveCount(0);
 });

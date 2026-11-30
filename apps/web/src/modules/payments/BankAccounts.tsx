@@ -1,5 +1,5 @@
 import { compactBic, EEA_IBAN_COUNTRIES, groupIban, ibanCountry, isValidBic, isQrIban, isSepaIban, isSwissIban, isValidIban, type BankAccount, type BankAccountInput } from '@cmx/contracts';
-import { Button, Checkbox, Dialog, FormGrid, notify, StatusChip, TextField, type ColumnDef } from '@cmx/core';
+import { Button, Checkbox, cx, FormGrid, notify, SidePanel, StatusChip, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
@@ -25,7 +25,8 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
     { key: 'active', label: 'Aktiv', width: 90, filter: 'none', render: (b) => (b.active ? 'Ja' : 'Nein') },
   ];
   return (
-    <div data-testid="bank-accounts">
+    <div data-testid="bank-accounts" className={cx('grid gap-4 items-start', edit && 'xl:grid-cols-[minmax(0,1fr)_400px]', edit && compact && 'lg:grid-cols-[minmax(0,1fr)_360px]')}>
+      <div className="min-w-0">
       <ResourceListPage<BankAccount>
         hideHeader
         listKey={compact ? 'bankaccounts-settings' : 'bankaccounts'}
@@ -41,12 +42,14 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
         reloadKey={k}
         emptyTitle="Noch keine Bankverbindung hinterlegt."
       />
-      <AccountDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
+      </div>
+      {/* Variante B (Designentscheid 30.11.2026): Formular-Panel rechts statt Dialog */}
+      {edit ? <AccountPanel value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} /> : null}
     </div>
   );
 }
 
-function AccountDialog({ value, onNew, onClose, onSaved }: { value: BankAccount | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
+function AccountPanel({ value, onNew, onClose, onSaved }: { value: BankAccount | 'new'; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
   const empty: BankAccountInput = { label: '', bankName: '', iban: '', currency: settings.defaultCurrency, holder: '', active: true, isDefault: false, sepaEnabled: true, bic: '' };
   const [d, setD] = useState<BankAccountInput>(empty);
@@ -75,10 +78,10 @@ function AccountDialog({ value, onNew, onClose, onSaved }: { value: BankAccount 
             ? d.sepaEnabled ? 'Gültige SEPA-IBAN – Rechnungen in EUR erhalten einen EPC-QR.' : 'Gültige IBAN – ohne SEPA-Fähigkeit kein Zahlungs-QR.'
             : 'Gültige IBAN ausserhalb des SEPA-Raums – kein Zahlungs-QR, nur Bankverbindung.';
   return (
-    <Dialog
-      open={!!value}
+    <SidePanel
+      isNew={value === 'new'}
       onClose={onClose}
-      title={value === 'new' ? 'Bankverbindung anlegen' : 'Bankverbindung bearbeiten'}
+      title={value === 'new' ? 'Neue Bankverbindung' : value.label || 'Bankverbindung bearbeiten'}
       onAdd={() => (value === 'new' ? load('new') : onNew())}
       addLabel="Bankverbindung: neu anlegen"
       dirty={base.dirty}
@@ -134,6 +137,6 @@ function AccountDialog({ value, onNew, onClose, onSaved }: { value: BankAccount 
         </div>
       </FormGrid>
       {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
-    </Dialog>
+    </SidePanel>
   );
 }

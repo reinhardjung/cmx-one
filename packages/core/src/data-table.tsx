@@ -78,7 +78,7 @@ export interface DataTableProps<T> {
   selectable?: boolean;
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
-  view?: 'list' | 'grid';
+  view?: 'list' | 'grid' | 'kanban' | 'timeline';
   renderCard?: (row: T) => ReactNode;
   empty?: ReactNode;
   rowLabel?: (row: T) => string;

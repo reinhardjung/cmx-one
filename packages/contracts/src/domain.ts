@@ -644,8 +644,12 @@ export interface UserPreferences {
   hiddenTiles: string[];
   /** Listen-Spaltenkonfiguration je Liste: "<listKey>" → Spalten in Reihenfolge. */
   listColumns: Record<string, { key: string; visible: boolean; width: number }[]>;
-  listView: Record<string, 'list' | 'grid'>;
+  listView: Record<string, ListView>;
 }
+
+/** Listenansicht: Tabelle, Kacheln, Kanban oder Zeitleiste (Gantt). */
+export type ListView = 'list' | 'grid' | 'kanban' | 'timeline';
+export const LIST_VIEWS: readonly ListView[] = ['list', 'grid', 'kanban', 'timeline'];
 
 export type CustomFieldType = 'text' | 'number' | 'date' | 'checkbox';
 

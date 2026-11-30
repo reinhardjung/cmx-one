@@ -20,6 +20,8 @@ import {
   DEFAULT_RECEIPT_PRINT,
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
+  LIST_VIEWS,
+  type ListView,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -249,7 +251,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
         if (!isRecord(b.listView)) throw new ApiError('validation', 'Ungültige Ansicht.');
         await tx.query('DELETE FROM user_list_view WHERE user_id = $1', [uid]);
         for (const [k, v] of Object.entries(b.listView)) {
-          if (!KEY_RE.test(k) || (v !== 'list' && v !== 'grid')) throw new ApiError('validation', 'Ungültige Ansicht.');
+          if (!KEY_RE.test(k) || !LIST_VIEWS.includes(v as ListView)) throw new ApiError('validation', 'Ungültige Ansicht.');
           await tx.query('INSERT INTO user_list_view (user_id, list_key, view) VALUES ($1, $2, $3)', [uid, k, v]);
         }
       }

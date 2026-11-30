@@ -11,7 +11,6 @@ import {
   Files,
   FolderKanban,
   FolderOpen,
-  GanttChart,
   Globe,
   Headset,
   Image,
@@ -29,7 +28,6 @@ import {
   Ticket,
   Users,
   Video,
-  Columns3,
   type LucideIcon,
 } from '@cmx/core';
 
@@ -83,8 +81,6 @@ export const MODULES: ModuleDef[] = [
       calendar,
       projects,
       { key: 'tasks', label: 'Aufgaben', icon: ListChecks, path: 'tasks', perm: 'tasks' },
-      { key: 'kanban', label: 'Kanban', icon: Columns3, path: 'kanban', perm: 'tasks' },
-      { key: 'gantt', label: 'Zeitleiste', icon: GanttChart, path: 'gantt', perm: 'tasks' },
     ],
   },
   // G27: Tickets und Support zusammengeführt; die frühere Support-Übersicht ist das Tickets-Dashboard
@@ -177,8 +173,8 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'files-office': { title: 'Office', subtitle: 'Dokumente, Tabellen und Präsentationen.' },
   'files-dms': { title: 'DMS', subtitle: 'Zugeordnete Dateien aus Deiner gemeinsamen Dateiablage.' },
   vault: { title: 'Tresor', subtitle: 'Persönliche Notizen und Dateien, verschlüsselt gespeichert.' },
-  projects: { title: 'Projekte', subtitle: 'Vorhaben planen und den Fortschritt im Blick behalten.' },
-  tasks: { title: 'Aufgaben', subtitle: 'Aufgaben und nächste Schritte – mit „Nur meine“ auf Deine eingeschränkt.' },
+  projects: { title: 'Projekte', subtitle: 'Vorhaben planen und den Fortschritt im Blick behalten – als Liste, Kanban oder Zeitleiste.' },
+  tasks: { title: 'Aufgaben', subtitle: 'Aufgaben und nächste Schritte deiner Projekte – als Liste, Kanban oder Zeitleiste.' },
   kanban: { title: 'Kanban', subtitle: 'Aufgaben nach Status organisieren und gemeinsam voranbringen.' },
   calendar: { title: 'Kalender', subtitle: 'Termine, Fälligkeiten und Meilensteine.' },
   gantt: { title: 'Zeitleiste', subtitle: 'Zeiträume, Fortschritt und Abhängigkeiten.' },

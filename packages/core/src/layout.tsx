@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
 import { ConfirmDialog } from './feedback';
-import { ArrowLeft, LayoutGrid, Plus, Trash2, type LucideIcon } from './icons';
+import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
 /** Seitenkopf einer Liste (Referenz Kontakte): Symbol, Titel, „+“, Untertitel. */
@@ -271,5 +271,59 @@ export function Toolbar({ children, className }: { children: ReactNode; classNam
     <div role="toolbar" className={cx('flex flex-wrap items-center justify-end gap-2', className)}>
       {children}
     </div>
+  );
+}
+
+/**
+ * Formular-Panel rechts neben einer Liste (Designentscheid 30.11.2026, Variante B): für Einträge mit mehreren Feldern,
+ * z. B. Bankverbindungen. Kopf mit „NEU“-Kennzeichen, „+“ (Rückfrage bei ungespeicherten Änderungen) und Schliessen.
+ */
+export function SidePanel({
+  title,
+  isNew,
+  onClose,
+  onAdd,
+  addLabel,
+  dirty,
+  footer,
+  children,
+  testId,
+}: {
+  title: string;
+  isNew?: boolean;
+  onClose: () => void;
+  onAdd?: () => void;
+  addLabel?: string;
+  dirty?: boolean;
+  footer?: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
+  const [ask, setAsk] = useState(false);
+  return (
+    <aside aria-label={title} className="cmx-card overflow-hidden flex flex-col self-start lg:sticky lg:top-4" data-testid={testId}>
+      <div className={cx('flex items-center gap-2 px-4 py-3 border-b border-[var(--border)]', isNew && 'bg-[var(--accent-soft)] shadow-[inset_0_3px_0_var(--accent)]')}>
+        {isNew ? <span className="text-[11px] font-semibold text-[var(--accent)] rounded-md border border-[var(--accent)]/40 bg-[var(--surface)] px-1.5 py-0.5">NEU</span> : null}
+        <h2 className="font-semibold flex-1 min-w-0 truncate">{title}</h2>
+        {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} size="sm" onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="panel-add" /> : null}
+        <IconButton icon={X} label="Panel schliessen" size="sm" onPress={onClose} />
+      </div>
+      <div className="p-4">{children}</div>
+      {footer ? <div className="flex flex-wrap justify-end gap-2 px-4 py-3 border-t border-[var(--border)]">{footer}</div> : null}
+      {onAdd && ask ? (
+        <ConfirmDialog
+          open
+          title="Ungespeicherte Änderungen verwerfen?"
+          message="Die Änderungen sind noch nicht gespeichert. Trotzdem einen neuen Eintrag anlegen?"
+          confirmLabel="Verwerfen und neu anlegen"
+          danger
+          onClose={() => setAsk(false)}
+          onConfirm={() => {
+            setAsk(false);
+            onAdd();
+          }}
+        />
+      ) : null}
+    </aside>
   );
 }

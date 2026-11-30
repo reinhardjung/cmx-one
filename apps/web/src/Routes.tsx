@@ -17,7 +17,7 @@ import { MeetingCall } from './modules/misc/MeetingCall';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { NotSpecified } from './modules/placeholder/NotSpecified';
-import { CalendarPage, GanttPage, KanbanPage, ProjectEditor, ProjectsList, SupportOverview, TasksPage, TicketEditor, TicketsList } from './modules/projects/Projects';
+import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
 
@@ -43,10 +43,11 @@ const ROUTES: Record<string, RouteDef> = {
   'files-dms': files('files-dms'),
   vault: { perm: 'vault', render: () => <VaultPage /> },
   projects: { perm: 'projects', render: (id) => (id ? <ProjectEditor id={id} key={id} /> : <ProjectsList />) },
-  tasks: { perm: 'tasks', render: () => <TasksPage /> },
-  kanban: { perm: 'tasks', render: () => <KanbanPage /> },
+  tasks: { perm: 'tasks', render: (id) => (id ? <TaskEditor id={id} key={id} /> : <TasksPage />) },
+  // Kanban und Zeitleiste sind Ansichten der Aufgabenliste; alte Lesezeichen leiten dorthin
+  kanban: { perm: 'tasks', render: () => <TaskViewRedirect view="kanban" /> },
   calendar: { perm: 'tasks', render: (_id, m) => <CalendarPage key={m} hideHeaderStats={m === 'meeting'} /> },
-  gantt: { perm: 'tasks', render: () => <GanttPage /> },
+  gantt: { perm: 'tasks', render: () => <TaskViewRedirect view="timeline" /> },
   tickets: { perm: 'tickets', render: (id) => (id ? <TicketEditor id={id} key={id} /> : <TicketsList />) },
   support: { perm: 'tickets', render: () => <SupportOverview /> },
   servers: { perm: 'servers', render: (id) => (id ? <ServerEditor id={id} key={id} /> : <ServersList />) },

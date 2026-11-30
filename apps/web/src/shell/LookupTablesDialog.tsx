@@ -1,81 +1,197 @@
-import { LOOKUP_TYPES, type LookupType } from '@cmx/contracts';
-import { Button, Check, Dialog, IconButton, notify, Pencil, SelectField, TextField, Trash2, X } from '@cmx/core';
-import { useState } from 'react';
+import { LOOKUP_TYPES, normalizeLookupLabel, type LookupType } from '@cmx/contracts';
+import { Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, Trash2, X } from '@cmx/core';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
 
-/** Verwaltung der Nachschlagewerte (R13). Nur verwaltbare Typen; feste System-/Workflowwerte sind nicht enthalten. */
+/** Gruppen der Seitenleiste nach Modul (Designentscheid 30.11.2026). */
+const GROUPS: { label: string; prefix: string }[] = [
+  { label: 'Kontakte', prefix: 'contact.' },
+  { label: 'Artikel', prefix: 'article.' },
+  { label: 'Inventar', prefix: 'inventory.' },
+  { label: 'Dateien', prefix: 'file.' },
+  { label: 'Projekte', prefix: 'project.' },
+];
+const TYPES = Object.keys(LOOKUP_TYPES) as LookupType[];
+
+/**
+ * Verwaltung der Nachschlagewerte (R13). Links die Tabellen nach Modul, rechts Suchen (links, mit Lupe)
+ * und „+ Neuer Wert“ (rechts, blau). „+“ fügt oben eine hervorgehobene Zeile ein: Enter speichert, Esc bricht ab.
+ */
 export function LookupTablesDialog({ open, onClose, initialType }: { open: boolean; onClose: () => void; initialType?: LookupType }) {
   const { api, lookups, refreshLookups } = useApp();
   const can = useCan();
   const [type, setType] = useState<LookupType>(initialType ?? 'contact.category');
-  const [label, setLabel] = useState('');
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const newRef = useRef<HTMLInputElement>(null);
   const write = can('lookups.write');
   const del = can('lookups.delete');
-  const values = lookups.filter((l) => l.type === type).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
+  const all = lookups.filter((l) => l.type === type).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
+  const needle = normalizeLookupLabel(search);
+  const values = needle ? all.filter((l) => l.normalized.includes(needle)) : all;
+  const duplicate = adding !== null && adding.trim() !== '' && all.some((l) => l.normalized === normalizeLookupLabel(adding));
+  const count = (t: LookupType) => lookups.filter((l) => l.type === t).length;
+
+  useEffect(() => {
+    if (open) setType(initialType ?? 'contact.category');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  useEffect(() => {
+    if (adding !== null) newRef.current?.focus();
+  }, [adding === null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const select = (t: LookupType) => {
+    setType(t);
+    setSearch('');
+    setAdding(null);
+    setEditing(null);
+    setError('');
+  };
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setError('');
+    setBusy(true);
     try {
       await fn();
       await refreshLookups();
       notify.success(ok);
+      return true;
     } catch (e) {
       setError(errorMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
     }
   };
+  const create = async () => {
+    const label = (adding ?? '').trim();
+    if (!label) return;
+    if (await run(() => api.lookups.create(type, label), `„${label}“ angelegt`)) setAdding(null);
+  };
+  const escape = (e: KeyboardEvent, fn: () => void) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  };
+
   return (
-    <Dialog open={open} onClose={onClose} title="Nachschlagetabellen" size="lg" testId="lookup-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
-      <SelectField
-        label="Tabelle"
-        value={type}
-        required
-        onChange={(v) => v && (setType(v), setEditing(null), setError(''))}
-        options={(Object.keys(LOOKUP_TYPES) as LookupType[]).map((k) => ({ value: k, label: LOOKUP_TYPES[k] }))}
-        data-testid="lookup-type"
-      />
-      {write ? (
-        <form
-          className="mt-4 flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (label.trim()) void run(() => api.lookups.create(type, label), `„${label.trim()}“ angelegt`).then(() => setLabel(''));
-          }}
-        >
-          <TextField label="Neuer Wert" value={label} onChange={setLabel} className="flex-1" data-testid="lookup-new" />
-          <Button type="submit" variant="primary" isDisabled={!label.trim()}>
-            Anlegen
-          </Button>
-        </form>
-      ) : (
-        <p className="mt-3 text-sm text-[var(--muted)]">Du kannst Werte ansehen, aber nicht verändern.</p>
-      )}
-      {error ? (
-        <p role="alert" className="mt-2 text-sm text-[var(--danger)]" data-testid="lookup-error">
-          {error}
-        </p>
-      ) : null}
-      <ul className="mt-4 divide-y divide-[var(--separator)] rounded-xl border border-[var(--border)]" data-testid="lookup-values">
-        {values.map((v) => (
-          <li key={v.id} className="flex items-center gap-2 px-3 py-2">
-            {editing?.id === v.id ? (
-              <>
-                <input className="cmx-field h-9 min-h-9 flex-1" value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} aria-label="Neue Bezeichnung" autoFocus />
-                <IconButton icon={Check} label="Übernehmen" size="sm" onPress={() => void run(() => api.lookups.rename(v.id, editing.label), 'Umbenannt').then(() => setEditing(null))} />
-                <IconButton icon={X} label="Abbrechen" size="sm" onPress={() => setEditing(null)} />
-              </>
+    <Dialog open={open} onClose={onClose} title="Nachschlagetabellen" size="cover" testId="lookup-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
+      <div className="grid md:grid-cols-[230px_1fr] gap-0 md:min-h-[60dvh] -mx-2">
+        <nav aria-label="Tabellen" className="md:border-r border-[var(--border)] md:pr-3 pb-3 md:pb-0 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-visible" data-testid="lookup-type">
+          {GROUPS.map((g) => (
+            <div key={g.prefix} className="shrink-0">
+              <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--muted)] px-2.5 pt-3 pb-1">{g.label}</div>
+              {TYPES.filter((t) => t.startsWith(g.prefix)).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-current={t === type ? 'true' : undefined}
+                  onClick={() => select(t)}
+                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', t === type ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
+                  data-testid={`lookup-type-${t}`}
+                >
+                  <span className="flex-1">{LOOKUP_TYPES[t]}</span>
+                  <span className="text-xs text-[var(--muted)] font-normal">{count(t)}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <section className="md:pl-5 min-w-0 flex flex-col gap-3" aria-label={LOOKUP_TYPES[type]}>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <h3 className="text-lg font-semibold">{LOOKUP_TYPES[type]}</h3>
+            <span className="text-sm text-[var(--muted)]">{all.length === 1 ? '1 Wert' : `${all.length} Werte`}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex-1 min-w-48 max-w-sm h-10 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-[var(--muted)] focus-within:border-[var(--accent)]">
+              <Search size={16} aria-hidden />
+              <input
+                type="search"
+                className="flex-1 bg-transparent outline-none text-[var(--foreground)] text-sm"
+                placeholder={`${LOOKUP_TYPES[type]} durchsuchen …`}
+                aria-label={`${LOOKUP_TYPES[type]} durchsuchen`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => escape(e, () => setSearch(''))}
+                data-testid="lookup-search"
+              />
+            </label>
+            <span className="flex-1" />
+            {write ? (
+              <Button variant="primary" icon={Plus} onPress={() => (setAdding((a) => a ?? ''), setError(''))} data-testid="lookup-add">
+                Neuer Wert
+              </Button>
             ) : (
-              <>
-                <span className="flex-1 text-sm">{v.label}</span>
-                {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label })} /> : null}
-                {del ? <IconButton icon={Trash2} label={`${v.label} löschen`} size="sm" onPress={() => void run(() => api.lookups.remove(v.id), `„${v.label}“ gelöscht`)} /> : null}
-              </>
+              <p className="text-sm text-[var(--muted)]">Du kannst Werte ansehen, aber nicht verändern.</p>
             )}
-          </li>
-        ))}
-        {values.length === 0 ? <li className="px-3 py-4 text-sm text-[var(--muted)]">Noch keine Werte.</li> : null}
-      </ul>
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-[var(--danger)]" data-testid="lookup-error">
+              {error}
+            </p>
+          ) : null}
+          <ul className="rounded-xl border border-[var(--border)] divide-y divide-[var(--separator)] overflow-hidden" data-testid="lookup-values">
+            {adding !== null ? (
+              <li className="flex items-start gap-2 px-3 py-2.5 bg-[var(--accent-soft)] shadow-[inset_3px_0_0_var(--accent)]" data-testid="lookup-new-row">
+                <span className="text-[11px] font-semibold text-[var(--accent)] pt-2.5 w-9">NEU</span>
+                <span className="flex-1 min-w-0">
+                  <input
+                    ref={newRef}
+                    className="cmx-field h-9 min-h-9 w-full border-2 border-[var(--accent)] bg-[var(--surface)]"
+                    value={adding}
+                    onChange={(e) => setAdding(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!duplicate) void create();
+                      }
+                      escape(e, () => (setAdding(null), setError('')));
+                    }}
+                    aria-label="Bezeichnung des neuen Werts"
+                    aria-invalid={duplicate || undefined}
+                    data-testid="lookup-new"
+                  />
+                  <span className={cx('block text-xs mt-1', duplicate ? 'text-[var(--danger)]' : 'text-[var(--muted)]')}>{duplicate ? `„${adding.trim()}“ existiert bereits in ${LOOKUP_TYPES[type]}.` : 'Enter speichert · Esc bricht ab'}</span>
+                </span>
+                <IconButton icon={Check} label="Anlegen" variant="primary" size="sm" onPress={() => void create()} isDisabled={!adding.trim() || busy} />
+                <IconButton icon={X} label="Abbrechen" size="sm" onPress={() => (setAdding(null), setError(''))} />
+              </li>
+            ) : null}
+            {values.map((v) => (
+              <li key={v.id} className="flex items-center gap-2 px-3 min-h-11 py-1">
+                {editing?.id === v.id ? (
+                  <>
+                    <input
+                      className="cmx-field h-9 min-h-9 flex-1"
+                      value={editing.label}
+                      onChange={(e) => setEditing({ ...editing, label: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void run(() => api.lookups.rename(v.id, editing.label), 'Umbenannt').then((ok) => ok && setEditing(null));
+                        escape(e, () => setEditing(null));
+                      }}
+                      aria-label="Neue Bezeichnung"
+                      autoFocus
+                    />
+                    <IconButton icon={Check} label="Übernehmen" size="sm" onPress={() => void run(() => api.lookups.rename(v.id, editing.label), 'Umbenannt').then((ok) => ok && setEditing(null))} />
+                    <IconButton icon={X} label="Abbrechen" size="sm" onPress={() => setEditing(null)} />
+                  </>
+                ) : (
+                  <>
+                    <span className="flex-1 text-sm">{v.label}</span>
+                    {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label })} /> : null}
+                    {del ? <IconButton icon={Trash2} label={`${v.label} löschen`} size="sm" onPress={() => void run(() => api.lookups.remove(v.id), `„${v.label}“ gelöscht`)} /> : null}
+                  </>
+                )}
+              </li>
+            ))}
+            {values.length === 0 && adding === null ? <li className="px-3 py-4 text-sm text-[var(--muted)]">{needle ? 'Kein Wert passt zur Suche.' : 'Noch keine Werte.'}</li> : null}
+          </ul>
+        </section>
+      </div>
     </Dialog>
   );
 }
