@@ -316,6 +316,9 @@ export interface Receipt extends RecordMeta {
   dueDate: IsoDate | null;
   validUntil: IsoDate | null;
   servicePeriod: string; // YYYY-MM
+  /** Altversion „Leistung von/bis“; hat im PDF Vorrang vor dem Leistungsmonat. */
+  serviceFrom: IsoDate | null;
+  serviceTo: IsoDate | null;
   currency: string;
   bankAccountId: Id | null;
   /** G03: Zahlungs-QR-Standard; „auto“ = Vorschlag aus IBAN, Währung, SEPA-Fähigkeit und Zahlerland */

@@ -270,6 +270,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     date('dueDate', 'due_date'),
     date('validUntil', 'valid_until'),
     { f: 'servicePeriod', c: 'service_period', t: 'textnull' },
+    date('serviceFrom', 'service_from'),
+    date('serviceTo', 'service_to'),
     text('currency', 'currency'),
     ref('bankAccountId', 'bank_account_id'),
     oneOf('qrStandard', 'qr_standard', ['auto', 'swiss', 'epc', 'none']),
@@ -297,6 +299,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     customer: contactNameOf('t.contact_id'),
     notes: 't.intro_text',
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
+    receiptDate: 't.receipt_date::text',
+    dueDate: 't.due_date::text',
+    serviceFrom: 't.service_from::text',
+    serviceTo: 't.service_to::text',
   },
   searchKeys: ['subject', 'number', 'customer'],
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
@@ -323,6 +329,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       }
     }
     if (r.servicePeriod && !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.servicePeriod)) errs.push({ field: 'servicePeriod', message: 'Leistungszeitraum als Monat (JJJJ-MM).' });
+    if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });
     r.positions.forEach((p, i) => {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
       if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });

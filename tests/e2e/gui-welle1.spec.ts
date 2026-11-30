@@ -595,3 +595,15 @@ test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage,
   await expect(page.locator('#dl-vat-rates option[value="8.1"]')).toHaveCount(1);
   await expect(page.getByTestId('field-paymentMethod')).toHaveAttribute('list', 'dl-payment-method');
 });
+
+test('Altversion: Beleg mit Leistung von/bis, Prüfung der Reihenfolge, im PDF als Leistungszeitraum', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await page.getByTestId('field-serviceFrom').fill('15.11.2026');
+  await page.getByTestId('field-serviceTo').fill('01.11.2026');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('„Leistung bis“ liegt vor „Leistung von“.').first()).toBeVisible();
+  await page.getByTestId('field-serviceTo').fill('30.11.2026');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+});

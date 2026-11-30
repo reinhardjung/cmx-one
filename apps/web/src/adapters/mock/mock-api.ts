@@ -354,6 +354,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     validate: (r, _e, st) => {
       const errs: FieldError[] = [];
       if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
+      if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });
       if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
       r.positions.forEach((p, i) => {
         if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });

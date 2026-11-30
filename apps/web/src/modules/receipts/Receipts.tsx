@@ -104,6 +104,7 @@ const PAYMENT_STATUS = [
 
 export function ReceiptsList() {
   const { api } = useApp();
+  const fmt = useFormat();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
@@ -115,6 +116,10 @@ export function ReceiptsList() {
     { key: 'status', label: 'Status', width: 140, render: (r) => <StatusChip tone={RECEIPT_STATUS[r.status].tone}>{RECEIPT_STATUS[r.status].label}</StatusChip> },
     { key: 'notes', label: 'Notizen', width: 260, render: (r) => <span className="line-clamp-1">{r.introText}</span> },
     { key: 'total', label: 'Betrag', width: 140, filter: 'none', sortable: false, defaultVisible: false, render: (r) => formatMoney(receiptTotals(r).gross, r.currency) },
+    { key: 'receiptDate', label: 'Belegdatum', width: 140, defaultVisible: false, render: (r) => fmt.date(r.receiptDate) },
+    { key: 'dueDate', label: 'Fällig', width: 140, defaultVisible: false, render: (r) => fmt.date(r.dueDate) },
+    { key: 'serviceFrom', label: 'Leistung von', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceFrom) },
+    { key: 'serviceTo', label: 'Leistung bis', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceTo) },
   ];
   return (
     <ResourceListPage<Receipt>
@@ -167,6 +172,8 @@ export function ReceiptEditor({ id }: { id: string }) {
     dueDate: null,
     validUntil: null,
     servicePeriod: '',
+    serviceFrom: null,
+    serviceTo: null,
     currency: settings.defaultCurrency,
     bankAccountId: null,
     qrStandard: 'auto',
@@ -412,6 +419,8 @@ export function ReceiptEditor({ id }: { id: string }) {
                 disabled={ro}
                 labelAction={ro ? undefined : <button type="button" className="text-xs text-[var(--accent)] mb-1.5" onClick={() => set({ servicePeriod: todayIso().slice(0, 7) })}>Dieser Monat</button>}
               />
+              <DateField label="Leistung von" value={d.serviceFrom ?? ''} onChange={(v) => set({ serviceFrom: v || null })} disabled={ro} data-testid="field-serviceFrom" />
+              <DateField label="Leistung bis" value={d.serviceTo ?? ''} onChange={(v) => set({ serviceTo: v || null })} error={ed.fieldErrors.serviceTo} disabled={ro} data-testid="field-serviceTo" />
               <TextField label="Währung" value={d.currency} onChange={(v) => set({ currency: v.toUpperCase() })} maxLength={3} disabled={ro} />
               <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
