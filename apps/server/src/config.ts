@@ -63,8 +63,8 @@ function int(v: string | undefined, def: number, name: string): number {
 
 export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const env = (e.NODE_ENV === 'production' ? 'production' : e.NODE_ENV === 'test' ? 'test' : 'development') as ServerConfig['env'];
-  const databaseUrl = e.CMX_DATABASE_URL ?? '';
-  if (!databaseUrl) throw new ConfigError('CMX_DATABASE_URL fehlt.');
+  const databaseUrl = secret(e, 'CMX_DATABASE_URL') ?? '';
+  if (!databaseUrl) throw new ConfigError('CMX_DATABASE_URL(_FILE) fehlt.');
   const publicOrigin = (e.CMX_PUBLIC_ORIGIN ?? (env === 'production' ? '' : 'http://localhost:5173')).replace(/\/$/, '');
   if (!publicOrigin) throw new ConfigError('CMX_PUBLIC_ORIGIN fehlt.');
   const devLogin = bool(e.CMX_DEV_LOGIN, false);

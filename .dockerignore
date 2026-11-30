@@ -1,0 +1,17 @@
+# Build-Kontext für deploy/Dockerfile: nur Quellen, keine lokalen Daten, Secrets oder Artefakte
+.git
+**/node_modules
+**/dist
+**/dist-*
+var
+test-results
+playwright-report
+assets
+phases
+deploy/secrets
+deploy/backups
+deploy/.env
+**/.env
+**/.env.*
+*.zip
+tsconfig.tsbuildinfo

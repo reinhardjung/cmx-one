@@ -9,3 +9,9 @@ playwright-report/
 .env.*
 !.env.example
 var/
+
+# Betrieb (Phase 7): nie einchecken
+deploy/.env
+deploy/secrets/
+deploy/backups/
+.vscode/

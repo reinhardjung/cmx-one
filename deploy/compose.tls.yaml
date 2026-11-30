@@ -1,0 +1,8 @@
+# Optional: Caddy beantwortet 80/443 selbst und holt das Zertifikat (kein anderer Proxy auf dem Server).
+# Nutzung: CMX_TLS=1 in deploy/.env, dann deploy/cmx.sh up
+services:
+  web:
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

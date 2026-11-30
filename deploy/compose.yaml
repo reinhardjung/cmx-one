@@ -1,0 +1,66 @@
+# CMX One Next – Produktionsbetrieb (Phase 7). Start über deploy/cmx.sh (siehe deploy/README.md).
+name: cmx-one
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cmx
+      POSTGRES_DB: cmx
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cmx -d cmx"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [internal]
+
+  app:
+    image: cmx-one-app:${CMX_TAG:-latest}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: app }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CMX_DATABASE_URL_FILE: /run/secrets/database_url
+      CMX_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      CMX_INSTANCE_KEY_FILE: /run/secrets/instance_key
+    secrets: [database_url, oidc_client_secret, instance_key]
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+
+  web:
+    image: cmx-one-web:${CMX_TAG:-latest}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    restart: unless-stopped
+    environment:
+      CMX_SITE_ADDRESS: ${CMX_SITE_ADDRESS:-:80}
+    ports:
+      # Standard: nur lokal, hinter dem bestehenden Reverse Proxy des Servers
+      - "${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}:80"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app: { condition: service_healthy }
+    networks: [internal]
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  database_url: { file: ./secrets/database_url }
+  oidc_client_secret: { file: ./secrets/oidc_client_secret }
+  instance_key: { file: ./secrets/instance_key }
+
+volumes:
+  db:
+  storage:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
