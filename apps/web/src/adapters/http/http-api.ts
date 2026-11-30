@@ -177,6 +177,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     files: {
       ...resource('files'),
       upload: (file, meta, onProgress, signal) => upload(file, meta, onProgress, signal),
+      move: (ids, folderId) => call('POST', '/files-move', { ids, folderId }),
       content: async (id) => {
         let res: Response;
         try {
@@ -237,7 +238,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     },
     search: (q) => call('GET', `/search?q=${encodeURIComponent(q)}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
-    trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`) },
+    trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`), empty: () => call('DELETE', '/trash') },
+    folders: {
+      list: (area) => call('GET', `/folders?area=${encodeURIComponent(area)}`),
+      save: (f) => call('POST', '/folders', f),
+      remove: (id) => call('DELETE', `/folders/${id}`),
+    },
     portability: {
       exportCsv: (r, scope) => call("POST", `/export/${SERVER_RESOURCE[r] ?? r}.csv`, scope ?? {}),
       existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),

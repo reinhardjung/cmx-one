@@ -13,6 +13,7 @@ export function TrashPage() {
   const fmt = useFormat();
   const { value, status, error, reload } = useLoad<TrashEntry[]>(() => api.trash.list(), [api]);
   const [purge, setPurge] = useState<TrashEntry | null>(null);
+  const [emptyAll, setEmptyAll] = useState(false);
   const run = async (fn: () => Promise<void>, ok: string) => {
     try {
       await fn();
@@ -24,7 +25,17 @@ export function TrashPage() {
   };
   return (
     <div data-testid="page-trash">
-      <PageHeader title={PAGE_TEXT.trash!.title} subtitle={PAGE_TEXT.trash!.subtitle} />
+      <PageHeader
+        title={PAGE_TEXT.trash!.title}
+        subtitle={PAGE_TEXT.trash!.subtitle}
+        actions={
+          value?.length && can('settings.manage') ? (
+            <Button variant="danger-soft" icon={Trash2} onPress={() => setEmptyAll(true)} data-testid="trash-empty">
+              Papierkorb leeren
+            </Button>
+          ) : null
+        }
+      />
       {status === 'loading' ? <LoadingState /> : status === 'error' ? <ErrorState message={error} onRetry={reload} /> : null}
       {status === 'ready' && value ? (
         value.length === 0 ? (
@@ -63,6 +74,25 @@ export function TrashPage() {
           </div>
         )
       ) : null}
+      <ConfirmDialog
+        open={emptyAll}
+        title="Papierkorb leeren?"
+        message={<>Alle {value?.length ?? 0} Einträge werden unwiderruflich gelöscht, auch die gespeicherten Dateiinhalte. Einträge, die noch verwendet werden, bleiben liegen.</>}
+        confirmLabel="Endgültig löschen"
+        onClose={() => setEmptyAll(false)}
+        onConfirm={() => {
+          setEmptyAll(false);
+          void (async () => {
+            try {
+              const r = await api.trash.empty();
+              notify.success(`${r.purged} endgültig gelöscht`, r.skipped ? `${r.skipped} noch verwendet und daher behalten` : undefined);
+              reload();
+            } catch (e) {
+              notify.error('Papierkorb nicht geleert', errorMessage(e));
+            }
+          })();
+        }}
+      />
       <ConfirmDialog
         open={!!purge}
         title="Endgültig löschen?"

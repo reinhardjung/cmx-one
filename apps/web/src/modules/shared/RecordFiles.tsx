@@ -5,7 +5,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 
 /** Upload mit Fortschritt, Fehler und Abbruch (R08, Nutzerreise 5). */
-export function useUploads(onUploaded: (f: FileRecord) => void, meta: { area?: FileArea; links?: string[] } = {}) {
+export function useUploads(onUploaded: (f: FileRecord) => void, meta: { area?: FileArea; links?: string[]; folderId?: string } = {}) {
   const { api } = useApp();
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const ctrls = useRef(new Map<string, AbortController>());
@@ -18,7 +18,7 @@ export function useUploads(onUploaded: (f: FileRecord) => void, meta: { area?: F
         ctrls.current.set(key, ac);
         setUploads((u) => [...u, { key, name: f.name, progress: 0, state: 'uploading' }]);
         api.files
-          .upload(f, { area: meta.area, links: meta.links }, (p) => patch(key, { progress: p }), ac.signal)
+          .upload(f, { area: meta.area, links: meta.links, ...(meta.folderId ? { folderId: meta.folderId } : {}) }, (p) => patch(key, { progress: p }), ac.signal)
           .then(
             (rec) => {
               patch(key, { state: 'done', progress: 100 });
@@ -30,7 +30,7 @@ export function useUploads(onUploaded: (f: FileRecord) => void, meta: { area?: F
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, onUploaded, meta.area, JSON.stringify(meta.links)],
+    [api, onUploaded, meta.area, meta.folderId, JSON.stringify(meta.links)],
   );
   const cancel = (key: string) => ctrls.current.get(key)?.abort();
   return { uploads, start, cancel };

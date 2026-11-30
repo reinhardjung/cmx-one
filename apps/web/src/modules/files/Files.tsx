@@ -19,6 +19,7 @@ import { errorMessage } from '../../app/hooks';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { FolderBar, folderPath, useFolders } from './FolderBar';
 
 export const FILE_AREAS: Record<string, FileArea | null> = {
   files: null,
@@ -52,7 +53,12 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const area = FILE_AREAS[pageKey] ?? null;
   const [k, setK] = useState(0);
   const [detail, setDetail] = useState<FileRecord | null>(null);
-  const { uploads, start, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? undefined });
+  // Altversion CMX Files: Ordner je Bereich (Hauptseite „Dateien“ = Bereich „files“)
+  const folderArea: FileArea = area ?? 'files';
+  const [folder, setFolder] = useState<string | null>(null);
+  const [folderTick, setFolderTick] = useState(0);
+  const folders = useFolders(folderArea, folderTick);
+  const { uploads, start, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? undefined, folderId: folder ?? undefined });
   const columns: ColumnDef<FileRecord>[] = [
     {
       key: 'name',
@@ -101,8 +107,19 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         service={api.files}
         columns={columns}
         rowLabel={(f) => f.name}
-        baseFilters={area ? { area } : undefined}
-        reloadKey={`${k}-${pageKey}`}
+        baseFilters={area || folder ? { ...(area ? { area } : {}), ...(folder ? { folder } : {}) } : undefined}
+        reloadKey={`${k}-${pageKey}-${folder ?? 'all'}`}
+        above={(ctx) => (
+          <FolderBar
+            area={folderArea}
+            current={folder}
+            onOpen={setFolder}
+            folders={folders}
+            onChanged={() => setFolderTick((x) => x + 1)}
+            selected={ctx.selected}
+            onMoved={() => setK((x) => x + 1)}
+          />
+        )}
         defaultSort={{ field: 'name', direction: 'asc' }}
         onOpen={setDetail}
         importPanel={dropZone}
@@ -133,6 +150,8 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
   const [name, setName] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [area, setArea] = useState<FileArea>('files');
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const folders = useFolders(area, file?.id);
   const [pending, setPending] = useState<{ tempId: string; type: string; label: string }[]>([]);
   const [lastId, setLastId] = useState<string | null>(null);
   if (file && file.id !== lastId) {
@@ -140,6 +159,7 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
     setName(file.name);
     setTags(file.tagIds);
     setArea(file.area);
+    setFolderId(file.folderId);
     setPending([]);
   }
   const ro = !can('files.write');
@@ -161,7 +181,7 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
                 try {
                   const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, ...rest } = file;
                   void createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived;
-                  await api.files.save({ id, expectedVersion: version, data: { ...rest, name, tagIds: tags, area, modifiedAt: new Date().toISOString() }, pendingLookups: pending });
+                  await api.files.save({ id, expectedVersion: version, data: { ...rest, name, tagIds: tags, area, folderId, modifiedAt: new Date().toISOString() }, pendingLookups: pending });
                   notify.success('Datei gespeichert');
                   onSaved();
                 } catch (e) {
@@ -186,7 +206,7 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
               label="Ablage"
               required
               value={area}
-              onChange={(v) => v && setArea(v)}
+              onChange={(v) => v && (setArea(v), v !== area && setFolderId(null))}
               isDisabled={ro}
               options={[
                 { value: 'files', label: 'Dateien' },
@@ -199,6 +219,14 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
                 { value: 'office', label: 'Office' },
                 { value: 'dms', label: 'DMS' },
               ]}
+            />
+            <SelectField
+              label="Ordner"
+              value={folderId ?? 'root'}
+              onChange={(v) => setFolderId(!v || v === 'root' ? null : v)}
+              isDisabled={ro}
+              options={[{ value: 'root', label: 'Oberste Ebene' }, ...folders.map((f) => ({ value: f.id, label: folderPath(folders, f.id).map((x) => x.name).join(' / ') })).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'))]}
+              data-testid="file-folder"
             />
             <LookupField label="Tags" type="file.tag" multiple value={tags} onChange={(v) => setTags((v as string[]) ?? [])} pending={pending} setPending={setPending} disabled={ro} />
             <dl className="text-sm grid grid-cols-[140px_1fr] gap-y-1">

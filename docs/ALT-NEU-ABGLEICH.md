@@ -88,8 +88,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 
 | | Funktion | Art | Status |
 |---|---|---|---|
-| 6.1 | Filter Typ/Grösse/Datum, Verschieben in Ordner, Import/Export | A | ◐ |
-| 6.2 | Papierkorb mit endgültigem Löschen | A | ◐ |
+| 6.1 | Filter Typ/Grösse/Datum, Verschieben in Ordner, Import/Export | A | ☑ 0027 (Ordner mit Unterordnern je Ablage, Brotkrumen, markierte verschieben, Ordner im Detail; Filter Typ/Datum, Grösse sortierbar; Import/Export über ZIP) |
+| 6.2 | Papierkorb mit endgültigem Löschen | A | ☑ (endgültig löschen entfernt den Dateiinhalt, „Papierkorb leeren“) |
 | 6.3 | Tresor mit Ende-zu-Ende-Verschlüsselung im Browser (Passphrase) | A | ◐ (serverseitig) |
 | 6.4 | DMS/OCR-Verarbeitung, Office-Bearbeitung, WebDAV-Zugang, Video-Player | I | ☐ |
 

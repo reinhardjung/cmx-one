@@ -33,6 +33,8 @@ import {
   type ListView,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { objectPath } from './files';
 import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
@@ -83,7 +85,7 @@ async function loadPreferences(qx: Queryable, userId: string): Promise<UserPrefe
 
 const KEY_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
 
-export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
+export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------ Benutzer */
   r.get('/api/v1/users', async (req) => {
     actorOf(req);
@@ -429,9 +431,36 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     requirePerm(actor, `${def.module}.delete`);
     const id = req.params.id!;
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Nicht gefunden.');
-    await withTx(db, async (tx) => {
+    await purgeOne(def as EntityDef, id, actor);
+  });
+  /* Papierkorb leeren: jeden Eintrag einzeln (eigene Transaktion); noch verwendete bleiben liegen */
+  r.delete('/api/v1/trash', async (req) => {
+    const actor = actorOf(req);
+    let purged = 0;
+    let skipped = 0;
+    for (const def of ENTITIES as EntityDef[]) {
+      if (!can(actor.user, `${def.module}.delete` as never)) continue;
+      const params: unknown[] = [];
+      const acc = accessSql(def as never, actor, 'write', params);
+      const ids = (await db.query(`SELECT t.id FROM ${q(def.table)} t WHERE t.deleted_at IS NOT NULL${acc ? ` AND ${acc}` : ''} LIMIT 5000`, params)).rows.map((x) => x.id as string);
+      for (const id of ids) {
+        try {
+          await purgeOne(def, id, actor);
+          purged++;
+        } catch (e) {
+          if (e instanceof ApiError && (e.code === 'conflict' || e.code === 'not_found')) skipped++;
+          else throw e;
+        }
+      }
+    }
+    await audit(db, actor, 'trash', actor.user.id, 'delete', `Papierkorb geleert: ${purged} endgültig gelöscht${skipped ? `, ${skipped} noch verwendet` : ''}`);
+    return { purged, skipped };
+  });
+  /** Endgültig löschen; bei Dateien wird nach erfolgreicher Transaktion auch der gespeicherte Inhalt entfernt. */
+  async function purgeOne(def: EntityDef, id: string, actor: ReturnType<typeof actorOf>) {
+    const key = await withTx(db, async (tx) => {
       await checkRowAccess(tx, def as never, id, actor, 'write');
-      const row = (await tx.query(`SELECT ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
+      const row = (await tx.query(`SELECT ${def.titleExpr} AS title${def.table === 'file' ? ', t.storage_key' : ''} FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
       if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
       try {
         await tx.query(`DELETE FROM ${q(def.table)} WHERE id = $1`, [id]);
@@ -440,8 +469,13 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
         throw e;
       }
       await audit(tx, actor, def.entity, id, 'delete', `${row.title} endgültig gelöscht`);
+      return (row.storage_key as string | undefined) ?? null;
     });
-  });
+    if (key) {
+      const still = await db.query('SELECT 1 FROM file WHERE storage_key = $1 LIMIT 1', [key]);
+      if (!still.rowCount) await rm(objectPath(config.storageDir, key), { force: true });
+    }
+  }
 
   /* ------------------------------------------------------------ Datenportabilität (R17): CSV mit stabilen IDs */
   // G34: Umfang im Body – { ids } markierte, { query } gefilterte Liste, {} alle. POST wegen Länge der ID-Liste (CSRF-geschützt).

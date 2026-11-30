@@ -54,6 +54,8 @@ import type {
   Credential,
   CredentialInput,
   TicketTiming,
+  FileArea,
+  Folder,
 } from './domain';
 import type { Session } from './identity';
 
@@ -125,6 +127,8 @@ export interface CmxApi {
   files: ResourceService<FileRecord, FileInput> & {
     /** meta.id: Wiederherstellung mit fester ID (G37); vorhandene ID → Konflikt */
     upload(file: File, meta: Partial<FileInput> & { id?: Id }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord>;
+    /** Altversion CMX Files: markierte Dateien in einen Ordner (oder die oberste Ebene) verschieben. */
+    move(ids: Id[], folderId: Id | null): Promise<number>;
     /** Dateiinhalt (G37 Export); in der Frontend Edition nur für in der Sitzung hochgeladene Dateien */
     content(id: Id): Promise<Blob>;
   };
@@ -191,10 +195,18 @@ export interface CmxApi {
   };
   search(q: string): Promise<SearchHit[]>;
   audit(entity?: string, entityId?: Id): Promise<AuditEntry[]>;
+  /** Altversion CMX Files: Ordner je Bereich mit Unterordnern; Löschen nur leer. */
+  folders: {
+    list(area: FileArea): Promise<Folder[]>;
+    save(f: { id?: Id; name: string; parentId: Id | null; area: FileArea }): Promise<Folder>;
+    remove(id: Id): Promise<void>;
+  };
   trash: {
     list(): Promise<TrashEntry[]>;
     restore(entity: string, id: Id): Promise<void>;
     purge(entity: string, id: Id): Promise<void>;
+    /** Papierkorb leeren: alles endgültig löschen, was der Benutzer darf; noch verwendete Einträge bleiben. */
+    empty(): Promise<{ purged: number; skipped: number }>;
   };
   portability: {
     /** R17: CSV je Ressource, stabile IDs. G34: Umfang markiert → gefiltert → alle (POST /export/<res>.csv, Body = Umfang). */

@@ -46,6 +46,7 @@ export {
   FileVideo,
   Files,
   Folder,
+  FolderPlus,
   FolderKanban,
   FolderOpen,
   GanttChart,

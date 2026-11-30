@@ -571,6 +571,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     type: `lower(substring(t.name from '\\.([^.]+)$'))`,
     size: 'lpad(t.size_bytes::text, 15, \'0\')',
     tags: lookupSetLabels('file_tag', 'file_id'),
+    folder: `coalesce(t.folder_id::text, 'root')`,
     modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     uploadedAt: `to_char(t.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
   },
@@ -588,9 +589,15 @@ export const files: EntityDef<FileRecord, FileInput> = {
       f.previewUrl = f.mimeType.startsWith('image/') ? `/api/v1/files/${f.id}/content` : null;
     }
   },
-  validate: (f) => {
+  async validate(f, _existing, { tx }) {
     const e = required(!!f.name.trim(), 'name', 'Name ist erforderlich.');
     if (/[\\/\u0000]/.test(f.name)) e.push({ field: 'name', message: 'Name darf keine Pfadzeichen enthalten.' });
+    // Altversion CMX Files: Ordner muss existieren und zum Bereich der Datei gehören
+    if (f.folderId) {
+      const folder = (await tx.query('SELECT area FROM folder WHERE id = $1', [f.folderId])).rows[0];
+      if (!folder) e.push({ field: 'folderId', message: 'Ordner nicht gefunden.' });
+      else if (folder.area !== f.area) e.push({ field: 'folderId', message: 'Der Ordner gehört zu einem anderen Bereich.' });
+    }
     return e;
   },
   prepare: () => ({ modified_at: new Date().toISOString() }),

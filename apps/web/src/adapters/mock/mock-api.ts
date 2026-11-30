@@ -5,6 +5,7 @@
 import {
   ApiError,
   allowedOrUnchanged,
+  type Folder,
   favoriteLinkIssue,
   TILE_SIZES,
   customValueIssue,
@@ -538,7 +539,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (f) => `#/files?module=files&id=${f.id}`,
     searchKeys: ['name'],
     text: (f, k, st) =>
-      k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+      k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });
 
   const servers = resource<Server, ServerInput>({
@@ -984,6 +985,27 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     handovers,
     files: {
       ...files,
+      async move(ids, folderId) {
+        await gate('files.write', 'write');
+        return db.transaction(() => {
+          const folder = folderId ? (db.state.folders ?? []).find((f) => f.id === folderId) : null;
+          if (folderId && !folder) throw new ApiError('validation', 'Ordner nicht gefunden.');
+          const recs = ids.map((id) => db.state.collections.files.find((f) => f.id === id && !f.deletedAt));
+          if (recs.some((r) => !r)) throw new ApiError('not_found', 'Eine Datei ist nicht mehr vorhanden.');
+          let n = 0;
+          for (const r of recs) {
+            if (r!.folderId === folderId && (!folder || r!.area === folder.area)) continue;
+            r!.folderId = folderId;
+            // Verschieben in einen Ordner übernimmt dessen Bereich (Ablage)
+            if (folder) r!.area = folder.area;
+            r!.version++;
+            r!.updatedAt = now();
+            n++;
+            audit('file', r!.id, 'update', folder ? `In Ordner „${folder.name}“ verschoben` : 'Auf oberste Ebene verschoben');
+          }
+          return n;
+        });
+      },
       async upload(file, meta, onProgress, signal) {
         await gate('files.write', 'write');
         if (file.size > 50 * 1024 * 1024) throw new ApiError('validation', `${file.name}: Datei ist grösser als 50 MB.`);
@@ -1356,7 +1378,65 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       await gate(null, 'read');
       return structuredClone(db.state.audit.filter((a) => (!entity || a.entity === entity) && (!entityId || a.entityId === entityId)));
     },
+    folders: {
+      async list(area) {
+        await gate('files.read', 'read');
+        return structuredClone((db.state.folders ?? []).filter((f) => f.area === area).sort((a, b) => a.name.localeCompare(b.name, 'de-CH')));
+      },
+      async save(f) {
+        await gate('files.write', 'write');
+        const name = f.name.normalize('NFC').replace(/[\u0000-\u001f\u007f/\\]/g, '').trim();
+        if (!name || name.length > 120) throw new ApiError('validation', 'Ordnername (1–120 Zeichen) ist erforderlich.', [{ field: 'name', message: 'Ordnername ist erforderlich.' }]);
+        return db.transaction(() => {
+          const all = (db.state.folders ??= []);
+          if (f.parentId) {
+            const p = all.find((x) => x.id === f.parentId);
+            if (!p || p.area !== f.area) throw new ApiError('validation', 'Übergeordneter Ordner nicht gefunden.');
+            for (let cur: Folder | undefined = p; cur; cur = all.find((x) => x.id === cur!.parentId)) if (f.id && cur.id === f.id) throw new ApiError('validation', 'Ein Ordner kann nicht in sich selbst verschoben werden.');
+          }
+          if (all.some((x) => x.id !== f.id && x.area === f.area && x.parentId === (f.parentId ?? null) && x.name.toLowerCase() === name.toLowerCase()))
+            throw new ApiError('duplicate', `Ein Ordner „${name}“ existiert hier bereits.`, [{ field: 'name', message: 'Name bereits vergeben.' }]);
+          let rec = f.id ? all.find((x) => x.id === f.id) : undefined;
+          if (f.id && !rec) throw new ApiError('not_found', 'Ordner nicht gefunden.');
+          if (rec) Object.assign(rec, { name, parentId: f.parentId ?? null });
+          else all.push((rec = { id: uuid(), name, parentId: f.parentId ?? null, area: f.area }));
+          audit('folder', rec.id, f.id ? 'update' : 'create', `Ordner „${name}“ ${f.id ? 'geändert' : 'angelegt'}`);
+          return structuredClone(rec);
+        });
+      },
+      async remove(id) {
+        await gate('files.delete', 'write');
+        db.transaction(() => {
+          const all = db.state.folders ?? [];
+          const f = all.find((x) => x.id === id);
+          if (!f) throw new ApiError('not_found', 'Ordner nicht gefunden.');
+          if (all.some((x) => x.parentId === id) || db.state.collections.files.some((x) => x.folderId === id && !x.deletedAt)) throw new ApiError('conflict', `Ordner „${f.name}“ ist nicht leer.`);
+          db.state.collections.files.forEach((x) => {
+            if (x.folderId === id) x.folderId = null;
+          });
+          db.state.folders = all.filter((x) => x.id !== id);
+          audit('folder', id, 'delete', `Ordner „${f.name}“ gelöscht`);
+        });
+      },
+    },
     trash: {
+      async empty() {
+        await gate(null, 'write');
+        let purged = 0;
+        db.transaction(() => {
+          for (const e of entityRegistry) {
+            if (!can(user(), `${e.module}.delete` as never)) continue;
+            const arr = db.state.collections[e.coll] as unknown as RecordMeta[];
+            for (const r of arr.filter((x) => x.deletedAt)) {
+              arr.splice(arr.indexOf(r), 1);
+              mockFileContent.delete(r.id);
+              purged++;
+            }
+          }
+          audit('trash', user().id, 'delete', `Papierkorb geleert: ${purged} endgültig gelöscht`);
+        });
+        return { purged, skipped: 0 };
+      },
       async list() {
         await gate(null, 'read');
         const out: TrashEntry[] = [];
@@ -1385,6 +1465,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const i = arr.findIndex((x) => x.id === id);
           if (i < 0) throw new ApiError('not_found', 'Nicht gefunden.');
           const [r] = arr.splice(i, 1);
+          mockFileContent.delete(id);
           audit(entity, id, 'delete', `${e.title(r!)} endgültig gelöscht`);
         });
       },

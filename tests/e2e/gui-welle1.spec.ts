@@ -933,3 +933,30 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   await cards.getByRole('button', { name: 'Kachel Jahrestage ausblenden' }).click();
   await expect(cards.getByTestId('tile-anniversaries')).toHaveCount(0);
 });
+
+test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei verschieben; Papierkorb leeren', async ({ page }) => {
+  await boot(page, 'files?module=files');
+  await waitList(page);
+  const bar = page.getByTestId('folder-bar');
+  await bar.getByTestId('folder-new').click();
+  await bar.getByTestId('folder-name').fill('Verträge');
+  await bar.getByTestId('folder-save').click();
+  await expect(bar.getByTestId('folder-item').filter({ hasText: 'Verträge' })).toBeVisible();
+  const first = page.getByTestId('row').first();
+  const name = (await first.getByRole('checkbox').getAttribute('aria-label'))!.replace(/ auswählen$/, '');
+  await first.getByRole('checkbox').check({ force: true });
+  await bar.getByTestId('folder-move-target').selectOption({ label: 'Verträge' });
+  await bar.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row').first()).toContainText(name);
+  await bar.getByTestId('folder-root').click();
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  // Papierkorb leeren
+  await page.goto('/#/trash?module=files');
+  await page.getByTestId('page-trash').waitFor();
+  if (await page.getByTestId('trash-empty').count()) {
+    await page.getByTestId('trash-empty').click();
+    await page.getByRole('button', { name: 'Endgültig löschen' }).last().click();
+    await expect(page.getByText('Der Papierkorb ist leer')).toBeVisible();
+  }
+});

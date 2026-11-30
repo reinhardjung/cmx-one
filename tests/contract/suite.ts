@@ -243,6 +243,34 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Dateien: Ordner und Verschieben (Altversion CMX Files)', () => {
+    it('Ordner anlegen, Unterordner, eindeutige Namen, verschieben, nur leere löschen, keine Kreise', async () => {
+      const file = (await api.files.list({ page: 1, pageSize: 50 })).items[0]!;
+      const area = file.area;
+      const other = area === 'images' ? 'videos' : 'images';
+      const top = await api.folders.save({ name: 'Verträge', parentId: null, area });
+      const sub = await api.folders.save({ name: '2026', parentId: top.id, area });
+      expect(await code(api.folders.save({ name: 'verträge', parentId: null, area }))).toBe('duplicate');
+      expect(await code(api.folders.save({ id: top.id, name: 'Verträge', parentId: sub.id, area }))).toBe('validation');
+      expect((await api.folders.list(area)).map((f) => f.name)).toEqual(expect.arrayContaining(['Verträge', '2026']));
+      expect(await api.files.move([file.id], sub.id)).toBe(1);
+      expect((await api.files.get(file.id)).folderId).toBe(sub.id);
+      expect((await api.files.list({ page: 1, pageSize: 50, filters: { folder: sub.id } })).items.map((f) => f.id)).toEqual([file.id]);
+      expect(await code(api.folders.remove(sub.id))).toBe('conflict');
+      expect(await code(api.folders.remove(top.id))).toBe('conflict');
+      // Ordner eines anderen Bereichs: Verschieben übernimmt dessen Ablage
+      const foreign = await api.folders.save({ name: 'Fremd', parentId: null, area: other });
+      expect(await api.files.move([file.id], foreign.id)).toBe(1);
+      expect(await api.files.get(file.id)).toMatchObject({ folderId: foreign.id, area: other });
+      await api.files.move([file.id], null);
+      expect((await api.files.get(file.id)).folderId).toBeNull();
+      await api.folders.remove(sub.id);
+      await api.folders.remove(top.id);
+      await api.folders.remove(foreign.id);
+      expect((await api.folders.list(area)).some((f) => f.id === top.id)).toBe(false);
+    });
+  });
+
   describe('Portal: Kachelgrösse und Lieblinks (Altversion)', () => {
     it('persönlich gespeichert, geprüft und in Reihenfolge', async () => {
       const p = await api.preferences.update({ tileSizes: { recentContacts: 'large' }, favoriteLinks: [{ id: '', title: 'Wiki', url: 'https://wiki.example.invalid' }, { id: '', title: 'Status', url: 'http://status.example.invalid/' }] });

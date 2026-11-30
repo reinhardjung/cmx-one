@@ -6,7 +6,7 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment, TicketStatusChange } from '@cmx/contracts';
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -70,6 +70,8 @@ export interface DbState {
   orgPeople?: Record<string, string[]>;
   /** Statushistorie je Ticket (Durchlauf-/Wartezeit wie Backend) */
   ticketHistory?: Record<string, TicketStatusChange[]>;
+  /** Ordner (Altversion CMX Files) */
+  folders?: Folder[];
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
