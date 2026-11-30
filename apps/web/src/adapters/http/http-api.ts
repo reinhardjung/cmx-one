@@ -211,7 +211,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     credentials: { ...resource('credentials'), reveal: (id, purpose) => call('POST', `/credentials/${encodeURIComponent(id)}/reveal`, { purpose }) },
     projects: resource('projects'),
     tasks: resource('tasks'),
-    tickets: resource('tickets'),
+    tickets: { ...resource('tickets'), timing: (id) => call('GET', `/tickets/${id}/timing`) },
     servers: resource('servers'),
     instances: resource('instances'),
     snippets: resource('snippets'),

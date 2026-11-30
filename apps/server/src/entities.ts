@@ -710,6 +710,12 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   title: (t) => t.subject,
   href: (id) => `#/tickets/${id}?module=tickets`,
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
+  // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
+  async after(rec, _input, _existing, { tx, actor }) {
+    const last = (await tx.query('SELECT status FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at DESC, seq DESC LIMIT 1', [rec.id])).rows[0];
+    if (!last && rec.status !== 'open') await tx.query("INSERT INTO ticket_status_history (ticket_id, status, at) VALUES ($1, 'open', $2)", [rec.id, rec.createdAt]);
+    if (last?.status !== rec.status) await tx.query('INSERT INTO ticket_status_history (ticket_id, status, user_id) VALUES ($1, $2, $3)', [rec.id, rec.status, actor.user.id]);
+  },
 };
 
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */

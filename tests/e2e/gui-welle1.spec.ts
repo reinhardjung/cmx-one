@@ -844,3 +844,73 @@ test('Altversion: Artikelpreise (SK = EK + Aufwand, DB, Marge) und „Beleg erst
   await expect(page.getByTestId('field-subject')).toHaveValue(title);
   await expect(page.getByTestId('position-article').first().getByTestId('position-title')).toHaveValue(title);
 });
+
+test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Dashboard als bezahlt erfassen', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  // Seed-Rechnung ENT-02 auf Zahlungsstatus „Offen“ setzen
+  await page.getByTestId('row').filter({ hasText: 'ENT-02' }).first().click();
+  await selectOption(page, 'field-payment-status', 'Offen');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/receipts?module=business');
+  await waitList(page);
+  const dash = page.getByTestId('receipt-dashboard');
+  await expect(dash.getByTestId('dash-recent-receipts').getByRole('listitem')).not.toHaveCount(0);
+  const unpaid = dash.getByTestId('unpaid-receipt');
+  await expect(unpaid.first()).toBeVisible();
+  const before = await unpaid.count();
+  await unpaid.first().getByTestId('dash-mark-paid').click();
+  await page.getByRole('button', { name: 'Als bezahlt erfassen' }).click();
+  await expect(unpaid).toHaveCount(before - 1);
+  // ausblendbar wie die übrigen Modul-Dashboards
+  await page.getByTestId('tb-dashboard').click();
+  await expect(dash).toHaveCount(0);
+});
+
+test('Altversion: Einstellungen · Artikel – Standardwährung aus der Länderauswahl für neue Artikel', async ({ page }) => {
+  await boot(page, 'articles?module=business');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Artikel' }).click();
+  await selectOption(page, 'default-currency-articles', 'EUR – Euro');
+  await page.keyboard.press('Escape');
+  await page.goto('/#/articles/new?module=business');
+  await expect(page.getByText('EUR – Euro').first()).toBeVisible();
+});
+
+test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  await expect(page.getByTestId('ticket-timing')).toContainText('Durchlaufzeit');
+  await expect(page.getByTestId('ticket-timing')).toContainText('Wartezeit');
+  await expect(page.getByTestId('ticket-timing')).toContainText('Arbeitszeit');
+  const before = await page.getByTestId('ticket-history').getByRole('listitem').count();
+  await page.getByRole('button', { name: /Status Status/ }).first().click();
+  await page.getByRole('option', { name: 'Wartet', exact: true }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('ticket-history').getByRole('listitem')).toHaveCount(before + 1);
+  await expect(page.getByTestId('ticket-history').getByRole('listitem').last()).toContainText('Wartet');
+});
+
+test('Altversion: Zusatzfelder Ganzzahl und geschützter Wert', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Zusatzfelder Kontakte' }).click();
+  await dlg.getByTestId('cf-label').fill('Tresorcode');
+  await selectOption(page, 'cf-type', 'Geschützter Wert');
+  await dlg.getByTestId('cf-add').click();
+  await expect(dlg.getByTestId('custom-fields')).toContainText('Geschützter Wert');
+  await dlg.getByRole('button', { name: 'Schliessen', exact: true }).last().click();
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  const secret = page.getByTestId('cf-secret');
+  await expect(secret.locator('input')).toHaveAttribute('type', 'password');
+  await secret.locator('input').fill('4711');
+  await secret.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(secret.locator('input')).toHaveAttribute('type', 'text');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+});

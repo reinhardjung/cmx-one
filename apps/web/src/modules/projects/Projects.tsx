@@ -1,4 +1,4 @@
-import type { ListQuery, ListResult, Priority, Project, ProjectInput, ProjectStatus, RecordMeta, Task, TaskInput, TaskStatus, Ticket, TicketInput, TicketStatus, TimeEntry } from '@cmx/contracts';
+import { formatDuration, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
 import { DateField,
   Checkbox,
   Diamond,
@@ -946,10 +946,49 @@ export function TicketEditor({ id }: { id: string }) {
               <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             </div>
           </SectionCard>
+          {ed.record ? <TicketTimingCard id={ed.record.id} version={ed.record.version} /> : null}
           <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
         </div>
       </div>
     </div>
+  );
+}
+
+/** Altversion CMX Projects: Durchlaufzeit und Wartezeit – nie mit der erfassten Arbeitszeit verwechseln. */
+function TicketTimingCard({ id, version }: { id: string; version: number }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [t, setT] = useState<TicketTiming | null>(null);
+  useEffect(() => {
+    api.tickets.timing(id).then(setT, () => setT(null));
+  }, [api, id, version]);
+  if (!t) return null;
+  return (
+    <SectionCard title="Zeiten" icon={Clock}>
+      <dl className="grid grid-cols-3 gap-2 text-center" data-testid="ticket-timing">
+        <div className="rounded-lg bg-[var(--surface-secondary)] p-2">
+          <dt className="text-xs text-[var(--muted)]">Durchlaufzeit</dt>
+          <dd className="font-semibold tabular-nums" data-testid="ticket-elapsed">{formatDuration(t.elapsedSeconds)}</dd>
+        </div>
+        <div className="rounded-lg bg-[var(--surface-secondary)] p-2">
+          <dt className="text-xs text-[var(--muted)]">Wartezeit</dt>
+          <dd className="font-semibold tabular-nums" data-testid="ticket-waiting">{formatDuration(t.waitingSeconds)}</dd>
+        </div>
+        <div className="rounded-lg bg-[var(--surface-secondary)] p-2">
+          <dt className="text-xs text-[var(--muted)]">Arbeitszeit</dt>
+          <dd className="font-semibold tabular-nums">{formatMinutes(t.workMinutes)}</dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-xs text-[var(--muted)]">{t.closedAt ? `Abgeschlossen am ${fmt.dateTime(t.closedAt)}.` : 'Läuft noch – Durchlaufzeit bis jetzt.'} Arbeitszeit ist die tatsächlich erfasste Zeit.</p>
+      <ol className="mt-3 space-y-1 text-xs" aria-label="Statusverlauf" data-testid="ticket-history">
+        {t.history.map((h, i) => (
+          <li key={i} className="flex gap-2">
+            <span className="text-[var(--muted)] tabular-nums w-32 shrink-0">{fmt.dateTime(h.at)}</span>
+            <span>{TICKET_STATUS[h.status].label}</span>
+          </li>
+        ))}
+      </ol>
+    </SectionCard>
   );
 }
 

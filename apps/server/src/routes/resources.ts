@@ -1,4 +1,4 @@
-import { ApiError, type Contact, type FieldError, type ListQuery, type PendingLookup, type SortDirection } from '@cmx/contracts';
+import { ApiError, ticketTiming, type Contact, type FieldError, type ListQuery, type PendingLookup, type SortDirection } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -161,6 +161,20 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'contact', orgId, 'update', `Ansprechpartner ${what || 'neu sortiert'}`);
       return orgPeople(tx, orgId, actor);
     });
+  });
+
+  /* Altversion CMX Projects: Durchlauf- und Wartezeit eines Tickets */
+  r.get('/api/v1/tickets/:id/timing', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'tickets.read');
+    const id = validId(req.params.id!);
+    const t = (await db.query('SELECT created_at, updated_at, status, time_spent_minutes, now() AS now FROM ticket WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+    const iso = (d: Date) => new Date(d).toISOString();
+    let h = (await db.query('SELECT status, at FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at, seq', [id])).rows.map((x) => ({ status: x.status, at: iso(x.at) }));
+    // ohne Historie (z. B. direkt eingespielte Daten): wie Migration 0024 – offen ab Erstellung, aktueller Status ab letzter Änderung
+    if (!h.length) h = [{ status: 'open', at: iso(t.created_at) }, ...(t.status !== 'open' ? [{ status: t.status, at: iso(t.updated_at) }] : [])];
+    return ticketTiming(iso(t.created_at), h, t.time_spent_minutes, iso(t.now));
   });
 
   /* Altversion „Kontakte zusammenführen“: A erhält die gewählten Werte, alle Verweise auf B zeigen auf A, B → Papierkorb */

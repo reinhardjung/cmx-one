@@ -1,4 +1,4 @@
-import { DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings } from '@cmx/contracts';
+import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings } from '@cmx/contracts';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
@@ -73,7 +73,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         tabs={[
           { key: 'general', label: 'Allgemein' },
           { key: 'contacts', label: 'Zusatzfelder Kontakte' },
-          { key: 'articles', label: 'Zusatzfelder Artikel' },
+          { key: 'articles', label: 'Artikel' },
           { key: 'banks', label: 'Banken' },
           { key: 'receipts', label: 'Belege' },
         ]}
@@ -100,7 +100,15 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         ) : tab === 'banks' ? (
           <BankAccountsManager compact />
         ) : tab === 'receipts' ? (
-          <ReceiptPrintEditor manage={manage} />
+          <div className="space-y-5">
+            <ModuleCurrencyEditor module="receipts" manage={manage} />
+            <ReceiptPrintEditor manage={manage} />
+          </div>
+        ) : tab === 'articles' ? (
+          <div className="space-y-5">
+            <ModuleCurrencyEditor module="articles" manage={manage} />
+            {manage ? <CustomFieldsEditor module="articles" key="articles" /> : <ForbiddenState what="die Verwaltung der Zusatzfelder" />}
+          </div>
         ) : manage ? (
           <CustomFieldsEditor module={tab} key={tab} />
         ) : (
@@ -128,7 +136,7 @@ function CustomFieldsEditor({ module }: { module: CustomFieldDefinition['module'
         {defs.map((d) => (
           <li key={d.id} className="flex items-center gap-3 rounded-xl border border-[var(--border)] px-3 py-2">
             <span className="flex-1 text-sm font-medium">{d.label}</span>
-            <span className="text-xs text-[var(--muted)]">{{ text: 'Text', number: 'Zahl', date: 'Datum', checkbox: 'Ja/Nein' }[d.type]}</span>
+            <span className="text-xs text-[var(--muted)]">{CUSTOM_FIELD_TYPE_LABEL[d.type]}</span>
             <IconButton icon={Trash2} label={`${d.label} löschen`} size="sm" onPress={() => void api.customFields.remove(d.id).then(load)} />
           </li>
         ))}
@@ -141,12 +149,8 @@ function CustomFieldsEditor({ module }: { module: CustomFieldDefinition['module'
           value={type}
           required
           onChange={(v) => v && setType(v)}
-          options={[
-            { value: 'text', label: 'Text' },
-            { value: 'number', label: 'Zahl' },
-            { value: 'date', label: 'Datum' },
-            { value: 'checkbox', label: 'Ja/Nein' },
-          ]}
+          options={(Object.keys(CUSTOM_FIELD_TYPE_LABEL) as CustomFieldType[]).map((t) => ({ value: t, label: CUSTOM_FIELD_TYPE_LABEL[t] }))}
+          data-testid="cf-type"
         />
         <Button
           variant="primary"
@@ -214,5 +218,34 @@ function ReceiptPrintEditor({ manage }: { manage: boolean }) {
       </div>
       {!manage ? <p className="text-sm text-[var(--muted)]">Die Druckvorlage kann nur ein Admin ändern.</p> : null}
     </div>
+  );
+}
+
+/** Altversion „Einstellungen · Artikel/Belege → Standardwährung“: Auswahl aus den Währungen der Länderauswahl. */
+function ModuleCurrencyEditor({ module, manage }: { module: 'articles' | 'receipts'; manage: boolean }) {
+  const { settings, updateSettings } = useApp();
+  const current = moduleDefaultCurrency(settings, module);
+  const options = currenciesFor(selectedCountries(settings.moduleCountries, module)).map((c) => ({ value: c, label: currencyLabel(c) }));
+  return (
+    <section aria-label={`Standardwährung ${COUNTRY_MODULES[module]}`} className="max-w-sm">
+      <SelectField
+        label={`Standardwährung für neue ${module === 'articles' ? 'Artikel' : 'Belege'}`}
+        value={current}
+        required
+        options={options}
+        isDisabled={!manage}
+        data-testid={`default-currency-${module}`}
+        onChange={async (v) => {
+          if (!v || v === current) return;
+          try {
+            await updateSettings({ moduleCurrencies: { ...settings.moduleCurrencies, [module]: v } });
+            notify.success(`Standardwährung ${v} gespeichert`);
+          } catch (e) {
+            notify.error('Speichern fehlgeschlagen', errorMessage(e));
+          }
+        }}
+      />
+      <p className="mt-1 text-xs text-[var(--muted)]">Zur Auswahl stehen die Währungen der Länder unter Nachschlagetabellen → {COUNTRY_MODULES[module]} → Länder.</p>
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import { Button, cx, Dialog, ErrorState, LoadingState, notify, StatusChip, useFo
 import { useEffect, useState } from 'react';
 import { useApp, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
-import { ContactField } from '../shared/fields';
+import { ContactField, invalidateContactCache } from '../shared/fields';
 
 type Pick3 = 'a' | 'b' | 'both';
 type ScalarKey = Exclude<keyof ContactInput, ListKey | 'kind' | 'isMe' | 'isOwnCompany'>;
@@ -134,6 +134,7 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
     setBusy(true);
     try {
       const c = await api.contacts.merge({ keepId: recs.a.id, expectedVersion: recs.a.version, removeId: recs.b.id, data: build() });
+      invalidateContactCache();
       notify.success('Kontakte zusammengeführt', `„${contactListName(recs.b)}“ liegt im Papierkorb.`);
       onMerged(c);
       onClose();

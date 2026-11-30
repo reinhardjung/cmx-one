@@ -49,7 +49,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 2.3 | Lieferanten mit Bezugsquelle, Kosten, Deckungsbeitrag, Verkaufspreis in der Liste | A | ☑ (Spalten Art, Währung, Marke, Lieferant, EK, VK, Kosten, DB, Marge; SK = EK + Aufwand) |
 | 2.4 | Artikel-Dashboard: meistverkaufte Artikel, Kunden mit höchstem Artikelumsatz | A | ☑ |
 | 2.5 | „Beleg erstellen“ aus dem Artikel, Duplizieren, Statusfilter | A | ☑ („Beleg erstellen“ übernimmt Artikel als Position, Betreff, Währung) |
-| 2.6 | Artikeleinstellungen (Vorgaben) | A | ☐ |
+| 2.6 | Artikeleinstellungen (Vorgaben) | A | ☑ 0023 (Standardwährung je Artikel/Belege aus der Länderauswahl, Zusatzfelder im Reiter „Artikel“) |
 
 ## 3. Belege
 
@@ -61,7 +61,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ Mahnung ☑, Signatur offen |
 | 3.5 | E-Mail-Versand mit Versandauftrag, Terminversand, Versandhistorie, SMTP-Einstellungen | I | ☐ |
 | 3.6 | Payrexx „Jetzt online bezahlen“ | I | ☐ |
-| 3.7 | Zuletzt bearbeitete Belege, Belegeinstellungen | A | ☐ |
+| 3.7 | Zuletzt bearbeitete Belege, Belegeinstellungen | A | ☑ (Beleg-Dashboard: zuletzt bearbeitet, offene Rechnungen; Standardwährung; Versandeinstellungen → 3.5) |
 
 ## 4. Zahlungen
 
@@ -70,7 +70,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 4.1 | CAMT-Import mit Vorschau, Prüfsumme, Duplikatprüfung | A | ☑ |
 | 4.2 | Automatische/manuelle Zuordnung, mehrere Zuordnungen, offener Restbetrag | A | ◐ |
 | 4.3 | Rückbuchungen, ungeklärte Transaktionen, Transaktionsexport | A | ☑ (Export über ZIP) |
-| 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ◐ im Beleg ☑, Dashboard offen |
+| 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ☑ (im Beleg und im Beleg-Dashboard „Offene Rechnungen“) |
 
 ## 5. Projekte / Aufgaben / Tickets
 
@@ -78,7 +78,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 |---|---|---|---|
 | 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☑ (Aufgaben, Tickets, Projekte) |
 | 5.2 | Zeiterfassung mit Korrektur | A | ☑ Zeitbuchungen je Aufgabe |
-| 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ◐ ohne Durchlauf-/Wartezeit |
+| 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☑ 0024 (Tickets: Statushistorie, Durchlauf-/Wartezeit getrennt von Arbeitszeit) |
 | 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |
 | 5.5 | Dateien aus CMX Files verknüpfen | A | ◐ |
 | 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ◐ |
@@ -110,7 +110,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 8.1 | Dashboard-Kacheln mit Grösse, Ein-/Ausblenden, Lieblinks | A | ◐ |
 | 8.2 | Kacheln: Aktuelle Kontakte, Jahrestage, Letzte Belege, Kürzlich bearbeitet, Nächste Termine, Offene Rechnungen | A | ◐ |
 | 8.3 | Wetter, neue E-Mails, Server-Status, Mitteilungen | I | ◐ |
-| 8.4 | Zusatzfelder verwalten (Feldtypen inkl. Ganzzahl, geschützte Werte) | A | ◐ |
+| 8.4 | Zusatzfelder verwalten (Feldtypen inkl. Ganzzahl, geschützte Werte) | A | ☑ 0025 (Ganzzahl; geschützter Wert verschlüsselt, nur Administration sieht/ändert, sonst ausgeblendet und unverändert übernommen) |
 | 8.5 | Support, SMS, Alarmierung, Remote-Desktop (RustDesk) | I | ☐ |
 
 ## Reihenfolge

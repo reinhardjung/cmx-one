@@ -15,3 +15,4 @@ export * from './vcard';
 export * from './regions';
 export * from './countries';
 export * from './pricing';
+export * from './custom-fields';

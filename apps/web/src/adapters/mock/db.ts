@@ -6,7 +6,7 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment } from '@cmx/contracts';
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment, TicketStatusChange } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -68,6 +68,8 @@ export interface DbState {
   comments?: RecordComment[];
   /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */
   orgPeople?: Record<string, string[]>;
+  /** Statushistorie je Ticket (Durchlauf-/Wartezeit wie Backend) */
+  ticketHistory?: Record<string, TicketStatusChange[]>;
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
@@ -126,6 +128,7 @@ export function initialState(): DbState {
         { code: 'IT', name: 'Italien', currency: 'EUR' },
       ],
       moduleCountries: structuredClone(DEFAULT_MODULE_COUNTRIES),
+      moduleCurrencies: { articles: 'CHF', receipts: 'CHF' },
       storageQuotaBytes: 100 * 1024 ** 3,
       storageUsedBytes: Math.round(105.6 * 1024 ** 2),
     },

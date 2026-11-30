@@ -1,6 +1,7 @@
-import { ApiError, can, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
+import { ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
+import { open, seal } from '../auth/seal';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { checkLookupTypes, resolvePendingLookups } from './lookups';
 import type { Actor, ChildDef, Col, EntityDef, Row, SetDef } from './types';
@@ -74,18 +75,29 @@ async function loadSet(qx: Queryable, sd: SetDef, ids: string[]): Promise<Map<st
   return out;
 }
 
-async function loadCustomFields(qx: Queryable, ids: string[], module: 'contacts' | 'articles'): Promise<Map<string, { fieldId: string; value: string }[]>> {
-  const out = new Map<string, { fieldId: string; value: string }[]>();
+const secretAad = (fieldId: string, recordId: string) => `custom_field_value:value:${fieldId}:${recordId}`;
+
+async function loadCustomFields(qx: Queryable, ids: string[], module: 'contacts' | 'articles', actor: Actor | null): Promise<Map<string, CustomFieldValue[]>> {
+  const out = new Map<string, CustomFieldValue[]>();
   const r = await qx.query(
-    `SELECT v.record_id, v.field_id, d.type, v.value_text, v.value_num, v.value_date, v.value_bool
+    `SELECT v.record_id, v.field_id, d.type, v.value_text, v.value_num, v.value_date, v.value_bool, v.value_enc
      FROM custom_field_value v JOIN custom_field_definition d ON d.id = v.field_id
      WHERE v.record_id = ANY($1::uuid[]) AND d.module = $2 ORDER BY d.sort_order, d.label`,
     [ids, module],
   );
+  const mayRead = !actor || can(actor.user, SECRET_FIELD_PERMISSION);
   for (const row of r.rows) {
-    const value = row.type === 'number' ? String(row.value_num ?? '') : row.type === 'date' ? (row.value_date ?? '') : row.type === 'checkbox' ? String(!!row.value_bool) : (row.value_text ?? '');
+    let entry: CustomFieldValue;
+    if (row.type === 'secret') {
+      // Altversion: geschützte Werte nur mit Berechtigung; ohne Recht nur „vorhanden“
+      if (!mayRead || !actor?.keys) entry = { fieldId: row.field_id, value: '', redacted: true };
+      else entry = { fieldId: row.field_id, value: row.value_enc ? open(actor.keys.sharedKey(), row.value_enc, secretAad(row.field_id, row.record_id)).toString('utf8') : '' };
+    } else {
+      const value = row.type === 'number' || row.type === 'integer' ? String(row.value_num ?? '') : row.type === 'date' ? (row.value_date ?? '') : row.type === 'checkbox' ? String(!!row.value_bool) : (row.value_text ?? '');
+      entry = { fieldId: row.field_id, value };
+    }
     if (!out.has(row.record_id)) out.set(row.record_id, []);
-    out.get(row.record_id)!.push({ fieldId: row.field_id, value });
+    out.get(row.record_id)!.push(entry);
   }
   return out;
 }
@@ -101,7 +113,7 @@ export async function loadRecords<T extends RecordMeta>(qx: Queryable, def: Enti
   for (const cd of def.children ?? []) children.set(cd.f, await loadChildren(qx, cd, found));
   const sets = new Map<string, Map<string, unknown[]>>();
   for (const sd of def.sets ?? []) sets.set(sd.f, await loadSet(qx, sd, found));
-  const custom = def.customFieldsModule ? await loadCustomFields(qx, found, def.customFieldsModule) : null;
+  const custom = def.customFieldsModule ? await loadCustomFields(qx, found, def.customFieldsModule, actor) : null;
   const recs = found.map((id) => {
     const row = byId.get(id)!;
     const obj: Row = { ...metaFromRow(row) };
@@ -308,30 +320,49 @@ async function writeSet(tx: Tx, sd: SetDef, parentId: string, values: unknown[])
   await tx.query(`INSERT INTO ${q(sd.table)} (${cols.map(q).join(', ')}) VALUES ${tuples.join(', ')}`, params);
 }
 
-async function writeCustomFields(tx: Tx, module: 'contacts' | 'articles', recordId: string, input: unknown, errs: FieldError[], dryRun: boolean): Promise<void> {
-  const list = Array.isArray(input) ? input : [];
-  const defs = new Map((await tx.query('SELECT id, type FROM custom_field_definition WHERE module = $1', [module])).rows.map((r) => [r.id as string, r.type as string]));
-  const rows: [string, string | null, number | null, string | null, boolean | null][] = [];
-  list.forEach((cf, i) => {
+async function writeCustomFields(tx: Tx, module: 'contacts' | 'articles', recordId: string, input: unknown, errs: FieldError[], dryRun: boolean, actor: Actor): Promise<void> {
+  const raw = Array.isArray(input) ? input : [];
+  const defList = (await tx.query('SELECT id, type FROM custom_field_definition WHERE module = $1', [module])).rows as { id: string; type: CustomFieldType }[];
+  const defs = new Map(defList.map((r) => [r.id, r.type]));
+  const list: CustomFieldValue[] = [];
+  raw.forEach((cf, i) => {
     if (!isRecord(cf) || typeof cf.fieldId !== 'string' || typeof cf.value !== 'string') return void errs.push({ field: `customFields.${i}`, message: 'Ungültiges Zusatzfeld.' });
-    const type = defs.get(cf.fieldId);
-    if (!type) return void errs.push({ field: `customFields.${i}`, message: 'Zusatzfeld existiert nicht.' });
-    const v = cf.value.trim();
-    if (!v) return;
-    if (type === 'number') {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return void errs.push({ field: `customFields.${i}`, message: 'Zahl erwartet.' });
-      rows.push([cf.fieldId, null, n, null, null]);
-    } else if (type === 'date') {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return void errs.push({ field: `customFields.${i}`, message: 'Ungültiges Datum.' });
-      rows.push([cf.fieldId, null, null, v, null]);
-    } else if (type === 'checkbox') {
-      rows.push([cf.fieldId, null, null, null, v === 'true']);
-    } else rows.push([cf.fieldId, v.slice(0, 10_000), null, null, null]);
+    if (!defs.has(cf.fieldId)) return void errs.push({ field: `customFields.${i}`, message: 'Zusatzfeld existiert nicht.' });
+    const issue = customValueIssue(defs.get(cf.fieldId)!, cf.value);
+    if (issue) return void errs.push({ field: `customFields.${i}`, message: issue });
+    list.push({ fieldId: cf.fieldId, value: cf.value, redacted: cf.redacted === true });
   });
+  // geschützte Werte: ausgeblendete unverändert übernehmen, ohne Berechtigung nicht änderbar
+  const hasSecret = defList.some((d) => d.type === 'secret');
+  const previous = hasSecret && !dryRun ? (await loadCustomFields(tx, [recordId], module, null)).get(recordId) ?? [] : [];
+  const prevPlain = hasSecret && !dryRun && actor.keys ? await decryptSecrets(tx, recordId, actor, previous) : previous;
+  const { values, denied } = mergeSecretValues(list, prevPlain, defList, can(actor.user, SECRET_FIELD_PERMISSION));
+  if (denied.length) throw new ApiError('forbidden', 'Keine Berechtigung, geschützte Werte zu ändern.');
   if (dryRun) return;
   await tx.query('DELETE FROM custom_field_value WHERE record_id = $1 AND field_id IN (SELECT id FROM custom_field_definition WHERE module = $2)', [recordId, module]);
-  for (const r of rows) await tx.query('INSERT INTO custom_field_value (field_id, record_id, value_text, value_num, value_date, value_bool) VALUES ($1, $2, $3, $4, $5, $6)', [r[0], recordId, r[1], r[2], r[3], r[4]]);
+  for (const cf of values) {
+    const type = defs.get(cf.fieldId)!;
+    const v = cf.value.trim();
+    if (!v) continue;
+    const row: [string | null, number | null, string | null, boolean | null, Buffer | null] =
+      type === 'number' || type === 'integer' ? [null, Number(v), null, null, null]
+      : type === 'date' ? [null, null, v, null, null]
+      : type === 'checkbox' ? [null, null, null, v === 'true', null]
+      : type === 'secret' ? [null, null, null, null, seal(requireKeys(actor).sharedKey(), v, secretAad(cf.fieldId, recordId))]
+      : [v.slice(0, 10_000), null, null, null, null];
+    await tx.query('INSERT INTO custom_field_value (field_id, record_id, value_text, value_num, value_date, value_bool, value_enc) VALUES ($1, $2, $3, $4, $5, $6, $7)', [cf.fieldId, recordId, ...row]);
+  }
+}
+
+const requireKeys = (actor: Actor) => {
+  if (!actor.keys) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+  return actor.keys;
+};
+
+/** Gespeicherte geschützte Werte im Klartext (nur serverintern zum unveränderten Übernehmen). */
+async function decryptSecrets(tx: Tx, recordId: string, actor: Actor, previous: CustomFieldValue[]): Promise<CustomFieldValue[]> {
+  const enc = new Map((await tx.query('SELECT field_id, value_enc FROM custom_field_value WHERE record_id = $1 AND value_enc IS NOT NULL', [recordId])).rows.map((r) => [r.field_id as string, r.value_enc as Buffer]));
+  return previous.map((p) => (p.redacted ? { fieldId: p.fieldId, value: enc.has(p.fieldId) ? open(requireKeys(actor).sharedKey(), enc.get(p.fieldId)!, secretAad(p.fieldId, recordId)).toString('utf8') : '' } : p));
 }
 
 /** Datensatzrecht als SQL-Bedingung (mit gebundenem Parameter für den Benutzer) oder null. */
@@ -402,7 +433,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const main = convertCols(def.cols, data, '', errs, refs, existing ? 'update' : 'create');
   const childPlans = (def.children ?? []).map((cd) => convertChildren(cd, data[cd.f], cd.f, errs, refs));
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
-  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true);
+  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
   const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
   const ctx = { tx, actor, recordId: id };
@@ -424,7 +455,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   }
   for (const plan of childPlans) await writeChildren(tx, plan, id, actor);
   for (const [sd, vals] of setValues) await writeSet(tx, sd, id, vals);
-  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, id, data.customFields, [], false);
+  if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, id, data.customFields, [], false, actor);
 
   let [rec] = (await loadRecords(tx, anyDef, [id], actor)) as unknown as T[];
   if (def.after) {

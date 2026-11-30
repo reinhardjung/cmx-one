@@ -164,6 +164,8 @@ export interface Note {
 export interface CustomFieldValue {
   fieldId: Id;
   value: string;
+  /** Geschützter Wert ohne Leseberechtigung: Inhalt ausgeblendet, beim Speichern unverändert übernommen. */
+  redacted?: boolean;
 }
 
 export interface Contact extends RecordMeta {
@@ -659,6 +661,58 @@ export interface Ticket extends RecordMeta {
 }
 export type TicketInput = Omit<Ticket, keyof RecordMeta>;
 
+/** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
+export interface TicketStatusChange {
+  status: TicketStatus;
+  at: IsoDateTime;
+}
+
+/**
+ * Altversion CMX Projects: Durchlaufzeit (Erstellung bis Abschluss bzw. jetzt) und Wartezeit (Summe der Zeit im Status
+ * „Wartet“) werden getrennt von der tatsächlich erfassten Arbeitszeit ausgewiesen – nie verwechseln.
+ */
+export interface TicketTiming {
+  createdAt: IsoDateTime;
+  closedAt: IsoDateTime | null;
+  elapsedSeconds: number;
+  waitingSeconds: number;
+  workMinutes: number;
+  history: TicketStatusChange[];
+}
+
+/** Gemeinsame Berechnung für Server und Mock. Ein wieder geöffnetes Ticket läuft weiter. */
+export function ticketTiming(createdAt: IsoDateTime, history: TicketStatusChange[], workMinutes: number, now: IsoDateTime): TicketTiming {
+  const h = [...history].sort((a, b) => a.at.localeCompare(b.at));
+  const t = (s: string) => new Date(s).getTime();
+  let waiting = 0;
+  h.forEach((x, i) => {
+    if (x.status !== 'waiting') return;
+    const end = h[i + 1]?.at ?? now;
+    waiting += Math.max(0, t(end) - t(x.at));
+  });
+  const last = h[h.length - 1];
+  const closedAt = last?.status === 'closed' ? last.at : null;
+  return {
+    createdAt,
+    closedAt,
+    elapsedSeconds: Math.max(0, Math.round((t(closedAt ?? now) - t(createdAt)) / 1000)),
+    waitingSeconds: Math.round(waiting / 1000),
+    workMinutes,
+    history: h,
+  };
+}
+
+/** Dauer lesbar: „2 T 3 Std“, „45 Min“. */
+export function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const d = Math.floor(m / 1440);
+  const hh = Math.floor((m % 1440) / 60);
+  const mm = m % 60;
+  if (d) return hh ? `${d} T ${hh} Std` : `${d} T`;
+  if (hh) return mm ? `${hh} Std ${mm} Min` : `${hh} Std`;
+  return `${mm} Min`;
+}
+
 /* =========================================================================================
  * Server, Instanzen, Snippets, Schlüssel (R10)
  * ======================================================================================= */
@@ -744,6 +798,8 @@ export interface SystemSettings {
   defaultCountries: { code: string; name: string; currency: string }[];
   /** Altversion: eigene Länderauswahl je Fachbereich (ISO-Codes, Reihenfolge = Anzeige); Währungen folgen den Ländern. */
   moduleCountries: Record<'contacts' | 'articles' | 'receipts', string[]>;
+  /** Altversion „Einstellungen · Artikel/Belege“: Standardwährung für neue Artikel bzw. Belege (aus der Länderauswahl). */
+  moduleCurrencies: { articles: string; receipts: string };
   storageQuotaBytes: number;
   storageUsedBytes: number;
 }
@@ -765,7 +821,7 @@ export interface UserPreferences {
 export type ListView = 'list' | 'grid' | 'kanban' | 'timeline';
 export const LIST_VIEWS: readonly ListView[] = ['list', 'grid', 'kanban', 'timeline'];
 
-export type CustomFieldType = 'text' | 'number' | 'date' | 'checkbox';
+export type CustomFieldType = 'text' | 'number' | 'integer' | 'date' | 'checkbox' | 'secret';
 
 export interface CustomFieldDefinition {
   id: Id;

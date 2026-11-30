@@ -1,6 +1,7 @@
 import {
   companyNameWithLegalForm,
   defaultVariant,
+  moduleDefaultCurrency,
   contactListName,
   formatPostalAddress,
   pickBillingAddress,
@@ -64,7 +65,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle } from '@cmx/core';
+  type Tone, AlertTriangle, LayoutDashboard } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -72,7 +73,8 @@ import { useContactOptions, useCurrencyOptions, UserField, ProjectField, DateWit
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useDashboardToggle } from '../../app/hooks';
+import { ReceiptDashboard } from './ReceiptDashboard';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
@@ -105,6 +107,7 @@ const PAYMENT_STATUS = [
 
 export function ReceiptsList() {
   const { api } = useApp();
+  const [dash, toggleDash] = useDashboardToggle('receipts');
   const fmt = useFormat();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -135,6 +138,8 @@ export function ReceiptsList() {
       defaultSort={{ field: 'number', direction: 'desc' }}
       onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
       onNew={() => navigate(href('receipts/new', mod))}
+      above={dash ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} /> : undefined}
+      toolbarEnd={<IconButton icon={LayoutDashboard} label={dash ? 'Beleg-Dashboard ausblenden' : 'Beleg-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />}
     />
   );
 }
@@ -175,7 +180,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     servicePeriod: '',
     serviceFrom: null,
     serviceTo: null,
-    currency: settings.defaultCurrency,
+    currency: moduleDefaultCurrency(settings, 'receipts'),
     bankAccountId: null,
     qrStandard: 'auto',
     paidOn: null,
@@ -473,7 +478,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   Als bezahlt erfassen
                 </Button>
               ) : null}
-              <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
+              <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} data-testid="field-payment-status" />
               <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} list="dl-payment-method" data-testid="field-paymentMethod" />
               <TextField label="Zahlungsgrund" value={d.paymentReason} onChange={(v) => set({ paymentReason: v })} disabled={ro} list="dl-payment-reason" data-testid="field-paymentReason" />
               <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} disabled={ro} data-testid="field-paymentTerms" />

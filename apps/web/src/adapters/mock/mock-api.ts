@@ -5,6 +5,12 @@
 import {
   ApiError,
   allowedOrUnchanged,
+  customValueIssue,
+  mergeSecretValues,
+  redactSecretValues,
+  SECRET_FIELD_PERMISSION,
+  type CustomFieldValue,
+  ticketTiming,
   withVariantCost,
   checkCountrySelection,
   COUNTRY_MODULES,
@@ -170,6 +176,32 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return JSON.parse(json) as I;
   }
 
+  /* Zusatzfelder wie Backend: Typprüfung, geschützte Werte nur mit Berechtigung */
+  const cfDefs = (module: ModuleKey) => (module === 'contacts' || module === 'articles' ? db.state.customFields.filter((f) => f.module === module) : []);
+  const customIssues = (module: ModuleKey, data: unknown): FieldError[] => {
+    const list = (data as { customFields?: CustomFieldValue[] }).customFields;
+    if (!Array.isArray(list)) return [];
+    const defs = cfDefs(module);
+    return list.flatMap((cf, i) => {
+      const d = defs.find((x) => x.id === cf.fieldId);
+      const issue = d ? customValueIssue(d.type, cf.value) : 'Zusatzfeld existiert nicht.';
+      return issue ? [{ field: `customFields.${i}`, message: issue }] : [];
+    });
+  };
+  const withSecrets = <I,>(module: ModuleKey, data: I, existing: RecordMeta | null): I => {
+    const list = (data as { customFields?: CustomFieldValue[] }).customFields;
+    if (!Array.isArray(list)) return data;
+    const prev = ((existing as { customFields?: CustomFieldValue[] } | null)?.customFields ?? []) as CustomFieldValue[];
+    const { values, denied } = mergeSecretValues(list, prev, cfDefs(module), can(user(), SECRET_FIELD_PERMISSION));
+    if (denied.length) throw new ApiError('forbidden', 'Keine Berechtigung, geschützte Werte zu ändern.');
+    return { ...data, customFields: values };
+  };
+  const redact = <T,>(module: ModuleKey, rec: T): T => {
+    const r = rec as { customFields?: CustomFieldValue[] };
+    if (!Array.isArray(r.customFields) || can(user(), SECRET_FIELD_PERMISSION)) return rec;
+    return { ...rec, customFields: redactSecretValues(r.customFields, cfDefs(module)) };
+  };
+
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
     const rows = () => db.state.collections[o.coll] as unknown as T[];
     const text = (t: T, key: string) => (o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
@@ -202,11 +234,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         const total = items.length;
         const start = (q.page - 1) * q.pageSize;
-        return { items: structuredClone(items.slice(start, start + q.pageSize)), total, page: q.page, pageSize: q.pageSize };
+        return { items: structuredClone(items.slice(start, start + q.pageSize)).map((r) => redact(o.module, r)), total, page: q.page, pageSize: q.pageSize };
       },
       async get(id) {
         await gate(`${o.module}.read`, 'read');
-        return structuredClone(find(id));
+        return redact(o.module, structuredClone(find(id)));
       },
       async save(cmd) {
         await gate(`${o.module}.write`, 'write');
@@ -215,8 +247,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (existing && existing.deletedAt) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
           if (existing && cmd.expectedVersion !== undefined && existing.version !== cmd.expectedVersion)
             throw new ApiError('conflict', 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.');
-          const pre = o.validate?.(cmd.data, existing, db.state) ?? [];
+          const pre = [...(o.validate?.(cmd.data, existing, db.state) ?? []), ...customIssues(o.module, cmd.data)];
           if (pre.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', pre);
+          cmd = { ...cmd, data: withSecrets(o.module, cmd.data, existing) };
           const data = resolvePendingLookups(cmd.data, cmd.pendingLookups);
           const u = user();
           const extra = o.prepare?.(data, existing, db.state) ?? {};
@@ -231,7 +264,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             audit(o.entity, rec.id, 'create', `${o.title(rec, db.state)} angelegt`);
           }
           o.after?.(rec, db.state);
-          return structuredClone(rec);
+          return redact(o.module, structuredClone(rec));
         });
       },
       async remove(id, expectedVersion) {
@@ -286,6 +319,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
 
   const lookupLabel = (st: DbState, id: Id | null | undefined) => (id ? st.lookups.find((l) => l.id === id)?.label ?? '' : '');
   /** Verknüpfte Personen einer Organisation in Ansprechpartner-Reihenfolge (erste = Hauptkontakt). */
+  /** Statushistorie eines Tickets; Bestand ohne Historie wie im Backend: offen ab Erstellung, aktueller Status ab letzter Änderung. */
+  const ticketHistory = (st: DbState, t: Ticket) => {
+    st.ticketHistory ??= {};
+    return (st.ticketHistory[t.id] ??= [{ status: 'open', at: t.createdAt }, ...(t.status !== 'open' ? [{ status: t.status, at: t.updatedAt }] : [])]);
+  };
   const orgPeopleOf = (orgId: Id) => {
     const order = db.state.orgPeople?.[orgId] ?? [];
     const pos = (id: Id) => (order.includes(id) ? order.indexOf(id) : Number.MAX_SAFE_INTEGER);
@@ -602,6 +640,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     searchKeys: ['subject', 'description'],
     text: (t, k) => (k === 'status' ? norm(TICKET_STATUS_TEXT[t.status]) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
     validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
+    // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
+    after: (t, st) => {
+      const h = ticketHistory(st, t);
+      if (h[h.length - 1]?.status !== t.status) h.push({ status: t.status, at: now() });
+    },
   });
   const snippets = resource<Snippet, SnippetInput>({
     entity: 'snippet',
@@ -1066,7 +1109,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     projects,
     tasks,
-    tickets,
+    tickets: {
+      ...tickets,
+      async timing(id) {
+        await gate('tickets.read', 'read');
+        const t = db.state.collections.tickets.find((x) => x.id === id && !x.deletedAt);
+        if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+        const h = structuredClone(ticketHistory(db.state, t));
+        db.persist();
+        return ticketTiming(t.createdAt, h, t.timeSpentMinutes, now());
+      },
+    },
     servers,
     instances,
     snippets,
@@ -1199,7 +1252,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const msg = m in COUNTRY_MODULES ? checkCountrySelection(codes) : 'Ungültiger Fachbereich für die Länderauswahl.';
           if (msg) throw new ApiError('validation', msg, [{ field: `moduleCountries.${m}`, message: msg }]);
         }
+        for (const [m, cur] of Object.entries(patch.moduleCurrencies ?? {})) {
+          if ((m !== 'articles' && m !== 'receipts') || !currenciesFor(selectedCountries(db.state.settings.moduleCountries, m)).includes(cur))
+            throw new ApiError('validation', 'Die Standardwährung muss zu einem Land der Länderauswahl gehören.', [{ field: `moduleCurrencies.${m}`, message: 'Währung nicht in der Länderauswahl.' }]);
+        }
         return db.transaction(() => {
+          if (patch.moduleCurrencies) patch = { ...patch, moduleCurrencies: { ...{ articles: 'CHF', receipts: 'CHF' }, ...db.state.settings.moduleCurrencies, ...patch.moduleCurrencies } };
           if (patch.moduleCountries) patch = { ...patch, moduleCountries: { ...selectedAll(db.state.settings.moduleCountries), ...patch.moduleCountries } };
           db.state.settings = { ...db.state.settings, ...patch, ...(rp ? { receiptPrint: { ...db.state.settings.receiptPrint, ...rp, types: { ...db.state.settings.receiptPrint.types, ...(rp.types ?? {}) } } } : {}) };
           audit('settings', 'system', 'update', 'Systemeinstellungen geändert');

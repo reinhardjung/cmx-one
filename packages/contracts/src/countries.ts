@@ -463,3 +463,10 @@ export function checkCountrySelection(codes: unknown): string | null {
   const bad = codes.find((c) => typeof c !== 'string' || !isCatalogCountry(c));
   return bad === undefined ? null : `Unbekanntes Land „${String(bad)}“.`;
 }
+
+/** Standardwährung eines Fachbereichs; muss zu dessen Länderauswahl passen (sonst erste Währung der Auswahl). */
+export function moduleDefaultCurrency(settings: { moduleCountries?: Partial<Record<CountryModule, string[]>>; moduleCurrencies?: Partial<Record<'articles' | 'receipts', string>>; defaultCurrency?: string }, m: 'articles' | 'receipts'): string {
+  const allowed = currenciesFor(selectedCountries(settings.moduleCountries, m));
+  const want = settings.moduleCurrencies?.[m] || settings.defaultCurrency || 'CHF';
+  return allowed.includes(want) ? want : allowed[0] ?? want;
+}

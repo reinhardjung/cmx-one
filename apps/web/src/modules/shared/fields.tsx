@@ -1,4 +1,4 @@
-import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule } from '@cmx/contracts';
+import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
 import { DateField, Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -56,6 +56,10 @@ export function UserField({ label = 'Verantwortlicher', value, onChange, disable
 }
 
 let contactCache: { at: number; items: Contact[] } | null = null;
+/** Nach dem Speichern von Kontakten aufrufen, damit Auswahlfelder und Briefkopf (Logo) den neuen Stand laden. */
+export const invalidateContactCache = () => {
+  contactCache = null;
+};
 export function useContactOptions(filter?: (c: Contact) => boolean) {
   const { api } = useApp();
   const [items, setItems] = useState<Contact[]>(contactCache?.items ?? []);
@@ -78,6 +82,9 @@ export function ContactField({ label = 'Kontakt', value, onChange, filter, disab
 }
 
 let articleCache: { at: number; items: Article[] } | null = null;
+export const invalidateArticleCache = () => {
+  articleCache = null;
+};
 export function useArticles() {
   const { api } = useApp();
   const [items, setItems] = useState<Article[]>(articleCache?.items ?? []);
@@ -157,11 +164,13 @@ export function TimeWithNow({ label, value, onChange, disabled }: { label: strin
 /** Zusatzfelder (relational: Definition + Wert je Datensatz). */
 export function CustomFieldsCard({ module, values, onChange, disabled }: { module: CustomFieldDefinition['module']; values: CustomFieldValue[]; onChange: (v: CustomFieldValue[]) => void; disabled?: boolean }) {
   const { api } = useApp();
+  const can = useCan();
   const [defs, setDefs] = useState<CustomFieldDefinition[]>([]);
   useEffect(() => {
     api.customFields.list(module).then(setDefs, () => setDefs([]));
   }, [api, module]);
   const get = (id: string) => values.find((v) => v.fieldId === id)?.value ?? '';
+  const isRedacted = (id: string) => !!values.find((v) => v.fieldId === id)?.redacted;
   const set = (id: string, value: string) => onChange([...values.filter((v) => v.fieldId !== id), { fieldId: id, value }]);
   return (
     <SectionCard title="Zusatzfelder" icon={StickyNote} warm>
@@ -174,6 +183,10 @@ export function CustomFieldsCard({ module, values, onChange, disabled }: { modul
               <Checkbox key={d.id} label={d.label} checked={get(d.id) === 'true'} onChange={(v) => set(d.id, String(v))} isDisabled={disabled} />
             ) : d.type === 'number' ? (
               <NumberField key={d.id} label={d.label} value={get(d.id) ? Number(get(d.id)) : null} onChange={(v) => set(d.id, v == null ? '' : String(v))} disabled={disabled} />
+            ) : d.type === 'integer' ? (
+              <NumberField key={d.id} label={d.label} value={get(d.id) ? Number(get(d.id)) : null} onChange={(v) => set(d.id, v == null ? '' : String(Math.round(v)))} disabled={disabled} data-testid={`cf-${d.id}`} />
+            ) : d.type === 'secret' ? (
+              <SecretField key={d.id} label={d.label} value={get(d.id)} redacted={isRedacted(d.id) || !can(SECRET_FIELD_PERMISSION)} onChange={(v) => set(d.id, v)} disabled={disabled} />
             ) : d.type === 'date' ? (
               <DateField key={d.id} label={d.label} value={get(d.id)} onChange={(v) => set(d.id, v)} disabled={disabled} />
             ) : (
@@ -201,4 +214,24 @@ export function useCurrencyOptions(module: CountryModule, keep: string | null | 
   const { settings } = useApp();
   const cur = currenciesFor(selectedCountries(settings.moduleCountries, module));
   return [...cur, ...(keep && !cur.includes(keep) ? [keep] : [])].map((c) => ({ value: c, label: cur.includes(c) ? currencyLabel(c) : `${currencyLabel(c)} (nicht in Auswahl)` }));
+}
+
+/** Altversion „geschützter Wert“: verdeckt angezeigt, nur mit Berechtigung sichtbar und änderbar. */
+function SecretField({ label, value, redacted, onChange, disabled }: { label: string; value: string; redacted: boolean; onChange: (v: string) => void; disabled?: boolean }) {
+  const [show, setShow] = useState(false);
+  if (redacted)
+    return (
+      <div data-testid="cf-secret-redacted">
+        <TextField label={label} value="••••••••" onChange={() => undefined} readOnly disabled />
+        <p className="mt-1 text-xs text-[var(--muted)]">Geschützter Wert – nur für die Administration sichtbar.</p>
+      </div>
+    );
+  return (
+    <div className="relative" data-testid="cf-secret">
+      <TextField label={label} type={show ? 'text' : 'password'} value={value} onChange={onChange} disabled={disabled} autoComplete="off" />
+      <button type="button" className="absolute right-2 bottom-2 text-xs text-[var(--accent)]" onClick={() => setShow((x) => !x)} aria-pressed={show}>
+        {show ? 'Verbergen' : 'Anzeigen'}
+      </button>
+    </div>
+  );
 }

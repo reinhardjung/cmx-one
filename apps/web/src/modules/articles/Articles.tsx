@@ -1,4 +1,4 @@
-import { defaultVariant, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { defaultVariant, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   Archive,
   LayoutDashboard,
@@ -29,7 +29,7 @@ import {
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, LookupField, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
@@ -124,7 +124,7 @@ export function ArticleEditor({ id }: { id: string }) {
     number: '',
     description: '',
     kind: 'product',
-    currency: settings.defaultCurrency,
+    currency: moduleDefaultCurrency(settings, 'articles'),
     active: true,
     imageFileId: null,
     categoryIds: [],
@@ -170,6 +170,7 @@ export function ArticleEditor({ id }: { id: string }) {
             ? undefined
             : async () => {
                 const s = await ed.save();
+                if (s) invalidateArticleCache();
                 if (s && ed.isNew) navigate(href(`articles/${s.id}`, mod), { replace: true });
               }
         }

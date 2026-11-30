@@ -1,0 +1,147 @@
+import { contactListName, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
+import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet } from '@cmx/core';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useApp, useCan } from '../../app/context';
+import { errorMessage } from '../../app/hooks';
+import { href, navigate } from '../../app/router';
+import { listAll } from '../projects/boards';
+
+const TYPE_LABEL: Record<Receipt['type'], string> = {
+  quote: 'Offerte',
+  order_confirmation: 'Auftragsbestätigung',
+  delivery_note: 'Lieferschein',
+  invoice: 'Rechnung',
+  credit_note: 'Gutschrift',
+  receipt: 'Quittung',
+};
+
+/**
+ * Altversion Belegübersicht: „Zuletzt bearbeitete Belege“ (sechs, ohne Archiv, nach letzter Änderung) und
+ * „Offene Rechnungen“ (offen, teilweise bezahlt oder überfällig mit Restbetrag, ohne Storno; älteste Fälligkeit zuerst).
+ */
+export function receiptOverview(receipts: Receipt[]) {
+  const live = receipts.filter((r) => !r.archived && !r.deletedAt);
+  return {
+    recent: [...live].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
+    unpaid: live
+      .filter((r) => r.type === 'invoice' && r.status !== 'cancelled' && ['open', 'partial', 'overdue'].includes(r.paymentStatus) && receiptTotals(r).open > 0)
+      .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.number.localeCompare(b.number))
+      .slice(0, 6),
+  };
+}
+
+/** Rechnung als bezahlt erfassen: Restbetrag als Zahlung von heute, Zahlungsstatus „Bezahlt“ (wie im Beleg). */
+export function markPaidInput(r: Receipt) {
+  const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = r;
+  const open = receiptTotals(r).open;
+  return { open, data: { ...data, partialPayments: [...r.partialPayments, { id: crypto.randomUUID(), date: todayIso(), amount: open, note: 'Als bezahlt erfasst' }], paymentStatus: 'paid' as const, paidOn: todayIso() } };
+}
+
+export function ReceiptDashboard({ reloadKey, reload }: { reloadKey: unknown; reload: () => void }) {
+  const { api } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const [data, setData] = useState<{ receipts: Receipt[]; contacts: Contact[] } | null>(null);
+  const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState<Receipt | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setError('');
+    Promise.all([listAll(api.receipts, {}), listAll(api.contacts, {})]).then(
+      ([receipts, contacts]) => alive && setData({ receipts, contacts }),
+      (e) => alive && setError(errorMessage(e)),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, reloadKey, tick]);
+  const ov = data ? receiptOverview(data.receipts) : null;
+  const cname = (id: string | null) => {
+    const c = id ? data?.contacts.find((x) => x.id === id) : null;
+    return c ? contactListName(c) : '';
+  };
+  const state = (loading: string, empty: string, n: number) =>
+    error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !ov ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null;
+  const open = (r: Receipt) => navigate(href(`receipts/${r.id}`, 'business'));
+
+  return (
+    <section className="grid gap-4 md:grid-cols-2 mb-4" aria-label="Beleg-Dashboard" data-testid="receipt-dashboard">
+      <Tile title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
+        {state('Belege werden geladen …', 'Noch keine Belege vorhanden.', ov?.recent.length ?? 0) ?? (
+          <ul className="divide-y divide-[var(--separator)]">
+            {ov!.recent.map((r) => (
+              <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm">
+                <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
+                  {r.subject || r.number || 'Beleg'}
+                </button>
+                <span className="text-xs text-[var(--muted)] truncate">{[r.number || TYPE_LABEL[r.type], cname(r.contactId)].filter(Boolean).join(' · ')}</span>
+                <span className="ml-auto tabular-nums shrink-0">{formatMoney(receiptTotals(r).gross, r.currency)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Tile>
+      <Tile title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
+        {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
+          <ul className="divide-y divide-[var(--separator)]">
+            {ov!.unpaid.map((r) => (
+              <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm" data-testid="unpaid-receipt">
+                <ReceiptIcon size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
+                <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
+                  {r.number || r.subject}
+                </button>
+                <span className={`text-xs truncate ${r.paymentStatus === 'overdue' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
+                  {[cname(r.contactId), r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''].filter(Boolean).join(' · ')}
+                </span>
+                <span className="ml-auto tabular-nums shrink-0">{formatMoney(receiptTotals(r).open, r.currency)}</span>
+                {can('receipts.write') ? (
+                  <Button size="sm" variant="ghost" onPress={() => setConfirm(r)} data-testid="dash-mark-paid">
+                    Bezahlt
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Tile>
+      <ConfirmDialog
+        open={!!confirm}
+        title="Als bezahlt erfassen?"
+        message={confirm ? `${confirm.number || confirm.subject}: Restbetrag ${formatMoney(receiptTotals(confirm).open, confirm.currency)} als Zahlung von heute buchen und die Rechnung als bezahlt markieren?` : ''}
+        confirmLabel="Als bezahlt erfassen"
+        onClose={() => setConfirm(null)}
+        onConfirm={async () => {
+          const r = confirm!;
+          setConfirm(null);
+          try {
+            const fresh = await api.receipts.get(r.id);
+            const { open: amount, data: input } = markPaidInput(fresh);
+            await api.receipts.save({ id: fresh.id, expectedVersion: fresh.version, data: input });
+            notify.success('Als bezahlt erfasst', `${formatMoney(amount, fresh.currency)} gebucht.`);
+            setTick((t) => t + 1);
+            reload();
+          } catch (e) {
+            notify.error('Nicht erfasst', errorMessage(e));
+          }
+        }}
+      />
+    </section>
+  );
+}
+
+function Tile({ title, icon: Icon, hint, testId, children }: { title: string; icon: typeof Clock; hint?: string; testId: string; children: ReactNode }) {
+  return (
+    <div className="cmx-card p-4 min-w-0" data-testid={testId}>
+      <div className="flex items-center gap-2 mb-2">
+        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
+          <Icon size={16} />
+        </span>
+        <h2 className="font-semibold">{title}</h2>
+        {hint ? <span className="ml-auto text-xs text-[var(--muted)]">{hint}</span> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;

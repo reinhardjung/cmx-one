@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { ContactField } from '../shared/fields';
+import { ContactField, invalidateContactCache } from '../shared/fields';
 import { ContactAvatar } from './ContactPhoto';
 
 const firstOf = (c: Contact, types: string[]) => c.persons.flatMap((p) => p.channels).find((ch) => types.includes(ch.type) && ch.value.trim())?.value ?? '';
@@ -28,6 +28,7 @@ export function ContactPeopleCard({ orgId, mod, ro }: { orgId: string; mod: stri
     setBusy(true);
     try {
       setPeople(await api.contacts.setPeople(orgId, ids));
+      invalidateContactCache();
       notify.success(ok);
     } catch (e) {
       notify.error('Ansprechpartner nicht gespeichert', errorMessage(e));

@@ -153,6 +153,11 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id: cid, version: cv, createdAt: _c2, updatedAt: _u2, createdBy: _cb2, updatedBy: _ub2, deletedAt: _d2, archived: _a2, ...cdata } = c;
       const res = await code(api.contacts.save({ id: cid, expectedVersion: cv, data: { ...cdata, addresses: cdata.addresses.map((a, i) => (i === 0 ? { ...a, countryCode: 'JP' } : a)) } as never }));
       expect(res).toBe('validation');
+      // Standardwährung je Fachbereich muss zur Länderauswahl passen
+      expect(await code(api.settings.update({ moduleCurrencies: { articles: 'JPY', receipts: 'CHF' } }))).toBe('validation');
+      const cur = await api.settings.update({ moduleCurrencies: { articles: 'EUR', receipts: 'CHF' } });
+      expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
+      await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
     });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
@@ -235,6 +240,49 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
     it('Suche respektiert Rechte', async () => {
       expect((await api.search('Sommer')).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Zusatzfelder: Ganzzahl und geschützter Wert (Altversion)', () => {
+    it('Ganzzahl geprüft; geschützter Wert nur für Berechtigte lesbar und änderbar, sonst unverändert übernommen', async () => {
+      const int = await api.customFields.save({ module: 'contacts', label: 'Mitarbeitende', type: 'integer', sortOrder: 1 });
+      const sec = await api.customFields.save({ module: 'contacts', label: 'Tresorcode', type: 'secret', sortOrder: 2 });
+      const strip = (c: Awaited<ReturnType<typeof api.contacts.get>>) => {
+        const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = c;
+        return { id, version, data };
+      };
+      let { id, version, data } = strip(await api.contacts.get(sid(3, 1)));
+      expect(await code(api.contacts.save({ id, expectedVersion: version, data: { ...data, customFields: [{ fieldId: int.id, value: '2.5' }] } }))).toBe('validation');
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...data, customFields: [{ fieldId: int.id, value: '12' }, { fieldId: sec.id, value: '4711-geheim' }] } });
+      expect(saved.customFields.find((v) => v.fieldId === sec.id)?.value).toBe('4711-geheim');
+      expect(saved.customFields.find((v) => v.fieldId === int.id)?.value).toBe('12');
+      // Mitglied ohne Verwaltungsrecht: Inhalt ausgeblendet
+      await h().setRole('member');
+      ({ id, version, data } = strip(await api.contacts.get(sid(3, 1))));
+      expect(data.customFields.find((v) => v.fieldId === sec.id)).toEqual({ fieldId: sec.id, value: '', redacted: true });
+      // unverändert speichern behält den Wert; ändern ist verboten
+      const kept = await api.contacts.save({ id, expectedVersion: version, data: { ...data, firstName: data.firstName + 'x' } });
+      expect(await code(api.contacts.save({ id, expectedVersion: kept.version, data: { ...data, customFields: [{ fieldId: sec.id, value: 'anders' }] } }))).toBe('forbidden');
+      await h().setRole('admin');
+      expect((await api.contacts.get(sid(3, 1))).customFields.find((v) => v.fieldId === sec.id)?.value).toBe('4711-geheim');
+      await api.customFields.remove(sec.id);
+      await api.customFields.remove(int.id);
+    });
+  });
+
+  describe('Tickets: Durchlauf- und Wartezeit (Altversion)', () => {
+    it('jeder Statuswechsel landet in der Historie; Abschluss beendet die Durchlaufzeit', async () => {
+      const base = { subject: 'Zeitmessung', description: '', status: 'open' as const, priority: 'normal' as const, contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 30 };
+      const t = await api.tickets.save({ data: base });
+      const w = await api.tickets.save({ id: t.id, expectedVersion: t.version, data: { ...base, status: 'waiting' } });
+      const again = await api.tickets.save({ id: t.id, expectedVersion: w.version, data: { ...base, status: 'waiting', description: 'unverändert wartend' } });
+      const c = await api.tickets.save({ id: t.id, expectedVersion: again.version, data: { ...base, status: 'closed' } });
+      const timing = await api.tickets.timing(c.id);
+      expect(timing.history.map((h) => h.status)).toEqual(['open', 'waiting', 'closed']);
+      expect(timing.closedAt).toBe(timing.history[2]!.at);
+      expect(timing.workMinutes).toBe(30);
+      expect(timing.elapsedSeconds).toBeGreaterThanOrEqual(timing.waitingSeconds);
+      expect(await code(api.tickets.timing('00000000-0000-4000-8000-000000000000'))).toBe('not_found');
     });
   });
 

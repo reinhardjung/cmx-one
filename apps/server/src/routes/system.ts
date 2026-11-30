@@ -2,8 +2,10 @@ import {
   ApiError,
   can,
   checkCountrySelection,
+  CUSTOM_FIELD_TYPE_LABEL,
   COUNTRY_MODULES,
   countryName,
+  currenciesFor,
   type CountryModule,
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
@@ -54,6 +56,7 @@ async function loadSettings(qx: Queryable): Promise<SystemSettings> {
     defaultCurrency: kv.get('default_currency') ?? 'CHF',
     defaultCountries: countries,
     moduleCountries,
+    moduleCurrencies: { articles: kv.get('default_currency_articles') ?? kv.get('default_currency') ?? 'CHF', receipts: kv.get('default_currency_receipts') ?? kv.get('default_currency') ?? 'CHF' },
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
     storageUsedBytes: Number(used),
   };
@@ -180,7 +183,7 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     const actor = actorOf(actorReq);
     requirePerm(actor, 'settings.manage');
     const b = await actorReq.body();
-    if (!isRecord(b) || (b.module !== 'contacts' && b.module !== 'articles') || typeof b.label !== 'string' || !b.label.trim() || !['text', 'number', 'date', 'checkbox'].includes(String(b.type))) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    if (!isRecord(b) || (b.module !== 'contacts' && b.module !== 'articles') || typeof b.label !== 'string' || !b.label.trim() || !(String(b.type) in CUSTOM_FIELD_TYPE_LABEL)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
     const sortOrder = Number.isInteger(b.sortOrder) ? (b.sortOrder as number) : 0;
     return withTx(db, async (tx) => {
       const res = id
@@ -253,6 +256,17 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
           const removed = before[m as CountryModule].filter((c) => !list.includes(c)).map(countryName);
           const what = [added.length ? `hinzugefügt: ${added.join(', ')}` : '', removed.length ? `entfernt: ${removed.join(', ')}` : '', !added.length && !removed.length ? 'Reihenfolge geändert' : ''].filter(Boolean).join('; ');
           await audit(tx, actor, 'settings', 'system', 'update', `Länderauswahl ${COUNTRY_MODULES[m as CountryModule]}: ${what}`);
+        }
+      }
+      if (b.moduleCurrencies !== undefined) {
+        if (!isRecord(b.moduleCurrencies)) throw new ApiError('validation', 'Ungültige Standardwährung.');
+        const sel = await loadModuleCountries(tx);
+        for (const [m, cur] of Object.entries(b.moduleCurrencies)) {
+          if (m !== 'articles' && m !== 'receipts') throw new ApiError('validation', 'Ungültiger Fachbereich für die Standardwährung.');
+          if (typeof cur !== 'string' || !currenciesFor(sel[m]).includes(cur))
+            throw new ApiError('validation', 'Die Standardwährung muss zu einem Land der Länderauswahl gehören.', [{ field: `moduleCurrencies.${m}`, message: 'Währung nicht in der Länderauswahl.' }]);
+          await tx.query('INSERT INTO system_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [`default_currency_${m}`, cur]);
+          await audit(tx, actor, 'settings', 'system', 'update', `Standardwährung ${COUNTRY_MODULES[m]}: ${cur}`);
         }
       }
       if (b.defaultCountries !== undefined) {

@@ -58,7 +58,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, useCountryOptions } from '../shared/fields';
+import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
@@ -201,6 +201,7 @@ export function ContactEditor({ id }: { id: string }) {
   };
   const save = async () => {
     const saved = await ed.save();
+    if (saved) invalidateContactCache();
     if (saved && ed.isNew) navigate(href(`contacts/${saved.id}`, mod), { replace: true });
   };
 

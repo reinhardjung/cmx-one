@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { BackupImportPanel } from '../shared/DataBackup';
+import { invalidateContactCache } from '../shared/fields';
 import { autoMap, csvRowToDraft, CSV_TARGETS, vcardToDrafts, type CsvTarget, type ImportDraft } from './contactImport';
 
 type Sep = ',' | ';' | '\t';
@@ -77,6 +78,7 @@ export function ContactImportPanel({ onDone, onClose }: { onDone: () => void; on
           data.photoFileId = rec.id;
         }
         await api.contacts.save({ data, pendingLookups: d.pending });
+        invalidateContactCache();
         created++;
       } catch (e) {
         failures.push(`${d.name}: ${errorMessage(e)}`);

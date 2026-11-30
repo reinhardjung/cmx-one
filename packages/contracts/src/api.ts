@@ -53,6 +53,7 @@ import type {
   VaultNoteInput,
   Credential,
   CredentialInput,
+  TicketTiming,
 } from './domain';
 import type { Session } from './identity';
 
@@ -144,7 +145,10 @@ export interface CmxApi {
   };
   projects: ResourceService<Project, ProjectInput>;
   tasks: ResourceService<Task, TaskInput>;
-  tickets: ResourceService<Ticket, TicketInput>;
+  tickets: ResourceService<Ticket, TicketInput> & {
+    /** Altversion: Durchlauf- und Wartezeit aus der Statushistorie, getrennt von der erfassten Arbeitszeit. */
+    timing(id: Id): Promise<TicketTiming>;
+  };
   servers: ResourceService<Server, ServerInput>;
   instances: ResourceService<Instance, InstanceInput>;
   snippets: ResourceService<Snippet, SnippetInput>;

@@ -10,8 +10,16 @@ import { deriveKey, open, seal } from './seal';
  */
 export class KeyRing {
   private readonly kek: Buffer | null;
+  private readonly shared: Buffer | null;
   constructor(instanceKey: Buffer | null) {
     this.kek = instanceKey ? deriveKey(instanceKey, 'user-key-wrap') : null;
+    this.shared = instanceKey ? deriveKey(instanceKey, 'shared-field') : null;
+  }
+
+  /** Gemeinsamer Feldschlüssel für Werte, die mehrere Benutzer teilen (z. B. geschützte Zusatzfelder). */
+  sharedKey(): Buffer {
+    if (!this.shared) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+    return this.shared;
   }
 
   get available(): boolean {
