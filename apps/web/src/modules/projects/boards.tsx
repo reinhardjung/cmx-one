@@ -1,6 +1,6 @@
 import type { ListQuery, ListResult } from '@cmx/contracts';
 import { Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Plus, todayIso, useFormat, type Tone } from '@cmx/core';
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 /** Alle Einträge zu den Filtern laden (seitenweise, Kanban und Zeitleiste brauchen keine Pagination). */
 export async function listAll<T>(svc: { list(q: ListQuery): Promise<ListResult<T>> }, filters: Record<string, string>): Promise<T[]> {
@@ -206,6 +206,13 @@ export function Timeline({ rows, label, nameHeader }: { rows: TimelineRow[]; lab
   const width = range.days * pxPerDay;
   const pos = (d: string) => ((t(d) - range.a) / DAY) * pxPerDay;
   const todayX = pos(today) + pxPerDay / 2;
+  const scroller = useRef<HTMLDivElement>(null);
+  const centerToday = (smooth = false) => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ left: Math.max(0, 300 + todayX - (el.clientWidth + 300) / 2), behavior: smooth ? 'smooth' : 'auto' });
+  };
+  // beim Öffnen und beim Wechsel des Massstabs „heute“ in die Mitte holen
+  useEffect(() => centerToday(), [scale, flat.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const visible = rows.flatMap((r) => [{ r, child: false }, ...(closed[r.id] ? [] : (r.children ?? []).map((c) => ({ r: c, child: true })))]);
 
   return (
@@ -218,7 +225,7 @@ export function Timeline({ rows, label, nameHeader }: { rows: TimelineRow[]; lab
             </button>
           ))}
         </div>
-        <Button size="sm" onPress={() => document.getElementById('timeline-today')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })}>
+        <Button size="sm" onPress={() => centerToday(true)}>
           Heute
         </Button>
         <span className="text-xs text-[var(--muted)] ml-auto flex flex-wrap gap-3">
@@ -233,7 +240,7 @@ export function Timeline({ rows, label, nameHeader }: { rows: TimelineRow[]; lab
           <EmptyState title="Keine Einträge mit Start oder Fälligkeit" description="Ergänze Start- und Fälligkeitsdaten, damit sie in der Zeitleiste erscheinen." />
         </div>
       ) : (
-        <div className="cmx-card overflow-x-auto" role="table" aria-label={label} data-testid="timeline">
+        <div ref={scroller} className="cmx-card overflow-x-auto" role="table" aria-label={label} data-testid="timeline">
           <div style={{ minWidth: 300 + width }}>
             <div role="row" className="grid border-b border-[var(--border)] sticky top-0 bg-[var(--surface)] z-10" style={{ gridTemplateColumns: `300px ${width}px` }}>
               <div role="columnheader" className="px-4 py-2 text-sm font-semibold border-r border-[var(--border)] sticky left-0 bg-[var(--surface)] z-10">
@@ -275,7 +282,7 @@ export function Timeline({ rows, label, nameHeader }: { rows: TimelineRow[]; lab
                     {ticks.map((k) => (
                       <span key={k.key} className="absolute top-0 bottom-0 border-l border-[var(--separator)]" style={{ left: k.at * pxPerDay }} aria-hidden />
                     ))}
-                    <span id={child || r !== rows[0] ? undefined : 'timeline-today'} className="absolute top-0 bottom-0 w-0.5 bg-[var(--danger)]/70" style={{ left: todayX }} aria-hidden />
+                    <span className="absolute top-0 bottom-0 w-0.5 bg-[var(--danger)]/70" style={{ left: todayX }} aria-hidden />
                     {s && e ? (
                       <>
                         <div

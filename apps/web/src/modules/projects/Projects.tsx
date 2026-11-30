@@ -50,8 +50,8 @@ import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './
 export const PROJECT_STATUS: Record<ProjectStatus, { label: string; tone: Tone }> = {
   planned: { label: 'Geplant', tone: 'neutral' },
   in_progress: { label: 'In Arbeit', tone: 'accent' },
-  done: { label: 'Abgeschlossen', tone: 'success' },
   on_hold: { label: 'Pausiert', tone: 'warning' },
+  done: { label: 'Abgeschlossen', tone: 'success' },
 };
 export const TASK_STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   open: { label: 'Offen', tone: 'accent' },
@@ -78,10 +78,10 @@ function OnlyMine({ value, onChange }: { value: boolean; onChange: (v: boolean) 
 }
 
 /** Anzahl je Status für die Reiter (ein leichter Abruf je Status). */
-function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown) {
+function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown, filterValue: (k: K) => string = (k) => k) {
   const { value } = useLoad(async () => {
     const all = await svc.list({ page: 1, pageSize: 1, filters: base });
-    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, status: k } })));
+    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, status: filterValue(k) } })));
     return { all: all.total, ...Object.fromEntries(keys.map((k, i) => [k, per[i]!.total])) } as Record<K | 'all', number>;
   }, [svc, JSON.stringify(base), reloadKey]);
   return value;
@@ -105,7 +105,8 @@ export function ProjectsList() {
   const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
-  const counts = useStatusCounts(api.projects, Object.keys(PROJECT_STATUS) as ProjectStatus[], base, k);
+  // Projektstatus wird (wie im Spaltenfilter) über die Bezeichnung gefiltert
+  const counts = useStatusCounts(api.projects, Object.keys(PROJECT_STATUS) as ProjectStatus[], base, k, (st) => PROJECT_STATUS[st].label);
   const open = (p: Project) => navigate(href(`projects/${p.id}`, mod));
   const columns: ColumnDef<Project>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (p) => p.name },
@@ -137,7 +138,7 @@ export function ProjectsList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={open}
       onNew={() => navigate(href('projects/new', mod))}
-      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: tab }) }}
+      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: PROJECT_STATUS[tab].label }) }}
       reloadKey={`${tab}-${mine}-${k}`}
       toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
       views={views}

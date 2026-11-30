@@ -371,6 +371,12 @@ test('Design 30.11.: Aufgaben wie Kontakte – Status-Tabs, Kanban und Zeitleist
 test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', async ({ page }) => {
   await boot(page, 'projects?module=projects');
   await waitList(page);
+  // Status-Reiter mit Anzahl (Projektstatus wird über die Bezeichnung gefiltert)
+  await expect(page.getByRole('tab', { name: /Abgeschlossen/ })).toContainText('1');
+  await page.getByRole('tab', { name: /In Arbeit/ }).click();
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(2);
+  await page.getByRole('tab', { name: /Alle/ }).click();
   await page.getByTestId('tb-view-kanban').click();
   await expect(page.getByTestId('kanban-col-done').getByTestId('kanban-card')).toContainText('Büro-Umzug');
   const src = page.getByTestId('kanban-col-planned').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' });
