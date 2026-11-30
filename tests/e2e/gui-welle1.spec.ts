@@ -584,3 +584,14 @@ test('Altversion: Tätigkeit mit zugeordnetem Artikel, Reihenfolge verschieben',
   await expect(page.getByTestId('activity-info').nth(1)).toHaveValue('Erste');
   await expect(page.getByTestId('activity-card').nth(1).getByTestId('activity-article')).toContainText('Wartung');
 });
+
+test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage, Vorschläge für Zahlungsart und MWST', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await page.getByTestId('payment-terms-template').click();
+  await page.getByRole('option', { name: /50 % bei Auftragsannahme/ }).click();
+  await expect(page.getByTestId('field-paymentTerms')).toHaveValue('50 % bei Auftragsannahme, 50 % bei Auftragsabgabe');
+  await expect(page.locator('#dl-payment-method option')).toHaveCount(4);
+  await expect(page.locator('#dl-vat-rates option[value="8.1"]')).toHaveCount(1);
+  await expect(page.getByTestId('field-paymentMethod')).toHaveAttribute('list', 'dl-payment-method');
+});

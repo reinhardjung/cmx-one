@@ -80,6 +80,10 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige']],
   ['contact.messenger', ['WhatsApp', 'Signal', 'Telegram', 'Matrix', 'Skype']],
   ['contact.social', ['LinkedIn', 'X', 'Facebook', 'Instagram', 'Mastodon']],
+  ['receipt.vatRate', ['0 %', '2,6 %', '3,8 %', '8,1 %']],
+  ['receipt.paymentTerms', ['Bis Ende Monat', '30 % bei Auftragsannahme, 40 % bei Abgabe, 30 % bei Abnahme', '50 % bei Auftragsannahme, 50 % bei Auftragsabgabe']],
+  ['receipt.paymentMethod', ['Banküberweisung', 'Bar', 'Kreditkarte', 'TWINT']],
+  ['receipt.paymentReason', ['Rechnung', 'Anzahlung', 'Teilzahlung']],
 ];
 export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
   labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true })),

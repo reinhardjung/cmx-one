@@ -28,6 +28,7 @@ import {
   QR_STANDARD_LABEL,
   type QrStandardChoice,
   type ReceiptPdfLogo,
+  type LookupType,
 } from '@cmx/contracts';
 import { DateField,
   Archive,
@@ -135,7 +136,12 @@ export function ReceiptsList() {
 const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, vatPercent: positionHasAmount(kind) ? DEFAULT_VAT_PERCENT : null, note: '' });
 
 export function ReceiptEditor({ id }: { id: string }) {
-  const { api, session, settings } = useApp();
+  const { api, session, settings, lookups } = useApp();
+  const lookupLabels = (t: LookupType) =>
+    lookups
+      .filter((l) => l.type === t && l.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
+      .map((l) => l.label);
   const can = useCan();
   const fmt = useFormat();
   const route = useRoute();
@@ -349,7 +355,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                         <NumberField label="Menge" value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} />
                         <NumberField label="Preis" value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} />
                         <NumberField label="Rabatt %" value={p.discountPercent} onChange={(v) => setP(p.id, { discountPercent: v })} disabled={ro} />
-                        <NumberField label="MWST %" value={p.vatPercent} onChange={(v) => setP(p.id, { vatPercent: v })} error={ed.fieldErrors[`positions.${i}.vatPercent`]} disabled={ro} data-testid="position-vat" />
+                        <NumberField label="MWST %" value={p.vatPercent} onChange={(v) => setP(p.id, { vatPercent: v })} error={ed.fieldErrors[`positions.${i}.vatPercent`]} disabled={ro} data-testid="position-vat" list="dl-vat-rates" />
                         <TextField label="Total" value={formatMoney(positionTotal(p), d.currency)} onChange={() => undefined} readOnly />
                       </div>
                     ) : null}
@@ -411,9 +417,23 @@ export function ReceiptEditor({ id }: { id: string }) {
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
               <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
-              <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} />
-              <TextField label="Zahlungsgrund" value={d.paymentReason} onChange={(v) => set({ paymentReason: v })} disabled={ro} />
-              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} disabled={ro} />
+              <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} list="dl-payment-method" data-testid="field-paymentMethod" />
+              <TextField label="Zahlungsgrund" value={d.paymentReason} onChange={(v) => set({ paymentReason: v })} disabled={ro} list="dl-payment-reason" data-testid="field-paymentReason" />
+              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} disabled={ro} data-testid="field-paymentTerms" />
+              {!ro && lookupLabels('receipt.paymentTerms').length ? (
+                <SelectField
+                  aria-label="Vorlage für Zahlungsbedingungen übernehmen"
+                  placeholder="Vorlage übernehmen …"
+                  value={null}
+                  onChange={(v) => v && set({ paymentTerms: v })}
+                  options={lookupLabels('receipt.paymentTerms').map((l) => ({ value: l, label: l }))}
+                  data-testid="payment-terms-template"
+                />
+              ) : null}
+              {/* Vorschläge aus den Nachschlagetabellen (Altversion: Zahlungsarten, Zahlungsgründe, MWST-Sätze) */}
+              <datalist id="dl-payment-method">{lookupLabels('receipt.paymentMethod').map((l) => <option key={l} value={l} />)}</datalist>
+              <datalist id="dl-payment-reason">{lookupLabels('receipt.paymentReason').map((l) => <option key={l} value={l} />)}</datalist>
+              <datalist id="dl-vat-rates">{lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)).map((n) => <option key={n} value={n} />)}</datalist>
               <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>
           </SectionCard>

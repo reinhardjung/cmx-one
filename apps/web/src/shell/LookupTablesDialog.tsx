@@ -8,6 +8,7 @@ import { errorMessage } from '../app/hooks';
 const GROUPS: { label: string; prefix: string }[] = [
   { label: 'Kontakte', prefix: 'contact.' },
   { label: 'Artikel', prefix: 'article.' },
+  { label: 'Belege', prefix: 'receipt.' },
   { label: 'Inventar', prefix: 'inventory.' },
   { label: 'Dateien', prefix: 'file.' },
   { label: 'Projekte', prefix: 'project.' },
