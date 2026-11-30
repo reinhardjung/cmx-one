@@ -7,7 +7,7 @@ import type { Actor } from './types';
 export const cleanLabel = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ');
 
 export function rowToLookup(r: Record<string, unknown>): LookupValue {
-  return { id: r.id as string, type: r.type as LookupType, label: r.label as string, normalized: r.normalized as string, sortOrder: r.sort_order as number, active: r.active as boolean, description: (r.description as string | undefined) ?? '' };
+  return { id: r.id as string, type: r.type as LookupType, label: r.label as string, normalized: r.normalized as string, sortOrder: r.sort_order as number, active: r.active as boolean, description: (r.description as string | undefined) ?? '', parentId: (r.parent_id as string | null | undefined) ?? null };
 }
 
 /**

@@ -975,3 +975,21 @@ test('Altversion: Fremdbeleg mit Originalbeleg (PDF) – Herkunft folgt dem Gesc
   await page.getByRole('radio', { name: 'Eigenbeleg' }).check({ force: true });
   await expect(page.getByTestId('original-file')).toHaveCount(0);
 });
+
+test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', async ({ page }) => {
+  await boot(page, 'inventory/new?module=business');
+  await expect(page.getByTestId('inventory-editor')).toBeVisible();
+  const pick = async (testId: string, label: string) => {
+    await page.getByTestId(testId).getByRole('combobox').click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  };
+  await pick('inv-categoryId', 'Server');
+  await page.getByTestId('inv-subcategoryId').getByRole('combobox').click();
+  await expect(page.getByRole('option', { name: 'Rack', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Arbeitsplatz', exact: true })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Rack', exact: true }).click();
+  // Kategoriewechsel setzt eine unpassende Unterkategorie zurück
+  await pick('inv-categoryId', 'Notebook');
+  await expect(page.getByTestId('inv-subcategoryId')).not.toContainText('Rack');
+  await expect(page.locator('#dl-inventory-tags option')).toHaveCount(3);
+});

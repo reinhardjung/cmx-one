@@ -14,7 +14,10 @@ export function LookupField({
   setPending,
   disabled,
   testId,
+  parentId,
 }: {
+  /** Altversion Inventar: nur Werte dieser Kategorie (und solche ohne Kategorie) anbieten. */
+  parentId?: string | null;
   label: ReactNode;
   type: LookupType;
   value: string | string[] | null;
@@ -29,7 +32,12 @@ export function LookupField({
   const { lookups } = useApp();
   // Deaktivierte Werte bleiben in bestehenden Datensätzen sichtbar, sind aber nicht neu wählbar
   const chosen = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = [...active, ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
+  const inCategory = (id: string) => {
+    if (parentId === undefined) return true;
+    const p = lookups.find((l) => l.id === id)?.parentId ?? null;
+    return !p || p === parentId || chosen.has(id);
+  };
+  const options = [...active.filter((o) => inCategory(o.id)), ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
   const can = useCan();
   return (
     <CreatableSelect

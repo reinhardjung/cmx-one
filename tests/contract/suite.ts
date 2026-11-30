@@ -243,6 +243,21 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Inventar: Unterkategorien je Kategorie, Tag-Vorschläge (Altversion)', () => {
+    it('Unterkategorie einer Kategorie zuordnen; nur Unterkategorien, nur echte Kategorien', async () => {
+      const all = await api.lookups.all();
+      const rack = all.find((l) => l.type === 'inventory.subcategory' && l.label === 'Rack')!;
+      const server = all.find((l) => l.type === 'inventory.category' && l.label === 'Server')!;
+      const notebook = all.find((l) => l.type === 'inventory.category' && l.label === 'Notebook')!;
+      expect(rack.parentId).toBe(server.id);
+      expect((await api.lookups.update(rack.id, { parentId: notebook.id })).parentId).toBe(notebook.id);
+      expect((await api.lookups.update(rack.id, { parentId: null })).parentId).toBeNull();
+      expect(await code(api.lookups.update(rack.id, { parentId: rack.id }))).toBe('validation');
+      expect(await code(api.lookups.update(server.id, { parentId: notebook.id }))).toBe('validation');
+      expect(all.filter((l) => l.type === 'inventory.tag').map((l) => l.label)).toEqual(expect.arrayContaining(['Produktion', 'Test', 'Kritisch']));
+    });
+  });
+
   describe('Belegherkunft und Originalbeleg (Altversion)', () => {
     it('Fremdbeleg mit genau einem Original (PDF/PNG/JPEG); Eigenbeleg ohne; Duplikat ohne Original', async () => {
       const r = await api.receipts.get(sid(5, 2));

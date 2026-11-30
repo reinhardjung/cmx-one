@@ -252,6 +252,27 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                       {described && v.description ? <span className="block text-xs text-[var(--muted)] whitespace-pre-line" data-testid="lookup-description-text">{v.description}</span> : null}
                     </span>
                     {!v.active ? <StatusChip tone="neutral">inaktiv</StatusChip> : null}
+                    {type === 'inventory.subcategory' ? (
+                      // Altversion Inventar: Unterkategorie gehört zu einer Kategorie
+                      <select
+                        className="cmx-field h-8 min-h-8 text-xs max-w-40"
+                        aria-label={`Kategorie von ${v.label}`}
+                        value={v.parentId ?? ''}
+                        disabled={!write || busy}
+                        onChange={(e) => void run(() => api.lookups.update(v.id, { parentId: e.target.value || null }), 'Kategorie zugeordnet')}
+                        data-testid="lookup-parent"
+                      >
+                        <option value="">ohne Kategorie</option>
+                        {lookups
+                          .filter((l) => l.type === 'inventory.category')
+                          .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
+                          .map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.label}
+                            </option>
+                          ))}
+                      </select>
+                    ) : null}
                     {write ? (
                       <span className="text-xs text-[var(--muted)] whitespace-nowrap" data-testid="lookup-usage">
                         {usage[v.id] ? `verwendet in ${usage[v.id]}` : 'nicht verwendet'}

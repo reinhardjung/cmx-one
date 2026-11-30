@@ -69,6 +69,7 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['article.unit', ['Stück', 'Stunde', 'Monat', 'Jahr']],
   ['inventory.category', ['Notebook', 'Monitor', 'Server', 'Netzwerk', 'Zubehör']],
   ['inventory.subcategory', ['Arbeitsplatz', 'Rack', 'Mobil']],
+  ['inventory.tag', ['Produktion', 'Test', 'Kritisch']],
   ['inventory.manufacturer', ['Lenovo', 'Dell', 'Apple', 'Ubiquiti']],
   ['inventory.condition', ['Neu', 'Gut', 'Gebraucht', 'Reparaturbedürftig']],
   ['inventory.os', ['Ubuntu 24.04 LTS', 'Windows 11', 'macOS']],
@@ -96,6 +97,8 @@ export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
   labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true, description: type === 'contact.level' ? LEVEL_TEXT[label] ?? '' : '' })),
 );
 export const lk$ = (type: LookupType, label: string) => lookups.find((l) => l.type === type && l.label === label)!.id;
+// Altversion: Unterkategorien gehören zu einer Kategorie
+for (const [sub, cat] of [['Arbeitsplatz', 'Notebook'], ['Mobil', 'Notebook'], ['Rack', 'Server']] as const) lookups.find((l) => l.type === 'inventory.subcategory' && l.label === sub)!.parentId = lk$('inventory.category', cat);
 
 /* ---------------------------------------------------------------- Kontakte */
 const addr = (n: number, p: Partial<Address>): Address => ({

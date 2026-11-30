@@ -1213,6 +1213,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             lv.normalized = n;
           }
           if (patch.active !== undefined) lv.active = patch.active;
+          if (patch.parentId !== undefined) {
+            if (patch.parentId !== null) {
+              if (lv.type !== 'inventory.subcategory') throw new ApiError('validation', 'Nur Unterkategorien gehören zu einer Kategorie.');
+              if (db.state.lookups.find((l) => l.id === patch.parentId)?.type !== 'inventory.category') throw new ApiError('validation', 'Kategorie nicht gefunden.');
+            }
+            lv.parentId = patch.parentId;
+          }
           if (patch.description !== undefined) {
             if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
             if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen sind nur für Kontaktstufen vorgesehen.');

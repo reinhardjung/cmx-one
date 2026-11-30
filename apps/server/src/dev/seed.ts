@@ -45,6 +45,8 @@ export async function seedDatabase(db: Db, opts: { env?: string } = {}): Promise
         [l.id, l.type, l.label, l.normalized, l.sortOrder, l.active, l.description ?? ''],
       );
     }
+    // Altversion: Unterkategorien gehören zu einer Kategorie
+    for (const l of fx.lookups.filter((x) => x.parentId)) await tx.query('UPDATE lookup_value SET parent_id = $2 WHERE id = $1', [l.id, l.parentId]);
 
     // Dateien: Metadaten ohne Inhalt (Inhalt liefert /content dann mit „fehlt im Speicher“)
     for (const f of fx.files) {

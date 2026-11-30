@@ -37,6 +37,7 @@ export const LOOKUP_TYPES = {
   'inventory.location': 'Standorte',
   /** Entscheidung O5 (27.11.2026): pflegbarer Inventarstatus, Vorgabe „Verfügbar“. */
   'inventory.status': 'Inventarstatus',
+  'inventory.tag': 'Inventar-Tags',
   'file.tag': 'Datei-Tags',
   'project.group': 'Projektgruppen',
 } as const;
@@ -52,6 +53,8 @@ export interface LookupValue {
   active: boolean;
   /** Altversion: Beschreibung – nur für Kontaktstufen (Bedeutung der Stufe), sonst leer. */
   description?: string;
+  /** Altversion Inventar: Unterkategorie gehört zu einer Kategorie (nur inventory.subcategory). */
+  parentId?: Id | null;
 }
 
 /** Nachschlagetypen, deren Werte eine Beschreibung tragen dürfen. */

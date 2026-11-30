@@ -187,8 +187,21 @@ export function InventoryEditor({ id }: { id: string }) {
             <TextField label="Bezeichnung" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="inv-name" />
             <TextField label="Seriennummer" value={d.serialNumber} onChange={(v) => set({ serialNumber: v })} disabled={ro} />
             <TextField label="Modell" value={d.model} onChange={(v) => set({ model: v })} disabled={ro} />
-            {lf('Kategorie', 'inventory.category', 'categoryId')}
-            {lf('Unterkategorie', 'inventory.subcategory', 'subcategoryId')}
+            <LookupField
+              label="Kategorie"
+              type="inventory.category"
+              value={d.categoryId}
+              onChange={(v) => {
+                // Altversion: Unterkategorie gehört zur Kategorie – unpassende Auswahl zurücksetzen
+                const subParent = lookups.find((l) => l.id === d.subcategoryId)?.parentId ?? null;
+                set({ categoryId: v as string | null, ...(subParent && subParent !== v ? { subcategoryId: null } : {}) });
+              }}
+              pending={ed.pending}
+              setPending={ed.setPending}
+              disabled={ro}
+              testId="inv-categoryId"
+            />
+            <LookupField label="Unterkategorie" type="inventory.subcategory" parentId={d.categoryId} value={d.subcategoryId} onChange={(v) => set({ subcategoryId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="inv-subcategoryId" />
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
             {lf('Status', 'inventory.status', 'statusId')}
             {lf('Zustand', 'inventory.condition', 'conditionId')}
@@ -214,6 +227,7 @@ export function InventoryEditor({ id }: { id: string }) {
                 onChange={setTagInput}
                 disabled={ro}
                 placeholder="Tag eingeben und Enter drücken"
+                list="dl-inventory-tags"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && tagInput.trim()) {
                     e.preventDefault();
@@ -222,6 +236,14 @@ export function InventoryEditor({ id }: { id: string }) {
                   }
                 }}
               />
+              <datalist id="dl-inventory-tags">
+                {lookups
+                  .filter((l) => l.type === 'inventory.tag' && l.active && !d.tags.includes(l.label))
+                  .sort((a, b) => a.sortOrder - b.sortOrder)
+                  .map((l) => (
+                    <option key={l.id} value={l.label} />
+                  ))}
+              </datalist>
               <div className="mt-2 flex flex-wrap gap-1">
                 {d.tags.map((t) => (
                   <button key={t} type="button" disabled={ro} onClick={() => set({ tags: d.tags.filter((x) => x !== t) })} className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-xs" aria-label={`Tag ${t} entfernen`}>
