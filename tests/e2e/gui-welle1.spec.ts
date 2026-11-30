@@ -627,3 +627,32 @@ test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rech
   });
   expect(head.startsWith('%PDF-')).toBe(true);
 });
+
+test('Altversion: Rechnung als bezahlt erfassen, Transaktionen nach Zustand, Rückbuchung', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await page.getByTestId('mark-paid').click();
+  await expect(page.getByTestId('mark-paid')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  // Transaktionen: Gutschrift erfassen, dann Rückbuchung dazu
+  await page.goto('/#/payments?module=business&tab=transactions');
+  await waitList(page);
+  await page.getByTestId('page-add').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Betrag').fill('100');
+  await dlg.getByLabel('Gegenpartei').fill('Kunde Muster');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('row', { name: /Kunde Muster/ })).toContainText('Ungeklärt');
+  await page.getByTestId('page-add').click();
+  await dlg.getByLabel('Betrag').fill('-100');
+  await dlg.getByLabel('Gegenpartei').fill('Rückbuchung Muster');
+  await dlg.getByTestId('field-reversalOf').click();
+  await page.getByRole('option', { name: /Kunde Muster/ }).click();
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByRole('tab', { name: 'Rückbuchungen' }).click();
+  await expect(page.getByRole('row', { name: /Rückbuchung Muster/ })).toContainText('Rückbuchung');
+  await expect(page.getByRole('row', { name: /Kunde Muster/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Ungeklärt' }).click();
+  await expect(page.getByRole('row', { name: /Kunde Muster/ })).toHaveCount(1);
+});

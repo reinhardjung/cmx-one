@@ -77,6 +77,8 @@ import {
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
   CONTACT_STATUS,
+  TRANSACTION_STATE_TEXT,
+  transactionState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -566,7 +568,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       for (const o of st.collections.bankAccounts) if (o.id !== rec.id && o.isDefault && !o.deletedAt) Object.assign(o, { isDefault: false, version: o.version + 1, updatedAt: now() });
     },
   });
-  const transactions = resource<PaymentTransaction, PaymentTransactionInput>({ entity: 'transaction', coll: 'transactions', module: 'payments', title: (t) => `${t.bookingDate} ${t.counterparty}`, href: () => `#/payments?module=business&tab=transactions`, searchKeys: ['counterparty', 'reference'] });
+  const transactions = resource<PaymentTransaction, PaymentTransactionInput>({
+    entity: 'transaction',
+    coll: 'transactions',
+    module: 'payments',
+    title: (t) => `${t.bookingDate} ${t.counterparty}`,
+    href: () => `#/payments?module=business&tab=transactions`,
+    searchKeys: ['counterparty', 'reference'],
+    text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : norm((t as unknown as AnyRecord)[k])),
+    validate: (t, existing, st) => {
+      const e: FieldError[] = [];
+      if (t.reversalOfId) {
+        if (existing && t.reversalOfId === existing.id) e.push({ field: 'reversalOfId', message: 'Eine Transaktion kann sich nicht selbst zurückbuchen.' });
+        if (!st.collections.transactions.some((x) => x.id === t.reversalOfId && !x.deletedAt)) e.push({ field: 'reversalOfId', message: 'Ursprüngliche Zahlung nicht gefunden.' });
+        else if (t.amount >= 0) e.push({ field: 'amount', message: 'Eine Rückbuchung ist eine Belastung (negativer Betrag).' });
+      }
+      return e;
+    },
+  });
 
   /* O10/O14: Zugangsdaten. Mock: ein Benutzer, Passwort getrennt vom Datensatz, Abruf protokolliert. */
   const credentialsBase = resource<Credential, CredentialInput>({
@@ -740,7 +759,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             st.collections.transactions.push({
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
               bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
-              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id,
+              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null,
             });
             imp.transactionCount++;
             if (hit) {

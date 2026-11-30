@@ -368,7 +368,14 @@ export interface PaymentTransaction extends RecordMeta {
   externalRef: string;
   /** Herkunft: CAMT-Import, aus dem die Buchung stammt */
   camtImportId: Id | null;
+  /** Altversion „Rückbuchung einer ursprünglichen Zahlung“: Verweis auf die zurückgebuchte Transaktion */
+  reversalOfId: Id | null;
 }
+
+/** Zustand einer Transaktion (Listenspalte, Reiter) – gleiche Texte in UI, Mock und Backend. */
+export const TRANSACTION_STATE_TEXT = { open: 'Ungeklärt', assigned: 'Zugeordnet', reversal: 'Rückbuchung' } as const;
+export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reversalOfId'>): keyof typeof TRANSACTION_STATE_TEXT =>
+  t.reversalOfId ? 'reversal' : t.receiptId ? 'assigned' : 'open';
 export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
 
 export interface CamtImport {

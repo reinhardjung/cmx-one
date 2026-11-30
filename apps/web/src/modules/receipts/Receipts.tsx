@@ -435,6 +435,22 @@ export function ReceiptEditor({ id }: { id: string }) {
               <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
+              {!ro && d.type === 'invoice' && d.paymentStatus !== 'paid' && receiptTotals(d).open > 0 ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="self-end"
+                  onPress={() => {
+                    // Altversion „Rechnung als bezahlt erfassen“: offenen Betrag als Zahlung von heute buchen
+                    const open = receiptTotals(d).open;
+                    set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: open, note: 'Als bezahlt erfasst' }], paymentStatus: 'paid', paidOn: todayIso() });
+                    notify.info('Als bezahlt erfasst', `${formatMoney(open, d.currency)} als Zahlung von heute gebucht – bitte speichern.`);
+                  }}
+                  data-testid="mark-paid"
+                >
+                  Als bezahlt erfassen
+                </Button>
+              ) : null}
               <SelectField label="Zahlungsstatus" required value={d.paymentStatus} onChange={(v) => v && set({ paymentStatus: v })} options={PAYMENT_STATUS} isDisabled={ro} />
               <TextField label="Zahlungsart" value={d.paymentMethod} onChange={(v) => set({ paymentMethod: v })} disabled={ro} list="dl-payment-method" data-testid="field-paymentMethod" />
               <TextField label="Zahlungsgrund" value={d.paymentReason} onChange={(v) => set({ paymentReason: v })} disabled={ro} list="dl-payment-reason" data-testid="field-paymentReason" />

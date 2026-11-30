@@ -16,7 +16,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 0.2 | Kommunikationsarten: E-Mail/Telefon/Web je Geschäftlich/Privat/Sonstige, Messenger (WhatsApp, Signal, Telegram, Matrix, Skype), soziale Netzwerke (LinkedIn, X, Facebook, Instagram, Mastodon), Adressarten | A | ☑ 0011 (Adressarten fest) |
 | 0.3 | Kontaktstufen mit Beschreibung | A | ☐ |
 | 0.4 | Artikelgrössen und -farben (Varianten) | A | ☐ |
-| 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☐ |
+| 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☑ 0014 |
 | 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |
 | 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
 | 0.8 | Nachschlagetabellen: Aktiv-Schalter, Sortierung, „verwendet in“, Konflikterkennung | A | ☐ |
@@ -56,9 +56,9 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 3.1 | MWST je Position/Satz, „Davon MWST“, Belegbetrag | A | ◐ |
-| 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ☐ |
+| 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ◐ von/bis ☑ |
 | 3.3 | Originalbeleg (Fremdbeleg) anhängen, Belegdateien | A | ◐ |
-| 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ |
+| 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ Mahnung ☑, Signatur offen |
 | 3.5 | E-Mail-Versand mit Versandauftrag, Terminversand, Versandhistorie, SMTP-Einstellungen | I | ☐ |
 | 3.6 | Payrexx „Jetzt online bezahlen“ | I | ☐ |
 | 3.7 | Zuletzt bearbeitete Belege, Belegeinstellungen | A | ☐ |
@@ -69,8 +69,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 |---|---|---|---|
 | 4.1 | CAMT-Import mit Vorschau, Prüfsumme, Duplikatprüfung | A | ◐ |
 | 4.2 | Automatische/manuelle Zuordnung, mehrere Zuordnungen, offener Restbetrag | A | ◐ |
-| 4.3 | Rückbuchungen, ungeklärte Transaktionen, Transaktionsexport | A | ☐ |
-| 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ☐ |
+| 4.3 | Rückbuchungen, ungeklärte Transaktionen, Transaktionsexport | A | ☑ (Export über ZIP) |
+| 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ◐ im Beleg ☑, Dashboard offen |
 
 ## 5. Projekte / Aufgaben / Tickets
 

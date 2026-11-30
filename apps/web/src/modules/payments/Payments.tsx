@@ -1,4 +1,4 @@
-import { receiptTotals, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
 import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -152,12 +152,15 @@ function Transactions() {
   const fmt = useFormat();
   const [edit, setEdit] = useState<PaymentTransaction | 'new' | null>(null);
   const [k, setK] = useState(0);
+  // Altversion: „Ungeklärte Transaktionen“, Zuordnungen, Rückbuchungen
+  const [state, setState] = useState<'all' | keyof typeof TRANSACTION_STATE_TEXT>('all');
+  const TONE = { open: 'warning', assigned: 'success', reversal: 'danger' } as const;
   const columns: ColumnDef<PaymentTransaction>[] = [
     { key: 'bookingDate', label: 'Buchungsdatum', width: 150, primary: true, render: (t) => fmt.date(t.bookingDate) },
     { key: 'counterparty', label: 'Gegenpartei', width: 200, render: (t) => t.counterparty },
     { key: 'reference', label: 'Referenz', width: 200, render: (t) => t.reference },
     { key: 'amount', label: 'Betrag', width: 140, render: (t) => formatMoney(t.amount, t.currency) },
-    { key: 'receiptId', label: 'Zuordnung', width: 140, filter: 'none', render: (t) => (t.receiptId ? <StatusChip tone="success">zugeordnet</StatusChip> : <StatusChip tone="warning">offen</StatusChip>) },
+    { key: 'state', label: 'Zustand', width: 150, render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
   ];
   return (
     <>
@@ -173,7 +176,24 @@ function Transactions() {
         rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
         onOpen={(t) => setEdit(t)}
         onNew={() => setEdit('new')}
-        reloadKey={k}
+        reloadKey={`${k}|${state}`}
+        baseFilters={state === 'all' ? undefined : { state: TRANSACTION_STATE_TEXT[state] }}
+        defaultSort={{ field: 'bookingDate', direction: 'desc' }}
+        above={
+          <div className="mb-3">
+            <Tabs
+              label="Zustand"
+              selected={state}
+              onChange={setState}
+              tabs={[
+                { key: 'all', label: 'Alle' },
+                { key: 'open', label: 'Ungeklärt' },
+                { key: 'assigned', label: 'Zugeordnet' },
+                { key: 'reversal', label: 'Rückbuchungen' },
+              ]}
+            />
+          </div>
+        }
         emptyDescription="Transaktionen entstehen durch CAMT-Import (Integration offen) oder manuelle Erfassung."
       />
       <TransactionDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
@@ -183,15 +203,16 @@ function Transactions() {
 
 function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null });
+  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null, reversalOfId: null });
   const [d, setD] = useState<PaymentTransactionInput>(empty);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [others, setOthers] = useState<PaymentTransaction[]>([]);
   const base = useDraftBaseline(d);
   const load = (v: PaymentTransaction | 'new') => {
     let next = empty();
     if (v !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId } = v;
-      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId };
+      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId, reversalOfId } = v;
+      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId, reversalOfId };
     }
     setD(next);
     base.mark(next);
@@ -199,6 +220,7 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
   useEffect(() => {
     if (!value) return;
     api.receipts.list({ page: 1, pageSize: 500 }).then((r) => setReceipts(r.items), () => undefined);
+    api.transactions.list({ page: 1, pageSize: 500 }).then((r) => setOthers(r.items), () => undefined);
     load(value);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, api]);
@@ -236,6 +258,23 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
         <TextField label="Gegenpartei" value={d.counterparty} onChange={(v) => setD({ ...d, counterparty: v })} />
         <TextField label="Referenz" value={d.reference} onChange={(v) => setD({ ...d, reference: v })} />
         <SelectField label="Beleg zuordnen" className="sm:col-span-2" value={d.receiptId} onChange={(v) => setD({ ...d, receiptId: v })} options={receipts.map((r) => ({ value: r.id, label: `${r.number} ${r.subject} (${formatMoney(receiptTotals(r).gross, r.currency)})` }))} />
+        {d.amount < 0 || d.reversalOfId ? (
+          <SelectField
+            label="Rückbuchung einer ursprünglichen Zahlung"
+            placeholder="Keine Rückbuchung"
+            className="sm:col-span-2"
+            value={d.reversalOfId}
+            onChange={(v) => {
+              const o = others.find((x) => x.id === v);
+              // Rückbuchung übernimmt die Belegzuordnung der ursprünglichen Zahlung
+              setD({ ...d, reversalOfId: v, receiptId: v && !d.receiptId ? o?.receiptId ?? null : d.receiptId });
+            }}
+            options={others
+              .filter((x) => x.amount > 0 && (value === 'new' || x.id !== value?.id))
+              .map((x) => ({ value: x.id, label: `${x.bookingDate} · ${x.counterparty || 'ohne Gegenpartei'} · ${formatMoney(x.amount, x.currency)}` }))}
+            data-testid="field-reversalOf"
+          />
+        ) : null}
       </FormGrid>
     </Dialog>
   );

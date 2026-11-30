@@ -393,12 +393,25 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id')],
+  listExpr: {
+    state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN t.receipt_id IS NULL THEN 'Ungeklärt' ELSE 'Zugeordnet' END)`,
+    bookingDate: 't.booking_date::text',
+  },
   searchKeys: ['counterparty', 'reference'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,
   href: () => '#/payments?module=business&tab=transactions',
-  validate: (t) => (/^[A-Z]{3}$/.test(t.currency) ? [] : [{ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' }]),
+  async validate(t, existing, { tx }) {
+    const errs: FieldError[] = /^[A-Z]{3}$/.test(t.currency) ? [] : [{ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' }];
+    if (t.reversalOfId) {
+      if (existing && t.reversalOfId === existing.id) errs.push({ field: 'reversalOfId', message: 'Eine Transaktion kann sich nicht selbst zurückbuchen.' });
+      const o = await tx.query('SELECT amount FROM payment_transaction WHERE id = $1 AND deleted_at IS NULL', [t.reversalOfId]);
+      if (!o.rowCount) errs.push({ field: 'reversalOfId', message: 'Ursprüngliche Zahlung nicht gefunden.' });
+      else if (t.amount >= 0) errs.push({ field: 'amount', message: 'Eine Rückbuchung ist eine Belastung (negativer Betrag).' });
+    }
+    return errs;
+  },
 };
 
 /* ================================================================== Inventar */

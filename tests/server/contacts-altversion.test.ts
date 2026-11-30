@@ -111,3 +111,21 @@ describe('Filter UND/ODER (Altversion)', () => {
     expect(orWithKind.items.every((i) => i.kind === 'organization')).toBe(true);
   });
 });
+
+describe('Zahlungen: Rückbuchung (Altversion)', () => {
+  it('Rückbuchung braucht negative Belastung und vorhandene ursprüngliche Zahlung; Zustand filterbar', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const base = { bankAccountId: null, bookingDate: '2026-11-20', currency: 'CHF', reference: '', receiptId: null, externalRef: '', camtImportId: null, reversalOfId: null };
+    const orig = await api.transactions.save({ data: { ...base, amount: 250, counterparty: 'Original AG' } });
+    await expect(api.transactions.save({ data: { ...base, amount: 250, counterparty: 'Falsch', reversalOfId: orig.id } })).rejects.toThrow();
+    const rev = await api.transactions.save({ data: { ...base, amount: -250, counterparty: 'Storno AG', reversalOfId: orig.id } });
+    expect(rev.reversalOfId).toBe(orig.id);
+    const reversals = await api.transactions.list({ page: 1, pageSize: 50, filters: { state: 'Rückbuchung' } });
+    expect(reversals.items.map((t) => t.id)).toEqual([rev.id]);
+    const open = await api.transactions.list({ page: 1, pageSize: 50, filters: { state: 'Ungeklärt' } });
+    expect(open.items.map((t) => t.id)).toContain(orig.id);
+  });
+});
