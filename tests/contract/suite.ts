@@ -230,6 +230,15 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.lookups.update(fresh.id, { sortOrder: -1 }))).toBe('validation');
       await api.lookups.remove(fresh.id);
     });
+    it('Kontaktstufen tragen eine Beschreibung, andere Typen nicht', async () => {
+      const level = (await api.lookups.list('contact.level'))[0]!;
+      const upd = await api.lookups.update(level.id, { description: '  Wichtigste Kunden  ' });
+      expect(upd.description).toBe('Wichtigste Kunden');
+      expect((await api.lookups.all()).find((l) => l.id === level.id)?.description).toBe('Wichtigste Kunden');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      expect(await code(api.lookups.update(cat.id, { description: 'nicht erlaubt' }))).toBe('validation');
+      expect(await code(api.lookups.update(level.id, { description: 'x'.repeat(4001) }))).toBe('validation');
+    });
   });
 
   describe('Kommentare (Altversion CMX Projects)', () => {

@@ -1,4 +1,4 @@
-import { LOOKUP_TYPES, normalizeLookupLabel, type LookupType } from '@cmx/contracts';
+import { LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, type LookupType } from '@cmx/contracts';
 import { ArrowDown, ArrowUp, Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, X } from '@cmx/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -25,7 +25,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const [type, setType] = useState<LookupType>(initialType ?? 'contact.category');
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; label: string; description: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const newRef = useRef<HTMLInputElement>(null);
@@ -88,6 +88,15 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
     [list[i], list[j]] = [list[j]!, list[i]!];
     const changes = list.map((x, k) => ({ x, k: (k + 1) * 10 })).filter(({ x, k }) => x.sortOrder !== k);
     void run(() => Promise.all(changes.map(({ x, k }) => api.lookups.update(x.id, { sortOrder: k }))), '');
+  };
+  // Altversion: Kontaktstufen tragen eine Beschreibung (Bedeutung der Stufe)
+  const described = LOOKUP_DESCRIBED.includes(type);
+  const saveEdit = () => {
+    if (!editing) return;
+    const cur = all.find((x) => x.id === editing.id);
+    const patch = { ...(editing.label !== cur?.label ? { label: editing.label } : {}), ...(described && editing.description.trim() !== (cur?.description ?? '') ? { description: editing.description } : {}) };
+    if (!Object.keys(patch).length) return setEditing(null);
+    void run(() => api.lookups.update(editing.id, patch), 'Gespeichert').then((ok) => ok && setEditing(null));
   };
   const escape = (e: KeyboardEvent, fn: () => void) => {
     if (e.key !== 'Escape') return;
@@ -183,18 +192,33 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
               <li key={v.id} className="flex items-center gap-2 px-3 min-h-11 py-1">
                 {editing?.id === v.id ? (
                   <>
-                    <input
-                      className="cmx-field h-9 min-h-9 flex-1"
-                      value={editing.label}
-                      onChange={(e) => setEditing({ ...editing, label: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void run(() => api.lookups.rename(v.id, editing.label), 'Umbenannt').then((ok) => ok && setEditing(null));
-                        escape(e, () => setEditing(null));
-                      }}
-                      aria-label="Neue Bezeichnung"
-                      autoFocus
-                    />
-                    <IconButton icon={Check} label="Übernehmen" size="sm" onPress={() => void run(() => api.lookups.rename(v.id, editing.label), 'Umbenannt').then((ok) => ok && setEditing(null))} />
+                    <span className="flex-1 min-w-0 space-y-1.5 py-1">
+                      <input
+                        className="cmx-field h-9 min-h-9 w-full"
+                        value={editing.label}
+                        onChange={(e) => setEditing({ ...editing, label: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEdit();
+                          escape(e, () => setEditing(null));
+                        }}
+                        aria-label="Neue Bezeichnung"
+                        autoFocus
+                      />
+                      {described ? (
+                        <textarea
+                          className="cmx-field w-full min-h-16 py-1.5"
+                          rows={2}
+                          maxLength={4000}
+                          value={editing.description}
+                          onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                          onKeyDown={(e) => escape(e, () => setEditing(null))}
+                          placeholder="Bedeutung der Stufe (optional)"
+                          aria-label="Beschreibung"
+                          data-testid="lookup-description"
+                        />
+                      ) : null}
+                    </span>
+                    <IconButton icon={Check} label="Übernehmen" size="sm" onPress={saveEdit} />
                     <IconButton icon={X} label="Abbrechen" size="sm" onPress={() => setEditing(null)} />
                   </>
                 ) : (
@@ -205,7 +229,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                         <IconButton icon={ArrowDown} label={`${v.label} nach unten`} size="sm" variant="ghost" isDisabled={busy || all[all.length - 1]?.id === v.id} onPress={() => move(v.id, 1)} tooltip={false} />
                       </span>
                     ) : null}
-                    <span className={cx('flex-1 text-sm', !v.active && 'text-[var(--muted)] line-through')}>{v.label}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className={cx('block text-sm', !v.active && 'text-[var(--muted)] line-through')}>{v.label}</span>
+                      {described && v.description ? <span className="block text-xs text-[var(--muted)] whitespace-pre-line" data-testid="lookup-description-text">{v.description}</span> : null}
+                    </span>
                     {!v.active ? <StatusChip tone="neutral">inaktiv</StatusChip> : null}
                     {write ? (
                       <span className="text-xs text-[var(--muted)] whitespace-nowrap" data-testid="lookup-usage">
@@ -217,7 +244,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                         <span data-testid="lookup-active"><SwitchField label={<span className="sr-only">{v.label} aktiv</span>} checked={v.active} onChange={(on) => void run(() => api.lookups.update(v.id, { active: on }), on ? `„${v.label}“ aktiviert` : `„${v.label}“ deaktiviert`)} isDisabled={busy} /></span>
                       </span>
                     ) : null}
-                    {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label })} /> : null}
+                    {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label, description: v.description ?? '' })} /> : null}
                     {del ? (
                       <IconButton
                         icon={Trash2}

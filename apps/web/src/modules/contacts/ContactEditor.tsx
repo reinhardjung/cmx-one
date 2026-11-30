@@ -159,6 +159,7 @@ export function ContactEditor({ id }: { id: string }) {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const d = ed.draft;
+  const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
   const ro = !can('contacts.write');
   const back = () => navigate(href('contacts', mod));
   const err = (f: string) => ed.fieldErrors[f];
@@ -499,6 +500,11 @@ export function ContactEditor({ id }: { id: string }) {
             </SectionCard>
             <SectionCard title="Stufe" icon={Tags} warm>
               <LookupField label={undefined} type="contact.level" value={d.levelId} onChange={(v) => set({ levelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+              {levelText ? (
+                <p className="mt-2 text-xs text-[var(--muted)] whitespace-pre-line" data-testid="level-description">
+                  {levelText}
+                </p>
+              ) : null}
             </SectionCard>
           </div>
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />

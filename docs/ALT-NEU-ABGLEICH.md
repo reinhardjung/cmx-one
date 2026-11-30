@@ -14,7 +14,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 |---|---|---|---|
 | 0.1 | Standardwerte (Anreden, Gesellschaftsformen, Beziehungsarten, Artikeltypen/-kategorien/Marken/Einheiten, Inventar) | A | ☑ 0010 |
 | 0.2 | Kommunikationsarten: E-Mail/Telefon/Web je Geschäftlich/Privat/Sonstige, Messenger (WhatsApp, Signal, Telegram, Matrix, Skype), soziale Netzwerke (LinkedIn, X, Facebook, Instagram, Mastodon), Adressarten | A | ☑ 0011 (Adressarten fest) |
-| 0.3 | Kontaktstufen mit Beschreibung | A | ☐ |
+| 0.3 | Kontaktstufen mit Beschreibung | A | ☑ 0020 (Pflege im Nachschlagedialog, Anzeige im Kontakt) |
 | 0.4 | Artikelgrössen und -farben (Varianten) | A | ☑ 0017 |
 | 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☑ 0014 |
 | 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |

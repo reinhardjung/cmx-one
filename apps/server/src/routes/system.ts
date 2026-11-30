@@ -3,7 +3,7 @@ import {
   can,
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
-  LOOKUP_TYPES,
+  LOOKUP_DESCRIBED, LOOKUP_TYPES,
   normalizeLookupLabel,
   type ContactInput,
   type CustomFieldDefinition,
@@ -123,20 +123,22 @@ export function registerSystemRoutes(r: Router, { db }: AppDeps): void {
     if (b.label !== undefined && (typeof b.label !== 'string' || !cleanLabel(b.label))) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
     if (b.active !== undefined && typeof b.active !== 'boolean') throw new ApiError('validation', 'Ungültiger Aktiv-Wert.');
     if (b.sortOrder !== undefined && (typeof b.sortOrder !== 'number' || !Number.isInteger(b.sortOrder) || b.sortOrder < 0 || b.sortOrder > 100000)) throw new ApiError('validation', 'Ungültige Reihenfolge.');
-    if (b.label === undefined && b.active === undefined && b.sortOrder === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
+    if (b.description !== undefined && (typeof b.description !== 'string' || b.description.length > 4000)) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
+    if (b.label === undefined && b.active === undefined && b.sortOrder === undefined && b.description === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
     const label = typeof b.label === 'string' ? cleanLabel(b.label) : null;
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
+      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Beschreibungen sind nur für Kontaktstufen vorgesehen.');
       if (label !== null) {
         const dup = await tx.query('SELECT 1 FROM lookup_value WHERE type = $1 AND normalized = $2 AND id <> $3', [cur.type, normalizeLookupLabel(label), id]);
         if (dup.rowCount) throw new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
       }
       const res = await tx.query(
-        'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order) WHERE id = $1 RETURNING *',
-        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null],
+        'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order), description = coalesce($6, description) WHERE id = $1 RETURNING *',
+        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, typeof b.description === 'string' ? b.description.trim() : null],
       );
-      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : ''].filter(Boolean);
+      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', typeof b.description === 'string' && b.description.trim() !== cur.description ? 'Beschreibung geändert' : ''].filter(Boolean);
       if (what.length) await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert „${res.rows[0].label}“ ${what.join(', ')}`);
       return rowToLookup(res.rows[0]);
     });

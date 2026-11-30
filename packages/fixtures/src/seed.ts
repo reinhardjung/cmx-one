@@ -87,8 +87,13 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['receipt.paymentMethod', ['Banküberweisung', 'Bar', 'Kreditkarte', 'TWINT']],
   ['receipt.paymentReason', ['Rechnung', 'Anzahlung', 'Teilzahlung']],
 ];
+const LEVEL_TEXT: Record<string, string> = {
+  A: 'Schlüsselkunde: regelmässiger persönlicher Kontakt, mindestens quartalsweise.',
+  B: 'Stammkunde: Kontakt bei Bedarf, jährliche Standortbestimmung.',
+  C: 'Gelegenheitskunde: Kontakt nur auf Anfrage.',
+};
 export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
-  labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true })),
+  labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true, description: type === 'contact.level' ? LEVEL_TEXT[label] ?? '' : '' })),
 );
 export const lk$ = (type: LookupType, label: string) => lookups.find((l) => l.type === type && l.label === label)!.id;
 

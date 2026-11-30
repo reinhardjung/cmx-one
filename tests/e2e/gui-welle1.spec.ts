@@ -761,3 +761,21 @@ test('Altversion: Nachschlagewerte deaktivieren, verschieben, „verwendet in“
   await rows.nth(1).getByRole('button', { name: /nach oben/ }).click();
   await expect(rows.first()).not.toHaveText(first ?? '');
 });
+
+test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtbar im Kontakt', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-type-contact.level').click();
+  const row = dlg.getByTestId('lookup-values').getByRole('listitem').filter({ hasText: /^A/ }).first();
+  await expect(row.getByTestId('lookup-description-text')).toContainText('Schlüsselkunde');
+  await row.locator('button[aria-label="A umbenennen"]').click();
+  await dlg.getByTestId('lookup-description').fill('Top-Kunden mit monatlichem Kontakt');
+  await dlg.getByRole('button', { name: 'Übernehmen', exact: true }).first().click();
+  await expect(row.getByTestId('lookup-description-text')).toHaveText('Top-Kunden mit monatlichem Kontakt');
+  await page.keyboard.press('Escape');
+  // Seed: Atelier Nord hat Stufe A (Zeile über ihr Auswahlkästchen eindeutig)
+  await page.getByTestId('row').filter({ has: page.getByRole('checkbox', { name: 'Atelier Nord auswählen' }) }).click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  await expect(page.getByTestId('level-description')).toHaveText('Top-Kunden mit monatlichem Kontakt');
+});

@@ -4,6 +4,7 @@
  */
 import {
   ApiError,
+  LOOKUP_DESCRIBED,
   LOOKUP_TYPES,
   can,
   contactListName,
@@ -1048,6 +1049,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             lv.normalized = n;
           }
           if (patch.active !== undefined) lv.active = patch.active;
+          if (patch.description !== undefined) {
+            if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
+            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen sind nur für Kontaktstufen vorgesehen.');
+            lv.description = patch.description.trim();
+          }
           if (patch.sortOrder !== undefined) {
             if (!Number.isInteger(patch.sortOrder) || patch.sortOrder < 0) throw new ApiError('validation', 'Ungültige Reihenfolge.');
             lv.sortOrder = patch.sortOrder;

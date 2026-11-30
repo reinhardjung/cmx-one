@@ -50,7 +50,12 @@ export interface LookupValue {
   normalized: string;
   sortOrder: number;
   active: boolean;
+  /** Altversion: Beschreibung – nur für Kontaktstufen (Bedeutung der Stufe), sonst leer. */
+  description?: string;
 }
+
+/** Nachschlagetypen, deren Werte eine Beschreibung tragen dürfen. */
+export const LOOKUP_DESCRIBED: readonly LookupType[] = ['contact.level'];
 
 export const normalizeLookupLabel = (label: string): string =>
   label.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-CH');
