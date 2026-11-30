@@ -611,6 +611,65 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     users: { list: async () => (await gate(null, 'read'), structuredClone(users)) },
     contacts: {
       ...contactsBase,
+      async duplicates() {
+        await gate('contacts.read', 'read');
+        const live = db.state.collections.contacts.filter((c) => !c.deletedAt);
+        const groups = new Map<string, { reason: 'email' | 'name' | 'phone'; value: string; ids: Set<string> }>();
+        const add = (reason: 'email' | 'name' | 'phone', value: string, id: string) => {
+          if (!value) return;
+          const k = `${reason}|${value}`;
+          const g = groups.get(k) ?? { reason, value, ids: new Set<string>() };
+          g.ids.add(id);
+          groups.set(k, g);
+        };
+        for (const c of live) {
+          add('name', contactListName(c).trim().replace(/\s+/g, ' ').toLowerCase(), c.id);
+          for (const p of c.persons)
+            for (const ch of p.channels) {
+              if (ch.type === 'email') add('email', ch.value.trim().toLowerCase(), c.id);
+              if (ch.type === 'phone' || ch.type === 'mobile') {
+                const digits = ch.value.replace(/\D/g, '');
+                if (digits.length >= 7) add('phone', digits, c.id);
+              }
+            }
+        }
+        const name = (id: string) => contactListName(live.find((c) => c.id === id)!);
+        return [...groups.values()]
+          .filter((g) => g.ids.size > 1)
+          .sort((a, b) => a.reason.localeCompare(b.reason) || a.value.localeCompare(b.value))
+          .map((g) => ({ reason: g.reason, value: g.value, contacts: [...g.ids].map((id) => ({ id, name: name(id) })) }));
+      },
+      async merge({ keepId, expectedVersion, removeId, data, pendingLookups }) {
+        await gate('contacts.delete', 'write');
+        if (keepId === removeId) throw new ApiError('validation', 'Ein Kontakt kann nicht mit sich selbst zusammengeführt werden.');
+        const b = db.state.collections.contacts.find((x) => x.id === removeId && !x.deletedAt);
+        if (!b) throw new ApiError('not_found', 'Einer der Kontakte ist nicht mehr vorhanden.');
+        const own = new Set<string>([...b.persons.flatMap((p) => [p.id, ...p.channels.map((ch) => ch.id)]), ...b.addresses.map((x) => x.id), ...b.activities.map((x) => x.id), ...b.relations.map((x) => x.id), ...b.notes.map((x) => x.id)]);
+        const fresh = <T,>(v: T): T => (Array.isArray(v) ? (v.map(fresh) as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'id' && typeof x === 'string' && own.has(x) ? uuid() : fresh(x)])) as T) : v);
+        const merged = { ...data, persons: fresh(data.persons), addresses: fresh(data.addresses), activities: fresh(data.activities), notes: fresh(data.notes), relations: fresh(data.relations).filter((r) => r.relatedContactId !== removeId), organizationId: data.organizationId === removeId ? null : data.organizationId };
+        const saved = await contactsBase.save({ id: keepId, expectedVersion, data: merged, pendingLookups });
+        // Alle Verweise anderer Datensätze von B auf A umhängen (gleiche Regel wie der Server: Fremdschlüssel auf Kontakte)
+        const REF = /^(contactId|organizationId|relatedContactId|issuerContactId|supplierContactId)$/;
+        const walk = (v: unknown, owner: unknown): void => {
+          if (Array.isArray(v)) return v.forEach((x) => walk(x, owner));
+          if (!v || typeof v !== 'object') return;
+          for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+            if (REF.test(k) && x === removeId && !(owner === v && (v as { id?: string }).id === keepId && k === 'organizationId')) (v as Record<string, unknown>)[k] = keepId;
+            else if (x && typeof x === 'object') walk(x, owner);
+          }
+        };
+        db.transaction(() => {
+          for (const [key, coll] of Object.entries(db.state.collections)) {
+            for (const rec of coll as unknown as Record<string, unknown>[]) {
+              if (key === 'contacts' && (rec.id === removeId || rec.id === keepId)) continue;
+              walk(rec, rec);
+            }
+          }
+          audit('contact', keepId, 'update', `Kontakt „${contactListName(b)}“ zusammengeführt`);
+        });
+        await contactsBase.remove(removeId);
+        return structuredClone(db.state.collections.contacts.find((x) => x.id === keepId) ?? saved);
+      },
       async recordVideoConference(contactId, startedAt, durationMinutes) {
         await gate('contacts.write', 'write');
         return db.transaction(() => {

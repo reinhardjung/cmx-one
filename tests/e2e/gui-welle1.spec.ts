@@ -510,3 +510,25 @@ test('Altversion: Kanton/Bundesland als Auswahl je Land', async ({ page }) => {
   await page.getByRole('option', { name: 'Zürich' }).click();
   await expect(card.getByTestId('addr-region')).toContainText('Zürich');
 });
+
+test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papierkorb)', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  await page.getByRole('button', { name: 'Duplizieren', exact: true }).first().click();
+  await expect(page.getByText('Duplikat angelegt')).toBeVisible();
+  await page.getByLabel('KundenNr.', { exact: true }).fill('K-DUP');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/contacts?module=start');
+  await waitList(page);
+  await page.getByTestId('tb-duplicates').click();
+  const dlg = page.getByTestId('duplicates-dialog');
+  await expect(dlg).toContainText('Gleicher Name');
+  await dlg.getByTestId('duplicate-merge').first().click();
+  const merge = page.getByTestId('merge-dialog');
+  await expect(merge.getByTestId('merge-table')).toContainText('K-DUP');
+  await merge.getByTestId('merge-customerNumber-b').click();
+  await merge.getByTestId('merge-run').click();
+  await expect(page.getByText('Kontakte zusammengeführt')).toBeVisible();
+  await expect(page.getByTestId('duplicates-dialog')).toContainText('Keine Dubletten gefunden.');
+});

@@ -21,6 +21,7 @@ import { DateField,
   ClipboardList,
   Copy,
   BookUser,
+  GitMerge,
   EditorHeader,
   ErrorState,
   ForbiddenState,
@@ -59,6 +60,7 @@ import { ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow
 import { RecordFiles } from '../shared/RecordFiles';
 import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
+import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 
 export { emptyContact } from './contactModel';
@@ -145,6 +147,7 @@ export function ContactEditor({ id }: { id: string }) {
   const ed = useEditor(api.contacts, id, () => emptyContact(session.user.id, kindParam));
   const projects = useProjects();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
   const d = ed.draft;
   const ro = !can('contacts.write');
   const back = () => navigate(href('contacts', mod));
@@ -216,6 +219,7 @@ export function ContactEditor({ id }: { id: string }) {
                 navigate(href(`contacts/${c.id}`, mod));
               }}
             />
+            <IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />
             <IconButton icon={BookUser} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
             <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={() => setConfirmArchive(true)} />
           </>
@@ -546,6 +550,7 @@ export function ContactEditor({ id }: { id: string }) {
       <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
+      {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
       <ConfirmDialog
         open={confirmArchive}
         title={ed.record?.archived ? 'Aus Archiv holen?' : 'Kontakt archivieren?'}

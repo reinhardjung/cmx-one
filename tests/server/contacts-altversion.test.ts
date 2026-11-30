@@ -41,3 +41,54 @@ describe('Kontakte wie CMX One', () => {
     expect(list.items.map((x) => x.id)).toContain(draft.id);
   });
 });
+
+describe('Dubletten und Zusammenführen (Altversion)', () => {
+  it('findet Dubletten, führt zusammen, hängt Verweise um und legt B in den Papierkorb', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const a = (await api.contacts.list({ page: 1, pageSize: 50, filters: { kind: 'person' } })).items[0]!;
+    const b = await api.contacts.duplicate(a.id);
+    const groups = await api.contacts.duplicates();
+    const g = groups.find((x) => x.contacts.some((y) => y.id === a.id) && x.contacts.some((y) => y.id === b.id));
+    expect(g).toBeTruthy();
+    // Projekt auf B
+    const proj = (await api.projects.list({ page: 1, pageSize: 1 })).items[0]!;
+    const { id: pid, version: pv, createdAt: _pc, updatedAt: _pu, ...prest } = proj as unknown as Record<string, unknown> & { id: string; version: number };
+    await api.projects.save({ id: pid, expectedVersion: pv, data: { ...prest, contactId: b.id } as never });
+    // Zusammenführen: A bleibt, Kundennummer von B, Ansprechpartner beider
+    const { id: _i, version, createdAt: _c, updatedAt: _u, ...data } = a as unknown as Record<string, unknown> & { version: number };
+    const merged = await api.contacts.merge({
+      keepId: a.id,
+      expectedVersion: version,
+      removeId: b.id,
+      data: { ...data, customerNumber: 'K-MERGE', persons: [...a.persons, ...b.persons.map((p) => ({ ...p, isDefault: false }))] } as never,
+    });
+    expect(merged.customerNumber).toBe('K-MERGE');
+    expect(merged.persons.length).toBe(a.persons.length + b.persons.length);
+    expect(new Set(merged.persons.map((p) => p.id)).size).toBe(merged.persons.length);
+    expect((await api.projects.get(pid)).contactId).toBe(a.id);
+    expect((await api.contacts.get(b.id)).deletedAt).toBeTruthy();
+    const trash = await api.trash.list();
+    expect(trash.some((t) => t.id === b.id)).toBe(true);
+    const audit = await s.db.query("SELECT summary FROM audit_log WHERE entity_id = $1 AND action = 'update' ORDER BY id DESC LIMIT 1", [a.id]);
+    expect(audit.rows[0].summary).toMatch(/zusammengeführt/);
+    // B bleibt wiederherstellbar mit eigenen Daten
+    await api.trash.restore('contact', b.id);
+    expect((await api.contacts.get(b.id)).persons.length).toBe(b.persons.length);
+  });
+
+  it('A und B müssen verschieden sein; ohne Löschrecht kein Zusammenführen', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const a = (await api.contacts.list({ page: 1, pageSize: 1 })).items[0]!;
+    const { id: _i, version, createdAt: _c, updatedAt: _u, ...data } = a as unknown as Record<string, unknown> & { version: number };
+    await expect(api.contacts.merge({ keepId: a.id, expectedVersion: version, removeId: a.id, data: data as never })).rejects.toThrow(/selbst/);
+    const ro = new Client(s.url);
+    await ro.login('readonly');
+    await expect(ro.api().contacts.merge({ keepId: a.id, expectedVersion: version, removeId: crypto.randomUUID(), data: data as never })).rejects.toThrow();
+  });
+});

@@ -194,6 +194,14 @@ export interface Contact extends RecordMeta {
 
 export type ContactInput = Omit<Contact, keyof RecordMeta>;
 
+/** Gruppe möglicher Dubletten (Altversion: „Duplikate“). */
+export interface ContactDuplicateGroup {
+  reason: 'email' | 'name' | 'phone';
+  /** Gemeinsamer Wert (E-Mail, Name oder Telefonnummer) */
+  value: string;
+  contacts: { id: Id; name: string }[];
+}
+
 /* =========================================================================================
  * Artikel (R06)
  * ======================================================================================= */

@@ -114,6 +114,7 @@ export {
   User,
   UserRound,
   Users,
+  GitMerge,
   Video,
   VideoOff,
   Wallet,

@@ -75,6 +75,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   views?: ListExtraView[];
   /** Links in der Werkzeugleiste, z. B. Schalter „Nur meine“. */
   toolbarStart?: ReactNode;
+  /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
+  toolbarEnd?: ReactNode;
 }
 
 export interface ListExtraViewContext {
@@ -182,6 +184,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         <Toolbar className="mb-4">
           {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
           {p.hideHeader && p.onNew && write ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
+          {p.toolbarEnd}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}

@@ -158,7 +158,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
     },
     users: { list: () => call('GET', '/users') },
-    contacts: { ...resource('contacts'), recordVideoConference: (id, startedAt, durationMinutes) => call('POST', `/contacts/${id}/video-conference`, { startedAt, durationMinutes }) },
+    contacts: {
+      ...resource('contacts'),
+      recordVideoConference: (id, startedAt, durationMinutes) => call('POST', `/contacts/${id}/video-conference`, { startedAt, durationMinutes }),
+      duplicates: () => call('GET', '/contacts/duplicates'),
+      merge: ({ keepId, expectedVersion, removeId, data, pendingLookups }) => call('POST', `/contacts/${keepId}/merge`, { removeId, expectedVersion, data, pendingLookups: pendingLookups ?? [] }),
+    },
     articles: resource('articles'),
     receipts: resource('receipts'),
     bankAccounts: resource('bank-accounts'),

@@ -1,11 +1,12 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } from '@cmx/contracts';
-import { StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { GitMerge, IconButton, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
-import { useApp, useLookupLabel } from '../../app/context';
+import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
 import { ContactImportPanel } from './ContactImportPanel';
+import { ContactDuplicatesDialog } from './ContactMergeDialog';
 
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
@@ -21,6 +22,9 @@ export function ContactsList() {
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
   const [kind, setKind] = useState<'all' | 'person' | 'organisation'>('all');
+  const can = useCan();
+  const [dupes, setDupes] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
   useEffect(() => {
@@ -70,6 +74,8 @@ export function ContactsList() {
   ];
 
   return (
+    <>
+    <ContactDuplicatesDialog open={dupes} onClose={() => setDupes(false)} onMerged={() => setReloadTick((t) => t + 1)} />
     <ResourceListPage<Contact>
       listKey="contacts"
       pageKey="contacts"
@@ -82,7 +88,8 @@ export function ContactsList() {
       columns={columns}
       rowLabel={contactListName}
       baseFilters={kind === 'all' ? undefined : { kind }}
-      reloadKey={kind}
+      reloadKey={`${kind}|${reloadTick}`}
+      toolbarEnd={can('contacts.delete') ? <IconButton icon={GitMerge} label="Dubletten prüfen und zusammenführen" variant="outline" onPress={() => setDupes(true)} data-testid="tb-duplicates" /> : null}
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
       onNew={() => navigate(href('contacts/new', mod))}
@@ -117,5 +124,6 @@ export function ContactsList() {
         </div>
       )}
     />
+    </>
   );
 }

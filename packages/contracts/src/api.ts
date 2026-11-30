@@ -1,4 +1,4 @@
-import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, SaveCommand } from './common';
+import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
   Article,
   ArticleInput,
@@ -8,6 +8,7 @@ import type {
   CamtImport,
   Contact,
   ContactInput,
+  ContactDuplicateGroup,
   CustomFieldDefinition,
   ExternalServiceStatus,
   FileInput,
@@ -89,6 +90,13 @@ export interface CmxApi {
   contacts: ResourceService<Contact, ContactInput> & {
     /** R16: Videokonferenz beendet → nicht verrechenbare Tätigkeit anlegen. */
     recordVideoConference(contactId: Id, startedAt: string, durationMinutes: number): Promise<Contact>;
+    /** Altversion: mögliche Dubletten (gleiche E-Mail, gleicher Name oder gleiche Telefonnummer). */
+    duplicates(): Promise<ContactDuplicateGroup[]>;
+    /**
+     * Altversion „Kontakte zusammenführen“: Kontakt A (keepId) erhält die gewählten Werte, alle Verweise auf B
+     * (Belege, Projekte, Aufgaben, Server, Inventar, Beziehungen …) zeigen danach auf A, B liegt im Papierkorb.
+     */
+    merge(cmd: { keepId: Id; expectedVersion: number; removeId: Id; data: ContactInput; pendingLookups?: PendingLookup[] }): Promise<Contact>;
   };
   articles: ResourceService<Article, ArticleInput>;
   receipts: ResourceService<Receipt, ReceiptInput>;

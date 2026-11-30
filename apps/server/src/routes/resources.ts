@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx } from '../db/pool';
-import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord } from '../engine/repo';
+import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import { decField } from '../auth/keys';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import { contacts, credentials, ENTITIES } from '../entities';
+import { contactNameSql, contacts, credentials, ENTITIES } from '../entities';
 import type { Req, Router } from '../http/http';
 
 export function parseListQuery(qs: URLSearchParams): ListQuery {
@@ -73,6 +73,104 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       await tx.query('UPDATE contact SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [id, actor.user.id]);
       await audit(tx, actor, 'contact', id, 'update', `Videokonferenz (${minutes} min) erfasst`);
       const [rec] = await loadRecords<Contact>(tx, contacts as never, [id], actor);
+      return rec;
+    });
+  });
+
+  /* Altversion: mögliche Dubletten – gleiche E-Mail, gleicher Name, gleiche Telefonnummer (nur Ziffern, ab 7) */
+  r.get('/api/v1/contacts/duplicates', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.read');
+    const rows = (
+      await db.query(
+        `WITH c AS (SELECT id, ${contactNameSql('t')} AS name FROM contact t WHERE t.deleted_at IS NULL),
+              ch AS (SELECT p.contact_id, x.type, x.value FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id JOIN c ON c.id = p.contact_id)
+         SELECT 'email' AS reason, lower(trim(value)) AS value, array_agg(DISTINCT contact_id::text) AS ids FROM ch
+           WHERE type = 'email' AND trim(value) <> '' GROUP BY 1, 2 HAVING count(DISTINCT contact_id) > 1
+         UNION ALL
+         SELECT 'name', lower(regexp_replace(trim(name), '\s+', ' ', 'g')), array_agg(id::text) FROM c
+           WHERE trim(coalesce(name, '')) <> '' GROUP BY 1, 2 HAVING count(*) > 1
+         UNION ALL
+         SELECT 'phone', regexp_replace(value, '\D', '', 'g'), array_agg(DISTINCT contact_id::text) FROM ch
+           WHERE type IN ('phone', 'mobile') AND length(regexp_replace(value, '\D', '', 'g')) >= 7 GROUP BY 1, 2 HAVING count(DISTINCT contact_id) > 1
+         ORDER BY 1, 2 LIMIT 200`,
+      )
+    ).rows as { reason: 'email' | 'name' | 'phone'; value: string; ids: string[] }[];
+    const allIds = [...new Set(rows.flatMap((r) => r.ids))];
+    const names = new Map(
+      allIds.length ? (await db.query(`SELECT id::text, ${contactNameSql('t')} AS name FROM contact t WHERE id = ANY($1::uuid[])`, [allIds])).rows.map((x) => [x.id as string, x.name as string]) : [],
+    );
+    return rows.map((r) => ({ reason: r.reason, value: r.value, contacts: r.ids.map((id) => ({ id, name: names.get(id) ?? '' })) }));
+  });
+
+  /* Altversion „Kontakte zusammenführen“: A erhält die gewählten Werte, alle Verweise auf B zeigen auf A, B → Papierkorb */
+  r.post('/api/v1/contacts/:id/merge', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.write');
+    requirePerm(actor, 'contacts.delete');
+    const keepId = validId(req.params.id!);
+    const body = await req.body();
+    if (!isRecord(body) || typeof body.removeId !== 'string' || !isRecord(body.data) || typeof body.expectedVersion !== 'number') throw new ApiError('validation', 'Erwartet { removeId, expectedVersion, data }.');
+    const removeId = validId(body.removeId);
+    if (removeId === keepId) throw new ApiError('validation', 'Ein Kontakt kann nicht mit sich selbst zusammengeführt werden.');
+    const pl = body.pendingLookups ?? [];
+    if (!Array.isArray(pl) || pl.length > 50) throw new ApiError('validation', 'Ungültige vorgemerkte Auswahlwerte.');
+    return withTx(db, async (tx) => {
+      const both = await tx.query('SELECT id::text, deleted_at FROM contact WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [[keepId, removeId]]);
+      if (both.rowCount !== 2 || both.rows.some((x) => x.deleted_at)) throw new ApiError('not_found', 'Einer der Kontakte ist nicht mehr vorhanden.');
+      // Untergeordnete Einträge aus B bekommen neue IDs (B behält seine eigenen bis zur endgültigen Löschung)
+      const data = body.data as Record<string, unknown>;
+      const owned = new Set(
+        (
+          await tx.query(
+            `SELECT id::text FROM contact_person WHERE contact_id = $1 UNION SELECT id::text FROM address WHERE contact_id = $1
+             UNION SELECT id::text FROM activity WHERE contact_id = $1 UNION SELECT id::text FROM contact_relation WHERE contact_id = $1
+             UNION SELECT x.id::text FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id WHERE p.contact_id = $1
+             UNION SELECT id::text FROM note WHERE owner_type = 'contact' AND owner_id = $1`,
+            [removeId],
+          )
+        ).rows.map((x) => x.id as string),
+      );
+      const fresh = (v: unknown): unknown => {
+        if (Array.isArray(v)) return v.map(fresh);
+        if (!isRecord(v)) return v;
+        const o: Record<string, unknown> = {};
+        for (const [k, x] of Object.entries(v)) o[k] = k === 'id' && typeof x === 'string' && owned.has(x.toLowerCase()) ? randomUUID() : fresh(x);
+        return o;
+      };
+      for (const k of ['persons', 'addresses', 'activities', 'relations', 'notes']) if (Array.isArray(data[k])) data[k] = fresh(data[k]);
+      // Beziehungen A → B entfallen (A und B sind danach derselbe Kontakt)
+      if (Array.isArray(data.relations)) data.relations = (data.relations as Record<string, unknown>[]).filter((x) => String(x.relatedContactId).toLowerCase() !== removeId);
+      if (data.organizationId === removeId) data.organizationId = null;
+      await saveRecordTx(tx, contacts as never, { id: keepId, expectedVersion: body.expectedVersion, data, pendingLookups: pl as PendingLookup[] } as never, actor, { requireVersion: true });
+      // Alle Fremdschlüssel auf contact(id) ohne Kaskade (= Verweise anderer Datensätze) von B auf A umhängen
+      const fks = (
+        await tx.query(
+          `SELECT c.conrelid::regclass::text AS tbl, a.attname AS col
+             FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+            WHERE c.contype = 'f' AND c.confrelid = 'contact'::regclass AND c.confdeltype <> 'c' AND array_length(c.conkey, 1) = 1`,
+        )
+      ).rows as { tbl: string; col: string }[];
+      const moved: string[] = [];
+      for (const { tbl, col } of fks) {
+        const t = `"${tbl.replace(/"/g, '')}"`;
+        const cName = `"${col.replace(/"/g, '')}"`;
+        if (tbl === 'contact_relation') await tx.query(`DELETE FROM contact_relation WHERE ${cName} = $2 AND contact_id = $1`, [keepId, removeId]);
+        if (tbl === 'user_self_contact') {
+          const has = await tx.query('SELECT 1 FROM user_self_contact WHERE contact_id = $1', [keepId]);
+          if (has.rowCount) {
+            await tx.query('DELETE FROM user_self_contact WHERE contact_id = $1', [removeId]);
+            continue;
+          }
+        }
+        const res = await tx.query(`UPDATE ${t} SET ${cName} = $1 WHERE ${cName} = $2${tbl === 'contact' ? ' AND id <> $1' : ''}`, [keepId, removeId]);
+        if (res.rowCount) moved.push(`${tbl}.${col}: ${res.rowCount}`);
+      }
+      const removed = (await loadRecords<Contact>(tx, contacts as never, [removeId], actor))[0];
+      await tx.query('UPDATE contact SET deleted_at = now(), version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [removeId, actor.user.id]);
+      await audit(tx, actor, 'contact', removeId, 'delete', `Mit Kontakt zusammengeführt und in den Papierkorb verschoben`);
+      const [rec] = await loadRecords<Contact>(tx, contacts as never, [keepId], actor);
+      await audit(tx, actor, 'contact', keepId, 'update', `Kontakt „${removed ? contacts.title(removed as never) : removeId}“ zusammengeführt${moved.length ? ` (Verweise: ${moved.join(', ')})` : ''}`);
       return rec;
     });
   });

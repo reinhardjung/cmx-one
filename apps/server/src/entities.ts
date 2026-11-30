@@ -62,7 +62,7 @@ import type { Col, EntityDef } from './engine/types';
 const sqlLit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** Anzeigetext fester Werte + Rohwert (Filter nach „Offen“ und „open“ möglich). */
 const labelExpr = (col: string, map: Record<string, string>) => `(CASE ${col} ${Object.entries(map).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`;
-const contactNameSql = (a: string) => `(CASE WHEN ${a}.kind = 'person' THEN coalesce(nullif(trim(${a}.first_name || ' ' || ${a}.last_name), ''), ${a}.display_name) ELSE coalesce(nullif(trim(${a}.company_name), ''), ${a}.display_name) END)`;
+export const contactNameSql = (a: string) => `(CASE WHEN ${a}.kind = 'person' THEN coalesce(nullif(trim(${a}.first_name || ' ' || ${a}.last_name), ''), ${a}.display_name) ELSE coalesce(nullif(trim(${a}.company_name), ''), ${a}.display_name) END)`;
 const contactNameOf = (col: string) => `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${col})`;
 const userNameOf = (col: string) => `(SELECT u.display_name FROM app_user u WHERE u.id = ${col})`;
 const lookupLabelOf = (col: string) => `(SELECT l.label FROM lookup_value l WHERE l.id = ${col})`;
