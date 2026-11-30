@@ -80,6 +80,7 @@ export {
   Network,
   NotebookPen,
   Package,
+  ImagePlus,
   Pencil,
   Phone,
   Plus,

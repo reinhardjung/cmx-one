@@ -675,3 +675,25 @@ test('Altversion: CAMT-Datei prüfen (Importvorschau) und Import bestätigen', a
   await page.getByTestId('camt-confirm').click();
   await expect(page.getByText('CAMT importiert')).toBeVisible();
 });
+
+test('Altversion: Artikelbild, Grössen/Farben aus Nachschlagetabelle, Artikel-Dashboard', async ({ page }) => {
+  await boot(page, 'articles?module=business');
+  await waitList(page);
+  const dash = page.getByTestId('article-dashboard');
+  await expect(dash.getByTestId('dash-top-articles')).not.toContainText('werden geladen');
+  await expect(dash.getByTestId('dash-top-customers')).not.toContainText('werden geladen');
+  await page.getByRole('link', { name: 'Wartung' }).click();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('article-image-input').setInputFiles({ name: 'artikel.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('article-image-preview')).toBeVisible();
+  await expect(page.locator('#dl-article-size option[value="512GB"]')).toHaveCount(1);
+  await expect(page.locator('#dl-article-color option[value="silber"]')).toHaveCount(1);
+  await expect(page.getByTestId('variant-size').first()).toHaveAttribute('list', 'dl-article-size');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  // innerhalb der App weg und zurück (der Mock hält Dateiinhalte nur im Speicher)
+  await page.goto('/#/articles?module=business');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Wartung' }).click();
+  await expect(page.getByTestId('article-image-preview')).toBeVisible();
+});

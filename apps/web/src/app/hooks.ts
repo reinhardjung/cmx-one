@@ -97,3 +97,31 @@ export function useDraftBaseline<T>(draft: T) {
   const mark = useCallback((v: T) => setBase(JSON.stringify(v)), []);
   return { dirty: base !== null && JSON.stringify(draft) !== base, mark };
 }
+
+/**
+ * Ein-/Ausblenden eines Listen-Dashboards (Altversion „Dashboard anzeigen/ausblenden“), je Browser gemerkt.
+ * Speicher kann fehlen (privates Fenster) – dann gilt die Vorgabe „eingeblendet“.
+ */
+export function useDashboardToggle(key: string): [boolean, () => void] {
+  const storageKey = `cmx.${key}.dashboard`;
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = useCallback(
+    () =>
+      setShown((v) => {
+        try {
+          localStorage.setItem(storageKey, v ? '0' : '1');
+        } catch {
+          /* nur Komfort */
+        }
+        return !v;
+      }),
+    [storageKey],
+  );
+  return [shown, toggle];
+}

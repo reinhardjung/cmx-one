@@ -2,6 +2,7 @@ import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } fro
 import { GitMerge, IconButton, LayoutDashboard, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
+import { useDashboardToggle } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
@@ -9,14 +10,6 @@ import { ContactImportPanel } from './ContactImportPanel';
 import { ContactDuplicatesDialog } from './ContactMergeDialog';
 import { ContactDashboard } from './ContactDashboard';
 
-const DASH_KEY = 'cmx.contacts.dashboard';
-const readDash = () => {
-  try {
-    return localStorage.getItem(DASH_KEY) !== '0';
-  } catch {
-    return true;
-  }
-};
 
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
@@ -35,16 +28,7 @@ export function ContactsList() {
   const can = useCan();
   const [dupes, setDupes] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const [dash, setDash] = useState(readDash);
-  const toggleDash = () =>
-    setDash((v) => {
-      try {
-        localStorage.setItem(DASH_KEY, v ? '0' : '1');
-      } catch {
-        /* nur Komfort */
-      }
-      return !v;
-    });
+  const [dash, toggleDash] = useDashboardToggle('contacts');
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
   useEffect(() => {

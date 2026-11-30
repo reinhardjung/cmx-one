@@ -23,6 +23,8 @@ export const LOOKUP_TYPES = {
   'article.type': 'Artikeltypen',
   'article.brand': 'Marken',
   'article.unit': 'Einheiten',
+  'article.size': 'Artikelgrössen',
+  'article.color': 'Artikelfarben',
   'receipt.vatRate': 'MWST-Sätze',
   'receipt.paymentTerms': 'Zahlungsbedingungen',
   'receipt.paymentMethod': 'Zahlungsarten',

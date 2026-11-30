@@ -15,7 +15,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 0.1 | Standardwerte (Anreden, Gesellschaftsformen, Beziehungsarten, Artikeltypen/-kategorien/Marken/Einheiten, Inventar) | A | ☑ 0010 |
 | 0.2 | Kommunikationsarten: E-Mail/Telefon/Web je Geschäftlich/Privat/Sonstige, Messenger (WhatsApp, Signal, Telegram, Matrix, Skype), soziale Netzwerke (LinkedIn, X, Facebook, Instagram, Mastodon), Adressarten | A | ☑ 0011 (Adressarten fest) |
 | 0.3 | Kontaktstufen mit Beschreibung | A | ☐ |
-| 0.4 | Artikelgrössen und -farben (Varianten) | A | ☐ |
+| 0.4 | Artikelgrössen und -farben (Varianten) | A | ☑ 0017 |
 | 0.5 | Beleg-Nachschlagetabellen: MWST-Sätze (0 / 2,6 / 3,8 / 8,1 %), Zahlungsbedingungen, Zahlungsarten, Zahlungsgründe | A | ☑ 0014 |
 | 0.6 | Länder mit Währungen, Länderauswahl je Modul, Regionen (Kantone, Bundesländer, Regionen IT/FR, US-Staaten …) | A | ◐ Regionen ☑, Länder/Währungen offen |
 | 0.7 | Inventar: Unterkategorien, Teilestatus, Tags | A | ◐ (Teilestatus vorhanden) |
@@ -44,10 +44,10 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 
 | | Funktion | Art | Status |
 |---|---|---|---|
-| 2.1 | Varianten mit Grösse, Farbe, Menge, Einheit, Online-Shop-Kennzeichen, Variantenstatus | A | ◐ (Felder vorhanden; Grössen/Farben als Nachschlagetabelle fehlen) |
-| 2.2 | Artikelbilder (PNG/JPEG), Rich-Text-Beschreibung | A | ☐ |
+| 2.1 | Varianten mit Grösse, Farbe, Menge, Einheit, Online-Shop-Kennzeichen, Variantenstatus | A | ☑ |
+| 2.2 | Artikelbilder (PNG/JPEG), Rich-Text-Beschreibung | A | ◐ Bild ☑, Rich-Text offen |
 | 2.3 | Lieferanten mit Bezugsquelle, Kosten, Deckungsbeitrag, Verkaufspreis in der Liste | A | ◐ |
-| 2.4 | Artikel-Dashboard: meistverkaufte Artikel, Kunden mit höchstem Artikelumsatz | A | ☐ |
+| 2.4 | Artikel-Dashboard: meistverkaufte Artikel, Kunden mit höchstem Artikelumsatz | A | ☑ |
 | 2.5 | „Beleg erstellen“ aus dem Artikel, Duplizieren, Statusfilter | A | ◐ |
 | 2.6 | Artikeleinstellungen (Vorgaben) | A | ☐ |
 

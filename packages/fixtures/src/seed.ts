@@ -80,6 +80,8 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige']],
   ['contact.messenger', ['WhatsApp', 'Signal', 'Telegram', 'Matrix', 'Skype']],
   ['contact.social', ['LinkedIn', 'X', 'Facebook', 'Instagram', 'Mastodon']],
+  ['article.size', ['1TB', '512GB', '8GB', '16GB', '100GB', '300GB']],
+  ['article.color', ['schwarz', 'weiss', 'silber', 'rot', 'grün', 'blau']],
   ['receipt.vatRate', ['0 %', '2,6 %', '3,8 %', '8,1 %']],
   ['receipt.paymentTerms', ['Bis Ende Monat', '30 % bei Auftragsannahme, 40 % bei Abgabe, 30 % bei Abnahme', '50 % bei Auftragsannahme, 50 % bei Auftragsabgabe']],
   ['receipt.paymentMethod', ['Banküberweisung', 'Bar', 'Kreditkarte', 'TWINT']],

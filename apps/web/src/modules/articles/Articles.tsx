@@ -1,6 +1,7 @@
-import type { Article, ArticleInput, ArticleSupplier, ArticleVariant, VariantStatus } from '@cmx/contracts';
+import type { Article, ArticleInput, ArticleSupplier, ArticleVariant, VariantStatus, LookupType } from '@cmx/contracts';
 import {
   Archive,
+  LayoutDashboard,
   Box,
   Copy,
   EditorHeader,
@@ -30,6 +31,9 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, CustomFieldsCard, LookupField, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { ArticleImage } from './ArticleImage';
+import { useDashboardToggle } from '../../app/hooks';
+import { ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
@@ -41,6 +45,7 @@ export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'succe
 
 export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const { api } = useApp();
+  const [dash, toggleDash] = useDashboardToggle('articles');
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const lookupLabel = useLookupLabel();
@@ -65,6 +70,8 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
+      above={shopOnly || !dash ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} />}
+      toolbarEnd={shopOnly ? null : <IconButton icon={LayoutDashboard} label={dash ? 'Artikel-Dashboard ausblenden' : 'Artikel-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />}
     />
   );
 }
@@ -89,7 +96,12 @@ const newVariant = (isDefault: boolean, unitId: string | null = null): ArticleVa
 const newSupplier = (): ArticleSupplier => ({ id: newId(), supplierContactId: null, supplierArticleNumber: '', supplierPrice: null, source: '', leadTimeDays: null, stock: null, note: '' });
 
 export function ArticleEditor({ id }: { id: string }) {
-  const { api, session, settings } = useApp();
+  const { api, session, settings, lookups } = useApp();
+  const lookupLabels = (t: LookupType) =>
+    lookups
+      .filter((l) => l.type === t && l.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
+      .map((l) => l.label);
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -151,8 +163,16 @@ export function ArticleEditor({ id }: { id: string }) {
       <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Beschreibung">
-            <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
-            <TextArea label="Beschreibung" className="mt-3" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <div className="flex flex-col sm:flex-row gap-4">
+              <ArticleImage fileId={d.imageFileId} onChange={(id) => set({ imageFileId: id })} disabled={ro} />
+              <div className="flex-1 min-w-0">
+                <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
+                <TextArea label="Beschreibung" className="mt-3" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+              </div>
+            </div>
+            {/* Vorschläge aus den Nachschlagetabellen Artikelgrössen/-farben (Altversion) */}
+            <datalist id="dl-article-size">{lookupLabels('article.size').map((l) => <option key={l} value={l} />)}</datalist>
+            <datalist id="dl-article-color">{lookupLabels('article.color').map((l) => <option key={l} value={l} />)}</datalist>
           </SectionCard>
           <SectionCard title="Varianten" onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             <div className="space-y-3">
@@ -162,8 +182,8 @@ export function ArticleEditor({ id }: { id: string }) {
                     <TextField label="Variantenbezeichnung" value={v.name} onChange={(x) => setV(v.id, { name: x })} disabled={ro} />
                     <TextField label="Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
-                    <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} />
-                    <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} />
+                    <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" />
+                    <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" />
                     <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
                     <NumberField label="EK" value={v.purchasePrice} onChange={(x) => setV(v.id, { purchasePrice: x })} disabled={ro} />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setV(v.id, { effort: x })} disabled={ro} />
