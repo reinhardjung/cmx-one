@@ -1004,3 +1004,19 @@ test('Altversion: Beleg mit Preisen inkl. MWST zeigt „Davon MWST“', async ({
   await expect(totals).toContainText('Davon MWST 8.1 %');
   await expect(totals).toContainText('Zwischensumme (netto)');
 });
+
+test('Altversion: „Archiv anzeigen“ blendet archivierte Einträge abgeschwächt ein', async ({ page }) => {
+  await boot(page, 'tasks?module=projects');
+  await waitList(page);
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  const before = await page.getByTestId('row').count();
+  const first = page.getByTestId('row').first();
+  await first.locator('button[aria-label^="Aktionen für"]').click();
+  await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+  await expect(page.getByTestId('row')).toHaveCount(before - 1);
+  await page.getByTestId('tb-archived').click();
+  await expect(page.getByTestId('row')).toHaveCount(before);
+  await expect(page.locator('[data-testid="row"][data-muted="true"]')).toHaveCount(1);
+  await page.getByTestId('tb-archived').click();
+  await expect(page.getByTestId('row')).toHaveCount(before - 1);
+});

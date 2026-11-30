@@ -122,11 +122,13 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const activeFilterKeys = Object.entries(query.filters)
     .filter(([k, v]) => v?.trim() && !(p.baseFilters && k in p.baseFilters))
     .map(([k]) => k);
+  const [showArchived, setShowArchived] = useState(false);
   const listQuery = {
     page: query.page,
     pageSize: query.pageSize,
     sort: query.sort,
     filters: { ...query.filters, ...(p.baseFilters ?? {}) },
+    ...(showArchived ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
   };
   const svc = p.service as ResourceService<T, unknown>;
@@ -208,6 +210,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             </Button>
           ) : null}
           {p.toolbarEnd}
+          {/* Altversion: archivierte Einträge ein-/ausblenden (abgeschwächt dargestellt) */}
+          <IconButton icon={Archive} label={showArchived ? 'Archiv ausblenden' : 'Archiv anzeigen'} variant="outline" isActive={showArchived} onPress={() => setShowArchived((x) => !x)} data-testid="tb-archived" />
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}
@@ -273,6 +277,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1) })}</div>
       ) : (
       <DataTable<T>
+        rowMuted={(r) => !!(r as unknown as { archived?: boolean }).archived}
         listKey={p.listKey}
         caption={text.title}
         columns={p.columns}

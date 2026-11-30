@@ -82,6 +82,8 @@ export interface DataTableProps<T> {
   renderCard?: (row: T) => ReactNode;
   empty?: ReactNode;
   rowLabel?: (row: T) => string;
+  /** Zeile abgeschwächt darstellen (z. B. archivierte Einträge bei „Archiv anzeigen“). */
+  rowMuted?: (row: T) => boolean;
   /** Papierkorb im Kopf der Aktionsspalte für alle markierten Einträge (mit Anzahl darüber). */
   onDeleteSelected?: (ids: string[]) => void;
   deleteDisabled?: boolean;
@@ -109,6 +111,7 @@ export function DataTable<T>({
   renderCard,
   empty,
   rowLabel,
+  rowMuted,
   onDeleteSelected,
   deleteDisabled,
 }: DataTableProps<T>) {
@@ -222,7 +225,7 @@ export function DataTable<T>({
                   const id = rowKey(r);
                   const isSel = selected.includes(id);
                   return (
-                    <tr key={id} data-selected={isSel} data-testid="row" className={onOpen ? 'cursor-pointer' : undefined} onClick={() => onOpen?.(r)}>
+                    <tr key={id} data-selected={isSel} data-testid="row" data-muted={rowMuted?.(r) || undefined} className={cx(onOpen && 'cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={() => onOpen?.(r)}>
                       {selectable ? (
                         <td onClick={(e) => e.stopPropagation()}>
                           <Checkbox

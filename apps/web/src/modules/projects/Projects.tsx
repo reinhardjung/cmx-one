@@ -368,6 +368,7 @@ export function TasksPage() {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
+  const fmt = useFormat();
   const projects = useProjects();
   const [tab, setTab] = useState<TaskStatus | 'all'>('all');
   const [mine, setMine] = useState(false);
@@ -394,6 +395,9 @@ export function TasksPage() {
     { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
     { key: 'priority', label: 'Priorität', width: 120, render: (t) => PRIORITY[t.priority] },
     { key: 'project', label: 'Projekt', width: 160, render: (t) => projectName(t.projectId) || '–' },
+    // Altversion: Filter/Sortierung nach Erstellung und Änderung
+    { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
+    { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
   ];
   const views: ListExtraView[] = [
     {

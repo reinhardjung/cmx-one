@@ -81,7 +81,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☑ 0024 (Tickets: Statushistorie, Durchlauf-/Wartezeit getrennt von Arbeitszeit) |
 | 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☐ |
 | 5.5 | Dateien aus CMX Files verknüpfen | A | ◐ |
-| 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ◐ |
+| 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ☑ (Filter Verantwortlich/Priorität/Fälligkeit/Projekt, Spalten Erstellt/Letzte Änderung; „Archiv anzeigen“ in allen Listen) |
 | 5.7 | Ticket-E-Mail-Eingang, öffentliche Kundenantwort per E-Mail | I | ☐ |
 
 ## 6. Dateien / Tresor
