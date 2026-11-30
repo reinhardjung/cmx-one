@@ -607,3 +607,23 @@ test('Altversion: Beleg mit Leistung von/bis, Prüfung der Reihenfolge, im PDF a
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
 });
+
+test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rechnung', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await expect(page.getByTestId('receipt-dunning-pdf')).toHaveCount(0);
+  await page.getByTestId('field-due').fill('01.11.2026');
+  await page.getByTestId('field-due').blur();
+  await expect(page.getByTestId('receipt-dunning-pdf')).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
+    w.__opened = [];
+    w.open = (u) => (w.__opened.push(String(u)), {} as Window);
+  });
+  await page.getByTestId('receipt-dunning-pdf').click();
+  const head = await page.evaluate(async () => {
+    const o = (window as unknown as { __opened: string[] }).__opened;
+    return (await fetch(o[o.length - 1]!)).text().then((t) => t.slice(0, 8));
+  });
+  expect(head.startsWith('%PDF-')).toBe(true);
+});

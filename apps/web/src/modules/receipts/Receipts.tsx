@@ -63,8 +63,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone,
-} from '@cmx/core';
+  type Tone, AlertTriangle } from '@cmx/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -72,7 +71,7 @@ import { useContactOptions, UserField, ProjectField, DateWithToday } from '../sh
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
-import { buildReceiptPdf, letterheadContact, prepareLogo } from './receiptPdf';
+import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -268,6 +267,17 @@ export function ReceiptEditor({ id }: { id: string }) {
                 openPdf(renderReceiptPdf(data), fileName);
               }}
             />
+            {canDun(d, todayIso()) ? (
+              <IconButton
+                icon={AlertTriangle}
+                label="Mahnung als PDF"
+                data-testid="receipt-dunning-pdf"
+                onPress={() => {
+                  const { data, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, dunning: { date: todayIso(), days: 10 } });
+                  openPdf(renderReceiptPdf(data), fileName);
+                }}
+              />
+            ) : null}
             <IconButton icon={Mail} label="Per E-Mail senden (Integration folgt)" onPress={() => notify.info('E-Mail-Versand ist eine simulierte Schnittstelle', 'Die Anbindung an Stalwart folgt in Phase 6.')} />
             <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} />
             <IconButton icon={Archive} label="Archivieren" isDisabled={ed.isNew || ro} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} />

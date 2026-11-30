@@ -91,6 +91,14 @@ export interface ReceiptPdfContext {
   print: ReceiptPrintSettings | undefined;
   /** Vorbereitetes Logo des Briefkopf-Kontakts (Aussteller bzw. bei Eingangsbelegen Geschäftspartner) */
   logo: ReceiptPdfLogo | null;
+  /** Altversion „Mahnung als PDF“: Mahnung zu einer offenen Rechnung (Datum der Mahnung, Zahlungsfrist in Tagen) */
+  dunning?: { date: string; days: number };
+}
+
+/** Mahnung möglich: eigene Rechnung mit Nummer, offener Betrag und überschrittene Fälligkeit. */
+export function canDun(r: Pick<ReceiptInput, 'area' | 'type' | 'number' | 'dueDate' | 'positions' | 'partialPayments' | 'currency' | 'paymentStatus' | 'status'>, today: string): boolean {
+  if (r.area === 'purchase' || r.type !== 'invoice' || !r.number || r.status === 'cancelled' || r.paymentStatus === 'paid') return false;
+  return !!r.dueDate && r.dueDate < today && receiptTotals(r).open > 0;
 }
 
 /** Kontakt, dessen Logo und Kontaktdaten im Briefkopf stehen. */
@@ -107,7 +115,8 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
   const bank = ctx.banks.find((b) => b.id === r.bankAccountId) ?? null;
   const prices = r.type !== 'delivery_note';
   const typeLabel = RECEIPT_TYPE_LABEL[r.type] ?? 'Beleg';
-  const title = `${typeLabel} ${r.number}`.trim();
+  const dun = ctx.dunning && r.type === 'invoice' ? ctx.dunning : null;
+  const title = dun ? `Mahnung zu Rechnung ${r.number}`.trim() : `${typeLabel} ${r.number}`.trim();
   const tpl = receiptPrintFor(ctx.print, r.type);
 
   // Parteien: bei Eingangsbelegen steht der Geschäftspartner im Briefkopf, wir im Fenster
@@ -191,17 +200,27 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
   return {
     missingIssuer: !issuer,
     paymentError,
-    fileName: `${typeLabel}-${r.number || 'Entwurf'}.pdf`.replace(/\s+/g, '-'),
+    fileName: `${dun ? 'Mahnung' : typeLabel}-${r.number || 'Entwurf'}.pdf`.replace(/\s+/g, '-'),
     data: {
       title,
       profile: tpl.profile,
       letterhead: { lines: headLines, contact: contactColumn(headContact), logo: ctx.logo, logoUri: website },
       senderLine: headLines.join(' • '),
       recipientLines: incoming ? issuerLines : postal,
-      meta,
+      meta: dun
+        ? [
+            { label: 'Datum', value: ctx.date(dun.date) },
+            { label: 'Rechnung vom', value: ctx.date(r.receiptDate) },
+            ...(r.dueDate ? [{ label: 'Fällig seit', value: ctx.date(r.dueDate) }] : []),
+          ]
+        : meta,
       bookingNote: incoming,
-      subject: r.subject,
-      introText: r.introText,
+      subject: dun ? `Mahnung: ${r.subject}` : r.subject,
+      introText: dun
+        ? `Unsere Rechnung ${r.number} vom ${ctx.date(r.receiptDate)} über ${r.currency} ${swissNumber(t.gross)} ist seit ${ctx.date(r.dueDate)} fällig. ` +
+          `Bis heute ist ein Betrag von ${r.currency} ${swissNumber(t.open)} offen. Bitte überweise den offenen Betrag innerhalb von ${dun.days} Tagen. ` +
+          'Sollte sich Deine Zahlung mit diesem Schreiben gekreuzt haben, betrachte diese Mahnung bitte als gegenstandslos.'
+        : r.introText,
       currency: r.currency,
       prices,
       rows,
