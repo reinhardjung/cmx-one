@@ -407,3 +407,22 @@ test('Design 30.11.: Nachschlagetabellen – Suche links, „+ Neuer Wert“ als
   await expect(dlg.getByTestId('lookup-values')).toContainText('Palette');
   await expect(dlg.getByTestId('lookup-new-row')).toHaveCount(0);
 });
+
+test('G45 Kontakt-Editor ohne Leerraum: Tätigkeiten direkt unter Kommunikation/Adressen, Seitenspalte daneben', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 1000 });
+  for (const hash of ['contacts/new?module=start', `contacts/${BERGWERK}?module=start`]) {
+    await boot(page, hash);
+    const main = page.getByTestId('contact-main');
+    const side = page.getByTestId('contact-side');
+    await expect(main).toBeVisible();
+    const box = async (name: string) => (await page.locator(`[data-section="${name}"]`).boundingBox())!;
+    const komm = await box('Kommunikation');
+    const addr = await box('Adressen');
+    const act = await box('Tätigkeiten');
+    const s = (await side.boundingBox())!;
+    // Abstand zwischen Unterkante Kommunikation/Adressen und Tätigkeiten = Rasterabstand (16 px), nicht die Höhe der Seitenspalte
+    expect(act.y - Math.max(komm.y + komm.height, addr.y + addr.height)).toBeLessThanOrEqual(24);
+    expect(s.x).toBeGreaterThan(act.x + act.width - 1);
+    expect(act.y).toBeLessThan(s.y + s.height);
+  }
+});

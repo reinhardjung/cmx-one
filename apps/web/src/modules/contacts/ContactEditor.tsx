@@ -300,7 +300,12 @@ export function ContactEditor({ id }: { id: string }) {
         </div>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-3 items-start">
+      {/*
+        Ein Raster: Kommunikation | Adressen | Seitenspalte (über beide Zeilen), darunter Tätigkeiten/Notizen
+        direkt anschliessend – keine Lücke, wenn die Seitenspalte länger ist (zweite Zeile 1fr nimmt den Rest).
+        DOM-Reihenfolge = Reihenfolge auf schmalen Bildschirmen (R19).
+      */}
+      <div className="grid gap-4 xl:grid-cols-3 xl:grid-rows-[auto_1fr] items-start" data-testid="contact-layout">
         {/* Kommunikation */}
         <SectionCard title="Kommunikation" icon={Mail} onAdd={ro ? undefined : () => setPersons([...d.persons, newPerson(d.persons.length === 0)])} addLabel="Ansprechpartner hinzufügen">
           {d.persons.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Ansprechpartner. Mit „+“ hinzufügen.</p> : null}
@@ -395,7 +400,7 @@ export function ContactEditor({ id }: { id: string }) {
           </div>
         </SectionCard>
 
-        <div className="space-y-4">
+        <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
           {/* R19: Kontaktbeziehungen unter Adressen und vor Projektzuweisungen */}
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">
             {d.relations.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Beziehungen.</p> : null}
@@ -435,10 +440,8 @@ export function ContactEditor({ id }: { id: string }) {
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
         </div>
-      </div>
 
-      <div className="grid gap-4 xl:grid-cols-3 mt-4 items-start">
-        <div className="xl:col-span-2 space-y-4">
+        <div className="space-y-4 xl:col-start-1 xl:col-span-2 xl:row-start-2" data-testid="contact-main">
           <SectionCard title="Tätigkeiten" icon={ClipboardList} onAdd={ro ? undefined : () => set({ activities: [newActivity(), ...d.activities] })} addLabel="Tätigkeit hinzufügen">
             {d.activities.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Tätigkeiten.</p> : null}
             <div className="space-y-3">
