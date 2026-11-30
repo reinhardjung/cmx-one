@@ -821,3 +821,26 @@ test('Altversion: Ansprechpartner als verknüpfte Kontakte – verknüpfen, Haup
   await expect(page.getByTestId('editor-title')).toHaveText('Neuer Kontakt');
   await expect(page.getByTestId('field-organization')).toContainText('Atelier Nord');
 });
+
+test('Altversion: Artikelpreise (SK = EK + Aufwand, DB, Marge) und „Beleg erstellen“ aus dem Artikel', async ({ page }) => {
+  await boot(page, 'articles?module=business');
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  const title = (await page.getByTestId('editor-title').textContent())?.trim() ?? '';
+  const card = page.getByTestId('variant-card').first();
+  await card.getByTestId('variant-vk').fill('');
+  await card.getByTestId('variant-ek').fill('100');
+  await card.getByTestId('variant-effort').fill('20');
+  await card.getByTestId('variant-effort').blur();
+  await expect(card.getByTestId('variant-sk')).toHaveValue('120.00');
+  await card.getByTestId('variant-vk').fill('150');
+  await card.getByTestId('variant-vk').blur();
+  await expect(card.getByTestId('variant-db')).toHaveValue('30.00');
+  await expect(card.getByTestId('variant-margin')).toHaveValue('20.0 %');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('editor-title')).toHaveText(title);
+  await page.locator('button[aria-label="Beleg erstellen"]').click();
+  await expect(page.getByTestId('field-subject')).toHaveValue(title);
+  await expect(page.getByTestId('position-article').first().getByTestId('position-title')).toHaveValue(title);
+});

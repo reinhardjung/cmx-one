@@ -238,6 +238,16 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Artikelpreise (Altversion)', () => {
+    it('SK wird beim Speichern aus EK + Aufwand abgeleitet', async () => {
+      const a = (await api.articles.list({ page: 1, pageSize: 1 })).items[0]!;
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = a;
+      const variants = data.variants.map((v, i) => (i === 0 ? { ...v, purchasePrice: 40, effort: 12.5, costPrice: 999 } : v));
+      const saved = await api.articles.save({ id, expectedVersion: version, data: { ...data, variants } });
+      expect(saved.variants[0]!.costPrice).toBe(52.5);
+    });
+  });
+
   describe('Ansprechpartner als verknüpfte Kontakte (Altversion)', () => {
     it('verknüpfen, sortieren (erste = Hauptkontakt), lösen ohne Löschen; nur Personen', async () => {
       // Seed: Alex Sommer gehört zu Atelier Nord, Kim Berger zu Bergwerk Studio

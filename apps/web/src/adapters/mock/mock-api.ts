@@ -5,6 +5,7 @@
 import {
   ApiError,
   allowedOrUnchanged,
+  withVariantCost,
   checkCountrySelection,
   COUNTRY_MODULES,
   countryName,
@@ -369,14 +370,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'number' ? norm(a.number || a.variants[0]?.number) : k === 'notes' || k === 'description' ? norm(a.description) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'number' ? norm(a.number || a.variants[0]?.number) : k === 'notes' || k === 'description' ? norm(a.description) : norm((a as unknown as AnyRecord)[k]),
     validate: (a, existing, st) => [
       ...(a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
       ...(allowedOrUnchanged(a.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'articles')), existing ? [existing.currency] : [])
         ? []
         : [{ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` }]),
     ],
-    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
+    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost) }),
   });
 
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({

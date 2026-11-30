@@ -4,6 +4,7 @@
 import { loadModuleCountries } from './engine/countries';
 import {
   allowedOrUnchanged,
+  withVariantCost,
   countryName,
   currenciesFor,
   ApiError,
@@ -245,6 +246,9 @@ export const articles: EntityDef<Article, ArticleInput> = {
     number: `coalesce(nullif(t.number, ''), (SELECT v.number FROM article_variant v WHERE v.article_id = t.id ORDER BY v.position LIMIT 1))`,
     notes: 't.description',
     price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
+    kind: `(CASE t.kind WHEN 'product' THEN 'Produkt product' ELSE 'Dienstleistung service' END)`,
+    brand: `(SELECT l.label FROM lookup_value l WHERE l.id = t.brand_id)`,
+    supplier: `(SELECT string_agg(${contactNameSql('c2')}, ', ' ORDER BY s.position) FROM article_supplier s JOIN contact c2 ON c2.id = s.supplier_contact_id WHERE s.article_id = t.id)`,
     shop: `(SELECT bool_or(v.online_shop)::text FROM article_variant v WHERE v.article_id = t.id)`,
   },
   searchKeys: ['title', 'number', 'description'],
@@ -258,6 +262,10 @@ export const articles: EntityDef<Article, ArticleInput> = {
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
     if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
     return e;
+  },
+  // Altversion: SK = EK + Aufwand
+  normalize: (a) => {
+    a.variants = a.variants.map(withVariantCost);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
 };

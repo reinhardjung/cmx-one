@@ -14,3 +14,4 @@ export * from './portability/tables';
 export * from './vcard';
 export * from './regions';
 export * from './countries';
+export * from './pricing';

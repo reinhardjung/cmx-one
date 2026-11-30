@@ -1,4 +1,4 @@
-import type { Article, ArticleInput, ArticleSupplier, ArticleVariant, VariantStatus, LookupType } from '@cmx/contracts';
+import { defaultVariant, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   Archive,
   LayoutDashboard,
@@ -24,11 +24,12 @@ import {
   Truck,
   StickyNote,
   Package,
+  Receipt,
   type ColumnDef,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, LookupField, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, LookupField, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
@@ -49,12 +50,24 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const lookupLabel = useLookupLabel();
+  const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
+  const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
+  const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Name', width: 220, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Artikelnummer', width: 150, render: (a) => a.number || a.variants[0]?.number || '' },
     { key: 'category', label: 'Kategorie', width: 160, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
     { key: 'notes', label: 'Notizen', width: 280, render: (a) => <span className="line-clamp-1">{a.description}</span> },
-    { key: 'price', label: 'VK', width: 120, filter: 'none', sortable: false, defaultVisible: false, render: (a) => (a.variants[0]?.salesPrice != null ? `${a.currency} ${a.variants[0].salesPrice.toFixed(2)}` : '–') },
+    { key: 'kind', label: 'Art', width: 130, defaultVisible: false, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
+    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
+    { key: 'brand', label: 'Marke', width: 150, defaultVisible: false, render: (a) => lookupLabel(a.brandId) },
+    { key: 'supplier', label: 'Lieferant', width: 200, defaultVisible: false, render: (a) => supplierNames(a) },
+    // Altversion: Preisspalten der Standardvariante (SK = EK + Aufwand, DB = VK − SK)
+    { key: 'purchase', label: 'EK', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
+    { key: 'price', label: 'VK', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'cost', label: 'Kosten', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
+    { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
+    { key: 'margin', label: 'Marge', width: 100, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
     { key: 'shop', label: 'Online-Shop', width: 120, filter: 'none', sortable: false, defaultVisible: !!shopOnly, render: (a) => (a.variants.some((v) => v.onlineShop) ? <StatusChip tone="success">im Shop</StatusChip> : '–') },
   ];
   return (
@@ -133,6 +146,14 @@ export function ArticleEditor({ id }: { id: string }) {
   const currencyOptions = useCurrencyOptions('articles', ed.record?.currency);
   const set = ed.update;
   const setV = (vid: string, p: Partial<ArticleVariant>) => set({ variants: d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v)) });
+  /** Altversion: VK wird mit EK + Aufwand vorbelegt, solange er nicht manuell abweicht. */
+  const setCost = (v: ArticleVariant, p: Partial<ArticleVariant>) => {
+    const before = variantPrices(v).cost;
+    const next = { ...v, ...p };
+    const cost = variantPrices(next).cost;
+    setV(v.id, { ...p, costPrice: cost, ...(v.salesPrice == null || v.salesPrice === before ? { salesPrice: cost } : {}) });
+  };
+  const fmtPrice = (n: number | null) => (n == null ? '' : n.toFixed(2));
   const setS = (sid: string, p: Partial<ArticleSupplier>) => set({ suppliers: d.suppliers.map((v) => (v.id === sid ? { ...v, ...p } : v)) });
 
   return (
@@ -158,6 +179,8 @@ export function ArticleEditor({ id }: { id: string }) {
           <>
             <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={async () => (await api.articles.setArchived(ed.record!.id, !ed.record!.archived), notify.success('Gespeichert'), back())} />
             <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`articles/${(await api.articles.duplicate(ed.record!.id)).id}`, mod))} />
+            {/* Altversion: „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
+            <IconButton icon={Receipt} label="Beleg erstellen" isDisabled={ed.isNew || !can('receipts.write')} onPress={() => navigate(href('receipts/new', 'business', { article: ed.record!.id }))} data-testid="article-create-receipt" />
           </>
         }
       />
@@ -186,13 +209,13 @@ export function ArticleEditor({ id }: { id: string }) {
                     <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" />
                     <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" />
                     <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
-                    <NumberField label="EK" value={v.purchasePrice} onChange={(x) => setV(v.id, { purchasePrice: x })} disabled={ro} />
-                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setV(v.id, { effort: x })} disabled={ro} />
+                    <NumberField label="EK" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
+                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
                     <NumberField label="VK" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
-                    <NumberField label="SK" value={v.costPrice} onChange={(x) => setV(v.id, { costPrice: x })} disabled={ro} />
-                    {/* DB und Marge werden berechnet, nicht erfasst */}
-                    <TextField label="DB" value={v.salesPrice != null && v.costPrice != null ? (v.salesPrice - v.costPrice).toFixed(2) : ''} onChange={() => undefined} readOnly />
-                    <TextField label="Marge" value={v.salesPrice && v.costPrice != null ? `${(((v.salesPrice - v.costPrice) / v.salesPrice) * 100).toFixed(1)} %` : ''} onChange={() => undefined} readOnly />
+                    {/* Altversion: SK = EK + Aufwand, DB = VK − SK, Marge in % vom VK – berechnet, nicht erfasst */}
+                    <TextField label="SK" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
+                    <TextField label="DB" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
+                    <TextField label="Marge" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
                   </FormGrid>
                   <SelectField
                     label="Status"

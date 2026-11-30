@@ -1,5 +1,6 @@
 import {
   companyNameWithLegalForm,
+  defaultVariant,
   contactListName,
   formatPostalAddress,
   pickBillingAddress,
@@ -64,13 +65,14 @@ import { DateField,
   Package,
   type ColumnDef,
   type Tone, AlertTriangle } from '@cmx/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { useContactOptions, useCurrencyOptions, UserField, ProjectField, DateWithToday } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { errorMessage } from '../../app/hooks';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
@@ -187,6 +189,25 @@ export function ReceiptEditor({ id }: { id: string }) {
     notes: [],
     responsibleUserId: session.user.id,
   }));
+  // Altversion „Beleg erstellen“ aus dem Artikel: Artikel als erste Position, Betreff und Währung übernehmen
+  const articleParam = route.params.get('article');
+  const articleApplied = useRef<string | null>(null);
+  const { isNew, status: edStatus, update: edUpdate } = ed;
+  useEffect(() => {
+    if (!isNew || edStatus !== 'ready' || !articleParam || articleApplied.current === articleParam) return;
+    articleApplied.current = articleParam;
+    api.articles.get(articleParam).then(
+      (a) => {
+        const v = defaultVariant(a);
+        edUpdate({
+          subject: a.title,
+          currency: a.currency,
+          positions: [{ ...newPosition('article'), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, note: v?.receiptDescription ?? '' }],
+        } as Partial<ReceiptInput>);
+      },
+      (e) => notify.error('Artikel nicht übernommen', errorMessage(e)),
+    );
+  }, [api, isNew, edStatus, articleParam, edUpdate]);
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
     api.articles.list({ page: 1, pageSize: 500 }).then((r) => setArticles(r.items), () => undefined);
