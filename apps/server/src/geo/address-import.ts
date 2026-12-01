@@ -4,7 +4,7 @@ import { Readable, Transform, type TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { crc32, createInflateRaw } from 'node:zlib';
-import { withTx, type Db } from '../db/pool';
+import type { Db } from '../db/pool';
 
 /**
  * Import des amtlichen Gebäudeadressverzeichnisses der Schweiz (swisstopo, CSV in einem ZIP).
@@ -244,21 +244,35 @@ export async function importAddressDirectory(db: Db, opts: ImportOptions): Promi
     if (crc >>> 0 !== zip.crc >>> 0 || size !== zip.size) throw new Error('Prüfsumme der Adressdatei stimmt nicht.');
     if (rows < opts.minRows) throw new Error(`Zu wenige Adressen in der Datei (${rows}).`);
     if (skipped > Math.max(1000, rows / 100)) throw new Error(`Zu viele unerwartete Einträge in der Adressdatei (${skipped}).`);
-    // Indizes wie in 0040_geo.sql (Primärschlüssel entfernt Duplikate nicht stillschweigend: doppelte EGAID → Fehler)
-    await db.query(`ALTER TABLE ${STAGE} ADD CONSTRAINT ${STAGE}_pkey PRIMARY KEY (id)`);
-    await db.query(`CREATE INDEX ${STAGE}_search ON ${STAGE} USING gin (to_tsvector('simple', search))`);
+    // Indizes wie in 0040_geo.sql (Primärschlüssel entfernt Duplikate nicht stillschweigend: doppelte EGAID → Fehler).
+    // Über Millionen Zeilen dauert das länger als das allgemeine Zeitlimit des Pools → eigene Verbindung mit langem Limit.
     const sha256 = zip.hash.digest('hex');
-    await withTx(db, async (tx) => {
-      await tx.query('DROP TABLE geo_address');
-      await tx.query(`ALTER TABLE ${STAGE} RENAME TO geo_address`);
-      await tx.query(`ALTER TABLE geo_address RENAME CONSTRAINT ${STAGE}_pkey TO geo_address_pkey`);
-      await tx.query(`ALTER INDEX ${STAGE}_search RENAME TO geo_address_search`);
-      await tx.query(
-        `UPDATE geo_dataset SET importing = false, rows = $1, progress = $1, imported_at = now(), source_modified = $2, sha256 = $3, error = NULL, failed_at = NULL WHERE name = 'swisstopo'`,
-        [rows, sourceModified, sha256],
-      );
-    });
-    await db.query('ANALYZE geo_address');
+    const long = await db.connect();
+    try {
+      await long.query("SET statement_timeout = '30min'");
+      await long.query("SET maintenance_work_mem = '128MB'");
+      await long.query(`ALTER TABLE ${STAGE} ADD CONSTRAINT ${STAGE}_pkey PRIMARY KEY (id)`);
+      await long.query(`CREATE INDEX ${STAGE}_search ON ${STAGE} USING gin (to_tsvector('simple', search))`);
+      await long.query('BEGIN');
+      try {
+        await long.query('DROP TABLE geo_address');
+        await long.query(`ALTER TABLE ${STAGE} RENAME TO geo_address`);
+        await long.query(`ALTER TABLE geo_address RENAME CONSTRAINT ${STAGE}_pkey TO geo_address_pkey`);
+        await long.query(`ALTER INDEX ${STAGE}_search RENAME TO geo_address_search`);
+        await long.query(
+          `UPDATE geo_dataset SET importing = false, rows = $1, progress = $1, imported_at = now(), source_modified = $2, sha256 = $3, error = NULL, failed_at = NULL WHERE name = 'swisstopo'`,
+          [rows, sourceModified, sha256],
+        );
+        await long.query('COMMIT');
+      } catch (e) {
+        await long.query('ROLLBACK').catch(() => undefined);
+        throw e;
+      }
+      await long.query('ANALYZE geo_address');
+    } finally {
+      await long.query('RESET statement_timeout; RESET maintenance_work_mem').catch(() => undefined);
+      long.release();
+    }
     return { rows, skipped, sha256, sourceModified };
   } catch (e) {
     await db.query(`DROP TABLE IF EXISTS ${STAGE}`).catch(() => undefined);
