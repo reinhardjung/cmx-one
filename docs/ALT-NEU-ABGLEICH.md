@@ -58,7 +58,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 3.1 | MWST je Position/Satz, „Davon MWST“, Belegbetrag | A | ☑ 0030 (MWST je Position/Satz, Preise inkl. MWST mit „Davon MWST“ auch im PDF, Belegbetrag ohne Positionen) |
 | 3.2 | Leistungszeitraum (von/bis), Projekt- und Kontaktquellenreferenz, Belegherkunft | A | ☑ 0028 (Belegherkunft Eigen-/Fremdbeleg folgt dem Geschäftsbereich, Projekt und Kontakt zugeordnet, Spalte „Belegherkunft“) |
 | 3.3 | Originalbeleg (Fremdbeleg) anhängen, Belegdateien | A | ☑ (Originalbeleg PDF/PNG/JPEG nur beim Fremdbeleg, nicht dupliziert; Belegdateien) |
-| 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ◐ Mahnung ☑, Signatur offen |
+| 3.4 | PDF-Optionen: AGB-/Fusstext, Aussteller, Mahnung als PDF, Signatur (Zertifikat) | A | ☑ 0035 (Mahnung; digitale Signatur mit eigenem, selbst erzeugtem Zertifikat: X.509 + CMS adbe.pkcs7.detached als inkrementelles Update, geprüft mit OpenSSL und pdfsig; Schlüssel verschlüsselt, Zertifikat herunterladbar, ein/aus, erneuern) |
 | 3.5 | E-Mail-Versand mit Versandauftrag, Terminversand, Versandhistorie, SMTP-Einstellungen | I | ☐ |
 | 3.6 | Payrexx „Jetzt online bezahlen“ | I | ☐ |
 | 3.7 | Zuletzt bearbeitete Belege, Belegeinstellungen | A | ☑ (Beleg-Dashboard: zuletzt bearbeitet, offene Rechnungen; Standardwährung; Versandeinstellungen → 3.5) |

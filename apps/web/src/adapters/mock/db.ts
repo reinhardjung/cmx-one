@@ -62,6 +62,8 @@ export interface DbState {
   preferences: UserPreferences;
   customFields: CustomFieldDefinition[];
   camtImports: CamtImport[];
+  /** PDF-Signatur (Mock): Zertifikat und Schlüssel nur im lokalen Testspeicher */
+  signing?: { certB64: string; keyB64: string; enabled: boolean; subject: string; serial: string; notBefore: string; notAfter: string; fingerprint: string; createdAt: string };
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

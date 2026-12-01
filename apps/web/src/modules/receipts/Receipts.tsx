@@ -80,6 +80,7 @@ import { errorMessage, useDashboardToggle } from '../../app/hooks';
 import { ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
+import { useSigningStatus } from './Signing';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -163,6 +164,16 @@ export function ReceiptEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
+  // Altversion „PDF-Signatur“: mit eigenem Zertifikat signieren, wenn eingeschaltet
+  const signing = useSigningStatus();
+  const deliverPdf = (bytes: Uint8Array, fileName: string) => {
+    if (!signing?.enabled || !signing.certificate || !can('receipts.write')) return openPdf(bytes, fileName);
+    const target = window.open('', '_blank');
+    api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }).then(
+      (signed) => openPdf(signed, fileName, target),
+      (e) => (notify.error('PDF ohne Signatur erstellt', errorMessage(e)), openPdf(bytes, fileName, target)),
+    );
+  };
   const lookupLabel = useLookupLabel();
   const [servers, setServers] = useState<Server[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -298,7 +309,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null });
                 if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
                 if (paymentError) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
-                openPdf(renderReceiptPdf(data), fileName);
+                deliverPdf(renderReceiptPdf(data), fileName);
               }}
             />
             {canDun(d, todayIso()) ? (
@@ -308,7 +319,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 data-testid="receipt-dunning-pdf"
                 onPress={() => {
                   const { data, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, dunning: { date: todayIso(), days: 10 } });
-                  openPdf(renderReceiptPdf(data), fileName);
+                  deliverPdf(renderReceiptPdf(data), fileName);
                 }}
               />
             ) : null}
@@ -622,9 +633,15 @@ export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: str
 }
 
 /** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
-function openPdf(bytes: Uint8Array, fileName: string) {
+function openPdf(bytes: Uint8Array, fileName: string, target?: Window | null) {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  const w = window.open(url, '_blank');
+  // Bereits beim Klick geöffnetes Fenster (Signatur läuft asynchron, sonst greift der Popup-Blocker)
+  let w: Window | null = null;
+  if (target === undefined) w = window.open(url, '_blank');
+  else if (target && !target.closed && target.location) {
+    target.location.href = url;
+    w = target;
+  }
   if (!w) {
     const a = document.createElement('a');
     a.href = url;

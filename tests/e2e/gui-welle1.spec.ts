@@ -281,7 +281,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   await page.getByRole('option', { name: 'DL, Fenster rechts' }).click();
   await box.getByTestId('print-save').click();
   await expect(page.getByText('Druckvorlage gespeichert')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
   await page.goto('/#/receipts?module=business');
   await waitList(page);
@@ -1222,4 +1222,37 @@ test('Altversion: Freigaben je Projekt an Gruppe vergeben, Gruppenmitglieder pfl
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await page.reload();
   await expect(page.getByTestId('grants-card').getByTestId('grant-row')).toHaveCount(1);
+});
+
+test('Altversion: Beleg-PDF mit eigenem Zertifikat signiert (Einstellungen → Belege → Digitale Signatur)', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Belege' }).click();
+  const box = page.getByTestId('signing-settings');
+  await expect(box.getByTestId('signing-none')).toBeVisible();
+  await box.getByTestId('signing-renew').click();
+  await expect(box.getByTestId('signing-certificate')).toContainText('CN=Eigener Betrieb');
+  await expect(box.getByTestId('signing-renew')).toHaveText('Zertifikat erneuern');
+  await expect(box.getByTestId('signing-download')).toBeVisible();
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await page.reload();
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  // Fenster wird beim Klick geöffnet, die signierte PDF danach hineingeladen
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[]; open: () => unknown };
+    w.__opened = [];
+    w.open = () => ({ closed: false, location: { set href(u: string) { w.__opened.push(u); } } });
+  });
+  await page.getByTestId('receipt-pdf').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(1);
+  const pdf = await page.evaluate(async () => (await (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text()));
+  expect(pdf).toContain('%PDF-1.4');
+  expect(pdf).toContain('/SubFilter /adbe.pkcs7.detached');
+  expect(pdf).toMatch(/\/ByteRange \[0 \d+ \d+ \d+\s*\]/);
+  // gemeinsamer Backend-Stand: Signatur für andere Tests wieder ausschalten
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Belege' }).click();
+  await page.getByTestId('signing-enabled').getByText('Beleg-PDFs signieren').click();
+  await expect(page.getByText('Signatur ausgeschaltet')).toBeVisible();
 });

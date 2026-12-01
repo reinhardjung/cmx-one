@@ -103,6 +103,14 @@ import {
   allocationSummary,
   GRANT_LEVEL_TEXT,
   GRANT_LEVELS,
+  base64ToBytes,
+  bytesToBase64,
+  createSelfSignedCertificate,
+  PdfSignError,
+  signPdf,
+  toPem,
+  type SignCrypto,
+  type SigningStatus,
   GRANT_RANK,
   recordAccess,
   type CommentEntity,
@@ -649,6 +657,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     // wie Backend (Nachschlagetyp-Prüfung): Status muss zur Tabelle gehören
     if (input.statusId && st.lookups.find((l) => l.id === input.statusId)?.type !== type) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'statusId', message: 'Ungültiger Auswahlwert.' }]);
     return resolveStatus(st.lookups, type, input, existing);
+  };
+  /* PDF-Signatur (Mock): WebCrypto statt Node-Crypto, gleiche Zertifikats-/CMS-/PDF-Logik aus contracts */
+  const webCrypto = (key: CryptoKey): SignCrypto => ({
+    sha256: async (d) => new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', d as BufferSource)),
+    sign: async (d) => new Uint8Array(await globalThis.crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, d as BufferSource)),
+  });
+  const signingStatus = (): SigningStatus => {
+    const s = db.state.signing;
+    if (!s) return { certificate: null, enabled: false };
+    return { enabled: s.enabled, certificate: { subject: s.subject, serial: s.serial, notBefore: s.notBefore, notAfter: s.notAfter, fingerprint: s.fingerprint, pem: toPem(base64ToBytes(s.certB64)), createdAt: s.createdAt } };
   };
   /* Freigaben je Eintrag: gleiche Regel wie SQL record_level (contracts recordAccess) */
   const GRANT_MODULE: Record<GrantEntity, 'projects' | 'tasks' | 'tickets'> = { project: 'projects', task: 'tasks', ticket: 'tickets' };
@@ -1288,6 +1306,62 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const r = parsePublicSshKey(cmd.data.publicKey);
         const fp = 'error' in r ? '' : await sshFingerprint(r.body);
         return sshKeysBase.save({ ...cmd, data: { ...cmd.data, fingerprint: fp } as typeof cmd.data });
+      },
+    },
+    signing: {
+      async status() {
+        await gate('receipts.read', 'read');
+        return signingStatus();
+      },
+      async renew() {
+        await gate('settings.manage', 'write');
+        const subtle = globalThis.crypto.subtle;
+        const pair = (await subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+        const spki = new Uint8Array(await subtle.exportKey('spki', pair.publicKey));
+        const own = db.state.collections.contacts.find((c) => c.isOwnCompany && !c.deletedAt);
+        const cn = own ? contactListName(own) : 'CMX One';
+        const country = own?.addresses.find((a) => a.isDefault)?.countryCode ?? own?.addresses[0]?.countryCode;
+        const serial = globalThis.crypto.getRandomValues(new Uint8Array(16));
+        serial[0] = serial[0]! & 0x7f;
+        const notBefore = new Date(Date.now() - 60_000);
+        const notAfter = new Date(notBefore);
+        notAfter.setUTCFullYear(notAfter.getUTCFullYear() + 5);
+        const crypto = webCrypto(pair.privateKey);
+        const pkcs8 = await subtle.exportKey('pkcs8', pair.privateKey);
+        const der = await createSelfSignedCertificate({ subject: { commonName: cn, organization: own ? cn : undefined, country }, spki, serial, notBefore, notAfter, crypto });
+        const fp = [...(await crypto.sha256(der))].map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':');
+        const prev = db.state.signing;
+        db.transaction(() => {
+          db.state.signing = { certB64: bytesToBase64(der), keyB64: bytesToBase64(new Uint8Array(pkcs8)), enabled: prev ? prev.enabled : true, subject: `${country ? `C=${country}, ` : ''}CN=${cn}`, serial: [...serial].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase(), notBefore: notBefore.toISOString(), notAfter: notAfter.toISOString(), fingerprint: fp, createdAt: now() };
+          audit('settings', 'signing', prev ? 'update' : 'create', `Signaturzertifikat ${prev ? 'erneuert' : 'erzeugt'} (${cn})`);
+        });
+        return signingStatus();
+      },
+      async setEnabled(enabled) {
+        await gate('settings.manage', 'write');
+        const s = db.state.signing;
+        if (!s) throw new ApiError('validation', 'Zuerst ein Signaturzertifikat erzeugen.');
+        db.transaction(() => {
+          s.enabled = enabled;
+          audit('settings', 'signing', 'update', `PDF-Signatur ${enabled ? 'eingeschaltet' : 'ausgeschaltet'}`);
+        });
+        return signingStatus();
+      },
+      async sign(pdf, info) {
+        await gate('receipts.write', 'write');
+        const s = db.state.signing;
+        if (!s) throw new ApiError('validation', 'Noch kein Signaturzertifikat – bitte in den Einstellungen erzeugen.');
+        if (!s.enabled) throw new ApiError('validation', 'Die PDF-Signatur ist ausgeschaltet.');
+        if (new Date(s.notAfter) < new Date()) throw new ApiError('validation', 'Das Signaturzertifikat ist abgelaufen. Bitte erneuern.');
+        const key = await globalThis.crypto.subtle.importKey('pkcs8', base64ToBytes(s.keyB64) as BufferSource, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+        try {
+          const out = await signPdf(pdf, { certificate: base64ToBytes(s.certB64), crypto: webCrypto(key), reason: info.reason.slice(0, 200), signer: /CN=(.+)$/.exec(s.subject)?.[1] });
+          audit('settings', 'signing', 'update', `PDF signiert: ${info.fileName}`);
+          return out;
+        } catch (e) {
+          if (e instanceof PdfSignError) throw new ApiError('validation', e.message);
+          throw e;
+        }
       },
     },
     grants: {

@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type ApiErrorCode, type CmxApi, type FileRecord, type ListQuery, type ResourceService } from '@cmx/contracts';
+import { ApiError, type ApiErrorCode, type CmxApi, type FileRecord, type ListQuery, type ResourceService, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -217,6 +217,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     instances: resource('instances'),
     snippets: resource('snippets'),
     sshKeys: resource('ssh-keys'),
+    signing: {
+      status: () => call('GET', '/signing'),
+      renew: () => call('POST', '/signing/certificate', {}),
+      setEnabled: (enabled) => call('POST', '/signing/enabled', { enabled }),
+      sign: async (pdf, info) => base64ToBytes((await call<{ pdf: string }>('POST', '/signing/sign', { pdf: bytesToBase64(pdf), ...info })).pdf),
+    },
     grants: {
       list: (entity, id) => call('GET', `/grants/${entity}/${id}`),
       set: (entity, id, grants) => call('PUT', `/grants/${entity}/${id}`, { grants }),

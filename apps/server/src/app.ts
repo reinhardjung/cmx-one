@@ -10,6 +10,7 @@ import { registerAuthRoutes } from './routes/auth';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerGrantRoutes } from './routes/grants';
+import { registerSigningRoutes } from './routes/signing';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -38,6 +39,7 @@ export function createApp(deps: AppDeps) {
   registerCamtRoutes(router, deps);
   registerCommentRoutes(router, deps);
   registerGrantRoutes(router, deps);
+  registerSigningRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

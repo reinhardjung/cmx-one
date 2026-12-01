@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { allocationSummary, ApiError, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { allocationSummary, ApiError, PdfDocument, pdfSignatureParts, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -502,6 +502,39 @@ export function contractSuite(make: () => Promise<Harness>) {
       const created = await api.projects.save({ data: { name: 'Status-Test', description: '', status: 'on_hold', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] } as never });
       const pausiert = (await api.lookups.list('project.status')).find((l) => l.category === 'on_hold')!;
       expect(created.statusId).toBe(pausiert.id);
+    });
+  });
+
+  describe('PDF-Signatur mit eigenem Zertifikat (Altversion 3.4)', () => {
+    it('Zertifikat erzeugen (Administration), Beleg-PDF signieren, Ein/Aus, erneuern', async () => {
+      const doc = new PdfDocument({ title: 'Rechnung' });
+      doc.addPage().text(50, 50, 'Rechnung RE-1');
+      const pdf = doc.toBytes();
+      expect(await api.signing.status()).toEqual({ certificate: null, enabled: false });
+      expect(await code(api.signing.sign(pdf, { reason: 'Rechnung RE-1', fileName: 're-1.pdf' }))).toBe('validation');
+      await h().setRole('member');
+      expect(await code(api.signing.renew())).toBe('forbidden');
+      await h().setRole('admin');
+      const st = await api.signing.renew();
+      expect(st.enabled).toBe(true);
+      expect(st.certificate!.subject).toContain('CN=');
+      expect(st.certificate!.pem).toMatch(/^-----BEGIN CERTIFICATE-----/);
+      expect(new Date(st.certificate!.notAfter).getTime() - Date.now()).toBeGreaterThan(4 * 365 * 86400_000);
+      await h().setRole('member');
+      const signed = await api.signing.sign(pdf, { reason: 'Rechnung RE-1', fileName: 're-1.pdf' });
+      const parts = pdfSignatureParts(signed)!;
+      expect(parts.byteRange[2]! + parts.byteRange[3]!).toBe(signed.length);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', parts.signed as BufferSource));
+      expect(Buffer.from(parts.cms).includes(Buffer.from(digest))).toBe(true);
+      expect(new TextDecoder('latin1').decode(signed)).toContain('/SubFilter /adbe.pkcs7.detached');
+      expect(await code(api.signing.sign(new TextEncoder().encode('kein pdf'), { reason: 'x', fileName: 'x.pdf' }))).toBe('validation');
+      expect(await code(api.signing.sign(signed, { reason: 'x', fileName: 'x.pdf' }))).toBe('validation');
+      await h().setRole('admin');
+      expect((await api.signing.setEnabled(false)).enabled).toBe(false);
+      expect(await code(api.signing.sign(pdf, { reason: 'x', fileName: 'x.pdf' }))).toBe('validation');
+      const renewed = await api.signing.renew();
+      expect(renewed.enabled).toBe(false);
+      expect(renewed.certificate!.fingerprint).not.toBe(st.certificate!.fingerprint);
     });
   });
 

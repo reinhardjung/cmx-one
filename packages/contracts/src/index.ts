@@ -17,3 +17,4 @@ export * from './countries';
 export * from './pricing';
 export * from './custom-fields';
 export * from './rich-text';
+export * from './pdf/sign';

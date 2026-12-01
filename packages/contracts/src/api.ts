@@ -1,5 +1,6 @@
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
+  SigningStatus,
   GrantEntity,
   RecordGrant,
   Article,
@@ -160,6 +161,13 @@ export interface CmxApi {
   snippets: ResourceService<Snippet, SnippetInput>;
   sshKeys: ResourceService<SshPublicKey, SshPublicKeyInput>;
 
+  /** Altversion „PDF-Signatur“: eigenes Zertifikat (erzeugen/erneuern/ein-aus: Administration), Signieren mit Beleg-Schreibrecht. */
+  signing: {
+    status(): Promise<SigningStatus>;
+    renew(): Promise<SigningStatus>;
+    setEnabled(enabled: boolean): Promise<SigningStatus>;
+    sign(pdf: Uint8Array, info: { reason: string; fileName: string }): Promise<Uint8Array>;
+  };
   /** Altversion CMX Projects: Freigaben je Projekt, Aufgabe oder Ticket (Verwalten-Stufe oder Administration). */
   grants: {
     list(entity: GrantEntity, id: Id): Promise<RecordGrant[]>;

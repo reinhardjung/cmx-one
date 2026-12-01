@@ -1011,3 +1011,23 @@ export function recordAccess(
   if (a === null && b === null) return 'manage';
   return rankLevel(Math.max(a ?? 0, b ?? 0));
 }
+
+/* =========================================================================================
+ * PDF-Signatur mit eigenem Zertifikat (Altversion 3.4)
+ * ======================================================================================= */
+export interface SigningCertificate {
+  subject: string;
+  serial: string;
+  notBefore: IsoDateTime;
+  notAfter: IsoDateTime;
+  /** SHA-256 des Zertifikats (zum Abgleich durch Empfänger) */
+  fingerprint: string;
+  /** Zertifikat im PEM-Format zum Weitergeben (öffentlich, ohne Schlüssel) */
+  pem: string;
+  createdAt: IsoDateTime;
+}
+export interface SigningStatus {
+  certificate: SigningCertificate | null;
+  /** Beleg-PDFs werden beim Erzeugen signiert */
+  enabled: boolean;
+}
