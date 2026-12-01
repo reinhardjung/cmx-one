@@ -28,6 +28,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { useE2EKey, useE2ETitles, VaultE2EPanel } from './vaultE2E';
+import { useModuleOverview } from '../shared/ModuleOverview';
 
 /**
  * Persönlicher Tresor (Entscheidung O14, 27.11.2026): Notizen und Dateien.
@@ -58,6 +59,26 @@ export function VaultPage() {
   const [del, setDel] = useState<VaultItem | null>(null);
   const [uploading, setUploading] = useState(false);
   const writable = own && can('vault.write');
+  // Modulübersicht wie CMX One: Tresorstatus, Bestand, Zuletzt geändert
+  const overview = useModuleOverview('vault', [
+    { key: 'state', label: 'Tresorstatus', icon: ShieldCheck, render: () => <p className="text-sm">{e2eKey ? 'Entsperrt – Ende-zu-Ende-Einträge werden ausschliesslich auf deinem Gerät entschlüsselt.' : 'Normale Einträge sind serverseitig verschlüsselt; Ende-zu-Ende-Einträge erst nach dem Entsperren lesbar.'}</p> },
+    { key: 'count', label: 'Bestand', icon: Lock, render: () => <p className="text-3xl font-semibold tabular-nums">{value?.length ?? '…'} <span className="text-sm font-normal text-[var(--muted)]">Einträge</span></p> },
+    {
+      key: 'recent',
+      label: 'Zuletzt geändert',
+      icon: StickyNote,
+      render: () => (
+        <ul className="space-y-1.5 text-sm">
+          {[...(value ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6).map((it) => (
+            <li key={it.id} className="flex gap-2">
+              <span className="truncate flex-1">{titleOf(it)}</span>
+              <span className="text-xs text-[var(--muted)]">{fmt.date(it.updatedAt.slice(0, 10))}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+  ]);
 
   const openNote = async (it: VaultItem) => {
     try {
@@ -111,7 +132,8 @@ export function VaultPage() {
 
   return (
     <div data-testid="page-vault">
-      <PageHeader title="Tresor" badge={<Lock size={16} aria-hidden />} subtitle="Persönliche Notizen und Dateien, verschlüsselt gespeichert." />
+      <PageHeader title="Tresor" badge={<Lock size={16} aria-hidden />} subtitle="Persönliche Notizen und Dateien, verschlüsselt gespeichert." iconSlot={overview.menu} />
+      {overview.view}
       <div className="cmx-card p-4 mb-4 flex flex-wrap items-start gap-3 text-sm" data-testid="vault-info">
         <ShieldCheck size={18} className="mt-0.5 text-[var(--accent)]" aria-hidden />
         <p className="flex-1 min-w-60 text-[var(--muted)]">

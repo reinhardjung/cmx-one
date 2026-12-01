@@ -5,6 +5,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
 import { SelectField } from '@cmx/core';
 
@@ -14,9 +15,14 @@ export function Payments() {
   const route = useRoute();
   const tab: Tab = (route.params.get('tab') as Tab) ?? 'overview';
   const setTab = (t: Tab) => navigate(href('payments', route.params.get('module') ?? 'business', t === 'overview' ? {} : { tab: t }));
+  const { api } = useApp();
+  const fmt = useFormat();
+  // Modulübersicht wie CMX One: Bestand und zuletzt gebuchte Transaktionen
+  const overview = useModuleOverview('payments', defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: () => setTab('transactions') }));
   return (
     <div data-testid="page-payments">
-      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." />
+      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} />
+      {overview.view}
       <div className="mb-4">
         <Tabs
           label="Zahlungsbereiche"

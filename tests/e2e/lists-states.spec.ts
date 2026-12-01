@@ -13,8 +13,9 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');
   await page.getByRole('button', { name: /^Name/ }).click();
   await expect(page.getByTestId('row').first()).toContainText('Nordlicht');
-  await page.getByTestId('page-size').fill('10');
-  await page.getByTestId('page-size').press('Enter');
+  // wie CMX One: Vorschlag über den Pfeil wählen …
+  await page.getByTestId('page-size-toggle').click();
+  await page.getByRole('option', { name: '10', exact: true }).click();
   await page.getByRole('tab', { name: 'Alle' }).click();
   await expect(page.getByTestId('page-summary')).toHaveText('1–10 von 12 Einträgen');
   await page.getByRole('button', { name: 'Nächste Seite' }).click();
@@ -141,4 +142,43 @@ test('Mobile: Navigation per Schublade', async ({ page }) => {
 test('Platzhalter erfinden keine Funktion', async ({ page }) => {
   await boot(page, 'nvr-live?module=video');
   await expect(page.getByTestId('not-specified')).toContainText('noch nicht spezifiziert');
+});
+
+test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {
+  const modules: [string, string][] = [
+    ['projects?module=projects', 'Kennzahlen'],
+    ['tasks?module=projects', 'Anstehende Aufgaben'],
+    ['tickets?module=tickets', 'Offene Tickets'],
+    ['files?module=files', 'Zuletzt geändert'],
+    ['servers?module=server', 'Zuletzt geändert'],
+    ['instances?module=server', 'Zuletzt geändert'],
+    ['snippets?module=server', 'Bestand'],
+    ['credentials?module=server', 'Bestand'],
+    ['inventory?module=business', 'Zuletzt geändert'],
+    ['payments?module=business', 'Bestand'],
+    ['vault?module=files', 'Tresorstatus'],
+    ['keys?module=server', 'Meine Public SSH Keys'],
+    ['contacts?module=start', 'Kontakttermine'],
+    ['articles?module=business', 'Meistverkaufte Artikel'],
+    ['receipts?module=business', 'Offene Rechnungen'],
+  ];
+  await boot(page, 'dashboard?module=start');
+  for (const [hash, tile] of modules) {
+    await page.goto(`/#/${hash}`);
+    const menu = page.getByTestId('dashboard-menu');
+    await expect(menu, hash).toBeVisible();
+    await expect(menu).toHaveCSS('cursor', 'pointer');
+    // Menü sitzt links vom Modulnamen
+    const h1 = (await page.getByRole('heading', { level: 1 }).first().boundingBox())!;
+    const m = (await menu.boundingBox())!;
+    expect(m.x + m.width, hash).toBeLessThanOrEqual(h1.x + 1);
+    const card = page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first();
+    await expect(card, hash).toBeVisible();
+    await menu.click();
+    await page.getByRole('menuitem', { name: tile }).click();
+    await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }), hash).toHaveCount(0);
+    await menu.click();
+    await page.getByRole('menuitem', { name: tile }).click();
+    await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first(), hash).toBeVisible();
+  }
 });

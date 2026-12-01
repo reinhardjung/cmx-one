@@ -12,6 +12,7 @@ import {
   type InventoryItemInput,
   type InventoryPartStatus,
 } from '@cmx/contracts';
+import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 import { DateField,
   Button,
   Checkbox,
@@ -62,9 +63,16 @@ export function InventoryPage() {
   const tab: Tab = (route.params.get('tab') as Tab) ?? 'items';
   const setTab = (t: Tab) => navigate(href('inventory', route.params.get('module') ?? 'business', t === 'items' ? {} : { tab: t }));
   const [lookups, setLookups] = useState(false);
+  const { api } = useApp();
+  const mod = route.params.get('module') ?? 'business';
+  // Modulübersicht wie CMX One: Bestand, Zuletzt geändert, offene Übergaben
+  const overview = useModuleOverview('inventory', [
+    ...defaultOverviewTiles({ service: api.inventory, label: (i) => i.name, detail: (i) => i.inventoryNumber, onOpen: (i) => navigate(href(`inventory/${i.id}`, mod)) }),
+  ]);
   return (
     <div data-testid="page-inventory">
-      <PageHeader title="Inventar" subtitle="Geräte, Komponenten und Übergaben verwalten." />
+      <PageHeader title="Inventar" subtitle="Geräte, Komponenten und Übergaben verwalten." iconSlot={overview.menu} />
+      {overview.view}
       <div className="mb-1 flex justify-between items-center gap-2 flex-wrap">
         <Tabs
           label="Inventarbereiche"

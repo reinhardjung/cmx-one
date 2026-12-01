@@ -35,6 +35,7 @@ import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
+import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
   listKey: string;
@@ -67,6 +68,11 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   headerBadge?: ReactNode;
   /** Symbol links vom Modulnamen (Dashboard-Kacheln ein-/ausblenden) */
   headerIcon?: ReactNode;
+  /**
+   * Modulübersicht wie CMX One (Kacheln über der Liste, ein-/ausblendbar am Symbol links vom Modulnamen).
+   * Standard: „Bestand“ und „Zuletzt geändert“; Funktion erweitert/ordnet die Standardkacheln; false = keine.
+   */
+  overview?: false | ((defaults: OverviewTileDef[]) => OverviewTileDef[]);
   /** Ersetzt die Standard-Leerdarstellung, z. B. Ablagefläche für Uploads. */
   emptyAction?: ReactNode;
   defaultSort?: { field: string; direction: 'asc' | 'desc' };
@@ -191,9 +197,14 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     }
   }
 
+  const overviewOn = p.overview !== false && !p.hideHeader && !p.headerIcon;
+  const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
+  const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : []);
+
   return (
     <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon} />}
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} />}
+      {overview.view}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (

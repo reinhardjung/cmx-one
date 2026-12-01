@@ -7,6 +7,7 @@ import {
   EditorHeader,
   ErrorState,
   Eye,
+  KeyRound,
   FileDrop,
   ForbiddenState,
   FormGrid,
@@ -32,6 +33,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, useContactOptions, UserField } from '../shared/fields';
+import { useModuleOverview } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 
@@ -379,20 +381,35 @@ export function SshKeysPage() {
       }
     }
   };
+  // Modulübersicht wie CMX One: „Meine Public SSH Keys“ als ein-/ausblendbare Kachel
+  const keysOverview = useModuleOverview('sshkeys', [
+    {
+      key: 'keys',
+      label: 'Meine Public SSH Keys',
+      icon: KeyRound,
+      render: () =>
+        value?.items.length ? (
+          <ul className="space-y-2 text-sm">
+            {value.items.slice(0, 6).map((s) => (
+              <li key={s.id}>
+                <button type="button" className="font-medium hover:text-[var(--accent)] hover:underline text-left" onClick={() => setView(s)}>
+                  {s.name}
+                </button>
+                <span className="block text-xs text-[var(--muted)]">{s.keyType}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-[var(--muted)]">Noch keine Schlüssel.</p>
+        ),
+    },
+  ]);
   return (
     <div data-testid="page-keys">
-      <PageHeader title="Sicherheit" subtitle="Deine Public SSH Keys hochladen und bei Deinen Servern auswählen." />
+      <PageHeader title="Sicherheit" subtitle="Deine Public SSH Keys hochladen und bei Deinen Servern auswählen." iconSlot={keysOverview.menu} />
+      {keysOverview.view}
       <div className="cmx-card p-5 mb-4">
-        <h2 className="font-semibold">Meine Public SSH Keys</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {(value?.items ?? []).map((s) => (
-            <li key={s.id}>
-              <span className="font-medium">{s.name}</span>
-              <span className="block text-xs text-[var(--muted)]">{s.keyType}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-4 max-w-md">
+        <div className="max-w-md">
           <FileDrop accept=".pub,text/plain" onFiles={(f) => void upload(f)} isDisabled={!can('sshkeys.write')} compact hint="Öffentlichen Schlüssel (.pub) hier ablegen – private Schlüssel werden abgewiesen" />
           {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
         </div>

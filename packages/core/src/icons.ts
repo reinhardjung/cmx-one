@@ -59,6 +59,7 @@ export {
   History,
   Image,
   Inbox,
+  BarChart3,
   Info,
   KeyRound,
   Landmark,

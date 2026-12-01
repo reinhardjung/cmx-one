@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Trash2 } from './icons';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2 } from './icons';
 import { cx } from './util';
 
 export interface ColumnDef<T> {
@@ -304,43 +304,116 @@ export function DataTable<T>({
   );
 }
 
-/** Einträge pro Seite: beliebige Zahl eintippen (1–500) oder Vorschlag wählen; übernimmt bei Enter, Verlassen oder Vorschlag. */
-function PageSizeField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = (raw: string) => {
-    const n = Math.round(Number(raw));
-    if (!Number.isFinite(n) || n < 1) return setText(String(value));
-    const v = Math.min(500, n);
-    setText(String(v));
-    if (v !== value) onChange(v);
+const PAGE_SIZES = [5, 10, 20, 25, 50, 100];
+/**
+ * Einträge pro Seite wie in CMX One (ListPageSize): Zahl frei eintippen oder Vorschlag wählen.
+ * Pfeil öffnet die Vorschläge (nach oben), Pfeiltasten/Enter wählen, Esc setzt auf 25 zurück.
+ */
+export function PageSizeField({ value, onChange, disabled = false }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(String(value));
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setDraft(String(value));
+    setError('');
+  }, [value]);
+  const apply = (text: string) => {
+    const next = Number(text);
+    if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(next) || next < 1) return setError('Gib eine ganze Zahl ab 1 ein.');
+    if (next > 1000) return setError('Höchstens 1000 Einträge pro Seite.');
+    setError('');
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+  const choose = (n: number) => {
+    apply(String(n));
+    setOpen(false);
+    setActive(-1);
+    input.current?.focus();
   };
   return (
-    <label className="flex items-center gap-2">
-      Einträge pro Seite
-      <input
-        type="number"
-        inputMode="numeric"
-        min={1}
-        max={500}
-        list="cmx-page-sizes"
-        className="cmx-field w-24"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          // Auswahl eines Vorschlags aus der Liste sofort übernehmen
-          if ((e.nativeEvent as InputEvent).inputType === undefined || (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') commit(e.target.value);
-        }}
-        onBlur={(e) => commit(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
-        data-testid="page-size"
-      />
-      <datalist id="cmx-page-sizes">
-        {[10, 25, 50, 100].map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-    </label>
+    <div className="flex items-center gap-2 relative" data-testid="page-size-field">
+      <label htmlFor={id}>Einträge pro Seite</label>
+      <div className="relative">
+        <input
+          id={id}
+          ref={input}
+          className="cmx-field w-[4.75rem] pr-8 tabular-nums"
+          role="combobox"
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-autocomplete="list"
+          aria-controls={open ? `${id}-options` : undefined}
+          aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          disabled={disabled}
+          value={draft}
+          aria-invalid={!!error || undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onFocus={(e) => e.currentTarget.select()}
+          onClick={() => (setOpen(true), setActive(-1))}
+          onChange={(e) => (setDraft(e.target.value), setOpen(false), setActive(-1), setError(''))}
+          onBlur={(e) => (setOpen(false), apply(e.target.value))}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setOpen(true);
+              setActive((p) => (p < 0 ? (e.key === 'ArrowDown' ? 0 : PAGE_SIZES.length - 1) : (p + (e.key === 'ArrowDown' ? 1 : -1) + PAGE_SIZES.length) % PAGE_SIZES.length));
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (open && active >= 0) choose(PAGE_SIZES[active]!);
+              else (apply(draft), setOpen(false));
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              apply('25');
+              setOpen(false);
+            }
+          }}
+          data-testid="page-size"
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Anzahl auswählen"
+          disabled={disabled}
+          className="absolute right-0 top-0 h-full w-8 grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => (input.current?.focus(), setOpen(!open), setActive(PAGE_SIZES.indexOf(value)))}
+          data-testid="page-size-toggle"
+        >
+          <ChevronDown size={15} aria-hidden />
+        </button>
+        {open ? (
+          <ul id={`${id}-options`} role="listbox" aria-label="Vorschläge für Einträge pro Seite" className="absolute bottom-full left-0 right-0 mb-1 z-50 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg text-[var(--foreground)]">
+            {PAGE_SIZES.map((n, i) => (
+              <li
+                key={n}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={active === i}
+                className={cx('px-2 py-1.5 rounded-md cursor-pointer tabular-nums', active === i && 'bg-[var(--default)]', n === value && 'font-semibold')}
+                onPointerDown={(e) => e.preventDefault()}
+                onPointerMove={() => setActive(i)}
+                onClick={() => choose(n)}
+              >
+                {n}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {error ? (
+        <small id={`${id}-error`} role="alert" className="absolute top-full left-0 mt-0.5 text-[var(--danger)] whitespace-nowrap">
+          {error}
+        </small>
+      ) : null}
+    </div>
   );
 }
 

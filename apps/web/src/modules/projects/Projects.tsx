@@ -53,6 +53,7 @@ import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
+import { projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
 const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
@@ -184,6 +185,7 @@ export function ProjectsList() {
       listKey="projects"
       pageKey="projects"
       perm="projects"
+      overview={projectOverview(mod, k)}
       entity="project"
       backup="projects"
       service={api.projects}
@@ -465,6 +467,7 @@ export function TasksPage() {
       listKey="tasks"
       pageKey="tasks"
       perm="tasks"
+      overview={taskOverview(mod, k)}
       entity="task"
       backup="tasks"
       service={api.tasks}
@@ -948,6 +951,7 @@ export function TicketsList() {
       listKey="tickets"
       pageKey="tickets"
       perm="tickets"
+      overview={ticketOverview(mod, 0)}
       entity="ticket"
       backup="tickets"
       service={api.tickets}
