@@ -5,7 +5,7 @@ import { audit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadRecords, requirePerm } from '../engine/repo';
 import { isRecord } from '../engine/values';
-import { receipts } from '../entities';
+import { receipts, syncReceiptPayments } from '../entities';
 import { readJson, type Router } from '../http/http';
 
 const MAX_CAMT_BYTES = 20 * 1024 * 1024;
@@ -107,15 +107,18 @@ export function registerCamtRoutes(r: Router, { db }: AppDeps): void {
           duplicates++;
           continue;
         }
+        const txId = randomUUID();
         await tx.query(
           `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
-          [randomUUID(), accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id],
+          [txId, accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id],
         );
         created++;
         if (hit) {
-          await tx.query("UPDATE receipt SET payment_status = 'paid', paid_on = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE id = $1", [hit.id, e.bookingDate, actor.user.id]);
-          await audit(tx, actor, 'receipt', hit.id, 'update', `${hit.number} per CAMT (${fileName}) als bezahlt zugeordnet`);
+          // Automatische Zuordnung über den Zahlungsbetrag; der Beleg führt Status und Restbetrag nach
+          await tx.query('INSERT INTO payment_allocation (id, transaction_id, receipt_id, amount, position) VALUES ($1, $2, $3, $4, 0)', [randomUUID(), txId, hit.id, e.amount]);
+          await audit(tx, actor, 'receipt', hit.id, 'update', `${hit.number} per CAMT (${fileName}) zugeordnet`);
+          await syncReceiptPayments(tx, [hit.id], actor);
           matched++;
         }
       }

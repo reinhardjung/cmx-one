@@ -669,6 +669,29 @@ test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rech
   expect(head.startsWith('%PDF-')).toBe(true);
 });
 
+test('Altversion: Zahlung auf Belege verteilen, offener Rest, Beleg zeigt zugeordnete Zahlung', async ({ page }) => {
+  await boot(page, 'payments?module=business&tab=transactions');
+  await waitList(page);
+  await page.getByTestId('page-add').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Betrag', { exact: true }).fill('1000');
+  await dlg.getByLabel('Gegenpartei').fill('Sammelzahler');
+  await dlg.getByTestId('alloc-add').click();
+  await page.getByRole('option', { name: /ENT-02/ }).click();
+  await expect(dlg.getByTestId('alloc-row')).toHaveCount(1);
+  await expect(dlg.getByTestId('alloc-row').getByLabel('Anteil')).toHaveValue(/765/);
+  await expect(dlg.getByTestId('alloc-summary')).toContainText('234.65');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  const row = page.getByRole('row', { name: /Sammelzahler/ });
+  await expect(row).toContainText('Teilzuordnung');
+  await expect(row).toContainText('234.65');
+  await page.getByRole('tab', { name: 'Teilzuordnung' }).click();
+  await expect(page.getByRole('row', { name: /Sammelzahler/ })).toHaveCount(1);
+  await page.goto('/#/receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  await expect(page.getByTestId('assigned-payments')).toContainText('Sammelzahler');
+});
+
 test('Altversion: Rechnung als bezahlt erfassen, Transaktionen nach Zustand, Rückbuchung', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');

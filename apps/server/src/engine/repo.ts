@@ -481,6 +481,7 @@ async function touch(db: Db, def: EntityDef<never, never>, id: string, actor: Ac
     if (mustBeDeleted === false && lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
     await tx.query(`UPDATE ${q(def.table)} SET ${set}, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1`, [id, actor.user.id]);
     const [rec] = await loadRecords(tx, def, [id], actor);
+    await def.afterTouch?.(rec as never, action, { tx, actor });
     await audit(tx, actor, def.entity, id, action, summary(def.title(rec as never)));
     return rec as RecordMeta;
   });

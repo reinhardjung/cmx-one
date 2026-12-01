@@ -533,6 +533,21 @@ export function ReceiptEditor({ id }: { id: string }) {
                 {!ro ? <IconButton icon={Trash2} label="Teilzahlung entfernen" size="sm" onPress={() => set({ partialPayments: d.partialPayments.filter((x) => x.id !== pp.id) })} /> : null}
               </div>
             ))}
+            {/* Altversion: zugeordnete Bankzahlungen (aus „Zahlungen“, hier nur lesend) */}
+            {d.assignedPayments?.length ? (
+              <div className="mt-2" data-testid="assigned-payments">
+                <div className="text-xs font-semibold text-[var(--muted)] mb-1">Zugeordnete Bankzahlungen</div>
+                <ul className="space-y-1 text-sm">
+                  {d.assignedPayments.map((p) => (
+                    <li key={p.transactionId} className="flex items-center gap-2">
+                      <span className="text-[var(--muted)] tabular-nums">{fmt.date(p.date)}</span>
+                      <span className="flex-1 truncate">{p.counterparty || 'Bankzahlung'}</span>
+                      <span className="tabular-nums">{formatMoney(p.amount, d.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </SectionCard>
           <SectionCard title="Projektzuordnung">
             <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />

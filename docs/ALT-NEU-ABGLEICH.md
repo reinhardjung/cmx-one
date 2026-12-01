@@ -68,7 +68,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 4.1 | CAMT-Import mit Vorschau, Prüfsumme, Duplikatprüfung | A | ☑ |
-| 4.2 | Automatische/manuelle Zuordnung, mehrere Zuordnungen, offener Restbetrag | A | ◐ |
+| 4.2 | Automatische/manuelle Zuordnung, mehrere Zuordnungen, offener Restbetrag | A | ☑ 0031 (Zahlung auf mehrere Belege verteilen, Vorschlag = offener Belegbetrag, Rest offen, Zustand „Teilzuordnung“ + Spalte „Rest“; Beleg zählt zugeordnete Zahlungen, Zahlungsstatus bezahlt/teilweise/offen folgt auch bei Papierkorb; CAMT ordnet automatisch zu; Rückbuchung übernimmt Zuordnungen negativ) |
 | 4.3 | Rückbuchungen, ungeklärte Transaktionen, Transaktionsexport | A | ☑ (Export über ZIP) |
 | 4.4 | Rechnung als bezahlt erfassen (auch vom Dashboard) | A | ☑ (im Beleg und im Beleg-Dashboard „Offene Rechnungen“) |
 

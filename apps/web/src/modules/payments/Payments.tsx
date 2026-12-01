@@ -1,5 +1,5 @@
-import { receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, NumberField, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { allocationSummary, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
@@ -49,7 +49,7 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
   const open = invoices.filter((r) => r.paymentStatus !== 'paid');
   const overdue = open.filter((r) => r.dueDate && r.dueDate < today);
   const inRange = (value?.tx ?? []).filter((t) => (!from || t.bookingDate >= from) && (!to || t.bookingDate <= to) && t.amount > 0);
-  const unassigned = (value?.tx ?? []).filter((t) => !t.receiptId);
+  const unassigned = (value?.tx ?? []).filter((t) => ['open', 'partial'].includes(transactionState(t)));
   const card = (title: string, val: React.ReactNode, link: string, go: () => void, testId: string) => (
     <div className="cmx-card p-5" data-testid={testId}>
       <h2 className="font-semibold">{title}</h2>
@@ -246,13 +246,15 @@ function Transactions() {
   const [k, setK] = useState(0);
   // Altversion: „Ungeklärte Transaktionen“, Zuordnungen, Rückbuchungen
   const [state, setState] = useState<'all' | keyof typeof TRANSACTION_STATE_TEXT>('all');
-  const TONE = { open: 'warning', assigned: 'success', reversal: 'danger' } as const;
+  const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
   const columns: ColumnDef<PaymentTransaction>[] = [
     { key: 'bookingDate', label: 'Buchungsdatum', width: 150, primary: true, render: (t) => fmt.date(t.bookingDate) },
     { key: 'counterparty', label: 'Gegenpartei', width: 200, render: (t) => t.counterparty },
     { key: 'reference', label: 'Referenz', width: 200, render: (t) => t.reference },
     { key: 'amount', label: 'Betrag', width: 140, render: (t) => formatMoney(t.amount, t.currency) },
     { key: 'state', label: 'Zustand', width: 150, render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
+    // Altversion: offener Restbetrag einer Zahlung, die nur teilweise zugeordnet ist
+    { key: 'remaining', label: 'Rest', width: 120, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
   ];
   return (
     <>
@@ -280,6 +282,7 @@ function Transactions() {
               tabs={[
                 { key: 'all', label: 'Alle' },
                 { key: 'open', label: 'Ungeklärt' },
+                { key: 'partial', label: 'Teilzuordnung' },
                 { key: 'assigned', label: 'Zugeordnet' },
                 { key: 'reversal', label: 'Rückbuchungen' },
               ]}
@@ -295,7 +298,7 @@ function Transactions() {
 
 function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, externalRef: '', camtImportId: null, reversalOfId: null });
+  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null });
   const [d, setD] = useState<PaymentTransactionInput>(empty);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [others, setOthers] = useState<PaymentTransaction[]>([]);
@@ -303,8 +306,8 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
   const load = (v: PaymentTransaction | 'new') => {
     let next = empty();
     if (v !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId, reversalOfId } = v;
-      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, externalRef, camtImportId, reversalOfId };
+      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations, externalRef, camtImportId, reversalOfId } = v;
+      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations: allocations ?? [], externalRef, camtImportId, reversalOfId };
     }
     setD(next);
     base.mark(next);
@@ -349,7 +352,7 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
         <NumberField label="Betrag" value={d.amount} onChange={(v) => setD({ ...d, amount: v ?? 0 })} />
         <TextField label="Gegenpartei" value={d.counterparty} onChange={(v) => setD({ ...d, counterparty: v })} />
         <TextField label="Referenz" value={d.reference} onChange={(v) => setD({ ...d, reference: v })} />
-        <SelectField label="Beleg zuordnen" className="sm:col-span-2" value={d.receiptId} onChange={(v) => setD({ ...d, receiptId: v })} options={receipts.map((r) => ({ value: r.id, label: `${r.number} ${r.subject} (${formatMoney(receiptTotals(r).gross, r.currency)})` }))} />
+        <Allocations className="sm:col-span-2" value={d} receipts={receipts} onChange={(allocations) => setD({ ...d, allocations, receiptId: allocations[0]?.receiptId ?? null })} />
         {d.amount < 0 || d.reversalOfId ? (
           <SelectField
             label="Rückbuchung einer ursprünglichen Zahlung"
@@ -358,8 +361,15 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
             value={d.reversalOfId}
             onChange={(v) => {
               const o = others.find((x) => x.id === v);
-              // Rückbuchung übernimmt die Belegzuordnung der ursprünglichen Zahlung
-              setD({ ...d, reversalOfId: v, receiptId: v && !d.receiptId ? o?.receiptId ?? null : d.receiptId });
+              // Rückbuchung übernimmt die Belegzuordnungen der ursprünglichen Zahlung (negativ, höchstens der Rückbuchungsbetrag)
+              let left = Math.abs(d.amount);
+              const copied = (o?.allocations ?? []).map((a) => {
+                const amount = -Math.min(Math.abs(a.amount), left);
+                left -= Math.abs(amount);
+                return { id: crypto.randomUUID(), receiptId: a.receiptId, amount };
+              }).filter((a) => a.amount !== 0);
+              const allocations = v && !d.allocations.length ? copied : d.allocations;
+              setD({ ...d, reversalOfId: v, allocations, receiptId: allocations[0]?.receiptId ?? null });
             }}
             options={others
               .filter((x) => x.amount > 0 && (value === 'new' || x.id !== value?.id))
@@ -372,3 +382,49 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
   );
 }
 
+
+/**
+ * Altversion „Zuordnung“: eine Zahlung auf mehrere Belege verteilen. Neuer Beleg schlägt den offenen Betrag
+ * des Belegs vor (höchstens den Rest der Zahlung); der nicht zugeordnete Rest bleibt offen.
+ */
+function Allocations({ value, receipts, onChange, className }: { value: PaymentTransactionInput; receipts: Receipt[]; onChange: (a: PaymentAllocation[]) => void; className?: string }) {
+  const list = value.allocations;
+  const { allocated, remaining } = allocationSummary({ amount: value.amount, allocations: list });
+  const label = (r: Receipt) => `${r.number || 'ohne Nummer'} ${r.subject} · offen ${formatMoney(receiptTotals(r).open, r.currency)}`;
+  const candidates = receipts.filter((r) => r.currency === value.currency && r.status !== 'cancelled' && !list.some((a) => a.receiptId === r.id));
+  return (
+    <div className={className} data-testid="allocations">
+      <div className="flex items-baseline justify-between gap-2 mb-2">
+        <h3 className="text-sm font-semibold">Zuordnungen</h3>
+        <span className="text-xs text-[var(--muted)]" data-testid="alloc-summary">
+          Zugeordnet {formatMoney(allocated, value.currency)} · Rest {formatMoney(remaining, value.currency)}
+        </span>
+      </div>
+      {list.map((a) => {
+        const r = receipts.find((x) => x.id === a.receiptId);
+        return (
+          <div key={a.id} className="grid grid-cols-[1fr_9rem_auto] gap-2 items-end mb-2" data-testid="alloc-row">
+            <div className="min-w-0 text-sm pb-2.5 truncate" title={r ? label(r) : ''}>
+              {r ? `${r.number || 'ohne Nummer'} ${r.subject}` : 'Beleg nicht verfügbar'}
+            </div>
+            <NumberField label="Anteil" value={a.amount} onChange={(v) => onChange(list.map((x) => (x.id === a.id ? { ...x, amount: v ?? 0 } : x)))} data-testid="alloc-amount" />
+            <IconButton icon={Trash2} size="sm" label="Zuordnung entfernen" onPress={() => onChange(list.filter((x) => x.id !== a.id))} />
+          </div>
+        );
+      })}
+      <SelectField
+        label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
+        placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}
+        value={null}
+        isDisabled={value.amount === 0 || remaining === 0}
+        onChange={(id) => {
+          const r = receipts.find((x) => x.id === id);
+          if (!r) return;
+          onChange([...list, { id: crypto.randomUUID(), receiptId: r.id, amount: suggestAllocation(remaining, receiptTotals(r).open) }]);
+        }}
+        options={candidates.map((r) => ({ value: r.id, label: label(r) }))}
+        data-testid="alloc-add"
+      />
+    </div>
+  );
+}

@@ -351,6 +351,8 @@ export interface Receipt extends RecordMeta {
   qrStandard: 'auto' | 'swiss' | 'epc' | 'none';
   paidOn: IsoDate | null;
   paymentStatus: PaymentStatus;
+  /** Altversion „Zahlungszuordnung“: zugeordnete Bankzahlungen (nur lesend, aus den Transaktionen berechnet). */
+  assignedPayments?: AssignedPayment[];
   paymentMethod: string;
   paymentReason: string;
   paymentTerms: string;
@@ -382,6 +384,22 @@ export interface BankAccount extends RecordMeta {
 }
 export type BankAccountInput = Omit<BankAccount, keyof RecordMeta>;
 
+/** Altversion „Zuordnung“: Teil einer Zahlung, der einem Beleg zugeordnet ist (mehrere je Zahlung möglich). */
+export interface PaymentAllocation {
+  id: Id;
+  receiptId: Id;
+  /** Gleiches Vorzeichen wie die Zahlung (Rückbuchung: negativ). */
+  amount: number;
+}
+
+/** Zugeordnete Zahlung aus Sicht des Belegs. */
+export interface AssignedPayment {
+  transactionId: Id;
+  date: IsoDate;
+  amount: number;
+  counterparty: string;
+}
+
 export interface PaymentTransaction extends RecordMeta {
   bankAccountId: Id | null;
   bookingDate: IsoDate;
@@ -389,7 +407,10 @@ export interface PaymentTransaction extends RecordMeta {
   currency: string;
   counterparty: string;
   reference: string;
+  /** Erster zugeordneter Beleg (abgeleitet aus allocations; ältere Clients setzen nur dieses Feld). */
   receiptId: Id | null;
+  /** Altversion: eine Zahlung kann auf mehrere Belege verteilt werden; der Rest bleibt offen. */
+  allocations: PaymentAllocation[];
   /** Bankreferenz aus CAMT (Duplikaterkennung, Nachvollziehbarkeit); leer bei manueller Erfassung */
   externalRef: string;
   /** Herkunft: CAMT-Import, aus dem die Buchung stammt */
@@ -399,9 +420,19 @@ export interface PaymentTransaction extends RecordMeta {
 }
 
 /** Zustand einer Transaktion (Listenspalte, Reiter) – gleiche Texte in UI, Mock und Backend. */
-export const TRANSACTION_STATE_TEXT = { open: 'Ungeklärt', assigned: 'Zugeordnet', reversal: 'Rückbuchung' } as const;
-export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reversalOfId'>): keyof typeof TRANSACTION_STATE_TEXT =>
-  t.reversalOfId ? 'reversal' : t.receiptId ? 'assigned' : 'open';
+export const TRANSACTION_STATE_TEXT = { open: 'Ungeklärt', partial: 'Teilzuordnung', assigned: 'Zugeordnet', reversal: 'Rückbuchung' } as const;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Zugeordneter Betrag und offener Rest einer Zahlung (Beträge mit Vorzeichen der Zahlung). */
+export const allocationSummary = (t: Pick<PaymentTransaction, 'amount' | 'allocations'>) => {
+  const allocated = r2((t.allocations ?? []).reduce((s, a) => s + a.amount, 0));
+  return { allocated, remaining: r2(t.amount - allocated) };
+};
+export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reversalOfId' | 'amount'> & { allocations?: PaymentAllocation[] }): keyof typeof TRANSACTION_STATE_TEXT => {
+  if (t.reversalOfId) return 'reversal';
+  const list = t.allocations ?? (t.receiptId ? [{ id: '', receiptId: t.receiptId, amount: t.amount }] : []);
+  if (!list.length) return 'open';
+  return allocationSummary({ amount: t.amount, allocations: list }).remaining === 0 ? 'assigned' : 'partial';
+};
 export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
 
 /** Altversion „Importvorschau“: Ergebnis der Prüfung vor dem Import (nichts wird gebucht). */

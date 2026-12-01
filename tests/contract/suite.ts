@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { ApiError, recordsToTables, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { allocationSummary, ApiError, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -455,6 +455,64 @@ export function contractSuite(make: () => Promise<Harness>) {
       await h().setRole('readonly');
       expect((await api.comments.list('task', t.id)).length).toBe(1);
       expect(await code(api.comments.add('task', t.id, 'Lesen genügt nicht', 'internal'))).toBe('forbidden');
+    });
+  });
+
+  describe('Zahlungen: mehrere Zuordnungen und offener Rest (Altversion)', () => {
+    const uid = () => crypto.randomUUID();
+    const txData = (amount: number, extra: Partial<PaymentTransactionInput> = {}): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: '2026-11-25', amount, currency: 'CHF', counterparty: 'Bergwerk Studio', reference: 'Sammelzahlung', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null, ...extra });
+    const strip = (t: PaymentTransaction): PaymentTransactionInput => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t;
+      return data;
+    };
+    it('verteilt eine Zahlung auf zwei Belege; Rest bleibt offen, Belegstatus folgt (auch Papierkorb)', async () => {
+      const a = await api.receipts.get(sid(5, 2));
+      const b = await api.receipts.duplicate(a.id);
+      const gross = receiptTotals(a).gross;
+      const t = await api.transactions.save({ data: txData(2000, { allocations: [{ id: uid(), receiptId: a.id, amount: gross }, { id: uid(), receiptId: b.id, amount: 500 }] }) });
+      expect(t.receiptId).toBe(a.id);
+      expect(t.allocations.map((x) => x.amount)).toEqual([gross, 500]);
+      expect(allocationSummary(t).remaining).toBe(Math.round((2000 - gross - 500) * 100) / 100);
+      expect(transactionState(t)).toBe('partial');
+      const ra = await api.receipts.get(a.id);
+      expect(ra).toMatchObject({ paymentStatus: 'paid', paidOn: '2026-11-25' });
+      expect(receiptTotals(ra).open).toBe(0);
+      const rb = await api.receipts.get(b.id);
+      expect(rb.paymentStatus).toBe('partial');
+      expect(receiptTotals(rb).open).toBe(Math.round((gross - 500) * 100) / 100);
+      expect(rb.assignedPayments).toEqual([{ transactionId: t.id, date: '2026-11-25', amount: 500, counterparty: 'Bergwerk Studio' }]);
+      expect((await api.transactions.list({ page: 1, pageSize: 50, filters: { state: 'Teilzuordnung' } })).items.map((x) => x.id)).toEqual([t.id]);
+      expect((await api.transactions.list({ page: 1, pageSize: 50, filters: { state: 'Zugeordnet' } })).items.map((x) => x.id)).not.toContain(t.id);
+      // Zuordnung zu B entfernen → B wieder offen
+      const t2 = await api.transactions.save({ id: t.id, expectedVersion: t.version, data: { ...strip(t), allocations: t.allocations.filter((x) => x.receiptId === a.id) } });
+      expect((await api.receipts.get(b.id)).paymentStatus).toBe('open');
+      // Zahlung in den Papierkorb → A wieder offen; wiederherstellen → bezahlt
+      await api.transactions.remove(t2.id);
+      expect(await api.receipts.get(a.id)).toMatchObject({ paymentStatus: 'open', paidOn: null, assignedPayments: [] });
+      await api.transactions.restore(t2.id);
+      expect((await api.receipts.get(a.id)).paymentStatus).toBe('paid');
+      // Kopie einer Zahlung übernimmt keine Zuordnung
+      expect((await api.transactions.duplicate(t2.id)).allocations).toEqual([]);
+      expect((await api.audit('receipt', a.id)).map((x) => x.summary).join(' | ')).toContain('Zahlungszuordnung');
+    });
+    it('prüft Summe, Vorzeichen, Doppelzuordnung und Währung; ältere Clients mit receiptId', async () => {
+      const a = await api.receipts.get(sid(5, 2));
+      const issues = async (data: PaymentTransactionInput) => {
+        try {
+          await api.transactions.save({ data });
+          return [];
+        } catch (e) {
+          return ((e as ApiError).fieldErrors ?? []).map((f) => f.field);
+        }
+      };
+      expect(await issues(txData(100, { allocations: [{ id: uid(), receiptId: a.id, amount: 150 }] }))).toContain('allocations');
+      expect(await issues(txData(-100, { allocations: [{ id: uid(), receiptId: a.id, amount: 50 }] }))).toContain('allocations.0');
+      expect(await issues(txData(100, { allocations: [{ id: uid(), receiptId: a.id, amount: 20 }, { id: uid(), receiptId: a.id, amount: 30 }] }))).toContain('allocations.1');
+      expect(await issues(txData(100, { currency: 'EUR', allocations: [{ id: uid(), receiptId: a.id, amount: 20 }] }))).toContain('allocations.0');
+      const legacy = await api.transactions.save({ data: txData(80, { receiptId: a.id }) });
+      expect(legacy.allocations).toEqual([expect.objectContaining({ receiptId: a.id, amount: 80 })]);
+      expect(transactionState(legacy)).toBe('assigned');
+      expect((await api.receipts.get(a.id)).paymentStatus).toBe('partial');
     });
   });
 

@@ -2,7 +2,8 @@
  * Fachregeln, die UI, Mock-Adapter und späteres Backend identisch anwenden.
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
-import type { Address, Contact, LetterProfile, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
+import type { FieldError } from './common';
+import type { Address, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
 export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
@@ -91,7 +92,8 @@ export const round5Rappen = (n: number): number => round2(Math.round((n + Math.s
  * Belegsummen. Altversion: Preise exkl. MWST („zzgl. MWST“) oder inkl. MWST („davon MWST“, aus dem Betrag
  * herausgerechnet); ohne Betragspositionen gilt der manuell erfasste Belegbetrag (z. B. Fremdbeleg).
  */
-export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string; vatIncluded?: boolean; manualAmount?: number | null }) {
+export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string; vatIncluded?: boolean; manualAmount?: number | null; assignedPayments?: Receipt['assignedPayments'] }) {
+  const paidSum = () => round2(r.partialPayments.reduce((s, p) => s + p.amount, 0) + (r.assignedPayments ?? []).reduce((s, p) => s + p.amount, 0));
   const byRate = new Map<number, number>();
   for (const p of r.positions) {
     if (!positionHasAmount(p.kind)) continue;
@@ -100,7 +102,7 @@ export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> 
   }
   if (!byRate.size && r.manualAmount != null) {
     const amount = round2(r.manualAmount);
-    const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
+    const paid = paidSum();
     return { net: amount, vat: 0, vatLines: [] as VatLine[], gross: amount, paid, open: round2(amount - paid), vatIncluded: !!r.vatIncluded, manual: true };
   }
   const vatLines: VatLine[] = [...byRate.entries()]
@@ -114,8 +116,56 @@ export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> 
   const vat = round2(vatLines.reduce((s, l) => s + l.vat, 0));
   const exact = round2(net + vat);
   const gross = r.currency?.toUpperCase() === 'CHF' && vat !== 0 ? round5Rappen(exact) : exact;
-  const paid = round2(r.partialPayments.reduce((s, p) => s + p.amount, 0));
+  const paid = paidSum();
   return { net, vat, vatLines, gross, paid, open: round2(gross - paid), vatIncluded: !!r.vatIncluded, manual: false };
+}
+
+/**
+ * Altversion „Zahlungszuordnung“: Prüfung der Zuordnungen einer Zahlung (gleich in Backend und Mock).
+ * Jeder Teil hat das Vorzeichen der Zahlung, jeder Beleg höchstens einmal, Summe höchstens der Zahlungsbetrag,
+ * Beleg in gleicher Währung.
+ */
+export function allocationIssues(t: Pick<PaymentTransaction, 'amount' | 'currency' | 'allocations'>, receipts: { id: string; currency: string }[]): FieldError[] {
+  const errs: FieldError[] = [];
+  const list = t.allocations ?? [];
+  if (list.length > 100) errs.push({ field: 'allocations', message: 'Höchstens 100 Belege je Zahlung.' });
+  const seen = new Set<string>();
+  list.forEach((a, i) => {
+    const field = `allocations.${i}`;
+    if (typeof a.amount !== 'number' || !Number.isFinite(a.amount) || round2(a.amount) === 0) errs.push({ field, message: 'Betrag der Zuordnung fehlt.' });
+    else if (Math.sign(a.amount) !== Math.sign(t.amount)) errs.push({ field, message: t.amount < 0 ? 'Bei einer Belastung sind Zuordnungen negativ.' : 'Zuordnungen haben das Vorzeichen der Zahlung.' });
+    if (seen.has(a.receiptId)) errs.push({ field, message: 'Dieser Beleg ist bereits zugeordnet.' });
+    seen.add(a.receiptId);
+    const r = receipts.find((x) => x.id === a.receiptId);
+    if (!r) errs.push({ field, message: 'Beleg nicht gefunden.' });
+    else if (t.currency && r.currency !== t.currency) errs.push({ field, message: `Der Beleg lautet auf ${r.currency}, die Zahlung auf ${t.currency}.` });
+  });
+  const sum = round2(list.reduce((s, a) => s + (Number.isFinite(a.amount) ? a.amount : 0), 0));
+  if (Math.abs(sum) > Math.abs(round2(t.amount)) + 0.001) errs.push({ field: 'allocations', message: 'Die Zuordnungen übersteigen den Zahlungsbetrag.' });
+  return errs;
+}
+
+/**
+ * Zahlungsstatus eines Belegs nach einer Änderung der Zuordnungen: bezahlt, teilweise oder wieder offen.
+ * null = unverändert lassen (z. B. „nicht erfasst“ ohne Zahlungen).
+ */
+export function derivedPaymentStatus(r: Pick<Receipt, 'positions' | 'partialPayments' | 'currency' | 'vatIncluded' | 'manualAmount' | 'assignedPayments' | 'paymentStatus' | 'paidOn'>): { paymentStatus: PaymentStatus; paidOn: string | null } | null {
+  const t = receiptTotals(r);
+  const dates = [...r.partialPayments.map((p) => p.date), ...(r.assignedPayments ?? []).map((p) => p.date)].sort();
+  let next: { paymentStatus: PaymentStatus; paidOn: string | null } | null = null;
+  if (t.paid > 0 && t.open <= 0) next = { paymentStatus: 'paid', paidOn: dates[dates.length - 1] ?? r.paidOn };
+  else if (t.paid > 0) next = { paymentStatus: 'partial', paidOn: null };
+  else if (r.paymentStatus === 'paid' || r.paymentStatus === 'partial') next = { paymentStatus: 'open', paidOn: null };
+  if (!next || (next.paymentStatus === r.paymentStatus && next.paidOn === r.paidOn)) return null;
+  return next;
+}
+
+/** Vorschlag für einen neuen Zuordnungsbetrag: offener Rest des Belegs, höchstens der Rest der Zahlung. */
+export function suggestAllocation(remaining: number, receiptOpen: number): number {
+  if (remaining === 0) return 0;
+  const cap = Math.abs(remaining);
+  const want = receiptOpen > 0 ? Math.min(cap, receiptOpen) : cap;
+  return round2(Math.sign(remaining) * want);
 }
 
 /** Inventarnummer automatisch: INV-00001 … */

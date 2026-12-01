@@ -98,6 +98,9 @@ import {
   CONTACT_STATUS,
   TRANSACTION_STATE_TEXT,
   transactionState,
+  allocationIssues,
+  allocationSummary,
+  derivedPaymentStatus,
   COMMENT_MODULE,
   type RecordComment,
 } from '@cmx/contracts';
@@ -129,6 +132,10 @@ interface ResourceOpts<T extends RecordMeta, I> {
   prepare?: (input: I, existing: T | null, db: DbState) => Partial<T>;
   /** Folgeänderungen innerhalb derselben Transaktion (z. B. Zuordnungen synchronisieren). */
   after?: (rec: T, db: DbState) => void;
+  /** Folgeänderungen nach Papierkorb/Wiederherstellen (wie Backend afterTouch) */
+  afterTouch?: (rec: T, db: DbState) => void;
+  /** Lesend berechnete Felder (wie Backend decorate) */
+  decorate?: (rec: T, db: DbState) => T;
   href: (t: T) => string;
 }
 
@@ -210,6 +217,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
     const rows = () => db.state.collections[o.coll] as unknown as T[];
     const text = (t: T, key: string) => (o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
+    const out = (t: T): T => redact(o.module, o.decorate ? o.decorate(structuredClone(t), db.state) : structuredClone(t));
     const find = (id: Id) => {
       const r = rows().find((x) => x.id === id);
       if (!r) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
@@ -239,11 +247,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         const total = items.length;
         const start = (q.page - 1) * q.pageSize;
-        return { items: structuredClone(items.slice(start, start + q.pageSize)).map((r) => redact(o.module, r)), total, page: q.page, pageSize: q.pageSize };
+        return { items: items.slice(start, start + q.pageSize).map(out), total, page: q.page, pageSize: q.pageSize };
       },
       async get(id) {
         await gate(`${o.module}.read`, 'read');
-        return redact(o.module, structuredClone(find(id)));
+        return out(find(id));
       },
       async save(cmd) {
         await gate(`${o.module}.write`, 'write');
@@ -269,7 +277,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             audit(o.entity, rec.id, 'create', `${o.title(rec, db.state)} angelegt`);
           }
           o.after?.(rec, db.state);
-          return redact(o.module, structuredClone(rec));
+          return out(rec);
         });
       },
       async remove(id, expectedVersion) {
@@ -279,6 +287,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (expectedVersion !== undefined && r.version !== expectedVersion) throw new ApiError('conflict', 'Datensatz wurde inzwischen geändert.');
           r.deletedAt = now();
           r.version++;
+          o.afterTouch?.(r, db.state);
           audit(o.entity, id, 'delete', `${o.title(r, db.state)} in den Papierkorb verschoben`);
         });
       },
@@ -288,8 +297,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const r = find(id);
           r.deletedAt = null;
           r.version++;
+          o.afterTouch?.(r, db.state);
           audit(o.entity, id, 'restore', `${o.title(r, db.state)} wiederhergestellt`);
-          return structuredClone(r);
+          return out(r);
         });
       },
       async setArchived(id, archived) {
@@ -314,6 +324,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if ('isMe' in data) data.isMe = false;
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
+        if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
         return svc.save({ data: data as unknown as I });
       },
     };
@@ -424,7 +435,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost) }),
   });
 
+  /** Zugeordnete Bankzahlungen eines Belegs (wie Backend decorate; Zahlungen im Papierkorb zählen nicht). */
+  const assignedOf = (st: DbState, receiptId: Id) =>
+    st.collections.transactions
+      .filter((t) => !t.deletedAt)
+      .flatMap((t) => (t.allocations ?? []).filter((a) => a.receiptId === receiptId).map((a) => ({ transactionId: t.id, date: t.bookingDate, amount: a.amount, counterparty: t.counterparty })))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  const withAssigned = (st: DbState, r: Receipt): Receipt => ({ ...r, assignedPayments: assignedOf(st, r.id) });
+  const PAYMENT_STATUS_LABEL = { not_recorded: 'nicht erfasst', open: 'offen', partial: 'teilweise bezahlt', paid: 'bezahlt', overdue: 'überfällig' } as const;
+  /** Zahlungsstatus betroffener Belege nachführen (gleiche Regel wie Backend). */
+  const syncReceiptPayments = (st: DbState, ids: (Id | null | undefined)[]) => {
+    for (const id of new Set(ids.filter(Boolean))) {
+      const r = st.collections.receipts.find((x) => x.id === id);
+      if (!r) continue;
+      const next = derivedPaymentStatus(withAssigned(st, r));
+      if (!next) continue;
+      Object.assign(r, next, { version: r.version + 1, updatedAt: now() });
+      audit('receipt', r.id, 'update', `${r.number || r.subject}: Zahlungsstatus ${PAYMENT_STATUS_LABEL[next.paymentStatus]} (Zahlungszuordnung)`);
+    }
+  };
+
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
+    decorate: (r, st) => withAssigned(st, r),
     entity: 'receipt',
     coll: 'receipts',
     module: 'receipts',
@@ -704,6 +736,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       for (const o of st.collections.bankAccounts) if (o.id !== rec.id && o.isDefault && !o.deletedAt) Object.assign(o, { isDefault: false, version: o.version + 1, updatedAt: now() });
     },
   });
+  /** Wie Backend normalize: ältere Clients setzen nur receiptId; sonst ist receiptId der erste zugeordnete Beleg. */
+  const normalizeAllocations = (t: PaymentTransactionInput) => {
+    if (!Array.isArray(t.allocations)) t.allocations = [];
+    if (!t.allocations.length && t.receiptId && t.amount) t.allocations = [{ id: uuid(), receiptId: t.receiptId, amount: t.amount }];
+    t.receiptId = t.allocations[0]?.receiptId ?? null;
+  };
+  let touchedReceipts: Id[] = [];
   const transactions = resource<PaymentTransaction, PaymentTransactionInput>({
     entity: 'transaction',
     coll: 'transactions',
@@ -711,9 +750,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (t) => `${t.bookingDate} ${t.counterparty}`,
     href: () => `#/payments?module=business&tab=transactions`,
     searchKeys: ['counterparty', 'reference'],
-    text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : norm((t as unknown as AnyRecord)[k])),
+    text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : k === 'remaining' ? norm(allocationSummary(t).remaining) : norm((t as unknown as AnyRecord)[k])),
     validate: (t, existing, st) => {
-      const e: FieldError[] = [];
+      normalizeAllocations(t);
+      const e: FieldError[] = allocationIssues(t, st.collections.receipts.filter((r) => !r.deletedAt));
       if (t.reversalOfId) {
         if (existing && t.reversalOfId === existing.id) e.push({ field: 'reversalOfId', message: 'Eine Transaktion kann sich nicht selbst zurückbuchen.' });
         if (!st.collections.transactions.some((x) => x.id === t.reversalOfId && !x.deletedAt)) e.push({ field: 'reversalOfId', message: 'Ursprüngliche Zahlung nicht gefunden.' });
@@ -721,6 +761,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       }
       return e;
     },
+    prepare: (t, existing) => {
+      touchedReceipts = (existing?.allocations ?? []).map((a) => a.receiptId);
+      normalizeAllocations(t);
+      return { allocations: t.allocations, receiptId: t.receiptId };
+    },
+    after: (rec, st) => {
+      syncReceiptPayments(st, [...touchedReceipts, ...rec.allocations.map((a) => a.receiptId)]);
+      touchedReceipts = [];
+    },
+    afterTouch: (rec, st) => syncReceiptPayments(st, (rec.allocations ?? []).map((a) => a.receiptId)),
   });
 
   /* O10/O14: Zugangsdaten. Mock: ein Benutzer, Passwort getrennt vom Datensatz, Abruf protokolliert. */
@@ -923,7 +973,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const st = db.state;
         let open: OpenInvoice[] = st.collections.receipts
           .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
-          .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
+          .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
         const out = entries.map((e) => {
           const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
           const duplicate = !!e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null));
@@ -965,21 +1015,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             }
             const open: OpenInvoice[] = st.collections.receipts
               .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
-              .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
+              .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
             const hit = matchInvoice(e, open);
             st.collections.transactions.push({
+              allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
               bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
               receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null,
             });
             imp.transactionCount++;
             if (hit) {
-              const r = st.collections.receipts.find((x) => x.id === hit.id)!;
-              r.paymentStatus = 'paid';
-              r.paidOn = e.bookingDate;
-              r.version++;
               imp.matchedCount++;
-              audit('receipt', r.id, 'update', `${r.number} per CAMT als bezahlt zugeordnet`);
+              audit('receipt', hit.id, 'update', `${hit.number} per CAMT zugeordnet`);
+              syncReceiptPayments(st, [hit.id]);
             }
           }
           st.camtImports.unshift(imp);

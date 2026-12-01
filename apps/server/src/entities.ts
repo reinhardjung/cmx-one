@@ -58,11 +58,16 @@ import {
   type TicketInput,
   qrStandardOptions,
   isValidBic,
+  allocationIssues,
+  derivedPaymentStatus,
   CONTACT_STATUS,
 } from '@cmx/contracts';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { decField, encField } from './auth/keys';
+import { loadRecords } from './engine/repo';
+import type { Actor } from './engine/types';
+import type { Tx } from './db/pool';
 import type { Col, EntityDef } from './engine/types';
 
 /* ------------------------------------------------------------------ SQL-Hilfen */
@@ -321,6 +326,17 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
   ],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'receipt' }, position: 'position' }],
+  // Altversion: zugeordnete Bankzahlungen zählen als bezahlt (ohne Zahlungen im Papierkorb)
+  async decorate(recs, { tx }) {
+    if (!recs.length) return;
+    const r = await tx.query(
+      `SELECT a.receipt_id, a.transaction_id, a.amount, t.booking_date::text AS d, t.counterparty FROM payment_allocation a
+       JOIN payment_transaction t ON t.id = a.transaction_id WHERE t.deleted_at IS NULL AND a.receipt_id = ANY($1::uuid[]) ORDER BY t.booking_date, a.position`,
+      [recs.map((x) => x.id)],
+    );
+    for (const rec of recs)
+      rec.assignedPayments = r.rows.filter((x) => x.receipt_id === rec.id).map((x) => ({ transactionId: x.transaction_id as string, date: x.d as string, amount: Number(x.amount), counterparty: x.counterparty as string }));
+  },
   listExpr: {
     customer: contactNameOf('t.contact_id'),
     notes: 't.intro_text',
@@ -428,22 +444,47 @@ export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
   },
 };
 
+const PAYMENT_STATUS_LABEL = { not_recorded: 'nicht erfasst', open: 'offen', partial: 'teilweise bezahlt', paid: 'bezahlt', overdue: 'überfällig' } as const;
+/** Zahlungsstatus der betroffenen Belege nach geänderten Zuordnungen nachführen (bezahlt / teilweise / wieder offen). */
+export async function syncReceiptPayments(tx: Tx, ids: (string | null | undefined)[], actor: Actor): Promise<void> {
+  const uniq = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!uniq.length) return;
+  for (const r of await loadRecords<Receipt>(tx, receipts as never, uniq, actor)) {
+    const next = derivedPaymentStatus(r);
+    if (!next) continue;
+    await tx.query('UPDATE receipt SET payment_status = $2, paid_on = $3, version = version + 1, updated_at = now(), updated_by = $4 WHERE id = $1', [r.id, next.paymentStatus, next.paidOn, actor.user.id]);
+    await audit(tx, actor, 'receipt', r.id, 'update', `${r.number || r.subject}: Zahlungsstatus ${PAYMENT_STATUS_LABEL[next.paymentStatus]} (Zahlungszuordnung)`);
+  }
+}
+
 export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput> = {
   resource: 'transactions',
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
   cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id')],
+  children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
   listExpr: {
-    state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN t.receipt_id IS NULL THEN 'Ungeklärt' ELSE 'Zugeordnet' END)`,
+    state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
+      WHEN t.amount = (SELECT sum(a.amount) FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Zugeordnet' ELSE 'Teilzuordnung' END)`,
+    remaining: `(t.amount - coalesce((SELECT sum(a.amount) FROM payment_allocation a WHERE a.transaction_id = t.id), 0))::text`,
     bookingDate: 't.booking_date::text',
   },
   searchKeys: ['counterparty', 'reference'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,
   href: () => '#/payments?module=business&tab=transactions',
+  // Ältere Clients setzen nur receiptId → eine Zuordnung über den ganzen Betrag; sonst ist receiptId der erste Beleg
+  normalize(t) {
+    if (!Array.isArray(t.allocations)) t.allocations = [];
+    if (!t.allocations.length && t.receiptId && typeof t.amount === 'number' && t.amount !== 0) t.allocations = [{ id: randomUUID(), receiptId: t.receiptId, amount: t.amount }];
+    t.receiptId = t.allocations[0]?.receiptId ?? null;
+  },
   async validate(t, existing, { tx }) {
     const errs: FieldError[] = /^[A-Z]{3}$/.test(t.currency) ? [] : [{ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' }];
+    const ids = t.allocations.map((a) => a.receiptId).filter((x) => typeof x === 'string');
+    const rs = ids.length ? (await tx.query('SELECT id, currency FROM receipt WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL', [ids])).rows : [];
+    errs.push(...allocationIssues(t, rs as { id: string; currency: string }[]));
     if (t.reversalOfId) {
       if (existing && t.reversalOfId === existing.id) errs.push({ field: 'reversalOfId', message: 'Eine Transaktion kann sich nicht selbst zurückbuchen.' });
       const o = await tx.query('SELECT amount FROM payment_transaction WHERE id = $1 AND deleted_at IS NULL', [t.reversalOfId]);
@@ -451,6 +492,13 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
       else if (t.amount >= 0) errs.push({ field: 'amount', message: 'Eine Rückbuchung ist eine Belastung (negativer Betrag).' });
     }
     return errs;
+  },
+  after: (rec, _input, existing, { tx, actor }) => syncReceiptPayments(tx, [...(existing?.allocations ?? []), ...rec.allocations].map((a) => a.receiptId), actor),
+  afterTouch: (rec, action, { tx, actor }) => (action === 'archive' ? undefined : syncReceiptPayments(tx, rec.allocations.map((a) => a.receiptId), actor)),
+  // Eine Kopie ist eine neue Zahlung: Zuordnungen nicht übernehmen (sonst doppelt bezahlt)
+  duplicate: (d) => {
+    d.allocations = [];
+    d.receiptId = null;
   },
 };
 

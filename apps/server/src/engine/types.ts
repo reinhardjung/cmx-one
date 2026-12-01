@@ -102,6 +102,8 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
   prepare?: (input: I, existing: T | null, ctx: HookCtx) => Promise<Row> | Row;
   /** Folgeänderungen in derselben Transaktion */
   after?: (rec: T, input: I, existing: T | null, ctx: HookCtx) => Promise<void> | void;
+  /** Folgeänderungen nach Papierkorb/Wiederherstellen in derselben Transaktion */
+  afterTouch?: (rec: T, action: 'delete' | 'restore' | 'archive', ctx: { tx: Tx; actor: Actor }) => Promise<void> | void;
   /** Lesend berechnete Felder (z. B. isMe je Benutzer) */
   decorate?: (recs: T[], ctx: { tx: Tx | import('../db/pool').Db; actor: Actor }) => Promise<void> | void;
   /**
