@@ -16,7 +16,7 @@ import {
 } from '@cmx/contracts';
 import { formatBytes, formatDatePattern } from '@cmx/core';
 
-const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDefault: false, isBilling: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', ...p });
+const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDefault: false, isBilling: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null, ...p });
 
 describe('R06 Positionen', () => {
   it('Titel beginnt mit Nummer', () => {

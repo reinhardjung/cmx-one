@@ -3,6 +3,7 @@
  */
 import { loadModuleCountries } from './engine/countries';
 import {
+  addressPointIssues,
   allowedOrUnchanged,
   withVariantCost,
   countryName,
@@ -140,7 +141,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       table: 'address',
       fk: 'contact_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDefault', 'is_default'), bool('isBilling', 'is_billing'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label')],
+      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDefault', 'is_default'), bool('isBilling', 'is_billing'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label'), { f: 'latitude', c: 'latitude', t: 'num', nullable: true }, { f: 'longitude', c: 'longitude', t: 'num', nullable: true }],
     },
     { f: 'relations', table: 'contact_relation', fk: 'contact_id', position: 'position', cols: [ID, { f: 'relatedContactId', c: 'related_contact_id', t: 'uuid' }, ref('relationTypeId', 'relation_type_id', { lookup: 'contact.relationType' }), text('note', 'note')] },
     {
@@ -209,6 +210,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       if (!/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
       else if (!allowedOrUnchanged(a.countryCode, contactCountries, previousCountries))
         errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
+      errs.push(...addressPointIssues(a, `addresses.${i}.`));
     });
     if ((c.addresses ?? []).filter((a) => a.isBilling).length > 1) errs.push({ field: 'addresses', message: 'Nur eine Adresse darf als Rechnungsadresse markiert sein.' });
     (c.relations ?? []).forEach((r, i) => {

@@ -1435,3 +1435,77 @@ test('Altversion 8.3: Wetter neben der Uhr, Neue E-Mails, Systemstatus', async (
   await expect(st.getByTestId('system-check-storage')).toContainText('Dateiablage');
   await expect(st).toContainText('Gesamt:');
 });
+
+test('Altversion 1.4/1.5: Strassensuche aus dem Adressverzeichnis, Kartenvorschau mit Route', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  const card = page.getByTestId('address-card').first();
+  const map = card.getByTestId('addr-map');
+  const street = card.getByTestId('addr-street');
+  if (BACKEND) {
+    // Tests laden kein amtliches Verzeichnis: ehrlicher Hinweis, freie Eingabe bleibt möglich
+    await map.scrollIntoViewIfNeeded();
+    await expect(map).toContainText('Adressverzeichnis noch nicht geladen');
+    await street.fill('Seestrasse');
+    await expect(street).toHaveValue('Seestrasse');
+    await expect(card.getByTestId('addr-suggestions')).toHaveCount(0);
+  } else {
+    // Gespeicherte Adresse ohne Kartenpunkt: Punkt aus dem Verzeichnis (erst wenn sichtbar), Karte mit Markierung, Klick öffnet die Route
+    await map.scrollIntoViewIfNeeded();
+    await expect(map).toHaveAttribute('data-state', 'ready');
+    await expect(map.getByTestId('addr-map-marker')).toBeVisible();
+    await expect(map.getByTestId('addr-map-route')).toHaveAttribute('href', /^https:\/\/www\.openstreetmap\.org\/directions\?.*route=%3B47\.4/);
+    await expect(map.getByTestId('addr-map-route')).toHaveAttribute('target', '_blank');
+    await expect(map).toContainText('Simulierte Karte');
+
+    // Strassensuche: Vorschläge ab drei Zeichen, Auswahl mit Tastatur füllt alle Felder samt Kanton und Kartenpunkt
+    await street.fill('seestr 1');
+    const list = card.getByTestId('addr-suggestions');
+    await expect(list.getByTestId('addr-suggestion').first()).toContainText('Seestrasse 1, 8002 Zürich');
+    await street.press('ArrowDown');
+    await expect(list.getByTestId('addr-suggestion').nth(1)).toHaveAttribute('aria-selected', 'true');
+    await street.press('Escape');
+    await expect(list).toHaveCount(0);
+    await street.fill('seestr 12');
+    await expect(list.getByTestId('addr-suggestion').first()).toContainText('Seestrasse 12, 8002 Zürich');
+    await street.press('Enter');
+    await expect(list).toHaveCount(0);
+    await expect(street).toHaveValue('Seestrasse');
+    await expect(card.getByTestId('addr-no')).toHaveValue('12');
+    await expect(card.getByTestId('addr-zip')).toHaveValue('8002');
+    await expect(card.getByTestId('addr-city')).toHaveValue('Zürich');
+    await expect(card.getByTestId('addr-region')).toContainText('Zürich');
+    await expect(map.getByTestId('addr-map-route')).toHaveAttribute('href', /route=%3B47\.3608/);
+    await page.getByTestId('editor-save').click();
+    await expect(page.getByText('Gespeichert').first()).toBeVisible();
+
+    // Änderung verwirft den Kartenpunkt; unbekannte Nummer → Hinweis, bekannte → Punkt aus dem Verzeichnis
+    await card.getByTestId('addr-no').fill('999');
+    await expect(map).toContainText('Adresse nicht im Adressverzeichnis gefunden');
+    await card.getByTestId('addr-no').fill('12');
+    await expect(map).toHaveAttribute('data-state', 'ready');
+  }
+
+  // Administration: Routenplaner wählen, Verzeichnis-Stand, Kartenvorschau ausschalten
+  await page.getByTestId('open-settings').click();
+  const ms = page.getByTestId('map-settings');
+  await expect(ms.getByTestId('address-directory')).toContainText('Amtliches Gebäudeadressverzeichnis der Schweiz');
+  await expect(ms.getByTestId('address-directory-info')).toContainText(BACKEND ? 'Noch keine Adressen geladen' : 'Adressen · Stand der Daten');
+  await ms.getByTestId('map-route-provider').click();
+  await page.getByRole('option', { name: 'Google Maps' }).click();
+  await expect(page.getByText('Karteneinstellungen gespeichert').first()).toBeVisible();
+  if (!BACKEND) await expect(map.getByTestId('addr-map-route')).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=47\.36/);
+  await ms.getByText('Kartenvorschau bei Adressen').click();
+  await expect(ms.getByRole('switch', { name: 'Kartenvorschau bei Adressen' })).not.toBeChecked();
+  await expect(page.getByText('Karteneinstellungen gespeichert').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(map).toHaveCount(0);
+
+  if (!BACKEND) {
+    // Kein Treffer: Hinweis, eigene Eingabe bleibt
+    await street.fill('Nirgendwoweg');
+    await expect(card.getByText('Keine passende Adresse gefunden.', { exact: false })).toBeVisible();
+    await expect(street).toHaveValue('Nirgendwoweg');
+    await expect(card.getByTestId('addr-suggestions')).toHaveCount(0);
+  }
+});

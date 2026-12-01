@@ -22,3 +22,4 @@ export * from './vault-e2e';
 export * from './mail';
 export * from './ticket-mail';
 export * from './dashboard-info';
+export * from './geo';

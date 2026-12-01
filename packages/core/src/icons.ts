@@ -91,6 +91,7 @@ export {
   LogOut,
   Mail,
   MapPin,
+  Navigation,
   Menu,
   Monitor,
   Moon,

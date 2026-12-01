@@ -137,6 +137,9 @@ export interface Address {
   countryCode: string;
   region: string;
   label: string;
+  /** 1.4 Kartenpunkt (WGS84) aus der Adresssuche; wird bei Änderung von Strasse/Nummer/PLZ/Ort/Land verworfen */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface ContactRelation {

@@ -5,6 +5,7 @@ import { SigningSettings } from '../modules/receipts/Signing';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
+import { MapSettingsPanel } from './MapSettingsPanel';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -109,6 +110,9 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
             {!manage ? <p className="sm:col-span-2 text-sm text-[var(--muted)]">Systemeinstellungen kann nur ein Admin ändern.</p> : null}
             <div className="sm:col-span-2 border-t border-[var(--border)] pt-4">
               <WeatherSettingsPanel manage={manage} />
+            </div>
+            <div className="sm:col-span-2 border-t border-[var(--border)] pt-4">
+              <MapSettingsPanel manage={manage} />
             </div>
           </div>
         ) : tab === 'mailbox' ? (

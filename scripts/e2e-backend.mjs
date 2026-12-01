@@ -21,6 +21,8 @@ const env = {
   // Tests sprechen nie mit externen Diensten: Wetter/Ortssuche auf eine unerreichbare lokale Adresse
   CMX_WEATHER_URL: 'http://127.0.0.1:9',
   CMX_GEOCODING_URL: 'http://127.0.0.1:9',
+  CMX_ADDRESS_SOURCE_URL: 'http://127.0.0.1:9/addresses.zip',
+  CMX_MAP_TILE_URL: 'http://127.0.0.1:9/{z}/{x}/{y}.jpeg',
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

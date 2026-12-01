@@ -14,6 +14,7 @@ import { registerSigningRoutes } from './routes/signing';
 import { registerDeliveryRoutes } from './mail/delivery';
 import { registerTicketMailRoutes } from './mail/ticket-mail';
 import { registerDashboardInfoRoutes } from './routes/dashboard-info';
+import { registerGeoRoutes } from './routes/geo';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -46,6 +47,7 @@ export function createApp(deps: AppDeps) {
   registerDeliveryRoutes(router, deps);
   registerTicketMailRoutes(router, deps);
   registerDashboardInfoRoutes(router, deps);
+  registerGeoRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

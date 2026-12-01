@@ -1,4 +1,5 @@
 import {
+  ADDRESS_POINT_FIELDS,
   regionsFor,
   contactToVCard,
   channelLabelLookup,
@@ -61,6 +62,7 @@ import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { AddressMap, AddressStreetField, useGeoInfo } from './AddressGeo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
@@ -96,6 +98,8 @@ const newAddress = (isDefault: boolean, countryCode = 'CH'): Address => ({
   countryCode,
   region: '',
   label: '',
+  latitude: null,
+  longitude: null,
 });
 const newActivity = (): Activity => ({ id: newId(), service: '', product: '', durationHours: null, info: '', date: todayIso(), time: nowTime(), billable: true, billed: false, source: 'manual', articleId: null });
 /** Eintrag in einer Liste verschieben (Altversion: Reihenfolge der Tätigkeiten per Ziehen/Pfeiltasten). */
@@ -169,6 +173,7 @@ export function ContactEditor({ id }: { id: string }) {
   const back = () => navigate(href('contacts', mod));
   const err = (f: string) => ed.fieldErrors[f];
   const set = ed.update;
+  const geo = useGeoInfo();
 
   if (ed.status === 'loading') return <LoadingState rows={8} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Kontakt" />;
@@ -436,11 +441,23 @@ export function ContactEditor({ id }: { id: string }) {
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
           <div className="space-y-3">
             {d.addresses.map((a, i) => {
-              const up = (patch: Partial<Address>) => setAddresses(d.addresses.map((x) => (x.id === a.id ? { ...x, ...patch } : x)));
+              // 1.4: Kartenpunkt gilt nur für die ausgewählte Verzeichnisadresse – Änderung von Strasse/Nummer/PLZ/Ort/Land verwirft ihn
+              const up = (patch: Partial<Address>) =>
+                setAddresses(
+                  d.addresses.map((x) =>
+                    x.id !== a.id ? x : { ...x, ...patch, ...(!('latitude' in patch) && ADDRESS_POINT_FIELDS.some((k) => k in patch && patch[k] !== x[k]) ? { latitude: null, longitude: null } : {}) },
+                  ),
+                );
               return (
                 <SubCard key={a.id} testId="address-card" title={<ChoiceMenu label="Adressart" value={a.kind} options={ADDRESS_KINDS} onChange={(v) => up({ kind: v })} isDisabled={ro} testId="addr-kind" />} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
                   <FormGrid cols={3}>
-                    <TextField label="Strasse" value={a.street} onChange={(v) => up({ street: v })} disabled={ro} data-testid="addr-street" />
+                    <AddressStreetField
+                      address={a}
+                      ro={ro}
+                      lookup={a.countryCode === 'CH' && !!geo?.directory && geo.directory.rows > 0}
+                      onChange={(v) => up({ street: v })}
+                      onSelect={(s) => up({ street: s.street, houseNumber: s.houseNumber, postalCode: s.postalCode, city: s.city, region: s.region, countryCode: s.countryCode, latitude: s.latitude, longitude: s.longitude })}
+                    />
                     <TextField label="Hausnummer" value={a.houseNumber} onChange={(v) => up({ houseNumber: v })} disabled={ro} data-testid="addr-no" />
                     <TextField label="Adresszusatz" value={a.addition} onChange={(v) => up({ addition: v })} disabled={ro} />
                     <TextField label="Postfach" value={a.poBox} onChange={(v) => up({ poBox: v })} disabled={ro} />
@@ -465,6 +482,7 @@ export function ContactEditor({ id }: { id: string }) {
                     {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
                     <TextField label="Bezeichnung" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
                   </FormGrid>
+                  <AddressMap address={a} label={a.label || `Adresse ${i + 1}`} info={geo} />
                   <div className="mt-3 flex flex-wrap gap-4">
                     <Checkbox label="Standard" checked={a.isDefault} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isDefault: x.id === a.id ? v : v ? false : x.isDefault })))} isDisabled={ro} />
                     {/* R07: diese Adresse für Belege verwenden */}

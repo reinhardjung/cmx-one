@@ -124,6 +124,8 @@ const addr = (n: number, p: Partial<Address>): Address => ({
   countryCode: 'CH',
   region: '',
   label: '',
+  latitude: null,
+  longitude: null,
   ...p,
 });
 

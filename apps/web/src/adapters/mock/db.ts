@@ -79,6 +79,9 @@ export interface DbState {
   weather?: import('@cmx/contracts').WeatherSettings;
   /** 8.3 Persönliches Postfach (Mock): ohne Passwort; ungelesene Nachrichten simuliert */
   mailbox?: Record<string, Omit<import('@cmx/contracts').MailboxSettings, 'configured'>>;
+  /** 1.4/1.5 Karte und Adresssuche (Mock) */
+  maps?: import('@cmx/contracts').MapSettings;
+  geoDirectory?: import('@cmx/contracts').AddressDirectory;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

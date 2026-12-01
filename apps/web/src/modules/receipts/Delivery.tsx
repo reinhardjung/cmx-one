@@ -320,7 +320,9 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
           hidden
           data-testid="send-attach-input"
           onChange={(e) => {
-            setFiles((f) => [...f, ...Array.from(e.target.files ?? [])]);
+            // Dateien sofort übernehmen: das Zurücksetzen leert die FileList, bevor React den Updater ausführt
+            const picked = Array.from(e.target.files ?? []);
+            setFiles((f) => [...f, ...picked]);
             e.target.value = '';
           }}
         />

@@ -28,8 +28,8 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 1.1 | Status: Aktiv, Inaktiv, Pause, Stop, Kontakt-Verbot (+ Archiv) mit Statusspalte/-markierung in der Liste | A | ☑ |
 | 1.2 | Kontaktbild/Logo hochladen, Avatar in Liste und Kacheln | A | ☑ |
 | 1.3 | Kommunikation je Typ inkl. Messenger, soziale Netzwerke, Webseiten | A | ☑ |
-| 1.4 | Adressen: Region-Auswahl je Land, Adressart, Kartenvorschau + Route | A/I | ◐ Region ☑, Karte offen (I) |
-| 1.5 | Strassen-/Adresssuche (lokaler Adressindex) | I | ☐ |
+| 1.4 | Adressen: Region-Auswahl je Land, Adressart, Kartenvorschau + Route | A/I | ☑ 0040 (Kartenstreifen unter jeder Adresse mit Markierung, Landeskarte swisstopo über den CMX-Server – nur Schweiz, 30 Tage zwischengespeichert, kein offener Proxy; Kartenpunkt aus der Auswahl gespeichert bzw. für manuelle Schweizer Adressen im Verzeichnis nachgeschlagen; Klick öffnet die Route in OpenStreetMap/Google Maps/Apple Karten nach Wahl der Administration; Vorschau abschaltbar). Abweichung: kein eigener Routenplaner (OSRM) |
+| 1.5 | Strassen-/Adresssuche (lokaler Adressindex) | I | ☑ 0040 (amtliches Gebäudeadressverzeichnis swisstopo lokal in PostgreSQL, gestreamter Import ohne Zusatzbibliothek, Tabellentausch erst nach Prüfsumme/Mindestanzahl; Vorschläge ab 3 Zeichen, Tastatur, Auswahl füllt Strasse, Nr., PLZ, Ort, Kanton, Kartenpunkt; monatlich automatisch bzw. „Jetzt aktualisieren“ unter Einstellungen → Allgemein). Abweichung: ohne OSM-Adressen anderer Länder |
 | 1.6 | vCard-Export je Kontakt; Import CSV/vCard/JSContact mit Feldzuordnung, Trennzeichen, Bildern | A | ☑ (ohne JSContact) |
 | 1.7 | Dubletten erkennen, Kontakte zusammenführen (Feld für Feld A/B) | A | ☑ |
 | 1.8 | Kontakt-Dashboard: Belege, Infrastruktur (Server/Instanzen), Kontakttermine (Geburtstage, Jubiläen) | A | ☑ |

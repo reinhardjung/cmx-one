@@ -3,6 +3,11 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  addressPointIssues,
+  DEFAULT_MAP_SETTINGS,
+  mapSettingsIssues,
+  ROUTE_PROVIDER_TEXT,
+  type AddressDirectory,
   ApiError,
   DEFAULT_WEATHER_PLACE,
   mailboxIssues,
@@ -152,6 +157,7 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
+import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
 import { USER_ADMIN, users } from '@cmx/fixtures';
 
 /** Vollständige Länderauswahl aller Fachbereiche (ältere gespeicherte Mockdaten ohne Auswahl → Anfangsauswahl). */
@@ -479,6 +485,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (a.countryCode && !/^[A-Z]{2}$/.test(a.countryCode)) errs.push({ field: `addresses.${i}.countryCode`, message: 'Ländercode muss zweistellig sein (ISO 3166-1).' });
         else if (a.countryCode && !allowedOrUnchanged(a.countryCode, allowed, previous))
           errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
+        errs.push(...addressPointIssues(a, `addresses.${i}.`));
       });
       return errs;
     },
@@ -684,6 +691,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   /* E-Mail-Eingänge (Mock) */
   const tm = () => (db.state.ticketMail ??= { inboxes: [], inbound: [], contacts: [], messages: [] });
+  const geoDirectoryOf = (): AddressDirectory =>
+    db.state.geoDirectory ?? { state: 'ready', rows: MOCK_ADDRESSES.length, importedAt: '2026-11-01T03:00:00.000Z', sourceModified: '2026-11-01T02:00:00.000Z', startedAt: null, progress: 0, error: null, failedAt: null };
   const weatherOf = (): WeatherSettings => db.state.weather ?? { enabled: true, place: DEFAULT_WEATHER_PLACE };
   const mailboxOf = (uid: Id): MailboxSettings => {
     const m = db.state.mailbox?.[uid] ?? { imapHost: '', imapPort: 993, imapTls: 'imaps' as const, username: '', folder: 'INBOX', webmailUrl: '', passwordConfigured: false, version: 0 };
@@ -2264,6 +2273,49 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const base = Date.now();
         return { configured: true, unread: MOCK_UNREAD.length, items: MOCK_UNREAD.map((x, i) => ({ ...x, uid: 100 - i, date: new Date(base - (i + 1) * 47 * 60_000).toISOString() })), checkedAt: now(), webmailUrl: m.webmailUrl, error: null };
       },
+    },
+    /* 1.4/1.5 Karte und Adresssuche (Frontend Edition): simuliertes Verzeichnis und simulierte Kacheln */
+    geo: {
+      async settings() {
+        await gate(null, 'read');
+        return { ...(db.state.maps ?? DEFAULT_MAP_SETTINGS) };
+      },
+      async saveSettings(v) {
+        await gate('settings.manage', 'write');
+        const issues = mapSettingsIssues(v);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        db.state.maps = { enabled: v.enabled, routeProvider: v.routeProvider, autoUpdate: v.autoUpdate };
+        audit('settings', 'system', 'update', `Karte: Vorschau ${v.enabled ? 'an' : 'aus'}, Route über ${ROUTE_PROVIDER_TEXT[v.routeProvider]}`);
+        db.persist();
+        return { ...db.state.maps };
+      },
+      async directory() {
+        await gate(null, 'read');
+        return structuredClone(geoDirectoryOf());
+      },
+      async importDirectory() {
+        await gate('settings.manage', 'write');
+        const cur = geoDirectoryOf();
+        if (db.controls.servicesDown) {
+          db.state.geoDirectory = { ...cur, state: cur.importedAt ? 'ready' : 'failed', error: 'Die Adressdatei ist nicht abrufbar (simuliert).', failedAt: now() };
+        } else {
+          await sleep(400);
+          db.state.geoDirectory = { ...cur, state: 'ready', rows: MOCK_ADDRESSES.length, importedAt: now(), sourceModified: now(), error: null, failedAt: null };
+          audit('settings', 'system', 'update', 'Adressverzeichnis: Aktualisierung gestartet (simuliert)');
+        }
+        db.persist();
+        return structuredClone(db.state.geoDirectory);
+      },
+      async searchAddresses(q) {
+        await gate('contacts.read', 'read');
+        if (db.controls.servicesDown) throw new ApiError('unavailable', 'Die Adresssuche ist derzeit nicht verfügbar (simuliert).');
+        return simulatedSearch(q);
+      },
+      async locate(a) {
+        await gate('contacts.read', 'read');
+        return simulatedLocate(a);
+      },
+      tileUrl: (z, x, y) => (db.controls.servicesDown ? 'data:image/png;base64,' : simulatedTile(z, x, y)),
     },
     async systemStatus() {
       await gate('settings.manage', 'read');

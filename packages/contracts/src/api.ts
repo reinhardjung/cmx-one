@@ -1,5 +1,6 @@
 import type { VaultE2ESetup } from './vault-e2e';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
+import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings } from './geo';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -296,5 +297,16 @@ export interface CmxApi {
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;
+  /** 1.4/1.5 Karte und Adresssuche: amtliches Adressverzeichnis (swisstopo) lokal, Kartenvorschau über den CMX-Server */
+  geo: {
+    settings(): Promise<MapSettings>;
+    saveSettings(s: MapSettings): Promise<MapSettings>;
+    directory(): Promise<AddressDirectory>;
+    importDirectory(): Promise<AddressDirectory>;
+    searchAddresses(query: string): Promise<AddressSuggestion[]>;
+    locate(address: LocateInput): Promise<GeoPoint | null>;
+    /** Bildadresse einer Kartenkachel (Web-Mercator z/x/y) */
+    tileUrl(z: number, x: number, y: number): string;
+  };
   backup: { overview(): Promise<BackupOverview>; runNow(): Promise<BackupOverview> };
 }

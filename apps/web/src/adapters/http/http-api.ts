@@ -302,6 +302,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       unread: (refresh) => call('GET', `/mailbox/unread${refresh ? '?refresh=1' : ''}`),
     },
     systemStatus: () => call('GET', '/system/status'),
+    geo: {
+      settings: () => call('GET', '/geo/settings'),
+      saveSettings: (v) => call('PUT', '/geo/settings', v),
+      directory: () => call('GET', '/geo/directory'),
+      importDirectory: () => call('POST', '/geo/directory/import', {}),
+      searchAddresses: (q) => call('GET', `/geo/addresses?q=${encodeURIComponent(q)}`),
+      locate: (a) => call('GET', `/geo/locate?${new URLSearchParams({ street: a.street, houseNumber: a.houseNumber, postalCode: a.postalCode, city: a.city, countryCode: a.countryCode }).toString()}`),
+      tileUrl: (z, x, y) => `${BASE}/geo/tiles/${z}/${x}/${y}`,
+    },
     backup: { overview: () => call('GET', '/backup'), runNow: () => call('POST', '/backup/run') },
   };
 }

@@ -160,6 +160,8 @@ const address = (patch: Partial<Address>, country: string): Address => ({
   countryCode: country,
   region: '',
   label: '',
+  latitude: null,
+  longitude: null,
   ...patch,
 });
 const channel = (type: ChannelType, value: string, label: string, isDefault: boolean): CommunicationChannel => ({ id: newId(), type, value: value.trim(), label, isDefault });

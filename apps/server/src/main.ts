@@ -7,6 +7,7 @@ import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startTicketMailWorker } from './mail/ticket-mail';
+import { startGeoWorker } from './routes/geo';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -40,9 +41,12 @@ async function main(): Promise<void> {
   const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, ring, (m) => console.log(m));
   // E-Mail-Eingänge (IMAP-Abruf) und Ticket-Antworten
   const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes }, (m) => console.log(m));
+  // Adressverzeichnis (swisstopo) monatlich aktualisieren
+  const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
   const stop = () => {
     stopWorker();
     stopInbox();
+    stopGeo();
     server.close(() => void db.end().then(() => process.exit(0)));
     setTimeout(() => process.exit(1), 10_000).unref();
   };
