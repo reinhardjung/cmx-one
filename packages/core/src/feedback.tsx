@@ -1,7 +1,7 @@
 import { Dropdown, Modal, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
 import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
-import { AlertTriangle, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
+import { AlertTriangle, Check, ChevronDown, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
 import { cx } from './util';
 
@@ -136,6 +136,35 @@ export function ActionMenu({ actions, label = 'Aktionen', trigger, testId }: { a
               <span className={cx('flex items-center gap-2', a.danger && 'text-[var(--danger)]')}>
                 {a.icon ? <a.icon size={16} aria-hidden /> : null}
                 {a.label}
+              </span>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  );
+}
+
+/**
+ * Auswahl über einen Titel (z. B. Adressart im Kartenkopf): Klick öffnet die festen Werte, der gewählte ist markiert.
+ * Schreibgeschützt erscheint nur der Text.
+ */
+export function ChoiceMenu<K extends string>({ value, options, onChange, label, isDisabled, testId }: { value: K; options: { value: K; label: string }[]; onChange: (v: K) => void; label: string; isDisabled?: boolean; testId?: string }) {
+  const current = options.find((o) => o.value === value)?.label ?? value;
+  if (isDisabled) return <span className="truncate">{current}</span>;
+  return (
+    <Dropdown>
+      <Dropdown.Trigger aria-label={`${label}: ${current}`} className="inline-flex items-center gap-1 rounded-md px-1 -mx-1 hover:bg-[var(--default)] truncate" data-testid={testId}>
+        <span className="truncate">{current}</span>
+        <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" aria-hidden />
+      </Dropdown.Trigger>
+      <Dropdown.Popover placement="bottom start" className="min-w-40">
+        <Dropdown.Menu aria-label={label} onAction={(k) => String(k) !== value && onChange(String(k) as K)}>
+          {options.map((o) => (
+            <Dropdown.Item key={o.value} id={o.value} textValue={o.label}>
+              <span className="flex items-center gap-2">
+                <Check size={14} aria-hidden className={o.value === value ? 'text-[var(--accent)]' : 'invisible'} />
+                {o.label}
               </span>
             </Dropdown.Item>
           ))}

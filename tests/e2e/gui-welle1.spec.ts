@@ -512,6 +512,22 @@ test('Altversion: Kanton/Bundesland als Auswahl je Land', async ({ page }) => {
   await expect(card.getByTestId('addr-region')).toContainText('Zürich');
 });
 
+test('Adressart über den Kartentitel wählen (feste Werte, kein Feld „Art“)', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  const card = page.getByTestId('address-card').first();
+  await expect(card.getByLabel('Art', { exact: true })).toHaveCount(0);
+  await card.getByTestId('addr-kind').click();
+  for (const k of ['Geschäftlich', 'Rechnung', 'Lieferung', 'Privat', 'Andere']) await expect(page.getByRole('menuitem', { name: k })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Lieferung' }).click();
+  await expect(card.getByTestId('addr-kind')).toContainText('Lieferung');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/contacts?module=start');
+  await page.goto(`/#/contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('address-card').first().getByTestId('addr-kind')).toContainText('Lieferung');
+});
+
 test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papierkorb)', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`);
   await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');

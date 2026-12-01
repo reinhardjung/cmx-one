@@ -53,6 +53,7 @@ import { DateField,
   Tags,
   FolderKanban,
   ConfirmDialog,
+  ChoiceMenu,
 } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -437,7 +438,7 @@ export function ContactEditor({ id }: { id: string }) {
             {d.addresses.map((a, i) => {
               const up = (patch: Partial<Address>) => setAddresses(d.addresses.map((x) => (x.id === a.id ? { ...x, ...patch } : x)));
               return (
-                <SubCard key={a.id} testId="address-card" title={ADDRESS_KINDS.find((k) => k.value === a.kind)?.label ?? 'Adresse'} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
+                <SubCard key={a.id} testId="address-card" title={<ChoiceMenu label="Adressart" value={a.kind} options={ADDRESS_KINDS} onChange={(v) => up({ kind: v })} isDisabled={ro} testId="addr-kind" />} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
                   <FormGrid cols={3}>
                     <TextField label="Strasse" value={a.street} onChange={(v) => up({ street: v })} disabled={ro} data-testid="addr-street" />
                     <TextField label="Hausnummer" value={a.houseNumber} onChange={(v) => up({ houseNumber: v })} disabled={ro} data-testid="addr-no" />
@@ -461,9 +462,9 @@ export function ContactEditor({ id }: { id: string }) {
                     ) : (
                       <TextField label="Region" value={a.region} onChange={(v) => up({ region: v })} disabled={ro} data-testid="addr-region" />
                     )}
-                    <SelectField label="Art" required value={a.kind} onChange={(v) => v && up({ kind: v })} options={ADDRESS_KINDS} isDisabled={ro} />
+                    {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
+                    <TextField label="Bezeichnung" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
                   </FormGrid>
-                  <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
                   <div className="mt-3 flex flex-wrap gap-4">
                     <Checkbox label="Standard" checked={a.isDefault} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isDefault: x.id === a.id ? v : v ? false : x.isDefault })))} isDisabled={ro} />
                     {/* R07: diese Adresse für Belege verwenden */}
