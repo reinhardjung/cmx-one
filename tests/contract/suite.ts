@@ -458,6 +458,53 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Konfigurierbare Status je Bereich (Altversion CMX Projects)', () => {
+    const stripT = <T extends { id: string }>(t: T) => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t as unknown as Record<string, unknown>;
+      return data;
+    };
+    it('Startwerte mit Grundbedeutung; eigener Status steuert die Grundbedeutung des Tickets', async () => {
+      const base = await api.lookups.list('project.ticketStatus');
+      expect(base.map((l) => [l.label, l.category])).toEqual([['Offen', 'open'], ['In Bearbeitung', 'in_progress'], ['Wartet', 'waiting'], ['Abgeschlossen', 'closed']]);
+      expect((await api.lookups.list('project.taskStatus')).map((l) => l.category)).toEqual(['open', 'in_progress', 'done']);
+      expect(await code(api.lookups.create('project.ticketStatus', 'Ohne Bedeutung'))).toBe('validation');
+      expect(await code(api.lookups.create('project.ticketStatus', 'Falsch', { category: 'done' }))).toBe('validation');
+      expect(await code(api.lookups.create('contact.category', 'Mit Bedeutung', { category: 'open' }))).toBe('validation');
+      const kunde = await api.lookups.create('project.ticketStatus', 'Wartet auf Kunde', { category: 'waiting' });
+      expect(kunde.category).toBe('waiting');
+
+      const t = (await api.tickets.list({ page: 1, pageSize: 10 })).items.find((x) => x.status === 'open')!;
+      expect(t.statusId).toBe(base[0]!.id);
+      const t2 = await api.tickets.save({ id: t.id, expectedVersion: t.version, data: { ...stripT(t), statusId: kunde.id } as never });
+      expect(t2).toMatchObject({ status: 'waiting', statusId: kunde.id });
+      expect((await api.tickets.list({ page: 1, pageSize: 10, filters: { status: 'Wartet auf Kunde' } })).items.map((x) => x.id)).toEqual([t.id]);
+      expect((await api.tickets.list({ page: 1, pageSize: 10, filters: { statusId: kunde.id } })).total).toBe(1);
+      // Ohne statusId (ältere Clients) bleibt der eigene Status, solange die Bedeutung gleich ist
+      const t3 = await api.tickets.save({ id: t.id, expectedVersion: t2.version, data: { ...stripT(t2), statusId: null } as never });
+      expect(t3.statusId).toBe(kunde.id);
+      // Nur die Grundbedeutung geändert (z. B. Kanban nach Bedeutung) → erster Status dieser Bedeutung
+      const t4 = await api.tickets.save({ id: t.id, expectedVersion: t3.version, data: { ...stripT(t3), status: 'closed' } as never });
+      expect(t4).toMatchObject({ status: 'closed', statusId: base[3]!.id });
+      // Status einer anderen Tabelle ist ungültig
+      const taskStatus = (await api.lookups.list('project.taskStatus'))[0]!;
+      expect(await code(api.tickets.save({ id: t.id, expectedVersion: t4.version, data: { ...stripT(t4), statusId: taskStatus.id } as never }))).toBe('validation');
+      // Grundbedeutung: verwendet → gesperrt, unbenutzt → änderbar
+      await api.tickets.save({ id: t.id, expectedVersion: t4.version, data: { ...stripT(t4), statusId: kunde.id } as never });
+      expect(await code(api.lookups.update(kunde.id, { category: 'open' }))).toBe('conflict');
+      const leer = await api.lookups.create('project.ticketStatus', 'Neu eingegangen', { category: 'open' });
+      expect((await api.lookups.update(leer.id, { category: 'in_progress' })).category).toBe('in_progress');
+    });
+    it('Aufgaben und Projekte: Startstatus und eigener Status', async () => {
+      const review = await api.lookups.create('project.taskStatus', 'Review', { category: 'in_progress' });
+      const task = (await api.tasks.list({ page: 1, pageSize: 10 })).items[0]!;
+      const saved = await api.tasks.save({ id: task.id, expectedVersion: task.version, data: { ...stripT(task), statusId: review.id } as never });
+      expect(saved).toMatchObject({ status: 'in_progress', statusId: review.id });
+      const created = await api.projects.save({ data: { name: 'Status-Test', description: '', status: 'on_hold', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] } as never });
+      const pausiert = (await api.lookups.list('project.status')).find((l) => l.category === 'on_hold')!;
+      expect(created.statusId).toBe(pausiert.id);
+    });
+  });
+
   describe('Zahlungen: mehrere Zuordnungen und offener Rest (Altversion)', () => {
     const uid = () => crypto.randomUUID();
     const txData = (amount: number, extra: Partial<PaymentTransactionInput> = {}): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: '2026-11-25', amount, currency: 'CHF', counterparty: 'Bergwerk Studio', reference: 'Sammelzahlung', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null, ...extra });

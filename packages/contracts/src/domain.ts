@@ -40,6 +40,10 @@ export const LOOKUP_TYPES = {
   'inventory.tag': 'Inventar-Tags',
   'file.tag': 'Datei-Tags',
   'project.group': 'Projektgruppen',
+  /** Altversion „Status je Bereich“: konfigurierbar, jeder Status hat eine feste Grundbedeutung (category). */
+  'project.status': 'Projektstatus',
+  'project.taskStatus': 'Aufgabenstatus',
+  'project.ticketStatus': 'Ticketstatus',
 } as const;
 export type LookupType = keyof typeof LOOKUP_TYPES;
 
@@ -55,6 +59,8 @@ export interface LookupValue {
   description?: string;
   /** Altversion Inventar: Unterkategorie gehört zu einer Kategorie (nur inventory.subcategory). */
   parentId?: Id | null;
+  /** Nur Status-Tabellen: Grundbedeutung (z. B. open, waiting, done) – steuert Fortschritt, Wartezeit, Abschluss. */
+  category?: string;
 }
 
 /** Nachschlagetypen, deren Werte eine Beschreibung tragen dürfen. */
@@ -636,7 +642,10 @@ export type Priority = 'low' | 'normal' | 'high' | 'urgent';
 export interface Project extends RecordMeta {
   name: string;
   description: string;
+  /** Grundbedeutung des Status (folgt dem konfigurierten Status). */
   status: ProjectStatus;
+  /** Altversion: konfigurierter Status (Nachschlagetabelle „Projektstatus“). */
+  statusId?: Id | null;
   progress: number;
   startDate: IsoDate | null;
   dueDate: IsoDate | null;
@@ -676,6 +685,8 @@ export interface Task extends RecordMeta {
   title: string;
   description: string;
   status: TaskStatus;
+  /** Altversion: konfigurierter Status (Nachschlagetabelle „Aufgabenstatus“). */
+  statusId?: Id | null;
   priority: Priority;
   projectId: Id | null;
   startDate: IsoDate | null;
@@ -700,6 +711,8 @@ export interface Ticket extends RecordMeta {
   subject: string;
   description: string;
   status: TicketStatus;
+  /** Altversion: konfigurierter Status (Nachschlagetabelle „Ticketstatus“). */
+  statusId?: Id | null;
   priority: Priority;
   contactId: Id | null;
   projectId: Id | null;

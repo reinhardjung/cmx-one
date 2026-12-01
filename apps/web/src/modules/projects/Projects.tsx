@@ -1,4 +1,4 @@
-import { formatDuration, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
+import { formatDuration, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
 import { DateField,
   Checkbox,
   Diamond,
@@ -72,6 +72,50 @@ export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone }> 
   closed: { label: 'Abgeschlossen', tone: 'success' },
 };
 
+/* ======================================================================= Konfigurierbare Status (Altversion) */
+const CATEGORY_TONE: Record<StatusLookupType, Record<string, { label: string; tone: Tone }>> = { 'project.status': PROJECT_STATUS, 'project.taskStatus': TASK_STATUS, 'project.ticketStatus': TICKET_STATUS };
+type WorkflowStatus = { id: string; label: string; category: string; active: boolean; sortOrder: number };
+/**
+ * Status aus der Nachschlagetabelle: Bezeichnung/Reihenfolge konfigurierbar, Farbe aus der Grundbedeutung.
+ * Ohne konfigurierte Werte (z. B. älterer lokaler Stand) gelten die Grundbedeutungen.
+ */
+export function useWorkflow(type: StatusLookupType) {
+  const { lookups } = useApp();
+  const tones = CATEGORY_TONE[type];
+  const real: WorkflowStatus[] = lookups
+    .filter((l) => l.type === type && l.category)
+    .map((l) => ({ id: l.id, label: l.label, category: l.category!, active: l.active, sortOrder: l.sortOrder }))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
+  const configured = real.length > 0;
+  const all: WorkflowStatus[] = configured ? real : Object.entries(tones).map(([k, v], i) => ({ id: k, label: v.label, category: k, active: true, sortOrder: i }));
+  const active = all.filter((x) => x.active);
+  const find = (r: { status: string; statusId?: string | null }) => all.find((x) => x.id === r.statusId) ?? all.find((x) => x.category === r.status);
+  return {
+    configured,
+    active,
+    of: (r: { status: string; statusId?: string | null }) => {
+      const x = find(r);
+      return { id: x?.id ?? r.status, label: x?.label ?? tones[r.status]?.label ?? r.status, tone: tones[r.status]?.tone ?? ('neutral' as Tone) };
+    },
+    options: (current?: string | null) => [...active, ...all.filter((x) => !x.active && x.id === current)].map((x) => ({ value: x.id, label: x.active ? x.label : `${x.label} (inaktiv)` })),
+    /** Auswahl → Felder für den Datensatz (Grundbedeutung folgt) */
+    pick: (id: string | null | undefined) => {
+      const x = all.find((y) => y.id === id) ?? all.find((y) => y.category === id);
+      return x ? { status: x.category, statusId: configured ? x.id : null } : null;
+    },
+    // erster Status je Grundbedeutung behält den Testschlüssel der Grundbedeutung (stabile Tests/Links)
+    columns: active.map((x) => ({ key: x.id, label: x.label, tone: tones[x.category]?.tone ?? ('neutral' as Tone), testKey: all.find((y) => y.category === x.category)?.id === x.id ? x.category : x.id })),
+    filter: (id: string): Record<string, string> => (configured ? { statusId: id } : { status: all.find((x) => x.id === id)?.label ?? id }),
+  };
+}
+function TicketStatusText({ t }: { t: { status: string; statusId?: string | null } }) {
+  return <>{useWorkflow('project.ticketStatus').of(t).label}</>;
+}
+function StatusBadge({ type, r }: { type: StatusLookupType; r: { status: string; statusId?: string | null } }) {
+  const s = useWorkflow(type).of(r);
+  return <StatusChip tone={s.tone}>{s.label}</StatusChip>;
+}
+
 /* ======================================================================= Gemeinsam: Status-Tabs, „Nur meine“ */
 
 /** „Nur meine“ als Schalter in der Werkzeugleiste (Designentscheid 30.11.2026, ersetzt die Filterzeile). */
@@ -84,18 +128,18 @@ function OnlyMine({ value, onChange }: { value: boolean; onChange: (v: boolean) 
 }
 
 /** Anzahl je Status für die Reiter (ein leichter Abruf je Status). */
-function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown, filterValue: (k: K) => string = (k) => k) {
+function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown, filterOf: (k: K) => Record<string, string>) {
   const { value } = useLoad(async () => {
     const all = await svc.list({ page: 1, pageSize: 1, filters: base });
-    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, status: filterValue(k) } })));
+    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, ...filterOf(k) } })));
     return { all: all.total, ...Object.fromEntries(keys.map((k, i) => [k, per[i]!.total])) } as Record<K | 'all', number>;
-  }, [svc, JSON.stringify(base), reloadKey]);
+  }, [svc, JSON.stringify(base), JSON.stringify(keys), reloadKey]);
   return value;
 }
 
-const saveStatus = async <T extends RecordMeta & { status: string; progress: number }>(svc: { save(c: { id: string; expectedVersion: number; data: never }): Promise<unknown> }, r: T, status: string) => {
+const saveStatus = async <T extends RecordMeta & { status: string; progress: number }>(svc: { save(c: { id: string; expectedVersion: number; data: never }): Promise<unknown> }, r: T, next: { status: string; statusId: string | null }) => {
   const data = stripMeta(r) as unknown as Record<string, unknown>;
-  await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, status, progress: status === 'done' ? 100 : r.progress } as never });
+  await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, ...next, progress: next.status === 'done' ? 100 : r.progress } as never });
 };
 
 /* ======================================================================= Projekte */
@@ -107,16 +151,16 @@ export function ProjectsList() {
   const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
   const contacts = useContactOptions();
-  const [tab, setTab] = useState<ProjectStatus | 'all'>('all');
+  const [tab, setTab] = useState<string>('all');
   const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
+  const wf = useWorkflow('project.status');
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
-  // Projektstatus wird (wie im Spaltenfilter) über die Bezeichnung gefiltert
-  const counts = useStatusCounts(api.projects, Object.keys(PROJECT_STATUS) as ProjectStatus[], base, k, (st) => PROJECT_STATUS[st].label);
+  const counts = useStatusCounts(api.projects, wf.active.map((x) => x.id), base, k, wf.filter);
   const open = (p: Project) => navigate(href(`projects/${p.id}`, mod));
   const columns: ColumnDef<Project>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (p) => p.name },
-    { key: 'status', label: 'Status', width: 140, render: (p) => <StatusChip tone={PROJECT_STATUS[p.status].tone}>{PROJECT_STATUS[p.status].label}</StatusChip> },
+    { key: 'status', label: 'Status', width: 140, render: (p) => <StatusBadge type="project.status" r={p} /> },
     { key: 'responsible', label: 'Verantwortlich', width: 160, render: (p) => userName(p.responsibleUserId) },
     { key: 'progress', label: 'Fortschritt', width: 140, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => <DueDate value={p.dueDate} done={p.status === 'done'} /> },
@@ -144,7 +188,7 @@ export function ProjectsList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={open}
       onNew={() => navigate(href('projects/new', mod))}
-      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: PROJECT_STATUS[tab].label }) }}
+      baseFilters={{ ...base, ...(tab === 'all' ? {} : wf.filter(tab)) }}
       reloadKey={`${tab}-${mine}-${k}`}
       toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
       views={views}
@@ -154,7 +198,7 @@ export function ProjectsList() {
             label="Projektstatus"
             selected={tab}
             onChange={setTab}
-            tabs={[{ key: 'all' as const, label: 'Alle', count: counts?.all }, ...(Object.keys(PROJECT_STATUS) as ProjectStatus[]).map((st) => ({ key: st, label: PROJECT_STATUS[st].label, count: counts?.[st] }))]}
+            tabs={[{ key: 'all', label: 'Alle', count: counts?.all }, ...wf.active.map((st) => ({ key: st.id, label: st.label, count: counts?.[st.id] }))]}
           />
         </div>
       }
@@ -162,7 +206,7 @@ export function ProjectsList() {
         <span className="block min-w-0">
           <span className="flex items-center gap-2">
             <span className="font-semibold truncate flex-1">{p.name}</span>
-            <StatusChip tone={PROJECT_STATUS[p.status].tone}>{PROJECT_STATUS[p.status].label}</StatusChip>
+            <StatusBadge type="project.status" r={p} />
           </span>
           <span className="block text-sm text-[var(--muted)] truncate">{contacts.find((c) => c.value === p.contactId)?.label ?? ''}</span>
           <span className="block mt-2"><MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /></span>
@@ -172,26 +216,27 @@ export function ProjectsList() {
   );
 }
 
-function ProjectKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (p: Project) => void; onAdd: (s: ProjectStatus) => void; canWrite: boolean }) {
+function ProjectKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (p: Project) => void; onAdd: (s: string) => void; canWrite: boolean }) {
   const { api } = useApp();
+  const wf = useWorkflow('project.status');
   const userName = useUserName();
   const contacts = useContactOptions();
   const { value, status, error, reload } = useLoad(() => listAll(api.projects, filters), [api, JSON.stringify(filters), reloadKey]);
   if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
   return (
-    <KanbanBoard<Project, ProjectStatus>
+    <KanbanBoard<Project, string>
       label="Projekte nach Status"
-      columns={(Object.keys(PROJECT_STATUS) as ProjectStatus[]).map((k) => ({ key: k, ...PROJECT_STATUS[k] }))}
+      columns={wf.columns}
       items={value}
-      statusOf={(p) => p.status}
+      statusOf={(p) => wf.of(p).id}
       title={(p) => p.name}
       canWrite={canWrite}
       onOpen={onOpen}
       onAdd={onAdd}
       onMove={async (p, to) => {
         try {
-          await saveStatus(api.projects as never, p, to);
-          notify.success(`„${p.name}“ → ${PROJECT_STATUS[to].label}`);
+          await saveStatus(api.projects as never, p, wf.pick(to)!);
+          notify.success(`„${p.name}“ → ${wf.of(wf.pick(to)!).label}`);
           onChanged();
         } catch (e) {
           notify.error('Verschieben fehlgeschlagen', errorMessage(e));
@@ -256,8 +301,9 @@ export function ProjectEditor({ id }: { id: string }) {
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
-  const initialStatus = (route.params.get('status') as ProjectStatus | null) ?? 'planned';
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: PROJECT_STATUS[initialStatus] ? initialStatus : 'planned', progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
+  const wf = useWorkflow('project.status');
+  const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
   const ro = !can('projects.write');
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -285,7 +331,7 @@ export function ProjectEditor({ id }: { id: string }) {
         <SectionCard title="Projekt" icon={FolderKanban}>
           <FormGrid cols={2}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
-            <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v, progress: v === 'done' ? 100 : d.progress })} options={Object.entries(PROJECT_STATUS).map(([value, s]) => ({ value: value as ProjectStatus, label: s.label }))} isDisabled={ro} />
+            <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
@@ -319,7 +365,7 @@ function ProjectTasksCard({ projectId, mod, canWrite }: { projectId: string; mod
         {(value ?? []).map((t) => (
           <li key={t.id}>
             <a href={href(`tasks/${t.id}`, mod, { return: `projects/${projectId}` })} className="flex items-center gap-2 text-sm hover:text-[var(--accent)]">
-              <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip>
+              <StatusBadge type="project.taskStatus" r={t} />
               <span className="truncate flex-1">{t.title}</span>
               <DueDate value={t.dueDate} done={t.status === 'done'} />
             </a>
@@ -370,11 +416,12 @@ export function TasksPage() {
   const userName = useUserName();
   const fmt = useFormat();
   const projects = useProjects();
-  const [tab, setTab] = useState<TaskStatus | 'all'>('all');
+  const [tab, setTab] = useState<string>('all');
+  const wf = useWorkflow('project.taskStatus');
   const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
-  const counts = useStatusCounts(api.tasks, Object.keys(TASK_STATUS) as TaskStatus[], base, k);
+  const counts = useStatusCounts(api.tasks, wf.active.map((x) => x.id), base, k, wf.filter);
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
   const open = (t: Task) => navigate(href(`tasks/${t.id}`, mod));
   const columns: ColumnDef<Task>[] = [
@@ -390,7 +437,7 @@ export function TasksPage() {
         </span>
       ),
     },
-    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip> },
+    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusBadge type="project.taskStatus" r={t} /> },
     { key: 'responsible', label: 'Verantwortlich', width: 160, render: (t) => userName(t.responsibleUserId) },
     { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
     { key: 'priority', label: 'Priorität', width: 120, render: (t) => PRIORITY[t.priority] },
@@ -420,7 +467,7 @@ export function TasksPage() {
       rowLabel={(t) => t.title}
       onOpen={open}
       onNew={() => navigate(href('tasks/new', mod))}
-      baseFilters={{ ...base, ...(tab === 'all' ? {} : { status: tab }) }}
+      baseFilters={{ ...base, ...(tab === 'all' ? {} : wf.filter(tab)) }}
       reloadKey={`${tab}-${mine}-${k}`}
       toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
       views={views}
@@ -431,7 +478,7 @@ export function TasksPage() {
             label="Aufgabenstatus"
             selected={tab}
             onChange={setTab}
-            tabs={[{ key: 'all' as const, label: 'Alle', count: counts?.all }, ...(Object.keys(TASK_STATUS) as TaskStatus[]).map((st) => ({ key: st, label: TASK_STATUS[st].label, count: counts?.[st] }))]}
+            tabs={[{ key: 'all', label: 'Alle', count: counts?.all }, ...wf.active.map((st) => ({ key: st.id, label: st.label, count: counts?.[st.id] }))]}
           />
         </div>
       }
@@ -439,7 +486,7 @@ export function TasksPage() {
         <span className="block min-w-0">
           <span className="flex items-center gap-2">
             <span className="font-semibold truncate flex-1">{t.title}</span>
-            <StatusChip tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusChip>
+            <StatusBadge type="project.taskStatus" r={t} />
           </span>
           <span className="block text-sm text-[var(--muted)] truncate">{projectName(t.projectId)}</span>
           <span className="flex items-center gap-2 text-xs mt-2">
@@ -455,25 +502,26 @@ export function TasksPage() {
 
 const PRIORITY_TONE: Record<Priority, Tone> = { low: 'success', normal: 'neutral', high: 'warning', urgent: 'danger' };
 
-function TaskKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite, projectName }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (t: Task) => void; onAdd: (s: TaskStatus) => void; canWrite: boolean; projectName: (id: string | null) => string }) {
+function TaskKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite, projectName }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (t: Task) => void; onAdd: (s: string) => void; canWrite: boolean; projectName: (id: string | null) => string }) {
   const { api } = useApp();
+  const wf = useWorkflow('project.taskStatus');
   const userName = useUserName();
   const { value, status, error, reload } = useLoad(() => listAll(api.tasks, filters), [api, JSON.stringify(filters), reloadKey]);
   if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
   return (
-    <KanbanBoard<Task, TaskStatus>
+    <KanbanBoard<Task, string>
       label="Aufgaben nach Status"
-      columns={(Object.keys(TASK_STATUS) as TaskStatus[]).map((k) => ({ key: k, ...TASK_STATUS[k] }))}
+      columns={wf.columns}
       items={value}
-      statusOf={(t) => t.status}
+      statusOf={(t) => wf.of(t).id}
       title={(t) => t.title}
       canWrite={canWrite}
       onOpen={onOpen}
       onAdd={onAdd}
       onMove={async (t, to) => {
         try {
-          await saveStatus(api.tasks as never, t, to);
-          notify.success(`„${t.title}“ → ${TASK_STATUS[to].label}`);
+          await saveStatus(api.tasks as never, t, wf.pick(to)!);
+          notify.success(`„${t.title}“ → ${wf.of(wf.pick(to)!).label}`);
           onChanged();
         } catch (e) {
           notify.error('Verschieben fehlgeschlagen', errorMessage(e));
@@ -524,11 +572,13 @@ export function TaskEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'projects';
   const ret = route.params.get('return') ?? 'tasks';
   const p = route.params;
-  const st = p.get('status') as TaskStatus | null;
+  const wf = useWorkflow('project.taskStatus');
+  const initial = wf.pick(p.get('status')) ?? wf.pick('open') ?? { status: 'open', statusId: null };
   const ed = useEditor<Task, TaskInput>(api.tasks, id, () => ({
     title: '',
     description: '',
-    status: st && TASK_STATUS[st] ? st : 'open',
+    status: initial.status as TaskStatus,
+    statusId: initial.statusId,
     priority: 'normal',
     projectId: p.get('project'),
     startDate: p.get('start') ?? todayIso(),
@@ -584,7 +634,7 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Aufgabe" icon={ListChecks}>
             <FormGrid cols={2}>
               <TextField label="Titel" required className="sm:col-span-2" value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
-              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v, progress: v === 'done' ? 100 : d.progress })} options={Object.entries(TASK_STATUS).map(([value, s]) => ({ value: value as TaskStatus, label: s.label }))} isDisabled={ro} />
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
               <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
@@ -883,7 +933,7 @@ export function TicketsList() {
   const mod = route.params.get('module') ?? 'tickets';
   const columns: ColumnDef<Ticket>[] = [
     { key: 'subject', label: 'Betreff', width: 220, primary: true, render: (t) => t.subject },
-    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusChip tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</StatusChip> },
+    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
     { key: 'description', label: 'Beschreibung', width: 280, render: (t) => <span className="line-clamp-1">{t.description}</span> },
     { key: 'attachments', label: 'Anhang', width: 100, filter: 'none', render: (t) => (t.fileIds.length ? `${t.fileIds.length}` : '–') },
   ];
@@ -908,7 +958,8 @@ export function TicketEditor({ id }: { id: string }) {
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
+  const wf = useWorkflow('project.ticketStatus');
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
   const ro = !can('tickets.write');
   const back = () => navigate(href('tickets', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -942,7 +993,7 @@ export function TicketEditor({ id }: { id: string }) {
         <div className="space-y-4">
           <SectionCard title="Status">
             <div className="space-y-3">
-              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={Object.entries(TICKET_STATUS).map(([value, s]) => ({ value: value as TicketStatus, label: s.label }))} isDisabled={ro} />
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
               <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
@@ -1016,7 +1067,7 @@ export function SupportOverview() {
         <li key={t.id} className="flex justify-between gap-2 text-sm">
           <a href={href(`tickets/${t.id}`, 'tickets')} className="min-w-0">
             <span className="font-medium block truncate">{t.subject}</span>
-            <span className="text-xs text-[var(--muted)]">{TICKET_STATUS[t.status].label}</span>
+            <span className="text-xs text-[var(--muted)]"><TicketStatusText t={t} /></span>
           </a>
           {right(t)}
         </li>
@@ -1041,7 +1092,7 @@ export function SupportOverview() {
           </div>
           <div className="cmx-card p-4 shadow-none">
             <h2 className="font-semibold">Zuletzt aktualisiert</h2>
-            {list(recent, (t) => <StatusChip tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</StatusChip>)}
+            {list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />)}
           </div>
         </div>
       </div>

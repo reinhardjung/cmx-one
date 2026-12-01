@@ -27,6 +27,8 @@ export interface KanbanColumn<K extends string> {
   key: K;
   label: string;
   tone: Tone;
+  /** Stabiler Testschlüssel (z. B. Grundbedeutung des Startstatus); sonst key */
+  testKey?: string;
 }
 
 /**
@@ -89,14 +91,14 @@ export function KanbanBoard<T extends { id: string }, K extends string>({
               setOver(null);
               if (t && statusOf(t) !== c.key) onMove(t, c.key);
             }}
-            data-testid={`kanban-col-${c.key}`}
+            data-testid={`kanban-col-${c.testKey ?? c.key}`}
           >
             <div className="flex items-center gap-2 px-1">
               <span className={cx('size-2 rounded-full', TONE_DOT[c.tone])} aria-hidden />
               <h2 className="font-semibold text-[15px]">{c.label}</h2>
               <span className="text-xs text-[var(--muted)] rounded-full border border-[var(--border)] bg-[var(--surface)] px-2">{col.length}</span>
               <span className="flex-1" />
-              {onAdd && canWrite ? <IconButton icon={Plus} label={`Neu in „${c.label}“`} size="sm" variant="outline" onPress={() => onAdd(c.key)} data-testid={`kanban-add-${c.key}`} /> : null}
+              {onAdd && canWrite ? <IconButton icon={Plus} label={`Neu in „${c.label}“`} size="sm" variant="outline" onPress={() => onAdd(c.key)} data-testid={`kanban-add-${c.testKey ?? c.key}`} /> : null}
             </div>
             {col.map((t) => (
               <div

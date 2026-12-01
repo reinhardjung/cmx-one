@@ -40,9 +40,9 @@ export async function seedDatabase(db: Db, opts: { env?: string } = {}): Promise
     // Nachschlagewerte mit stabilen IDs (Systemvorgabe „Verfügbar“ wird auf die Seed-ID umgestellt)
     for (const l of fx.lookups) {
       await tx.query(
-        `INSERT INTO lookup_value (id, type, label, normalized, sort_order, active, description) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (type, normalized) DO UPDATE SET id = EXCLUDED.id, label = EXCLUDED.label, sort_order = EXCLUDED.sort_order, description = EXCLUDED.description`,
-        [l.id, l.type, l.label, l.normalized, l.sortOrder, l.active, l.description ?? ''],
+        `INSERT INTO lookup_value (id, type, label, normalized, sort_order, active, description, category) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (type, normalized) DO UPDATE SET id = EXCLUDED.id, label = EXCLUDED.label, sort_order = EXCLUDED.sort_order, description = EXCLUDED.description, category = EXCLUDED.category`,
+        [l.id, l.type, l.label, l.normalized, l.sortOrder, l.active, l.description ?? '', l.category ?? null],
       );
     }
     // Altversion: Unterkategorien gehören zu einer Kategorie

@@ -87,6 +87,10 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['receipt.paymentTerms', ['Bis Ende Monat', '30 % bei Auftragsannahme, 40 % bei Abgabe, 30 % bei Abnahme', '50 % bei Auftragsannahme, 50 % bei Auftragsabgabe']],
   ['receipt.paymentMethod', ['Banküberweisung', 'Bar', 'Kreditkarte', 'TWINT']],
   ['receipt.paymentReason', ['Rechnung', 'Anzahlung', 'Teilzahlung']],
+  // Altversion: konfigurierbare Status (Startwerte = bisherige feste Status)
+  ['project.status', ['Geplant', 'In Arbeit', 'Abgeschlossen', 'Pausiert']],
+  ['project.taskStatus', ['Offen', 'In Arbeit', 'Abgeschlossen']],
+  ['project.ticketStatus', ['Offen', 'In Bearbeitung', 'Wartet', 'Abgeschlossen']],
 ];
 const LEVEL_TEXT: Record<string, string> = {
   A: 'Schlüsselkunde: regelmässiger persönlicher Kontakt, mindestens quartalsweise.',
@@ -97,6 +101,11 @@ export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
   labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true, description: type === 'contact.level' ? LEVEL_TEXT[label] ?? '' : '' })),
 );
 export const lk$ = (type: LookupType, label: string) => lookups.find((l) => l.type === type && l.label === label)!.id;
+// Altversion: Grundbedeutung der Status (Reihenfolge wie oben)
+for (const [type, cats] of [['project.status', ['planned', 'in_progress', 'done', 'on_hold']], ['project.taskStatus', ['open', 'in_progress', 'done']], ['project.ticketStatus', ['open', 'in_progress', 'waiting', 'closed']]] as const)
+  lookups.filter((l) => l.type === type).forEach((l, i) => (l.category = cats[i]));
+/** Konfigurierter Startstatus zu einer Grundbedeutung */
+const st$ = (type: 'project.status' | 'project.taskStatus' | 'project.ticketStatus', category: string) => lookups.find((l) => l.type === type && l.category === category)!.id;
 // Altversion: Unterkategorien gehören zu einer Kategorie
 for (const [sub, cat] of [['Arbeitsplatz', 'Notebook'], ['Mobil', 'Notebook'], ['Rack', 'Server']] as const) lookups.find((l) => l.type === 'inventory.subcategory' && l.label === sub)!.parentId = lk$('inventory.category', cat);
 
@@ -295,6 +304,7 @@ const project = (id: string, name: string, status: Project['status'], resp: stri
   name,
   description: '',
   status,
+  statusId: st$('project.status', status),
   progress,
   startDate: start,
   dueDate: due,
@@ -475,6 +485,7 @@ const task = (n: number, title: string, status: Task['status'], prio: Task['prio
   title,
   description: '',
   status,
+  statusId: st$('project.taskStatus', status),
   priority: prio,
   projectId,
   startDate: start,
@@ -500,6 +511,7 @@ export const tickets: Ticket[] = [
     subject: 'Zertifikat läuft ab',
     description: 'Das TLS-Zertifikat der Staging-Instanz läuft in 10 Tagen ab.',
     status: 'open',
+    statusId: st$('project.ticketStatus', 'open'),
     priority: 'high',
     contactId: ORG.eigener,
     projectId: null,
@@ -512,6 +524,7 @@ export const tickets: Ticket[] = [
     subject: 'Neues Postfach',
     description: 'Bitte ein Postfach für die Buchhaltung einrichten.',
     status: 'closed',
+    statusId: st$('project.ticketStatus', 'closed'),
     priority: 'normal',
     contactId: ORG.bergwerk,
     projectId: PROJ.portal,

@@ -44,3 +44,33 @@ export const INTEGRATION_SERVICES = [
 ] as const;
 
 export const PRIORITY_TEXT: Record<import('./domain').Priority, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
+
+/** Altversion „Status je Bereich“: Grundbedeutungen der konfigurierbaren Status je Tabelle. */
+export const STATUS_CATEGORY_TEXT = {
+  'project.status': PROJECT_STATUS_TEXT,
+  'project.taskStatus': TASK_STATUS_TEXT,
+  'project.ticketStatus': TICKET_STATUS_TEXT,
+} as const;
+export type StatusLookupType = keyof typeof STATUS_CATEGORY_TEXT;
+export const isStatusLookup = (t: string): t is StatusLookupType => t in STATUS_CATEGORY_TEXT;
+
+/**
+ * Konfigurierten Status und Grundbedeutung zusammenführen (gleich in Backend und Mock):
+ * - gewählter Status (statusId) bestimmt die Grundbedeutung,
+ * - ändert ein Client nur die Grundbedeutung (ältere Clients, Kanban nach Bedeutung), gilt der erste Status dieser Bedeutung.
+ */
+export function resolveStatus<S extends string>(
+  values: { id: string; type: string; category?: string; active: boolean; sortOrder: number }[],
+  type: StatusLookupType,
+  input: { status: S; statusId?: string | null },
+  existing: { status: S; statusId?: string | null } | null,
+): { status: S; statusId: string | null } {
+  const own = values.filter((v) => v.type === type);
+  const chosen = input.statusId ? own.find((v) => v.id === input.statusId) : undefined;
+  const onlyCategoryChanged = !!existing && input.status !== existing.status && (input.statusId ?? null) === (existing.statusId ?? null);
+  const kept = !input.statusId && existing?.statusId ? own.find((v) => v.id === existing.statusId) : undefined;
+  if (kept && kept.category === input.status) return { status: input.status, statusId: kept.id };
+  if (chosen?.category && !onlyCategoryChanged) return { status: chosen.category as S, statusId: chosen.id };
+  const fallback = own.filter((v) => v.category === input.status).sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder)[0];
+  return { status: input.status, statusId: fallback?.id ?? null };
+}

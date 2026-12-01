@@ -62,6 +62,8 @@ import {
   derivedPaymentStatus,
   sanitizeRichText,
   RICH_TEXT_MAX,
+  resolveStatus,
+  type StatusLookupType,
   CONTACT_STATUS,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -281,6 +283,16 @@ export const articles: EntityDef<Article, ArticleInput> = {
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
 };
+
+/* ================================================================== Konfigurierbare Status (Altversion) */
+/** Listen/Filter zeigen den konfigurierten Status; ohne Zuordnung die Grundbedeutung. */
+const statusLabelExpr = (text: Record<string, string>) => `coalesce((SELECT sl.label FROM lookup_value sl WHERE sl.id = t.status_id), ${labelExpr('t.status', text)})`;
+/** Konfigurierten Status und Grundbedeutung gemeinsam schreiben (Regel in contracts/labels.ts). */
+async function statusColumns(tx: Tx, type: StatusLookupType, input: { status: string; statusId?: string | null }, existing: { status: string; statusId?: string | null } | null) {
+  const values = (await tx.query('SELECT id, type, category, active, sort_order AS "sortOrder" FROM lookup_value WHERE type = $1', [type])).rows;
+  const r = resolveStatus(values, type, input, existing);
+  return { status: r.status, status_id: r.statusId };
+}
 
 /* ================================================================== Belege */
 export const receipts: EntityDef<Receipt, ReceiptInput> = {
@@ -694,9 +706,9 @@ export const projects: EntityDef<Project, ProjectInput> = {
   entity: 'project',
   module: 'projects',
   table: 'project',
-  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' }],
-  listExpr: { responsible: userNameOf('t.responsible_user_id'), customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', PROJECT_STATUS_TEXT), progress: "lpad(t.progress::text, 3, '0')" },
+  listExpr: { responsible: userNameOf('t.responsible_user_id'), customer: contactNameOf('t.contact_id'), status: statusLabelExpr(PROJECT_STATUS_TEXT), statusId: 't.status_id::text', progress: "lpad(t.progress::text, 3, '0')" },
   searchKeys: ['name', 'description'],
   titleExpr: 't.name',
   title: (p) => p.name,
@@ -707,6 +719,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
     if (p.progress < 0 || p.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
     return e;
   },
+  prepare: (p, existing, { tx }) => statusColumns(tx, 'project.status', p, existing),
 };
 
 export const tasks: EntityDef<Task, TaskInput> = {
@@ -714,7 +727,7 @@ export const tasks: EntityDef<Task, TaskInput> = {
   entity: 'task',
   module: 'tasks',
   table: 'task',
-  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false), ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
+  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false), ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
   children: [
     {
       f: 'timeEntries',
@@ -727,13 +740,14 @@ export const tasks: EntityDef<Task, TaskInput> = {
   ],
   sets: [{ f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' }],
   // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (Altversion)
-  prepare: (t) => (t.timeEntries?.length ? { time_spent_minutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}),
+  prepare: async (t, existing, { tx }) => ({ ...(await statusColumns(tx, 'project.taskStatus', t, existing)), ...(t.timeEntries?.length ? { time_spent_minutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}) }),
   listExpr: {
     parent: `(SELECT p.title FROM task p WHERE p.id = t.parent_task_id)`,
     parentTaskId: 't.parent_task_id::text',
     project: `(SELECT p.name FROM project p WHERE p.id = t.project_id)`,
     responsible: userNameOf('t.responsible_user_id'),
-    status: labelExpr('t.status', TASK_STATUS_TEXT),
+    status: statusLabelExpr(TASK_STATUS_TEXT),
+    statusId: 't.status_id::text',
     priority: labelExpr('t.priority', PRIORITY_TEXT),
     responsibleUserId: 't.responsible_user_id::text',
     projectId: 't.project_id::text',
@@ -780,14 +794,15 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   entity: 'ticket',
   module: 'tickets',
   table: 'ticket',
-  cols: [text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  cols: [text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
-  listExpr: { status: labelExpr('t.status', TICKET_STATUS_TEXT), priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
+  listExpr: { status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
   searchKeys: ['subject', 'description'],
   titleExpr: 't.subject',
   title: (t) => t.subject,
   href: (id) => `#/tickets/${id}?module=tickets`,
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
+  prepare: (t, existing, { tx }) => statusColumns(tx, 'project.ticketStatus', t, existing),
   // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
   async after(rec, _input, _existing, { tx, actor }) {
     const last = (await tx.query('SELECT status FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at DESC, seq DESC LIMIT 1', [rec.id])).rows[0];

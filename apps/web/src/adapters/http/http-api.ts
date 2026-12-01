@@ -220,7 +220,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     lookups: {
       list: (type) => call('GET', `/lookups?type=${encodeURIComponent(type)}`),
       all: () => call('GET', '/lookups'),
-      create: (type, label) => call('POST', '/lookups', { type, label }),
+      create: (type, label, opts) => call('POST', '/lookups', { type, label, ...(opts?.category ? { category: opts.category } : {}) }),
       rename: (id, label) => call('PATCH', `/lookups/${id}`, { label }),
       update: (id, patch) => call('PATCH', `/lookups/${id}`, patch),
       usage: () => call('GET', '/lookups/usage'),

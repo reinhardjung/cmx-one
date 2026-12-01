@@ -161,10 +161,11 @@ export interface CmxApi {
   lookups: {
     list(type: LookupType): Promise<LookupValue[]>;
     all(): Promise<LookupValue[]>;
-    create(type: LookupType, label: string): Promise<LookupValue>;
+    /** Status-Tabellen verlangen eine Grundbedeutung (category). */
+    create(type: LookupType, label: string, opts?: { category?: string }): Promise<LookupValue>;
     rename(id: Id, label: string): Promise<LookupValue>;
     /** Altversion: aktiv/inaktiv und Reihenfolge pflegen (inaktive Werte bleiben in bestehenden Datensätzen lesbar). */
-    update(id: Id, patch: { label?: string; active?: boolean; sortOrder?: number; description?: string; parentId?: Id | null }): Promise<LookupValue>;
+    update(id: Id, patch: { label?: string; active?: boolean; sortOrder?: number; description?: string; parentId?: Id | null; category?: string }): Promise<LookupValue>;
     /** Altversion „verwendet in“: Anzahl Verweise je Nachschlagewert (nur verwendete Werte). */
     usage(): Promise<Record<Id, number>>;
     remove(id: Id): Promise<void>;

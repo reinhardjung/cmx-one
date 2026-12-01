@@ -34,6 +34,7 @@ import {
   PART_STATUS_TEXT,
   HEALTH_TEXT,
   PROJECT_STATUS_TEXT,
+  TASK_STATUS_TEXT,
   TICKET_STATUS_TEXT,
   SNIPPET_SCOPE_TEXT,
   ENTITY_LABEL,
@@ -100,6 +101,10 @@ import {
   transactionState,
   allocationIssues,
   allocationSummary,
+  isStatusLookup,
+  resolveStatus,
+  STATUS_CATEGORY_TEXT,
+  type StatusLookupType,
   richTextToPlain,
   sanitizeRichText,
   RICH_TEXT_MAX,
@@ -173,7 +178,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (!pending?.length) return data;
     let json = JSON.stringify(data);
     for (const p of pending) {
-      if (!(p.type in LOOKUP_TYPES)) throw new ApiError('validation', `Nachschlagetyp „${p.type}“ ist nicht erweiterbar.`);
+      if (!(p.type in LOOKUP_TYPES) || isStatusLookup(p.type)) throw new ApiError('validation', `Nachschlagetyp „${p.type}“ ist nicht erweiterbar.`);
       if (!json.includes(p.tempId)) continue; // vorgemerkt, aber nicht mehr verwendet → nicht anlegen
       if (!can(user(), 'lookups.write')) throw new ApiError('forbidden', 'Keine Berechtigung, neue Auswahlwerte anzulegen.');
       const label = p.label.trim().replace(/\s+/g, ' ');
@@ -609,7 +614,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     validate: (s) => (s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }]),
   });
 
+  /** Konfigurierter Status: Bezeichnung für Listen/Filter, Zusammenführung wie Backend (contracts/labels.ts). */
+  const statusLabel = (st: DbState, id: Id | null | undefined, fallback: string) => (id ? st.lookups.find((l) => l.id === id)?.label : undefined) ?? fallback;
+  const statusPrepare = <S extends string>(type: StatusLookupType) => (input: { status: S; statusId?: Id | null }, existing: { status: S; statusId?: Id | null } | null, st: DbState) => {
+    // wie Backend (Nachschlagetyp-Prüfung): Status muss zur Tabelle gehören
+    if (input.statusId && st.lookups.find((l) => l.id === input.statusId)?.type !== type) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'statusId', message: 'Ungültiger Auswahlwert.' }]);
+    return resolveStatus(st.lookups, type, input, existing);
+  };
+  /** Status-Tabellen: Grundbedeutung Pflicht und gültig; andere Tabellen: keine (wie Backend). */
+  const statusCategory = (type: string, category: unknown): string | null => {
+    if (!isStatusLookup(type)) {
+      if (category !== undefined && category !== null) throw new ApiError('validation', 'Eine Grundbedeutung gibt es nur bei Status-Tabellen.');
+      return null;
+    }
+    if (typeof category !== 'string' || !(category in STATUS_CATEGORY_TEXT[type])) throw new ApiError('validation', 'Bitte eine gültige Grundbedeutung wählen.');
+    return category;
+  };
   const projects = resource<Project, ProjectInput>({
+    prepare: (p, existing, st) => statusPrepare<Project['status']>('project.status')(p, existing, st),
     entity: 'project',
     coll: 'projects',
     module: 'projects',
@@ -617,7 +639,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (p) => `#/projects/${p.id}?module=projects`,
     searchKeys: ['name', 'description'],
     text: (p, k, st) =>
-      k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(PROJECT_STATUS_TEXT[p.status]) : k === 'progress' ? String(p.progress).padStart(3, '0') : norm((p as unknown as AnyRecord)[k]),
+      k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(statusLabel(st, p.statusId, PROJECT_STATUS_TEXT[p.status])) : k === 'progress' ? String(p.progress).padStart(3, '0') : norm((p as unknown as AnyRecord)[k]),
     validate: (p) => {
       const e: FieldError[] = [];
       if (!p.name.trim()) e.push({ field: 'name', message: 'Name ist erforderlich.' });
@@ -639,9 +661,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName)
           : k === 'parent'
             ? norm(st.collections.tasks.find((p) => p.id === t.parentTaskId)?.title)
-            : norm((t as unknown as AnyRecord)[k]),
+            : k === 'status'
+              ? norm(statusLabel(st, t.statusId, TASK_STATUS_TEXT[t.status]))
+              : norm((t as unknown as AnyRecord)[k]),
     // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (gleiche Regel wie das Backend)
-    prepare: (t) => (t.timeEntries.length ? { timeSpentMinutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}),
+    prepare: (t, existing, st) => ({ ...statusPrepare<Task['status']>('project.taskStatus')(t, existing, st), ...(t.timeEntries.length ? { timeSpentMinutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}) }),
     validate: (t, existing, st) => {
       const e: FieldError[] = t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }];
       t.timeEntries.forEach((x, i) => {
@@ -686,8 +710,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (t) => t.subject,
     href: (t) => `#/tickets/${t.id}?module=tickets`,
     searchKeys: ['subject', 'description'],
-    text: (t, k) => (k === 'status' ? norm(TICKET_STATUS_TEXT[t.status]) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
+    text: (t, k, st) => (k === 'status' ? norm(statusLabel(st, t.statusId, TICKET_STATUS_TEXT[t.status])) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
     validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
+    prepare: (t, existing, st) => statusPrepare<Ticket['status']>('project.ticketStatus')(t, existing, st),
     // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
     after: (t, st) => {
       const h = ticketHistory(st, t);
@@ -1226,14 +1251,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(null, 'read');
         return structuredClone(db.state.lookups);
       },
-      async create(type, label) {
+      async create(type, label, opts) {
         await gate('lookups.write', 'write');
         return db.transaction(() => {
           const n = normalizeLookupLabel(label);
           if (!n) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+          const category = statusCategory(type, opts?.category);
           const ex = db.state.lookups.find((l) => l.type === type && l.normalized === n);
           if (ex) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
-          const lv: LookupValue = { id: uuid(), type, label: label.trim().replace(/\s+/g, ' '), normalized: n, sortOrder: 999, active: true };
+          const lv: LookupValue = { id: uuid(), type, label: label.trim().replace(/\s+/g, ' '), normalized: n, sortOrder: 999, active: true, ...(category ? { category } : {}) };
           db.state.lookups.push(lv);
           audit('lookup', lv.id, 'create', `Auswahlwert „${lv.label}“ angelegt`);
           return lv;
@@ -1265,6 +1291,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             lv.normalized = n;
           }
           if (patch.active !== undefined) lv.active = patch.active;
+          // Grundbedeutung eines verwendeten Status bleibt (wie Backend)
+          if (patch.category !== undefined && patch.category !== lv.category) {
+            const cat = statusCategory(lv.type, patch.category);
+            const used = (['projects', 'tasks', 'tickets'] as const).some((c) => (db.state.collections[c] as { statusId?: Id | null }[]).some((r) => r.statusId === id));
+            if (used) throw new ApiError('conflict', 'Die Grundbedeutung eines verwendeten Status kann nicht geändert werden. Bitte einen neuen Status anlegen.');
+            lv.category = cat ?? undefined;
+          }
           if (patch.parentId !== undefined) {
             if (patch.parentId !== null) {
               if (lv.type !== 'inventory.subcategory') throw new ApiError('validation', 'Nur Unterkategorien gehören zu einer Kategorie.');

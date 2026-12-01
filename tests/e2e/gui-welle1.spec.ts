@@ -1165,3 +1165,37 @@ test('Nachschlagetabellen: innerhalb jedes Moduls alphabetisch (inkl. Länder)',
   for (const names of groups) expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
   expect(groups[0]).toContain('Länder');
 });
+
+test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-Spalte, Auswahl im Editor', async ({ page }) => {
+  await boot(page, 'tasks?module=projects');
+  await waitList(page);
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-type-project.taskStatus').click();
+  await expect(dlg.getByTestId('lookup-category')).toHaveCount(3);
+  await dlg.getByTestId('lookup-add').click();
+  await dlg.getByTestId('lookup-new').fill('Review');
+  await dlg.getByTestId('lookup-new-category').selectOption('in_progress');
+  await dlg.getByTestId('lookup-new').press('Enter');
+  await expect(page.getByText('„Review“ angelegt')).toBeVisible();
+  await expect(dlg.getByTestId('lookup-category')).toHaveCount(4);
+  // verwendete Status: Grundbedeutung gesperrt
+  await expect(dlg.getByTestId('lookup-category').first()).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(page.getByRole('tab', { name: /Review/ })).toBeVisible();
+  // Aufgabe auf „Review“ setzen
+  await page.getByTestId('row').filter({ hasText: 'Inhalte migrieren' }).click();
+  await selectOption(page, 'field-status', 'Review');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/tasks?module=projects');
+  await waitList(page);
+  await page.getByRole('tab', { name: /Review/ }).click();
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row').first()).toContainText('Review');
+  await page.getByTestId('tb-view-kanban').click();
+  await page.getByRole('tab', { name: /Alle/ }).click();
+  const col = page.getByTestId('kanban').getByRole('listitem').filter({ hasText: 'Review' }).first();
+  await expect(col.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
+});

@@ -12,7 +12,7 @@ import {
   type CountryModule,
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
-  LOOKUP_DESCRIBED, LOOKUP_TYPES,
+  LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT,
   normalizeLookupLabel,
   type ContactInput,
   type CustomFieldDefinition,
@@ -108,12 +108,22 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const b = await req.body();
     if (!isRecord(b) || typeof b.type !== 'string' || !(b.type in LOOKUP_TYPES) || typeof b.label !== 'string') throw new ApiError('validation', 'Typ und Bezeichnung sind erforderlich.');
     if (!cleanLabel(b.label)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    const category = statusCategory(b.type, b.category);
     return withTx(db, async (tx) => {
-      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string);
+      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
       if (!created) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
       return value;
     });
   });
+  /** Status-Tabellen: Grundbedeutung Pflicht und gültig; andere Tabellen: keine. */
+  function statusCategory(type: string, category: unknown): string | null {
+    if (!isStatusLookup(type)) {
+      if (category !== undefined && category !== null) throw new ApiError('validation', 'Eine Grundbedeutung gibt es nur bei Status-Tabellen.');
+      return null;
+    }
+    if (typeof category !== 'string' || !(category in STATUS_CATEGORY_TEXT[type])) throw new ApiError('validation', 'Bitte eine gültige Grundbedeutung wählen.');
+    return category;
+  }
   /* Altversion „verwendet in“: alle Fremdschlüssel auf lookup_value zählen (ohne gelöschte Datensätze) */
   r.get('/api/v1/lookups/usage', async (req) => {
     requirePerm(actorOf(req), 'lookups.write');
@@ -143,7 +153,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.sortOrder !== undefined && (typeof b.sortOrder !== 'number' || !Number.isInteger(b.sortOrder) || b.sortOrder < 0 || b.sortOrder > 100000)) throw new ApiError('validation', 'Ungültige Reihenfolge.');
     if (b.description !== undefined && (typeof b.description !== 'string' || b.description.length > 4000)) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
     if (b.parentId !== undefined && b.parentId !== null && (typeof b.parentId !== 'string' || !UUID_RE.test(b.parentId))) throw new ApiError('validation', 'Ungültige Kategorie.');
-    if (b.label === undefined && b.active === undefined && b.sortOrder === undefined && b.description === undefined && b.parentId === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
+    if (b.label === undefined && b.active === undefined && b.sortOrder === undefined && b.description === undefined && b.parentId === undefined && b.category === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
     const label = typeof b.label === 'string' ? cleanLabel(b.label) : null;
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
@@ -155,6 +165,13 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         if (p?.type !== 'inventory.category') throw new ApiError('validation', 'Kategorie nicht gefunden.');
         await tx.query('UPDATE lookup_value SET parent_id = $2 WHERE id = $1', [id, b.parentId]);
       } else if (b.parentId === null) await tx.query('UPDATE lookup_value SET parent_id = NULL WHERE id = $1', [id]);
+      // Altversion: Grundbedeutung eines verwendeten Status nicht nachträglich ändern (Fortschritt/Wartezeit bestehender Einträge)
+      if (b.category !== undefined && b.category !== cur.category) {
+        const cat = statusCategory(cur.type, b.category);
+        const used = await tx.query('SELECT 1 FROM project WHERE status_id = $1 UNION ALL SELECT 1 FROM task WHERE status_id = $1 UNION ALL SELECT 1 FROM ticket WHERE status_id = $1 LIMIT 1', [id]);
+        if (used.rowCount) throw new ApiError('conflict', 'Die Grundbedeutung eines verwendeten Status kann nicht geändert werden. Bitte einen neuen Status anlegen.');
+        await tx.query('UPDATE lookup_value SET category = $2 WHERE id = $1', [id, cat]);
+      }
       if (label !== null) {
         const dup = await tx.query('SELECT 1 FROM lookup_value WHERE type = $1 AND normalized = $2 AND id <> $3', [cur.type, normalizeLookupLabel(label), id]);
         if (dup.rowCount) throw new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
@@ -163,7 +180,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order), description = coalesce($6, description) WHERE id = $1 RETURNING *',
         [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, typeof b.description === 'string' ? b.description.trim() : null],
       );
-      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', typeof b.description === 'string' && b.description.trim() !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : ''].filter(Boolean);
+      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', typeof b.description === 'string' && b.description.trim() !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : '', b.category !== undefined && b.category !== cur.category ? 'Grundbedeutung geändert' : ''].filter(Boolean);
       if (what.length) await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert „${res.rows[0].label}“ ${what.join(', ')}`);
       return rowToLookup(res.rows[0]);
     });

@@ -1,4 +1,4 @@
-import { LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
+import { isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
 import { ArrowDown, ArrowUp, Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, X } from '@cmx/core';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -26,6 +26,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const [type, setType] = useState<LookupType>(initialType ?? 'contact.category');
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
+  // Status-Tabellen: Grundbedeutung des neuen Status
+  const [newCategory, setNewCategory] = useState('');
   const [editing, setEditing] = useState<{ id: string; label: string; description: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,6 +58,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   }, [adding === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const select = (t: LookupType) => {
+    setNewCategory('');
     setType(t);
     setCountries(null);
     setSearch('');
@@ -82,7 +85,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const create = async () => {
     const label = (adding ?? '').trim();
     if (!label) return;
-    if (await run(() => api.lookups.create(type, label), `„${label}“ angelegt`)) setAdding(null);
+    const opts = isStatusLookup(type) ? { category: newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0] } : undefined;
+    if (await run(() => api.lookups.create(type, label, opts), `„${label}“ angelegt`)) setAdding(null);
   };
   /** Wert um eine Position verschieben: Reihenfolge der ganzen Tabelle neu durchnummerieren, nur Geänderte speichern. */
   const move = (id: string, dir: -1 | 1) => {
@@ -205,6 +209,21 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                     aria-invalid={duplicate || undefined}
                     data-testid="lookup-new"
                   />
+                  {isStatusLookup(type) ? (
+                    <select
+                      className="cmx-field h-9 min-h-9 w-full mt-1.5"
+                      aria-label="Grundbedeutung des neuen Status"
+                      value={newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0]}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      data-testid="lookup-new-category"
+                    >
+                      {Object.entries(STATUS_CATEGORY_TEXT[type]).map(([k, l]) => (
+                        <option key={k} value={k}>
+                          Bedeutung: {l}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
                   <span className={cx('block text-xs mt-1', duplicate ? 'text-[var(--danger)]' : 'text-[var(--muted)]')}>{duplicate ? `„${adding.trim()}“ existiert bereits in ${LOOKUP_TYPES[type]}.` : 'Enter speichert · Esc bricht ab'}</span>
                 </span>
                 <IconButton icon={Check} label="Anlegen" variant="primary" size="sm" onPress={() => void create()} isDisabled={!adding.trim() || busy} />
@@ -257,6 +276,24 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                       {described && v.description ? <span className="block text-xs text-[var(--muted)] whitespace-pre-line" data-testid="lookup-description-text">{v.description}</span> : null}
                     </span>
                     {!v.active ? <StatusChip tone="neutral">inaktiv</StatusChip> : null}
+                    {isStatusLookup(type) && v.category ? (
+                      // Altversion: Grundbedeutung steuert Abschluss, Fortschritt und Wartezeit; bei verwendeten Status fest
+                      <select
+                        className="cmx-field h-8 min-h-8 text-xs max-w-44"
+                        aria-label={`Grundbedeutung von ${v.label}`}
+                        title={usage[v.id] ? 'Verwendet – Grundbedeutung bleibt fest' : 'Grundbedeutung'}
+                        value={v.category}
+                        disabled={!write || busy || !!usage[v.id]}
+                        onChange={(e) => void run(() => api.lookups.update(v.id, { category: e.target.value }), 'Grundbedeutung geändert')}
+                        data-testid="lookup-category"
+                      >
+                        {Object.entries(STATUS_CATEGORY_TEXT[type]).map(([k, l]) => (
+                          <option key={k} value={k}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
                     {type === 'inventory.subcategory' ? (
                       // Altversion Inventar: Unterkategorie gehört zu einer Kategorie
                       <select
