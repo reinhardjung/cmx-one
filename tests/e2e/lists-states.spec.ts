@@ -149,6 +149,8 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     ['projects?module=projects', 'Kennzahlen'],
     ['tasks?module=projects', 'Anstehende Aufgaben'],
     ['tickets?module=tickets', 'Offene Tickets'],
+    ['calendar?module=projects', 'Überfällig'],
+    ['support?module=tickets', 'Zuletzt aktualisiert'],
     ['files?module=files', 'Zuletzt geändert'],
     ['servers?module=server', 'Zuletzt geändert'],
     ['instances?module=server', 'Zuletzt geändert'],

@@ -1,5 +1,5 @@
 import type { Project, Task, Ticket } from '@cmx/contracts';
-import { BarChart3, CalendarDays, Inbox, useFormat } from '@cmx/core';
+import { AlertTriangle, BarChart3, CalendarDays, Inbox, useFormat } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
@@ -78,6 +78,29 @@ function UpcomingTasks({ reloadKey, mod }: { reloadKey: unknown; mod: string }) 
   );
 }
 
+/** Überfällig: offene Aufgaben mit Fälligkeit vor heute, älteste zuerst. */
+function OverdueTasks({ reloadKey, mod }: { reloadKey: unknown; mod: string }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const { value } = useLoad(() => listAll(api.tasks, {}), [api, reloadKey]);
+  if (!value) return <Empty>Wird geladen …</Empty>;
+  const today = new Date().toISOString().slice(0, 10);
+  const late = value.filter((t) => t.status !== 'done' && t.dueDate && t.dueDate < today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!)).slice(0, 8);
+  if (!late.length) return <Empty>Nichts überfällig.</Empty>;
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {late.map((t) => (
+        <li key={t.id} className="flex items-center gap-2 min-w-0">
+          <button type="button" className="truncate text-left hover:text-[var(--accent)] hover:underline flex-1 min-w-0" onClick={() => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }))}>
+            {t.title}
+          </button>
+          <span className="text-xs text-[var(--danger)] tabular-nums whitespace-nowrap">{fmt.date(t.dueDate!)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Offene Tickets: nach Priorität, dann ältestes zuerst. */
 const PRIO: Record<Ticket['priority'], number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 function OpenTickets({ reloadKey, mod }: { reloadKey: unknown; mod: string }) {
@@ -115,5 +138,11 @@ export const taskOverview = (mod: string, reloadKey: unknown) => (d: OverviewTil
 export const ticketOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
   { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <TicketMetrics reloadKey={reloadKey} /> },
   { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => <OpenTickets reloadKey={reloadKey} mod={mod} /> },
+  ...pick(d, 'recent'),
+];
+export const calendarOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
+  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
+  { key: 'overdue', label: 'Überfällig', icon: AlertTriangle, render: () => <OverdueTasks reloadKey={reloadKey} mod={mod} /> },
+  { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <ProjectMetrics reloadKey={reloadKey} /> },
   ...pick(d, 'recent'),
 ];

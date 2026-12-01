@@ -1,5 +1,5 @@
 import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
-import { DateField,
+import { BarChart3, DateField, Inbox,
   Checkbox,
   Diamond,
   GitBranch,
@@ -53,7 +53,8 @@ import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
-import { projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
+import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
+import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
 const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
@@ -809,6 +810,8 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const openTask = (t: Task) => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }));
   const newTask = (date?: string) => navigate(href('tasks/new', mod, { return: 'calendar', ...(date ? { start: date } : {}) }));
   const { value, status, error, reload } = useTaskData(0);
+  const { api } = useApp();
+  const overview = useModuleOverview('calendar', calendarOverview(mod, 0)(defaultOverviewTiles({ service: api.tasks, label: (t: Task) => t.title, onOpen: openTask })));
   const today = iso(new Date());
 
   const events = useMemo<CalEvent[]>(() => {
@@ -881,7 +884,8 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-calendar">
-      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newTask()} addLabel="Aufgabe: neu anlegen" />
+      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newTask()} addLabel="Aufgabe: neu anlegen" iconSlot={overview.menu} />
+      {overview.view}
       <TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
@@ -1065,14 +1069,12 @@ export function SupportOverview() {
   const { value, status, error, reload } = useLoad(() => api.tickets.list({ page: 1, pageSize: 1000 }), [api]);
   const projects = useProjects();
   const label = useLookupLabel();
-  if (status === 'loading') return <LoadingState />;
-  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
-  const all = value.items.filter((t) => !group || projects.find((p) => p.id === t.projectId)?.groupId === group);
+  const all = (value?.items ?? []).filter((t) => !group || projects.find((p) => p.id === t.projectId)?.groupId === group);
   const open = all.filter((t) => t.status !== 'closed');
   const recent = [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const groups = Array.from(new Set(projects.map((p) => p.groupId).filter(Boolean))) as string[];
   const list = (items: Ticket[], right: (t: Ticket) => ReactNode) => (
-    <ul className="mt-3 space-y-2">
+    <ul className="space-y-2">
       {items.length === 0 ? <li className="text-sm text-[var(--muted)]">Keine Einträge.</li> : null}
       {items.slice(0, 6).map((t) => (
         <li key={t.id} className="flex justify-between gap-2 text-sm">
@@ -1085,28 +1087,31 @@ export function SupportOverview() {
       ))}
     </ul>
   );
-  return (
-    <div data-testid="page-support">
-      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} />
-      <SelectField aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
-      <div className="cmx-card p-4">
-        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+  // Wie CMX One: die Bereiche des Support-Dashboards sind Kacheln, einzeln ein-/ausblendbar über das Symbol links vom Modulnamen
+  const overview = useModuleOverview('support', [
+    {
+      key: 'metrics',
+      label: 'Kennzahlen',
+      icon: BarChart3,
+      render: () => (
+        <div className="grid gap-3 grid-cols-2">
           <StatTile value={all.length} label="Tickets gesamt" icon={Headset} />
           <StatTile value={open.length} label="Offene Tickets" icon={Headset} />
           <StatTile value={all.length - open.length} label="Abgeschlossen" icon={CheckCheck} />
           <StatTile value={`${all.reduce((s, t) => s + t.timeSpentMinutes, 0)} min`} label="Erfasste Arbeitszeit" icon={Clock} />
         </div>
-        <div className="grid gap-4 mt-4 lg:grid-cols-2">
-          <div className="cmx-card p-4 shadow-none">
-            <h2 className="font-semibold">Offene Tickets</h2>
-            {list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>)}
-          </div>
-          <div className="cmx-card p-4 shadow-none">
-            <h2 className="font-semibold">Zuletzt aktualisiert</h2>
-            {list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />)}
-          </div>
-        </div>
-      </div>
+      ),
+    },
+    { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },
+    { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />) },
+  ]);
+  if (status === 'loading') return <LoadingState />;
+  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
+  return (
+    <div data-testid="page-support">
+      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} />
+      <SelectField aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
+      {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );
 }
