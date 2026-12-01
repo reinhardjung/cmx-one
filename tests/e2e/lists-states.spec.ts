@@ -13,7 +13,8 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');
   await page.getByRole('button', { name: /^Name/ }).click();
   await expect(page.getByTestId('row').first()).toContainText('Nordlicht');
-  await page.getByTestId('page-size').selectOption('10');
+  await page.getByTestId('page-size').fill('10');
+  await page.getByTestId('page-size').press('Enter');
   await page.getByRole('tab', { name: 'Alle' }).click();
   await expect(page.getByTestId('page-summary')).toHaveText('1–10 von 12 Einträgen');
   await page.getByRole('button', { name: 'Nächste Seite' }).click();

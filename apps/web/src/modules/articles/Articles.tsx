@@ -1,7 +1,6 @@
 import { defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   Archive,
-  LayoutDashboard,
   Box,
   Copy,
   EditorHeader,
@@ -34,8 +33,9 @@ import { RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
-import { useDashboardToggle } from '../../app/hooks';
-import { ArticleDashboard } from './ArticleDashboard';
+import { useDashboardTiles } from '../../app/hooks';
+import { DashboardMenu } from '../shared/DashboardMenu';
+import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
@@ -47,7 +47,7 @@ export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'succe
 
 export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const { api } = useApp();
-  const [dash, toggleDash] = useDashboardToggle('articles');
+  const dash = useDashboardTiles('articles', ARTICLE_DASHBOARD_TILES);
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const lookupLabel = useLookupLabel();
@@ -84,8 +84,8 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
-      above={shopOnly || !dash ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} />}
-      toolbarEnd={shopOnly ? null : <IconButton icon={LayoutDashboard} label={dash ? 'Artikel-Dashboard ausblenden' : 'Artikel-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />}
+      above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} />}
+      headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
     />
   );
 }

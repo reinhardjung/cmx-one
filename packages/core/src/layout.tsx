@@ -13,6 +13,7 @@ export function PageHeader({
   icon: Icon = LayoutGrid,
   actions,
   badge,
+  iconSlot,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -21,12 +22,14 @@ export function PageHeader({
   icon?: LucideIcon;
   actions?: ReactNode;
   badge?: ReactNode;
+  /** Ersetzt das Symbol links vom Titel (z. B. Menü der Dashboard-Kacheln) */
+  iconSlot?: ReactNode;
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <Icon size={20} className="text-[var(--muted)] shrink-0" aria-hidden />
+          {iconSlot ?? <Icon size={20} className="text-[var(--muted)] shrink-0" aria-hidden />}
           <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate">{title}</h1>
           {badge}
           {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} data-testid="page-add" /> : null}

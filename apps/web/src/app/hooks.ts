@@ -102,26 +102,38 @@ export function useDraftBaseline<T>(draft: T) {
  * Ein-/Ausblenden eines Listen-Dashboards (Altversion „Dashboard anzeigen/ausblenden“), je Browser gemerkt.
  * Speicher kann fehlen (privates Fenster) – dann gilt die Vorgabe „eingeblendet“.
  */
-export function useDashboardToggle(key: string): [boolean, () => void] {
-  const storageKey = `cmx.${key}.dashboard`;
-  const [shown, setShown] = useState(() => {
+export interface DashboardTile {
+  key: string;
+  label: string;
+}
+/**
+ * Dashboard-Kacheln eines Moduls ein-/ausblenden (Menü am Symbol links vom Modulnamen).
+ * Gemerkt je Browser; frühere Einstellung „Dashboard ausgeblendet“ wird übernommen.
+ */
+export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
+  const storageKey = `cmx.${module}.dashboardHidden`;
+  const [hidden, setHidden] = useState<string[]>(() => {
     try {
-      return localStorage.getItem(storageKey) !== '0';
+      const raw = localStorage.getItem(storageKey);
+      if (raw) return JSON.parse(raw) as string[];
+      return localStorage.getItem(`cmx.${module}.dashboard`) === '0' ? tiles.map((t) => t.key) : [];
     } catch {
-      return true;
+      return [];
     }
   });
   const toggle = useCallback(
-    () =>
-      setShown((v) => {
+    (key: string) =>
+      setHidden((h) => {
+        const next = h.includes(key) ? h.filter((x) => x !== key) : [...h, key];
         try {
-          localStorage.setItem(storageKey, v ? '0' : '1');
+          localStorage.setItem(storageKey, JSON.stringify(next));
         } catch {
           /* nur Komfort */
         }
-        return !v;
+        return next;
       }),
     [storageKey],
   );
-  return [shown, toggle];
+  const show = useCallback((key: string) => !hidden.includes(key), [hidden]);
+  return { tiles, show, toggle, any: tiles.some((t) => !hidden.includes(t.key)) };
 }

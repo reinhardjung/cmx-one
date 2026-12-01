@@ -78,7 +78,7 @@ export function ContactPhoto({ fileId, kind, onChange, disabled }: { fileId: str
         <>
           <button
             type="button"
-            className="absolute bottom-1 right-1 size-9 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] grid place-items-center shadow disabled:opacity-60"
+            className="absolute bottom-1 right-1 size-9 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] grid place-items-center shadow cursor-pointer hover:brightness-110 disabled:opacity-60 disabled:cursor-wait"
             onClick={() => input.current?.click()}
             disabled={busy}
             aria-label={fileId ? 'Kontaktbild ändern' : 'Kontaktbild auswählen'}

@@ -174,6 +174,29 @@ export function ChoiceMenu<K extends string>({ value, options, onChange, label, 
   );
 }
 
+/** Menü mit Häkchen zum Ein-/Ausblenden (z. B. Dashboard-Kacheln); Auslöser ist ein Symbol. */
+export function ToggleMenu({ icon: Icon, label, items, onToggle, testId }: { icon: LucideIcon; label: string; items: { key: string; label: string; on: boolean }[]; onToggle: (key: string) => void; testId?: string }) {
+  return (
+    <Dropdown>
+      <Dropdown.Trigger aria-label={label} className="inline-flex size-8 items-center justify-center rounded-lg cursor-pointer text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]" data-testid={testId}>
+        <Icon size={20} aria-hidden />
+      </Dropdown.Trigger>
+      <Dropdown.Popover placement="bottom start" className="min-w-56">
+        <Dropdown.Menu aria-label={label} onAction={(k) => onToggle(String(k))}>
+          {items.map((it) => (
+            <Dropdown.Item key={it.key} id={it.key} textValue={it.label}>
+              <span className="flex items-center gap-2">
+                <Check size={14} aria-hidden className={it.on ? 'text-[var(--accent)]' : 'invisible'} />
+                {it.label}
+              </span>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  );
+}
+
 /* ------------------------------------------------------------------------------------------
  * Tabs
  * ---------------------------------------------------------------------------------------- */

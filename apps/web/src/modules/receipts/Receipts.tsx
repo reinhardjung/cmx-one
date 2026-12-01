@@ -68,7 +68,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle, LayoutDashboard } from '@cmx/core';
+  type Tone, AlertTriangle } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -76,8 +76,9 @@ import { useContactOptions, useCurrencyOptions, UserField, ProjectField, DateWit
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
-import { errorMessage, useDashboardToggle } from '../../app/hooks';
-import { ReceiptDashboard } from './ReceiptDashboard';
+import { errorMessage, useDashboardTiles } from '../../app/hooks';
+import { DashboardMenu } from '../shared/DashboardMenu';
+import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
@@ -112,7 +113,7 @@ const PAYMENT_STATUS = [
 
 export function ReceiptsList() {
   const { api } = useApp();
-  const [dash, toggleDash] = useDashboardToggle('receipts');
+  const dash = useDashboardTiles('receipts', RECEIPT_DASHBOARD_TILES);
   const fmt = useFormat();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -144,8 +145,8 @@ export function ReceiptsList() {
       defaultSort={{ field: 'number', direction: 'desc' }}
       onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
       onNew={() => navigate(href('receipts/new', mod))}
-      above={dash ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} /> : undefined}
-      toolbarEnd={<IconButton icon={LayoutDashboard} label={dash ? 'Beleg-Dashboard ausblenden' : 'Beleg-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />}
+      above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} /> : undefined}
+      headerIcon={<DashboardMenu d={dash} />}
     />
   );
 }
@@ -246,7 +247,9 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (ed.record) api.audit('receipt', ed.record.id).then(setHistory, () => setHistory([]));
   }, [api, ed.record]);
   // G40: Logo des Briefkopf-Kontakts (Aussteller, bei Eingangsbelegen Geschäftspartner) vorab aufbereiten
-  const logoFileId = letterheadContact(ed.draft, contacts.map((c) => c.contact))?.logoFileId ?? null;
+  // Briefkopf-Logo = Kontaktbild des Belegausstellers (Kamera-Symbol im Kontakt); früher hochgeladenes Logo nur als Rückfall
+  const issuer = letterheadContact(ed.draft, contacts.map((c) => c.contact));
+  const logoFileId = issuer?.photoFileId ?? issuer?.logoFileId ?? null;
   const [logo, setLogo] = useState<{ forId: string; img: ReceiptPdfLogo | null } | null>(null);
   useEffect(() => {
     if (!logoFileId) return;

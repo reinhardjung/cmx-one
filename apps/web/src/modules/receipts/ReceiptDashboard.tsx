@@ -37,7 +37,10 @@ export function markPaidInput(r: Receipt) {
   return { open, data: { ...data, partialPayments: [...r.partialPayments, { id: crypto.randomUUID(), date: todayIso(), amount: open, note: 'Als bezahlt erfasst' }], paymentStatus: 'paid' as const, paidOn: todayIso() } };
 }
 
-export function ReceiptDashboard({ reloadKey, reload }: { reloadKey: unknown; reload: () => void }) {
+export const RECEIPT_DASHBOARD_TILES = [{ key: 'recent', label: 'Zuletzt bearbeitete Belege' }, { key: 'unpaid', label: 'Offene Rechnungen' }];
+const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2'];
+export function ReceiptDashboard({ reloadKey, reload, show = () => true }: { reloadKey: unknown; reload: () => void; show?: (key: string) => boolean }) {
+  const visibleCount = RECEIPT_DASHBOARD_TILES.filter((t) => show(t.key)).length;
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -66,7 +69,8 @@ export function ReceiptDashboard({ reloadKey, reload }: { reloadKey: unknown; re
   const open = (r: Receipt) => navigate(href(`receipts/${r.id}`, 'business'));
 
   return (
-    <section className="grid gap-4 md:grid-cols-2 mb-4" aria-label="Beleg-Dashboard" data-testid="receipt-dashboard">
+    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Beleg-Dashboard" data-testid="receipt-dashboard">
+      {show('recent') ? (
       <Tile title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
         {state('Belege werden geladen …', 'Noch keine Belege vorhanden.', ov?.recent.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
@@ -82,6 +86,8 @@ export function ReceiptDashboard({ reloadKey, reload }: { reloadKey: unknown; re
           </ul>
         )}
       </Tile>
+      ) : null}
+      {show('unpaid') ? (
       <Tile title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
         {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
@@ -105,6 +111,7 @@ export function ReceiptDashboard({ reloadKey, reload }: { reloadKey: unknown; re
           </ul>
         )}
       </Tile>
+      ) : null}
       <ConfirmDialog
         open={!!confirm}
         title="Als bezahlt erfassen?"

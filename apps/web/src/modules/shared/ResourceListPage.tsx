@@ -65,6 +65,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   emptyDescription?: ReactNode;
   entity: string;
   headerBadge?: ReactNode;
+  /** Symbol links vom Modulnamen (Dashboard-Kacheln ein-/ausblenden) */
+  headerIcon?: ReactNode;
   /** Ersetzt die Standard-Leerdarstellung, z. B. Ablagefläche für Uploads. */
   emptyAction?: ReactNode;
   defaultSort?: { field: string; direction: 'asc' | 'desc' };
@@ -191,7 +193,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
 
   return (
     <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} />}
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon} />}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       {p.hideToolbar ? null : (

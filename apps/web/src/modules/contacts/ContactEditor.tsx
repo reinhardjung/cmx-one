@@ -61,7 +61,6 @@ import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
-import { ContactLogo } from './ContactLogo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
@@ -305,15 +304,6 @@ export function ContactEditor({ id }: { id: string }) {
               <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
               <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
               <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
-              <SelectField
-                label="Status"
-                required
-                value={d.status}
-                onChange={(v) => v && set({ status: v as ContactStatus })}
-                isDisabled={ro}
-                options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
-                data-testid="contact-status"
-              />
             </FormGrid>
             {/* R05: getrennte Kennzeichen; MWST rechts neben dem Organisationskennzeichen, responsiv */}
             <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
@@ -329,9 +319,19 @@ export function ContactEditor({ id }: { id: string }) {
                     {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
                   </div>
                   <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="sm:w-72" disabled={ro} data-testid="field-vatNumber" />
-                  <ContactLogo fileId={d.logoFileId} onChange={(id) => set({ logoFileId: id })} disabled={ro} />
                 </>
               )}
+              {/* Status rechts neben MWST bzw. „Das bin ich“ (spart eine eigene Zeile) */}
+              <SelectField
+                label="Status"
+                required
+                value={d.status}
+                onChange={(v) => v && set({ status: v as ContactStatus })}
+                isDisabled={ro}
+                className="sm:w-56"
+                options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
+                data-testid="contact-status"
+              />
             </div>
           </div>
         </div>

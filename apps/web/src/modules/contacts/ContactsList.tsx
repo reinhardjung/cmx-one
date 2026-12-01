@@ -1,14 +1,15 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } from '@cmx/contracts';
-import { GitMerge, IconButton, LayoutDashboard, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { GitMerge, IconButton, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
-import { useDashboardToggle } from '../../app/hooks';
+import { useDashboardTiles } from '../../app/hooks';
+import { DashboardMenu } from '../shared/DashboardMenu';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
 import { ContactImportPanel } from './ContactImportPanel';
 import { ContactDuplicatesDialog } from './ContactMergeDialog';
-import { ContactDashboard } from './ContactDashboard';
+import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
 
 
 export const primaryChannel = (c: Contact, types: string[]) => {
@@ -28,7 +29,7 @@ export function ContactsList() {
   const can = useCan();
   const [dupes, setDupes] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const [dash, toggleDash] = useDashboardToggle('contacts');
+  const dash = useDashboardTiles('contacts', CONTACT_DASHBOARD_TILES);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
   useEffect(() => {
@@ -94,9 +95,9 @@ export function ContactsList() {
       rowLabel={contactListName}
       baseFilters={kind === 'all' ? undefined : { kind }}
       reloadKey={`${kind}|${reloadTick}`}
+      headerIcon={<DashboardMenu d={dash} />}
       toolbarEnd={
         <>
-          <IconButton icon={LayoutDashboard} label={dash ? 'Kontakt-Dashboard ausblenden' : 'Kontakt-Dashboard anzeigen'} variant="outline" isActive={dash} onPress={toggleDash} data-testid="tb-dashboard" />
           {can('contacts.delete') ? <IconButton icon={GitMerge} label="Dubletten prüfen und zusammenführen" variant="outline" onPress={() => setDupes(true)} data-testid="tb-duplicates" /> : null}
         </>
       }
@@ -105,7 +106,7 @@ export function ContactsList() {
       onNew={() => navigate(href('contacts/new', mod))}
       above={(ctx) => (
         <>
-          {dash ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} /> : null}
+          {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} /> : null}
         <div className="mb-3 -mt-2">
           <Tabs
             label="Kontaktart"

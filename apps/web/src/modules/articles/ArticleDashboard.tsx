@@ -53,7 +53,10 @@ export function articleSales(receipts: Receipt[]): ArticleSales {
   };
 }
 
-export function ArticleDashboard({ reloadKey }: { reloadKey: unknown }) {
+export const ARTICLE_DASHBOARD_TILES = [{ key: 'top-articles', label: 'Meistverkaufte Artikel' }, { key: 'top-customers', label: 'Kunden mit dem höchsten Artikelumsatz' }];
+const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2'];
+export function ArticleDashboard({ reloadKey, show = () => true }: { reloadKey: unknown; show?: (key: string) => boolean }) {
+  const visibleCount = ARTICLE_DASHBOARD_TILES.filter((t) => show(t.key)).length;
   const { api } = useApp();
   const [data, setData] = useState<{ sales: ArticleSales; articles: Article[]; contacts: Contact[] } | null>(null);
   const [error, setError] = useState('');
@@ -77,7 +80,8 @@ export function ArticleDashboard({ reloadKey }: { reloadKey: unknown }) {
   const state = (loading: string, empty: string, n: number) =>
     error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null;
   return (
-    <section className="grid gap-4 md:grid-cols-2 mb-4" aria-label="Artikel-Dashboard" data-testid="article-dashboard">
+    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Artikel-Dashboard" data-testid="article-dashboard">
+      {show('top-articles') ? (
       <Tile title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
         {state('Verkäufe werden geladen …', 'Noch keine abgeschlossenen Artikelverkäufe vorhanden.', data?.sales.top.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
@@ -95,6 +99,8 @@ export function ArticleDashboard({ reloadKey }: { reloadKey: unknown }) {
           </ol>
         )}
       </Tile>
+      ) : null}
+      {show('top-customers') ? (
       <Tile title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
         {state('Kundenumsätze werden geladen …', 'Noch keine Artikelumsätze mit zugeordneten Kunden vorhanden.', data?.sales.customers.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
@@ -110,6 +116,7 @@ export function ArticleDashboard({ reloadKey }: { reloadKey: unknown }) {
           </ol>
         )}
       </Tile>
+      ) : null}
     </section>
   );
 }

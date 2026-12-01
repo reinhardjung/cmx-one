@@ -302,15 +302,21 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   expect(x('Datum')).toBeLessThan(100);
 });
 
-test('G40 Logo des Firmenkontakts erscheint im Briefkopf des Beleg-PDFs', async ({ page }) => {
+test('G40 Kontaktbild des Firmenkontakts (Kamera-Symbol) erscheint als Logo im Briefkopf des Beleg-PDFs', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await waitList(page);
   await page.getByRole('link', { name: /Eigener Betrieb/ }).first().click();
-  await expect(page.getByTestId('contact-logo')).toContainText('kein Logo');
+  // kein separates „Logo hochladen“ mehr; Status steht neben der MWST-Nr.
+  await expect(page.getByText('Logo hochladen')).toHaveCount(0);
+  await expect(page.getByTestId('contact-photo-upload')).toHaveCSS('cursor', 'pointer');
+  const vat = (await page.getByTestId('field-vatNumber').boundingBox())!;
+  const st = (await page.getByTestId('contact-status').boundingBox())!;
+  expect(st.x).toBeGreaterThan(vat.x + vat.width - 1);
+  expect(Math.abs(st.y + st.height - (vat.y + vat.height))).toBeLessThan(12);
   // 2 × 1 Pixel PNG (blau)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGNgYPgPRgwMDAA/9gP9hIhG8wAAAABJRU5ErkJggg==', 'base64');
-  await page.getByTestId('contact-logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
-  await expect(page.getByTestId('contact-logo-preview')).toBeVisible();
+  await page.getByTestId('contact-photo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('contact-photo-preview')).toBeVisible();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.goto('/#/receipts?module=business');
@@ -583,13 +589,25 @@ test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der L
   await expect(dash.getByTestId('dash-receipts').getByRole('listitem').first()).toBeVisible();
   await expect(dash.getByTestId('dash-infra')).toContainText(/Server|Instanz|Keine zugeordnete/);
   await expect(dash.getByTestId('dash-events')).not.toContainText('werden geladen');
-  await page.getByTestId('tb-dashboard').click();
+  // Kacheln einzeln über das Symbol links vom Modulnamen ein-/ausblenden (kein Schalter über der Tabelle)
+  await expect(page.getByTestId('tb-dashboard')).toHaveCount(0);
+  await expect(page.getByTestId('dashboard-menu')).toHaveCSS('cursor', 'pointer');
+  await page.getByTestId('dashboard-menu').click();
+  await page.getByRole('menuitem', { name: 'Infrastruktur' }).click();
+  await expect(dash.getByTestId('dash-infra')).toHaveCount(0);
+  await expect(dash.getByTestId('dash-events')).toBeVisible();
+  for (const t of ['Kontakttermine', 'Belege']) {
+    await page.getByTestId('dashboard-menu').click();
+    await page.getByRole('menuitem', { name: t }).click();
+  }
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   await page.reload();
   await waitList(page);
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
-  await page.getByTestId('tb-dashboard').click();
-  await expect(page.getByTestId('contact-dashboard')).toBeVisible();
+  await page.getByTestId('dashboard-menu').click();
+  await page.getByRole('menuitem', { name: 'Belege' }).click();
+  await expect(page.getByTestId('contact-dashboard').getByTestId('dash-receipts')).toBeVisible();
+  await expect(page.getByTestId('contact-dashboard').getByTestId('dash-events')).toHaveCount(0);
 });
 
 test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
@@ -927,8 +945,10 @@ test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Da
   await page.getByRole('button', { name: 'Als bezahlt erfassen' }).click();
   await expect(unpaid).toHaveCount(before - 1);
   // ausblendbar wie die übrigen Modul-Dashboards
-  await page.getByTestId('tb-dashboard').click();
-  await expect(dash).toHaveCount(0);
+  await page.getByTestId('dashboard-menu').click();
+  await page.getByRole('menuitem', { name: 'Offene Rechnungen' }).click();
+  await expect(dash.getByTestId('dash-unpaid-receipts')).toHaveCount(0);
+  await expect(dash.getByTestId('dash-recent-receipts')).toBeVisible();
 });
 
 test('Altversion: Einstellungen · Artikel – Standardwährung aus der Länderauswahl für neue Artikel', async ({ page }) => {

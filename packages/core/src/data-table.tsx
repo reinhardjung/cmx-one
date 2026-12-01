@@ -304,6 +304,46 @@ export function DataTable<T>({
   );
 }
 
+/** Einträge pro Seite: beliebige Zahl eintippen (1–500) oder Vorschlag wählen; übernimmt bei Enter, Verlassen oder Vorschlag. */
+function PageSizeField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = (raw: string) => {
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n) || n < 1) return setText(String(value));
+    const v = Math.min(500, n);
+    setText(String(v));
+    if (v !== value) onChange(v);
+  };
+  return (
+    <label className="flex items-center gap-2">
+      Einträge pro Seite
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={500}
+        list="cmx-page-sizes"
+        className="cmx-field w-24"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          // Auswahl eines Vorschlags aus der Liste sofort übernehmen
+          if ((e.nativeEvent as InputEvent).inputType === undefined || (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
+        data-testid="page-size"
+      />
+      <datalist id="cmx-page-sizes">
+        {[10, 25, 50, 100].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </label>
+  );
+}
+
 export function Pagination({
   page,
   pages,
@@ -321,16 +361,7 @@ export function Pagination({
 }) {
   return (
     <nav aria-label="Seitennavigation" className="mt-5 flex flex-col md:flex-row md:items-center gap-3 md:justify-between text-sm text-[var(--muted)]">
-      <label className="flex items-center gap-2">
-        Einträge pro Seite
-        <select className="cmx-field w-20" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} data-testid="page-size">
-          {[10, 25, 50, 100].map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
+      <PageSizeField value={pageSize} onChange={onPageSize} />
       <span aria-live="polite" data-testid="page-summary">
         {summary}
       </span>

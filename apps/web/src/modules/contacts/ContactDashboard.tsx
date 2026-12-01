@@ -68,7 +68,10 @@ interface Data {
 }
 
 /** Kontakt-Dashboard über der Kontaktliste – bezogen auf markierte, sonst gefilterte Kontakte (wie Altversion). */
-export function ContactDashboard({ filters, selected, reloadKey }: { filters: Record<string, string>; selected: string[]; reloadKey: unknown }) {
+export const CONTACT_DASHBOARD_TILES = [{ key: 'events', label: 'Kontakttermine' }, { key: 'receipts', label: 'Belege' }, { key: 'infra', label: 'Infrastruktur' }];
+const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2', 'md:grid-cols-3'];
+export function ContactDashboard({ filters, selected, reloadKey, show = () => true }: { filters: Record<string, string>; selected: string[]; reloadKey: unknown; show?: (key: string) => boolean }) {
+  const visibleCount = CONTACT_DASHBOARD_TILES.filter((t) => show(t.key)).length;
   const { api } = useApp();
   const fmt = useFormat();
   const [data, setData] = useState<Data | null>(null);
@@ -112,7 +115,8 @@ export function ContactDashboard({ filters, selected, reloadKey }: { filters: Re
   const scopeText = selected.length ? `${selected.length} markierte Kontakte` : Object.keys(filters).length ? 'Gefilterte Kontakte' : 'Alle Kontakte';
 
   return (
-    <section className="grid gap-4 md:grid-cols-3 mb-4" aria-label="Kontakt-Dashboard" data-testid="contact-dashboard">
+    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Kontakt-Dashboard" data-testid="contact-dashboard">
+      {show('events') ? (
       <Tile title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
         {state('Kontakttermine werden geladen …', 'Keine Kontakttermine vorhanden.', events.length) ?? (
           <ul className="divide-y divide-[var(--separator)]">
@@ -131,6 +135,8 @@ export function ContactDashboard({ filters, selected, reloadKey }: { filters: Re
           </ul>
         )}
       </Tile>
+      ) : null}
+      {show('receipts') ? (
       <Tile title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
         {state('Belege werden geladen …', 'Keine zugeordneten Belege vorhanden.', data?.receipts.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
@@ -155,6 +161,8 @@ export function ContactDashboard({ filters, selected, reloadKey }: { filters: Re
           </ul>
         )}
       </Tile>
+      ) : null}
+      {show('infra') ? (
       <Tile title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
         {state('Infrastruktur wird geladen …', 'Keine zugeordnete Infrastruktur vorhanden.', (data?.servers.length ?? 0) + (data?.instances.length ?? 0)) ?? (
           <ul className="divide-y divide-[var(--separator)]">
@@ -178,6 +186,7 @@ export function ContactDashboard({ filters, selected, reloadKey }: { filters: Re
           </ul>
         )}
       </Tile>
+      ) : null}
     </section>
   );
 }
