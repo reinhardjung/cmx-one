@@ -6,7 +6,7 @@ import { Client, startServer } from './helpers';
 /** UI-Kompatibilität (gleiche Form wie Fixtures), Export/Datenbezüge, Upload, Einstellungen. */
 describe('UI-Kompatibilität: Server liefert dieselbe Datenform wie die Frontend Edition', () => {
   const pick = <T extends Record<string, unknown>>(o: T) => {
-    const { version: _v, createdAt: _c, updatedAt: _u, ...rest } = o;
+    const { version: _v, createdAt: _c, updatedAt: _u, myAccess: _m, ...rest } = o; // myAccess: je Benutzer berechnet
     return rest;
   };
   it.each([

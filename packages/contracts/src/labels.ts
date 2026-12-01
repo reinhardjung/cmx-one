@@ -74,3 +74,6 @@ export function resolveStatus<S extends string>(
   const fallback = own.filter((v) => v.category === input.status).sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder)[0];
   return { status: input.status, statusId: fallback?.id ?? null };
 }
+
+/** Altversion CMX Projects: Stufen der Freigaben je Eintrag */
+export const GRANT_LEVEL_TEXT = { read: 'Lesen', comment: 'Kommentieren', edit: 'Bearbeiten', manage: 'Verwalten' } as const;

@@ -64,6 +64,8 @@ import {
   RICH_TEXT_MAX,
   resolveStatus,
   type StatusLookupType,
+  type GrantEntity,
+  type GrantLevel,
   CONTACT_STATUS,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -71,7 +73,7 @@ import { audit } from './audit';
 import { decField, encField } from './auth/keys';
 import { loadRecords } from './engine/repo';
 import type { Actor } from './engine/types';
-import type { Tx } from './db/pool';
+import type { Queryable, Tx } from './db/pool';
 import type { Col, EntityDef } from './engine/types';
 
 /* ------------------------------------------------------------------ SQL-Hilfen */
@@ -283,6 +285,22 @@ export const articles: EntityDef<Article, ArticleInput> = {
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
 };
+
+/* ================================================================== Freigaben je Eintrag (Altversion) */
+/** Zeilenrecht über die SQL-Funktion record_level (Migration 0034); Administration uneingeschränkt. */
+const grantAccess = (entity: GrantEntity) => (actor: Actor, mode: 'read' | 'write' | 'comment') =>
+  actor.user.role === 'admin' ? null : `record_level('${entity}', t.id, $UID) >= ${mode === 'read' ? 1 : mode === 'comment' ? 2 : 3}`;
+/** Eigene Zugriffsstufe als lesendes Feld (UI: schreibgeschützt, Freigaben verwalten). */
+async function decorateAccess(entity: GrantEntity, recs: { id: string; myAccess?: GrantLevel }[], tx: Queryable, actor: Actor) {
+  if (!recs.length) return;
+  if (actor.user.role === 'admin') {
+    for (const r of recs) r.myAccess = 'manage';
+    return;
+  }
+  const rows = (await tx.query('SELECT id, record_level($1, id, $2::uuid) AS lvl FROM unnest($3::uuid[]) AS id', [entity, actor.user.id, recs.map((r) => r.id)])).rows;
+  const name: Record<number, GrantLevel> = { 1: 'read', 2: 'comment', 3: 'edit', 4: 'manage' };
+  for (const r of recs) r.myAccess = name[rows.find((x) => x.id === r.id)?.lvl as number] ?? 'read';
+}
 
 /* ================================================================== Konfigurierbare Status (Altversion) */
 /** Listen/Filter zeigen den konfigurierten Status; ohne Zuordnung die Grundbedeutung. */
@@ -720,6 +738,8 @@ export const projects: EntityDef<Project, ProjectInput> = {
     return e;
   },
   prepare: (p, existing, { tx }) => statusColumns(tx, 'project.status', p, existing),
+  rowAccess: grantAccess('project'),
+  decorate: (recs, { tx, actor }) => decorateAccess('project', recs, tx, actor),
 };
 
 export const tasks: EntityDef<Task, TaskInput> = {
@@ -740,6 +760,8 @@ export const tasks: EntityDef<Task, TaskInput> = {
   ],
   sets: [{ f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' }],
   // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (Altversion)
+  rowAccess: grantAccess('task'),
+  decorate: (recs, { tx, actor }) => decorateAccess('task', recs, tx, actor),
   prepare: async (t, existing, { tx }) => ({ ...(await statusColumns(tx, 'project.taskStatus', t, existing)), ...(t.timeEntries?.length ? { time_spent_minutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}) }),
   listExpr: {
     parent: `(SELECT p.title FROM task p WHERE p.id = t.parent_task_id)`,
@@ -803,6 +825,8 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   href: (id) => `#/tickets/${id}?module=tickets`,
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
   prepare: (t, existing, { tx }) => statusColumns(tx, 'project.ticketStatus', t, existing),
+  rowAccess: grantAccess('ticket'),
+  decorate: (recs, { tx, actor }) => decorateAccess('ticket', recs, tx, actor),
   // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
   async after(rec, _input, _existing, { tx, actor }) {
     const last = (await tx.query('SELECT status FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at DESC, seq DESC LIMIT 1', [rec.id])).rows[0];

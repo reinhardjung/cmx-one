@@ -505,6 +505,64 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Freigaben je Eintrag und organisatorische Gruppen (Altversion CMX Projects)', () => {
+    const strip = <T extends { id: string }>(t: T) => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, myAccess: _m, ...data } = t as unknown as Record<string, unknown>;
+      return data as never;
+    };
+    const projectData = (name: string) => ({ name, description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] }) as never;
+    it('Freigabe an Gruppe: unsichtbar ohne Mitgliedschaft, Stufen lesen/kommentieren/bearbeiten/verwalten, Aufgaben erben', async () => {
+      const me = (await api.auth.session())!.user.id;
+      const g = (await api.lookups.list('project.group'))[0]!;
+      const p = await api.projects.save({ data: projectData('Vertrauliches Projekt') });
+      expect(p.myAccess).toBe('manage');
+      const task = await api.tasks.save({ data: { title: 'Vertrauliche Aufgabe', description: '', status: 'open', priority: 'normal', projectId: p.id, startDate: null, dueDate: null, progress: 0, responsibleUserId: null, timeSpentMinutes: 0, parentTaskId: null, isMilestone: false, dependsOnIds: [], timeEntries: [] } as never });
+      expect(await code(api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'read' }, { subjectType: 'group', subjectId: g.id, level: 'edit' }]))).toBe('validation');
+      expect(await code(api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: (await api.lookups.list('contact.category'))[0]!.id, level: 'read' }]))).toBe('validation');
+      expect(await api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'read' }])).toEqual([{ subjectType: 'group', subjectId: g.id, level: 'read' }]);
+
+      await h().setRole('member');
+      expect(await code(api.projects.get(p.id))).toBe('not_found');
+      expect((await api.projects.list({ page: 1, pageSize: 200 })).items.some((x) => x.id === p.id)).toBe(false);
+      expect(await code(api.tasks.get(task.id))).toBe('not_found');
+      expect(await code(api.grants.list('project', p.id))).toBe('not_found');
+      expect((await api.search('Vertrauliche')).length).toBe(0);
+      expect(await code(api.groups.setMembers(g.id, [me]))).toBe('forbidden');
+
+      await h().setRole('admin');
+      expect(await api.groups.setMembers(g.id, [me])).toEqual([me]);
+      await h().setRole('member');
+      const seen = await api.projects.get(p.id);
+      expect(seen.myAccess).toBe('read');
+      expect((await api.tasks.get(task.id)).myAccess).toBe('read');
+      expect(await code(api.projects.save({ id: p.id, expectedVersion: seen.version, data: { ...strip(seen), name: 'Geändert' } }))).toBe('forbidden');
+      expect(await code(api.comments.add('project', p.id, 'Hallo', 'internal'))).toBe('forbidden');
+      expect(await code(api.grants.set('project', p.id, []))).toBe('forbidden');
+
+      await h().setRole('admin');
+      await api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'comment' }]);
+      await api.grants.set('task', task.id, [{ subjectType: 'user', subjectId: me, level: 'edit' }]);
+      await h().setRole('member');
+      expect((await api.comments.add('project', p.id, 'Darf kommentieren', 'internal')).text).toBe('Darf kommentieren');
+      expect(await code(api.projects.save({ id: p.id, expectedVersion: seen.version, data: { ...strip(seen), name: 'Geändert' } }))).toBe('forbidden');
+      // höchste Stufe aus Aufgabe und Projekt zählt
+      const t2 = await api.tasks.get(task.id);
+      expect(t2.myAccess).toBe('edit');
+      expect((await api.tasks.save({ id: t2.id, expectedVersion: t2.version, data: { ...strip(t2), title: 'Darf bearbeiten' } })).title).toBe('Darf bearbeiten');
+
+      // Verantwortliche verwalten immer; Freigaben entfernen öffnet den Eintrag wieder
+      await h().setRole('admin');
+      const p2 = await api.projects.get(p.id);
+      await api.projects.save({ id: p.id, expectedVersion: p2.version, data: { ...strip(p2), responsibleUserId: me } });
+      await h().setRole('member');
+      expect((await api.projects.get(p.id)).myAccess).toBe('manage');
+      await api.grants.set('project', p.id, []);
+      await api.grants.set('task', task.id, []);
+      const audit = (await api.audit('project', p.id)).map((x) => x.summary).join(' | ');
+      expect(audit).toContain('Freigaben entfernt');
+    });
+  });
+
   describe('Zahlungen: mehrere Zuordnungen und offener Rest (Altversion)', () => {
     const uid = () => crypto.randomUUID();
     const txData = (amount: number, extra: Partial<PaymentTransactionInput> = {}): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: '2026-11-25', amount, currency: 'CHF', counterparty: 'Bergwerk Studio', reference: 'Sammelzahlung', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null, ...extra });

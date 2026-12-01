@@ -487,6 +487,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       const row = (await tx.query(`SELECT ${def.titleExpr} AS title${def.table === 'file' ? ', t.storage_key' : ''} FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
       if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
       try {
+        await tx.query("DELETE FROM record_grant WHERE record_id = $1", [id]); // Freigaben gehören zum Eintrag
         await tx.query(`DELETE FROM ${q(def.table)} WHERE id = $1`, [id]);
       } catch (e) {
         if ((e as { code?: string }).code === '23503') throw new ApiError('conflict', `„${row.title}“ wird noch von anderen Datensätzen verwendet und kann nicht endgültig gelöscht werden.`);

@@ -110,7 +110,7 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
    * Datensatzrechte: SQL-Bedingung über Alias `t`; `$UID` wird durch die ID des angemeldeten Benutzers ersetzt.
    * null = keine Einschränkung. read: sichtbar (sonst 404); write: änderbar (sonst 403).
    */
-  rowAccess?: (actor: Actor, mode: 'read' | 'write') => string | null;
+  rowAccess?: (actor: Actor, mode: 'read' | 'write' | 'comment') => string | null;
   /** Anpassungen beim Duplizieren */
   duplicate?: (data: Row) => void;
 }

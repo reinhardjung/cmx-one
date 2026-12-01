@@ -1,4 +1,4 @@
-import { formatDuration, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
+import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
 import { DateField,
   Checkbox,
   Diamond,
@@ -52,6 +52,10 @@ import { CommentsCard } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
+import { GrantsCard } from './GrantsCard';
+
+/** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
+const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
 
 export const PROJECT_STATUS: Record<ProjectStatus, { label: string; tone: Tone }> = {
   planned: { label: 'Geplant', tone: 'neutral' },
@@ -304,7 +308,7 @@ export function ProjectEditor({ id }: { id: string }) {
   const wf = useWorkflow('project.status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
   const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
-  const ro = !can('projects.write');
+  const ro = !can('projects.write') || rankOf(ed.record?.myAccess) < 3;
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Projekt" />;
@@ -340,13 +344,14 @@ export function ProjectEditor({ id }: { id: string }) {
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
-        {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" /> : null}
+        {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           {ed.record ? <ProjectTasksCard projectId={ed.record.id} mod={mod} canWrite={!ro && can('tasks.write')} /> : null}
+          {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
         </div>
       </div>
@@ -596,7 +601,7 @@ export function TaskEditor({ id }: { id: string }) {
   useEffect(() => {
     listAll(api.tasks, {}).then(setAllTasks, () => setAllTasks([]));
   }, [api, ed.record?.version]);
-  const ro = !can('tasks.write');
+  const ro = !can('tasks.write') || rankOf(ed.record?.myAccess) < 3;
   const back = () => navigate(href(ret, mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diese Aufgabe" />;
@@ -715,12 +720,13 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Beschreibung">
             <TextArea label="Beschreibung" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           </SectionCard>
-          {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" /> : null}
+          {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           <SectionCard title="Zeiterfassung" icon={Clock} onAdd={ro ? undefined : () => set({ timeEntries: [...d.timeEntries, newTimeEntry(session.user.id)] })} addLabel="Arbeitszeit erfassen">
             {d.timeEntries.length ? (
               <div className="space-y-2" data-testid="time-entries">
@@ -960,7 +966,7 @@ export function TicketEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
   const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
-  const ro = !can('tickets.write');
+  const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
   const back = () => navigate(href('tickets', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Ticket" />;
@@ -988,7 +994,7 @@ export function TicketEditor({ id }: { id: string }) {
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
-        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" /> : null}
+        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Status">
@@ -1001,6 +1007,7 @@ export function TicketEditor({ id }: { id: string }) {
               <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             </div>
           </SectionCard>
+          {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TicketTimingCard id={ed.record.id} version={ed.record.version} /> : null}
           <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
         </div>

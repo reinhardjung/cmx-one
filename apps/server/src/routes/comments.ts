@@ -34,7 +34,8 @@ async function ownerAccess(q: Queryable, entity: CommentEntity, id: string, acto
   if (!def) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   const ex = await q.query(`SELECT 1 FROM ${TABLE[entity]} WHERE id = $1 AND deleted_at IS NULL`, [id]);
   if (!ex.rowCount) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
-  await checkRowAccess(q, def as never, id, actor, mode);
+  // Altversion: Kommentieren verlangt mindestens die Freigabe „Kommentieren“
+  await checkRowAccess(q, def as never, id, actor, mode === 'write' ? 'comment' : 'read');
 }
 
 export function registerCommentRoutes(r: Router, { db }: AppDeps): void {

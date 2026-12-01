@@ -1,6 +1,6 @@
 import { isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
-import { ArrowDown, ArrowUp, Button, Check, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, X } from '@cmx/core';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowDown, ArrowUp, Button, Check, Checkbox, cx, Dialog, IconButton, notify, Pencil, Plus, Search, StatusChip, SwitchField, Trash2, Users, X } from '@cmx/core';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
 import { CountrySelection } from './CountrySelection';
@@ -28,6 +28,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const [adding, setAdding] = useState<string | null>(null);
   // Status-Tabellen: Grundbedeutung des neuen Status
   const [newCategory, setNewCategory] = useState('');
+  const [membersOf, setMembersOf] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; label: string; description: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -231,7 +232,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
               </li>
             ) : null}
             {values.map((v) => (
-              <li key={v.id} className="flex items-center gap-2 px-3 min-h-11 py-1">
+              <Fragment key={v.id}>
+              <li className="flex items-center gap-2 px-3 min-h-11 py-1">
                 {editing?.id === v.id ? (
                   <>
                     <span className="flex-1 min-w-0 space-y-1.5 py-1">
@@ -325,6 +327,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                         <span data-testid="lookup-active"><SwitchField label={<span className="sr-only">{v.label} aktiv</span>} checked={v.active} onChange={(on) => void run(() => api.lookups.update(v.id, { active: on }), on ? `„${v.label}“ aktiviert` : `„${v.label}“ deaktiviert`)} isDisabled={busy} /></span>
                       </span>
                     ) : null}
+                    {type === 'project.group' && can('settings.manage') ? (
+                      // Altversion: organisatorische Gruppe mit Mitgliedern (für Freigaben je Eintrag)
+                      <IconButton icon={Users} label={`Mitglieder von ${v.label}`} size="sm" variant={membersOf === v.id ? 'primary' : 'ghost'} onPress={() => setMembersOf(membersOf === v.id ? null : v.id)} data-testid="lookup-members" />
+                    ) : null}
                     {write ? <IconButton icon={Pencil} label={`${v.label} umbenennen`} size="sm" onPress={() => setEditing({ id: v.id, label: v.label, description: v.description ?? '' })} /> : null}
                     {del ? (
                       <IconButton
@@ -338,6 +344,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                   </>
                 )}
               </li>
+              {membersOf === v.id ? <GroupMembers groupId={v.id} label={v.label} /> : null}
+              </Fragment>
             ))}
             {values.length === 0 && adding === null ? <li className="px-3 py-4 text-sm text-[var(--muted)]">{needle ? 'Kein Wert passt zur Suche.' : 'Noch keine Werte.'}</li> : null}
           </ul>
@@ -345,5 +353,38 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** Mitglieder einer organisatorischen Gruppe: Häkchen speichert sofort (nur Administration). */
+function GroupMembers({ groupId, label }: { groupId: string; label: string }) {
+  const { api, users } = useApp();
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.groups.members(groupId).then(setIds, (e) => notify.error('Mitglieder nicht geladen', errorMessage(e)));
+  }, [api, groupId]);
+  const toggle = async (uid: string, on: boolean) => {
+    if (!ids) return;
+    setBusy(true);
+    try {
+      setIds(await api.groups.setMembers(groupId, on ? [...ids, uid] : ids.filter((x) => x !== uid)));
+    } catch (e) {
+      notify.error('Mitglieder nicht gespeichert', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="px-3 py-2.5 bg-[var(--surface-secondary)]" data-testid="group-members">
+      <div className="text-xs font-semibold text-[var(--muted)] mb-1.5">Mitglieder von „{label}“</div>
+      {!ids ? null : (
+        <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+          {users.map((u) => (
+            <Checkbox key={u.id} label={u.displayName} checked={ids.includes(u.id)} onChange={(on) => void toggle(u.id, on)} isDisabled={busy} />
+          ))}
+        </div>
+      )}
+    </li>
   );
 }

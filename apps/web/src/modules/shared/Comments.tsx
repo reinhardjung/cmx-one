@@ -8,7 +8,7 @@ import { errorMessage } from '../../app/hooks';
  * Kommentare wie CMX Projects (Altversion): intern oder öffentlich, eigene bearbeiten/löschen, Administration alle.
  * Jede Änderung bleibt im Audit-Protokoll nachvollziehbar. Öffentliche Antworten werden mit der Mail-Integration versandt.
  */
-export function CommentsCard({ entity, entityId, perm }: { entity: CommentEntity; entityId: string; perm: 'tasks' | 'tickets' | 'projects' }) {
+export function CommentsCard({ entity, entityId, perm, canComment = true }: { entity: CommentEntity; entityId: string; perm: 'tasks' | 'tickets' | 'projects'; /** Freigabe je Eintrag: mindestens „Kommentieren“ */ canComment?: boolean }) {
   const { api, session } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -19,7 +19,7 @@ export function CommentsCard({ entity, entityId, perm }: { entity: CommentEntity
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
   const [confirm, setConfirm] = useState<RecordComment | null>(null);
-  const write = can(`${perm}.write` as never);
+  const write = can(`${perm}.write` as never) && canComment;
   const load = () => api.comments.list(entity, entityId).then(setItems, (e) => setError(errorMessage(e)));
   useEffect(() => {
     setItems(null);

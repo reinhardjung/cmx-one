@@ -101,6 +101,13 @@ import {
   transactionState,
   allocationIssues,
   allocationSummary,
+  GRANT_LEVEL_TEXT,
+  GRANT_LEVELS,
+  GRANT_RANK,
+  recordAccess,
+  type CommentEntity,
+  type GrantEntity,
+  type GrantLevel,
   isStatusLookup,
   resolveStatus,
   STATUS_CATEGORY_TEXT,
@@ -144,6 +151,8 @@ interface ResourceOpts<T extends RecordMeta, I> {
   afterTouch?: (rec: T, db: DbState) => void;
   /** Lesend berechnete Felder (wie Backend decorate) */
   decorate?: (rec: T, db: DbState) => T;
+  /** Freigaben je Eintrag (wie Backend rowAccess): eigene Zugriffsstufe, null = kein Zugriff */
+  access?: (rec: T, db: DbState) => GrantLevel | null;
   href: (t: T) => string;
 }
 
@@ -225,7 +234,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
     const rows = () => db.state.collections[o.coll] as unknown as T[];
     const text = (t: T, key: string) => (o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
-    const out = (t: T): T => redact(o.module, o.decorate ? o.decorate(structuredClone(t), db.state) : structuredClone(t));
+    const level = (t: T) => (o.access ? o.access(t, db.state) : 'manage');
+    const may = (t: T, mode: 'read' | 'comment' | 'write') => {
+      const l = level(t);
+      return !!l && GRANT_RANK[l] >= (mode === 'read' ? 1 : mode === 'comment' ? 2 : 3);
+    };
+    /** wie Backend: unsichtbar → nicht gefunden, nur lesbar → keine Berechtigung */
+    const requireAccess = (t: T, mode: 'read' | 'comment' | 'write') => {
+      if (!may(t, 'read')) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+      if (mode !== 'read' && !may(t, mode)) throw new ApiError('forbidden', mode === 'comment' ? 'Für diesen Eintrag fehlt die Freigabe zum Kommentieren.' : 'Für diesen Eintrag fehlt die Freigabe zum Bearbeiten.');
+    };
+    const out = (t: T): T => {
+      const c = o.decorate ? o.decorate(structuredClone(t), db.state) : structuredClone(t);
+      if (o.access) (c as unknown as { myAccess?: GrantLevel }).myAccess = level(t) ?? 'read';
+      return redact(o.module, c);
+    };
     const find = (id: Id) => {
       const r = rows().find((x) => x.id === id);
       if (!r) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
@@ -235,7 +258,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async list(q: ListQuery): Promise<ListResult<T>> {
         await gate(`${o.module}.read`, 'read');
         if (db.controls.empty) return { items: [], total: 0, page: 1, pageSize: q.pageSize };
-        let items = rows().filter((r) => !r.deletedAt && (q.includeArchived || !r.archived));
+        let items = rows().filter((r) => !r.deletedAt && (q.includeArchived || !r.archived) && may(r, 'read'));
         const orKeys = new Set(q.orFilters ?? []);
         const anyOf: [string, string][] = [];
         for (const [k, v] of Object.entries(q.filters ?? {})) {
@@ -259,13 +282,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async get(id) {
         await gate(`${o.module}.read`, 'read');
-        return out(find(id));
+        const r = find(id);
+        requireAccess(r, 'read');
+        return out(r);
       },
       async save(cmd) {
         await gate(`${o.module}.write`, 'write');
         return db.transaction(() => {
           const existing = cmd.id ? find(cmd.id) : null;
           if (existing && existing.deletedAt) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
+          if (existing) requireAccess(existing, 'write');
           if (existing && cmd.expectedVersion !== undefined && existing.version !== cmd.expectedVersion)
             throw new ApiError('conflict', 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.');
           const pre = [...(o.validate?.(cmd.data, existing, db.state) ?? []), ...customIssues(o.module, cmd.data)];
@@ -292,6 +318,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(`${o.module}.delete`, 'write');
         db.transaction(() => {
           const r = find(id);
+          requireAccess(r, 'write');
           if (expectedVersion !== undefined && r.version !== expectedVersion) throw new ApiError('conflict', 'Datensatz wurde inzwischen geändert.');
           r.deletedAt = now();
           r.version++;
@@ -314,6 +341,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(`${o.module}.write`, 'write');
         return db.transaction(() => {
           const r = find(id);
+          requireAccess(r, 'write');
           r.archived = archived;
           r.version++;
           audit(o.entity, id, 'archive', `${o.title(r, db.state)} ${archived ? 'archiviert' : 'aus Archiv geholt'}`);
@@ -323,6 +351,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async duplicate(id) {
         await gate(`${o.module}.write`, 'write');
         const src = find(id);
+        requireAccess(src, 'read');
         const copy = structuredClone(src) as unknown as AnyRecord;
         for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete copy[k];
         // Unterdatensätze neue IDs geben
@@ -336,11 +365,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return svc.save({ data: data as unknown as I });
       },
     };
-    entityRegistry.push({ entity: o.entity, coll: o.coll, module: o.module, title: (t) => o.title(t as unknown as T, db.state), href: (t) => o.href(t as unknown as T), searchKeys: o.searchKeys, text: (t, k) => text(t as unknown as T, k) });
+    entityRegistry.push({ entity: o.entity, coll: o.coll, module: o.module, title: (t) => o.title(t as unknown as T, db.state), href: (t) => o.href(t as unknown as T), searchKeys: o.searchKeys, text: (t, k) => text(t as unknown as T, k), may: (t, mode) => may(t as unknown as T, mode) });
     return svc;
   }
 
-  const entityRegistry: Array<{ entity: string; coll: keyof Collections; module: ModuleKey; title: (t: RecordMeta) => string; href: (t: RecordMeta) => string; searchKeys: string[]; text: (t: RecordMeta, k: string) => string }> = [];
+  const entityRegistry: Array<{ entity: string; coll: keyof Collections; module: ModuleKey; title: (t: RecordMeta) => string; href: (t: RecordMeta) => string; searchKeys: string[]; text: (t: RecordMeta, k: string) => string; may: (t: RecordMeta, mode: 'read' | 'comment' | 'write') => boolean }> = [];
 
   const lookupLabel = (st: DbState, id: Id | null | undefined) => (id ? st.lookups.find((l) => l.id === id)?.label ?? '' : '');
   /** Verknüpfte Personen einer Organisation in Ansprechpartner-Reihenfolge (erste = Hauptkontakt). */
@@ -621,6 +650,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (input.statusId && st.lookups.find((l) => l.id === input.statusId)?.type !== type) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'statusId', message: 'Ungültiger Auswahlwert.' }]);
     return resolveStatus(st.lookups, type, input, existing);
   };
+  /* Freigaben je Eintrag: gleiche Regel wie SQL record_level (contracts recordAccess) */
+  const GRANT_MODULE: Record<GrantEntity, 'projects' | 'tasks' | 'tickets'> = { project: 'projects', task: 'tasks', ticket: 'tickets' };
+  const grantTarget = (entity: GrantEntity, id: Id, mode: 'read' | 'comment') => {
+    const rec = (db.state.collections[GRANT_MODULE[entity]] as unknown as { id: Id; deletedAt: string | null; responsibleUserId: Id | null; projectId?: Id | null }[]).find((x) => x.id === id && !x.deletedAt);
+    const lvl = rec ? accessOf(db.state, entity, rec) : null;
+    if (!rec || !lvl) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+    if (mode === 'comment' && GRANT_RANK[lvl] < 2) throw new ApiError('forbidden', 'Für diesen Eintrag fehlt die Freigabe zum Kommentieren.');
+    return rec;
+  };
+  const commentAccess = (entity: CommentEntity, id: Id, mode: 'read' | 'comment') => grantTarget(entity, id, mode);
+  const groupsOf = (st: DbState, uid: Id) => Object.entries(st.groupMembers ?? {}).filter(([, ids]) => ids.includes(uid)).map(([g]) => g);
+  const accessOf = (st: DbState, entity: GrantEntity, rec: { id: Id; responsibleUserId: Id | null; projectId?: Id | null }): GrantLevel | null => {
+    const u = user();
+    const proj = entity !== 'project' && rec.projectId ? st.collections.projects.find((p) => p.id === rec.projectId) : undefined;
+    return recordAccess(u, rec, st.grants?.[`${entity}:${rec.id}`], proj ? { responsibleUserId: proj.responsibleUserId, grants: st.grants?.[`project:${proj.id}`] } : null, groupsOf(st, u.id));
+  };
   /** Status-Tabellen: Grundbedeutung Pflicht und gültig; andere Tabellen: keine (wie Backend). */
   const statusCategory = (type: string, category: unknown): string | null => {
     if (!isStatusLookup(type)) {
@@ -631,6 +676,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return category;
   };
   const projects = resource<Project, ProjectInput>({
+    access: (p, st) => accessOf(st, 'project', p),
     prepare: (p, existing, st) => statusPrepare<Project['status']>('project.status')(p, existing, st),
     entity: 'project',
     coll: 'projects',
@@ -648,6 +694,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   });
   const tasks = resource<Task, TaskInput>({
+    access: (t, st) => accessOf(st, 'task', t),
     entity: 'task',
     coll: 'tasks',
     module: 'tasks',
@@ -704,6 +751,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   });
   const tickets = resource<Ticket, TicketInput>({
+    access: (t, st) => accessOf(st, 'ticket', t),
     entity: 'ticket',
     coll: 'tickets',
     module: 'tickets',
@@ -1224,7 +1272,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async timing(id) {
         await gate('tickets.read', 'read');
         const t = db.state.collections.tickets.find((x) => x.id === id && !x.deletedAt);
-        if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+        if (!t || !accessOf(db.state, 'ticket', t)) throw new ApiError('not_found', 'Ticket nicht gefunden.');
         const h = structuredClone(ticketHistory(db.state, t));
         db.persist();
         return ticketTiming(t.createdAt, h, t.timeSpentMinutes, now());
@@ -1240,6 +1288,48 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const r = parsePublicSshKey(cmd.data.publicKey);
         const fp = 'error' in r ? '' : await sshFingerprint(r.body);
         return sshKeysBase.save({ ...cmd, data: { ...cmd.data, fingerprint: fp } as typeof cmd.data });
+      },
+    },
+    grants: {
+      async list(entity, id) {
+        await gate(`${GRANT_MODULE[entity]}.read`, 'read');
+        grantTarget(entity, id, 'read');
+        return structuredClone(db.state.grants?.[`${entity}:${id}`] ?? []);
+      },
+      async set(entity, id, grants) {
+        await gate(`${GRANT_MODULE[entity]}.write`, 'write');
+        return db.transaction(() => {
+          const rec = grantTarget(entity, id, 'read');
+          if (accessOf(db.state, entity, rec) !== 'manage') throw new ApiError('forbidden', 'Freigaben ändern verlangt die Stufe „Verwalten“.');
+          if (grants.length > 200) throw new ApiError('validation', 'Höchstens 200 Freigaben.');
+          if (new Set(grants.map((g) => `${g.subjectType}:${g.subjectId}`)).size !== grants.length) throw new ApiError('validation', 'Jeder Benutzer und jede Gruppe nur einmal.');
+          for (const g of grants) {
+            if (!GRANT_LEVELS.includes(g.level)) throw new ApiError('validation', 'Ungültige Freigabe.');
+            if (g.subjectType === 'user' ? !users.some((u) => u.id === g.subjectId) : !db.state.lookups.some((l) => l.id === g.subjectId && l.type === 'project.group')) throw new ApiError('validation', g.subjectType === 'user' ? 'Benutzer nicht gefunden.' : 'Gruppe nicht gefunden.');
+          }
+          db.state.grants = { ...(db.state.grants ?? {}), [`${entity}:${id}`]: structuredClone(grants) };
+          audit(entity, id, 'update', grants.length ? `Freigaben geändert: ${grants.map((g) => `${g.subjectType === 'group' ? 'Gruppe' : 'Benutzer'} ${GRANT_LEVEL_TEXT[g.level]}`).join(', ')}` : 'Freigaben entfernt (für alle sichtbar)');
+          return structuredClone(grants);
+        });
+      },
+    },
+    groups: {
+      async members(groupId) {
+        await gate('projects.read', 'read');
+        if (!db.state.lookups.some((l) => l.id === groupId && l.type === 'project.group')) throw new ApiError('not_found', 'Gruppe nicht gefunden.');
+        return [...(db.state.groupMembers?.[groupId] ?? [])].sort();
+      },
+      async setMembers(groupId, userIds) {
+        await gate('settings.manage', 'write');
+        return db.transaction(() => {
+          const g = db.state.lookups.find((l) => l.id === groupId && l.type === 'project.group');
+          if (!g) throw new ApiError('not_found', 'Gruppe nicht gefunden.');
+          const ids = [...new Set(userIds)];
+          if (ids.some((id) => !users.some((u) => u.id === id))) throw new ApiError('validation', 'Benutzer nicht gefunden.');
+          db.state.groupMembers = { ...(db.state.groupMembers ?? {}), [groupId]: ids };
+          audit('lookup', groupId, 'update', `Gruppe „${g.label}“: ${ids.length} Mitglieder`);
+          return [...ids].sort();
+        });
       },
     },
     lookups: {
@@ -1417,6 +1507,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     comments: {
       async list(entity, entityId) {
         await gate(`${COMMENT_MODULE[entity]}.read`, 'read');
+        commentAccess(entity, entityId, 'read');
         return structuredClone((db.state.comments ?? []).filter((c) => c.entity === entity && c.entityId === entityId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       },
       async add(entity, entityId, text, visibility) {
@@ -1424,6 +1515,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
         const coll = db.state.collections[COMMENT_MODULE[entity]] as unknown as { id: string; deletedAt: string | null }[];
         if (!coll.some((x) => x.id === entityId && !x.deletedAt)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+        commentAccess(entity, entityId, 'comment');
         const u = user();
         const c: RecordComment = { id: uuid(), entity, entityId, authorUserId: u.id, authorName: u.displayName, createdAt: now(), editedAt: null, text, visibility };
         db.transaction(() => {
@@ -1436,6 +1528,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const c = (db.state.comments ?? []).find((x) => x.id === id);
         if (!c) throw new ApiError('not_found', 'Kommentar nicht gefunden.');
         await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
+        commentAccess(c.entity, c.entityId, 'comment');
         if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
         if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
         db.transaction(() => {
@@ -1466,7 +1559,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!can(u, `${e.module}.read`)) continue;
         if (e.entity === 'handover' || e.entity === 'device' || e.entity === 'transaction' || e.entity === 'bankaccount') continue;
         for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) {
-          if (r.deletedAt) continue;
+          if (r.deletedAt || !e.may(r, 'read')) continue;
           if (e.searchKeys.some((k) => e.text(r, k).includes(s))) {
             hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: ENTITY_LABEL[e.entity] ?? e.entity, href: e.href(r) });
             if (hits.length >= 30) return hits;

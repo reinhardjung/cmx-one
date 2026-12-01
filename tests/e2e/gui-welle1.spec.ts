@@ -1199,3 +1199,27 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   const col = page.getByTestId('kanban').getByRole('listitem').filter({ hasText: 'Review' }).first();
   await expect(col.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
 });
+
+test('Altversion: Freigaben je Projekt an Gruppe vergeben, Gruppenmitglieder pflegen', async ({ page }) => {
+  await boot(page, 'projects/00000000-0006-4000-8000-000000000001?module=projects');
+  await expect(page.getByTestId('project-editor')).toBeVisible();
+  const card = page.getByTestId('grants-card');
+  await expect(card.getByTestId('grants-open')).toBeVisible();
+  await selectOption(page, 'grant-add', 'Gruppe Kundenprojekte');
+  await expect(card.getByTestId('grant-row')).toHaveCount(1);
+  await selectOption(page, 'grant-level', 'Kommentieren');
+  await card.getByTestId('grants-save').click();
+  await expect(page.getByText('Freigaben gespeichert')).toBeVisible();
+  await expect(card.getByTestId('grants-save')).toHaveCount(0);
+  // Gruppenmitglieder in den Nachschlagetabellen
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-type-project.group').click();
+  await dlg.getByTestId('lookup-members').first().click();
+  const members = dlg.getByTestId('group-members');
+  await members.getByText('Testbenutzer').click();
+  await expect(members.getByRole('checkbox', { name: 'Testbenutzer' })).toBeChecked();
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+  await page.reload();
+  await expect(page.getByTestId('grants-card').getByTestId('grant-row')).toHaveCount(1);
+});

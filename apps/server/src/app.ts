@@ -9,6 +9,7 @@ import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, 
 import { registerAuthRoutes } from './routes/auth';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
+import { registerGrantRoutes } from './routes/grants';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -36,6 +37,7 @@ export function createApp(deps: AppDeps) {
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
   registerCommentRoutes(router, deps);
+  registerGrantRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

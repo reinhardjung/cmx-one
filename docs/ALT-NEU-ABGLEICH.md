@@ -79,7 +79,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 5.1 | Kommentare (intern/öffentlich), bearbeiten/löschen mit Audit | A | ☑ (Aufgaben, Tickets, Projekte) |
 | 5.2 | Zeiterfassung mit Korrektur | A | ☑ Zeitbuchungen je Aufgabe |
 | 5.3 | Abhängigkeiten, Unteraufgaben, Meilensteine, Durchlauf-/Wartezeit | A | ☑ 0024 (Tickets: Statushistorie, Durchlauf-/Wartezeit getrennt von Arbeitszeit) |
-| 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ◐ 0033 Status ☑ (Projekt-/Aufgaben-/Ticketstatus als Nachschlagetabellen mit fester Grundbedeutung; Reiter, Kanban, Editor, Filter folgen; Grundbedeutung verwendeter Status gesperrt); Gruppen-Mitglieder und Freigaben je Eintrag offen |
+| 5.4 | Konfigurierbare Status, organisatorische Gruppen, Berechtigungen je Eintrag | A | ☑ 0033/0034 (Status als Nachschlagetabellen mit Grundbedeutung; Projektgruppen mit Mitgliedern; Freigaben Lesen/Kommentieren/Bearbeiten/Verwalten an Benutzer oder Gruppen je Projekt/Aufgabe/Ticket, Aufgaben/Tickets erben vom Projekt, ohne Freigaben offen wie bisher, Administration und Verantwortliche immer; gilt für Listen, Suche, Kommentare, Papierkorb) |
 | 5.5 | Dateien aus CMX Files verknüpfen | A | ☑ (vorhandene Datei suchen und verknüpfen in allen Datensatz-Dateikarten, Upload mit Verknüpfung) |
 | 5.6 | Filter Benutzer/Priorität/Fälligkeit/Erstellung/Änderung, Archiv anzeigen | A | ☑ (Filter Verantwortlich/Priorität/Fälligkeit/Projekt, Spalten Erstellt/Letzte Änderung; „Archiv anzeigen“ in allen Listen) |
 | 5.7 | Ticket-E-Mail-Eingang, öffentliche Kundenantwort per E-Mail | I | ☐ |

@@ -7,7 +7,7 @@ import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords,
 import { decField } from '../auth/keys';
 import type { Actor, EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import { contactNameSql, contacts, credentials, ENTITIES } from '../entities';
+import { contactNameSql, contacts, credentials, ENTITIES, tickets } from '../entities';
 import type { Req, Router } from '../http/http';
 
 export function parseListQuery(qs: URLSearchParams): ListQuery {
@@ -170,6 +170,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     const id = validId(req.params.id!);
     const t = (await db.query('SELECT created_at, updated_at, status, time_spent_minutes, now() AS now FROM ticket WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
     if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+    await checkRowAccess(db, tickets as never, id, actor, 'read');
     const iso = (d: Date) => new Date(d).toISOString();
     let h = (await db.query('SELECT status, at FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at, seq', [id])).rows.map((x) => ({ status: x.status, at: iso(x.at) }));
     // ohne Historie (z. B. direkt eingespielte Daten): wie Migration 0024 – offen ab Erstellung, aktueller Status ab letzter Änderung

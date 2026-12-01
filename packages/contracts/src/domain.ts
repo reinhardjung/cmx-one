@@ -646,6 +646,8 @@ export interface Project extends RecordMeta {
   status: ProjectStatus;
   /** Altversion: konfigurierter Status (Nachschlagetabelle „Projektstatus“). */
   statusId?: Id | null;
+  /** Nur lesend: eigene Zugriffsstufe (Freigaben je Eintrag) */
+  myAccess?: GrantLevel;
   progress: number;
   startDate: IsoDate | null;
   dueDate: IsoDate | null;
@@ -687,6 +689,8 @@ export interface Task extends RecordMeta {
   status: TaskStatus;
   /** Altversion: konfigurierter Status (Nachschlagetabelle „Aufgabenstatus“). */
   statusId?: Id | null;
+  /** Nur lesend: eigene Zugriffsstufe (Freigaben je Eintrag) */
+  myAccess?: GrantLevel;
   priority: Priority;
   projectId: Id | null;
   startDate: IsoDate | null;
@@ -713,6 +717,8 @@ export interface Ticket extends RecordMeta {
   status: TicketStatus;
   /** Altversion: konfigurierter Status (Nachschlagetabelle „Ticketstatus“). */
   statusId?: Id | null;
+  /** Nur lesend: eigene Zugriffsstufe (Freigaben je Eintrag) */
+  myAccess?: GrantLevel;
   priority: Priority;
   contactId: Id | null;
   projectId: Id | null;
@@ -968,3 +974,40 @@ export interface TrashEntry {
   deletedAt: IsoDateTime;
 }
 
+
+/* =========================================================================================
+ * Freigaben je Eintrag (Altversion CMX Projects)
+ * ======================================================================================= */
+
+export type GrantLevel = 'read' | 'comment' | 'edit' | 'manage';
+export const GRANT_RANK: Record<GrantLevel, number> = { read: 1, comment: 2, edit: 3, manage: 4 };
+export const GRANT_LEVELS: GrantLevel[] = ['read', 'comment', 'edit', 'manage'];
+export type GrantEntity = 'project' | 'task' | 'ticket';
+/** Freigabe an einen Benutzer oder eine organisatorische Gruppe (Nachschlagetabelle „Projektgruppen“). */
+export interface RecordGrant {
+  subjectType: 'user' | 'group';
+  subjectId: Id;
+  level: GrantLevel;
+}
+const rankLevel = (n: number): GrantLevel | null => (n >= 4 ? 'manage' : n === 3 ? 'edit' : n === 2 ? 'comment' : n === 1 ? 'read' : null);
+
+/**
+ * Zugriffsstufe eines Benutzers (gleiche Regel wie die SQL-Funktion record_level):
+ * Administration und Verantwortliche (auch des Projekts) → verwalten; ohne Freigaben in der Kette Projekt → Eintrag
+ * offen (verwalten); sonst höchste Stufe aus eigenen und Projekt-Freigaben (Benutzer oder Gruppenmitgliedschaft).
+ */
+export function recordAccess(
+  user: { id: Id; role: string },
+  rec: { responsibleUserId: Id | null },
+  own: RecordGrant[] | undefined,
+  project: { responsibleUserId: Id | null; grants: RecordGrant[] | undefined } | null,
+  groupsOfUser: Id[],
+): GrantLevel | null {
+  if (user.role === 'admin' || rec.responsibleUserId === user.id || project?.responsibleUserId === user.id) return 'manage';
+  const level = (list: RecordGrant[] | undefined) =>
+    !list?.length ? null : Math.max(0, ...list.filter((g) => (g.subjectType === 'user' ? g.subjectId === user.id : groupsOfUser.includes(g.subjectId))).map((g) => GRANT_RANK[g.level]));
+  const a = level(own);
+  const b = level(project?.grants);
+  if (a === null && b === null) return 'manage';
+  return rankLevel(Math.max(a ?? 0, b ?? 0));
+}

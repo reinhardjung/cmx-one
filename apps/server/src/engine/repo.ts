@@ -366,7 +366,7 @@ async function decryptSecrets(tx: Tx, recordId: string, actor: Actor, previous: 
 }
 
 /** Datensatzrecht als SQL-Bedingung (mit gebundenem Parameter für den Benutzer) oder null. */
-export function accessSql(def: EntityDef<never, never>, actor: Actor, mode: 'read' | 'write', params: unknown[]): string | null {
+export function accessSql(def: EntityDef<never, never>, actor: Actor, mode: 'read' | 'write' | 'comment', params: unknown[]): string | null {
   const cond = def.rowAccess?.(actor, mode);
   if (!cond) return null;
   params.push(actor.user.id);
@@ -374,14 +374,17 @@ export function accessSql(def: EntityDef<never, never>, actor: Actor, mode: 'rea
 }
 
 /** Prüft Sicht- und ggf. Schreibrecht auf einen Datensatz: unsichtbar → 404, nur lesbar → 403. */
-export async function checkRowAccess(qx: Queryable, def: EntityDef<never, never>, id: string, actor: Actor, mode: 'read' | 'write'): Promise<void> {
+export async function checkRowAccess(qx: Queryable, def: EntityDef<never, never>, id: string, actor: Actor, mode: 'read' | 'write' | 'comment'): Promise<void> {
   if (!def.rowAccess) return;
-  for (const m of mode === 'write' ? (['read', 'write'] as const) : (['read'] as const)) {
+  for (const m of mode === 'read' ? (['read'] as const) : (['read', mode] as const)) {
     const params: unknown[] = [id];
     const cond = accessSql(def, actor, m, params);
     if (!cond) continue;
     const r = await qx.query(`SELECT 1 FROM ${q(def.table)} t WHERE t.id = $1 AND ${cond}`, params);
-    if (!r.rowCount) throw m === 'read' ? new ApiError('not_found', 'Datensatz nicht gefunden.') : new ApiError('forbidden', 'Nur der Besitzer darf diesen Datensatz ändern.');
+    if (!r.rowCount)
+      throw m === 'read'
+        ? new ApiError('not_found', 'Datensatz nicht gefunden.')
+        : new ApiError('forbidden', def.entity === 'credential' ? 'Nur der Besitzer darf diesen Datensatz ändern.' : m === 'comment' ? 'Für diesen Eintrag fehlt die Freigabe zum Kommentieren.' : 'Für diesen Eintrag fehlt die Freigabe zum Bearbeiten.');
   }
 }
 

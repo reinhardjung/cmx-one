@@ -1,5 +1,7 @@
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
+  GrantEntity,
+  RecordGrant,
   Article,
   ArticleInput,
   BackupOverview,
@@ -158,6 +160,16 @@ export interface CmxApi {
   snippets: ResourceService<Snippet, SnippetInput>;
   sshKeys: ResourceService<SshPublicKey, SshPublicKeyInput>;
 
+  /** Altversion CMX Projects: Freigaben je Projekt, Aufgabe oder Ticket (Verwalten-Stufe oder Administration). */
+  grants: {
+    list(entity: GrantEntity, id: Id): Promise<RecordGrant[]>;
+    set(entity: GrantEntity, id: Id, grants: RecordGrant[]): Promise<RecordGrant[]>;
+  };
+  /** Mitglieder der organisatorischen Gruppen (Nachschlagetabelle „Projektgruppen“), nur Administration ändert. */
+  groups: {
+    members(groupId: Id): Promise<Id[]>;
+    setMembers(groupId: Id, userIds: Id[]): Promise<Id[]>;
+  };
   lookups: {
     list(type: LookupType): Promise<LookupValue[]>;
     all(): Promise<LookupValue[]>;

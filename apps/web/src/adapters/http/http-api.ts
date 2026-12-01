@@ -217,6 +217,14 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     instances: resource('instances'),
     snippets: resource('snippets'),
     sshKeys: resource('ssh-keys'),
+    grants: {
+      list: (entity, id) => call('GET', `/grants/${entity}/${id}`),
+      set: (entity, id, grants) => call('PUT', `/grants/${entity}/${id}`, { grants }),
+    },
+    groups: {
+      members: (groupId) => call('GET', `/project-groups/${groupId}/members`),
+      setMembers: (groupId, userIds) => call('PUT', `/project-groups/${groupId}/members`, { userIds }),
+    },
     lookups: {
       list: (type) => call('GET', `/lookups?type=${encodeURIComponent(type)}`),
       all: () => call('GET', '/lookups'),

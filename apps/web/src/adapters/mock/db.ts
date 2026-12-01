@@ -70,6 +70,10 @@ export interface DbState {
   orgPeople?: Record<string, string[]>;
   /** Statushistorie je Ticket (Durchlauf-/Wartezeit wie Backend) */
   ticketHistory?: Record<string, TicketStatusChange[]>;
+  /** Freigaben je Eintrag, Schlüssel „entity:id“ (Altversion CMX Projects) */
+  grants?: Record<string, import('@cmx/contracts').RecordGrant[]>;
+  /** Mitglieder der organisatorischen Gruppen */
+  groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
   counters: { inventory: number; receipt: Record<string, number> };
