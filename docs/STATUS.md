@@ -10,7 +10,7 @@ Stand: 27.11.2026. Kein Deployment, keine produktiven Systeme berührt.
 | 3 Frontend Edition | **abgeschlossen für bestätigte Anforderungen**; Platzhalter für unspezifizierte Bereiche | 21 Funktions-E2E-, 48 visuelle Tests bestanden |
 | 4 Backend/PostgreSQL | **abgeschlossen** (Node.js + pg, SQL-Migrationen, alle Ressourcen, CAMT) | `apps/server`, `docs/phase-4/bericht.md` |
 | 5 Pocket ID + Sicherheit | **abgeschlossen** (OIDC + PKCE, zentrale Abmeldung, Back-Channel-Widerruf, Tresor und Zugangsdaten nach O10/O14) | `docs/phase-5/bericht.md` |
-| 6 Integrationen | wartet; alle Dienste klar als simuliert gekennzeichnet | – |
+| 6 Integrationen | **läuft**: E-Mail-Versand der Belege (SMTP, 3.5) umgesetzt; übrige Dienste simuliert | `docs/ALT-NEU-ABGLEICH.md` |
 | 7 Infrastruktur | wartet; benötigt autorisierte isolierte Zielumgebung | – |
 
 ## Prüfungen (zuletzt ausgeführt, 27.11.2026)

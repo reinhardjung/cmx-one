@@ -64,6 +64,10 @@ export interface DbState {
   camtImports: CamtImport[];
   /** PDF-Signatur (Mock): Zertifikat und Schlüssel nur im lokalen Testspeicher */
   signing?: { certB64: string; keyB64: string; enabled: boolean; subject: string; serial: string; notBefore: string; notAfter: string; fingerprint: string; createdAt: string };
+  /** E-Mail-Versand (Mock): Einstellungen je Benutzer ohne Passwort, Versandaufträge ohne PDF-Inhalt (Übergabe simuliert) */
+  mail?: Record<string, Omit<import('@cmx/contracts').MailSettings, 'configured'>>;
+  deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string })[];
+  deliveryRules?: (import('@cmx/contracts').DeliveryRule & { userId: string })[];
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

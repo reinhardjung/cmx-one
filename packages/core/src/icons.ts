@@ -6,6 +6,7 @@ export {
   Activity,
   AlertTriangle,
   Archive,
+  Paperclip,
   ArrowDown,
   ArrowLeft,
   ArrowRight,

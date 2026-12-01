@@ -1276,3 +1276,50 @@ test('Altversion: Beleg-PDF mit eigenem Zertifikat signiert (Einstellungen → B
   await page.getByTestId('signing-enabled').getByText('Beleg-PDFs signieren').click();
   await expect(page.getByText('Signatur ausgeschaltet')).toBeVisible();
 });
+
+test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigter Auftrag, Historie, Versandplan)', async ({ page }) => {
+  await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
+  await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  // Einstellungen → Belege → Persönlicher E-Mail-Versand (Passwort wird nie angezeigt)
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Belege' }).click();
+  const box = page.getByTestId('mail-settings');
+  await box.getByLabel('SMTP-Server').fill('mail.example.invalid');
+  await box.getByLabel('Absender-E-Mail').fill('buchhaltung@example.invalid');
+  await box.getByLabel('SMTP-Benutzername').fill('buchhaltung');
+  await box.getByTestId('smtp-password').fill('Smtp-Geheim-1');
+  await box.getByTestId('smtp-save').click();
+  await expect(page.getByText('Versandeinstellungen gespeichert')).toBeVisible();
+  await expect(box.getByTestId('smtp-password')).toHaveValue('');
+  await expect(box.getByTestId('smtp-password')).toHaveAttribute('placeholder', /Gespeichert/);
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+
+  // Versand: genau ein Empfänger, ausdrückliche Bestätigung, zusätzlicher Anhang
+  await page.getByTestId('receipt-send').click();
+  const dlg = page.getByTestId('send-dialog');
+  await expect(dlg.getByTestId('send-not-configured')).toHaveCount(0);
+  await dlg.getByTestId('send-to').fill('kunde@example.invalid');
+  await expect(dlg.getByTestId('send-submit')).toBeDisabled();
+  await dlg.getByTestId('send-attach-input').setInputFiles({ name: 'AGB.txt', mimeType: 'text/plain', buffer: Buffer.from('AGB') });
+  await expect(dlg.getByTestId('send-attachment')).toHaveText(/AGB\.txt/);
+  await dlg.getByText('Empfänger, Inhalt, PDF und Anhänge geprüft').click();
+  await dlg.getByTestId('send-submit').click();
+  await expect(dlg.getByTestId('send-result')).toHaveText(/An SMTP übergeben|Eingeplant/);
+  const item = dlg.getByTestId('delivery-item').first();
+  await expect(item).toContainText('kunde@example.invalid');
+  await expect(item).toContainText('AGB.txt');
+  await expect(item).toContainText('.pdf');
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+
+  // Versandplan: dieses PDF wiederholt versenden, danach stoppen
+  await page.getByTestId('delivery-rule-edit').click();
+  const rd = page.getByTestId('rule-dialog');
+  await rd.getByTestId('rule-to').fill('kunde@example.invalid');
+  await rd.getByText('Dauerhaften erneuten Versand desselben PDFs').click();
+  await rd.getByTestId('rule-save').click();
+  await expect(page.getByTestId('delivery-rule-summary')).toContainText('Monatlich · 09:00');
+  await expect(page.getByTestId('delivery-rule-summary')).toContainText('kunde@example.invalid');
+  await expect(page.getByTestId('delivery-rule')).toContainText('Nächster Termin');
+  await page.getByTestId('delivery-rule-stop').click();
+  await expect(page.getByTestId('delivery-rule')).toContainText('Kein wiederkehrender Versand aktiviert.');
+});

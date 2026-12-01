@@ -580,7 +580,7 @@ export function contractSuite(make: () => Promise<Harness>) {
   describe('Freigaben je Eintrag und organisatorische Gruppen (Altversion CMX Projects)', () => {
     const strip = <T extends { id: string }>(t: T) => {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, myAccess: _m, ...data } = t as unknown as Record<string, unknown>;
-      return data as never;
+      return data as unknown as Omit<T, 'id' | 'version' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy' | 'deletedAt' | 'archived' | 'myAccess'>;
     };
     const projectData = (name: string) => ({ name, description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] }) as never;
     it('Freigabe an Gruppe: unsichtbar ohne Mitgliedschaft, Stufen lesen/kommentieren/bearbeiten/verwalten, Aufgaben erben', async () => {

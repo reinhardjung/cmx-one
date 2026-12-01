@@ -4,6 +4,8 @@ import { createApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import { migrate } from './db/migrate';
 import { createPool } from './db/pool';
+import { KeyRing } from './auth/keys';
+import { startDeliveryWorker } from './mail/delivery';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -32,7 +34,10 @@ async function main(): Promise<void> {
   const app = createApp({ db, config });
   const server = createServer({ requestTimeout: 120_000, headersTimeout: 30_000 }, (req, res) => void app(req, res));
   server.listen(config.port, config.host, () => console.log(`[http] CMX One API ${__CMX_VERSION__} auf http://${config.host}:${config.port} (${config.env})`));
+  // Versandaufträge (E-Mail) im selben Prozess, ohne zusätzlichen Dienst
+  const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, new KeyRing(config.instanceKey), (m) => console.log(m));
   const stop = () => {
+    stopWorker();
     server.close(() => void db.end().then(() => process.exit(0)));
     setTimeout(() => process.exit(1), 10_000).unref();
   };

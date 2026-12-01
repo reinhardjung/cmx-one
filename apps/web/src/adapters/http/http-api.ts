@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type ApiErrorCode, type CmxApi, type FileRecord, type ListQuery, type ResourceService, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
+import { ApiError, type ApiErrorCode, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -222,6 +222,17 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     instances: resource('instances'),
     snippets: resource('snippets'),
     sshKeys: resource('ssh-keys'),
+    mail: {
+      settings: () => call('GET', '/mail/settings'),
+      saveSettings: (input) => call('PUT', '/mail/settings', input),
+    },
+    deliveries: {
+      list: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/deliveries`),
+      send: (cmd) => call('POST', `/receipts/${encodeURIComponent(cmd.receiptId)}/deliveries`, cmd),
+      cancel: (id) => call('POST', `/deliveries/${encodeURIComponent(id)}/cancel`, {}),
+      rule: async (receiptId) => (await call<{ rule: DeliveryRule | null }>('GET', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`)).rule,
+      saveRule: (receiptId, input) => call('PUT', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`, input),
+    },
     signing: {
       status: () => call('GET', '/signing'),
       renew: () => call('POST', '/signing/certificate', {}),

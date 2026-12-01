@@ -1,4 +1,5 @@
 import type { VaultE2ESetup } from './vault-e2e';
+import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
   SigningStatus,
@@ -177,6 +178,20 @@ export interface CmxApi {
     renew(): Promise<SigningStatus>;
     setEnabled(enabled: boolean): Promise<SigningStatus>;
     sign(pdf: Uint8Array, info: { reason: string; fileName: string }): Promise<Uint8Array>;
+  };
+  /** Altversion „Beleg per E-Mail versenden“: persönliche SMTP-Einstellungen (Passwort nur schreibbar). */
+  mail: {
+    settings(): Promise<MailSettings>;
+    saveSettings(input: MailSettingsInput): Promise<MailSettings>;
+  };
+  /** Bestätigte Versandaufträge (eingefrorenes PDF) und Versandplan je Beleg; sichtbar nur für den Auftraggeber. */
+  deliveries: {
+    list(receiptId: Id): Promise<ReceiptDelivery[]>;
+    send(cmd: SendReceiptCommand): Promise<ReceiptDelivery>;
+    /** nur eingeplante, noch nicht übergebene Aufträge */
+    cancel(id: Id): Promise<ReceiptDelivery>;
+    rule(receiptId: Id): Promise<DeliveryRule | null>;
+    saveRule(receiptId: Id, input: DeliveryRuleInput): Promise<DeliveryRule>;
   };
   /** Altversion CMX Projects: Freigaben je Projekt, Aufgabe oder Ticket (Verwalten-Stufe oder Administration). */
   grants: {

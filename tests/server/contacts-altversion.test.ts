@@ -118,7 +118,7 @@ describe('Zahlungen: Rückbuchung (Altversion)', () => {
     const c = new Client(s.url);
     await c.login();
     const api = c.api();
-    const base = { bankAccountId: null, bookingDate: '2026-11-20', currency: 'CHF', reference: '', receiptId: null, externalRef: '', camtImportId: null, reversalOfId: null };
+    const base = { bankAccountId: null, bookingDate: '2026-11-20', currency: 'CHF', reference: '', receiptId: null, externalRef: '', camtImportId: null, reversalOfId: null, allocations: [] };
     const orig = await api.transactions.save({ data: { ...base, amount: 250, counterparty: 'Original AG' } });
     await expect(api.transactions.save({ data: { ...base, amount: 250, counterparty: 'Falsch', reversalOfId: orig.id } })).rejects.toThrow();
     const rev = await api.transactions.save({ data: { ...base, amount: -250, counterparty: 'Storno AG', reversalOfId: orig.id } });

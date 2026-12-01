@@ -2,6 +2,7 @@ import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel,
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
+import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -105,6 +106,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <ModuleCurrencyEditor module="receipts" manage={manage} />
             <ReceiptPrintEditor manage={manage} />
             <SigningSettings manage={manage} />
+            <MailSettingsPanel />
           </div>
         ) : tab === 'articles' ? (
           <div className="space-y-5">

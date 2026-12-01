@@ -4,6 +4,16 @@
  */
 import {
   ApiError,
+  DELIVERY_STATE_TEXT,
+  localToUtc,
+  mailSettingsIssues,
+  nextOccurrence,
+  ruleIssues,
+  sendIssues,
+  type DeliveryRule,
+  type DeliveryState,
+  type MailSettings,
+  type ReceiptDelivery,
   allowedOrUnchanged,
   ORIGINAL_RECEIPT_MIME,
   RECEIPT_ORIGIN_TEXT,
@@ -660,6 +670,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (input.statusId && st.lookups.find((l) => l.id === input.statusId)?.type !== type) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'statusId', message: 'Ungültiger Auswahlwert.' }]);
     return resolveStatus(st.lookups, type, input, existing);
   };
+  /* E-Mail-Versand (Mock) */
+  const mailSettingsOf = (uid: Id): MailSettings => {
+    const m = db.state.mail?.[uid];
+    if (!m) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Zurich', version: 0, configured: false };
+    return { ...m, configured: !!(m.smtpHost && m.fromAddress) };
+  };
+  const requireMail = () => {
+    if (!mailSettingsOf(user().id).configured) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+  };
+  const deliveryTarget = (receiptId: Id, version: number) => {
+    const r = db.state.collections.receipts.find((x) => x.id === receiptId && !x.deletedAt);
+    if (!r) throw new ApiError('not_found', 'Beleg nicht gefunden.');
+    if (r.archived) throw new ApiError('validation', 'Archivierte Belege werden nicht versendet.');
+    if (r.version !== version) throw new ApiError('conflict', 'Der Beleg wurde inzwischen geändert. Bitte speichern bzw. neu laden und das PDF erneut prüfen.');
+  };
+  const publicDelivery = ({ userId: _u, requestId: _r, fingerprint: _f, ...d }: NonNullable<DbState['deliveries']>[number]): ReceiptDelivery => ({ ...d });
+  const publicRule = ({ userId: _u, ...r }: NonNullable<DbState['deliveryRules']>[number]): DeliveryRule => ({ ...r });
   /* PDF-Signatur (Mock): WebCrypto statt Node-Crypto, gleiche Zertifikats-/CMS-/PDF-Logik aus contracts */
   const webCrypto = (key: CryptoKey): SignCrypto => ({
     sha256: async (d) => new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', d as BufferSource)),
@@ -1354,6 +1381,112 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const r = parsePublicSshKey(cmd.data.publicKey);
         const fp = 'error' in r ? '' : await sshFingerprint(r.body);
         return sshKeysBase.save({ ...cmd, data: { ...cmd.data, fingerprint: fp } as typeof cmd.data });
+      },
+    },
+    /* E-Mail-Versand: gleiche Prüfungen wie das Backend; die SMTP-Übergabe ist simuliert (sofort „An SMTP übergeben“). */
+    mail: {
+      async settings() {
+        await gate('receipts.read', 'read');
+        return mailSettingsOf(user().id);
+      },
+      async saveSettings(input) {
+        await gate('receipts.write', 'write');
+        const issues = mailSettingsIssues(input);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const cur = db.state.mail?.[user().id];
+        if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Die Versandeinstellungen wurden inzwischen geändert. Bitte neu laden.');
+        db.transaction(() => {
+          db.state.mail = { ...(db.state.mail ?? {}) };
+          db.state.mail[user().id] = {
+            smtpHost: input.smtpHost.trim(),
+            smtpPort: input.smtpPort,
+            smtpTls: input.smtpTls,
+            fromAddress: input.fromAddress.trim(),
+            fromName: input.fromName.trim(),
+            smtpUser: input.smtpUser,
+            timezone: input.timezone,
+            passwordConfigured: input.password ? true : input.clearPassword ? false : !!cur?.passwordConfigured,
+            version: (cur?.version ?? 0) + 1,
+          };
+          audit('settings', user().id, cur ? 'update' : 'create', `E-Mail-Versand eingerichtet (${input.smtpHost || 'ohne Server'})`);
+        });
+        return mailSettingsOf(user().id);
+      },
+    },
+    deliveries: {
+      async list(receiptId) {
+        await gate('receipts.read', 'read');
+        return (db.state.deliveries ?? []).filter((d) => d.userId === user().id && d.receiptId === receiptId).map(publicDelivery);
+      },
+      async send(cmd) {
+        await gate('receipts.write', 'write');
+        const issues = sendIssues({ ...cmd, to: cmd.to.trim() });
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const fingerprint = JSON.stringify([cmd.receiptId, cmd.receiptVersion, cmd.to.trim(), cmd.subject, cmd.body, cmd.sendLocal ?? null, cmd.timezone ?? null, cmd.pdf.content.length, cmd.attachments.map((a) => [a.name, a.content.length])]);
+        const prev = (db.state.deliveries ?? []).find((d) => d.userId === user().id && d.requestId === cmd.requestId);
+        if (prev) {
+          if (prev.fingerprint !== fingerprint) throw new ApiError('conflict', 'Diese Versandanfrage wurde bereits mit anderem Inhalt gestellt.');
+          return publicDelivery(prev);
+        }
+        deliveryTarget(cmd.receiptId, cmd.receiptVersion);
+        requireMail();
+        const at = cmd.sendLocal ? localToUtc(cmd.sendLocal.slice(0, 10), cmd.sendLocal.slice(11), cmd.timezone!, true)! : null;
+        if (at && at.getTime() < Date.now() - 60_000) throw new ApiError('validation', 'Der Versandtermin liegt in der Vergangenheit.', [{ field: 'sendLocal', message: 'Termin in der Zukunft wählen.' }]);
+        const d = {
+          id: uuid(), userId: user().id, requestId: cmd.requestId, fingerprint, receiptId: cmd.receiptId, receiptVersion: cmd.receiptVersion, recipient: cmd.to.trim(), subject: cmd.subject, body: cmd.body,
+          pdfName: cmd.pdf.name, attachments: cmd.attachments.map((a) => a.name), state: (at ? 'pending' : 'accepted') as DeliveryState, scheduledAt: at?.toISOString() ?? null, acceptedAt: at ? null : now(), createdAt: now(), attempts: at ? 0 : 1, error: '', ruleId: null,
+        };
+        db.transaction(() => {
+          db.state.deliveries = [d, ...(db.state.deliveries ?? [])];
+          audit('receipt', cmd.receiptId, 'export', `Versand ${at ? 'eingeplant' : 'beauftragt'} an ${d.recipient}: ${d.subject}`);
+        });
+        return publicDelivery(d);
+      },
+      async cancel(id) {
+        await gate('receipts.write', 'write');
+        const d = (db.state.deliveries ?? []).find((x) => x.id === id && x.userId === user().id);
+        if (!d) throw new ApiError('not_found', 'Versandauftrag nicht gefunden.');
+        if (d.state !== 'pending') throw new ApiError('conflict', `Nicht mehr abbrechbar (${DELIVERY_STATE_TEXT[d.state]}).`);
+        db.transaction(() => {
+          d.state = 'cancelled';
+          audit('receipt', d.receiptId, 'update', 'Eingeplanten Versand abgebrochen');
+        });
+        return publicDelivery(d);
+      },
+      async rule(receiptId) {
+        await gate('receipts.read', 'read');
+        const r = (db.state.deliveryRules ?? []).find((x) => x.userId === user().id && x.receiptId === receiptId);
+        return r ? publicRule(r) : null;
+      },
+      async saveRule(receiptId, input) {
+        await gate('receipts.write', 'write');
+        const issues = ruleIssues({ ...input, to: input.to.trim() });
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const list = db.state.deliveryRules ?? [];
+        const cur = list.find((x) => x.userId === user().id && x.receiptId === receiptId);
+        if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Versandplan wurde inzwischen geändert. Bitte neu laden.');
+        if (input.frequency === 'never') {
+          if (!cur) throw new ApiError('not_found', 'Kein Versandplan vorhanden.');
+          db.transaction(() => {
+            Object.assign(cur, { frequency: 'never', state: 'paused', nextAt: null, version: cur.version + 1 });
+            audit('receipt', receiptId, 'update', 'Wiederkehrenden Versand gestoppt');
+          });
+          return publicRule(cur);
+        }
+        deliveryTarget(receiptId, input.receiptVersion);
+        requireMail();
+        const next = nextOccurrence(input, new Date());
+        if (!next) throw new ApiError('validation', 'Im gewählten Zeitraum liegt kein künftiger Versandtermin.', [{ field: 'endDate', message: 'Kein künftiger Termin.' }]);
+        const pdfSha = [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', base64ToBytes(input.pdf.content) as BufferSource))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const rule = {
+          id: cur?.id ?? uuid(), userId: user().id, receiptId, receiptVersion: input.receiptVersion, version: (cur?.version ?? 0) + 1, frequency: input.frequency, startDate: input.startDate, endDate: input.endDate, sendTime: input.sendTime, timezone: input.timezone,
+          to: input.to.trim(), subject: input.subject, body: input.body, nextAt: next.toISOString(), lastAt: cur?.lastAt ?? null, state: 'active' as const, lastError: '', pdfSha256: pdfSha, attachments: input.attachments.map((a) => a.name),
+        };
+        db.transaction(() => {
+          db.state.deliveryRules = [rule, ...list.filter((x) => x !== cur)];
+          audit('receipt', receiptId, cur ? 'update' : 'create', `Wiederkehrender Versand (${input.frequency}) an ${rule.to} bestätigt`);
+        });
+        return publicRule(rule);
       },
     },
     signing: {

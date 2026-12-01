@@ -19,3 +19,4 @@ export * from './custom-fields';
 export * from './rich-text';
 export * from './pdf/sign';
 export * from './vault-e2e';
+export * from './mail';

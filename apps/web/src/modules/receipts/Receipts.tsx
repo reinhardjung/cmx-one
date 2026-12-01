@@ -82,6 +82,7 @@ import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
+import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -176,6 +177,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     );
   };
   const lookupLabel = useLookupLabel();
+  const [sendOpen, setSendOpen] = useState(false);
   const [servers, setServers] = useState<Server[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
@@ -282,6 +284,16 @@ export function ReceiptEditor({ id }: { id: string }) {
     set({ contactId: cid, billingAddressId: addr?.id ?? null, postalAddress: recipientBlock(c, contacts.map((x) => x.contact), lookupLabel).join('\n') });
   };
   const typeLabel = RECEIPT_TYPES.find((t) => t.value === d.type)?.label ?? '';
+  /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
+  const mailPdf = async () => {
+    const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null });
+    if (missingIssuer) throw new Error('Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
+    const bytes = renderReceiptPdf(data);
+    return { fileName, bytes: signing?.enabled && signing.certificate ? await api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }) : bytes };
+  };
+  const mailContact = contacts.find((c) => c.value === ed.record?.contactId)?.contact ?? null;
+  const contactEmails = Array.from(new Set((mailContact?.persons ?? []).slice().sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).flatMap((p) => p.channels.filter((c) => c.type === 'email' && c.value).sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((c) => c.value))));
+  const canSend = !ed.isNew && !ed.dirty && !ro && !ed.record?.archived;
 
   return (
     <div className="pb-6" data-testid="receipt-editor">
@@ -326,7 +338,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 }}
               />
             ) : null}
-            <IconButton icon={Mail} label="Per E-Mail senden (Integration folgt)" onPress={() => notify.info('E-Mail-Versand ist eine simulierte Schnittstelle', 'Die Anbindung an Stalwart folgt in Phase 6.')} />
+            <IconButton icon={Mail} label={canSend ? 'Per E-Mail versenden' : ed.dirty || ed.isNew ? 'Per E-Mail versenden (zuerst speichern)' : 'Per E-Mail versenden'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
             <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} />
             <IconButton icon={Archive} label="Archivieren" isDisabled={ed.isNew || ro} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} />
             <IconButton icon={Trash2} label="In Papierkorb" isDisabled={ed.isNew || !can('receipts.delete')} onPress={async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back())} />
@@ -568,6 +580,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
+          {ed.record && !ro ? <DeliveryRuleCard key={`${ed.record.id}:${ed.record.version}`} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} disabled={!canSend} /> : null}
           <SectionCard title="Aufrufhistorie">
             {history.length === 0 ? <p className="text-sm">Noch keine Aufrufe.</p> : null}
             <ul className="space-y-1 text-xs">
@@ -583,6 +596,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
       </div>
+      {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );
 }
