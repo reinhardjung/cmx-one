@@ -112,7 +112,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
 
   return (
     <Dialog open={open} onClose={onClose} title="Nachschlagetabellen" size="cover" testId="lookup-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
-      <div className="grid md:grid-cols-[230px_1fr] gap-0 md:min-h-[60dvh] -mx-2">
+      <div className="grid md:grid-cols-[230px_1fr] gap-0 md:min-h-[60dvh] min-w-0">
         <nav aria-label="Tabellen" className="md:border-r border-[var(--border)] md:pr-3 pb-3 md:pb-0 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-visible" data-testid="lookup-type">
           {GROUPS.map((g) => (
             <div key={g.prefix} className="shrink-0">

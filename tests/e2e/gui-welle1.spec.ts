@@ -528,6 +528,30 @@ test('Adressart über den Kartentitel wählen (feste Werte, kein Feld „Art“)
   await expect(page.getByTestId('address-card').first().getByTestId('addr-kind')).toContainText('Lieferung');
 });
 
+test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neuer Wert“ nicht abgeschnitten', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
+  await page.getByTestId('field-legalForm').click();
+  await expect(page.getByRole('option', { name: 'GmbH' })).toBeVisible();
+  await page.getByTestId('open-lookups').click();
+  const dlg = page.getByTestId('lookup-dialog');
+  await expect(dlg.getByTestId('lookup-type-contact.legalForm')).toHaveAttribute('aria-current', 'true');
+  await expect(dlg.getByRole('heading', { name: 'Gesellschaftsformen' })).toBeVisible();
+  // Der Dialoginhalt scrollt und schneidet ab: der Button muss ganz darin liegen
+  const clip = await dlg.getByTestId('lookup-add').evaluate((el) => {
+    let p = el.parentElement;
+    while (p && getComputedStyle(p).overflowX === 'visible') p = p.parentElement;
+    return { right: p!.getBoundingClientRect().right, btn: el.getBoundingClientRect().right };
+  });
+  expect(clip.btn).toBeLessThanOrEqual(clip.right);
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+  // Anderes Eingabefeld fokussiert → Standardtabelle
+  await page.getByTestId('addr-street').first().click();
+  await page.getByTestId('open-lookups').click();
+  await expect(dlg.getByTestId('lookup-type-contact.category')).toHaveAttribute('aria-current', 'true');
+});
+
 test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papierkorb)', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`);
   await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');

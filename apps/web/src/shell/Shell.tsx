@@ -1,4 +1,4 @@
-import { isoWeek } from '@cmx/contracts';
+import { isoWeek, type LookupType } from '@cmx/contracts';
 import {
   CloudOff,
   formatBytes,
@@ -26,6 +26,7 @@ import { DashboardConfigDialog } from './DashboardConfigDialog';
 import { FooterServices } from './FooterServices';
 import { GlobalSearch } from './GlobalSearch';
 import { LookupTablesDialog } from './LookupTablesDialog';
+import { lastLookupType } from '../modules/shared/fields';
 import { MockControlsDialog } from './MockControlsDialog';
 import { Notifications } from './Notifications';
 import { SettingsDialog } from './SettingsDialog';
@@ -173,6 +174,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const page = route.segments[0] ?? 'dashboard';
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
+  // Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld
+  const [lookupType, setLookupType] = useState<LookupType | undefined>();
   const pageTitle = PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 
@@ -231,7 +234,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Notifications />
           <IconButton icon={resolved === 'dark' ? Sun : Moon} label={resolved === 'dark' ? 'Helles Design' : 'Dunkles Design'} onPress={toggle} data-testid="theme-toggle" />
           <span className="hidden sm:inline-flex">
-            <IconButton icon={Table2} label="Nachschlagetabellen" onPress={() => setDialog('lookups')} data-testid="open-lookups" />
+            <IconButton icon={Table2} label="Nachschlagetabellen" onPress={() => (setLookupType(lastLookupType()), setDialog('lookups'))} data-testid="open-lookups" />
           </span>
           <IconButton icon={Settings} label="Einstellungen" onPress={() => setDialog('settings')} data-testid="open-settings" />
           <span className="hidden sm:inline-flex">
@@ -284,7 +287,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} />
-      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} />
+      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} initialType={lookupType} />
       <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} />
       {ADAPTER_KIND === 'mock' ? <MockControlsDialog open={dialog === 'mock'} onClose={() => setDialog(null)} /> : null}
     </div>

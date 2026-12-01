@@ -4,6 +4,25 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 
 /** Nachschlagewertfeld (R13) – bindet die zentrale Creatable-Select an Rechte und Formularzustand. */
+/*
+ * Zuletzt benutztes Nachschlagefeld: Öffnet man danach die Nachschlagetabellen (Kopfzeile), erscheint direkt
+ * die passende Tabelle. Gilt, solange das Feld noch auf der Seite steht und kein anderes Eingabefeld fokussiert wurde.
+ */
+let lastLookup: { type: LookupType; el: Element } | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      const el = e.target instanceof Element ? e.target : null;
+      const host = el?.closest('[data-lookup-type]');
+      if (host) lastLookup = { type: host.getAttribute('data-lookup-type') as LookupType, el: host };
+      else if (el?.matches('input, textarea, select, [role="combobox"], [contenteditable="true"]') && !el.closest('[data-testid="lookup-dialog"]')) lastLookup = null;
+    },
+    true,
+  );
+}
+export const lastLookupType = (): LookupType | undefined => (lastLookup?.el.isConnected ? lastLookup.type : undefined);
+
 export function LookupField({
   label,
   type,
@@ -40,6 +59,7 @@ export function LookupField({
   const options = [...active.filter((o) => inCategory(o.id)), ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
   const can = useCan();
   return (
+    <div className="contents" data-lookup-type={type}>
     <CreatableSelect
       label={label}
       type={type}
@@ -54,6 +74,7 @@ export function LookupField({
       placeholder={multiple ? '' : 'Bitte wählen'}
       data-testid={testId}
     />
+    </div>
   );
 }
 
