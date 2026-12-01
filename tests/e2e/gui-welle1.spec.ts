@@ -1097,3 +1097,60 @@ test('Altversion: vorhandene Datei aus CMX Files mit einem Projekt verknüpfen',
   await expect(page.getByTestId('record-files').getByRole('listitem')).toHaveCount(before + 1);
   await expect(page.getByTestId('record-files')).toContainText(name);
 });
+
+test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; Einfügen bereinigt)', async ({ page }) => {
+  await boot(page, 'articles?module=business');
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  const ed = page.getByTestId('article-description');
+  // bisheriger Klartext erscheint als Absatz
+  await expect(ed.locator('p').first()).toBeVisible();
+  await ed.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('Wichtig');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByTestId('rt-bold').click();
+  await expect(ed.locator('b, strong')).toHaveText('Wichtig');
+  // Cursor ans Ende (Auswahl aufheben)
+  await ed.evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(false);
+    const s = getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  });
+  await page.keyboard.press('Enter');
+  await page.getByTestId('rt-ul').click();
+  await page.keyboard.type('Punkt eins');
+  await expect(ed.locator('ul li')).toHaveText('Punkt eins');
+  // Link über das Formular (nur http/https)
+  await page.keyboard.press('Enter');
+  await page.getByTestId('rt-link').click();
+  await page.getByTestId('rt-link-url').fill('javascript:alert(1)');
+  await expect(page.getByTestId('rt-link-apply')).toBeDisabled();
+  await page.getByTestId('rt-link-url').fill('https://cmx.example/doku');
+  await page.getByTestId('rt-link-apply').click();
+  await expect(ed.locator('a[href="https://cmx.example/doku"]')).toHaveCount(1);
+  // Einfügen von HTML mit Skript wird bereinigt
+  await ed.evaluate((el) => {
+    el.focus();
+    const dt = new DataTransfer();
+    dt.setData('text/html', '<p>Eingefügt<img src=x onerror="window.__xss=1"><script>window.__xss=2</script></p>');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(ed).toContainText('Eingefügt');
+  await expect(ed.locator('img, script')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  const url = page.url();
+  await page.goto('/#/articles?module=business');
+  await waitList(page);
+  await expect(page.getByTestId('row').first()).toContainText('Wichtig');
+  await page.goto(url);
+  await expect(page.getByTestId('article-description').locator('strong').first()).toHaveText('Wichtig');
+  await expect(page.getByTestId('article-description').locator('ul li').first()).toHaveText('Punkt eins');
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+});

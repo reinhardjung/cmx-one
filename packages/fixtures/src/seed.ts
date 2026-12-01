@@ -26,7 +26,7 @@ import type {
   Ticket,
   UserSummary,
 } from '@cmx/contracts';
-import { normalizeLookupLabel } from '@cmx/contracts';
+import { normalizeLookupLabel, plainTextToHtml } from '@cmx/contracts';
 
 const hex = (n: number, len: number) => n.toString(16).padStart(len, '0');
 /** Deterministische UUID-v4-förmige ID: Segment 2 kodiert den Entitätstyp. */
@@ -266,7 +266,7 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   ...meta(sid(4, n)),
   title,
   number,
-  description: desc,
+  description: plainTextToHtml(desc),
   kind,
   currency: 'CHF',
   active: true,

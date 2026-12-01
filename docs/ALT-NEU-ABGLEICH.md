@@ -45,7 +45,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | | Funktion | Art | Status |
 |---|---|---|---|
 | 2.1 | Varianten mit Grösse, Farbe, Menge, Einheit, Online-Shop-Kennzeichen, Variantenstatus | A | ☑ |
-| 2.2 | Artikelbilder (PNG/JPEG), Rich-Text-Beschreibung | A | ◐ Bild ☑, Rich-Text offen |
+| 2.2 | Artikelbilder (PNG/JPEG), Rich-Text-Beschreibung | A | ☑ 0032 (Bild; formatierte Beschreibung mit Fett, Kursiv, Listen, Zitat, Links – Erlaubnisliste wie Altversion in contracts/rich-text.ts, Einfügen bereinigt, Klartext übernommen, Liste/Suche ohne Markup) |
 | 2.3 | Lieferanten mit Bezugsquelle, Kosten, Deckungsbeitrag, Verkaufspreis in der Liste | A | ☑ (Spalten Art, Währung, Marke, Lieferant, EK, VK, Kosten, DB, Marge; SK = EK + Aufwand) |
 | 2.4 | Artikel-Dashboard: meistverkaufte Artikel, Kunden mit höchstem Artikelumsatz | A | ☑ |
 | 2.5 | „Beleg erstellen“ aus dem Artikel, Duplizieren, Statusfilter | A | ☑ („Beleg erstellen“ übernimmt Artikel als Position, Betreff, Währung) |

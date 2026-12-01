@@ -1,4 +1,4 @@
-import { defaultVariant, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   Archive,
   LayoutDashboard,
@@ -30,6 +30,7 @@ import {
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
+import { RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
@@ -57,7 +58,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     { key: 'title', label: 'Name', width: 220, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Artikelnummer', width: 150, render: (a) => a.number || a.variants[0]?.number || '' },
     { key: 'category', label: 'Kategorie', width: 160, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
-    { key: 'notes', label: 'Notizen', width: 280, render: (a) => <span className="line-clamp-1">{a.description}</span> },
+    { key: 'notes', label: 'Notizen', width: 280, render: (a) => <span className="line-clamp-1">{richTextToPlain(a.description)}</span> },
     { key: 'kind', label: 'Art', width: 130, defaultVisible: false, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
     { key: 'brand', label: 'Marke', width: 150, defaultVisible: false, render: (a) => lookupLabel(a.brandId) },
@@ -192,7 +193,9 @@ export function ArticleEditor({ id }: { id: string }) {
               <ArticleImage fileId={d.imageFileId} onChange={(id) => set({ imageFileId: id })} disabled={ro} />
               <div className="flex-1 min-w-0">
                 <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
-                <TextArea label="Beschreibung" className="mt-3" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+                <div className="mt-3">
+                  <RichTextField label="Beschreibung" value={d.description} onChange={(v) => set({ description: v })} disabled={ro} testId="article-description" />
+                </div>
               </div>
             </div>
             {/* Vorschläge aus den Nachschlagetabellen Artikelgrössen/-farben (Altversion) */}

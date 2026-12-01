@@ -163,6 +163,22 @@
     background: var(--surface-secondary);
     cursor: not-allowed;
   }
+  /* Formatierter Text (Altversion RichText): Editor und Anzeige */
+  .cmx-rich {
+    font-size: 0.875rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .cmx-rich > * + * { margin-top: 0.5em; }
+  .cmx-rich ul { list-style: disc; padding-left: 1.4em; }
+  .cmx-rich ol { list-style: decimal; padding-left: 1.4em; }
+  .cmx-rich li + li { margin-top: 0.15em; }
+  .cmx-rich blockquote { border-left: 3px solid var(--border); padding-left: 0.75em; color: var(--muted); }
+  .cmx-rich pre { background: var(--surface-secondary); border-radius: 0.5rem; padding: 0.5em 0.75em; white-space: pre-wrap; }
+  .cmx-rich code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+  .cmx-rich a { color: var(--accent); text-decoration: underline; }
+  .cmx-field.cmx-rich { padding: 0.625rem 0.75rem; min-height: 8rem; height: auto; cursor: text; }
+  .cmx-rich[contenteditable='true']:empty::before { content: attr(data-placeholder); color: var(--muted); }
   textarea.cmx-field {
     padding: 0.625rem 0.75rem;
     min-height: 5rem;

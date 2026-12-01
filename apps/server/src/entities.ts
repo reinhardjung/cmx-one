@@ -60,6 +60,8 @@ import {
   isValidBic,
   allocationIssues,
   derivedPaymentStatus,
+  sanitizeRichText,
+  RICH_TEXT_MAX,
   CONTACT_STATUS,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -251,7 +253,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
   listExpr: {
     category: lookupSetLabels('article_category', 'article_id'),
     number: `coalesce(nullif(t.number, ''), (SELECT v.number FROM article_variant v WHERE v.article_id = t.id ORDER BY v.position LIMIT 1))`,
-    notes: 't.description',
+    notes: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
+    description: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
     kind: `(CASE t.kind WHEN 'product' THEN 'Produkt product' ELSE 'Dienstleistung service' END)`,
     brand: `(SELECT l.label FROM lookup_value l WHERE l.id = t.brand_id)`,
@@ -268,11 +271,13 @@ export const articles: EntityDef<Article, ArticleInput> = {
     else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
     if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
+    if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     return e;
   },
-  // Altversion: SK = EK + Aufwand
+  // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
   normalize: (a) => {
     a.variants = a.variants.map(withVariantCost);
+    if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
 };
