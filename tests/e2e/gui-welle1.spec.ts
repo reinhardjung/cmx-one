@@ -1323,3 +1323,50 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await page.getByTestId('delivery-rule-stop').click();
   await expect(page.getByTestId('delivery-rule')).toContainText('Kein wiederkehrender Versand aktiviert.');
 });
+
+test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, öffentliche Antwort per E-Mail)', async ({ page }) => {
+  await boot(page, 'tickets/00000000-000e-4000-8000-000000000002?module=tickets');
+  await expect(page.getByTestId('editor-title')).toHaveText(/^T-\d{6} · /);
+  // Einstellungen → Tickets → E-Mail-Eingang (nur Administration, Passwort wird nie angezeigt)
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'Tickets' }).click();
+  await expect(page.getByTestId('inbound-log')).toContainText('Keine zurückgestellten Nachrichten.');
+  await page.getByTestId('inbox-add').click();
+  const dlg = page.getByTestId('inbox-dialog');
+  await dlg.getByTestId('inbox-label').fill('Support');
+  await dlg.getByLabel('E-Mail-Adresse des Postfachs').fill('support@example.invalid');
+  await dlg.getByLabel('Benutzername').fill('support@example.invalid');
+  await dlg.getByTestId('inbox-password').fill('Imap-Geheim-1');
+  await dlg.getByLabel('IMAP-Server').fill('imap.example.invalid');
+  await dlg.getByLabel('SMTP-Server').fill('smtp.example.invalid');
+  // ohne Zuständigkeit wird nicht gespeichert
+  await dlg.getByTestId('inbox-save').click();
+  await expect(dlg.getByText('Mindestens eine Zuständigkeit angeben.')).toBeVisible();
+  await dlg.getByTestId('field-responsible').getByRole('button').first().click();
+  await page.getByRole('option').nth(1).click();
+  await dlg.getByTestId('inbox-save').click();
+  const item = page.getByTestId('inbox-item');
+  await expect(item).toContainText('support@example.invalid');
+  await expect(item).toContainText('Eingangsbestätigung');
+  await item.getByTestId('inbox-test').click();
+  await expect(page.getByText(/Verbindung (in Ordnung|fehlgeschlagen)/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+
+  // Kontakt mit E-Mail wählen → öffentliche Antwort kann per E-Mail an ihn gehen (neue Konversation)
+  await page.getByTestId('field-contact').getByRole('button').first().click();
+  await page.getByRole('option', { name: 'Toni Fischer', exact: true }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('comment-text').fill('Nur intern: Ersatzteil bestellt');
+  await expect(page.getByTestId('comment-mail')).toHaveCount(0);
+  await page.getByTestId('comment-add').click();
+  await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' })).toBeVisible();
+  await page.getByTestId('comment-text').fill('Wir haben das Ersatzteil bestellt und melden uns.');
+  await page.getByTestId('comment-visibility-public').click();
+  await expect(page.getByTestId('comment-mail-to')).toContainText('toni@intern.example.invalid');
+  await page.getByTestId('comment-add').click();
+  const pub = page.getByTestId('comment').filter({ hasText: 'Ersatzteil bestellt und melden' });
+  await expect(pub.getByTestId('comment-mail-state')).toHaveText(/Per E-Mail versandt|Wartet auf Versand|Übergabe|fehlgeschlagen/);
+  await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' }).getByTestId('comment-mail-state')).toHaveCount(0);
+  await expect(page.getByTestId('ticket-mail-card')).toContainText('toni@intern.example.invalid');
+});

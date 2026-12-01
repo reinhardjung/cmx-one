@@ -1,0 +1,268 @@
+import { connect as netConnect, type Socket } from 'node:net';
+import { connect as tlsConnect, type ConnectionOptions, type TLSSocket } from 'node:tls';
+
+/**
+ * Schlanker IMAP4rev1-Client (RFC 3501) ohne Zusatzbibliothek: ausschliesslich IMAPS oder STARTTLS mit
+ * Zertifikatsprüfung, Anmeldung nur über TLS. Das Postfach wird nur gelesen (EXAMINE, BODY.PEEK) –
+ * keine Flags, keine Löschungen; das Original bleibt immer im Postfach.
+ */
+export interface ImapConfig {
+  host: string;
+  port: number;
+  tls: 'imaps' | 'starttls';
+  user: string;
+  password: string;
+  /** nur Tests: zusätzliche Vertrauensanker */
+  ca?: string | Buffer;
+  timeoutMs?: number;
+}
+
+export class ImapError extends Error {
+  constructor(
+    message: string,
+    readonly permanent = false,
+  ) {
+    super(message);
+  }
+}
+
+interface Untagged {
+  text: string;
+  literals: Buffer[];
+}
+
+const SAFE = (s: string) => s.replace(/[^\x20-\x7e]/g, '').slice(0, 200);
+const MAX_LITERAL = 64 * 1024 * 1024;
+
+class Reader {
+  private buf: Buffer = Buffer.alloc(0);
+  private wake: (() => void) | null = null;
+  private failed: Error | null = null;
+  constructor(
+    public sock: Socket | TLSSocket,
+    private readonly timeoutMs: number,
+  ) {
+    this.attach(sock);
+  }
+  attach(sock: Socket | TLSSocket) {
+    this.sock = sock;
+    sock.on('data', (d: Buffer) => {
+      this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d;
+      this.wake?.();
+    });
+    sock.on('error', (e) => this.fail(e));
+    sock.on('close', () => this.fail(new Error('Verbindung vom IMAP-Server geschlossen.')));
+  }
+  detach() {
+    this.sock.removeAllListeners('data');
+    this.sock.removeAllListeners('error');
+    this.sock.removeAllListeners('close');
+  }
+  private fail(e: Error) {
+    if (!this.failed) this.failed = e;
+    this.wake?.();
+  }
+  private async need(pred: () => boolean): Promise<void> {
+    while (!pred()) {
+      if (this.failed) throw this.failed;
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => {
+          this.wake = null;
+          reject(new Error('Zeitüberschreitung beim IMAP-Server.'));
+        }, this.timeoutMs);
+        this.wake = () => {
+          clearTimeout(t);
+          this.wake = null;
+          resolve();
+        };
+      });
+    }
+  }
+  async line(): Promise<string> {
+    await this.need(() => this.buf.indexOf('\r\n') >= 0 || this.buf.length > 1024 * 1024);
+    const i = this.buf.indexOf('\r\n');
+    if (i < 0) throw new Error('Antwortzeile des IMAP-Servers zu lang.');
+    const l = this.buf.subarray(0, i).toString('utf8');
+    this.buf = this.buf.subarray(i + 2);
+    return l;
+  }
+  async bytes(n: number): Promise<Buffer> {
+    await this.need(() => this.buf.length >= n);
+    const b = Buffer.from(this.buf.subarray(0, n));
+    this.buf = this.buf.subarray(n);
+    return b;
+  }
+  /** Eine logische Antwort inkl. Literale {n} */
+  async response(): Promise<Untagged> {
+    let text = '';
+    const literals: Buffer[] = [];
+    for (;;) {
+      const l = await this.line();
+      const m = /\{(\d+)\+?\}$/.exec(l);
+      if (!m) return { text: text + l, literals };
+      const n = Number(m[1]);
+      if (n > MAX_LITERAL) throw new Error('Nachricht zu gross.');
+      text += `${l.slice(0, m.index)}\u0000${literals.length}\u0000`;
+      literals.push(await this.bytes(n));
+    }
+  }
+}
+
+const quote = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`;
+const quotable = (s: string) => /^[\x20-\x7e]*$/.test(s);
+
+export class ImapSession {
+  private tagN = 0;
+  private caps: string[] = [];
+  private constructor(private r: Reader) {}
+
+  static async open(cfg: ImapConfig): Promise<ImapSession> {
+    const timeoutMs = cfg.timeoutMs ?? 30_000;
+    const tlsOpts = (socket?: Socket): ConnectionOptions => ({ host: cfg.host, port: cfg.port, servername: cfg.host, socket, ca: cfg.ca, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+    const opened: (Socket | TLSSocket)[] = [];
+    try {
+      const sock = await new Promise<Socket | TLSSocket>((resolve, reject) => {
+        const s = cfg.tls === 'imaps' ? tlsConnect(tlsOpts(), () => resolve(s)) : netConnect({ host: cfg.host, port: cfg.port }, () => resolve(s));
+        opened.push(s);
+        s.once('error', reject);
+        s.setTimeout(timeoutMs, () => s.destroy(new Error('Zeitüberschreitung beim Verbindungsaufbau.')));
+      });
+      sock.setTimeout(0);
+      const ses = new ImapSession(new Reader(sock, timeoutMs));
+      const greet = await ses.r.response();
+      if (!/^\* (OK|PREAUTH)\b/i.test(greet.text)) throw new ImapError(`Begrüssung: ${SAFE(greet.text)}`);
+      if (cfg.tls === 'starttls') {
+        await ses.capability();
+        if (!ses.caps.includes('STARTTLS')) throw new ImapError('Der IMAP-Server bietet kein STARTTLS an.', true);
+        await ses.cmd('STARTTLS');
+        ses.r.detach();
+        const plain = ses.r.sock as Socket;
+        const secured = await new Promise<TLSSocket>((resolve, reject) => {
+          const s = tlsConnect(tlsOpts(plain), () => resolve(s));
+          opened.push(s);
+          s.once('error', reject);
+        });
+        ses.r = new Reader(secured, timeoutMs);
+      }
+      await ses.capability();
+      if (ses.caps.includes('LOGINDISABLED')) throw new ImapError('Der IMAP-Server erlaubt keine Anmeldung.', true);
+      try {
+        if (quotable(cfg.user) && quotable(cfg.password)) await ses.cmd(`LOGIN ${quote(cfg.user)} ${quote(cfg.password)}`, true);
+        else {
+          const ir = Buffer.from(`\0${cfg.user}\0${cfg.password}`, 'utf8').toString('base64');
+          if (ses.caps.includes('SASL-IR')) await ses.cmd(`AUTHENTICATE PLAIN ${ir}`, true);
+          else await ses.cmd('AUTHENTICATE PLAIN', true, ir);
+        }
+      } catch (e) {
+        throw new ImapError(`Anmeldung abgelehnt (${SAFE((e as Error).message)}).`, true);
+      }
+      return ses;
+    } catch (e) {
+      for (const s of opened) s.destroy();
+      if (e instanceof ImapError) throw e;
+      const m = (e as Error).message ?? String(e);
+      const cert = /certificate|self[- ]signed|unable to verify|altnames|CERT_/i.test(m);
+      throw new ImapError(cert ? `TLS-Zertifikat des IMAP-Servers nicht vertrauenswürdig (${SAFE(m)}).` : SAFE(m) || 'IMAP-Verbindung fehlgeschlagen.', cert);
+    }
+  }
+
+  /** Befehl senden, Antworten bis zur getaggten Statuszeile sammeln */
+  private async cmd(command: string, secret = false, continuation?: string): Promise<Untagged[]> {
+    const tag = `C${++this.tagN}`;
+    this.r.sock.write(`${tag} ${command}\r\n`);
+    const out: Untagged[] = [];
+    for (;;) {
+      const resp = await this.r.response();
+      if (resp.text.startsWith(`${tag} `)) {
+        const m = /^\S+ (OK|NO|BAD)\b ?(.*)$/i.exec(resp.text);
+        if (!m || m[1]!.toUpperCase() !== 'OK') throw new ImapError(secret ? (m?.[2] ? SAFE(m[2]) : 'abgelehnt') : `${command.split(' ')[0]}: ${SAFE(m?.[2] ?? resp.text)}`);
+        return out;
+      }
+      if (/^\* BYE\b/i.test(resp.text)) throw new ImapError(`Server beendet die Verbindung: ${SAFE(resp.text)}`);
+      if (resp.text.startsWith('+')) {
+        if (continuation === undefined) throw new ImapError('Unerwartete Rückfrage des IMAP-Servers.');
+        this.r.sock.write(`${continuation}\r\n`);
+        continuation = undefined;
+        continue;
+      }
+      out.push(resp);
+    }
+  }
+
+  private async capability() {
+    const r = await this.cmd('CAPABILITY');
+    const c = r.find((x) => /^\* CAPABILITY /i.test(x.text));
+    this.caps = c ? c.text.slice(13).toUpperCase().split(/\s+/) : [];
+  }
+
+  /** Nur lesend öffnen */
+  async examine(folder: string): Promise<{ uidValidity: number; uidNext: number | null; exists: number }> {
+    const r = await this.cmd(`EXAMINE ${quote(folder)}`);
+    let uidValidity = 0;
+    let uidNext: number | null = null;
+    let exists = 0;
+    for (const x of r) {
+      const v = /\[UIDVALIDITY (\d+)\]/i.exec(x.text);
+      if (v) uidValidity = Number(v[1]);
+      const n = /\[UIDNEXT (\d+)\]/i.exec(x.text);
+      if (n) uidNext = Number(n[1]);
+      const e = /^\* (\d+) EXISTS/i.exec(x.text);
+      if (e) exists = Number(e[1]);
+    }
+    if (!uidValidity) throw new ImapError('Der IMAP-Server liefert keine UIDVALIDITY.');
+    return { uidValidity, uidNext, exists };
+  }
+
+  /** UIDs grösser als `after` (aufsteigend) */
+  async uidsAfter(after: number): Promise<number[]> {
+    const r = await this.cmd(`UID SEARCH UID ${after + 1}:*`);
+    const s = r.find((x) => /^\* SEARCH\b/i.test(x.text));
+    return s ? s.text.slice(8).trim().split(/\s+/).filter(Boolean).map(Number).filter((n) => n > after).sort((a, b) => a - b) : [];
+  }
+
+  /** höchste UID im Ordner (für den Startpunkt ohne UIDNEXT) */
+  async maxUid(): Promise<number> {
+    const all = await this.uidsAfter(0);
+    return all.length ? all[all.length - 1]! : 0;
+  }
+
+  async sizes(uids: number[]): Promise<Map<number, number>> {
+    const m = new Map<number, number>();
+    if (!uids.length) return m;
+    for (const x of await this.cmd(`UID FETCH ${uids.join(',')} (UID RFC822.SIZE)`)) {
+      const u = /\bUID (\d+)/i.exec(x.text);
+      const s = /\bRFC822\.SIZE (\d+)/i.exec(x.text);
+      if (u && s) m.set(Number(u[1]), Number(s[1]));
+    }
+    return m;
+  }
+
+  /** Ganze Nachricht (oder nur Kopf) ohne \Seen zu setzen */
+  async fetch(uid: number, headerOnly = false): Promise<Buffer | null> {
+    const r = await this.cmd(`UID FETCH ${uid} (UID BODY.PEEK[${headerOnly ? 'HEADER' : ''}])`);
+    for (const x of r) {
+      const u = /\bUID (\d+)/i.exec(x.text);
+      if (u && Number(u[1]) !== uid) continue;
+      const lit = /BODY\[(HEADER)?\] \u0000(\d+)\u0000/i.exec(x.text);
+      if (lit) return x.literals[Number(lit[2])]!;
+      const q = /BODY\[(HEADER)?\] "((?:[^"\\]|\\.)*)"/i.exec(x.text);
+      if (q) return Buffer.from(q[2]!.replace(/\\(.)/g, '$1'), 'utf8');
+    }
+    return null;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.cmd('LOGOUT');
+    } catch {
+      /* Verbindung wird ohnehin geschlossen */
+    } finally {
+      this.r.sock.end();
+      setTimeout(() => this.r.sock.destroy(), 1000).unref();
+    }
+  }
+
+  close(): void {
+    this.r.sock.destroy();
+  }
+}

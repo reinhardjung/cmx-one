@@ -673,8 +673,10 @@ export interface RecordComment {
   createdAt: IsoDateTime;
   editedAt: IsoDateTime | null;
   text: string;
-  /** internal = nur Team; public = für den Kunden bestimmt (Versand per E-Mail folgt mit der Mail-Integration) */
+  /** internal = nur Team; public = für den Kunden bestimmt (Versand per E-Mail über den E-Mail-Eingang) */
   visibility: 'internal' | 'public';
+  /** Kundenantwort per E-Mail: Absenderadresse (kein Benutzerkonto) */
+  externalEmail?: string | null;
 }
 export const COMMENT_MODULE: Record<CommentEntity, 'tasks' | 'tickets' | 'projects'> = { task: 'tasks', ticket: 'tickets', project: 'projects' };
 
@@ -716,6 +718,8 @@ export type TaskInput = Omit<Task, keyof RecordMeta>;
 export type TicketStatus = 'open' | 'in_progress' | 'waiting' | 'closed';
 
 export interface Ticket extends RecordMeta {
+  /** Altversion: eindeutige Ticketnummer T-000001 (vom Server vergeben, nur lesend) */
+  number?: string | null;
   subject: string;
   description: string;
   status: TicketStatus;

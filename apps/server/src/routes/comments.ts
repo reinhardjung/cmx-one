@@ -14,7 +14,7 @@ const validId = (id: unknown) => {
   if (typeof id !== 'string' || !UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   return id.toLowerCase();
 };
-const SELECT = `SELECT c.id, c.entity, c.entity_id, c.author_user_id, coalesce(u.display_name, 'Unbekannt') AS author_name, c.created_at, c.edited_at, c.text, c.visibility
+const SELECT = `SELECT c.id, c.entity, c.entity_id, c.author_user_id, coalesce(u.display_name, c.external_email::text, 'Unbekannt') AS author_name, c.created_at, c.edited_at, c.text, c.visibility, c.external_email::text AS external_email
                   FROM record_comment c LEFT JOIN app_user u ON u.id = c.author_user_id`;
 const toComment = (r: Record<string, unknown>): RecordComment => ({
   id: r.id as string,
@@ -26,6 +26,7 @@ const toComment = (r: Record<string, unknown>): RecordComment => ({
   editedAt: r.edited_at ? new Date(r.edited_at as string).toISOString() : null,
   text: r.text as string,
   visibility: r.visibility as RecordComment['visibility'],
+  externalEmail: (r.external_email as string) ?? null,
 });
 
 async function ownerAccess(q: Queryable, entity: CommentEntity, id: string, actor: Parameters<typeof checkRowAccess>[3], mode: 'read' | 'write') {

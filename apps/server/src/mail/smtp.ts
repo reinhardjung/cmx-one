@@ -28,6 +28,11 @@ export interface MailMessage {
   attachments: { name: string; mime: string; content: Buffer }[];
   messageId?: string;
   date?: Date;
+  /** Antwort-Zuordnung (RFC 5322) */
+  inReplyTo?: string | null;
+  references?: string[];
+  /** zusätzliche Kopfzeilen, z. B. Auto-Submitted (nur ASCII, ohne Zeilenumbruch) */
+  headers?: Record<string, string>;
 }
 
 /** phase: before_data = sicher nicht übergeben (Wiederholung zulässig); after_data = unklar (nie automatisch wiederholen) */
@@ -64,6 +69,12 @@ export function buildMime(m: MailMessage): { data: Buffer; messageId: string } {
     `Subject: ${encWord(noCrlf(m.subject))}`,
     `Date: ${(m.date ?? new Date()).toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: ${messageId}`,
+    ...(m.inReplyTo ? [`In-Reply-To: <${noCrlf(m.inReplyTo)}>`] : []),
+    ...(m.references?.length ? [`References: ${m.references.map((r) => `<${noCrlf(r)}>`).join(' ')}`] : []),
+    ...Object.entries(m.headers ?? {}).map(([k, v]) => {
+      if (!/^[A-Za-z][A-Za-z0-9-]{0,60}$/.test(k) || !/^[\x20-\x7e]*$/.test(v)) throw new SmtpError('Ungültige Kopfzeile.', 'before_data', undefined, true);
+      return `${k}: ${v}`;
+    }),
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
   ];
@@ -150,10 +161,17 @@ class Conn {
 
 const SAFE_TEXT = (s: string) => s.replace(/[^\x20-\x7e]/g, '').slice(0, 160);
 
-export async function sendMail(cfg: SmtpConfig, msg: MailMessage): Promise<{ messageId: string; response: string }> {
-  const { data, messageId } = buildMime(msg);
+/** Verbindung, TLS und Anmeldung prüfen, ohne eine Nachricht zu senden */
+export async function verifySmtp(cfg: SmtpConfig): Promise<void> {
+  await sendMail(cfg, null);
+}
+
+export async function sendMail(cfg: SmtpConfig, msg: MailMessage): Promise<{ messageId: string; response: string }>;
+export async function sendMail(cfg: SmtpConfig, msg: null): Promise<{ messageId: string; response: string }>;
+export async function sendMail(cfg: SmtpConfig, msg: MailMessage | null): Promise<{ messageId: string; response: string }> {
+  const { data, messageId } = msg ? buildMime(msg) : { data: Buffer.alloc(0), messageId: '' };
   const timeoutMs = cfg.timeoutMs ?? 30_000;
-  const helo = cfg.helo ?? (msg.from.address.split('@')[1] || 'localhost');
+  const helo = cfg.helo ?? (msg?.from.address.split('@')[1] || 'localhost');
   const tlsOpts = (socket?: Socket): ConnectionOptions => ({ host: cfg.host, port: cfg.port, servername: cfg.host, socket, ca: cfg.ca, minVersion: 'TLSv1.2', rejectUnauthorized: true });
 
   let phase: 'before_data' | 'after_data' = 'before_data';
@@ -201,6 +219,10 @@ export async function sendMail(cfg: SmtpConfig, msg: MailMessage): Promise<{ mes
         conn.write(`${Buffer.from(cfg.password, 'utf8').toString('base64')}\r\n`);
         await expect([235], 'Anmeldung');
       }
+    }
+    if (!msg) {
+      conn.write('QUIT\r\n');
+      return { messageId: '', response: 'Anmeldung erfolgreich' };
     }
     conn.write(`MAIL FROM:<${msg.from.address}>\r\n`);
     await expect([250], 'Absender');

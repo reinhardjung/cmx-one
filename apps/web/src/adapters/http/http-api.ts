@@ -233,6 +233,16 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       rule: async (receiptId) => (await call<{ rule: DeliveryRule | null }>('GET', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`)).rule,
       saveRule: (receiptId, input) => call('PUT', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`, input),
     },
+    ticketMail: {
+      inboxes: () => call('GET', '/ticket-inboxes'),
+      saveInbox: (id, input) => (id ? call('PUT', `/ticket-inboxes/${encodeURIComponent(id)}`, input) : call('POST', '/ticket-inboxes', input)),
+      testInbox: (id) => call('POST', `/ticket-inboxes/${encodeURIComponent(id)}/test`, {}),
+      poll: (id) => call('POST', `/ticket-inboxes/${encodeURIComponent(id)}/poll`, {}),
+      inbound: (state) => call('GET', `/inbound-mails${state ? `?state=${state}` : ''}`),
+      resolveInbound: (id, action) => call('POST', `/inbound-mails/${encodeURIComponent(id)}/resolve`, { action }),
+      conversation: (ticketId) => call('GET', `/tickets/${encodeURIComponent(ticketId)}/mail`),
+      reply: (ticketId, cmd) => call('POST', `/tickets/${encodeURIComponent(ticketId)}/mail/reply`, cmd),
+    },
     signing: {
       status: () => call('GET', '/signing'),
       renew: () => call('POST', '/signing/certificate', {}),

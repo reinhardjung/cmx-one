@@ -53,6 +53,7 @@ import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
+import { useTicketMail } from './TicketMail';
 import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
 import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 
@@ -945,6 +946,7 @@ export function TicketsList() {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const columns: ColumnDef<Ticket>[] = [
+    { key: 'number', label: 'Nr.', width: 100, render: (t) => t.number ?? '–' },
     { key: 'subject', label: 'Betreff', width: 220, primary: true, render: (t) => t.subject },
     { key: 'status', label: 'Status', width: 140, render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
     { key: 'description', label: 'Beschreibung', width: 280, render: (t) => <span className="line-clamp-1">{t.description}</span> },
@@ -975,6 +977,7 @@ export function TicketEditor({ id }: { id: string }) {
   const wf = useWorkflow('project.ticketStatus');
   const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
+  const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
   const back = () => navigate(href('tickets', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Ticket" />;
@@ -984,7 +987,7 @@ export function TicketEditor({ id }: { id: string }) {
   return (
     <div className="pb-6" data-testid="ticket-editor">
       <EditorHeader
-        title={d.subject || 'Neues Ticket'}
+        title={d.subject ? `${ed.record?.number ? `${ed.record.number} · ` : ''}${d.subject}` : 'Neues Ticket'}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tickets/new', mod))}
         addLabel="Ticket: neu anlegen"
         dirty={ed.dirty}
@@ -1002,19 +1005,20 @@ export function TicketEditor({ id }: { id: string }) {
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
-        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
+        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Status">
             <div className="space-y-3">
               <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
-              <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+              <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
               <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
               <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             </div>
           </SectionCard>
+          {ticketMail.card}
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TicketTimingCard id={ed.record.id} version={ed.record.version} /> : null}
           <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />

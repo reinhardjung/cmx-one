@@ -153,7 +153,7 @@ export const MAX_DELIVERY_ATTEMPTS = 5;
 /** Bewusst schlicht: eine Adresse, keine Anzeigenamen, keine Zeilenumbrüche (Header-Injection). */
 export const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 export const isEmail = (s: string) => s.length <= 254 && EMAIL_RE.test(s);
-const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+export const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 
 export function isTimeZone(tz: string): boolean {
   if (!tz || tz.length > 100) return false;

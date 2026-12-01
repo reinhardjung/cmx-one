@@ -3,6 +3,7 @@ import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
+import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -19,7 +20,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks' | 'receipts'>('general');
+  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets'>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
   const [currency, setCurrency] = useState(settings.defaultCurrency);
   const [saving, setSaving] = useState(false);
@@ -78,6 +79,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           { key: 'articles', label: 'Artikel' },
           { key: 'banks', label: 'Banken' },
           { key: 'receipts', label: 'Belege' },
+          { key: 'tickets', label: 'Tickets' },
         ]}
       />
       <div className="mt-4">
@@ -108,6 +110,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
           </div>
+        ) : tab === 'tickets' ? (
+          manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />
         ) : tab === 'articles' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="articles" manage={manage} />

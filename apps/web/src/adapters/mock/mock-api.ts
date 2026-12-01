@@ -4,6 +4,10 @@
  */
 import {
   ApiError,
+  inboxIssues,
+  isEmail,
+  ticketSubject,
+  type TicketInbox,
   DELIVERY_STATE_TEXT,
   localToUtc,
   mailSettingsIssues,
@@ -670,6 +674,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (input.statusId && st.lookups.find((l) => l.id === input.statusId)?.type !== type) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'statusId', message: 'Ungültiger Auswahlwert.' }]);
     return resolveStatus(st.lookups, type, input, existing);
   };
+  /* E-Mail-Eingänge (Mock) */
+  const tm = () => (db.state.ticketMail ??= { inboxes: [], inbound: [], contacts: [], messages: [] });
   /* E-Mail-Versand (Mock) */
   const mailSettingsOf = (uid: Id): MailSettings => {
     const m = db.state.mail?.[uid];
@@ -804,10 +810,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'tickets',
     title: (t) => t.subject,
     href: (t) => `#/tickets/${t.id}?module=tickets`,
-    searchKeys: ['subject', 'description'],
+    searchKeys: ['number', 'subject', 'description'],
     text: (t, k, st) => (k === 'status' ? norm(statusLabel(st, t.statusId, TICKET_STATUS_TEXT[t.status])) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
     validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
-    prepare: (t, existing, st) => statusPrepare<Ticket['status']>('project.ticketStatus')(t, existing, st),
+    // Altversion: Ticketnummer T-000001 wird beim Anlegen vergeben und bleibt fest
+    prepare: (t, existing, st) => ({
+      ...statusPrepare<Ticket['status']>('project.ticketStatus')(t, existing, st),
+      number: existing ? (existing.number ?? null) : `T-${String(Math.max(0, ...st.collections.tickets.map((x) => Number(x.number?.slice(2) ?? 0))) + 1).padStart(6, '0')}`,
+    }),
     // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
     after: (t, st) => {
       const h = ticketHistory(st, t);
@@ -1757,6 +1767,99 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (id === 'all' || n.id === id) n.read = true;
         });
         db.persist();
+      },
+    },
+    /* E-Mail-Eingänge (Frontend Edition): Verwaltung echt, Abruf und Versand simuliert – nie eine echte Verbindung */
+    ticketMail: {
+      async inboxes() {
+        await gate('settings.manage', 'read');
+        return structuredClone(tm().inboxes);
+      },
+      async saveInbox(id, input) {
+        await gate('settings.manage', 'write');
+        const clean = { ...input, address: input.address.trim().toLowerCase(), allowedSenders: [...new Set(input.allowedSenders.map((a) => a.trim().toLowerCase()).filter(Boolean))] };
+        const issues = inboxIssues(clean);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const cur = id ? tm().inboxes.find((b) => b.id === id) : null;
+        if (id && !cur) throw new ApiError('not_found', 'Eingang nicht gefunden.');
+        if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Eingang wurde inzwischen geändert. Bitte neu laden.');
+        if (tm().inboxes.some((b) => b.address === clean.address && b.id !== id)) throw new ApiError('conflict', 'Diese Adresse ist bereits einem Eingang zugeordnet.', [{ field: 'address', message: 'Bereits vergeben.' }]);
+        if (!cur && !input.password) throw new ApiError('validation', 'Passwort des Postfachs angeben.', [{ field: 'password', message: 'Erforderlich.' }]);
+        const { password, expectedVersion, ...rest } = clean;
+        void expectedVersion;
+        const next: TicketInbox = { ...(cur ?? { id: uuid(), lastPollAt: null, lastError: '' }), ...rest, version: (cur?.version ?? 0) + 1, passwordConfigured: !!password || !!cur?.passwordConfigured };
+        db.transaction(() => {
+          const st = tm();
+          st.inboxes = cur ? st.inboxes.map((b) => (b.id === id ? next : b)) : [...st.inboxes, next];
+          audit('settings', next.id, cur ? 'update' : 'create', `E-Mail-Eingang ${next.label} <${next.address}> ${cur ? 'geändert' : 'angelegt'}`);
+        });
+        return structuredClone(next);
+      },
+      async testInbox(id) {
+        await gate('settings.manage', 'read');
+        if (!tm().inboxes.some((b) => b.id === id)) throw new ApiError('not_found', 'Eingang nicht gefunden.');
+        return { ok: true, message: 'Simuliert: In der Frontend Edition wird keine Verbindung aufgebaut.' };
+      },
+      async poll(id) {
+        await gate('settings.manage', 'write');
+        const b = tm().inboxes.find((x) => x.id === id);
+        if (!b) throw new ApiError('not_found', 'Eingang nicht gefunden.');
+        db.transaction(() => {
+          b.lastPollAt = now();
+        });
+        return { processed: 0, quarantined: 0, message: 'Simuliert: keine neuen Nachrichten (Frontend Edition).' };
+      },
+      async inbound(state) {
+        await gate('settings.manage', 'read');
+        return structuredClone(tm().inbound.filter((m) => !state || m.state === state));
+      },
+      async resolveInbound(id, action) {
+        await gate('settings.manage', 'write');
+        const m = tm().inbound.find((x) => x.id === id && x.state === 'quarantined');
+        if (!m) throw new ApiError('not_found', 'Zurückgestellte Nachricht nicht gefunden.');
+        db.transaction(() => {
+          if (action === 'discard') {
+            m.state = 'discarded';
+            m.retryable = false;
+          }
+          audit('settings', id, 'update', `Zurückgestellte E-Mail ${action === 'discard' ? 'verworfen' : 'geprüft (simuliert)'}`);
+        });
+        return structuredClone(m);
+      },
+      async conversation(ticketId) {
+        await gate('tickets.read', 'read');
+        const t = db.state.collections.tickets.find((x) => x.id === ticketId && !x.deletedAt);
+        if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+        const contact = t.contactId ? db.state.collections.contacts.find((c) => c.id === t.contactId) : null;
+        const suggestions = [...new Set((contact?.persons ?? []).flatMap((p) => p.channels.filter((ch) => ch.type === 'email').map((ch) => ch.value.trim().toLowerCase())).filter(isEmail))];
+        return {
+          inboxes: tm().inboxes.filter((b) => b.enabled).map((b) => ({ id: b.id, label: b.label, address: b.address })),
+          contacts: tm().contacts.filter((c) => c.ticketId === ticketId).map(({ inboxId, address }) => ({ inboxId, address })),
+          suggestions,
+          messages: structuredClone(tm().messages.filter((m) => m.ticketId === ticketId)).map(({ ticketId: _t, ...m }) => (void _t, m)),
+          canStart: can(user(), 'tickets.write'),
+        };
+      },
+      async reply(ticketId, cmd) {
+        await gate('tickets.write', 'write');
+        const t = db.state.collections.tickets.find((x) => x.id === ticketId && !x.deletedAt);
+        if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+        const inbox = tm().inboxes.find((b) => b.id === cmd.inboxId && b.enabled);
+        if (!inbox) throw new ApiError('validation', 'E-Mail-Eingang ist nicht aktiv.');
+        const c = (db.state.comments ?? []).find((x) => x.id === cmd.commentId && x.entity === 'ticket' && x.entityId === ticketId && x.visibility === 'public' && !x.externalEmail);
+        if (!c) throw new ApiError('validation', 'Nur öffentliche Antworten des Teams können per E-Mail versandt werden.');
+        const recipient = cmd.recipient.trim().toLowerCase();
+        if (!isEmail(recipient)) throw new ApiError('validation', 'Ungültiger Empfänger.', [{ field: 'recipient', message: 'Gültige E-Mail-Adresse angeben.' }]);
+        const prev = tm().messages.find((m) => m.commentId === c.id && m.inboxId === inbox.id && m.recipient === recipient);
+        if (prev) return structuredClone(prev);
+        const msg = { id: uuid(), ticketId, inboxId: inbox.id, kind: 'reply' as const, commentId: c.id, recipient, subject: `Re: ${ticketSubject(t.number, t.subject)}`, state: 'accepted' as const, lastError: '', createdAt: now(), acceptedAt: now() };
+        db.transaction(() => {
+          const st = tm();
+          if (!st.contacts.some((x) => x.ticketId === ticketId && x.inboxId === inbox.id && x.address === recipient)) st.contacts.push({ ticketId, inboxId: inbox.id, address: recipient });
+          st.messages.push(msg);
+          audit('ticket', ticketId, 'export', `Öffentliche Antwort per E-Mail an ${recipient} (${inbox.label}) – simuliert`);
+        });
+        return structuredClone(msg);
       },
     },
     comments: {

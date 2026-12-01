@@ -533,6 +533,8 @@ export const tickets: Ticket[] = [
     timeSpentMinutes: 45,
   },
 ];
+// Altversion: Ticketnummer T-000001 (Backend vergibt sie selbst; hier für die Frontend Edition)
+tickets.forEach((t, i) => (t.number = `T-${String(i + 1).padStart(6, '0')}`));
 
 /* ---------------------------------------------------------------- Inventar */
 const inv = (n: number, name: string, cat: string, manu: string, model: string, serial: string, status: InventoryItem['partStatus'], deviceId: string | null, extra: Partial<InventoryItem> = {}): InventoryItem => ({

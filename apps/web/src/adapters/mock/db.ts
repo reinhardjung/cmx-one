@@ -68,6 +68,13 @@ export interface DbState {
   mail?: Record<string, Omit<import('@cmx/contracts').MailSettings, 'configured'>>;
   deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string })[];
   deliveryRules?: (import('@cmx/contracts').DeliveryRule & { userId: string })[];
+  /** E-Mail-Eingänge (Mock): ohne Passwort; Abruf und Versand simuliert */
+  ticketMail?: {
+    inboxes: import('@cmx/contracts').TicketInbox[];
+    inbound: import('@cmx/contracts').InboundMail[];
+    contacts: { ticketId: string; inboxId: string; address: string }[];
+    messages: (import('@cmx/contracts').TicketMailMessage & { ticketId: string })[];
+  };
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

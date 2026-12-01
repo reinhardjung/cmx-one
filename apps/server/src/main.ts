@@ -6,6 +6,7 @@ import { migrate } from './db/migrate';
 import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
+import { startTicketMailWorker } from './mail/ticket-mail';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -35,9 +36,13 @@ async function main(): Promise<void> {
   const server = createServer({ requestTimeout: 120_000, headersTimeout: 30_000 }, (req, res) => void app(req, res));
   server.listen(config.port, config.host, () => console.log(`[http] CMX One API ${__CMX_VERSION__} auf http://${config.host}:${config.port} (${config.env})`));
   // Versandaufträge (E-Mail) im selben Prozess, ohne zusätzlichen Dienst
-  const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, new KeyRing(config.instanceKey), (m) => console.log(m));
+  const ring = new KeyRing(config.instanceKey);
+  const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, ring, (m) => console.log(m));
+  // E-Mail-Eingänge (IMAP-Abruf) und Ticket-Antworten
+  const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes }, (m) => console.log(m));
   const stop = () => {
     stopWorker();
+    stopInbox();
     server.close(() => void db.end().then(() => process.exit(0)));
     setTimeout(() => process.exit(1), 10_000).unref();
   };

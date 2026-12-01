@@ -306,7 +306,7 @@ async function decorateAccess(entity: GrantEntity, recs: { id: string; myAccess?
 /** Listen/Filter zeigen den konfigurierten Status; ohne Zuordnung die Grundbedeutung. */
 const statusLabelExpr = (text: Record<string, string>) => `coalesce((SELECT sl.label FROM lookup_value sl WHERE sl.id = t.status_id), ${labelExpr('t.status', text)})`;
 /** Konfigurierten Status und Grundbedeutung gemeinsam schreiben (Regel in contracts/labels.ts). */
-async function statusColumns(tx: Tx, type: StatusLookupType, input: { status: string; statusId?: string | null }, existing: { status: string; statusId?: string | null } | null) {
+export async function statusColumns(tx: Tx, type: StatusLookupType, input: { status: string; statusId?: string | null }, existing: { status: string; statusId?: string | null } | null) {
   const values = (await tx.query('SELECT id, type, category, active, sort_order AS "sortOrder" FROM lookup_value WHERE type = $1', [type])).rows;
   const r = resolveStatus(values, type, input, existing);
   return { status: r.status, status_id: r.statusId };
@@ -816,12 +816,12 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   entity: 'ticket',
   module: 'tickets',
   table: 'ticket',
-  cols: [text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
   listExpr: { status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
-  searchKeys: ['subject', 'description'],
-  titleExpr: 't.subject',
-  title: (t) => t.subject,
+  searchKeys: ['number', 'subject', 'description'],
+  titleExpr: "trim(t.number || ' ' || t.subject)",
+  title: (t) => `${t.number ? `${t.number} ` : ''}${t.subject}`,
   href: (id) => `#/tickets/${id}?module=tickets`,
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
   prepare: (t, existing, { tx }) => statusColumns(tx, 'project.ticketStatus', t, existing),

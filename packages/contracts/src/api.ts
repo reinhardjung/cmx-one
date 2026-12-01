@@ -1,4 +1,5 @@
 import type { VaultE2ESetup } from './vault-e2e';
+import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
@@ -192,6 +193,20 @@ export interface CmxApi {
     cancel(id: Id): Promise<ReceiptDelivery>;
     rule(receiptId: Id): Promise<DeliveryRule | null>;
     saveRule(receiptId: Id, input: DeliveryRuleInput): Promise<DeliveryRule>;
+  };
+  /** Altversion „E-Mail-Eingänge“ (5.7): Postfächer (Administration), Eingangsprotokoll, Konversation je Ticket. */
+  ticketMail: {
+    inboxes(): Promise<TicketInbox[]>;
+    saveInbox(id: Id | null, input: TicketInboxInput): Promise<TicketInbox>;
+    /** Anmeldung an IMAP und SMTP prüfen, ohne etwas zu verändern */
+    testInbox(id: Id): Promise<{ ok: boolean; message: string }>;
+    /** sofort abrufen statt auf den nächsten Durchlauf zu warten */
+    poll(id: Id): Promise<{ processed: number; quarantined: number; message: string }>;
+    inbound(state?: InboundMail['state']): Promise<InboundMail[]>;
+    resolveInbound(id: Id, action: InboundAction): Promise<InboundMail>;
+    conversation(ticketId: Id): Promise<TicketConversation>;
+    /** öffentliche Antwort per E-Mail (idempotent je Kommentar, Eingang und Empfänger) */
+    reply(ticketId: Id, cmd: TicketReplyCommand): Promise<TicketMailMessage>;
   };
   /** Altversion CMX Projects: Freigaben je Projekt, Aufgabe oder Ticket (Verwalten-Stufe oder Administration). */
   grants: {

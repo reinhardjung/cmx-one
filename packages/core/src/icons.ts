@@ -7,6 +7,7 @@ export {
   AlertTriangle,
   Archive,
   Paperclip,
+  Send,
   ArrowDown,
   ArrowLeft,
   ArrowRight,

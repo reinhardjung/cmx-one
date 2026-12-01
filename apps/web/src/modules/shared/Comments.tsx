@@ -1,6 +1,6 @@
 import { type CommentEntity, type RecordComment } from '@cmx/contracts';
 import { Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, Trash2, useFormat } from '@cmx/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 
@@ -8,7 +8,21 @@ import { errorMessage } from '../../app/hooks';
  * Kommentare wie CMX Projects (Altversion): intern oder öffentlich, eigene bearbeiten/löschen, Administration alle.
  * Jede Änderung bleibt im Audit-Protokoll nachvollziehbar. Öffentliche Antworten werden mit der Mail-Integration versandt.
  */
-export function CommentsCard({ entity, entityId, perm, canComment = true }: { entity: CommentEntity; entityId: string; perm: 'tasks' | 'tickets' | 'projects'; /** Freigabe je Eintrag: mindestens „Kommentieren“ */ canComment?: boolean }) {
+export function CommentsCard({
+  entity,
+  entityId,
+  perm,
+  canComment = true,
+  mail,
+}: {
+  entity: CommentEntity;
+  entityId: string;
+  perm: 'tasks' | 'tickets' | 'projects';
+  /** Freigabe je Eintrag: mindestens „Kommentieren“ */
+  canComment?: boolean;
+  /** Tickets: Versand öffentlicher Antworten per E-Mail (E-Mail-Eingang) */
+  mail?: { compose: ReactNode; afterAdd: (c: RecordComment) => Promise<void>; badge: (c: RecordComment) => ReactNode; action: (c: RecordComment) => ReactNode };
+}) {
   const { api, session } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -32,8 +46,9 @@ export function CommentsCard({ entity, entityId, perm, canComment = true }: { en
     if (!text.trim()) return;
     setBusy(true);
     try {
-      await api.comments.add(entity, entityId, text, visibility);
+      const c = await api.comments.add(entity, entityId, text, visibility);
       setText('');
+      await mail?.afterAdd(c);
       await load();
     } catch (e) {
       notify.error('Kommentar nicht gespeichert', errorMessage(e));
@@ -57,13 +72,15 @@ export function CommentsCard({ entity, entityId, perm, canComment = true }: { en
                 <span className="font-semibold text-[var(--foreground)]">{c.authorName}</span>
                 <span>{fmt.dateTime(c.createdAt)}</span>
                 {c.editedAt ? <span>· bearbeitet</span> : null}
-                <StatusChip tone={c.visibility === 'public' ? 'warning' : 'neutral'}>{c.visibility === 'public' ? 'Öffentliche Antwort' : 'Intern'}</StatusChip>
-                {write && mine(c) ? (
-                  <span className="ml-auto inline-flex">
+                <StatusChip tone={c.visibility === 'public' ? 'warning' : 'neutral'}>{c.externalEmail ? 'Kundenantwort' : c.visibility === 'public' ? 'Öffentliche Antwort' : 'Intern'}</StatusChip>
+                {mail?.badge(c)}
+                <span className="ml-auto inline-flex">
+                  {write ? mail?.action(c) : null}
+                  {write && mine(c) && !c.externalEmail ? (
                     <IconButton icon={Pencil} size="sm" label="Kommentar bearbeiten" onPress={() => setEdit({ id: c.id, text: c.text })} tooltip={false} />
-                    <IconButton icon={Trash2} size="sm" label="Kommentar löschen" onPress={() => setConfirm(c)} tooltip={false} />
-                  </span>
-                ) : null}
+                  ) : null}
+                  {write && mine(c) ? <IconButton icon={Trash2} size="sm" label="Kommentar löschen" onPress={() => setConfirm(c)} tooltip={false} /> : null}
+                </span>
               </div>
               {edit?.id === c.id ? (
                 <div className="space-y-2">
@@ -121,6 +138,7 @@ export function CommentsCard({ entity, entityId, perm, canComment = true }: { en
                 </button>
               ))}
             </span>
+            {visibility === 'public' ? mail?.compose : null}
             <span className="flex-1" />
             <Button variant="primary" size="sm" onPress={() => void add()} isPending={busy} isDisabled={!text.trim()} data-testid="comment-add">
               Kommentieren
