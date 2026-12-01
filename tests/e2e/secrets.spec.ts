@@ -33,3 +33,42 @@ test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) 
   await page.getByTestId('credential-reveal').click();
   await expect(page.getByTestId('credential-password-view')).toHaveValue('E2E-Pw-123');
 });
+
+test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz, sperren, falsche/richtige Passphrase', async ({ page }) => {
+  await boot(page, 'vault?module=files');
+  const panel = page.getByTestId('vault-e2e');
+  await expect(panel).toContainText('Nicht eingerichtet');
+  await panel.getByTestId('e2e-setup').click();
+  const dlg = page.getByTestId('e2e-dialog');
+  await dlg.getByTestId('e2e-pass').fill('kurz');
+  await dlg.getByTestId('e2e-pass2').fill('kurz');
+  await expect(dlg.getByText('Mindestens 12 Zeichen.')).toBeVisible();
+  await dlg.getByTestId('e2e-pass').fill('Mein Tresor bleibt geheim');
+  await dlg.getByTestId('e2e-pass2').fill('Mein Tresor bleibt geheim');
+  await expect(dlg.getByTestId('e2e-submit')).toBeDisabled(); // Verlust-Hinweis bestätigen
+  await dlg.getByText('Mir ist klar').click();
+  await dlg.getByTestId('e2e-submit').click();
+  await expect(panel).toContainText('Entsperrt');
+  // verschlüsselte Notiz
+  await page.getByTestId('vault-new-note').click();
+  const nd = page.getByTestId('vault-note-dialog');
+  await expect(nd.getByRole('checkbox', { name: 'Ende-zu-Ende verschlüsseln' })).toBeChecked();
+  await nd.getByTestId('vault-note-title').fill('Safe-Kombination');
+  await nd.getByTestId('vault-note-text').fill('12-34-56');
+  await nd.getByTestId('vault-note-save').click();
+  const item = page.getByTestId('vault-item').filter({ has: page.getByTestId('vault-item-e2e') });
+  await expect(item).toContainText('Safe-Kombination');
+  // Sperren: Titel nicht mehr lesbar
+  await panel.getByTestId('e2e-lock').click();
+  await expect(item).toContainText('Verschlüsselter Eintrag');
+  await expect(item).not.toContainText('Safe-Kombination');
+  await panel.getByTestId('e2e-unlock-pass').fill('falsche Passphrase!!');
+  await panel.getByTestId('e2e-unlock').click();
+  await expect(panel.getByTestId('e2e-error')).toHaveText('Passphrase ist falsch.');
+  await panel.getByTestId('e2e-unlock-pass').fill('Mein Tresor bleibt geheim');
+  await panel.getByTestId('e2e-unlock').click();
+  await expect(item).toContainText('Safe-Kombination');
+  await item.getByRole('button', { name: 'Safe-Kombination', exact: true }).click();
+  await expect(nd.getByTestId('vault-note-text')).toHaveValue('12-34-56');
+  await expect(nd.getByTestId('vault-note-e2e')).toBeVisible();
+});

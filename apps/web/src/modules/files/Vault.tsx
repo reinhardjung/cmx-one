@@ -1,7 +1,9 @@
-import type { VaultItem } from '@cmx/contracts';
+import { decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type VaultItem } from '@cmx/contracts';
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
+  KeyRound,
   Dialog,
   Download,
   EmptyState,
@@ -25,6 +27,7 @@ import {
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
+import { useE2EKey, useE2ETitles, VaultE2EPanel } from './vaultE2E';
 
 /**
  * Persönlicher Tresor (Entscheidung O14, 27.11.2026): Notizen und Dateien.
@@ -39,10 +42,14 @@ export function VaultPage() {
   const [owner, setOwner] = useState<string>(session.user.id);
   const own = owner === session.user.id;
   const { value, status, error, reload } = useLoad<VaultItem[]>(() => api.vault.list(own ? undefined : owner), [api, owner]);
-  const [note, setNote] = useState<{ id?: string; version?: number; title: string; text: string } | null>(null);
+  const [note, setNote] = useState<{ id?: string; version?: number; title: string; text: string; e2e?: boolean } | null>(null);
+  // Ende-zu-Ende (Entscheid 01.12.2026): nur entsperrt lesbar, Verschlüsselung im Browser
+  const e2eKey = useE2EKey();
+  const titleOf = useE2ETitles(value);
+  const [e2eFiles, setE2eFiles] = useState(true);
   const [noteErr, setNoteErr] = useState<Record<string, string>>({});
   const noteBase = useDraftBaseline(note && { title: note.title, text: note.text });
-  const showNote = (n: { id?: string; version?: number; title: string; text: string }) => {
+  const showNote = (n: { id?: string; version?: number; title: string; text: string; e2e?: boolean }) => {
     setNoteErr({});
     setNote(n);
     noteBase.mark({ title: n.title, text: n.text });
@@ -55,6 +62,10 @@ export function VaultPage() {
   const openNote = async (it: VaultItem) => {
     try {
       const n = await api.vault.getNote(it.id);
+      if (n.e2e) {
+        if (!e2eKey) return notify.info('Verschlüsselte Notiz', 'Bitte zuerst den Ende-zu-Ende-Tresor entsperren.');
+        return showNote({ id: n.id, version: n.version, title: await decryptE2EText(e2eKey, n.title, 'title'), text: await decryptE2EText(e2eKey, n.text, 'text'), e2e: true });
+      }
       showNote({ id: n.id, version: n.version, title: n.title, text: n.text });
     } catch (e) {
       notify.error('Notiz konnte nicht geöffnet werden', errorMessage(e));
@@ -64,7 +75,11 @@ export function VaultPage() {
     if (!note) return;
     setBusy(true);
     try {
-      await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: note.title, text: note.text } });
+      if (note.e2e) {
+        if (!e2eKey) throw new Error('Der Ende-zu-Ende-Tresor ist gesperrt.');
+        if (!note.title.trim()) return setNoteErr({ title: 'Titel ist erforderlich.' });
+        await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: await encryptE2EText(e2eKey, note.title.trim(), 'title'), text: await encryptE2EText(e2eKey, note.text, 'text'), e2e: true } });
+      } else await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: note.title, text: note.text } });
       notify.success('Gespeichert');
       setNote(null);
       reload();
@@ -78,11 +93,15 @@ export function VaultPage() {
   };
   const download = async (it: VaultItem) => {
     try {
-      const blob = await api.vault.download(it.id);
+      let blob = await api.vault.download(it.id);
+      if (it.e2e) {
+        if (!e2eKey) return notify.info('Verschlüsselte Datei', 'Bitte zuerst den Ende-zu-Ende-Tresor entsperren.');
+        blob = new Blob([(await decryptE2EBytes(e2eKey, new Uint8Array(await blob.arrayBuffer()))) as BlobPart], { type: 'application/octet-stream' });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = it.title;
+      a.download = titleOf(it);
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
@@ -109,6 +128,7 @@ export function VaultPage() {
           />
         ) : null}
       </div>
+      {own ? <VaultE2EPanel writable={writable} onChanged={reload} /> : null}
       {!own ? (
         <p role="status" className="mb-4 text-sm text-[var(--warning)]" data-testid="vault-admin-notice">
           Admin-Ansicht eines fremden Tresors – nur lesen, dieser Zugriff wird protokolliert.
@@ -116,9 +136,12 @@ export function VaultPage() {
       ) : null}
       {writable ? (
         <div className="grid gap-4 md:grid-cols-[auto_1fr] items-start mb-4">
-          <Button variant="primary" icon={StickyNote} onPress={() => showNote({ title: '', text: '' })} data-testid="vault-new-note">
-            Neue Notiz
-          </Button>
+          <div className="space-y-2">
+            <Button variant="primary" icon={StickyNote} onPress={() => showNote({ title: '', text: '', e2e: !!e2eKey })} data-testid="vault-new-note">
+              Neue Notiz
+            </Button>
+            {e2eKey ? <Checkbox label="Dateien Ende-zu-Ende verschlüsseln" checked={e2eFiles} onChange={setE2eFiles} data-testid="vault-e2e-files" /> : null}
+          </div>
           <FileDrop
             compact
             hint="Dateien hier ablegen – sie werden verschlüsselt im Tresor gespeichert"
@@ -127,8 +150,14 @@ export function VaultPage() {
               setUploading(true);
               for (const f of files) {
                 try {
-                  await api.vault.upload(f);
-                  notify.success('Im Tresor gespeichert', f.name);
+                  if (e2eKey && e2eFiles) {
+                    const enc = await encryptE2EBytes(e2eKey, new Uint8Array(await f.arrayBuffer()));
+                    await api.vault.upload(new File([enc as BlobPart], 'verschluesselt.cmxe2e', { type: 'application/octet-stream' }), undefined, undefined, { e2eTitle: await encryptE2EText(e2eKey, f.name, 'title') });
+                    notify.success('Ende-zu-Ende verschlüsselt gespeichert', f.name);
+                  } else {
+                    await api.vault.upload(f);
+                    notify.success('Im Tresor gespeichert', f.name);
+                  }
                 } catch (e) {
                   notify.error(`${f.name}`, errorMessage(e));
                 }
@@ -149,18 +178,19 @@ export function VaultPage() {
         </div>
       ) : (
         <ul className="cmx-card divide-y divide-[var(--border)]" data-testid="vault-items">
-          {value.map((it) => (
-            <li key={it.id} className="flex items-center gap-3 px-4 py-3" data-testid="vault-item">
+          {[...value].sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'de-CH', { numeric: true })).map((it) => (
+            <li key={it.id} className="flex items-center gap-3 px-4 py-3" data-testid="vault-item" data-e2e={it.e2e ? 'true' : undefined}>
               {it.kind === 'note' ? <StickyNote size={18} aria-hidden /> : <FileText size={18} aria-hidden />}
-              <button type="button" className="flex-1 min-w-0 text-left truncate font-medium hover:underline" onClick={() => void (it.kind === 'note' ? openNote(it) : download(it))}>
-                {it.title}
+              <button type="button" className={`flex-1 min-w-0 text-left truncate font-medium hover:underline${it.e2e && !e2eKey ? ' text-[var(--muted)] italic' : ''}`} onClick={() => void (it.kind === 'note' ? openNote(it) : download(it))}>
+                {titleOf(it)}
               </button>
+              {it.e2e ? <span title="Ende-zu-Ende verschlüsselt" data-testid="vault-item-e2e"><KeyRound size={14} className="text-[var(--accent)]" aria-label="Ende-zu-Ende verschlüsselt" /></span> : null}
               <span className="text-xs text-[var(--muted)] whitespace-nowrap">
                 {it.kind === 'file' ? `${formatBytes(it.sizeBytes)} · ` : 'Notiz · '}
                 {fmt.dateTime(it.updatedAt)}
               </span>
-              {it.kind === 'file' ? <IconButton icon={Download} label={`${it.title} herunterladen`} size="sm" onPress={() => void download(it)} /> : null}
-              {own && can('vault.delete') ? <IconButton icon={Trash2} label={`${it.title} löschen`} size="sm" onPress={() => setDel(it)} /> : null}
+              {it.kind === 'file' ? <IconButton icon={Download} label={`${titleOf(it)} herunterladen`} size="sm" onPress={() => void download(it)} /> : null}
+              {own && can('vault.delete') ? <IconButton icon={Trash2} label={`${titleOf(it)} löschen`} size="sm" onPress={() => setDel(it)} /> : null}
             </li>
           ))}
         </ul>
@@ -170,7 +200,7 @@ export function VaultPage() {
         open={!!note}
         onClose={() => setNote(null)}
         title={note?.id ? (own ? 'Notiz bearbeiten' : 'Notiz') : 'Neue Notiz'}
-        onAdd={writable ? () => showNote({ title: '', text: '' }) : undefined}
+        onAdd={writable ? () => showNote({ title: '', text: '', e2e: !!e2eKey }) : undefined}
         addLabel="Notiz: neu anlegen"
         dirty={noteBase.dirty}
         size="lg"
@@ -190,6 +220,12 @@ export function VaultPage() {
       >
         {note ? (
           <div className="space-y-3">
+            {note.e2e ? (
+              <p className="text-sm flex items-center gap-2 text-[var(--accent)]" data-testid="vault-note-e2e">
+                <KeyRound size={14} aria-hidden /> Ende-zu-Ende verschlüsselt – nur mit deiner Passphrase lesbar.
+              </p>
+            ) : null}
+            {!note.id && e2eKey ? <Checkbox label="Ende-zu-Ende verschlüsseln" checked={!!note.e2e} onChange={(v) => setNote({ ...note, e2e: v })} data-testid="vault-note-e2e-toggle" /> : null}
             <TextField label="Titel" required value={note.title} onChange={(v) => setNote({ ...note, title: v })} error={noteErr.title} disabled={!own} data-testid="vault-note-title" />
             <TextArea label="Inhalt" rows={10} value={note.text} onChange={(v) => setNote({ ...note, text: v })} error={noteErr.text} disabled={!own} data-testid="vault-note-text" />
           </div>
@@ -198,7 +234,7 @@ export function VaultPage() {
       <ConfirmDialog
         open={!!del}
         title="Tresoreintrag löschen?"
-        message={`„${del?.title ?? ''}“ wird endgültig gelöscht und kann nicht wiederhergestellt werden.`}
+        message={`„${del ? titleOf(del) : ''}“ wird endgültig gelöscht und kann nicht wiederhergestellt werden.`}
         confirmLabel="Endgültig löschen"
         danger
         onClose={() => setDel(null)}

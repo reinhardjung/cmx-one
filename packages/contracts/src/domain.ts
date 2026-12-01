@@ -588,6 +588,8 @@ export interface VaultItem {
   sizeBytes: number | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
+  /** Ende-zu-Ende verschlüsselt (Titel/Inhalt nur im Browser mit Passphrase lesbar) */
+  e2e?: boolean;
 }
 
 export interface VaultNote extends VaultItem {
@@ -598,6 +600,8 @@ export interface VaultNote extends VaultItem {
 export interface VaultNoteInput {
   title: string;
   text: string;
+  /** Titel und Text sind bereits im Browser verschlüsselt (e2e1:…); beim Anlegen festgelegt */
+  e2e?: boolean;
 }
 
 export interface Credential extends RecordMeta {

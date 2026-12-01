@@ -1,3 +1,4 @@
+import type { VaultE2ESetup } from './vault-e2e';
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
   SigningStatus,
@@ -140,10 +141,19 @@ export interface CmxApi {
     list(ownerId?: Id): Promise<VaultItem[]>;
     getNote(id: Id): Promise<VaultNote>;
     saveNote(cmd: { id?: Id; expectedVersion?: number; data: VaultNoteInput }): Promise<VaultNote>;
-    upload(file: File, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<VaultItem>;
+    /** e2eTitle: bereits verschlüsselter Dateiname; der Inhalt ist dann ebenfalls im Browser verschlüsselt */
+    upload(file: File, onProgress?: (pct: number) => void, signal?: AbortSignal, opts?: { e2eTitle?: string }): Promise<VaultItem>;
     /** Datei herunterladen (entschlüsselt) */
     download(id: Id): Promise<Blob>;
     remove(id: Id, expectedVersion?: number): Promise<void>;
+    /** Ende-zu-Ende-Tresor: nur Salt, Rundenzahl und verpackter Schlüssel (nie Passphrase oder Klartext) */
+    e2e: {
+      get(): Promise<VaultE2ESetup | null>;
+      /** anlegen (ohne expectedVersion) oder Passphrase ändern (neu verpackt, mit Version) */
+      save(setup: Omit<VaultE2ESetup, 'version'>, expectedVersion?: number): Promise<VaultE2ESetup>;
+      /** Passphrase vergessen: alle E2E-Einträge und den Schlüssel endgültig löschen */
+      reset(): Promise<{ removed: number }>;
+    };
   };
   /** Zugangsdaten (Server/Instanzen): Besitzer + Admins + gezielte Freigaben. */
   credentials: ResourceService<Credential, CredentialInput> & {

@@ -90,7 +90,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 |---|---|---|---|
 | 6.1 | Filter Typ/Grösse/Datum, Verschieben in Ordner, Import/Export | A | ☑ 0027 (Ordner mit Unterordnern je Ablage, Brotkrumen, markierte verschieben, Ordner im Detail; Filter Typ/Datum, Grösse sortierbar; Import/Export über ZIP) |
 | 6.2 | Papierkorb mit endgültigem Löschen | A | ☑ (endgültig löschen entfernt den Dateiinhalt, „Papierkorb leeren“) |
-| 6.3 | Tresor mit Ende-zu-Ende-Verschlüsselung im Browser (Passphrase) | A | ◐ (serverseitig) |
+| 6.3 | Tresor mit Ende-zu-Ende-Verschlüsselung im Browser (Passphrase) | A | ☑ 0036 (Datenschlüssel AES-256-GCM, mit Passphrase verpackt via PBKDF2 600 000; Server sieht nur Chiffretext; Notizen und Dateien; entsperren/sperren, Passphrase ändern ohne Neuverschlüsselung; Passphrase vergessen = Zurücksetzen löscht E2E-Einträge, Entscheid 01.12.2026) |
 | 6.4 | DMS/OCR-Verarbeitung, Office-Bearbeitung, WebDAV-Zugang, Video-Player | I | ☐ |
 
 ## 7. Server / Instanzen

@@ -81,6 +81,8 @@ export interface DbState {
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
+  /** Ende-zu-Ende-Tresor je Benutzer (nur verpackter Schlüssel) */
+  vaultE2E?: Record<string, import('@cmx/contracts').VaultE2ESetup>;
   /** Passwörter der Zugangsdaten (nie Teil des Datensatzes, nur über reveal) */
   credentialSecrets: Record<string, string>;
   backup: BackupOverview;

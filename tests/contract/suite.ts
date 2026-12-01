@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { allocationSummary, ApiError, PdfDocument, pdfSignatureParts, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -502,6 +502,45 @@ export function contractSuite(make: () => Promise<Harness>) {
       const created = await api.projects.save({ data: { name: 'Status-Test', description: '', status: 'on_hold', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] } as never });
       const pausiert = (await api.lookups.list('project.status')).find((l) => l.category === 'on_hold')!;
       expect(created.statusId).toBe(pausiert.id);
+    });
+  });
+
+  describe('Tresor mit Ende-zu-Ende-Verschlüsselung (Altversion 6.3)', () => {
+    it('Server sieht nur Chiffretext; Passphrase ändern behält Inhalte; Zurücksetzen löscht nur E2E-Einträge', async () => {
+      expect(await api.vault.e2e.get()).toBeNull();
+      const { setup, key } = await createE2EVault('sehr geheime Passphrase', 100_000);
+      const title = await encryptE2EText(key, 'Bankzugang', 'title');
+      const text = await encryptE2EText(key, 'PIN 1234', 'text');
+      expect(await code(api.vault.saveNote({ data: { title, text, e2e: true } }))).toBe('validation'); // noch nicht eingerichtet
+      const s1 = await api.vault.e2e.save(setup);
+      expect(s1).toMatchObject({ ...setup, version: 1 });
+      expect(await code(api.vault.e2e.save(setup))).toBe('conflict');
+      expect(await code(api.vault.saveNote({ data: { title: 'Klartext', text: 'auch Klartext', e2e: true } }))).toBe('validation');
+      const note = await api.vault.saveNote({ data: { title, text, e2e: true } });
+      expect(note.e2e).toBe(true);
+      const loaded = await api.vault.getNote(note.id);
+      expect(loaded.title).toBe(title);
+      expect(await decryptE2EText(key, loaded.text, 'text')).toBe('PIN 1234');
+      expect(await code(api.vault.saveNote({ id: note.id, expectedVersion: loaded.version, data: { title: 'jetzt offen', text: 'x' } }))).toBe('validation');
+      // Datei: Name und Inhalt verschlüsselt
+      const fileTitle = await encryptE2EText(key, 'konto.pdf', 'title');
+      const enc = await encryptE2EBytes(key, new TextEncoder().encode('%PDF geheim'));
+      expect(await code(api.vault.upload(new File([new TextEncoder().encode('klar')], 'x.bin'), undefined, undefined, { e2eTitle: fileTitle }))).toBe('validation');
+      const f = await api.vault.upload(new File([enc as BlobPart], 'verschluesselt.bin', { type: 'application/octet-stream' }), undefined, undefined, { e2eTitle: fileTitle });
+      expect(f).toMatchObject({ e2e: true, title: fileTitle, mimeType: 'application/octet-stream' });
+      const blob = new Uint8Array(await (await api.vault.download(f.id)).arrayBuffer());
+      expect(new TextDecoder().decode(await decryptE2EBytes(key, blob))).toBe('%PDF geheim');
+      // Passphrase ändern: gleicher Datenschlüssel
+      const s2 = await api.vault.e2e.save(await rewrapE2EVault(await unlockE2EVault('sehr geheime Passphrase', s1), 'andere lange Passphrase', 100_000), s1.version);
+      expect(s2.version).toBe(2);
+      const k2 = await unlockE2EVault('andere lange Passphrase', (await api.vault.e2e.get())!);
+      expect(await decryptE2EText(k2, loaded.title, 'title')).toBe('Bankzugang');
+      await expect(unlockE2EVault('sehr geheime Passphrase', s2)).rejects.toBeInstanceOf(E2EPassphraseError);
+      // Passphrase vergessen: nur E2E-Einträge weg, normale bleiben
+      const normal = await api.vault.saveNote({ data: { title: 'Normal', text: 'bleibt' } });
+      expect(await api.vault.e2e.reset()).toEqual({ removed: 2 });
+      expect((await api.vault.list()).map((x) => x.id)).toEqual([normal.id]);
+      expect(await api.vault.e2e.get()).toBeNull();
     });
   });
 

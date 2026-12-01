@@ -103,6 +103,8 @@ import {
   allocationSummary,
   GRANT_LEVEL_TEXT,
   GRANT_LEVELS,
+  E2E_TOKEN_RE,
+  isE2EFile,
   base64ToBytes,
   bytesToBase64,
   createSelfSignedCertificate,
@@ -1222,42 +1224,54 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async saveNote(cmd) {
         await gate('vault.write', 'write');
-        if (!cmd.data.title.trim()) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'title', message: 'Titel ist erforderlich.' }]);
+        const e2e = cmd.data.e2e === true;
+        // wie Backend: E2E nimmt nur Chiffretext an
+        if (e2e) {
+          const errs = [...(E2E_TOKEN_RE.test(cmd.data.title) ? [] : [{ field: 'title', message: 'Verschlüsselter Titel erwartet.' }]), ...(E2E_TOKEN_RE.test(cmd.data.text) ? [] : [{ field: 'text', message: 'Verschlüsselter Text erwartet.' }])];
+          if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+          if (!db.state.vaultE2E?.[user().id]) throw new ApiError('validation', 'Zuerst den Ende-zu-Ende-Tresor einrichten.');
+        } else if (!cmd.data.title.trim()) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'title', message: 'Titel ist erforderlich.' }]);
         return db.transaction(() => {
           if (cmd.id) {
             const v = db.state.vault.find((x) => x.id === cmd.id);
             if (!v) throw new ApiError('not_found', 'Notiz nicht gefunden.');
             if (cmd.expectedVersion !== undefined && v.version !== cmd.expectedVersion) throw new ApiError('conflict', 'Der Eintrag wurde inzwischen geändert. Bitte neu laden.');
-            Object.assign(v, { title: cmd.data.title.trim(), text: cmd.data.text, version: v.version + 1, updatedAt: now() });
+            if (!!v.e2e !== e2e) throw new ApiError('validation', 'Die Verschlüsselungsart einer Notiz kann nicht geändert werden.');
+            Object.assign(v, { title: e2e ? cmd.data.title : cmd.data.title.trim(), text: cmd.data.text, version: v.version + 1, updatedAt: now() });
             audit('vault', v.id, 'update', 'Tresornotiz geändert');
             return structuredClone({ ...v, kind: 'note' as const, text: v.text ?? '' });
           }
-          const v = { id: uuid(), version: 1, kind: 'note' as const, title: cmd.data.title.trim(), text: cmd.data.text, ownerUserId: user().id, mimeType: null, sizeBytes: null, createdAt: now(), updatedAt: now() };
+          const v = { id: uuid(), version: 1, kind: 'note' as const, title: e2e ? cmd.data.title : cmd.data.title.trim(), text: cmd.data.text, ownerUserId: user().id, mimeType: null, sizeBytes: null, createdAt: now(), updatedAt: now(), e2e };
           db.state.vault.push(v);
-          audit('vault', v.id, 'create', 'Tresornotiz angelegt');
+          audit('vault', v.id, 'create', e2e ? 'Tresornotiz (Ende-zu-Ende) angelegt' : 'Tresornotiz angelegt');
           return structuredClone(v);
         });
       },
-      async upload(file, onProgress) {
+      async upload(file, onProgress, _signal, o) {
         await gate('vault.write', 'write');
+        const e2e = !!o?.e2eTitle;
         if (file.size > 50 * 1024 * 1024) throw new ApiError('validation', `${file.name}: Datei ist grösser als 50 MB.`);
-        if (/\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar|vbs|hta|dll)$/i.test(file.name)) throw new ApiError('validation', `${file.name}: Dateityp ist aus Sicherheitsgründen nicht erlaubt.`);
+        if (e2e) {
+          if (!E2E_TOKEN_RE.test(o!.e2eTitle!)) throw new ApiError('validation', 'Verschlüsselter Dateiname erwartet.');
+          if (!db.state.vaultE2E?.[user().id]) throw new ApiError('validation', 'Zuerst den Ende-zu-Ende-Tresor einrichten.');
+        } else if (/\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar|vbs|hta|dll)$/i.test(file.name)) throw new ApiError('validation', `${file.name}: Dateityp ist aus Sicherheitsgründen nicht erlaubt.`);
         onProgress?.(0);
         const bytes = new Uint8Array(await file.arrayBuffer());
+        if (e2e && !isE2EFile(bytes)) throw new ApiError('validation', 'Verschlüsselter Dateiinhalt erwartet.');
         let bin = '';
         for (const b of bytes) bin += String.fromCharCode(b);
         onProgress?.(100);
         return db.transaction(() => {
-          const v = { id: uuid(), version: 1, kind: 'file' as const, title: file.name, ownerUserId: user().id, mimeType: file.type || 'application/octet-stream', sizeBytes: file.size, createdAt: now(), updatedAt: now(), contentB64: btoa(bin) };
+          const v = { id: uuid(), version: 1, kind: 'file' as const, title: e2e ? o!.e2eTitle! : file.name, ownerUserId: user().id, mimeType: e2e ? 'application/octet-stream' : file.type || 'application/octet-stream', sizeBytes: file.size, createdAt: now(), updatedAt: now(), contentB64: btoa(bin), e2e };
           db.state.vault.push(v);
-          audit('vault', v.id, 'create', 'Tresordatei hochgeladen');
+          audit('vault', v.id, 'create', e2e ? 'Tresordatei (Ende-zu-Ende) hochgeladen' : 'Tresordatei hochgeladen');
           const { contentB64: _c, ...item } = v;
           return structuredClone(item);
         });
       },
       async download(id) {
         await gate('vault.read', 'read');
-        const v = db.state.vault.find((x) => x.id === id && x.kind === 'file');
+        const v = db.state.vault.find((x) => x.id === id && x.kind === 'file' && (x.ownerUserId === user().id || user().role === 'admin'));
         if (!v?.contentB64) throw new ApiError('not_found', 'Datei nicht gefunden.');
         return new Blob([Uint8Array.from(atob(v.contentB64), (c) => c.charCodeAt(0))], { type: 'application/octet-stream' });
       },
@@ -1270,6 +1284,40 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           db.state.vault = db.state.vault.filter((x) => x.id !== id);
           audit('vault', id, 'delete', v.kind === 'file' ? 'Tresordatei gelöscht' : 'Tresornotiz gelöscht');
         });
+      },
+      e2e: {
+        async get() {
+          await gate('vault.read', 'read');
+          return structuredClone(db.state.vaultE2E?.[user().id] ?? null);
+        },
+        async save(setup, expectedVersion) {
+          await gate('vault.write', 'write');
+          if (!/^[A-Za-z0-9_-]{16,64}$/.test(setup.salt) || !/^[A-Za-z0-9_-]{40,200}$/.test(setup.wrappedKey) || !Number.isInteger(setup.iterations) || setup.iterations < 100_000) throw new ApiError('validation', 'Ungültige Tresor-Einrichtung.');
+          return db.transaction(() => {
+            const uid = user().id;
+            const cur = db.state.vaultE2E?.[uid];
+            if (cur && expectedVersion === undefined) throw new ApiError('conflict', 'Der Ende-zu-Ende-Tresor ist bereits eingerichtet.');
+            if (cur && cur.version !== expectedVersion) throw new ApiError('conflict', 'Die Passphrase wurde inzwischen geändert. Bitte neu laden.');
+            if (!cur && expectedVersion !== undefined) throw new ApiError('not_found', 'Kein Ende-zu-Ende-Tresor eingerichtet.');
+            const next = { salt: setup.salt, iterations: setup.iterations, wrappedKey: setup.wrappedKey, version: cur ? cur.version + 1 : 1 };
+            db.state.vaultE2E = { ...(db.state.vaultE2E ?? {}), [uid]: next };
+            audit('vault', uid, 'update', cur ? 'Tresor-Passphrase geändert (Ende-zu-Ende)' : 'Ende-zu-Ende-Tresor eingerichtet');
+            return structuredClone(next);
+          });
+        },
+        async reset() {
+          await gate('vault.delete', 'write');
+          return db.transaction(() => {
+            const uid = user().id;
+            const removed = db.state.vault.filter((x) => x.ownerUserId === uid && x.e2e).length;
+            db.state.vault = db.state.vault.filter((x) => !(x.ownerUserId === uid && x.e2e));
+            const rest = { ...(db.state.vaultE2E ?? {}) };
+            delete rest[uid];
+            db.state.vaultE2E = rest;
+            audit('vault', uid, 'delete', `Ende-zu-Ende-Tresor zurückgesetzt (${removed} Einträge gelöscht)`);
+            return { removed };
+          });
+        },
       },
     },
     credentials: {

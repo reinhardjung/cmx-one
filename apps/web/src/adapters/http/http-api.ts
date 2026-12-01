@@ -70,8 +70,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     return rawUpload<FileRecord>(`${BASE}/files/upload?${p}`, file, onProgress, signal);
   }
 
-  async function rawUpload<T>(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<T> {
-    const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-CSRF-Token': csrfToken(), Accept: 'application/json' };
+  async function rawUpload<T>(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
+    const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-CSRF-Token': csrfToken(), Accept: 'application/json', ...extra };
     if (!opts.fetch && typeof XMLHttpRequest !== 'undefined') {
       return new Promise<T>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
@@ -196,7 +196,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         cmd.id
           ? call('PUT', `/vault/notes/${encodeURIComponent(cmd.id)}`, { data: cmd.data }, cmd.expectedVersion !== undefined ? { 'If-Match': String(cmd.expectedVersion) } : {})
           : call('POST', '/vault/notes', { data: cmd.data }),
-      upload: (file, onProgress, signal) => rawUpload(`${BASE}/vault/files`, file, onProgress, signal),
+      upload: (file, onProgress, signal, o) => rawUpload(`${BASE}/vault/files`, file, onProgress, signal, o?.e2eTitle ? { 'X-Vault-E2E-Title': o.e2eTitle } : {}),
       download: async (id) => {
         let res: Response;
         try {
@@ -208,6 +208,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         return res.blob();
       },
       remove: (id, v) => call('DELETE', `/vault/items/${encodeURIComponent(id)}`, undefined, v !== undefined ? { 'If-Match': String(v) } : {}),
+      e2e: {
+        get: () => call('GET', '/vault/e2e'),
+        save: (setup, expectedVersion) => call('PUT', '/vault/e2e', { ...setup, ...(expectedVersion !== undefined ? { expectedVersion } : {}) }),
+        reset: () => call('DELETE', '/vault/e2e'),
+      },
     },
     credentials: { ...resource('credentials'), reveal: (id, purpose) => call('POST', `/credentials/${encodeURIComponent(id)}/reveal`, { purpose }) },
     projects: resource('projects'),
