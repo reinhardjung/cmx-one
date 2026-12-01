@@ -1154,3 +1154,14 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
   await expect(page.getByTestId('article-description').locator('ul li').first()).toHaveText('Punkt eins');
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
+
+test('Nachschlagetabellen: innerhalb jedes Moduls alphabetisch (inkl. Länder)', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('open-lookups').click();
+  const nav = page.getByTestId('lookup-type');
+  await expect(nav).toContainText('Gesellschaftsformen');
+  const groups = await nav.evaluate((el) => [...el.children].map((g) => [...g.querySelectorAll('button span.flex-1')].map((s) => s.textContent ?? '')));
+  expect(groups.length).toBeGreaterThan(3);
+  for (const names of groups) expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
+  expect(groups[0]).toContain('Länder');
+});

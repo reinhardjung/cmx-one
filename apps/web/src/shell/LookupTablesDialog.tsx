@@ -117,31 +117,36 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
           {GROUPS.map((g) => (
             <div key={g.prefix} className="shrink-0">
               <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--muted)] px-2.5 pt-3 pb-1">{g.label}</div>
-              {TYPES.filter((t) => t.startsWith(g.prefix)).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-current={t === type && !countries ? 'true' : undefined}
-                  onClick={() => select(t)}
-                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', t === type && !countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
-                  data-testid={`lookup-type-${t}`}
-                >
-                  <span className="flex-1">{LOOKUP_TYPES[t]}</span>
-                  <span className="text-xs text-[var(--muted)] font-normal">{count(t)}</span>
-                </button>
-              ))}
-              {g.countries ? (
-                <button
-                  type="button"
-                  aria-current={countries === g.countries ? 'true' : undefined}
-                  onClick={() => setCountries(g.countries!)}
-                  className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', countries === g.countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
-                  data-testid={`lookup-countries-${g.countries}`}
-                >
-                  <span className="flex-1">Länder</span>
-                  <span className="text-xs text-[var(--muted)] font-normal">{selectedCountries(settings.moduleCountries, g.countries).length}</span>
-                </button>
-              ) : null}
+              {/* Innerhalb der Gruppe alphabetisch (inkl. „Länder“), damit man nicht suchen muss */}
+              {[...TYPES.filter((t) => t.startsWith(g.prefix)).map((t) => ({ key: t as string, label: LOOKUP_TYPES[t] as string, type: t as LookupType | null })), ...(g.countries ? [{ key: `countries-${g.countries}`, label: 'Länder', type: null }] : [])]
+                .sort((a, b) => a.label.localeCompare(b.label, 'de-CH'))
+                .map((it) =>
+                  it.type ? (
+                    <button
+                      key={it.key}
+                      type="button"
+                      aria-current={it.type === type && !countries ? 'true' : undefined}
+                      onClick={() => select(it.type!)}
+                      className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', it.type === type && !countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
+                      data-testid={`lookup-type-${it.type}`}
+                    >
+                      <span className="flex-1">{it.label}</span>
+                      <span className="text-xs text-[var(--muted)] font-normal">{count(it.type)}</span>
+                    </button>
+                  ) : (
+                    <button
+                      key={it.key}
+                      type="button"
+                      aria-current={countries === g.countries ? 'true' : undefined}
+                      onClick={() => setCountries(g.countries!)}
+                      className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left whitespace-nowrap', countries === g.countries ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)] font-semibold' : 'hover:bg-[var(--default)]')}
+                      data-testid={`lookup-countries-${g.countries}`}
+                    >
+                      <span className="flex-1">Länder</span>
+                      <span className="text-xs text-[var(--muted)] font-normal">{selectedCountries(settings.moduleCountries, g.countries!).length}</span>
+                    </button>
+                  ),
+                )}
             </div>
           ))}
         </nav>
