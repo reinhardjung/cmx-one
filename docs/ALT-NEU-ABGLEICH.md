@@ -109,7 +109,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 |---|---|---|---|
 | 8.1 | Dashboard-Kacheln mit Grösse, Ein-/Ausblenden, Lieblinks | A | ☑ 0026 (Grösse klein/mittel/gross je Karte, ausblenden, persönliche Lieblinks) |
 | 8.2 | Kacheln: Aktuelle Kontakte, Jahrestage, Letzte Belege, Kürzlich bearbeitet, Nächste Termine, Offene Rechnungen | A | ☑ (Nächste Termine aus Aufgaben/Meilensteinen; Kalender-Termine mit CalDAV → I) |
-| 8.3 | Wetter, neue E-Mails, Server-Status, Mitteilungen | I | ◐ |
+| 8.3 | Wetter, neue E-Mails, Server-Status, Mitteilungen | I | ☑ 0039 (Wetter neben der Uhr über den CMX-Server von Open-Meteo, 10 Min. zwischengespeichert, nur Koordinaten, bei Ausfall letzte Werte; stündliche Vorhersage Heute/Morgen; Ort/Anzeige durch Administration mit Ortssuche. Kachel „Neue E-Mails“ aus dem persönlichen Postfach (IMAP, nur lesend: EXAMINE/BODY.PEEK, Passwort verschlüsselt), Webmail-Link. Systemstatus in der Fusszeile für die Administration: Datenbank, Ablage, Arbeitsspeicher, Last, Verschlüsselung, Ticket-Eingang, Mail-Warteschlangen. Mitteilungen aktualisieren sich jede Minute. Abnahme mit echtem Postfach offen) |
 | 8.4 | Zusatzfelder verwalten (Feldtypen inkl. Ganzzahl, geschützte Werte) | A | ☑ 0025 (Ganzzahl; geschützter Wert verschlüsselt, nur Administration sieht/ändert, sonst ausgeblendet und unverändert übernommen) |
 | 8.5 | Support, SMS, Alarmierung, Remote-Desktop (RustDesk) | I | ☐ |
 

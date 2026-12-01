@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, selectOption, waitList } from './helpers';
+import { BACKEND, boot, selectOption, waitList } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -1369,4 +1369,69 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await expect(pub.getByTestId('comment-mail-state')).toHaveText(/Per E-Mail versandt|Wartet auf Versand|Übergabe|fehlgeschlagen/);
   await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' }).getByTestId('comment-mail-state')).toHaveCount(0);
   await expect(page.getByTestId('ticket-mail-card')).toContainText('toni@intern.example.invalid');
+});
+
+test('Altversion 8.3: Wetter neben der Uhr, Neue E-Mails, Systemstatus', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  const weather = page.getByTestId('header-weather');
+  await expect(weather).toContainText('Zürich');
+  if (BACKEND) {
+    // Tests erreichen keinen Wetterdienst: ehrliche Anzeige ohne Werte
+    await expect(weather).toContainText('—°C');
+  } else {
+    await expect(weather).toContainText(/\d°C/);
+    await weather.click();
+    const fc = page.getByTestId('weather-forecast');
+    const rows = fc.getByTestId('weather-hours').locator('tbody tr');
+    await expect(rows).toHaveCount(24);
+    await expect(rows.first()).toContainText('Do., 10:00');
+    await expect(rows.first()).toHaveAttribute('aria-current', 'time');
+    await fc.getByTestId('weather-day-tomorrow').click();
+    await expect(rows.first()).toContainText('Fr., 10:00');
+    await expect(fc).toContainText('Wetterdaten: Open-Meteo');
+    await fc.getByRole('button', { name: 'Wettervorhersage schliessen' }).click();
+  }
+
+  // Kachel „Neue E-Mails“: ohne Postfach → direkt zu Einstellungen → Postfach
+  const tile = page.getByTestId('tile-unreadMail');
+  await expect(tile).toContainText('Noch kein Postfach verbunden.');
+  await tile.getByTestId('unread-setup').click();
+  const box = page.getByTestId('mailbox-settings');
+  await expect(box).toBeVisible();
+  await box.getByTestId('mailbox-host').fill('imap.example.invalid');
+  await box.getByTestId('mailbox-user').fill('ich@example.invalid');
+  await box.getByTestId('mailbox-password').fill('Postfach-Geheim-1');
+  await box.getByTestId('mailbox-webmail').fill('https://mail.example.invalid');
+  await box.getByTestId('mailbox-save').click();
+  await expect(page.getByText('Postfach gespeichert').first()).toBeVisible();
+  await expect(box.getByTestId('mailbox-password')).toHaveAttribute('placeholder', /Gespeichert/);
+
+  // Wetterort (Administration) unter Allgemein
+  await page.getByTestId('settings-dialog').getByRole('tab', { name: 'Allgemein' }).click();
+  const ws = page.getByTestId('weather-settings');
+  await expect(ws.getByTestId('weather-place')).toContainText('Zürich, Schweiz');
+  await ws.getByTestId('weather-search').fill('Bern');
+  await ws.getByTestId('weather-search-go').click();
+  if (BACKEND) await expect(page.getByText('Ortssuche fehlgeschlagen').first()).toBeVisible();
+  else {
+    await ws.getByTestId('weather-results').getByRole('button', { name: /Bern/ }).click();
+    await expect(ws.getByTestId('weather-place')).toContainText('Bern, Schweiz');
+    await expect(weather).toContainText('Bern');
+  }
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+
+  if (BACKEND) await expect(tile).toContainText('Postfach nicht erreichbar', { timeout: 20_000 });
+  else {
+    await expect(tile.getByTestId('unread-item')).toHaveCount(3);
+    await expect(tile.getByTestId('unread-count')).toHaveText('3 ungelesene E-Mails');
+    await expect(tile.getByTestId('unread-item').first()).toContainText('Offerte Netzwerkerneuerung');
+    await expect(tile.getByTestId('unread-webmail')).toHaveAttribute('href', 'https://mail.example.invalid');
+  }
+
+  // Systemstatus in der Fusszeile (Administration)
+  await page.getByTestId('system-status').click();
+  const st = page.getByTestId('system-status-dialog');
+  await expect(st.getByTestId('system-check-database')).toContainText('Datenbank');
+  await expect(st.getByTestId('system-check-storage')).toContainText('Dateiablage');
+  await expect(st).toContainText('Gesamt:');
 });

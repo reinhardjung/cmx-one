@@ -1,4 +1,5 @@
 import type { VaultE2ESetup } from './vault-e2e';
+import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -279,5 +280,21 @@ export interface CmxApi {
     importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip'): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
   };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
+  /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
+  weather: {
+    get(): Promise<Weather>;
+    settings(): Promise<WeatherSettings>;
+    saveSettings(s: WeatherSettings): Promise<WeatherSettings>;
+    searchPlaces(query: string): Promise<WeatherPlace[]>;
+  };
+  /** 8.3 Neue E-Mails: persönliches Postfach (IMAP, nur lesend) */
+  mailbox: {
+    settings(): Promise<MailboxSettings>;
+    save(input: MailboxSettingsInput): Promise<MailboxSettings>;
+    test(): Promise<{ ok: true; message: string }>;
+    unread(refresh?: boolean): Promise<UnreadMailbox>;
+  };
+  /** 8.3 Systemstatus (Administration) */
+  systemStatus(): Promise<SystemStatus>;
   backup: { overview(): Promise<BackupOverview>; runNow(): Promise<BackupOverview> };
 }

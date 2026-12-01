@@ -289,6 +289,19 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),
       importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     integrations: { status: () => call('GET', '/integrations/status') },
+    weather: {
+      get: () => call('GET', '/weather'),
+      settings: () => call('GET', '/weather/settings'),
+      saveSettings: (v) => call('PUT', '/weather/settings', v),
+      searchPlaces: (q) => call('GET', `/weather/places?q=${encodeURIComponent(q)}`),
+    },
+    mailbox: {
+      settings: () => call('GET', '/mailbox'),
+      save: (input) => call('PUT', '/mailbox', input),
+      test: () => call('POST', '/mailbox/test', {}),
+      unread: (refresh) => call('GET', `/mailbox/unread${refresh ? '?refresh=1' : ''}`),
+    },
+    systemStatus: () => call('GET', '/system/status'),
     backup: { overview: () => call('GET', '/backup'), runNow: () => call('POST', '/backup/run') },
   };
 }

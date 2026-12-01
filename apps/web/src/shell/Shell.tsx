@@ -1,6 +1,5 @@
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import {
-  CloudOff,
   formatBytes,
   IconButton,
   LogOut,
@@ -25,11 +24,12 @@ import { href, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from './DashboardConfigDialog';
 import { FooterServices } from './FooterServices';
 import { GlobalSearch } from './GlobalSearch';
+import { HeaderWeather } from './HeaderWeather';
 import { LookupTablesDialog } from './LookupTablesDialog';
 import { lastLookupType } from '../modules/shared/fields';
 import { MockControlsDialog } from './MockControlsDialog';
 import { Notifications } from './Notifications';
-import { SettingsDialog } from './SettingsDialog';
+import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { CmxLogo } from './Logo';
 
 declare const __CMX_VERSION__: string;
@@ -55,10 +55,7 @@ function ClockBlock() {
         <span className="text-lg font-semibold tabular-nums">
           {WD[now.getDay()]} {pad(now.getHours())}:{pad(now.getMinutes())}
         </span>
-        <span className="flex items-center gap-1 text-xs text-[var(--muted)]" title="Kein Wetterdienst angebunden">
-          <CloudOff size={14} className="text-[var(--accent)]" aria-hidden />
-          —°C Zürich
-        </span>
+        <HeaderWeather />
       </div>
       <div className="text-xs text-[var(--muted)] mt-1">
         {WD[now.getDay()]} {pad(now.getDate())}.{MO[now.getMonth()]}.{String(now.getFullYear()).slice(2)}
@@ -174,6 +171,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const page = route.segments[0] ?? 'dashboard';
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
+  useEffect(() => {
+    const open = (e: Event) => {
+      setSettingsTab((e as CustomEvent<SettingsTab | undefined>).detail);
+      setDialog('settings');
+    };
+    window.addEventListener('cmx:open-settings', open);
+    return () => window.removeEventListener('cmx:open-settings', open);
+  }, []);
   // Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld
   const [lookupType, setLookupType] = useState<LookupType | undefined>();
   const pageTitle = PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
@@ -236,7 +242,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <span className="hidden sm:inline-flex">
             <IconButton icon={Table2} label="Nachschlagetabellen" onPress={() => (setLookupType(lastLookupType()), setDialog('lookups'))} data-testid="open-lookups" />
           </span>
-          <IconButton icon={Settings} label="Einstellungen" onPress={() => setDialog('settings')} data-testid="open-settings" />
+          <IconButton icon={Settings} label="Einstellungen" onPress={() => (setSettingsTab(undefined), setDialog('settings'))} data-testid="open-settings" />
           <span className="hidden sm:inline-flex">
             <IconButton icon={LifeBuoy} label="Hilfe und Support: neues Ticket" onPress={() => navigate(href('tickets/new', 'tickets'))} data-testid="open-support-ticket" />
           </span>
@@ -286,7 +292,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </footer>
       </div>
 
-      <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} />
+      <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} initialTab={settingsTab} />
       <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} initialType={lookupType} />
       <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} />
       {ADAPTER_KIND === 'mock' ? <MockControlsDialog open={dialog === 'mock'} onClose={() => setDialog(null)} /> : null}

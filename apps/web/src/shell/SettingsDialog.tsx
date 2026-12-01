@@ -4,6 +4,7 @@ import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
+import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -15,16 +16,21 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export type SettingsTab = 'general' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'mailbox';
+
+export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
   const { settings, updateSettings } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<'general' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets'>('general');
+  const [tab, setTab] = useState<SettingsTab>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
   const [currency, setCurrency] = useState(settings.defaultCurrency);
   const [saving, setSaving] = useState(false);
   const manage = can('settings.manage');
+  useEffect(() => {
+    if (open && initialTab) setTab(initialTab);
+  }, [open, initialTab]);
   useEffect(() => {
     if (open) {
       setDateFormat(settings.dateFormat);
@@ -80,6 +86,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           { key: 'banks', label: 'Banken' },
           { key: 'receipts', label: 'Belege' },
           { key: 'tickets', label: 'Tickets' },
+          { key: 'mailbox', label: 'Postfach' },
         ]}
       />
       <div className="mt-4">
@@ -100,7 +107,12 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             />
             <div className="text-sm text-[var(--muted)] self-end pb-2">Vorschau: {fmt.date('2026-11-26')}</div>
             {!manage ? <p className="sm:col-span-2 text-sm text-[var(--muted)]">Systemeinstellungen kann nur ein Admin ändern.</p> : null}
+            <div className="sm:col-span-2 border-t border-[var(--border)] pt-4">
+              <WeatherSettingsPanel manage={manage} />
+            </div>
           </div>
+        ) : tab === 'mailbox' ? (
+          <MailboxPanel />
         ) : tab === 'banks' ? (
           <BankAccountsManager compact />
         ) : tab === 'receipts' ? (

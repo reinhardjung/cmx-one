@@ -13,6 +13,14 @@ export function Notifications() {
   const load = () => api.notifications.list().then(setItems, () => setItems([]));
   useEffect(() => {
     void load();
+    // 8.3 Mitteilungen: neue Einträge (z. B. Ticket-E-Mails, Versandfehler) ohne Neuladen der Seite
+    const t = setInterval(() => !document.hidden && void load(), 60_000);
+    const onVisible = () => !document.hidden && void load();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const unread = items.filter((n) => !n.read).length;

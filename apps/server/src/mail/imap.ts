@@ -251,6 +251,31 @@ export class ImapSession {
     return null;
   }
 
+  /** UIDs ungelesener Nachrichten (aufsteigend) */
+  async unseen(): Promise<number[]> {
+    const r = await this.cmd('UID SEARCH UNSEEN');
+    const s = r.find((x) => /^\* SEARCH\b/i.test(x.text));
+    return s ? s.text.slice(8).trim().split(/\s+/).filter(Boolean).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b) : [];
+  }
+
+  /** Ausgewählte Kopfzeilen mehrerer Nachrichten, ohne \Seen zu setzen */
+  async headerFields(uids: number[], fields: string[]): Promise<Map<number, Buffer>> {
+    const m = new Map<number, Buffer>();
+    if (!uids.length) return m;
+    const list = fields.map((f) => f.toUpperCase().replace(/[^A-Z0-9-]/g, '')).join(' ');
+    for (const x of await this.cmd(`UID FETCH ${uids.join(',')} (UID BODY.PEEK[HEADER.FIELDS (${list})])`)) {
+      const u = /\bUID (\d+)/i.exec(x.text);
+      if (!u) continue;
+      const lit = /BODY\[HEADER\.FIELDS \([^)]*\)\] \u0000(\d+)\u0000/i.exec(x.text);
+      if (lit) m.set(Number(u[1]), x.literals[Number(lit[1])]!);
+      else {
+        const q = /BODY\[HEADER\.FIELDS \([^)]*\)\] "((?:[^"\\]|\\.)*)"/i.exec(x.text);
+        if (q) m.set(Number(u[1]), Buffer.from(q[1]!.replace(/\\(.)/g, '$1'), 'utf8'));
+      }
+    }
+    return m;
+  }
+
   async logout(): Promise<void> {
     try {
       await this.cmd('LOGOUT');

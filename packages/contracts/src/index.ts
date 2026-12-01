@@ -21,3 +21,4 @@ export * from './pdf/sign';
 export * from './vault-e2e';
 export * from './mail';
 export * from './ticket-mail';
+export * from './dashboard-info';

@@ -15,6 +15,7 @@ export const DASHBOARD_TILES = [
   { key: 'appointments', label: 'Nächste Termine', module: 'projects' },
   { key: 'anniversaries', label: 'Jahrestage', module: 'start' },
   { key: 'recentContacts', label: 'Aktuelle Kontakte', module: 'start' },
+  { key: 'unreadMail', label: 'Neue E-Mails', module: 'start' },
   { key: 'favoriteLinks', label: 'Lieblinks', module: 'start' },
   { key: 'recentReceipts', label: 'Letzte Belege', module: 'business' },
   { key: 'unpaidInvoices', label: 'Offene Rechnungen', module: 'business' },

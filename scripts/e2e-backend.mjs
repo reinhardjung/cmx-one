@@ -18,6 +18,9 @@ const env = {
   CMX_STORAGE_DIR: 'var/e2e-storage',
   // zufälliger Instanzschlüssel je Lauf (Tresor/Zugangsdaten), nie gespeichert
   CMX_INSTANCE_KEY: randomBytes(32).toString('base64'),
+  // Tests sprechen nie mit externen Diensten: Wetter/Ortssuche auf eine unerreichbare lokale Adresse
+  CMX_WEATHER_URL: 'http://127.0.0.1:9',
+  CMX_GEOCODING_URL: 'http://127.0.0.1:9',
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

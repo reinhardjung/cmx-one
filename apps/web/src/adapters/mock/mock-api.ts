@@ -4,6 +4,13 @@
  */
 import {
   ApiError,
+  DEFAULT_WEATHER_PLACE,
+  mailboxIssues,
+  placeIssues,
+  worstHealth,
+  type MailboxSettings,
+  type SystemCheck,
+  type WeatherSettings,
   inboxIssues,
   isEmail,
   ticketSubject,
@@ -144,6 +151,7 @@ import {
   type RecordComment,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
+import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
 import { USER_ADMIN, users } from '@cmx/fixtures';
 
 /** Vollständige Länderauswahl aller Fachbereiche (ältere gespeicherte Mockdaten ohne Auswahl → Anfangsauswahl). */
@@ -676,6 +684,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   /* E-Mail-Eingänge (Mock) */
   const tm = () => (db.state.ticketMail ??= { inboxes: [], inbound: [], contacts: [], messages: [] });
+  const weatherOf = (): WeatherSettings => db.state.weather ?? { enabled: true, place: DEFAULT_WEATHER_PLACE };
+  const mailboxOf = (uid: Id): MailboxSettings => {
+    const m = db.state.mailbox?.[uid] ?? { imapHost: '', imapPort: 993, imapTls: 'imaps' as const, username: '', folder: 'INBOX', webmailUrl: '', passwordConfigured: false, version: 0 };
+    return { ...structuredClone(m), configured: !!(m.imapHost && m.username && m.passwordConfigured) };
+  };
   /* E-Mail-Versand (Mock) */
   const mailSettingsOf = (uid: Id): MailSettings => {
     const m = db.state.mail?.[uid];
@@ -2189,6 +2202,81 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const st = db.controls.servicesDown ? 'unavailable' : 'simulated';
         return INTEGRATION_SERVICES.map((i) => ({ ...i, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle – Integration folgt in Phase 6' }));
       },
+    },
+    /* 8.3 Wetter (Frontend Edition): Ort echt gespeichert, Vorhersage simuliert – keine Verbindung nach aussen */
+    weather: {
+      async get() {
+        await gate(null, 'read');
+        const s = weatherOf();
+        if (!s.enabled) return { enabled: false, place: s.place, current: null, hourly: [], fetchedAt: null, stale: false, error: null };
+        if (db.controls.servicesDown) return { enabled: true, place: s.place, current: null, hourly: [], fetchedAt: null, stale: false, error: 'Der Wetterdienst ist derzeit nicht erreichbar (simuliert).' };
+        return { enabled: true, place: s.place, ...simulatedForecast(new Date()), fetchedAt: now(), stale: false, error: null };
+      },
+      async settings() {
+        await gate(null, 'read');
+        return structuredClone(weatherOf());
+      },
+      async saveSettings(v) {
+        await gate('settings.manage', 'write');
+        const issues = placeIssues(v.place);
+        if (typeof v.enabled !== 'boolean' || issues.length) throw new ApiError('validation', issues[0]?.message ?? 'Wettereinstellungen erwartet.', issues);
+        db.state.weather = structuredClone(v);
+        audit('settings', 'system', 'update', `Wetter: ${v.enabled ? `angezeigt für ${v.place.name}` : 'ausgeblendet'}`);
+        db.persist();
+        return structuredClone(v);
+      },
+      async searchPlaces(q) {
+        await gate('settings.manage', 'read');
+        const t = q.trim().toLocaleLowerCase('de');
+        if (t.length < 2) throw new ApiError('validation', 'Mindestens zwei Zeichen eingeben.');
+        return MOCK_PLACES.filter((p) => p.name.toLocaleLowerCase('de').startsWith(t)).map((p) => ({ ...p }));
+      },
+    },
+    /* 8.3 Persönliches Postfach (Frontend Edition): Einstellungen echt, Postfach simuliert */
+    mailbox: {
+      async settings() {
+        await gate(null, 'read');
+        return mailboxOf(user().id);
+      },
+      async save(input) {
+        await gate(null, 'write');
+        const issues = mailboxIssues(input);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const cur = mailboxOf(user().id);
+        if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Postfach-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const { password, clearPassword, expectedVersion: _v, ...rest } = input;
+        (db.state.mailbox ??= {})[user().id] = { ...rest, passwordConfigured: password ? true : clearPassword ? false : cur.passwordConfigured, version: cur.version + 1 };
+        audit('settings', user().id, cur.version ? 'update' : 'create', `Persönliches Postfach eingerichtet (${input.imapHost || 'ohne Server'})`);
+        db.persist();
+        return mailboxOf(user().id);
+      },
+      async test() {
+        await gate(null, 'write');
+        if (!mailboxOf(user().id).configured) throw new ApiError('validation', 'Zuerst Server, Benutzername und Passwort speichern.');
+        if (db.controls.servicesDown) throw new ApiError('validation', 'Verbindung fehlgeschlagen: Server nicht erreichbar (simuliert).');
+        return { ok: true as const, message: `Verbindung erfolgreich (simuliert): ${MOCK_UNREAD.length} ungelesene Nachrichten.` };
+      },
+      async unread() {
+        await gate(null, 'read');
+        const m = mailboxOf(user().id);
+        if (!m.configured) return { configured: false, unread: 0, items: [], checkedAt: null, webmailUrl: '', error: null };
+        if (db.controls.servicesDown) return { configured: true, unread: 0, items: [], checkedAt: now(), webmailUrl: m.webmailUrl, error: 'Postfach nicht erreichbar (simuliert).' };
+        const base = Date.now();
+        return { configured: true, unread: MOCK_UNREAD.length, items: MOCK_UNREAD.map((x, i) => ({ ...x, uid: 100 - i, date: new Date(base - (i + 1) * 47 * 60_000).toISOString() })), checkedAt: now(), webmailUrl: m.webmailUrl, error: null };
+      },
+    },
+    async systemStatus() {
+      await gate('settings.manage', 'read');
+      const down = db.controls.servicesDown;
+      const checks: SystemCheck[] = [
+        { key: 'database', label: 'Datenbank', state: down ? 'critical' : 'healthy', detail: down ? 'Nicht erreichbar (simuliert)' : 'Lokaler Testspeicher (simuliert)' },
+        { key: 'storage', label: 'Dateiablage', state: 'healthy', detail: `${(db.state.settings.storageUsedBytes / 1048576).toFixed(1)} MB belegt (simuliert)` },
+        { key: 'memory', label: 'Arbeitsspeicher', state: 'healthy', detail: 'Simuliert' },
+        { key: 'load', label: 'Prozessorlast', state: 'healthy', detail: 'Simuliert' },
+        { key: 'encryption', label: 'Verschlüsselung', state: 'healthy', detail: 'Simuliert' },
+        { key: 'ticketInbox', label: 'Ticket-E-Mail-Eingang', state: 'healthy', detail: `${tm().inboxes.filter((i) => i.enabled).length} Eingänge aktiv (simuliert)` },
+      ];
+      return { state: worstHealth(checks.map((c) => c.state)), checkedAt: now(), version: 'mock', uptimeSeconds: Math.round(performance.now() / 1000), checks };
     },
     backup: {
       async overview() {

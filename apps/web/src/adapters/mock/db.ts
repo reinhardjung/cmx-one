@@ -75,6 +75,10 @@ export interface DbState {
     contacts: { ticketId: string; inboxId: string; address: string }[];
     messages: (import('@cmx/contracts').TicketMailMessage & { ticketId: string })[];
   };
+  /** 8.3 Wetter (Mock): Ort und Anzeige; Vorhersage wird simuliert */
+  weather?: import('@cmx/contracts').WeatherSettings;
+  /** 8.3 Persönliches Postfach (Mock): ohne Passwort; ungelesene Nachrichten simuliert */
+  mailbox?: Record<string, Omit<import('@cmx/contracts').MailboxSettings, 'configured'>>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

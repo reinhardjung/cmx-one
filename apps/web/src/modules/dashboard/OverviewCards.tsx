@@ -1,5 +1,5 @@
-import { contactListName, favoriteLinkIssue, receiptTotals, type Contact, type FavoriteLink, type Receipt, type Task, type TileSize } from '@cmx/contracts';
-import { Button, CalendarDays, Clock, formatMoney, IconButton, Link as LinkIcon, notify, Plus, Receipt as ReceiptIcon, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { contactListName, favoriteLinkIssue, receiptTotals, type Contact, type FavoriteLink, type Receipt, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
+import { Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -100,6 +100,11 @@ export function OverviewCards({ visible, onRemove }: { visible: Set<TileKey>; on
           (data ? recentContacts(data.contacts) : []).map((c) => <Row key={c.id} onOpen={() => navigate(href(`contacts/${c.id}`, 'start'))} title={contactListName(c)} detail={c.kind === 'organization' ? 'Organisation' : 'Person'} right={fmt.date(c.updatedAt.slice(0, 10))} />),
         ),
       )}
+      {visible.has('unreadMail') ? (
+        <Card tileKey="unreadMail" title="Neue E-Mails" icon={Mail} size={size('unreadMail')} onSize={(sz) => setSize('unreadMail', sz)} onRemove={() => onRemove('unreadMail')}>
+          <UnreadMail limit={LIMIT[size('unreadMail')]} />
+        </Card>
+      ) : null}
       {visible.has('favoriteLinks') ? (
         <Card tileKey="favoriteLinks" title="Lieblinks" icon={LinkIcon} size={size('favoriteLinks')} onSize={(s) => setSize('favoriteLinks', s)} onRemove={() => onRemove('favoriteLinks')}>
           <FavoriteLinks links={prefs.favoriteLinks ?? []} limit={LIMIT[size('favoriteLinks')] * 2} onChange={(favoriteLinks) => updatePrefs({ favoriteLinks })} />
@@ -232,6 +237,89 @@ function FavoriteLinks({ links, limit, onChange }: { links: FavoriteLink[]; limi
           Link hinzufügen
         </Button>
       )}
+    </div>
+  );
+}
+
+const UNREAD_REFRESH_MS = 2 * 60_000;
+
+/** Altversion Portal „Neue E-Mails“: ungelesene Nachrichten des persönlichen Postfachs (nur lesend). */
+function UnreadMail({ limit }: { limit: number }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [box, setBox] = useState<UnreadMailbox | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = (refresh = false) =>
+    api.mailbox.unread(refresh).then(
+      (v) => (setBox(v), setError('')),
+      (e) => setError(errorMessage(e)),
+    );
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => !document.hidden && void load(), UNREAD_REFRESH_MS);
+    const changed = () => void load(true);
+    window.addEventListener('cmx:mailbox-changed', changed);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('cmx:mailbox-changed', changed);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+  const when = (d: string | null) => {
+    if (!d) return '';
+    const t = new Date(d);
+    if (t.toDateString() === new Date().toDateString()) return t.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+    return fmt.date(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`);
+  };
+  if (error) return <Empty>Derzeit nicht verfügbar: {error}</Empty>;
+  if (!box) return <Empty>Ungelesene E-Mails werden geladen …</Empty>;
+  if (!box.configured)
+    return (
+      <div data-testid="unread-mail">
+        <Empty>Noch kein Postfach verbunden.</Empty>
+        <Button size="sm" variant="ghost" onPress={() => window.dispatchEvent(new CustomEvent('cmx:open-settings', { detail: 'mailbox' }))} data-testid="unread-setup">
+          Postfach einrichten
+        </Button>
+      </div>
+    );
+  return (
+    <div data-testid="unread-mail">
+      <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
+        <span data-testid="unread-count">{box.unread === 0 ? 'Keine ungelesenen E-Mails' : box.unread === 1 ? '1 ungelesene E-Mail' : `${box.unread} ungelesene E-Mails`}</span>
+        <span className="ml-auto" />
+        {box.webmailUrl ? (
+          <a href={box.webmailUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--accent)]" data-testid="unread-webmail">
+            Postfach öffnen <ExternalLink size={12} aria-hidden />
+          </a>
+        ) : null}
+        <IconButton
+          icon={RefreshCw}
+          size="sm"
+          label="Jetzt prüfen"
+          isDisabled={busy}
+          onPress={async () => {
+            setBusy(true);
+            await load(true);
+            setBusy(false);
+          }}
+          tooltip={false}
+        />
+      </div>
+      {box.error ? <p className="text-sm text-[var(--danger)] py-1">{box.error}</p> : null}
+      {box.items.length ? (
+        <ul className="divide-y divide-[var(--separator)]">
+          {box.items.slice(0, limit).map((m) => (
+            <li key={m.uid} className="py-1.5 flex items-center gap-2 text-sm min-w-0" data-testid="unread-item">
+              <span className="font-medium truncate shrink-0 max-w-[40%]" title={m.fromAddress}>
+                {m.fromName || m.fromAddress}
+              </span>
+              <span className="text-[var(--muted)] truncate min-w-0">{m.subject}</span>
+              <span className="ml-auto tabular-nums shrink-0 text-xs text-[var(--muted)]">{when(m.date)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

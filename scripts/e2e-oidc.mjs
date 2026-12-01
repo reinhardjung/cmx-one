@@ -55,6 +55,9 @@ const env = {
   CMX_OIDC_CLIENT_ID: client.id,
   CMX_OIDC_CLIENT_SECRET: client.createdSecret.secret,
   CMX_INSTANCE_KEY: randomBytes(32).toString('base64'),
+  // Tests sprechen nie mit externen Diensten: Wetter/Ortssuche auf eine unerreichbare lokale Adresse
+  CMX_WEATHER_URL: 'http://127.0.0.1:9',
+  CMX_GEOCODING_URL: 'http://127.0.0.1:9',
   CMX_DATABASE_URL: `${BASE}/cmx_oidc_e2e`,
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });

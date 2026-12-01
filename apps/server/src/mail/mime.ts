@@ -18,6 +18,8 @@ export interface ParsedMail {
   /** To, Cc, Delivered-To, X-Original-To (klein geschrieben) */
   recipients: string[];
   subject: string;
+  /** Date-Kopfzeile (ISO) oder null */
+  date: string | null;
   autoSubmitted: string;
   precedence: string;
   listId: string;
@@ -277,6 +279,11 @@ function walk(raw: Buffer, w: Walk, depth: number, inAlternative = false): void 
   w.attachments.push({ name, mime: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(ct.value) ? ct.value : 'application/octet-stream', content: data });
 }
 
+function mailDate(v: string): string | null {
+  const t = Date.parse(v.replace(/\([^)]*\)/g, '').trim());
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
 export function parseMail(raw: Buffer): ParsedMail {
   const { head } = splitHead(raw);
   const h = parseHeaders(head);
@@ -293,6 +300,7 @@ export function parseMail(raw: Buffer): ParsedMail {
     from: parseAddresses(first(h, 'from')),
     recipients: [...new Set(recipients)],
     subject: decodeWords(first(h, 'subject')).replace(/[\r\n\t]+/g, ' ').trim(),
+    date: mailDate(first(h, 'date')),
     autoSubmitted: first(h, 'auto-submitted').toLowerCase(),
     precedence: first(h, 'precedence').toLowerCase(),
     listId: first(h, 'list-id'),

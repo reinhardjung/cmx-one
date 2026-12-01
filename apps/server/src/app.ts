@@ -13,6 +13,7 @@ import { registerGrantRoutes } from './routes/grants';
 import { registerSigningRoutes } from './routes/signing';
 import { registerDeliveryRoutes } from './mail/delivery';
 import { registerTicketMailRoutes } from './mail/ticket-mail';
+import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -44,6 +45,7 @@ export function createApp(deps: AppDeps) {
   registerSigningRoutes(router, deps);
   registerDeliveryRoutes(router, deps);
   registerTicketMailRoutes(router, deps);
+  registerDashboardInfoRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);
