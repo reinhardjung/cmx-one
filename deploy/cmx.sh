@@ -154,7 +154,7 @@ case "${1:-}" in
     printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
       --client-id "${CMX_OIDC_CLIENT_ID:?CMX_OIDC_CLIENT_ID fehlt}" \
       --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin},${CMX_OIDC_GROUP_MEMBER:-cmx_member},${CMX_OIDC_GROUP_READONLY:-cmx_readonly}" \
-      --create-groups --bootstrap-admins
+      --create-groups --bootstrap-admins --branding ../assets/branding
     chmod 600 secrets/oidc_client_secret
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
     ;;

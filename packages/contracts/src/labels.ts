@@ -32,11 +32,12 @@ export const ENTITY_LABEL: Record<string, string> = {
   credential: 'Zugangsdaten',
 };
 
-/** Footer-Dienste (Entscheidung O8, 27.11.2026 bestätigt). */
+/** Footer-Dienste (Entscheidung O8, 27.11.2026 bestätigt; Terminal/Termix ergänzt 02.12.2026). */
 export const INTEGRATION_SERVICES = [
   { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptime Kuma' },
   { key: 'servers', label: 'Serverüberwachung', integration: 'Beszel' },
   { key: 'patch', label: 'Updates', integration: 'PatchMon' },
+  { key: 'terminal', label: 'Terminal', integration: 'Termix' },
   { key: 'security', label: 'Sicherheit', integration: 'Wazuh / CrowdSec' },
   { key: 'ai', label: 'KI-Assistent', integration: 'Ollama / Qwen (selbst betrieben)' },
   { key: 'network', label: 'Netzwerk', integration: 'NetBird' },

@@ -26,6 +26,7 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
 
 test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }) => {
   await boot(page, 'contacts?module=start');
+  await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
   await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
@@ -177,10 +178,12 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     const card = page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first();
     await expect(card, hash).toBeVisible();
     await menu.click();
-    await page.getByRole('menuitem', { name: tile }).click();
+    const box = page.getByTestId('dashboard-menu-panel').getByText(tile, { exact: true });
+    await box.click();
     await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }), hash).toHaveCount(0);
-    await menu.click();
-    await page.getByRole('menuitem', { name: tile }).click();
+    // Auswahl bleibt offen – gleich wieder einblenden
+    await box.click();
     await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first(), hash).toBeVisible();
+    await page.keyboard.press('Escape');
   }
 });

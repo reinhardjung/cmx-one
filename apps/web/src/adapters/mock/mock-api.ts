@@ -154,10 +154,12 @@ import {
   derivedPaymentStatus,
   COMMENT_MODULE,
   type RecordComment,
+  isWordPress,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
+import { simulatedWpStatus } from './wordpress-sim';
 import { USER_ADMIN, users } from '@cmx/fixtures';
 
 /** Vollständige Länderauswahl aller Fachbereiche (ältere gespeicherte Mockdaten ohne Auswahl → Anfangsauswahl). */
@@ -2272,6 +2274,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (db.controls.servicesDown) return { configured: true, unread: 0, items: [], checkedAt: now(), webmailUrl: m.webmailUrl, error: 'Postfach nicht erreichbar (simuliert).' };
         const base = Date.now();
         return { configured: true, unread: MOCK_UNREAD.length, items: MOCK_UNREAD.map((x, i) => ({ ...x, uid: 100 - i, date: new Date(base - (i + 1) * 47 * 60_000).toISOString() })), checkedAt: now(), webmailUrl: m.webmailUrl, error: null };
+      },
+    },
+    /* Shop → Home (Frontend Edition): WordPress-Instanzen mit simulierten Messwerten */
+    wordpress: {
+      async sites() {
+        await gate('instances.read', 'read');
+        const st = db.state;
+        const at = new Date();
+        return st.collections.instances
+          .filter((i) => !i.deletedAt && !i.archived && isWordPress(i.application))
+          .sort((a, b) => a.name.localeCompare(b.name, 'de-CH'))
+          .map((i) => ({
+            instanceId: i.id,
+            name: i.name,
+            domain: i.domain,
+            status: i.status,
+            serverId: i.serverId,
+            serverName: st.collections.servers.find((x) => x.id === i.serverId && !x.deletedAt)?.name ?? '',
+            contactId: i.contactId,
+            site: db.controls.servicesDown ? null : simulatedWpStatus(i.name, at),
+            error: db.controls.servicesDown ? 'Server nicht erreichbar (simuliert).' : null,
+          }));
       },
     },
     /* 1.4/1.5 Karte und Adresssuche (Frontend Edition): simuliertes Verzeichnis und simulierte Kacheln */

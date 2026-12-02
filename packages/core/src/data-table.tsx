@@ -86,6 +86,8 @@ export interface DataTableProps<T> {
   rowMuted?: (row: T) => boolean;
   /** Papierkorb im Kopf der Aktionsspalte für alle markierten Einträge (mit Anzahl darüber). */
   onDeleteSelected?: (ids: string[]) => void;
+  /** Beschriftung des Löschknopfs (Standard: in den Papierkorb) */
+  deleteSelectedLabel?: (n: number) => string;
   deleteDisabled?: boolean;
 }
 
@@ -113,6 +115,7 @@ export function DataTable<T>({
   rowLabel,
   rowMuted,
   onDeleteSelected,
+  deleteSelectedLabel,
   deleteDisabled,
 }: DataTableProps<T>) {
   const narrow = useIsNarrow();
@@ -206,7 +209,7 @@ export function DataTable<T>({
                       </span>
                       <IconButton
                         icon={Trash2}
-                        label={`${selected.length} markierte in den Papierkorb`}
+                        label={deleteSelectedLabel ? deleteSelectedLabel(selected.length) : `${selected.length} markierte in den Papierkorb`}
                         variant="outline"
                         className="text-[var(--danger)]"
                         size="sm"

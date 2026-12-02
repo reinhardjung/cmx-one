@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Button } from './controls';
-import { FileText, X } from './icons';
+import { FileText, Upload, X } from './icons';
 import { cx } from './util';
 
 export interface UploadItem {
@@ -86,34 +86,108 @@ export function FileDrop({
           }}
         />
       </div>
-      {uploads.length ? (
-        <ul className="mt-2 space-y-1" aria-label="Uploads">
-          {uploads.map((u) => (
-            <li key={u.key} className="flex items-center gap-2 text-xs" data-testid="upload-item" data-state={u.state}>
-              <span className="truncate flex-1">{u.name}</span>
-              {u.state === 'uploading' ? (
-                <>
-                  <span className="w-20 h-1.5 rounded-full bg-[var(--default)] overflow-hidden" role="progressbar" aria-valuenow={u.progress} aria-label={`Upload ${u.name}`}>
-                    <span className="block h-full bg-[var(--accent)]" style={{ width: `${u.progress}%` }} />
-                  </span>
-                  {onCancel ? (
-                    <button type="button" aria-label={`Upload ${u.name} abbrechen`} onClick={() => onCancel(u.key)}>
-                      <X size={12} aria-hidden />
-                    </button>
-                  ) : null}
-                </>
-              ) : u.state === 'done' ? (
-                <span className="text-[var(--success)]">hochgeladen</span>
-              ) : u.state === 'cancelled' ? (
-                <span className="text-[var(--muted)]">abgebrochen</span>
-              ) : (
-                <span className="text-[var(--danger)]" role="alert">
-                  {u.error ?? 'Fehler'}
+      <UploadList uploads={uploads} onCancel={onCancel} />
+    </div>
+  );
+}
+
+/** Fortschritt, Erfolg, Fehler und Abbruch laufender Uploads (gemeinsam für Ablagefeld und Ablagefläche). */
+export function UploadList({ uploads, onCancel, className }: { uploads: UploadItem[]; onCancel?: (key: string) => void; className?: string }) {
+  if (!uploads.length) return null;
+  return (
+    <div className={className}>
+      <ul className="mt-2 space-y-1" aria-label="Uploads">
+        {uploads.map((u) => (
+          <li key={u.key} className="flex items-center gap-2 text-xs" data-testid="upload-item" data-state={u.state}>
+            <span className="truncate flex-1">{u.name}</span>
+            {u.state === 'uploading' ? (
+              <>
+                <span className="w-20 h-1.5 rounded-full bg-[var(--default)] overflow-hidden" role="progressbar" aria-valuenow={u.progress} aria-label={`Upload ${u.name}`}>
+                  <span className="block h-full bg-[var(--accent)]" style={{ width: `${u.progress}%` }} />
                 </span>
-              )}
-            </li>
-          ))}
-        </ul>
+                {onCancel ? (
+                  <button type="button" aria-label={`Upload ${u.name} abbrechen`} onClick={() => onCancel(u.key)}>
+                    <X size={12} aria-hidden />
+                  </button>
+                ) : null}
+              </>
+            ) : u.state === 'done' ? (
+              <span className="text-[var(--success)]">hochgeladen</span>
+            ) : u.state === 'cancelled' ? (
+              <span className="text-[var(--muted)]">abgebrochen</span>
+            ) : (
+              <span className="text-[var(--danger)]" role="alert">
+                {u.error ?? 'Fehler'}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Unsichtbare Ablagefläche über einem ganzen Bereich (z. B. Dateiliste): erst beim Darüberziehen von Dateien erscheint
+ * ein hervorgehobener Rahmen mit Hinweis; Loslassen lädt sofort hoch (R08). Andere Ziehvorgänge (Zeilen, Text) bleiben unberührt.
+ */
+export function FileDropArea({
+  onFiles,
+  isDisabled,
+  hint = 'Dateien hier ablegen – sie werden sofort hochgeladen',
+  children,
+  testId = 'file-drop-area',
+}: {
+  onFiles: (files: File[]) => void;
+  isDisabled?: boolean;
+  hint?: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  return (
+    <div
+      className="relative"
+      data-testid={testId}
+      data-dragging={over || undefined}
+      onDragEnter={(e) => {
+        if (isDisabled || !hasFiles(e)) return;
+        e.preventDefault();
+        depth.current += 1;
+        setOver(true);
+      }}
+      onDragOver={(e) => {
+        if (isDisabled || !hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (isDisabled || !hasFiles(e)) return;
+        depth.current = Math.max(0, depth.current - 1);
+        if (!depth.current) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (isDisabled || !hasFiles(e)) return;
+        e.preventDefault();
+        depth.current = 0;
+        setOver(false);
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length) onFiles(files);
+      }}
+    >
+      {children}
+      {over ? (
+        <div
+          className="pointer-events-none absolute inset-0 z-30 rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)]/80 grid place-items-center"
+          data-testid={`${testId}-overlay`}
+        >
+          <div className="text-center text-[var(--accent)]">
+            <Upload size={28} className="mx-auto mb-2" aria-hidden />
+            <p className="font-semibold">{hint}</p>
+          </div>
+        </div>
       ) : null}
     </div>
   );

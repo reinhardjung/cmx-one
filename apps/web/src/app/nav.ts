@@ -148,7 +148,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
-  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 3, items: [dash, contacts, articles, servers, instances] },
+  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [{ key: 'wp-home', label: 'Home', icon: Globe, path: 'wordpress', perm: 'instances' }, dash, contacts, articles, servers, instances] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */

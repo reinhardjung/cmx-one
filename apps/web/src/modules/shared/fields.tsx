@@ -1,7 +1,8 @@
 import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
-import { DateField, Checkbox, CreatableSelect, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { ArrowUpRight, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, SelectField, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
+import { href } from '../../app/router';
 
 /** Nachschlagewertfeld (R13) – bindet die zentrale Creatable-Select an Rechte und Formularzustand. */
 /*
@@ -108,6 +109,24 @@ export function useContactOptions(filter?: (c: Contact) => boolean) {
 export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
   const opts = useContactOptions(filter);
   return <SelectField label={label} value={value} onChange={onChange} options={opts} isDisabled={disabled} data-testid={testId} />;
+}
+
+/**
+ * Kontaktzuordnung eines Datensatzes (Kunde/Organisation/Person) – einheitlich in der rechten Spalte der Editoren
+ * und immer „Kontakt“ genannt (Entscheid 02.12.2026). Mit Sprung zum zugeordneten Kontakt.
+ */
+export function ContactCard({ value, onChange, disabled, testId = 'field-contact', children }: { value: string | null; onChange: (v: string | null) => void; disabled?: boolean; testId?: string; children?: ReactNode }) {
+  return (
+    <SectionCard title="Kontakt" icon={Users}>
+      <ContactField value={value} onChange={onChange} disabled={disabled} testId={testId} />
+      {value ? (
+        <a href={href(`contacts/${value}`, 'start')} className="mt-2 inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline" data-testid="contact-open">
+          Kontakt öffnen <ArrowUpRight size={14} aria-hidden />
+        </a>
+      ) : null}
+      {children}
+    </SectionCard>
+  );
 }
 
 let articleCache: { at: number; items: Article[] } | null = null;

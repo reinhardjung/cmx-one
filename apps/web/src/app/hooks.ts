@@ -121,19 +121,42 @@ export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
       return [];
     }
   });
+  const store = useCallback(
+    (next: string[] | null) => {
+      try {
+        if (next === null) {
+          localStorage.removeItem(storageKey);
+          localStorage.removeItem(`cmx.${module}.dashboard`);
+        } else localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        /* nur Komfort */
+      }
+    },
+    [storageKey, module],
+  );
   const toggle = useCallback(
     (key: string) =>
       setHidden((h) => {
         const next = h.includes(key) ? h.filter((x) => x !== key) : [...h, key];
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch {
-          /* nur Komfort */
-        }
+        store(next);
         return next;
       }),
-    [storageKey],
+    [store],
   );
+  /** Alle Kacheln ein- bzw. ausblenden */
+  const setAll = useCallback(
+    (on: boolean) => {
+      const next = on ? [] : tiles.map((t) => t.key);
+      store(next);
+      setHidden(next);
+    },
+    [store, tiles],
+  );
+  /** Standard: alle Kacheln des Moduls sichtbar, gespeicherte Auswahl verwerfen */
+  const reset = useCallback(() => {
+    store(null);
+    setHidden([]);
+  }, [store]);
   const show = useCallback((key: string) => !hidden.includes(key), [hidden]);
-  return { tiles, show, toggle, any: tiles.some((t) => !hidden.includes(t.key)) };
+  return { tiles, show, toggle, setAll, reset, any: tiles.some((t) => !hidden.includes(t.key)) };
 }

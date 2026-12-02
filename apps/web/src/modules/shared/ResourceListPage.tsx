@@ -86,6 +86,11 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   toolbarStart?: ReactNode;
   /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
   toolbarEnd?: ReactNode;
+  /** Einträge ohne Duplizieren/Archiv (z. B. Tresor); Standard: beides vorhanden */
+  noDuplicate?: boolean;
+  noArchive?: boolean;
+  /** Löschen ist endgültig (kein Papierkorb), Texte entsprechend */
+  permanentDelete?: boolean;
 }
 
 export interface ListExtraViewContext {
@@ -147,10 +152,13 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const rowActions = (r: T): MenuAction[] => [
     ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
-    { key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void run(() => svc.duplicate(r.id), 'Duplikat angelegt') },
-    { key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') },
-    { key: 'delete', label: 'In Papierkorb', icon: Trash2, danger: true, isDisabled: !del, onAction: () => setConfirm(r) },
+    ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void run(() => svc.duplicate(r.id), 'Duplikat angelegt') }]),
+    ...(p.noArchive
+      ? []
+      : [{ key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') }]),
+    { key: 'delete', label: p.permanentDelete ? 'Endgültig löschen' : 'In Papierkorb', icon: Trash2, danger: true, isDisabled: !del, onAction: () => setConfirm(r) },
   ];
+  const gone = p.permanentDelete ? 'endgültig gelöscht' : 'in den Papierkorb verschoben';
 
   /** Markierte (auch über mehrere Seiten) einzeln in den Papierkorb; Teilfehler werden gemeldet, Erfolgreiche bleiben verschoben. */
   async function bulkRemove(ids: string[]) {
@@ -168,8 +176,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     setBusy(false);
     const ok = ids.length - failedIds.length;
     setSelected(failedIds); // nicht Verschobene bleiben markiert
-    if (ok) notify.success(ok === 1 ? '1 Eintrag in den Papierkorb verschoben' : `${ok} Einträge in den Papierkorb verschoben`);
-    if (failedIds.length) notify.error(`${failedIds.length} nicht verschoben (bleiben markiert)`, firstError);
+    if (ok) notify.success(ok === 1 ? `1 Eintrag ${gone}` : `${ok} Einträge ${gone}`);
+    if (failedIds.length) notify.error(`${failedIds.length} nicht ${p.permanentDelete ? 'gelöscht' : 'verschoben'} (bleiben markiert)`, firstError);
     reload();
   }
 
@@ -224,7 +232,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           ) : null}
           {p.toolbarEnd}
           {/* Altversion: archivierte Einträge ein-/ausblenden (abgeschwächt dargestellt) */}
-          <IconButton icon={Archive} label={showArchived ? 'Archiv ausblenden' : 'Archiv anzeigen'} variant="outline" isActive={showArchived} onPress={() => setShowArchived((x) => !x)} data-testid="tb-archived" />
+          {p.noArchive ? null : <IconButton icon={Archive} label={showArchived ? 'Archiv ausblenden' : 'Archiv anzeigen'} variant="outline" isActive={showArchived} onPress={() => setShowArchived((x) => !x)} data-testid="tb-archived" />}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}
@@ -309,6 +317,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         selected={selected}
         onSelectedChange={setSelected}
         onDeleteSelected={(ids) => setBulkDelete(ids)}
+        deleteSelectedLabel={p.permanentDelete ? (n) => `${n} markierte endgültig löschen` : undefined}
         deleteDisabled={!del || busy}
         view={view}
         renderCard={p.renderCard}
@@ -324,24 +333,24 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       <ColumnConfigDialog open={colsOpen} onClose={() => setColsOpen(false)} columns={p.columns} state={columnState} onSave={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })} />
       <ConfirmDialog
         open={!!confirm}
-        title="In den Papierkorb verschieben?"
-        message={confirm ? <>„{p.rowLabel(confirm)}“ wird in den Papierkorb verschoben und kann dort wiederhergestellt werden.</> : null}
-        confirmLabel="In Papierkorb"
+        title={p.permanentDelete ? 'Endgültig löschen?' : 'In den Papierkorb verschieben?'}
+        message={confirm ? (p.permanentDelete ? <>„{p.rowLabel(confirm)}“ wird endgültig gelöscht. Das kann nicht rückgängig gemacht werden.</> : <>„{p.rowLabel(confirm)}“ wird in den Papierkorb verschoben und kann dort wiederhergestellt werden.</>) : null}
+        confirmLabel={p.permanentDelete ? 'Endgültig löschen' : 'In Papierkorb'}
         danger
         pending={busy}
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           const r = confirm!;
           setConfirm(null);
-          void run(() => svc.remove(r.id, r.version), 'In den Papierkorb verschoben');
+          void run(() => svc.remove(r.id, r.version), p.permanentDelete ? 'Endgültig gelöscht' : 'In den Papierkorb verschoben');
         }}
       />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} entity={p.entity} fmt={fmt.dateTime} />
       <ConfirmDialog
         open={!!bulkDelete}
-        title="Markierte in den Papierkorb verschieben?"
-        message={bulkDelete ? <>{bulkDelete.length === 1 ? '1 Eintrag wird' : `${bulkDelete.length} Einträge werden`} in den Papierkorb verschoben und können dort wiederhergestellt werden.</> : null}
-        confirmLabel="In Papierkorb"
+        title={p.permanentDelete ? 'Markierte endgültig löschen?' : 'Markierte in den Papierkorb verschieben?'}
+        message={bulkDelete ? <>{bulkDelete.length === 1 ? '1 Eintrag wird' : `${bulkDelete.length} Einträge werden`} {p.permanentDelete ? 'endgültig gelöscht. Das kann nicht rückgängig gemacht werden.' : 'in den Papierkorb verschoben und können dort wiederhergestellt werden.'}</> : null}
+        confirmLabel={p.permanentDelete ? 'Endgültig löschen' : 'In Papierkorb'}
         danger
         pending={busy}
         onClose={() => setBulkDelete(null)}

@@ -32,7 +32,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, useContactOptions, UserField } from '../shared/fields';
+import { ContactCard, useContactOptions, UserField } from '../shared/fields';
 import { useModuleOverview } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -119,7 +119,6 @@ export function ServerEditor({ id }: { id: string }) {
               <TextField label="IP-Adresse" value={d.ipAddress} onChange={(v) => set({ ipAddress: v })} disabled={ro} />
               <TextField label="Betriebssystem" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} />
               <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
-              <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
@@ -152,6 +151,7 @@ export function ServerEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
         </div>
       </div>
     </div>
@@ -234,14 +234,16 @@ export function InstanceEditor({ id }: { id: string }) {
             <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
             <TextField label="Anwendung" value={d.application} onChange={(v) => set({ application: v })} disabled={ro} />
             <TextField label="Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
-            <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           </FormGrid>
           <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           <p className="mt-3 text-xs text-[var(--muted)]">Hinweis: Die mandantenfähige WordPress-Provisionierung wurde ausdrücklich zurückgenommen (R10) und ist nicht Bestandteil.</p>
         </SectionCard>
-        <SectionCard title="Zuständig">
-          <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-        </SectionCard>
+        <div className="space-y-4">
+          <SectionCard title="Zuständig">
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+        </div>
       </div>
     </div>
   );

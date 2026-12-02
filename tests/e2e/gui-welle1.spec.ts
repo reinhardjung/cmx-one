@@ -246,6 +246,41 @@ test('G38 Dateien: Import-Symbol blendet die Ablagefläche ein und aus (standard
   await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
 });
 
+test('Entscheid 02.12.: Dateien – „+“ wählt Dateien, Ablegen überall in der Liste, Hinweis erst beim Darüberziehen', async ({ page }) => {
+  await boot(page, 'files?module=files');
+  await waitList(page);
+  const hint = page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen');
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByTestId('page-add')).toBeVisible();
+  // „+“ öffnet die Dateiauswahl
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('page-add').click();
+  await (await chooser).setFiles({ name: 'Notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('Hallo') });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]')).toContainText('Notiz.txt');
+  await expect(page.getByTestId('row').filter({ hasText: 'Notiz.txt' })).toBeVisible();
+  // Ziehen über die Liste zeigt den Hinweis, Verlassen blendet ihn wieder aus, Ablegen lädt hoch
+  const area = page.getByTestId('file-drop-area');
+  const dt = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(['%PDF-1.4 test'], 'Offerte.pdf', { type: 'application/pdf' }));
+    return d;
+  });
+  await page.getByTestId('row').first().dispatchEvent('dragenter', { dataTransfer: dt });
+  await expect(hint).toBeVisible();
+  await page.getByTestId('row').first().dispatchEvent('dragleave', { dataTransfer: dt });
+  await expect(hint).toHaveCount(0);
+  await page.getByTestId('row').first().dispatchEvent('dragenter', { dataTransfer: dt });
+  await area.dispatchEvent('drop', { dataTransfer: dt });
+  await expect(hint).toHaveCount(0);
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: 'Offerte.pdf' })).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: 'Offerte.pdf' })).toBeVisible();
+  // Änderungsverlauf je Datei im Detail
+  await page.getByTestId('row').filter({ hasText: 'Offerte.pdf' }).getByRole('link', { name: 'Offerte.pdf' }).click();
+  const hist = page.getByTestId('file-dialog').getByTestId('file-history');
+  await expect(hist.getByRole('listitem')).not.toHaveCount(0);
+  await expect(hist).not.toContainText('Notiz.txt');
+});
+
 test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder EPC wählbar', async ({ page }) => {
   await boot(page, 'receipts?module=business');
   await waitList(page);
@@ -592,22 +627,37 @@ test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der L
   // Kacheln einzeln über das Symbol links vom Modulnamen ein-/ausblenden (kein Schalter über der Tabelle)
   await expect(page.getByTestId('tb-dashboard')).toHaveCount(0);
   await expect(page.getByTestId('dashboard-menu')).toHaveCSS('cursor', 'pointer');
+  // Auswahl bleibt offen: Kontrollkästchen je Kachel, dazu Alle / Keine / Standard
   await page.getByTestId('dashboard-menu').click();
-  await page.getByRole('menuitem', { name: 'Infrastruktur' }).click();
+  const panel = page.getByTestId('dashboard-menu-panel');
+  await panel.getByText('Infrastruktur', { exact: true }).click();
   await expect(dash.getByTestId('dash-infra')).toHaveCount(0);
   await expect(dash.getByTestId('dash-events')).toBeVisible();
-  for (const t of ['Kontakttermine', 'Belege']) {
-    await page.getByTestId('dashboard-menu').click();
-    await page.getByRole('menuitem', { name: t }).click();
-  }
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('checkbox', { name: 'Infrastruktur' })).not.toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Belege' })).toBeChecked();
+  // übergeordnete Checkbox „Alle“: teilweise markiert → alle ein; nochmals → alle aus
+  await expect(panel.getByRole('checkbox', { name: 'Alle' })).not.toBeChecked();
+  await panel.getByText('Alle', { exact: true }).click();
+  await expect(panel.getByRole('checkbox', { name: 'Infrastruktur' })).toBeChecked();
+  await panel.getByText('Alle', { exact: true }).click();
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
+  for (const t of ['Kontakttermine', 'Belege', 'Infrastruktur']) await expect(panel.getByRole('checkbox', { name: t })).not.toBeChecked();
+  await page.keyboard.press('Escape');
   await page.reload();
   await waitList(page);
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   await page.getByTestId('dashboard-menu').click();
-  await page.getByRole('menuitem', { name: 'Belege' }).click();
+  await panel.getByText('Belege', { exact: true }).click();
   await expect(page.getByTestId('contact-dashboard').getByTestId('dash-receipts')).toBeVisible();
   await expect(page.getByTestId('contact-dashboard').getByTestId('dash-events')).toHaveCount(0);
+  await panel.getByTestId('dashboard-menu-default').click();
+  for (const id of ['dash-events', 'dash-receipts', 'dash-infra']) await expect(page.getByTestId('contact-dashboard').getByTestId(id)).toBeVisible();
+  await panel.getByText('Alle', { exact: true }).click();
+  await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
+  await panel.getByText('Alle', { exact: true }).click();
+  await expect(page.getByTestId('contact-dashboard').getByTestId('dash-infra')).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
@@ -946,7 +996,8 @@ test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Da
   await expect(unpaid).toHaveCount(before - 1);
   // ausblendbar wie die übrigen Modul-Dashboards
   await page.getByTestId('dashboard-menu').click();
-  await page.getByRole('menuitem', { name: 'Offene Rechnungen' }).click();
+  await page.getByTestId('dashboard-menu-panel').getByText('Offene Rechnungen', { exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(dash.getByTestId('dash-unpaid-receipts')).toHaveCount(0);
   await expect(dash.getByTestId('dash-recent-receipts')).toBeVisible();
 });
@@ -1015,6 +1066,37 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   await expect(cards.getByTestId('tile-unpaidInvoices')).toBeVisible();
   await cards.getByRole('button', { name: 'Kachel Jahrestage ausblenden' }).click();
   await expect(cards.getByTestId('tile-anniversaries')).toHaveCount(0);
+  // per × ausgeblendete Kachel über das Symbol links vom Titel wieder einblenden (Auswahl bleibt offen)
+  await page.getByTestId('dashboard-menu').click();
+  const panel = page.getByTestId('dashboard-menu-panel');
+  await expect(panel.getByRole('checkbox', { name: 'Jahrestage' })).not.toBeChecked();
+  await panel.getByText('Jahrestage', { exact: true }).click();
+  await expect(cards.getByTestId('tile-anniversaries')).toBeVisible();
+  await panel.getByText('Serverstatus', { exact: true }).click();
+  await expect(cards.getByTestId('tile-serverStatus')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await panel.getByTestId('dashboard-menu-default').click();
+  await expect(cards.getByTestId('tile-serverStatus')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // gleiche Kachelform für Serverstatus, Projekte im Blick und Dateien (Symbol, Grösse, ×)
+  for (const k of ['serverStatus', 'projectsOverview', 'recentFiles']) await expect(cards.getByTestId(`tile-${k}`).getByTestId('tile-size')).toBeVisible();
+  // Grösse bestimmt die Breite: klein < mittel < gross (= ganze Breite)
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const tile = cards.getByTestId('tile-recentContacts');
+  const full = (await cards.boundingBox())!.width;
+  const width = async (sz: string) => {
+    await tile.getByTestId('tile-size').selectOption(sz);
+    await expect(tile).toHaveAttribute('data-size', sz);
+    return (await tile.boundingBox())!.width;
+  };
+  const small = await width('small');
+  const medium = await width('medium');
+  const large = await width('large');
+  expect(small).toBeLessThan(medium);
+  expect(medium).toBeLessThan(large);
+  expect(Math.abs(large - full)).toBeLessThan(2);
+  expect(Math.abs(small - full / 4)).toBeLessThan(20);
+  expect(Math.abs(medium - full / 3)).toBeLessThan(20);
 });
 
 test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei verschieben; Papierkorb leeren', async ({ page }) => {
@@ -1374,7 +1456,7 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
 test('Altversion 8.3: Wetter neben der Uhr, Neue E-Mails, Systemstatus', async ({ page }) => {
   await boot(page, 'dashboard?module=start');
   const weather = page.getByTestId('header-weather');
-  await expect(weather).toContainText('Zürich');
+  await expect(weather).toHaveAttribute('aria-label', /Zürich/);
   if (BACKEND) {
     // Tests erreichen keinen Wetterdienst: ehrliche Anzeige ohne Werte
     await expect(weather).toContainText('—°C');
@@ -1416,7 +1498,7 @@ test('Altversion 8.3: Wetter neben der Uhr, Neue E-Mails, Systemstatus', async (
   else {
     await ws.getByTestId('weather-results').getByRole('button', { name: /Bern/ }).click();
     await expect(ws.getByTestId('weather-place')).toContainText('Bern, Schweiz');
-    await expect(weather).toContainText('Bern');
+    await expect(weather).toHaveAttribute('aria-label', /Bern/);
   }
   await page.getByRole('button', { name: 'Schliessen' }).last().click();
 
@@ -1508,4 +1590,91 @@ test('Altversion 1.4/1.5: Strassensuche aus dem Adressverzeichnis, Kartenvorscha
     await expect(street).toHaveValue('Nirgendwoweg');
     await expect(card.getByTestId('addr-suggestions')).toHaveCount(0);
   }
+});
+
+test('Entscheid 02.12.: Shop → Home zeigt alle WordPress-Websites mit Kennzahlen und Details', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('rail-shop').click();
+  await expect(page.getByTestId('wp-home')).toBeVisible();
+  await expect(page).toHaveURL(/#\/wordpress\?module=shop/);
+  const sites = page.getByTestId('wp-site');
+  if (BACKEND) {
+    // ohne WordPress-Anbindung: echte Instanzen, ehrlich ohne Messwerte
+    await expect(sites).toHaveCount(6);
+    await expect(page.getByTestId('wp-nodata')).toHaveCount(6);
+    return;
+  }
+  await expect(sites).toHaveCount(6);
+  // kritische Websites zuerst, ohne Messwerte zuletzt
+  await expect(sites.first()).toHaveAttribute('data-state', 'danger');
+  await expect(sites.first()).toContainText('Website Staging');
+  await expect(sites.last()).toHaveAttribute('data-state', 'unknown');
+  const staging = sites.filter({ hasText: 'Website Staging' });
+  await expect(staging.getByTestId('wp-php')).toContainText('7.4.33');
+  await expect(staging.getByTestId('wp-php')).toContainText('veraltet');
+  await expect(staging.getByTestId('wp-version')).toContainText('→ 6.9');
+  await expect(staging.getByTestId('wp-errors')).toContainText('3 schwer');
+  await expect(page.getByTestId('wp-kpi-sites')).toContainText('6');
+  // Filter und Suche
+  await page.getByRole('tab', { name: /PHP-Fehler/ }).click();
+  await expect(sites).toHaveCount(3);
+  await page.getByRole('tab', { name: /^Alle/ }).click();
+  await page.getByTestId('wp-search').fill('bergwerk shop');
+  await expect(sites).toHaveCount(1);
+  // Details: Plugins mit Updates zuerst, PHP-Fehler
+  await sites.first().getByTestId('wp-detail-open').click();
+  const dlg = page.getByTestId('wp-detail');
+  await dlg.getByRole('tab', { name: /Plugins/ }).click();
+  await expect(dlg.getByTestId('wp-component').first()).toContainText('WooCommerce');
+  await dlg.getByRole('tab', { name: /PHP-Fehler/ }).click();
+  await expect(dlg.getByTestId('wp-error-list')).toContainText('billing_country');
+  await page.keyboard.press('Escape');
+  await sites.first().getByTestId('wp-instance-open').click();
+  await expect(page).toHaveURL(/#\/instances\//);
+});
+
+test('Entscheid 02.12.: Kontakt immer rechts und „Kontakt“ genannt; Uhr je Zeile wählbar; Einstellungen breit', async ({ page }) => {
+  await boot(page, 'instances/new?module=server');
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kontakt', exact: true }) });
+  await expect(card.getByTestId('field-contact')).toBeVisible();
+  await expect(page.getByText('Kunde / Organisation')).toHaveCount(0);
+  const main = (await page.locator('section').filter({ has: page.getByRole('heading', { name: 'Instanz', exact: true }) }).boundingBox())!;
+  expect((await card.boundingBox())!.x).toBeGreaterThan(main.x + main.width - 1);
+  // Uhrzeit und Datum getrennt einstellbar; Standard oben nur die Uhrzeit (schmale Modulspalte)
+  await expect(page.getByTestId('clock-time')).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(page.getByTestId('clock-date')).toContainText('Do.');
+  await page.getByTestId('clock-time').click();
+  await page.getByTestId('clock-time-options').getByText('Sekunden').click();
+  await expect(page.getByTestId('clock-time')).toHaveText(/\d{2}:\d{2}:\d{2}/);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('clock-date').click();
+  await page.getByTestId('clock-date-options').getByText('Kalenderwoche').click();
+  await expect(page.getByTestId('clock-date')).not.toContainText('KW');
+  await page.getByTestId('clock-date-options').getByText(/^\d{4}-\d{2}-\d{2}$/).click();
+  await expect(page.getByTestId('clock-date')).toHaveText(/\d{4}-\d{2}-\d{2}/);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.getByTestId('clock-time')).toHaveText(/\d{2}:\d{2}:\d{2}/);
+  await expect(page.getByTestId('clock-date')).not.toContainText('KW');
+  // Einstellungen nutzen die Breite
+  await page.getByTestId('open-settings').click();
+  const w = (await page.getByTestId('settings-dialog').boundingBox())!.width;
+  expect(w).toBeGreaterThan(1000);
+});
+
+test('Entscheid 02.12.: Kopf im Editor wie in der Liste – Symbol, Titel und „+“ an derselben Stelle', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  const listTitle = (await page.getByRole('heading', { level: 1 }).first().boundingBox())!;
+  const listAdd = (await page.getByTestId('page-add').boundingBox())!;
+  await page.getByTestId('page-add').click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  const edTitle = (await page.getByTestId('editor-title').boundingBox())!;
+  const edBack = (await page.getByTestId('editor-back').boundingBox())!;
+  expect(Math.abs(edTitle.x - listTitle.x)).toBeLessThan(2);
+  expect(Math.abs(edTitle.y - listTitle.y)).toBeLessThan(2);
+  expect(Math.abs(edTitle.height - listTitle.height)).toBeLessThan(2);
+  expect(edBack.x + edBack.width).toBeLessThanOrEqual(edTitle.x);
+  const edAdd = (await page.getByTestId('editor-add').boundingBox())!;
+  expect(Math.abs(edAdd.y - listAdd.y)).toBeLessThan(2);
 });

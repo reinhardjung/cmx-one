@@ -45,7 +45,7 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
-import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
+import { ContactCard, ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 
@@ -188,7 +188,8 @@ export function InventoryEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
-      <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="space-y-4 min-w-0">
         <SectionCard title="Stammdaten">
           <FormGrid cols={3}>
             {/* Anordnung wie Referenz: Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Status des Teils */}
@@ -215,14 +216,6 @@ export function InventoryEditor({ id }: { id: string }) {
             {lf('Zustand', 'inventory.condition', 'conditionId')}
             <SelectField label="Status des Teils" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
-          </FormGrid>
-        </SectionCard>
-        <SectionCard title="Zuordnung">
-          <FormGrid cols={4}>
-            <ContactField label="Kontakt / Kunde" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
-            {lf('Standort', 'inventory.location', 'locationId')}
-            <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </FormGrid>
         </SectionCard>
         <div className="grid gap-4 lg:grid-cols-2 items-start">
@@ -271,6 +264,17 @@ export function InventoryEditor({ id }: { id: string }) {
             </FormGrid>
           </SectionCard>
         </div>
+      </div>
+      <div className="space-y-4">
+        <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+        <SectionCard title="Zuordnung">
+          <div className="space-y-3">
+            {lf('Standort', 'inventory.location', 'locationId')}
+            <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
+            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </div>
+        </SectionCard>
+      </div>
       </div>
     </div>
   );

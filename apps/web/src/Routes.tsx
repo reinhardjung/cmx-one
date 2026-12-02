@@ -20,6 +20,7 @@ import { NotSpecified } from './modules/placeholder/NotSpecified';
 import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
+import { WordPressHome } from './modules/server/WordPressHome';
 
 type RouteDef = { perm?: ModuleKey; render: (id: string | undefined, module: string) => ReactNode };
 
@@ -52,6 +53,7 @@ const ROUTES: Record<string, RouteDef> = {
   support: { perm: 'tickets', render: () => <SupportOverview /> },
   servers: { perm: 'servers', render: (id) => (id ? <ServerEditor id={id} key={id} /> : <ServersList />) },
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
+  wordpress: { perm: 'instances', render: () => <WordPressHome /> },
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
   keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },

@@ -4,7 +4,7 @@ import { useApp } from '../app/context';
 import { MODULES } from '../app/nav';
 import { DASHBOARD_TILES } from '../modules/dashboard/tiles';
 
-/** R15: Dashboard-Konfiguration synchronisiert Modul- und Kachelsichtbarkeit; „Alle ein-/ausblenden“. */
+/** R15: Dashboard-Konfiguration synchronisiert Modul- und Kachelsichtbarkeit; je Spalte eine übergeordnete Checkbox (alle/teilweise/keine). */
 export function DashboardConfigDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { prefs, updatePrefs } = useApp();
   const [hiddenModules, setHiddenModules] = useState<string[]>(prefs.hiddenModules);
@@ -49,13 +49,17 @@ export function DashboardConfigDialog({ open, onClose }: { open: boolean; onClos
     >
       <div className="grid gap-6 md:grid-cols-2">
         <section>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-semibold">Module</h3>
-            <Button size="sm" variant="ghost" onPress={() => (hiddenModules.length ? (setHiddenModules([]), setHiddenTiles([])) : (setHiddenModules(configurable.map((m) => m.key)), setHiddenTiles(DASHBOARD_TILES.map((t) => t.key))))}>
-              {hiddenModules.length ? 'Alle einblenden' : 'Alle ausblenden'}
-            </Button>
+          {/* übergeordnete Checkbox: alle / teilweise / keine */}
+          <div className="mb-2 pb-2 border-b border-[var(--separator)]">
+            <Checkbox
+              label={<span className="font-semibold">Module</span>}
+              checked={hiddenModules.length === 0}
+              isIndeterminate={hiddenModules.length > 0 && hiddenModules.length < configurable.length}
+              onChange={() => (hiddenModules.length === 0 ? (setHiddenModules(configurable.map((m) => m.key)), setHiddenTiles(DASHBOARD_TILES.map((t) => t.key))) : (setHiddenModules([]), setHiddenTiles([])))}
+              data-testid="modules-toggle-all"
+            />
           </div>
-          <ul className="space-y-2">
+          <ul className="space-y-2 pl-1">
             {configurable.map((m) => (
               <li key={m.key}>
                 <Checkbox label={m.label} checked={!hiddenModules.includes(m.key)} onChange={(v) => toggleModule(m.key, v)} data-testid={`cfg-module-${m.key}`} />
@@ -64,13 +68,16 @@ export function DashboardConfigDialog({ open, onClose }: { open: boolean; onClos
           </ul>
         </section>
         <section>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-semibold">Dashboard-Kacheln</h3>
-            <Button size="sm" variant="ghost" onPress={() => setHiddenTiles(allTilesVisible ? DASHBOARD_TILES.map((t) => t.key) : [])} data-testid="tiles-toggle-all">
-              {allTilesVisible ? 'Alle ausblenden' : 'Alle einblenden'}
-            </Button>
+          <div className="mb-2 pb-2 border-b border-[var(--separator)]">
+            <Checkbox
+              label={<span className="font-semibold">Dashboard-Kacheln</span>}
+              checked={allTilesVisible}
+              isIndeterminate={!allTilesVisible && hiddenTiles.length < DASHBOARD_TILES.length}
+              onChange={() => setHiddenTiles(allTilesVisible ? DASHBOARD_TILES.map((t) => t.key) : [])}
+              data-testid="tiles-toggle-all"
+            />
           </div>
-          <ul className="space-y-2">
+          <ul className="space-y-2 pl-1">
             {DASHBOARD_TILES.map((t) => (
               <li key={t.key}>
                 <Checkbox

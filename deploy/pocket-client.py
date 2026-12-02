@@ -7,6 +7,7 @@
 Der API-Schlüssel kommt über stdin (nie als Argument). Das Client-Secret landet ausschliesslich in
 deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch aktives Secret wird nicht rotiert.
 --bootstrap-admins: ist die erste Gruppe (Admin) leer, werden die Pocket-ID-Administratoren hinzugefügt.
+--branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
 """
 import argparse
 import json
@@ -37,6 +38,19 @@ class Pocket:
             # Antworttext nicht ausgeben: er kann Secrets enthalten.
             raise SystemExit(f'Pocket ID: {method} /api{path.split("?")[0]} → HTTP {e.code}') from None
 
+    def upload(self, path, file):
+        """Bild als multipart/form-data (Feld „file“) hochladen."""
+        boundary = 'cmx' + os.urandom(12).hex()
+        name = Path(file).name
+        mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}.get(Path(file).suffix.lower(), 'application/octet-stream')
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode() + Path(file).read_bytes() + f'\r\n--{boundary}--\r\n'.encode()
+        req = Request(self.base + path, data=body, method='PUT', headers={'X-API-Key': self.key, 'Content-Type': f'multipart/form-data; boundary={boundary}'})
+        try:
+            with urlopen(req, timeout=60) as res:
+                res.read()
+        except HTTPError as e:
+            raise SystemExit(f'Pocket ID: PUT /api{path.split("?")[0]} → HTTP {e.code}') from None
+
     def all(self, path):
         page, items = 1, []
         while True:
@@ -65,6 +79,7 @@ def main():
     ap.add_argument('--groups', default='', help='Gruppen Admin,Mitarbeit,Nur-lesen (Komma-Liste), die sich anmelden dürfen')
     ap.add_argument('--create-groups', action='store_true', help='fehlende Gruppen anlegen')
     ap.add_argument('--bootstrap-admins', action='store_true', help='leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen')
+    ap.add_argument('--branding', default='', help='Ordner mit cmx-logo.png und pocket-id/anmeldung.png: Logo und Anmeldebild hochladen')
     a = ap.parse_args()
     origin = a.origin.rstrip('/')
     if not origin.startswith('https://'):
@@ -128,6 +143,25 @@ def main():
                 current = [g['id'] for g in (api('GET', '/users/' + u['id']).get('userGroups') or [])]
                 api('PUT', f'/users/{u["id"]}/user-groups', {'userGroupIds': sorted(set(current) | {groups[wanted[0]]})})
                 print(f'{u["username"]} → {wanted[0]}')
+
+    if a.branding:
+        upload_branding(api, a.branding)
+
+
+def upload_branding(api, folder):
+    """Standardlogo (hell/dunkel) und Anmeldebild (Bahnhof: 2 s aus, dann an) in Pocket ID setzen."""
+    base = Path(folder)
+    logo = base / 'cmx-logo.png'
+    login = base / 'pocket-id' / 'anmeldung.png'
+    if logo.is_file():
+        api.upload('/application-images/logo?light=true', logo)
+        api.upload('/application-images/logo?light=false', logo)
+        print('Logo gesetzt.')
+    if login.is_file():
+        api.upload('/application-images/background', login)
+        print('Anmeldebild gesetzt.')
+    elif (base / 'pocket-id').is_dir():
+        print('Anmeldebild fehlt (deploy/branding.sh erzeugt es aus bahnhof-aus.png und bahnhof-an.png).')
 
 
 if __name__ == '__main__':

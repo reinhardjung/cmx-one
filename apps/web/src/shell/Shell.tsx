@@ -1,21 +1,6 @@
 import { isoWeek, type LookupType } from '@cmx/contracts';
-import {
-  formatBytes,
-  IconButton,
-  LogOut,
-  Menu,
-  Moon,
-  Settings,
-  SlidersHorizontal,
-  Sun,
-  Table2,
-  Trash2,
-  LifeBuoy,
-  HardDrive,
-  useTheme,
-  X,
-  cx,
-} from '@cmx/core';
+import { Popover } from '@heroui/react';
+import { Button, Checkbox, RadioGroup, formatBytes, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
@@ -46,20 +31,122 @@ function useNow(intervalMs = 15000) {
   return now;
 }
 
-function ClockBlock() {
-  const now = useNow();
-  const pad = (n: number) => String(n).padStart(2, '0');
+/** Anzeige der Uhr oben links – je Zeile getrennt wählbar (persönlich, in diesem Browser gespeichert). */
+type ClockDateFormat = 'short' | 'numeric' | 'long' | 'iso';
+interface ClockPrefs {
+  timeWeekday: boolean;
+  seconds: boolean;
+  dateWeekday: boolean;
+  dateFormat: ClockDateFormat;
+  week: boolean;
+}
+// Modulspalte schmal (Entscheid 02.12.2026): oben nur die Uhrzeit, Wochentag steht in der Datumszeile
+const CLOCK_DEFAULT: ClockPrefs = { timeWeekday: false, seconds: false, dateWeekday: true, dateFormat: 'short', week: true };
+const CLOCK_KEY = 'cmx.clock';
+const MONTH_LONG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+function useClockPrefs(): [ClockPrefs, (p: Partial<ClockPrefs>) => void] {
+  const [prefs, setPrefs] = useState<ClockPrefs>(() => {
+    try {
+      return { ...CLOCK_DEFAULT, ...(JSON.parse(localStorage.getItem(CLOCK_KEY) ?? '{}') as Partial<ClockPrefs>) };
+    } catch {
+      return CLOCK_DEFAULT;
+    }
+  });
+  const update = (p: Partial<ClockPrefs>) =>
+    setPrefs((cur) => {
+      const next = { ...cur, ...p };
+      try {
+        localStorage.setItem(CLOCK_KEY, JSON.stringify(next));
+      } catch {
+        /* nur Komfort */
+      }
+      return next;
+    });
+  return [prefs, update];
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+function clockDate(now: Date, f: ClockDateFormat, weekday: boolean): string {
+  const d =
+    f === 'numeric'
+      ? `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`
+      : f === 'long'
+        ? `${now.getDate()}. ${MONTH_LONG[now.getMonth()]} ${now.getFullYear()}`
+        : f === 'iso'
+          ? `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+          : `${pad(now.getDate())}.${MO[now.getMonth()]}.${String(now.getFullYear()).slice(2)}`;
+  if (!weekday) return d;
+  return f === 'long' ? `${WD_LONG[now.getDay()]}, ${d}` : `${WD[now.getDay()]} ${d}`;
+}
+
+function ClockOptions({ label, testId, trigger, children }: { label: string; testId: string; trigger: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-end justify-center leading-tight pr-3" aria-label="Datum und Uhrzeit">
+    <Popover>
+      <Popover.Trigger aria-label={label} className="cursor-pointer rounded-md hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]" data-testid={testId}>
+        {trigger}
+      </Popover.Trigger>
+      <Popover.Content placement="bottom start">
+        <Popover.Dialog aria-label={label} className="p-3 min-w-56 space-y-2" data-testid={`${testId}-options`}>
+          {children}
+        </Popover.Dialog>
+      </Popover.Content>
+    </Popover>
+  );
+}
+
+function ClockBlock() {
+  const [c, set] = useClockPrefs();
+  const now = useNow(c.seconds ? 1000 : 15000);
+  return (
+    <div className="flex flex-col items-end justify-center leading-tight px-3 min-w-0 max-w-full overflow-hidden whitespace-nowrap" aria-label="Datum und Uhrzeit">
       <div className="flex items-center gap-2">
-        <span className="text-lg font-semibold tabular-nums">
-          {WD[now.getDay()]} {pad(now.getHours())}:{pad(now.getMinutes())}
-        </span>
+        <ClockOptions
+          label="Anzeige der Uhrzeit wählen"
+          testId="clock-time"
+          trigger={
+            <span className="text-lg font-semibold tabular-nums">
+              {c.timeWeekday ? `${WD[now.getDay()]} ` : ''}
+              {pad(now.getHours())}:{pad(now.getMinutes())}
+              {c.seconds ? `:${pad(now.getSeconds())}` : ''}
+            </span>
+          }
+        >
+          <p className="text-xs font-semibold text-[var(--muted)]">Uhrzeit anzeigen mit</p>
+          <Checkbox label="Wochentag" checked={c.timeWeekday} onChange={(v) => set({ timeWeekday: v })} data-testid="clock-time-weekday" />
+          <Checkbox label="Sekunden" checked={c.seconds} onChange={(v) => set({ seconds: v })} data-testid="clock-time-seconds" />
+          <Button size="sm" variant="ghost" onPress={() => set({ timeWeekday: CLOCK_DEFAULT.timeWeekday, seconds: CLOCK_DEFAULT.seconds })}>
+            Standard
+          </Button>
+        </ClockOptions>
         <HeaderWeather />
       </div>
       <div className="text-xs text-[var(--muted)] mt-1">
-        {WD[now.getDay()]} {pad(now.getDate())}.{MO[now.getMonth()]}.{String(now.getFullYear()).slice(2)}
-        <span className="ml-2">KW {isoWeek(now)}</span>
+        <ClockOptions
+          label="Anzeige des Datums wählen"
+          testId="clock-date"
+          trigger={
+            <span>
+              {clockDate(now, c.dateFormat, c.dateWeekday)}
+              {c.week ? <span className="ml-2">KW {isoWeek(now)}</span> : null}
+            </span>
+          }
+        >
+          <p className="text-xs font-semibold text-[var(--muted)]">Datum anzeigen</p>
+          <RadioGroup<ClockDateFormat>
+            label="Format"
+            orientation="vertical"
+            value={c.dateFormat}
+            onChange={(v) => set({ dateFormat: v })}
+            options={(['short', 'numeric', 'long', 'iso'] as const).map((f) => ({ value: f, label: clockDate(now, f, false) }))}
+          />
+          <Checkbox label="Wochentag" checked={c.dateWeekday} onChange={(v) => set({ dateWeekday: v })} data-testid="clock-date-weekday" />
+          <Checkbox label="Kalenderwoche" checked={c.week} onChange={(v) => set({ week: v })} data-testid="clock-date-week" />
+          <Button size="sm" variant="ghost" onPress={() => set({ dateWeekday: CLOCK_DEFAULT.dateWeekday, dateFormat: CLOCK_DEFAULT.dateFormat, week: CLOCK_DEFAULT.week })}>
+            Standard
+          </Button>
+        </ClockOptions>
       </div>
     </div>
   );
@@ -134,30 +221,40 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
           })}
         </ul>
       </nav>
-      <div className="px-3 pb-3">
-        <div className="px-2 py-3" data-testid="storage-usage">
-          <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="flex items-center gap-2 text-[var(--muted)]">
-              <HardDrive size={14} aria-hidden /> Speicherverbrauch
+      <div className="px-2 pb-3">
+        <div className="px-1 py-3" data-testid="storage-usage">
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold whitespace-nowrap">
+            <span className="flex items-center gap-1.5 text-[var(--muted)] min-w-0" title="Speicherverbrauch">
+              <HardDrive size={14} className="shrink-0" aria-hidden /> Speicher
             </span>
             <span className="text-[var(--success)]">{pct.toFixed(1)} %</span>
           </div>
-          <div className="mt-2 h-1.5 rounded-full bg-[var(--default)] overflow-hidden" role="meter" aria-valuenow={Math.round(pct * 10) / 10} aria-valuemin={0} aria-valuemax={100} aria-label="Speicherverbrauch">
+          <div
+            className="mt-2 h-1.5 rounded-full bg-[var(--default)] overflow-hidden"
+            role="meter"
+            aria-valuenow={Math.round(pct * 10) / 10}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Speicherverbrauch"
+          >
             <div className="h-full bg-[var(--accent)] rounded-full" style={{ width: `${Math.max(pct, 0.8)}%` }} />
           </div>
           <div className="mt-1.5 text-[10px] text-[var(--muted)]">
             {formatBytes(settings.storageUsedBytes)} von {formatBytes(settings.storageQuotaBytes)} verwendet
           </div>
         </div>
-        <div className="border-t border-[var(--border)] pt-3 flex items-center gap-3 px-2" data-testid="user-card">
-          <div className="size-9 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center text-sm font-semibold" aria-hidden>
+        <div className="border-t border-[var(--border)] pt-3 flex items-center gap-2 px-1" data-testid="user-card">
+          <div className="size-8 shrink-0 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center text-sm font-semibold" aria-hidden>
             {session.user.displayName.slice(0, 1)}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold truncate">{session.user.displayName}</div>
+            {/* schmale Modulspalte: Name darf auf zwei Zeilen umbrechen statt abgeschnitten zu werden */}
+            <div className="text-sm font-semibold leading-tight line-clamp-2 break-words [hyphens:auto]" lang="de" title={session.user.displayName}>
+              {session.user.displayName}
+            </div>
             <div className="text-xs text-[var(--muted)]">{roleText}</div>
           </div>
-          <IconButton icon={LogOut} label="Abmelden" onPress={() => void api.auth.logout().then(() => window.location.reload())} data-testid="logout" />
+          <IconButton icon={LogOut} label="Abmelden" size="sm" onPress={() => void api.auth.logout().then(() => window.location.reload())} data-testid="logout" />
         </div>
       </div>
     </div>
@@ -190,7 +287,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [pageTitle]);
 
   return (
-    <div className="h-dvh grid grid-rows-[64px_1fr] lg:grid-rows-[70px_1fr] lg:grid-cols-[72px_246px_1fr] bg-[var(--background)]">
+    <div className="h-dvh grid grid-rows-[64px_1fr] lg:grid-rows-[70px_1fr] lg:grid-cols-[72px_164px_1fr] bg-[var(--background)]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:p-2 focus:bg-[var(--surface)] rounded">
         Zum Inhalt springen
       </a>

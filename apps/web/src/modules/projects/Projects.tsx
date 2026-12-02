@@ -46,7 +46,7 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
+import { ContactCard, ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
@@ -337,13 +337,12 @@ export function ProjectEditor({ id }: { id: string }) {
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
         <SectionCard title="Projekt" icon={FolderKanban}>
-          <FormGrid cols={2}>
-            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+          <FormGrid cols={3}>
+            <TextField label="Name" required className="sm:col-span-2" value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
-            <ContactField label="Kunde" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
             <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
@@ -354,6 +353,7 @@ export function ProjectEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {ed.record ? <ProjectTasksCard projectId={ed.record.id} mod={mod} canWrite={!ro && can('tasks.write')} /> : null}
           {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
@@ -642,8 +642,8 @@ export function TaskEditor({ id }: { id: string }) {
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4">
           <SectionCard title="Aufgabe" icon={ListChecks}>
-            <FormGrid cols={2}>
-              <TextField label="Titel" required className="sm:col-span-2" value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
+            <FormGrid cols={3}>
+              <TextField label="Titel" required className="sm:col-span-2 lg:col-span-3" value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
               <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
@@ -664,38 +664,6 @@ export function TaskEditor({ id }: { id: string }) {
                 <Checkbox label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
               </div>
             </FormGrid>
-          </SectionCard>
-          {/* Altversion „Erforderliche Aufgabe“ */}
-          <SectionCard title="Abhängigkeiten" icon={GitBranch}>
-            {d.dependsOnIds.length ? (
-              <ul className="space-y-1 mb-3" data-testid="task-dependencies">
-                {d.dependsOnIds.map((rid) => {
-                  const t = allTasks.find((x) => x.id === rid);
-                  return (
-                    <li key={rid} className="flex items-center gap-2 text-sm">
-                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${rid}`, mod))}>
-                        {t?.title ?? 'Aufgabe nicht verfügbar'}
-                      </button>
-                      {t ? <StatusChip tone={t.status === 'done' ? 'success' : 'warning'}>{TASK_STATUS[t.status].label}</StatusChip> : null}
-                      {!ro ? <IconButton icon={Trash2} size="sm" label="Abhängigkeit entfernen" onPress={() => set({ dependsOnIds: d.dependsOnIds.filter((x) => x !== rid) })} tooltip={false} /> : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-sm text-[var(--muted)] mb-3">Keine Abhängigkeiten.</p>
-            )}
-            {!ro ? (
-              <SelectField
-                label="Erforderliche Aufgabe hinzufügen"
-                placeholder="Erforderliche Aufgabe wählen"
-                value={null}
-                onChange={(v) => v && set({ dependsOnIds: [...d.dependsOnIds, v] })}
-                options={allTasks.filter((x) => x.id !== ed.record?.id && !d.dependsOnIds.includes(x.id)).map((x) => ({ value: x.id, label: x.title }))}
-                error={ed.fieldErrors.dependsOnIds}
-                data-testid="task-add-dependency"
-              />
-            ) : null}
           </SectionCard>
           {!ed.isNew ? (
             <SectionCard
@@ -730,6 +698,38 @@ export function TaskEditor({ id }: { id: string }) {
         <div className="space-y-4">
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          {/* Altversion „Erforderliche Aufgabe“ */}
+          <SectionCard title="Abhängigkeiten" icon={GitBranch}>
+            {d.dependsOnIds.length ? (
+              <ul className="space-y-1 mb-3" data-testid="task-dependencies">
+                {d.dependsOnIds.map((rid) => {
+                  const t = allTasks.find((x) => x.id === rid);
+                  return (
+                    <li key={rid} className="flex items-center gap-2 text-sm">
+                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${rid}`, mod))}>
+                        {t?.title ?? 'Aufgabe nicht verfügbar'}
+                      </button>
+                      {t ? <StatusChip tone={t.status === 'done' ? 'success' : 'warning'}>{TASK_STATUS[t.status].label}</StatusChip> : null}
+                      {!ro ? <IconButton icon={Trash2} size="sm" label="Abhängigkeit entfernen" onPress={() => set({ dependsOnIds: d.dependsOnIds.filter((x) => x !== rid) })} tooltip={false} /> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--muted)] mb-3">Keine Abhängigkeiten.</p>
+            )}
+            {!ro ? (
+              <SelectField
+                label="Erforderliche Aufgabe hinzufügen"
+                placeholder="Erforderliche Aufgabe wählen"
+                value={null}
+                onChange={(v) => v && set({ dependsOnIds: [...d.dependsOnIds, v] })}
+                options={allTasks.filter((x) => x.id !== ed.record?.id && !d.dependsOnIds.includes(x.id)).map((x) => ({ value: x.id, label: x.title }))}
+                error={ed.fieldErrors.dependsOnIds}
+                data-testid="task-add-dependency"
+              />
+            ) : null}
           </SectionCard>
           {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           <SectionCard title="Zeiterfassung" icon={Clock} onAdd={ro ? undefined : () => set({ timeEntries: [...d.timeEntries, newTimeEntry(session.user.id)] })} addLabel="Arbeitszeit erfassen">

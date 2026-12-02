@@ -5,13 +5,15 @@ import { boot, waitList } from './helpers';
 test('Tresor: Notiz ohne Passphrase anlegen und wieder öffnen', async ({ page }) => {
   await boot(page, 'vault?module=files');
   await expect(page.getByTestId('vault-info')).toContainText('jeder Zugriff eines Administrators wird protokolliert');
-  await page.getByTestId('vault-new-note').click();
+  await page.getByTestId('page-add').click();
   await page.getByTestId('vault-note-title').fill('WLAN Büro');
   await page.getByTestId('vault-note-text').fill('Testnetz / nur-ein-beispiel');
   await page.getByTestId('vault-note-save').click();
-  const item = page.getByTestId('vault-item').filter({ hasText: 'WLAN Büro' });
+  // Tresor wie die übrigen Module: Liste mit Zeilen
+  const item = page.getByTestId('row').filter({ hasText: 'WLAN Büro' });
   await expect(item).toBeVisible();
-  await item.getByRole('button', { name: 'WLAN Büro', exact: true }).click();
+  await expect(item).toContainText('Notiz');
+  await item.getByText('WLAN Büro', { exact: true }).click();
   await expect(page.getByTestId('vault-note-text')).toHaveValue('Testnetz / nur-ein-beispiel');
 });
 
@@ -50,13 +52,13 @@ test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz,
   await dlg.getByTestId('e2e-submit').click();
   await expect(panel).toContainText('Entsperrt');
   // verschlüsselte Notiz
-  await page.getByTestId('vault-new-note').click();
+  await page.getByTestId('page-add').click();
   const nd = page.getByTestId('vault-note-dialog');
   await expect(nd.getByRole('checkbox', { name: 'Ende-zu-Ende verschlüsseln' })).toBeChecked();
   await nd.getByTestId('vault-note-title').fill('Safe-Kombination');
   await nd.getByTestId('vault-note-text').fill('12-34-56');
   await nd.getByTestId('vault-note-save').click();
-  const item = page.getByTestId('vault-item').filter({ has: page.getByTestId('vault-item-e2e') });
+  const item = page.getByTestId('row').filter({ has: page.getByTestId('vault-item-e2e') });
   await expect(item).toContainText('Safe-Kombination');
   // Sperren: Titel nicht mehr lesbar
   await panel.getByTestId('e2e-lock').click();
@@ -68,7 +70,7 @@ test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz,
   await panel.getByTestId('e2e-unlock-pass').fill('Mein Tresor bleibt geheim');
   await panel.getByTestId('e2e-unlock').click();
   await expect(item).toContainText('Safe-Kombination');
-  await item.getByRole('button', { name: 'Safe-Kombination', exact: true }).click();
+  await item.getByText('Safe-Kombination', { exact: true }).click();
   await expect(nd.getByTestId('vault-note-text')).toHaveValue('12-34-56');
   await expect(nd.getByTestId('vault-note-e2e')).toBeVisible();
 });

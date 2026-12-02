@@ -10,8 +10,13 @@ import { receiptOverview } from '../receipts/ReceiptDashboard';
 import type { TileKey } from './tiles';
 
 /** Altversion Portal: Einträge je Kachelgrösse (klein/mittel/gross). */
-const LIMIT: Record<TileSize, number> = { small: 3, medium: 6, large: 10 };
+export const LIMIT: Record<TileSize, number> = { small: 3, medium: 6, large: 10 };
 const SIZE_LABEL: Record<TileSize, string> = { small: 'klein', medium: 'mittel', large: 'gross' };
+/**
+ * Breite je Kachelgrösse im gemeinsamen Raster (6 Spalten ab md, 12 ab xl):
+ * klein = ein Viertel, mittel = ein Drittel, gross = ganze Breite. Auf dem Handy immer ganze Breite.
+ */
+const SPAN: Record<TileSize, string> = { small: 'md:col-span-2 xl:col-span-3', medium: 'md:col-span-3 xl:col-span-4', large: 'md:col-span-6 xl:col-span-12' };
 
 /** Nächste Termine: offene Aufgaben mit Fälligkeit ab heute, Meilensteine hervorgehoben. */
 export function upcomingTasks(tasks: Task[], today: string): Task[] {
@@ -25,7 +30,7 @@ export const recentContacts = (contacts: Contact[]) => contacts.filter((c) => !c
 
 type Data = { contacts: Contact[]; receipts: Receipt[]; tasks: Task[] };
 
-export function OverviewCards({ visible, onRemove }: { visible: Set<TileKey>; onRemove: (k: TileKey) => void }) {
+export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKey>; onRemove: (k: TileKey) => void; lead?: LeadCard[] }) {
   const { api, prefs, updatePrefs } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -66,7 +71,14 @@ export function OverviewCards({ visible, onRemove }: { visible: Set<TileKey>; on
   const events = data ? contactEvents(data.contacts, today) : [];
 
   return (
-    <div className="grid gap-4 mt-4 md:grid-cols-2 xl:grid-cols-3" data-testid="overview-cards">
+    <div className="grid gap-4 mt-4 grid-cols-1 md:grid-cols-6 xl:grid-cols-12 grid-flow-row-dense" data-testid="overview-cards">
+      {(lead ?? [])
+        .filter((l) => visible.has(l.key))
+        .map((l) => (
+          <Card key={l.key} tileKey={l.key} title={l.title} icon={l.icon} hint={l.hint} size={size(l.key)} onSize={(s) => setSize(l.key, s)} onRemove={() => onRemove(l.key)}>
+            {l.render(size(l.key))}
+          </Card>
+        ))}
       {card(
         'appointments',
         'Nächste Termine',
@@ -134,9 +146,18 @@ export function OverviewCards({ visible, onRemove }: { visible: Set<TileKey>; on
   );
 }
 
+/** Kachel aus dem Dashboard (Serverstatus, Projekte, Dateien) im selben Kachelrahmen */
+export interface LeadCard {
+  key: TileKey;
+  title: string;
+  icon: LucideIcon;
+  hint?: string;
+  render: (size: TileSize) => ReactNode;
+}
+
 function Card({ tileKey, title, icon: Icon, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
   return (
-    <section className={`cmx-card p-4 min-w-0 ${size === 'large' ? 'md:col-span-2' : ''}`} data-testid={`tile-${tileKey}`} data-size={size} aria-label={title}>
+    <section className={`cmx-card p-4 min-w-0 ${SPAN[size]}`} data-testid={`tile-${tileKey}`} data-size={size} aria-label={title}>
       <header className="flex items-center gap-2 mb-2">
         <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] shrink-0" aria-hidden>
           <Icon size={16} />

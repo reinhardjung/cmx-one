@@ -1,19 +1,6 @@
-import type { FileArea, FileRecord } from '@cmx/contracts';
-import {
-  Button,
-  Dialog,
-  FileDrop,
-  FileText,
-  FileVideo,
-  formatBytes,
-  notify,
-  SelectField,
-  StatusChip,
-  TextField,
-  useFormat,
-  type ColumnDef,
-} from '@cmx/core';
-import { useState } from 'react';
+import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
+import { Button, Dialog, FileDrop, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { LookupField } from '../shared/fields';
@@ -36,7 +23,8 @@ export const FILE_AREAS: Record<string, FileArea | null> = {
 const ext = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase() : '–');
 
 function Thumb({ f, size = 28 }: { f: FileRecord; size?: number }) {
-  if (f.previewUrl && f.mimeType.startsWith('image/')) return <img src={f.previewUrl} alt="" width={size} height={size} className="rounded object-cover shrink-0" style={{ width: size, height: size }} />;
+  if (f.previewUrl && f.mimeType.startsWith('image/'))
+    return <img src={f.previewUrl} alt="" width={size} height={size} className="rounded object-cover shrink-0" style={{ width: size, height: size }} />;
   const Icon = f.mimeType.startsWith('video/') ? FileVideo : FileText;
   return (
     <span className="rounded bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center shrink-0" style={{ width: size, height: size }} aria-hidden>
@@ -91,13 +79,31 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       ),
     },
   ];
+  // Hochladen: „+“ öffnet die Dateiauswahl; Ablegen funktioniert überall auf der Seite (Hinweis erst beim Darüberziehen)
+  const pickRef = useRef<HTMLInputElement>(null);
+  const canUpload = can('files.write');
+  // Ablagebereich zum Einblenden (Upload-Symbol der Werkzeugleiste) bleibt erhalten
   const dropZone = (
     <div className="mb-4">
-      <FileDrop onFiles={start} uploads={uploads} onCancel={cancel} isDisabled={!can('files.write')} compact hint="Dateien hier ablegen – sie werden sofort hochgeladen" />
+      <FileDrop onFiles={start} onCancel={cancel} isDisabled={!canUpload} compact hint="Dateien hier ablegen – sie werden sofort hochgeladen" />
     </div>
   );
   return (
-    <>
+    <FileDropArea onFiles={start} isDisabled={!canUpload}>
+      <input
+        ref={pickRef}
+        type="file"
+        multiple
+        className="sr-only"
+        aria-label="Dateien auswählen"
+        data-testid="file-input"
+        onChange={(e) => {
+          const picked = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length) start(picked);
+        }}
+      />
+      <UploadList uploads={uploads} onCancel={cancel} className="mb-3" />
       <ResourceListPage<FileRecord>
         listKey={`files-${pageKey}`}
         pageKey={pageKey}
@@ -110,21 +116,14 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         baseFilters={area || folder ? { ...(area ? { area } : {}), ...(folder ? { folder } : {}) } : undefined}
         reloadKey={`${k}-${pageKey}-${folder ?? 'all'}`}
         above={(ctx) => (
-          <FolderBar
-            area={folderArea}
-            current={folder}
-            onOpen={setFolder}
-            folders={folders}
-            onChanged={() => setFolderTick((x) => x + 1)}
-            selected={ctx.selected}
-            onMoved={() => setK((x) => x + 1)}
-          />
+          <FolderBar area={folderArea} current={folder} onOpen={setFolder} folders={folders} onChanged={() => setFolderTick((x) => x + 1)} selected={ctx.selected} onMoved={() => setK((x) => x + 1)} />
         )}
         defaultSort={{ field: 'name', direction: 'asc' }}
         onOpen={setDetail}
+        onNew={canUpload ? () => pickRef.current?.click() : undefined}
         importPanel={dropZone}
         emptyTitle="Noch keine Einträge"
-        emptyDescription="Lege Dateien hier ab."
+        emptyDescription="Mit „+“ Dateien auswählen oder einfach hierher ziehen."
         renderCard={(f) => (
           <div>
             <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[var(--default)] grid place-items-center mb-2">
@@ -139,7 +138,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         )}
       />
       <FileDetailDialog file={detail} onClose={() => setDetail(null)} onSaved={() => (setDetail(null), setK((x) => x + 1))} />
-    </>
+    </FileDropArea>
   );
 }
 
@@ -180,7 +179,7 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
                 if (!file) return;
                 try {
                   const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, ...rest } = file;
-                  void createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived;
+                  (void createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived);
                   await api.files.save({ id, expectedVersion: version, data: { ...rest, name, tagIds: tags, area, folderId, modifiedAt: new Date().toISOString() }, pendingLookups: pending });
                   notify.success('Datei gespeichert');
                   onSaved();
@@ -198,7 +197,11 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
       {file ? (
         <div className="grid gap-4 md:grid-cols-[220px_1fr]">
           <div className="aspect-square rounded-xl bg-[var(--default)] grid place-items-center overflow-hidden">
-            {file.previewUrl && file.mimeType.startsWith('image/') ? <img src={file.previewUrl} alt={`Vorschau ${file.name}`} className="w-full h-full object-contain" /> : <Thumb f={file} size={64} />}
+            {file.previewUrl && file.mimeType.startsWith('image/') ? (
+              <img src={file.previewUrl} alt={`Vorschau ${file.name}`} className="w-full h-full object-contain" />
+            ) : (
+              <Thumb f={file} size={64} />
+            )}
           </div>
           <div className="space-y-3">
             <TextField label="Dateiname" value={name} onChange={setName} disabled={ro} />
@@ -225,7 +228,17 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
               value={folderId ?? 'root'}
               onChange={(v) => setFolderId(!v || v === 'root' ? null : v)}
               isDisabled={ro}
-              options={[{ value: 'root', label: 'Oberste Ebene' }, ...folders.map((f) => ({ value: f.id, label: folderPath(folders, f.id).map((x) => x.name).join(' / ') })).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'))]}
+              options={[
+                { value: 'root', label: 'Oberste Ebene' },
+                ...folders
+                  .map((f) => ({
+                    value: f.id,
+                    label: folderPath(folders, f.id)
+                      .map((x) => x.name)
+                      .join(' / '),
+                  }))
+                  .sort((a, b) => a.label.localeCompare(b.label, 'de-CH')),
+              ]}
               data-testid="file-folder"
             />
             <LookupField label="Tags" type="file.tag" multiple value={tags} onChange={(v) => setTags((v as string[]) ?? [])} pending={pending} setPending={setPending} disabled={ro} />
@@ -236,13 +249,54 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
               <dd>{file.mimeType}</dd>
               <dt className="text-[var(--muted)]">Hochgeladen</dt>
               <dd>{fmt.dateTime(file.uploadedAt)}</dd>
+              <dt className="text-[var(--muted)]">Letzte Änderung</dt>
+              <dd>{fmt.dateTime(file.modifiedAt)}</dd>
               <dt className="text-[var(--muted)]">Verknüpfungen</dt>
               <dd>{file.links.length ? file.links.join(', ') : 'keine'}</dd>
             </dl>
           </div>
+          <FileHistory id={file.id} version={file.version} />
         </div>
       ) : null}
     </Dialog>
+  );
+}
+
+/** Änderungsverlauf je Datei (hochgeladen, umbenannt, verschoben, Tags, Papierkorb …), neueste zuerst. */
+function FileHistory({ id, version }: { id: string; version: number }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [items, setItems] = useState<AuditEntry[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.audit('file', id).then(
+      (r) => alive && setItems(r),
+      () => alive && setItems([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, id, version]);
+  return (
+    <section className="md:col-span-2 border-t border-[var(--border)] pt-3" data-testid="file-history">
+      <h3 className="text-sm font-semibold mb-2">Änderungsverlauf</h3>
+      {items === null ? (
+        <p className="text-sm text-[var(--muted)]">Wird geladen …</p>
+      ) : items.length ? (
+        <ul className="divide-y divide-[var(--separator)] text-sm">
+          {items.slice(0, 20).map((h) => (
+            <li key={h.id} className="py-1.5">
+              <div>{h.summary}</div>
+              <div className="text-xs text-[var(--muted)]">
+                {fmt.dateTime(h.at)} · {h.actorName}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">Noch keine Einträge.</p>
+      )}
+    </section>
   );
 }
 

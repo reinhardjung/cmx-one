@@ -302,6 +302,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       unread: (refresh) => call('GET', `/mailbox/unread${refresh ? '?refresh=1' : ''}`),
     },
     systemStatus: () => call('GET', '/system/status'),
+    wordpress: {
+      sites: () => call('GET', '/wordpress/sites'),
+    },
     geo: {
       settings: () => call('GET', '/geo/settings'),
       saveSettings: (v) => call('PUT', '/geo/settings', v),

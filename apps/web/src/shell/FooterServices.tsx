@@ -1,9 +1,9 @@
 import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type SystemStatus } from '@cmx/contracts';
-import { Activity, Button, Gauge, Hexagon, IconButton, Network, RefreshCw, Server, Shield, Terminal, TrendingUp, Dialog, SimulatedBadge, StatusChip, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, Button, Download, Gauge, Hexagon, IconButton, Network, RefreshCw, Server, Shield, Terminal, TrendingUp, Dialog, SimulatedBadge, StatusChip, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 
-const ICONS: Record<string, LucideIcon> = { uptime: Activity, servers: Server, patch: Terminal, security: Shield, ai: Hexagon, network: Network, search: TrendingUp };
+const ICONS: Record<string, LucideIcon> = { uptime: Activity, servers: Server, patch: Download, terminal: Terminal, security: Shield, ai: Hexagon, network: Network, search: TrendingUp };
 
 /** Footer-Symbole externer Dienste. Bis Phase 6 ausschliesslich simulierte Schnittstellen – klar gekennzeichnet. */
 export function FooterServices() {

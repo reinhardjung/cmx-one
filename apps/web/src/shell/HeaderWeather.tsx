@@ -76,12 +76,12 @@ export function HeaderWeather() {
           type="button"
           className="flex items-center gap-1 text-xs text-[var(--muted)] rounded-md px-1 -mx-1 hover:text-[var(--foreground)] hover:bg-[var(--default)]"
           aria-label={`Wettervorhersage öffnen: ${place || 'Wetter'} · ${look.label}${now ? `, ${temp(now.temperature)}` : ''}`}
-          title={`Wettervorhersage öffnen · ${look.label}${w?.stale ? ' (letzte bekannte Werte)' : ''}`}
+          title={`Wettervorhersage ${place || ''} öffnen · ${look.label}${w?.stale ? ' (letzte bekannte Werte)' : ''}`}
           data-testid="header-weather"
         >
           <look.Icon size={14} className={look.tone} aria-hidden />
           <span className="tabular-nums">{now ? temp(now.temperature) : '—°C'}</span>
-          {place ? <span>{place}</span> : null}
+          {/* Ort nur im Tooltip und in der Vorhersage – die Modulspalte ist schmal (Entscheid 02.12.2026) */}
         </button>
       </Popover.Trigger>
       <Popover.Content placement="bottom end" className="w-[min(340px,92vw)]">

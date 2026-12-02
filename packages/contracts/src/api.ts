@@ -66,6 +66,7 @@ import type {
   Folder,
 } from './domain';
 import type { Session } from './identity';
+import type { WpSite } from './wordpress';
 
 /**
  * Generischer Ressourcenvertrag. REST-Abbildung (Phase 4):
@@ -118,6 +119,10 @@ export interface CmxApi {
      * (Belege, Projekte, Aufgaben, Server, Inventar, Beziehungen …) zeigen danach auf A, B liegt im Papierkorb.
      */
     merge(cmd: { keepId: Id; expectedVersion: number; removeId: Id; data: ContactInput; pendingLookups?: PendingLookup[] }): Promise<Contact>;
+  };
+  /** Shop → Home: WordPress-Instanzen mit Kennzahlen (Messwerte folgen mit der WordPress-Anbindung) */
+  wordpress: {
+    sites(): Promise<WpSite[]>;
   };
   articles: ResourceService<Article, ArticleInput>;
   receipts: ResourceService<Receipt, ReceiptInput>;

@@ -73,16 +73,26 @@ export function EditorHeader({
 }) {
   const [ask, setAsk] = useState(false);
   return (
-    <div className="sticky top-0 z-20 -mx-4 md:-mx-6 px-4 md:px-6 py-3 mb-4 bg-[var(--background)]/95 backdrop-blur flex flex-wrap items-center gap-3 justify-between">
-      <div className="flex items-center gap-3 min-w-0">
-        <IconButton icon={ArrowLeft} label="Zurück zur Liste" onPress={onBack} />
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight truncate" data-testid="editor-title">
+    // Gleiche Lage wie der Listenkopf (PageHeader): Symbolplatz, Titelgrösse, „+“ und Unterzeile an derselben Stelle
+    <div className="sticky -top-5 md:-top-6 z-20 -mx-4 md:-mx-6 -mt-5 md:-mt-6 px-4 md:px-6 pt-5 md:pt-6 pb-3 mb-2 bg-[var(--background)]/95 backdrop-blur flex flex-wrap items-start gap-3 justify-between">
+      <div className="min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Zurück zur Liste"
+            title="Zurück zur Liste"
+            className="inline-flex size-8 items-center justify-center rounded-lg shrink-0 text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            data-testid="editor-back"
+          >
+            <ArrowLeft size={20} aria-hidden />
+          </button>
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate" data-testid="editor-title">
             {title}
           </h1>
-          {subtitle ? <p className="text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}
+          {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="editor-add" /> : null}
         </div>
-        {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="editor-add" /> : null}
+        {subtitle ? <p className="mt-2 text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}
       </div>
       <div className="flex items-center gap-1 flex-wrap justify-end">
         {status}

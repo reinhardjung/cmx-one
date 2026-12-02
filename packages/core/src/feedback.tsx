@@ -1,6 +1,6 @@
-import { Dropdown, Modal, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
+import { Dropdown, Modal, Popover, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
 import { useState, type ReactNode } from 'react';
-import { Button, IconButton } from './controls';
+import { Button, Checkbox, IconButton } from './controls';
 import { AlertTriangle, Check, ChevronDown, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
 import { cx } from './util';
@@ -41,7 +41,8 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
             </div>
             {description ? <p className="text-sm text-[var(--muted)] mt-1">{description}</p> : null}
           </Modal.Header>
-          <Modal.Body className="py-2">{children}</Modal.Body>
+          {/* Rechts Platz für den (eingeblendeten) Scrollbalken, damit er Felder und Knöpfe nicht überdeckt */}
+          <Modal.Body className="py-2 pr-4 [scrollbar-gutter:stable]">{children}</Modal.Body>
           {footer ? <Modal.Footer className="flex flex-wrap justify-end gap-2">{footer}</Modal.Footer> : null}
         </Modal.Dialog>
       </Modal.Container>
@@ -175,25 +176,66 @@ export function ChoiceMenu<K extends string>({ value, options, onChange, label, 
 }
 
 /** Menü mit Häkchen zum Ein-/Ausblenden (z. B. Dashboard-Kacheln); Auslöser ist ein Symbol. */
-export function ToggleMenu({ icon: Icon, label, items, onToggle, testId }: { icon: LucideIcon; label: string; items: { key: string; label: string; on: boolean }[]; onToggle: (key: string) => void; testId?: string }) {
+/**
+ * Ein-/Ausblenden mehrerer Einträge (z. B. Dashboard-Kacheln eines Moduls): bleibt beim Anklicken offen,
+ * je Eintrag ein Kontrollkästchen, darüber eine übergeordnete Checkbox „Alle“ (alle/teilweise/keine) und „Standard“.
+ */
+export function ToggleMenu({
+  icon: Icon,
+  label,
+  items,
+  onToggle,
+  onSetAll,
+  onDefault,
+  testId,
+}: {
+  icon: LucideIcon;
+  label: string;
+  items: { key: string; label: string; on: boolean }[];
+  onToggle: (key: string) => void;
+  onSetAll?: (on: boolean) => void;
+  onDefault?: () => void;
+  testId?: string;
+}) {
+  const allOn = items.every((i) => i.on);
+  const noneOn = items.every((i) => !i.on);
   return (
-    <Dropdown>
-      <Dropdown.Trigger aria-label={label} className="inline-flex size-8 items-center justify-center rounded-lg cursor-pointer text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]" data-testid={testId}>
+    <Popover>
+      <Popover.Trigger
+        aria-label={label}
+        className="inline-flex size-8 items-center justify-center rounded-lg cursor-pointer text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+        data-testid={testId}
+      >
         <Icon size={20} aria-hidden />
-      </Dropdown.Trigger>
-      <Dropdown.Popover placement="bottom start" className="min-w-56">
-        <Dropdown.Menu aria-label={label} onAction={(k) => onToggle(String(k))}>
-          {items.map((it) => (
-            <Dropdown.Item key={it.key} id={it.key} textValue={it.label}>
-              <span className="flex items-center gap-2">
-                <Check size={14} aria-hidden className={it.on ? 'text-[var(--accent)]' : 'invisible'} />
-                {it.label}
-              </span>
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
+      </Popover.Trigger>
+      <Popover.Content placement="bottom start">
+        <Popover.Dialog aria-label={label} className="p-3 min-w-56" data-testid={testId ? `${testId}-panel` : undefined}>
+          {onSetAll ? (
+            <div className="mb-2 pb-2 border-b border-[var(--separator)]">
+              <Checkbox
+                label={<span className="font-semibold">Alle</span>}
+                checked={allOn}
+                isIndeterminate={!allOn && !noneOn}
+                onChange={() => onSetAll(!allOn)}
+                data-testid={testId ? `${testId}-all` : undefined}
+              />
+            </div>
+          ) : null}
+          <div className={cx('flex flex-col gap-2', onSetAll && 'pl-1')} role="group" aria-label={label}>
+            {items.map((it) => (
+              <Checkbox key={it.key} label={it.label} checked={it.on} onChange={() => onToggle(it.key)} data-testid={testId ? `${testId}-item-${it.key}` : undefined} />
+            ))}
+          </div>
+          {onDefault ? (
+            <div className="mt-3 pt-2 border-t border-[var(--separator)]">
+              <Button size="sm" variant="ghost" onPress={onDefault} data-testid={testId ? `${testId}-default` : undefined}>
+                Standard
+              </Button>
+            </div>
+          ) : null}
+        </Popover.Dialog>
+      </Popover.Content>
+    </Popover>
   );
 }
 

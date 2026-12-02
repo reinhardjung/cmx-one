@@ -44,7 +44,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
       open={open}
       onClose={onClose}
       title="Einstellungen"
-      size="lg"
+      size="cover"
       testId="settings-dialog"
       footer={
         tab === 'general' ? (

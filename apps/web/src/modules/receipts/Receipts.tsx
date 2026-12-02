@@ -68,7 +68,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle } from '@cmx/core';
+  type Tone, AlertTriangle, ArrowUpRight, Users } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -367,28 +367,12 @@ export function ReceiptEditor({ id }: { id: string }) {
             <p className="mt-4 font-semibold text-sm">
               {AREAS.find((a) => a.value === d.area)?.label} · {typeLabel}
             </p>
-            <FormGrid cols={2} className="mt-3">
+            <FormGrid cols={3} className="mt-3">
               <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
               <TextField label="Belegnummer" value={d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
+              <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
             </FormGrid>
             <TextArea label="Einleitung" className="mt-3" rows={4} value={d.introText} onChange={(v) => set({ introText: v })} disabled={ro} />
-            <FormGrid cols={2} className="mt-3">
-              <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
-              <SelectField label="Kontakt" value={d.contactId} onChange={applyContact} options={contacts.map((c) => ({ value: c.value, label: c.label }))} error={ed.fieldErrors.contactId} isDisabled={ro} data-testid="field-receipt-contact" />
-            </FormGrid>
-            {contact && contact.addresses.length > 1 ? (
-              <SelectField
-                label="Rechnungsadresse"
-                className="mt-3"
-                value={d.billingAddressId}
-                onChange={(aid) => {
-                  const a = contact.addresses.find((x) => x.id === aid) ?? null;
-                  set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
-                }}
-                options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
-                isDisabled={ro}
-              />
-            ) : null}
             <TextArea label="Postanschrift" className="mt-3" rows={4} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} disabled={ro} data-testid="field-postal" />
           </SectionCard>
 
@@ -464,6 +448,28 @@ export function ReceiptEditor({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4">
+          <SectionCard title="Kontakt" icon={Users}>
+            <div className="space-y-3">
+              <SelectField label="Kontakt" value={d.contactId} onChange={applyContact} options={contacts.map((c) => ({ value: c.value, label: c.label }))} error={ed.fieldErrors.contactId} isDisabled={ro} data-testid="field-receipt-contact" />
+              {contact && contact.addresses.length > 1 ? (
+              <SelectField
+                label="Rechnungsadresse"
+                value={d.billingAddressId}
+                onChange={(aid) => {
+                  const a = contact.addresses.find((x) => x.id === aid) ?? null;
+                  set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
+                }}
+                options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
+                isDisabled={ro}
+              />
+              ) : null}
+              {d.contactId ? (
+                <a href={href(`contacts/${d.contactId}`, 'start')} className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline" data-testid="contact-open">
+                  Kontakt öffnen <ArrowUpRight size={14} aria-hidden />
+                </a>
+              ) : null}
+            </div>
+          </SectionCard>
           <SectionCard title="Gesamtsumme">
             <dl className="text-sm space-y-1.5" data-testid="receipt-totals">
               <Row k={d.vatIncluded ? 'Zwischensumme (netto)' : 'Zwischensumme'} v={formatMoney(totals.net, d.currency)} />

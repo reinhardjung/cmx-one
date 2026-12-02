@@ -1,11 +1,11 @@
 import type { FileRecord, Project, Server } from '@cmx/contracts';
-import { ArrowUpRight, Boxes, ErrorState, FileText, Files, FolderKanban, formatBytes, LoadingState, Package, PageHeader, Receipt, Server as ServerIcon, StatTile, Tabs, Ticket, Users, useFormat, type LucideIcon } from '@cmx/core';
+import { ArrowUpRight, Boxes, LayoutGrid, ToggleMenu, ErrorState, FileText, Files, FolderKanban, formatBytes, LoadingState, Package, PageHeader, Receipt, Server as ServerIcon, StatTile, Tabs, Ticket, Users, useFormat, type LucideIcon } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { moduleByKey, PAGE_TEXT } from '../../app/nav';
 import { href, useRoute } from '../../app/router';
-import { OverviewCards } from './OverviewCards';
+import { LIMIT, OverviewCards } from './OverviewCards';
 import { DASHBOARD_TILES, type TileKey } from './tiles';
 
 const ALL = { page: 1, pageSize: 1000 };
@@ -43,6 +43,22 @@ export function Dashboard() {
   }, [mod.key, prefs.hiddenTiles, prefs.hiddenModules]);
 
   const hide = (k: string) => void updatePrefs({ hiddenTiles: [...prefs.hiddenTiles, k] });
+  // Menü am Symbol links vom Titel: alle Kacheln dieser Ansicht einzeln ein-/ausblenden (auch nach dem Ausblenden per ×)
+  const menuTiles = (mod.key === 'start' ? DASHBOARD_TILES : DASHBOARD_TILES.filter((x) => x.module === mod.key || (mod.key === 'business' && ['contacts', 'receipts', 'articles', 'projects'].includes(x.key)))).filter(
+    (x) => !prefs.hiddenModules.includes(x.module),
+  );
+  const menuKeys = menuTiles.map((x) => x.key as string);
+  const tileMenu = (
+    <ToggleMenu
+      icon={LayoutGrid}
+      label="Dashboard-Kacheln ein-/ausblenden"
+      items={menuTiles.map((x) => ({ key: x.key, label: x.label, on: !prefs.hiddenTiles.includes(x.key) }))}
+      onToggle={(k) => void updatePrefs({ hiddenTiles: prefs.hiddenTiles.includes(k) ? prefs.hiddenTiles.filter((x) => x !== k) : [...prefs.hiddenTiles, k] })}
+      onSetAll={(on) => void updatePrefs({ hiddenTiles: on ? prefs.hiddenTiles.filter((x) => !menuKeys.includes(x)) : [...new Set([...prefs.hiddenTiles, ...menuKeys])] })}
+      onDefault={() => void updatePrefs({ hiddenTiles: [] })}
+      testId="dashboard-menu"
+    />
+  );
   const t = PAGE_TEXT.dashboard!;
 
   if (status === 'loading') return <LoadingState rows={6} />;
@@ -73,17 +89,20 @@ export function Dashboard() {
     { key: 'files', label: 'Dateien', count: v.files.total },
     { key: 'tickets', label: 'Tickets', count: v.tickets.total },
   ];
-  const shown = tiles.filter((x) => visible.has(x.key) && (tab === 'general' || tab === x.key));
+  // Nur Reiter mit sichtbarer Kachel in dieser Ansicht (z. B. Dateien-Dashboard: Allgemein und Dateien)
+  const tabsShown = tabs.filter((x) => x.key === 'general' || visible.has(x.key as TileKey));
+  const activeTab = tabsShown.some((x) => x.key === tab) ? tab : 'general';
+  const shown = tiles.filter((x) => visible.has(x.key) && (activeTab === 'general' || activeTab === x.key));
 
   return (
     <div data-testid="page-dashboard">
-      <PageHeader title={t.title} subtitle={t.subtitle} />
+      <PageHeader title={t.title} subtitle={t.subtitle} iconSlot={tileMenu} />
       <div className="mb-5 border-b border-[var(--border)]">
-        <Tabs label="Dashboard-Bereiche" selected={tab} onChange={setTab} tabs={tabs} />
+        <Tabs label="Dashboard-Bereiche" selected={activeTab} onChange={setTab} tabs={tabsShown} />
       </div>
-      {shown.length === 0 && !visible.has('serverStatus') && !visible.has('projectsOverview') ? (
+      {visible.size === 0 ? (
         <div className="cmx-card p-8 text-center text-sm text-[var(--muted)]" data-testid="dashboard-empty">
-          Alle Kacheln sind ausgeblendet. Über das Regler-Symbol oben kannst Du sie wieder einblenden.
+          Alle Kacheln sind ausgeblendet. Über das Symbol links vom Titel kannst Du sie wieder einblenden.
         </div>
       ) : null}
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-tiles">
@@ -91,43 +110,42 @@ export function Dashboard() {
           <StatTile key={x.key} testId={`tile-${x.key}`} value={x.value} label={x.label} hint={x.hint} icon={x.icon} onRemove={() => hide(x.key)} onPress={() => (window.location.hash = x.link)} />
         ))}
       </div>
-      {tab === 'general' ? (
-        <div className="grid gap-4 mt-4 lg:grid-cols-2">
-          {visible.has('serverStatus') ? <ServerStatusCard servers={v.servers.items} onRemove={() => hide('serverStatus')} /> : null}
-          {visible.has('projectsOverview') ? <ProjectsCard projects={v.projects.items} avg={avgProgress} onRemove={() => hide('projectsOverview')} /> : null}
-          {visible.has('recentFiles') ? (
-            <div className="cmx-card p-5 relative lg:col-span-2" data-testid="tile-recentFiles">
-              <CardClose label="Zuletzt geänderte Dateien" onRemove={() => hide('recentFiles')} />
-              <h2 className="text-lg font-semibold">Zuletzt geänderte Dateien</h2>
-              <ul className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-                {v.files.items.slice(0, 6).map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 text-sm min-w-0">
-                    <FileText size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
-                    {/* R08: Name und Grösse auf einer Zeile, keine Trennlinien */}
-                    <span className="truncate">{f.name}</span>
-                    <span className="text-xs text-[var(--muted)] whitespace-nowrap">{formatBytes(f.sizeBytes)}</span>
-                    <span className="ml-auto text-xs text-[var(--muted)] whitespace-nowrap">{fmt.date(f.modifiedAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
+      {activeTab === 'general' ? (
+        <OverviewCards
+          visible={visible}
+          onRemove={hide}
+          lead={[
+            { key: 'serverStatus', title: 'Serverstatus', icon: ServerIcon, hint: 'So steht Deine Infrastruktur da.', render: () => <ServerStatusBody servers={v.servers.items} /> },
+            { key: 'projectsOverview', title: 'Projekte im Blick', icon: FolderKanban, hint: 'Fortschritt aller Projekte', render: () => <ProjectsBody projects={v.projects.items} avg={avgProgress} /> },
+            {
+              key: 'recentFiles',
+              title: 'Zuletzt geänderte Dateien',
+              icon: Files,
+              render: (size) =>
+                v.files.items.length ? (
+                  <ul className={`grid gap-x-6 gap-y-2 ${size === 'large' ? 'sm:grid-cols-2' : ''}`}>
+                    {v.files.items.slice(0, LIMIT[size]).map((f) => (
+                      <li key={f.id} className="flex items-center gap-2 text-sm min-w-0">
+                        <FileText size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
+                        {/* R08: Name und Grösse auf einer Zeile, keine Trennlinien */}
+                        <span className="truncate">{f.name}</span>
+                        <span className="text-xs text-[var(--muted)] whitespace-nowrap">{formatBytes(f.sizeBytes)}</span>
+                        <span className="ml-auto text-xs text-[var(--muted)] whitespace-nowrap">{fmt.date(f.modifiedAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-[var(--muted)]">Noch keine Dateien.</p>
+                ),
+            },
+          ]}
+        />
       ) : null}
-      {tab === 'general' ? <OverviewCards visible={visible} onRemove={hide} /> : null}
     </div>
   );
 }
 
-function CardClose({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <button type="button" onClick={onRemove} aria-label={`Kachel ${label} ausblenden`} className="absolute top-3 right-3 size-7 rounded-full border border-[var(--border)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)]">
-      ×
-    </button>
-  );
-}
-
-function ServerStatusCard({ servers, onRemove }: { servers: Server[]; onRemove: () => void }) {
+function ServerStatusBody({ servers }: { servers: Server[] }) {
   const counts = { active: 0, warning: 0, error: 0, unknown: 0 };
   servers.forEach((s) => counts[s.status]++);
   const total = servers.length || 1;
@@ -140,11 +158,8 @@ function ServerStatusCard({ servers, onRemove }: { servers: Server[]; onRemove: 
   const c = 2 * Math.PI * r;
   let off = 0;
   return (
-    <div className="cmx-card p-5 relative" data-testid="tile-serverStatus">
-      <CardClose label="Serverstatus" onRemove={onRemove} />
-      <h2 className="text-lg font-semibold">Serverstatus</h2>
-      <p className="text-sm text-[var(--muted)] mt-1">So steht Deine Infrastruktur da.</p>
-      <div className="mt-4 flex flex-col sm:flex-row items-center gap-8">
+    <div>
+      <div className="flex flex-wrap items-center justify-center gap-6">
         <svg width="150" height="150" viewBox="0 0 150 150" role="img" aria-label={`${counts.active} von ${servers.length} Servern aktiv`}>
           <circle cx="75" cy="75" r={r} fill="none" stroke="var(--default)" strokeWidth="16" />
           {segs.map((s) => {
@@ -161,7 +176,7 @@ function ServerStatusCard({ servers, onRemove }: { servers: Server[]; onRemove: 
             aktiv
           </text>
         </svg>
-        <ul className="flex-1 w-full space-y-3 text-sm">
+        <ul className="flex-1 min-w-[10rem] space-y-3 text-sm">
           {segs.map((s) => (
             <li key={s.k} className="flex items-center gap-2">
               <span className="size-2 rounded-full" style={{ background: s.color }} aria-hidden />
@@ -180,7 +195,7 @@ function ServerStatusCard({ servers, onRemove }: { servers: Server[]; onRemove: 
   );
 }
 
-function ProjectsCard({ projects, avg, onRemove }: { projects: Project[]; avg: number; onRemove: () => void }) {
+function ProjectsBody({ projects, avg }: { projects: Project[]; avg: number }) {
   const by = { in_progress: 0, planned: 0, done: 0, on_hold: 0 };
   projects.forEach((p) => by[p.status]++);
   const total = projects.length || 1;
@@ -190,10 +205,8 @@ function ProjectsCard({ projects, avg, onRemove }: { projects: Project[]; avg: n
     { k: 'done', label: 'Abgeschlossen', n: by.done, cls: 'bg-[var(--success)] text-white' },
   ];
   return (
-    <div className="cmx-card p-5 relative" data-testid="tile-projectsOverview">
-      <CardClose label="Projekte im Blick" onRemove={onRemove} />
-      <h2 className="text-lg font-semibold">Projekte im Blick</h2>
-      <p className="text-sm text-[var(--muted)] mt-1">
+    <div>
+      <p className="text-sm text-[var(--muted)]">
         {by.done} von {projects.length} Projekten abgeschlossen.
       </p>
       <div className="mt-6 text-5xl font-semibold tabular-nums">
