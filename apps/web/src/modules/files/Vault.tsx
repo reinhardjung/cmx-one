@@ -1,4 +1,5 @@
-import { decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type ListQuery, type ListResult, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
+import { decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
+import { localListService } from '../shared/localList';
 import {
   Button,
   Checkbox,
@@ -290,44 +291,9 @@ export function VaultPage() {
 
 type VaultRow = VaultItem & RecordMeta & { label: string };
 
-/** Tresor als Listendienst für die gemeinsame Listenseite: Filter, Suche, Sortierung und Seiten im Browser (persönlicher, kleiner Bestand). */
+/** Tresor als Listendienst für die gemeinsame Listenseite (persönlicher, kleiner Bestand). */
 function vaultService(rows: () => VaultRow[], remove: (id: string, version?: number) => Promise<void>): ResourceService<VaultRow, never> {
   const text = (r: VaultRow, k: string): string =>
     k === 'title' ? r.label : k === 'kind' ? (r.kind === 'note' ? 'Notiz' : 'Datei') : k === 'size' ? String(r.sizeBytes ?? '') : k === 'updatedAt' ? r.updatedAt : k === 'createdAt' ? r.createdAt : String((r as unknown as Record<string, unknown>)[k] ?? '');
-  const unsupported = () => Promise.reject(new Error('Für Tresoreinträge nicht verfügbar.'));
-  return {
-    async list(q: ListQuery): Promise<ListResult<VaultRow>> {
-      const norm = (v: string) => v.toLocaleLowerCase('de-CH');
-      const match = (r: VaultRow, k: string, v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? text(r, k).startsWith(v) : norm(text(r, k)).includes(norm(v)));
-      const filters = Object.entries(q.filters ?? {}).filter(([, v]) => v);
-      const or = new Set(q.orFilters ?? []);
-      let items = rows().filter((r) => {
-        const and = filters.filter(([k]) => !or.has(k));
-        const any = filters.filter(([k]) => or.has(k));
-        return and.every(([k, v]) => match(r, k, v)) && (!any.length || any.some(([k, v]) => match(r, k, v))) && (!q.search || norm(r.label).includes(norm(q.search)));
-      });
-      if (q.sort) {
-        const { field, direction } = q.sort;
-        const val = (r: VaultRow) => (field === 'size' ? (r.sizeBytes ?? -1) : text(r, field));
-        items = [...items].sort((a, b) => {
-          const x = val(a);
-          const y = val(b);
-          const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de-CH', { numeric: true });
-          return direction === 'desc' ? -c : c;
-        });
-      }
-      const start = (q.page - 1) * q.pageSize;
-      return { items: items.slice(start, start + q.pageSize), total: items.length, page: q.page, pageSize: q.pageSize };
-    },
-    async get(id) {
-      const r = rows().find((x) => x.id === id);
-      if (!r) throw new Error('Eintrag nicht gefunden.');
-      return r;
-    },
-    save: unsupported,
-    remove,
-    restore: unsupported,
-    setArchived: unsupported,
-    duplicate: unsupported,
-  };
+  return localListService<VaultRow>({ rows, text, search: (r) => r.label, sortValue: (r, k) => (k === 'size' ? (r.sizeBytes ?? -1) : text(r, k)), remove, what: 'Tresoreinträge' });
 }

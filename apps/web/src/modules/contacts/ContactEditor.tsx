@@ -15,6 +15,8 @@ import {
   type Note,
 } from '@cmx/contracts';
 import { DateField,
+  ActionMenu,
+  Calendar,
   Archive,
   Building2,
   Button,
@@ -68,6 +70,7 @@ import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner } from './AddressBooks';
+import { startMeetingWith } from '../misc/Meetings';
 
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
@@ -214,10 +217,16 @@ export function ContactEditor({ id }: { id: string }) {
     if (saved && ed.isNew) navigate(href(`contacts/${saved.id}`, mod), { replace: true });
   };
 
-  const startVideo = () => {
+  /** 1.13 wie Altversion: Videochat aus dem Kontakt jetzt starten oder planen */
+  const startVideo = async (plan: boolean) => {
     if (!ed.record) return notify.info('Bitte den Kontakt zuerst speichern.');
     if (ed.dirty) return notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach der Konferenz nichts verloren geht.');
-    navigate(href('meeting-call', 'meeting', { contact: ed.record.id, return: `contacts/${ed.record.id}`, returnModule: mod }));
+    if (plan) return navigate(href('meetings/new', 'meeting', { contact: ed.record.id }));
+    try {
+      await startMeetingWith(api, ed.record, { path: `contacts/${ed.record.id}`, module: mod });
+    } catch (e) {
+      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+    }
   };
 
   return (
@@ -234,7 +243,19 @@ export function ContactEditor({ id }: { id: string }) {
         saving={ed.saving}
         extraActions={
           <>
-            <IconButton icon={Video} label="Videokonferenz starten" onPress={startVideo} isDisabled={ed.isNew} data-testid="start-video" />
+            {ed.isNew ? (
+              <IconButton icon={Video} label="Videokonferenz" isDisabled data-testid="start-video" />
+            ) : (
+              <ActionMenu
+                label="Videokonferenz"
+                testId="start-video"
+                trigger={<Video size={18} aria-hidden />}
+                actions={[
+                  { key: 'now', label: 'Jetzt starten', icon: Video, isDisabled: ro, onAction: () => void startVideo(false) },
+                  { key: 'plan', label: 'Planen …', icon: Calendar, isDisabled: ro, onAction: () => void startVideo(true) },
+                ]}
+              />
+            )}
             <IconButton
               icon={Copy}
               label="Duplizieren"

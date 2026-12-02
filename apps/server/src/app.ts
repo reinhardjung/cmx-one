@@ -8,6 +8,7 @@ import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerAddressBookRoutes } from './routes/address-books';
 import { registerAuthRoutes } from './routes/auth';
+import { registerMeetingRoutes } from './routes/meetings';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerGrantRoutes } from './routes/grants';
@@ -52,6 +53,7 @@ export function createApp(deps: AppDeps) {
   registerGeoRoutes(router, deps);
   registerWordPressRoutes(router, deps);
   registerAddressBookRoutes(router, deps);
+  registerMeetingRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

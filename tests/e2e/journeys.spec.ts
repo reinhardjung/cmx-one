@@ -115,13 +115,15 @@ test('J5 Datei: Drag-and-drop lädt sofort hoch und verknüpft; Fehler wird ange
 test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({ page }) => {
   await boot(page, `contacts/${ALEX}?module=start`);
   await page.getByTestId('start-video').click();
+  await page.getByRole('menuitem', { name: 'Jetzt starten' }).click();
   await expect(page.getByTestId('page-meeting-call')).toBeVisible();
+  await expect(page.getByTestId('breadcrumb-current')).toHaveText('Videokonferenz');
   await page.clock.runFor(5 * 60_000);
   await page.getByTestId('end-call').click();
   await expect(page.getByTestId('contact-editor')).toBeVisible();
   const card = page.getByTestId('activity-card').first();
   await expect(card).toContainText('Videokonferenz');
-  await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz');
+  await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz: Videokonferenz mit Alex Sommer');
   await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
 });
 

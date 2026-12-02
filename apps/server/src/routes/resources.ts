@@ -8,6 +8,7 @@ import { decField } from '../auth/keys';
 import type { Actor, EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { contactNameSql, contacts, credentials, ENTITIES, tickets } from '../entities';
+import { addVideoActivity } from './meetings';
 import type { Req, Router } from '../http/http';
 
 export function parseListQuery(qs: URLSearchParams): ListQuery {
@@ -63,17 +64,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       const c = await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
       if (!c.rowCount) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
       await checkRowAccess(tx, contacts as never, id, actor, 'write');
-      // Lokale Zeit der Installation (Europe/Zurich) für Datum/Uhrzeit der Tätigkeit
-      const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(started);
-      const [d, t] = local.split(' ');
-      await tx.query('UPDATE activity SET position = position + 1 WHERE contact_id = $1', [id]);
-      await tx.query(
-        `INSERT INTO activity (id, contact_id, service, product, duration_hours, info, occurred_on, occurred_at, billable, billed, source, created_by, position)
-         VALUES ($1, $2, '', '', $3, 'Videokonferenz', $4, $5, false, false, 'videoconference', $6, 0)`,
-        [randomUUID(), id, Math.round((minutes / 60) * 100) / 100, d, t, actor.user.id],
-      );
-      await tx.query('UPDATE contact SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [id, actor.user.id]);
-      await audit(tx, actor, 'contact', id, 'update', `Videokonferenz (${minutes} min) erfasst`);
+      await addVideoActivity(tx, actor, id, started, minutes);
       const [rec] = await loadRecords<Contact>(tx, contacts as never, [id], actor);
       return rec;
     });

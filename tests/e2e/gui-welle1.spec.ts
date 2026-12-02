@@ -1764,3 +1764,63 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     await dav?.close();
   }
 });
+
+test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, mit mehreren Kontakten durchführen', async ({ page }) => {
+  const ALEX = '00000000-0003-4000-8000-000000000001';
+  await boot(page, `contacts/${ALEX}?module=start`);
+  // Kontakt → Videokonferenz → Planen …
+  await page.getByTestId('start-video').click();
+  await page.getByRole('menuitem', { name: 'Planen …' }).click();
+  const ed = page.getByTestId('meeting-editor');
+  await expect(ed.getByTestId('meeting-title')).toHaveValue('Videokonferenz mit Alex Sommer');
+  await expect(ed.getByTestId('meeting-participant')).toHaveCount(1);
+  await ed.getByLabel('Geplant am').fill('03.12.2026');
+  await ed.getByRole('textbox', { name: 'Uhrzeit' }).fill('10:30');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await expect(page.getByTestId('editor-title')).toHaveText('Videokonferenz mit Alex Sommer');
+  await expect(page.getByTestId('meeting-invite-url')).toContainText('/join?room=cmx-');
+
+  // Einladen: Vorschlag aus der Haupt-E-Mail des Kontakts
+  await page.getByTestId('meeting-invite').click();
+  const dlg = page.getByTestId('meeting-invite-dialog');
+  await expect(dlg.getByTestId('meeting-invite-to')).toHaveValue('Alex Sommer <alex@atelier.example.invalid>');
+  await dlg.getByTestId('meeting-invite-send').click();
+  if (BACKEND) {
+    // ohne persönlichen E-Mail-Versand wird nichts verschickt – ehrliche Meldung
+    await expect(page.getByText(/persönlichen E-Mail-Versand einrichten/).first()).toBeVisible();
+    await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+  } else {
+    await expect(page.getByText('Einladung versandt').first()).toBeVisible();
+    await expect(page.getByTestId('meeting-invites')).toContainText('alex@atelier.example.invalid');
+  }
+
+  // Liste unter Meeting → Videokonferenzen
+  await page.getByTestId('editor-back').click();
+  await waitList(page);
+  const row = page.getByRole('row', { name: /Videokonferenz mit Alex Sommer/ });
+  await expect(row).toContainText('Geplant');
+
+  // Starten: Raum eingebettet (Mock simuliert), zweiten Kontakt hinzufügen, Notiz, beenden
+  await row.click();
+  await page.getByTestId('meeting-start').click();
+  await expect(page.getByTestId('page-meeting-call')).toBeVisible();
+  if (BACKEND) await expect(page.getByTestId('meeting-iframe')).toHaveAttribute('allow', /camera; microphone/);
+  else await expect(page.getByTestId('meeting-room')).toContainText('Simulierter Raum');
+  await page.getByTestId('meeting-add-contact').getByRole('button').first().click();
+  await page.getByRole('option', { name: 'Kim Berger', exact: true }).click();
+  await expect(page.getByTestId('meeting-participant')).toHaveCount(2);
+  await page.getByTestId('meeting-note').fill('Offerte bis Freitag senden');
+  await page.getByTestId('end-call').click();
+  await expect(page.getByText(/bei 2 Kontakten erfasst/).first()).toBeVisible();
+  await expect(page.getByTestId('meeting-editor')).toBeVisible();
+  await expect(page.getByTestId('editor-title')).toHaveText('Videokonferenz mit Alex Sommer');
+  await expect(page.getByTestId('meeting-start')).toHaveCount(0);
+
+  // Tätigkeit mit Notiz bei beiden Kontakten
+  for (const id of [ALEX, '00000000-0003-4000-8000-000000000002']) {
+    await page.goto(`/#/contacts/${id}?module=start`);
+    const card = page.getByTestId('activity-card').first();
+    await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz: Videokonferenz mit Alex Sommer\nOfferte bis Freitag senden');
+  }
+});

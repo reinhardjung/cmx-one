@@ -1,0 +1,71 @@
+import { loadConfig, ConfigError } from '../../apps/server/src/config';
+import { meetingHooks } from '../../apps/server/src/routes/meetings';
+import type { MailMessage, SmtpConfig } from '../../apps/server/src/mail/smtp';
+import { meetingJoinUrl, meetOrigin } from '@cmx/contracts';
+import { sid } from '@cmx/fixtures';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loginAs, setupOidc } from './oidc-helpers';
+
+/** 1.13 Videokonferenzen mit MiroTalk: Installationsadresse, Beitritt, Einladung per E-Mail, nur eigene Konferenzen. */
+afterEach(() => {
+  delete meetingHooks.transport;
+});
+
+describe('Videokonferenzen (MiroTalk)', () => {
+  it('Konferenzadresse nur als reiner https-Ursprung der Installation', () => {
+    const base = { CMX_DATABASE_URL: 'postgres://x', NODE_ENV: 'production', CMX_PUBLIC_ORIGIN: 'https://one.example.ch', CMX_OIDC_ISSUER: 'https://login.example.ch', CMX_OIDC_CLIENT_ID: 'c', CMX_OIDC_CLIENT_SECRET: 's', CMX_INSTANCE_KEY: Buffer.alloc(32).toString('base64') };
+    expect(loadConfig({ ...base, CMX_MEET_URL: 'https://meet.example.ch/' }).meetUrl).toBe('https://meet.example.ch');
+    expect(loadConfig(base).meetUrl).toBe('');
+    for (const bad of ['http://meet.example.ch', 'https://u:p@meet.example.ch', 'https://meet.example.ch/raum', 'https://meet.example.ch?x=1', 'https://meet.example.ch#a', 'kein-link'])
+      expect(() => loadConfig({ ...base, CMX_MEET_URL: bad })).toThrow(ConfigError);
+    expect(meetOrigin('http://127.0.0.1:9', true)).toBe('http://127.0.0.1:9');
+    const room = `cmx-${'a'.repeat(32)}`;
+    expect(meetingJoinUrl('https://meet.example.ch', room)).toBe(`https://meet.example.ch/join?room=${room}`);
+    const host = new URL(meetingJoinUrl('https://meet.example.ch', room, { name: 'Ada\nLovelace' }));
+    expect(Object.fromEntries(host.searchParams)).toMatchObject({ room, roomPassword: '0', name: 'Ada Lovelace', audio: '1', video: '1', screen: '0', notify: '0', duration: 'unlimited' });
+    expect(meetingJoinUrl('https://meet.example.ch', '../admin')).toBe('');
+  });
+
+  it('Einladung über den persönlichen Versand, Beitritt mit Namen, fremde Konferenzen unsichtbar', async () => {
+    const { srv, idp } = await setupOidc();
+    srv.config.meetUrl = 'https://meet.example.invalid';
+    const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada Muster');
+    const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
+    const m = await ada.api.meetings.save(null, { title: 'Offertbesprechung', plannedAt: '2026-12-03T09:30:00.000Z', contactIds: [sid(3, 1)], note: '' });
+    expect(await ada.api.meetings.config()).toEqual({ configured: true, origin: 'https://meet.example.invalid', simulated: false });
+    expect(m.inviteUrl).toBe(`https://meet.example.invalid/join?room=${m.room}`);
+    expect(new URL((await ada.api.meetings.joinUrl(m.id)).url).searchParams.get('name')).toBe('Ada Muster');
+
+    // ohne persönlichen Versand keine Einladung
+    await expect(ada.api.meetings.invite(m.id, { recipients: [{ email: 'alex@example.invalid', name: 'Alex' }], message: '' })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('E-Mail-Versand') });
+    await ada.api.mail.saveSettings({ smtpHost: 'smtp.example.invalid', smtpPort: 587, smtpTls: 'starttls', fromAddress: 'ada@example.invalid', fromName: 'Ada Muster', smtpUser: 'ada', password: 'Smtp-Geheim-1', timezone: 'Europe/Zurich', expectedVersion: 0 });
+    const sent: { cfg: SmtpConfig; msg: MailMessage }[] = [];
+    meetingHooks.transport = async (cfg, msg) => {
+      if (msg.to === 'kaputt@example.invalid') throw new Error('550 Empfänger unbekannt');
+      sent.push({ cfg, msg });
+      return { messageId: 'x' };
+    };
+    const after = await ada.api.meetings.invite(m.id, { recipients: [{ email: 'alex@example.invalid', name: 'Alex Sommer' }, { email: 'kaputt@example.invalid', name: '' }], message: 'Bitte Unterlagen bereithalten.' });
+    expect(after.invites.map((i) => [i.email, i.state])).toEqual([
+      ['alex@example.invalid', 'sent'],
+      ['kaputt@example.invalid', 'failed'],
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.cfg).toMatchObject({ host: 'smtp.example.invalid', user: 'ada', password: 'Smtp-Geheim-1' });
+    expect(sent[0]!.msg).toMatchObject({ to: 'alex@example.invalid', subject: 'Einladung: Offertbesprechung', from: { address: 'ada@example.invalid', name: 'Ada Muster' } });
+    expect(sent[0]!.msg.text).toContain('Guten Tag Alex Sommer');
+    expect(sent[0]!.msg.text).toContain('Donnerstag, 03.12.2026, 10:30 Uhr');
+    expect(sent[0]!.msg.text).toContain(m.inviteUrl);
+    expect(sent[0]!.msg.text).toContain('Bitte Unterlagen bereithalten.');
+    expect(sent[0]!.msg.text).not.toContain('name=');
+
+    // nur der Eigentümer sieht und steuert seine Konferenz – auch nicht die Administration
+    await expect(ben.api.meetings.get(m.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.meetings.start(m.id)).rejects.toMatchObject({ code: 'not_found' });
+    expect((await ben.api.meetings.list()).length).toBe(0);
+    // unsichtbare Kontakte lassen sich nicht zuordnen
+    const book = await ben.api.addressBooks.save(null, { name: 'Ben privat', kind: 'private', groupId: null });
+    const secret = await ben.api.contacts.save({ data: { ...(await ben.api.contacts.get(sid(3, 2))), id: undefined, addressBookId: book.id } as never });
+    await expect(ada.api.meetings.save(m.id, { title: 'Offertbesprechung', plannedAt: null, contactIds: [secret.id], note: '' }, after.version)).rejects.toMatchObject({ code: 'validation' });
+  });
+});

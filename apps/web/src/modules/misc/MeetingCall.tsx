@@ -1,62 +1,182 @@
-import { contactListName, type Contact } from '@cmx/contracts';
-import { Button, ErrorState, LoadingState, PageHeader, SimulatedBadge, Video, VideoOff, notify } from '@cmx/core';
+import { MEETING_IFRAME_ALLOW, type Meeting, type MeetingConfig } from '@cmx/contracts';
+import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, NotebookPen, notify, PageHeader, SectionCard, SimulatedBadge, TextArea, Video, VideoOff } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
-import { useApp } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { useApp, useCan } from '../../app/context';
+import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { copyInvite, InviteDialog, ParticipantsCard, useMeetingConfig } from './Meetings';
 
 /**
- * R16: Vom Kontakt gestartete Videokonferenz. Die eigentliche Konferenzsoftware ist noch nicht festgelegt (simuliert).
- * Beim Beenden: Rückkehr zum Ausgangskontakt und nicht verrechenbare Tätigkeit „Videokonferenz“ mit Datum, Uhrzeit, Dauer.
+ * G30 / R16: laufende Videokonferenz. MiroTalk-Raum eingebettet (Installation CMX_MEET_URL), daneben Zeit,
+ * Teilnehmende, Notiz und Einladen. Beim Beenden: Tätigkeit „Videokonferenz“ mit Dauer und Notiz bei allen
+ * beteiligten Kontakten, danach zurück zum Ausgangspunkt.
  */
 export function MeetingCall() {
   const { api } = useApp();
   const route = useRoute();
-  const contactId = route.params.get('contact') ?? '';
-  const ret = route.params.get('return') ?? 'contacts';
+  const id = route.params.get('id') ?? '';
+  const legacyContact = route.params.get('contact') ?? '';
+  const ret = route.params.get('return');
   const retModule = route.params.get('returnModule') ?? 'start';
-  const { value, status, error, reload } = useLoad<Contact>(() => api.contacts.get(contactId), [contactId]);
-  const startedAt = useRef(new Date());
+  const mod = route.params.get('module') ?? 'meeting';
+  const cfg = useMeetingConfig();
+  const [m, setM] = useState<Meeting | null>(null);
+  const [joinUrl, setJoinUrl] = useState('');
+  const [error, setError] = useState('');
+
+  // ältere Lesezeichen/Aufrufe mit ?contact=… → Konferenz anlegen und starten
+  useEffect(() => {
+    if (id || !legacyContact) return;
+    (async () => {
+      const c = await api.contacts.get(legacyContact);
+      const created = await api.meetings.save(null, { title: `Videokonferenz mit ${[c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName}`, plannedAt: null, contactIds: [c.id], note: '' });
+      await api.meetings.start(created.id);
+      navigate(href('meeting-call', mod, { id: created.id, ...(ret ? { return: ret, returnModule: retModule } : {}) }), { replace: true });
+    })().catch((e) => setError(errorMessage(e)));
+  }, [api, id, legacyContact, mod, ret, retModule]);
+
+  useEffect(() => {
+    if (!id) return;
+    api.meetings.get(id).then(
+      (x) => {
+        if (x.state === 'ended') return navigate(href(`meetings/${x.id}`, mod), { replace: true });
+        setM(x);
+      },
+      (e) => setError(errorMessage(e)),
+    );
+  }, [api, id, mod]);
+  useEffect(() => {
+    if (!m || !cfg?.configured) return;
+    api.meetings.joinUrl(m.id).then(
+      (r) => setJoinUrl(r.url),
+      () => setJoinUrl(''),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, m?.id, cfg?.configured]);
+
+  if (error) return <ErrorState title="Videokonferenz nicht verfügbar" message={error} />;
+  if (!id && !legacyContact) return <ErrorState title="Keine Videokonferenz angegeben" message="Eine Videokonferenz wird aus einem Kontakt oder unter Meeting → Videokonferenzen gestartet." />;
+  if (!m || !cfg) return <LoadingState />;
+  return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
+}
+
+function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; cfg: MeetingConfig; joinUrl: string; onChange: (m: Meeting) => void; done: () => void }) {
+  const { api } = useApp();
+  const can = useCan();
+  const ro = !can('contacts.write');
+  const [note, setNote] = useState(m.note);
   const [elapsed, setElapsed] = useState(0);
   const [ending, setEnding] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const latest = useRef(m);
+  latest.current = m;
   useEffect(() => {
-    const t = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt.current.getTime()) / 1000)), 1000);
+    const started = new Date(m.startedAt ?? Date.now()).getTime();
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, []);
-  if (!contactId) return <ErrorState title="Kein Kontakt angegeben" message="Eine Videokonferenz wird aus einem Kontakt gestartet." />;
-  if (status === 'loading') return <LoadingState />;
-  if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
-  const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
+  }, [m.startedAt]);
+  const hh = Math.floor(elapsed / 3600);
+  const mm = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
   const ss = String(elapsed % 60).padStart(2, '0');
+
+  // Speichervorgänge nacheinander (Notiz beim Verlassen des Felds, Teilnehmende, Beenden) – nie mit veralteter Version
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const persist = (patch: Partial<Pick<Meeting, 'contactIds' | 'note'>>) => {
+    queue.current = queue.current.then(async () => {
+      const cur = latest.current;
+      try {
+        const saved = await api.meetings.save(cur.id, { title: cur.title, plannedAt: cur.plannedAt, contactIds: patch.contactIds ?? cur.contactIds, note: patch.note ?? cur.note }, cur.version);
+        latest.current = saved;
+        onChange(saved);
+      } catch (e) {
+        notify.error('Nicht gespeichert', errorMessage(e));
+      }
+    });
+    return queue.current;
+  };
   const end = async () => {
     setEnding(true);
     try {
-      const minutes = Math.max(1, Math.round(elapsed / 60));
-      await api.contacts.recordVideoConference(contactId, startedAt.current.toISOString(), minutes);
-      notify.success('Videokonferenz beendet', `Tätigkeit (${minutes} min, nicht verrechenbar) wurde erfasst.`);
-      navigate(href(ret, retModule));
+      await queue.current;
+      const ended = await api.meetings.end(m.id, note, latest.current.version);
+      const n = ended.contactIds.length;
+      notify.success('Videokonferenz beendet', n ? `Tätigkeit (${ended.durationMinutes} min, nicht verrechenbar) bei ${n} Kontakt${n === 1 ? '' : 'en'} erfasst.` : `${ended.durationMinutes} min – ohne Kontakt wurde keine Tätigkeit erfasst.`);
+      done();
     } catch (e) {
-      notify.error('Tätigkeit konnte nicht erfasst werden', errorMessage(e));
+      notify.error('Videokonferenz nicht beendet', errorMessage(e));
       setEnding(false);
     }
   };
+
   return (
     <div data-testid="page-meeting-call">
-      <PageHeader title="Videokonferenz" subtitle={`Mit ${contactListName(value)}`} badge={<SimulatedBadge>Simulierte Konferenz</SimulatedBadge>} />
-      <div className="cmx-card p-6 grid place-items-center text-center min-h-80">
-        <div>
-          <div className="size-20 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center mx-auto">
-            <Video size={36} aria-hidden />
-          </div>
-          <p className="mt-4 text-3xl font-semibold tabular-nums" aria-live="off" data-testid="call-timer">
-            {mm}:{ss}
-          </p>
-          <p className="text-sm text-[var(--muted)] mt-1">Die Konferenzlösung wird in Phase 6 angebunden.</p>
-          <Button variant="danger" icon={VideoOff} className="mt-6" onPress={end} isPending={ending} data-testid="end-call">
-            Konferenz beenden
-          </Button>
+      <PageHeader title="Videokonferenz" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
+      <div className="grid gap-4 xl:grid-cols-[1fr_340px] items-start">
+        <div className="cmx-card overflow-hidden min-w-0" data-testid="meeting-room">
+          {cfg.simulated ? (
+            <div className="grid place-items-center text-center min-h-[60vh] p-6">
+              <div>
+                <div className="size-20 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center mx-auto">
+                  <Video size={36} aria-hidden />
+                </div>
+                <p className="mt-4 font-semibold">Simulierter Raum</p>
+                <p className="text-sm text-[var(--muted)] mt-1">In der Frontend Edition wird MiroTalk nicht geladen.</p>
+              </div>
+            </div>
+          ) : !cfg.configured ? (
+            <div className="grid place-items-center text-center min-h-[40vh] p-6" data-testid="meeting-not-configured">
+              <div className="max-w-md">
+                <VideoOff size={32} className="mx-auto text-[var(--muted)]" aria-hidden />
+                <p className="mt-3 font-semibold">MiroTalk ist nicht eingerichtet</p>
+                <p className="text-sm text-[var(--muted)] mt-1">Die Administration hinterlegt die Adresse der MiroTalk-Instanz (CMX_MEET_URL). Zeit, Teilnehmende und Notiz werden trotzdem erfasst.</p>
+              </div>
+            </div>
+          ) : joinUrl ? (
+            <iframe title="MiroTalk-Raum" src={joinUrl} allow={MEETING_IFRAME_ALLOW} referrerPolicy="no-referrer" className="block w-full h-[70vh] min-h-96 border-0 bg-black" data-testid="meeting-iframe" />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+        <div className="space-y-4">
+          <SectionCard title="Zeit" icon={Clock}>
+            <p className="text-3xl font-semibold tabular-nums" aria-live="off" data-testid="call-timer">
+              {hh ? `${hh}:` : ''}
+              {mm}:{ss}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {!ro ? (
+                <Button variant="danger" icon={VideoOff} onPress={() => void end()} isPending={ending} data-testid="end-call">
+                  Konferenz beenden
+                </Button>
+              ) : null}
+              {joinUrl ? (
+                <a className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline self-center" href={joinUrl} target="_blank" rel="noopener noreferrer" data-testid="meeting-open-window">
+                  In neuem Fenster <ExternalLink size={14} aria-hidden />
+                </a>
+              ) : null}
+            </div>
+          </SectionCard>
+          <ParticipantsCard ids={m.contactIds} onChange={(contactIds) => void persist({ contactIds })} disabled={ro} />
+          <SectionCard title="Gäste einladen" icon={Mail}>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" icon={Copy} onPress={() => void copyInvite(m.inviteUrl)} isDisabled={!m.inviteUrl} data-testid="meeting-copy">
+                Link kopieren
+              </Button>
+              <Button size="sm" icon={Mail} onPress={() => setInviteOpen(true)} isDisabled={!cfg.configured || ro} data-testid="meeting-invite">
+                Per E-Mail
+              </Button>
+            </div>
+            {m.invites.length ? <p className="mt-2 text-xs text-[var(--muted)]">{m.invites.filter((i) => i.state === 'sent').length} Einladung(en) versandt</p> : null}
+          </SectionCard>
+          <SectionCard title="Notiz" icon={NotebookPen}>
+            <TextArea label={undefined} aria-label="Notiz zur Videokonferenz" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
+            <p className="mt-2 text-xs text-[var(--muted)]">Wird beim Beenden bei allen beteiligten Kontakten als Tätigkeit übernommen.</p>
+          </SectionCard>
         </div>
       </div>
+      <InviteDialog meeting={m} open={inviteOpen} onClose={() => setInviteOpen(false)} onSent={onChange} />
     </div>
   );
 }

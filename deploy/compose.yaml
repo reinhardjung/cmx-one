@@ -42,6 +42,8 @@ services:
     restart: unless-stopped
     environment:
       CMX_SITE_ADDRESS: ${CMX_SITE_ADDRESS:-:80}
+      # Kamera/Mikrofon/Bildschirm im eingebetteten MiroTalk-Raum (von cmx.sh aus CMX_MEET_URL gesetzt)
+      CMX_MEET_POLICY: ${CMX_MEET_POLICY:-}
     ports:
       # Standard: nur lokal, hinter dem bestehenden Reverse Proxy des Servers
       - "${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}:80"

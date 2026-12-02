@@ -48,6 +48,16 @@ OrbStack stellt beide Adressen mit vertrauenswürdigem HTTPS bereit; ablaufen wi
 echte Anmeldung). Einschränkung: Back-Channel-Logout erreicht die App lokal nicht (Container lösen
 `*.local` nicht auf); die Abmeldung über den Browser funktioniert.
 
+## Videokonferenzen (MiroTalk SFU)
+
+`CMX_MEET_URL=https://meet.<domain>` in `deploy/.env` (nur der Ursprung, ohne Pfad), danach `deploy/cmx.sh up`.
+CMX bettet den Raum ein (`/join?room=…`) und erlaubt Kamera, Mikrofon und Bildschirmfreigabe per
+`Permissions-Policy` ausschliesslich für CMX selbst und diesen Ursprung. Die MiroTalk-Instanz muss das Einbetten von
+`CMX_PUBLIC_ORIGIN` zulassen (kein `X-Frame-Options: DENY`) und braucht für Medien `SFU_ANNOUNCED_IP` sowie die
+UDP/TCP-Ports `SFU_MIN_PORT`–`SFU_MAX_PORT` (Medien laufen nicht über den Proxy). Einladungen gehen über den
+persönlichen E-Mail-Versand der Benutzer (Einstellungen → Belege). Ohne `CMX_MEET_URL` lassen sich Konferenzen
+planen und Tätigkeiten erfassen; Raum und Einladungen sind dann deaktiviert.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

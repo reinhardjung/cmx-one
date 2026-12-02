@@ -14,6 +14,7 @@ import { CredentialsPage } from './modules/server/Credentials';
 import { InventoryEditor, InventoryPage } from './modules/inventory/Inventory';
 import { BackupPage } from './modules/misc/Backup';
 import { MeetingCall } from './modules/misc/MeetingCall';
+import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { NotSpecified } from './modules/placeholder/NotSpecified';
@@ -60,6 +61,7 @@ const ROUTES: Record<string, RouteDef> = {
   backup: { perm: 'backup', render: () => <BackupPage /> },
   trash: { render: () => <TrashPage /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },
+  meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },
   'nvr-live': { render: () => <NotSpecified pageKey="nvr-live" reason="Für Video beschreibt die Altdokumentation eine separate Frigate-Oberfläche. Ohne isolierte Installation, Testkameras und bestätigte Anforderungen wird keine Ansicht erfunden." /> },
   'nvr-cameras': { render: () => <NotSpecified pageKey="nvr-cameras" /> },
   'nvr-recordings': { render: () => <NotSpecified pageKey="nvr-recordings" /> },

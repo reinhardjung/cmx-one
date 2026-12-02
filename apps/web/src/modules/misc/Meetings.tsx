@@ -1,0 +1,437 @@
+import {
+  ApiError,
+  contactListName,
+  MEETING_STATE_TEXT,
+  type CmxApi,
+  type Contact,
+  type Meeting,
+  type MeetingConfig,
+  type MeetingInput,
+  type MeetingState,
+  type RecordMeta,
+} from '@cmx/contracts';
+import {
+  Button,
+  Copy,
+  DateField,
+  Dialog,
+  EditorHeader,
+  ErrorState,
+  FormGrid,
+  IconButton,
+  LoadingState,
+  Mail,
+  NotebookPen,
+  notify,
+  SectionCard,
+  StatusChip,
+  TextArea,
+  TextField,
+  Trash2,
+  Users,
+  Video,
+  useFormat,
+  type ColumnDef,
+  type Tone,
+} from '@cmx/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp, useCan } from '../../app/context';
+import { errorMessage, useLoad } from '../../app/hooks';
+import { href, navigate, useRoute } from '../../app/router';
+import { primaryChannel } from '../contacts/ContactsList';
+import { ContactField, TimeWithNow, useContactOptions } from '../shared/fields';
+import { localListService } from '../shared/localList';
+import { ResourceListPage } from '../shared/ResourceListPage';
+
+/**
+ * 1.13 / G30 Videokonferenzen mit MiroTalk SFU: planen, mit mehreren Kontakten durchführen, Gäste per Link oder
+ * E-Mail einladen. Beim Beenden erhält jeder beteiligte Kontakt die Tätigkeit „Videokonferenz“ (R16).
+ */
+const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
+export const MEETING_TONE: Record<MeetingState, Tone> = { planned: 'accent', running: 'success', ended: 'neutral' };
+
+let configCache: Promise<MeetingConfig> | null = null;
+export function useMeetingConfig(): MeetingConfig | null {
+  const { api } = useApp();
+  const [cfg, setCfg] = useState<MeetingConfig | null>(null);
+  useEffect(() => {
+    configCache ??= api.meetings.config();
+    configCache.then(setCfg, () => {
+      configCache = null;
+      setCfg({ configured: false, origin: '', simulated: false });
+    });
+  }, [api]);
+  return cfg;
+}
+
+/** Aus dem Kontakt: Konferenz anlegen, sofort starten und den Raum öffnen. */
+export async function startMeetingWith(api: CmxApi, contact: Contact | null, returnTo?: { path: string; module: string }) {
+  const title = contact ? `Videokonferenz mit ${contactListName(contact)}` : 'Videokonferenz';
+  const m = await api.meetings.save(null, { title, plannedAt: null, contactIds: contact ? [contact.id] : [], note: '' });
+  await api.meetings.start(m.id);
+  navigate(href('meeting-call', 'meeting', { id: m.id, ...(returnTo ? { return: returnTo.path, returnModule: returnTo.module } : {}) }));
+}
+
+/* ------------------------------------------------------------------------------- Liste */
+type MeetingRow = Meeting & RecordMeta;
+
+export function MeetingsList() {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'meeting';
+  const { value, reload } = useLoad<Meeting[]>(() => api.meetings.list(), []);
+  const contacts = useContactOptions();
+  const names = useMemo(() => new Map(contacts.map((c) => [c.value, c.label])), [contacts]);
+  const rows = useRef<MeetingRow[]>([]);
+  rows.current = (value ?? []).map((m) => ({ ...m, createdBy: m.ownerUserId, updatedBy: m.ownerUserId, deletedAt: null, archived: false }));
+  const signature = rows.current.map((r) => `${r.id}:${r.version}`).join('|');
+  const when = (m: Meeting) => m.startedAt ?? m.plannedAt ?? m.createdAt;
+  const service = useMemo(() => {
+    const text = (r: MeetingRow, k: string) =>
+      k === 'title' ? r.title : k === 'state' ? MEETING_STATE_TEXT[r.state] : k === 'when' ? when(r) : k === 'contacts' ? r.contactIds.map((id) => names.get(id) ?? '').join(', ') : k === 'duration' ? String(r.durationMinutes ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? '');
+    return localListService<MeetingRow>({
+      rows: () => rows.current,
+      text,
+      search: (r) => `${r.title} ${text(r, 'contacts')} ${r.note}`,
+      sortValue: (r, k) => (k === 'duration' ? (r.durationMinutes ?? -1) : text(r, k)),
+      remove: async (id) => {
+        await api.meetings.remove(id);
+        reload();
+      },
+      what: 'Videokonferenzen',
+    });
+  }, [api, names, reload]);
+  const columns: ColumnDef<MeetingRow>[] = [
+    {
+      key: 'title',
+      label: 'Titel',
+      width: 300,
+      primary: true,
+      render: (m) => (
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <Video size={16} className="text-[var(--muted)] shrink-0" aria-hidden />
+          <span className="truncate">{m.title}</span>
+        </span>
+      ),
+    },
+    { key: 'state', label: 'Status', width: 130, render: (m) => <StatusChip tone={MEETING_TONE[m.state]}>{MEETING_STATE_TEXT[m.state]}</StatusChip> },
+    { key: 'when', label: 'Zeitpunkt', width: 180, filter: 'date', render: (m) => fmt.dateTime(when(m)) },
+    { key: 'contacts', label: 'Teilnehmende', width: 260, render: (m) => m.contactIds.map((id) => names.get(id) ?? '–').join(', ') },
+    { key: 'duration', label: 'Dauer', width: 110, filter: 'none', render: (m) => (m.durationMinutes ? `${m.durationMinutes} min` : '') },
+  ];
+  return (
+    <ResourceListPage<MeetingRow>
+      listKey="meetings"
+      pageKey="meetings"
+      perm="contacts"
+      entity="meeting"
+      service={service}
+      columns={columns}
+      rowLabel={(m) => m.title}
+      onOpen={(m) => navigate(href(m.state === 'running' ? 'meeting-call' : `meetings/${m.id}`, mod, m.state === 'running' ? { id: m.id } : undefined))}
+      onNew={() => navigate(href('meetings/new', mod))}
+      headerBadge={<Video size={16} aria-hidden />}
+      defaultSort={{ field: 'when', direction: 'desc' }}
+      reloadKey={signature}
+      noDuplicate
+      noArchive
+      permanentDelete
+      extraRowActions={(m) => (m.state !== 'ended' ? [{ key: 'join', label: m.state === 'running' ? 'Beitreten' : 'Jetzt starten', icon: Video, onAction: () => void open(m) }] : [])}
+      emptyTitle="Noch keine Videokonferenzen."
+      emptyDescription="Mit „+“ eine Videokonferenz planen oder direkt im Kontakt starten."
+      renderCard={(m) => (
+        <div className="flex items-start gap-3">
+          <span className="size-10 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] shrink-0" aria-hidden>
+            <Video size={18} />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-semibold truncate">{m.title}</span>
+            <span className="block text-sm text-[var(--muted)] truncate">
+              {MEETING_STATE_TEXT[m.state]} · {fmt.dateTime(when(m))}
+            </span>
+          </span>
+        </div>
+      )}
+    />
+  );
+  async function open(m: Meeting) {
+    try {
+      if (m.state === 'planned') await api.meetings.start(m.id);
+      navigate(href('meeting-call', mod, { id: m.id }));
+    } catch (e) {
+      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------- Teilnehmende */
+export function ParticipantsCard({ ids, onChange, disabled }: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
+  const opts = useContactOptions();
+  const byId = new Map(opts.map((o) => [o.value, o]));
+  return (
+    <SectionCard title="Teilnehmende" icon={Users}>
+      <ul className="space-y-1 mb-3" data-testid="meeting-participants">
+        {ids.length === 0 ? <li className="text-sm text-[var(--muted)]">Noch keine Kontakte – ohne Kontakt wird keine Tätigkeit erfasst.</li> : null}
+        {ids.map((id) => {
+          const o = byId.get(id);
+          return (
+            <li key={id} className="flex items-center gap-2 text-sm" data-testid="meeting-participant">
+              <a className="flex-1 min-w-0 truncate text-[var(--accent)] hover:underline" href={href(`contacts/${id}`, 'start')}>
+                {o?.label ?? 'Kontakt'}
+              </a>
+              <span className="text-xs text-[var(--muted)] truncate max-w-40">{o ? primaryChannel(o.contact, ['email']) : ''}</span>
+              {!disabled ? <IconButton icon={Trash2} size="sm" label={`${o?.label ?? 'Kontakt'} entfernen`} onPress={() => onChange(ids.filter((x) => x !== id))} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+      {!disabled ? <ContactField label="Kontakt hinzufügen" value={null} onChange={(v) => v && !ids.includes(v) && onChange([...ids, v])} filter={(c) => !ids.includes(c.id)} testId="meeting-add-contact" /> : null}
+    </SectionCard>
+  );
+}
+
+/* ------------------------------------------------------------------------------- Einladen */
+export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meeting; open: boolean; onClose: () => void; onSent: (m: Meeting) => void }) {
+  const { api } = useApp();
+  const opts = useContactOptions();
+  const [to, setTo] = useState('');
+  const [message, setMessage] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    // Vorschlag: Haupt-E-Mail der Teilnehmenden
+    const lines = meeting.contactIds
+      .map((id) => opts.find((o) => o.value === id))
+      .filter((o): o is NonNullable<typeof o> => !!o && !!primaryChannel(o.contact, ['email']))
+      .map((o) => `${o.label} <${primaryChannel(o.contact, ['email'])}>`);
+    setTo(lines.join('\n'));
+    setMessage('');
+    setErr(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, meeting.id]);
+  const recipients = to
+    .split(/[\n,;]+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(.*?)\s*<([^>]+)>$/);
+      return m ? { name: m[1]!.trim(), email: m[2]!.trim() } : { name: '', email: l };
+    });
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const m = await api.meetings.invite(meeting.id, { recipients, message });
+      const failed = m.invites.slice(-recipients.length).filter((i) => i.state === 'failed').length;
+      if (failed) notify.warning('Einladung teilweise versandt', `${failed} von ${recipients.length} Empfängern fehlgeschlagen.`);
+      else notify.success('Einladung versandt', `${recipients.length} Empfänger`);
+      onSent(m);
+      onClose();
+    } catch (e) {
+      setErr(e);
+      notify.error('Einladung nicht versandt', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Per E-Mail einladen"
+      size="lg"
+      testId="meeting-invite-dialog"
+      footer={
+        <>
+          <Button onPress={onClose}>Abbrechen</Button>
+          <Button variant="primary" onPress={() => void send()} isPending={busy} data-testid="meeting-invite-send">
+            Einladung senden
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <TextArea label="Empfänger (je Zeile, „Name <adresse>“ oder nur Adresse)" required rows={4} value={to} onChange={setTo} error={err instanceof ApiError ? err.fieldErrors.find((f) => f.field.startsWith('recipients'))?.message : undefined} data-testid="meeting-invite-to" />
+        <TextArea label="Persönliche Nachricht (optional)" rows={3} value={message} onChange={setMessage} data-testid="meeting-invite-message" />
+        <p className="text-sm text-[var(--muted)]">Versand über deinen persönlichen E-Mail-Versand (Einstellungen → Belege). Die Einladung enthält den Link zum Raum; Gäste brauchen kein Konto.</p>
+      </div>
+    </Dialog>
+  );
+}
+
+export async function copyInvite(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    notify.success('Link kopiert', 'Den Link an die Gäste weitergeben.');
+  } catch {
+    notify.info('Link zum Kopieren', url);
+  }
+}
+
+/* ------------------------------------------------------------------------------- Editor (planen) */
+const splitLocal = (iso: string | null) => {
+  if (!iso) return { date: '', time: '' };
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+};
+
+export function MeetingEditor({ id }: { id: string }) {
+  const { api } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const route = useRoute();
+  const mod = route.params.get('module') ?? 'meeting';
+  const cfg = useMeetingConfig();
+  const isNew = id === 'new';
+  const contactParam = route.params.get('contact');
+  const [rec, setRec] = useState<Meeting | null>(null);
+  const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], note: '', date: '', time: '' });
+  const [base, setBase] = useState('');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadError, setLoadError] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const contacts = useContactOptions();
+  const ro = !can('contacts.write');
+
+  const apply = (m: Meeting) => {
+    const next = { title: m.title, plannedAt: m.plannedAt, contactIds: m.contactIds, note: m.note, ...splitLocal(m.plannedAt) };
+    setRec(m);
+    setD(next);
+    setBase(JSON.stringify(next));
+  };
+  useEffect(() => {
+    if (isNew) {
+      const next = { title: '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', date: '', time: '' };
+      setRec(null);
+      setD(next);
+      setBase(JSON.stringify({ ...next, contactIds: [] }));
+      setStatus('ready');
+      return;
+    }
+    setStatus('loading');
+    api.meetings.get(id).then(
+      (m) => {
+        apply(m);
+        setStatus('ready');
+      },
+      (e) => {
+        setLoadError(errorMessage(e));
+        setStatus('error');
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, id]);
+  // Titel aus dem ersten Kontakt vorschlagen
+  useEffect(() => {
+    if (isNew && !d.title && d.contactIds[0]) {
+      const c = contacts.find((o) => o.value === d.contactIds[0]);
+      if (c) setD((x) => (x.title ? x : { ...x, title: `Videokonferenz mit ${c.label}` }));
+    }
+  }, [isNew, contacts, d.contactIds, d.title]);
+
+  if (status === 'loading') return <LoadingState rows={6} />;
+  if (status === 'error') return <ErrorState message={loadError} />;
+  const dirty = JSON.stringify(d) !== base;
+  const ended = rec?.state === 'ended';
+  const back = () => navigate(href('meetings', mod));
+  const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
+
+  const save = async (): Promise<Meeting | null> => {
+    setSaving(true);
+    setErr(null);
+    try {
+      const plannedAt = d.date ? new Date(`${d.date}T${d.time || '00:00'}`).toISOString() : null;
+      const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, note: d.note }, rec?.version);
+      apply(m);
+      notify.success('Gespeichert');
+      if (isNew) navigate(href(`meetings/${m.id}`, mod), { replace: true });
+      return m;
+    } catch (e) {
+      setErr(e);
+      notify.error('Nicht gespeichert', errorMessage(e));
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const start = async () => {
+    const m = dirty || !rec ? await save() : rec;
+    if (!m) return;
+    try {
+      if (m.state === 'planned') await api.meetings.start(m.id);
+      navigate(href('meeting-call', mod, { id: m.id }));
+    } catch (e) {
+      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+    }
+  };
+
+  return (
+    <div className="pb-6" data-testid="meeting-editor">
+      <EditorHeader
+        title={isNew ? 'Neue Videokonferenz' : rec?.title || 'Videokonferenz'}
+        subtitle={rec ? `${MEETING_STATE_TEXT[rec.state]}${rec.startedAt ? ` · ${fmt.dateTime(rec.startedAt)}` : ''}${rec.durationMinutes ? ` · ${rec.durationMinutes} min` : ''}` : 'Planen und Gäste einladen'}
+        onAdd={ro ? undefined : () => navigate(href('meetings/new', mod))}
+        addLabel="Videokonferenz: neu anlegen"
+        dirty={dirty}
+        onBack={back}
+        onCancel={() => (dirty && rec ? (apply(rec), notify.info('Änderungen verworfen')) : back())}
+        onSave={ro ? undefined : () => void save()}
+        saving={saving}
+        extraActions={
+          <>
+            {!ended ? <IconButton icon={Video} label={rec?.state === 'running' ? 'Beitreten' : 'Jetzt starten'} onPress={() => void start()} isDisabled={ro} data-testid="meeting-start" /> : null}
+            <IconButton icon={Copy} label="Link für Gäste kopieren" onPress={() => rec && void copyInvite(rec.inviteUrl)} isDisabled={!rec?.inviteUrl || ended} data-testid="meeting-copy" />
+            <IconButton icon={Mail} label="Per E-Mail einladen" onPress={() => setInviteOpen(true)} isDisabled={!rec || ended || ro || !cfg?.configured || dirty} data-testid="meeting-invite" />
+          </>
+        }
+      />
+      {cfg && !cfg.configured ? (
+        <p role="status" className="mb-4 rounded-xl border border-[var(--warning)] bg-[var(--warning-soft)] p-3 text-sm" data-testid="meeting-not-configured">
+          MiroTalk ist für diese Installation noch nicht eingerichtet (CMX_MEET_URL). Planen und Tätigkeiten erfassen geht trotzdem; Raum und Einladungen folgen nach der Einrichtung.
+        </p>
+      ) : null}
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Videokonferenz" icon={Video}>
+            <FormGrid cols={3}>
+              <TextField label="Titel" required className="sm:col-span-3" value={d.title} onChange={(v) => set({ title: v })} error={fieldError(err, 'title')} disabled={ro} maxLength={200} data-testid="meeting-title" />
+              <DateField label="Geplant am" value={d.date} onChange={(v) => set({ date: v })} error={fieldError(err, 'plannedAt')} disabled={ro || ended} />
+              <TimeWithNow label="Uhrzeit" value={d.time} onChange={(v) => set({ time: v })} disabled={ro || ended || !d.date} />
+            </FormGrid>
+          </SectionCard>
+          <SectionCard title="Notiz" icon={NotebookPen}>
+            <TextArea label={undefined} aria-label="Notiz" rows={6} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} data-testid="meeting-note" />
+            <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Videokonferenz“ bei allen beteiligten Kontakten übernommen.</p>
+          </SectionCard>
+        </div>
+        <div className="space-y-4">
+          <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro || ended} />
+          {rec ? (
+            <SectionCard title="Einladungen" icon={Mail}>
+              {rec.inviteUrl ? (
+                <p className="text-xs text-[var(--muted)] break-all mb-2" data-testid="meeting-invite-url">
+                  {rec.inviteUrl}
+                </p>
+              ) : null}
+              {rec.invites.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Einladung versandt.</p> : null}
+              <ul className="space-y-1" data-testid="meeting-invites">
+                {rec.invites.map((i, n) => (
+                  <li key={n} className="flex items-center gap-2 text-sm">
+                    <span className="flex-1 min-w-0 truncate">{i.name ? `${i.name} <${i.email}>` : i.email}</span>
+                    <StatusChip tone={i.state === 'sent' ? 'success' : 'danger'}>{i.state === 'sent' ? 'Versandt' : 'Fehlgeschlagen'}</StatusChip>
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
+          ) : null}
+        </div>
+      </div>
+      {rec ? <InviteDialog meeting={rec} open={inviteOpen} onClose={() => setInviteOpen(false)} onSent={apply} /> : null}
+    </div>
+  );
+}

@@ -156,6 +156,11 @@ import {
   type RecordComment,
   isWordPress,
   DEFAULT_ADDRESS_BOOK_ID,
+  meetingInputIssues,
+  meetingInviteIssues,
+  meetingJoinUrl,
+  meetingMinutes,
+  type Meeting,
   addressBookIssues,
   davCollectionUrl,
   syncInputIssues,
@@ -448,6 +453,42 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (b.kind === 'global') return true;
     if (b.kind === 'private') return b.ownerUserId === user().id;
     return user().role === 'admin' || (st.groupMembers?.[b.groupId ?? ''] ?? []).includes(user().id);
+  };
+
+  /* R16: nicht verrechenbare Tätigkeit „Videokonferenz“ (wie Backend addVideoActivity) */
+  const videoActivity = (c: Contact, startedAt: string, durationMinutes: number, info = 'Videokonferenz') => {
+    const d = new Date(startedAt);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    c.activities.unshift({
+      id: uuid(),
+      service: '',
+      product: '',
+      durationHours: Math.round((durationMinutes / 60) * 100) / 100,
+      info,
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      billable: false,
+      billed: false,
+      source: 'videoconference',
+      articleId: null,
+    });
+    c.version++;
+    c.updatedAt = now();
+    audit('contact', c.id, 'update', `Videokonferenz (${durationMinutes} min) erfasst`);
+  };
+  /* 1.13 Videokonferenzen: simulierte MiroTalk-Instanz (wird nie geladen) */
+  const MOCK_MEET = 'https://meet.example.invalid';
+  const meetingsOf = () => (db.state.meetings ??= []);
+  const ownMeeting = (id: Id) => {
+    const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id);
+    if (!m) throw new ApiError('not_found', 'Videokonferenz nicht gefunden.');
+    return m;
+  };
+  const meetingContacts = (ids: Id[]) => {
+    for (const cid of ids) {
+      const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
+      if (!c || !bookVisible(db.state, c.addressBookId)) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'contactIds', message: 'Kontakt nicht gefunden.' }]);
+    }
   };
 
   const bookOrder = (a: MockAddressBook, b: MockAddressBook) =>
@@ -1135,24 +1176,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return db.transaction(() => {
           const c = db.state.collections.contacts.find((x) => x.id === contactId);
           if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
-          const d = new Date(startedAt);
-          const pad = (n: number) => String(n).padStart(2, '0');
-          c.activities.unshift({
-            id: uuid(),
-            service: '',
-            product: '',
-            durationHours: Math.round((durationMinutes / 60) * 100) / 100,
-            info: 'Videokonferenz',
-            date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-            time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-            billable: false,
-            billed: false,
-            source: 'videoconference',
-            articleId: null,
-          });
-          c.version++;
-          c.updatedAt = now();
-          audit('contact', c.id, 'update', `Videokonferenz (${durationMinutes} min) erfasst`);
+          videoActivity(c, startedAt, durationMinutes);
           return structuredClone(c);
         });
       },
@@ -2325,6 +2349,87 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* Shop → Home (Frontend Edition): WordPress-Instanzen mit simulierten Messwerten */
+    meetings: {
+      async config() {
+        await gate('contacts.read', 'read');
+        return { configured: true, origin: MOCK_MEET, simulated: true };
+      },
+      async list() {
+        await gate('contacts.read', 'read');
+        return structuredClone(meetingsOf().filter((m) => m.ownerUserId === user().id)).sort((a, b) => (b.startedAt ?? b.plannedAt ?? b.createdAt).localeCompare(a.startedAt ?? a.plannedAt ?? a.createdAt));
+      },
+      async get(id) {
+        await gate('contacts.read', 'read');
+        return structuredClone(ownMeeting(id));
+      },
+      async save(id, input, expectedVersion) {
+        await gate('contacts.write', 'write');
+        const errs = meetingInputIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        meetingContacts(input.contactIds);
+        const at = now();
+        if (!id) {
+          const room = `cmx-${uuid().replace(/-/g, '')}`;
+          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, createdAt: at, updatedAt: at };
+          meetingsOf().push(m);
+          audit('meeting', m.id, 'create', `Videokonferenz „${m.title}“ angelegt`);
+          db.persist();
+          return structuredClone(m);
+        }
+        const m = ownMeeting(id);
+        if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', 'Die Videokonferenz wurde inzwischen geändert. Bitte neu laden.');
+        if (m.state === 'ended' && input.contactIds.join() !== m.contactIds.join()) throw new ApiError('validation', 'Teilnehmende einer beendeten Videokonferenz lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
+        Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], version: m.version + 1, updatedAt: at });
+        db.persist();
+        return structuredClone(m);
+      },
+      async start(id) {
+        await gate('contacts.write', 'write');
+        const m = ownMeeting(id);
+        if (m.state === 'ended') throw new ApiError('validation', 'Diese Videokonferenz ist bereits beendet. Bitte eine neue anlegen.');
+        if (m.state === 'planned') Object.assign(m, { state: 'running', startedAt: now(), version: m.version + 1, updatedAt: now() });
+        db.persist();
+        return structuredClone(m);
+      },
+      async end(id, note, expectedVersion) {
+        await gate('contacts.write', 'write');
+        const m = ownMeeting(id);
+        if (m.version !== expectedVersion) throw new ApiError('conflict', 'Die Videokonferenz wurde inzwischen geändert. Bitte neu laden.');
+        if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Die Videokonferenz wurde noch nicht gestartet.' : 'Die Videokonferenz ist bereits beendet.');
+        const ended = now();
+        const minutes = meetingMinutes(m.startedAt!, ended);
+        const info = [`Videokonferenz: ${m.title}`, note.trim()].filter(Boolean).join('\n');
+        for (const cid of m.contactIds) {
+          const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
+          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, minutes, info);
+        }
+        Object.assign(m, { state: 'ended', endedAt: ended, durationMinutes: minutes, note, version: m.version + 1, updatedAt: ended });
+        db.persist();
+        return structuredClone(m);
+      },
+      async invite(id, input) {
+        await gate('contacts.write', 'write');
+        const errs = meetingInviteIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const m = ownMeeting(id);
+        if (m.state === 'ended') throw new ApiError('validation', 'Die Videokonferenz ist bereits beendet.');
+        for (const r of input.recipients) m.invites.push({ email: r.email.trim(), name: r.name, state: 'sent', error: null, sentAt: now() });
+        audit('meeting', id, 'update', `Einladung zu „${m.title}“ an ${input.recipients.length} Empfänger versandt (simuliert)`);
+        db.persist();
+        return structuredClone(m);
+      },
+      async joinUrl(id) {
+        await gate('contacts.read', 'read');
+        return { url: meetingJoinUrl(MOCK_MEET, ownMeeting(id).room, { name: user().displayName }) };
+      },
+      async remove(id) {
+        await gate('contacts.write', 'write');
+        const m = ownMeeting(id);
+        if (m.state === 'running') throw new ApiError('validation', 'Eine laufende Videokonferenz zuerst beenden.');
+        db.state.meetings = meetingsOf().filter((x) => x.id !== id);
+        db.persist();
+      },
+    },
     addressBooks: {
       async list() {
         await gate('contacts.read', 'read');

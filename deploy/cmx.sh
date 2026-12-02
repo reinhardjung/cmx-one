@@ -29,6 +29,8 @@ version() { git rev-parse --short HEAD 2>/dev/null || cat ../VERSION 2>/dev/null
 
 load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
+  # Permissions-Policy für den eingebetteten MiroTalk-Raum: Ursprung als Zeichenkette ("https://meet…")
+  if [[ -n "${CMX_MEET_URL:-}" ]]; then export CMX_MEET_POLICY="\"${CMX_MEET_URL%/}\""; else export CMX_MEET_POLICY=''; fi
 }
 
 # Volume von Pocket ID (Name aus Compose) und tar über einen Hilfscontainer

@@ -16,7 +16,8 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
-		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		# Kamera, Mikrofon und Bildschirmfreigabe nur für CMX selbst und die MiroTalk-Instanz der Installation (CMX_MEET_URL)
+		Permissions-Policy `camera=(self {$CMX_MEET_POLICY}), microphone=(self {$CMX_MEET_POLICY}), display-capture=(self {$CMX_MEET_POLICY}), fullscreen=(self {$CMX_MEET_POLICY}), geolocation=()`
 		-Server
 	}
 

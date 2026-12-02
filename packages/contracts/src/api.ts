@@ -68,6 +68,7 @@ import type {
 import type { Session } from './identity';
 import type { WpSite } from './wordpress';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
+import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 
 /**
  * Generischer Ressourcenvertrag. REST-Abbildung (Phase 4):
@@ -124,6 +125,23 @@ export interface CmxApi {
   /** Shop → Home: WordPress-Instanzen mit Kennzahlen (Messwerte folgen mit der WordPress-Anbindung) */
   wordpress: {
     sites(): Promise<WpSite[]>;
+  };
+  /** 1.13 / G30 Videokonferenzen (MiroTalk SFU): eigene Konferenzen des Benutzers */
+  meetings: {
+    config(): Promise<MeetingConfig>;
+    list(): Promise<Meeting[]>;
+    get(id: Id): Promise<Meeting>;
+    save(id: Id | null, input: MeetingInput, expectedVersion?: number): Promise<Meeting>;
+    /** geplant → läuft (Beginn = jetzt) */
+    start(id: Id): Promise<Meeting>;
+    /** läuft → beendet; Tätigkeit „Videokonferenz“ mit Dauer und Notiz bei allen beteiligten Kontakten */
+    end(id: Id, note: string, expectedVersion: number): Promise<Meeting>;
+    /** Einladung per E-Mail über den persönlichen Versand (Einstellungen → Belege) */
+    invite(id: Id, input: MeetingInviteInput): Promise<Meeting>;
+    /** Beitrittsadresse für den angemeldeten Benutzer (mit Namen) */
+    joinUrl(id: Id): Promise<{ url: string }>;
+    /** nur geplante oder beendete Konferenzen */
+    remove(id: Id): Promise<void>;
   };
   /** 1.12 Adressbücher (Global/Team/Privat) und Abgleich mit Stalwart (CardDAV) */
   addressBooks: {

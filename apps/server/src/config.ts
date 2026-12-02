@@ -1,3 +1,4 @@
+import { meetOrigin } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -26,6 +27,8 @@ export interface ServerConfig {
   oidc: OidcConfig | null;
   /** Instanzschlüssel (32 Byte) für verschlüsselte Ablage; Schlüsselversion für Rotation. */
   instanceKey: Buffer | null;
+  /** 1.13 MiroTalk SFU: Ursprung der Installation (CMX_MEET_URL), '' = nicht eingerichtet */
+  meetUrl: string;
 }
 
 export interface OidcConfig {
@@ -104,6 +107,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     if (instanceKey.length !== 32) throw new ConfigError('CMX_INSTANCE_KEY muss 32 Byte (Base64) lang sein.');
   }
   if (env === 'production' && !instanceKey) throw new ConfigError('CMX_INSTANCE_KEY(_FILE) muss in Produktion gesetzt sein.');
+  const meetUrl = meetOrigin(e.CMX_MEET_URL, env !== 'production');
+  if (e.CMX_MEET_URL?.trim() && !meetUrl) throw new ConfigError('CMX_MEET_URL muss ein reiner https-Ursprung sein (z. B. https://meet.example.ch).');
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -119,5 +124,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     trustProxy: bool(e.CMX_TRUST_PROXY, false),
     oidc,
     instanceKey,
+    meetUrl,
   };
 }

@@ -305,6 +305,18 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     wordpress: {
       sites: () => call('GET', '/wordpress/sites'),
     },
+    meetings: {
+      config: () => call('GET', '/meetings/config'),
+      list: () => call('GET', '/meetings'),
+      get: (id) => call('GET', `/meetings/${encodeURIComponent(id)}`),
+      save: (id, input, expectedVersion) =>
+        id ? call('PUT', `/meetings/${encodeURIComponent(id)}`, input, expectedVersion !== undefined ? { 'If-Match': String(expectedVersion) } : {}) : call('POST', '/meetings', input),
+      start: (id) => call('POST', `/meetings/${encodeURIComponent(id)}/start`, {}),
+      end: (id, note, expectedVersion) => call('POST', `/meetings/${encodeURIComponent(id)}/end`, { note, expectedVersion }),
+      invite: (id, input) => call('POST', `/meetings/${encodeURIComponent(id)}/invite`, input),
+      joinUrl: (id) => call('GET', `/meetings/${encodeURIComponent(id)}/join`),
+      remove: (id) => call('DELETE', `/meetings/${encodeURIComponent(id)}`),
+    },
     addressBooks: {
       list: () => call('GET', '/address-books'),
       save: (id, input, expectedVersion) =>

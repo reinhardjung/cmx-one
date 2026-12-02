@@ -243,6 +243,40 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('1.13 Videokonferenzen (MiroTalk)', () => {
+    it('planen, starten, beenden: Tätigkeit mit Notiz bei allen Kontakten; Regeln für Status und Löschen', async () => {
+      const cfg = await api.meetings.config();
+      expect(typeof cfg.configured).toBe('boolean');
+      expect((await code(api.meetings.save(null, { title: ' ', plannedAt: null, contactIds: [], note: '' })))).toBe('validation');
+      expect((await code(api.meetings.save(null, { title: 'x', plannedAt: null, contactIds: [sid(3, 1), sid(3, 1)], note: '' })))).toBe('validation');
+      const m = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: '2026-12-03T09:00:00.000Z', contactIds: [sid(3, 1)], note: '' });
+      expect(m).toMatchObject({ state: 'planned', startedAt: null, contactIds: [sid(3, 1)], invites: [] });
+      expect(m.room).toMatch(/^cmx-[a-f0-9]{32}$/);
+      if (cfg.configured) expect(m.inviteUrl).toBe(`${cfg.origin}/join?room=${m.room}`);
+      expect(await code(api.meetings.end(m.id, '', m.version))).toBe('validation');
+      const running = await api.meetings.start(m.id);
+      expect(running.state).toBe('running');
+      expect((await api.meetings.start(m.id)).state).toBe('running'); // erneutes Beitreten
+      expect(await code(api.meetings.remove(m.id))).toBe('validation');
+      const two = await api.meetings.save(m.id, { title: 'Projektbesprechung', plannedAt: running.plannedAt, contactIds: [sid(3, 1), sid(3, 2)], note: '' }, running.version);
+      if (cfg.configured) expect((await api.meetings.joinUrl(m.id)).url).toContain(`room=${m.room}`);
+      expect(await code(api.meetings.end(m.id, 'x', two.version - 1))).toBe('conflict');
+      const ended = await api.meetings.end(m.id, 'Offerte bis Freitag', two.version);
+      expect(ended).toMatchObject({ state: 'ended', note: 'Offerte bis Freitag' });
+      expect(ended.durationMinutes).toBeGreaterThanOrEqual(1);
+      for (const cid of [sid(3, 1), sid(3, 2)]) {
+        const a = (await api.contacts.get(cid)).activities[0]!;
+        expect(a).toMatchObject({ billable: false, source: 'videoconference', info: 'Videokonferenz: Projektbesprechung\nOfferte bis Freitag' });
+      }
+      expect(await code(api.meetings.start(m.id))).toBe('validation');
+      expect(await code(api.meetings.save(m.id, { title: 'P', plannedAt: null, contactIds: [], note: '' }, ended.version))).toBe('validation');
+      expect(await code(api.meetings.invite(m.id, { recipients: [{ email: 'kein-mail', name: '' }], message: '' }))).toBe('validation');
+      expect((await api.meetings.list()).map((x) => x.id)).toContain(m.id);
+      await api.meetings.remove(m.id);
+      expect(await code(api.meetings.get(m.id))).toBe('not_found');
+    });
+  });
+
   describe('Belege: Preise inkl. MWST und Belegbetrag (Altversion)', () => {
     it('werden gespeichert und geladen', async () => {
       const r = await api.receipts.get(sid(5, 2));

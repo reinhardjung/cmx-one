@@ -116,7 +116,7 @@ export const MODULES: ModuleDef[] = [
       { key: 'files-dms', label: 'DMS', icon: Files, path: 'files-dms', perm: 'files' },
     ],
   },
-  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, contacts, calendar, projects] },
+  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, { key: 'meetings', label: 'Videokonferenzen', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects] },
   {
     key: 'server',
     label: 'Server',
@@ -191,5 +191,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Aufzeichnungen.' },
   displays: { title: 'Displays', subtitle: 'Digitale Anzeigen.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
+  meetings: { title: 'Videokonferenzen', subtitle: 'Videokonferenzen planen, durchführen und Gäste einladen (MiroTalk).' },
+  'meeting-call': { title: 'Videokonferenz', subtitle: 'Laufende Videokonferenz.' },
   catalog: { title: 'CMX Core Katalog', subtitle: 'Alle zentralen Komponenten und Zustände – Grundlage für visuelle Prüfung.' },
 };
