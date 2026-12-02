@@ -67,6 +67,7 @@ import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
+import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner } from './AddressBooks';
 
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
@@ -206,7 +207,10 @@ export function ContactEditor({ id }: { id: string }) {
   };
   const save = async () => {
     const saved = await ed.save();
-    if (saved) invalidateContactCache();
+    if (saved) {
+      invalidateContactCache();
+      invalidateAddressBooks(); // Anzahl Kontakte je Buch
+    }
     if (saved && ed.isNew) navigate(href(`contacts/${saved.id}`, mod), { replace: true });
   };
 
@@ -254,6 +258,16 @@ export function ContactEditor({ id }: { id: string }) {
             Neu laden
           </Button>
         </div>
+      ) : null}
+      {ed.record?.sync?.conflict ? (
+        <SyncConflictBanner
+          contact={ed.record}
+          onResolved={(c) => {
+            invalidateContactCache();
+            if (c) ed.reload();
+            else back();
+          }}
+        />
       ) : null}
 
       {/* Stammdaten */}
@@ -495,7 +509,8 @@ export function ContactEditor({ id }: { id: string }) {
         </SectionCard>
 
         <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
-          {/* R19: Kontaktbeziehungen unter Adressen und vor Projektzuweisungen */}
+          {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
+          <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">
             {d.relations.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Beziehungen.</p> : null}
             <div className="space-y-3">

@@ -68,11 +68,16 @@ import {
   type GrantEntity,
   type GrantLevel,
   CONTACT_STATUS,
+  DEFAULT_ADDRESS_BOOK_ID,
+  cardSummary,
+  parseSingleCard,
+  type ContactSyncInfo,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { decField, encField } from './auth/keys';
 import { loadRecords } from './engine/repo';
+import { UUID_RE } from './engine/values';
 import type { Actor } from './engine/types';
 import type { Queryable, Tx } from './db/pool';
 import type { Col, EntityDef } from './engine/types';
@@ -101,6 +106,41 @@ const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const required = (cond: boolean, field: string, message: string): FieldError[] => (cond ? [] : [{ field, message }]);
 
 /* ================================================================== Kontakte */
+/** 1.12 Abgleichstatus je Kontakt (nur Bücher mit eingerichtetem Abgleich). */
+async function decorateContactSync(tx: Queryable, recs: Contact[]): Promise<void> {
+  if (!recs.length) return;
+  const rows = (
+    await tx.query(
+      `SELECT c.id::text AS id, b.name, s.enabled, cs.state, cs.etag, cs.conflict_kind, cs.conflict_card, cs.conflict_local, cs.conflict_at, cs.error, cs.synced_at, c.updated_at
+         FROM contact c JOIN address_book b ON b.id = c.address_book_id JOIN address_book_sync s ON s.book_id = b.id
+         LEFT JOIN contact_sync cs ON cs.book_id = b.id AND cs.contact_id = c.id
+        WHERE c.id = ANY($1::uuid[])`,
+      [recs.map((r) => r.id)],
+    )
+  ).rows;
+  const by = new Map(rows.map((r) => [r.id as string, r]));
+  const summary = (card: string | null) => {
+    const imp = card ? parseSingleCard(card) : null;
+    return imp ? cardSummary(imp) : null;
+  };
+  for (const c of recs) {
+    const r = by.get(c.id);
+    if (!r) {
+      delete c.sync; // ohne Abgleich: Feld entfällt (gleiche Datenform wie Frontend Edition)
+      continue;
+    }
+    const pending = !r.state || r.etag === null || (r.synced_at && new Date(r.updated_at) > new Date(r.synced_at));
+    const info: ContactSyncInfo = {
+      bookName: r.name,
+      state: r.state === 'conflict' || r.state === 'failed' ? r.state : pending ? 'pending' : 'synced',
+      conflict: r.state === 'conflict' ? { kind: r.conflict_kind, local: summary(r.conflict_local), remote: summary(r.conflict_card), detectedAt: new Date(r.conflict_at).toISOString() } : null,
+      error: r.error ?? null,
+      syncedAt: r.synced_at ? new Date(r.synced_at).toISOString() : null,
+    };
+    c.sync = info;
+  }
+}
+
 export const contacts: EntityDef<Contact, ContactInput> = {
   resource: 'contacts',
   entity: 'contact',
@@ -126,6 +166,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     ref('organizationId', 'organization_id'),
     ref('levelId', 'level_id', { lookup: 'contact.level' }),
     ref('responsibleUserId', 'responsible_user_id'),
+    { f: 'addressBookId', c: 'address_book_id', t: 'uuid' },
   ],
   children: [
     {
@@ -175,13 +216,21 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   titleExpr: contactNameSql('t'),
   title: (c) => contactListName(c),
   href: (id) => `#/contacts/${id}?module=start`,
+  // 1.12 Sichtbarkeit über das Adressbuch (Privat nur Eigentümer, Team nur Gruppe + Administration)
+  rowAccess: (actor) => `book_visible(t.address_book_id, $UID, ${actor.user.role === 'admin'})`,
+  normalize: (c) => {
+    if (!c.addressBookId) c.addressBookId = DEFAULT_ADDRESS_BOOK_ID;
+  },
   async decorate(recs, { tx, actor }) {
     const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
     const mine = r.rows[0]?.contact_id as string | undefined;
     for (const c of recs) c.isMe = c.id === mine;
+    await decorateContactSync(tx, recs);
   },
   async validate(c, existing, { tx, actor }) {
     const errs: FieldError[] = [];
+    if (!UUID_RE.test(c.addressBookId ?? '') || !(await tx.query('SELECT book_visible($1::uuid, $2::uuid, $3) AS ok', [c.addressBookId, actor.user.id, actor.user.role === 'admin'])).rows[0]?.ok)
+      errs.push({ field: 'addressBookId', message: 'Adressbuch existiert nicht oder ist für dich nicht sichtbar.' });
     if (c.kind === 'person' && !c.firstName.trim() && !c.lastName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Name ist erforderlich.' });
     if (c.kind === 'organization' && !c.companyName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Firmenname ist erforderlich.' });
     if (typeof c.isMe !== 'boolean') errs.push({ field: 'isMe', message: 'Ja/Nein erwartet.' });

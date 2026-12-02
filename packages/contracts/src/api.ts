@@ -67,6 +67,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { WpSite } from './wordpress';
+import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 
 /**
  * Generischer Ressourcenvertrag. REST-Abbildung (Phase 4):
@@ -123,6 +124,21 @@ export interface CmxApi {
   /** Shop → Home: WordPress-Instanzen mit Kennzahlen (Messwerte folgen mit der WordPress-Anbindung) */
   wordpress: {
     sites(): Promise<WpSite[]>;
+  };
+  /** 1.12 Adressbücher (Global/Team/Privat) und Abgleich mit Stalwart (CardDAV) */
+  addressBooks: {
+    /** Nur die für den Benutzer sichtbaren Bücher */
+    list(): Promise<AddressBook[]>;
+    save(id: Id | null, input: AddressBookInput, expectedVersion?: number): Promise<AddressBook>;
+    /** Buch löschen; seine Kontakte wandern in das Zielbuch */
+    remove(id: Id, moveTo: Id): Promise<void>;
+    saveSync(id: Id, input: AddressBookSyncInput): Promise<AddressBook>;
+    /** Verbindung und Zugriff auf das Stalwart-Adressbuch prüfen, ohne etwas zu verändern */
+    testSync(id: Id): Promise<{ ok: boolean; message: string }>;
+    /** sofort abgleichen statt auf den nächsten Durchlauf zu warten */
+    runSync(id: Id): Promise<AddressBook>;
+    /** Konflikt bewusst entscheiden; null = Kontakt liegt danach im Papierkorb */
+    resolveConflict(contactId: Id, resolution: SyncResolution): Promise<Contact | null>;
   };
   articles: ResourceService<Article, ArticleInput>;
   receipts: ResourceService<Receipt, ReceiptInput>;

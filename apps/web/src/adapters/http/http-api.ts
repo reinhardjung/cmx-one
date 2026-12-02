@@ -305,6 +305,16 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     wordpress: {
       sites: () => call('GET', '/wordpress/sites'),
     },
+    addressBooks: {
+      list: () => call('GET', '/address-books'),
+      save: (id, input, expectedVersion) =>
+        id ? call('PUT', `/address-books/${encodeURIComponent(id)}`, input, expectedVersion !== undefined ? { 'If-Match': String(expectedVersion) } : {}) : call('POST', '/address-books', input),
+      remove: (id, moveTo) => call('DELETE', `/address-books/${encodeURIComponent(id)}?moveTo=${encodeURIComponent(moveTo)}`),
+      saveSync: (id, input) => call('PUT', `/address-books/${encodeURIComponent(id)}/sync`, input),
+      testSync: (id) => call('POST', `/address-books/${encodeURIComponent(id)}/sync/test`, {}),
+      runSync: (id) => call('POST', `/address-books/${encodeURIComponent(id)}/sync/run`, {}),
+      resolveConflict: (contactId, resolution) => call('POST', `/contacts/${encodeURIComponent(contactId)}/sync-resolve`, { resolution }),
+    },
     geo: {
       settings: () => call('GET', '/geo/settings'),
       saveSettings: (v) => call('PUT', '/geo/settings', v),

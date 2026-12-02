@@ -1,5 +1,6 @@
 import {
   ApiError,
+  DEFAULT_ADDRESS_BOOK_ID,
   can,
   checkCountrySelection,
   favoriteLinkIssue,
@@ -698,6 +699,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           fileIds: [],
           customFields: [],
           responsibleUserId: actor.user.id,
+          addressBookId: DEFAULT_ADDRESS_BOOK_ID,
         };
         await saveRecordTx(tx, contacts, { data }, actor);
         created++;

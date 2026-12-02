@@ -10,6 +10,7 @@ import { ContactAvatar } from './ContactPhoto';
 import { ContactImportPanel } from './ContactImportPanel';
 import { ContactDuplicatesDialog } from './ContactMergeDialog';
 import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
+import { AddressBookFilter } from './AddressBooks';
 
 
 export const primaryChannel = (c: Contact, types: string[]) => {
@@ -26,6 +27,7 @@ export function ContactsList() {
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
   const [kind, setKind] = useState<'all' | 'person' | 'organisation'>('all');
+  const [book, setBook] = useState('');
   const can = useCan();
   const [dupes, setDupes] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
@@ -93,8 +95,8 @@ export function ContactsList() {
       service={api.contacts}
       columns={columns}
       rowLabel={contactListName}
-      baseFilters={kind === 'all' ? undefined : { kind }}
-      reloadKey={`${kind}|${reloadTick}`}
+      baseFilters={kind === 'all' && !book ? undefined : { ...(kind === 'all' ? {} : { kind }), ...(book ? { addressBookId: book } : {}) }}
+      reloadKey={`${kind}|${book}|${reloadTick}`}
       headerIcon={<DashboardMenu d={dash} />}
       toolbarEnd={
         <>
@@ -107,7 +109,7 @@ export function ContactsList() {
       above={(ctx) => (
         <>
           {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} /> : null}
-        <div className="mb-3 -mt-2">
+        <div className="mb-3 -mt-2 flex flex-wrap items-center justify-between gap-2">
           <Tabs
             label="Kontaktart"
             selected={kind}
@@ -118,6 +120,7 @@ export function ContactsList() {
               { key: 'organisation', label: 'Organisationen' },
             ]}
           />
+          <AddressBookFilter value={book} onChange={setBook} />
         </div>
         </>
       )}

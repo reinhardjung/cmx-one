@@ -26,7 +26,7 @@ import type {
   Ticket,
   UserSummary,
 } from '@cmx/contracts';
-import { normalizeLookupLabel, plainTextToHtml } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml } from '@cmx/contracts';
 
 const hex = (n: number, len: number) => n.toString(16).padStart(len, '0');
 /** Deterministische UUID-v4-förmige ID: Segment 2 kodiert den Entitätstyp. */
@@ -173,6 +173,7 @@ const baseContact = (): Omit<Contact, keyof RecordMeta> => ({
   notes: [],
   fileIds: [],
   customFields: [],
+  addressBookId: DEFAULT_ADDRESS_BOOK_ID,
   responsibleUserId: USER_ADMIN,
 });
 

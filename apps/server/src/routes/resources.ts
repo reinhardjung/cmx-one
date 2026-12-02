@@ -62,6 +62,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     return withTx(db, async (tx) => {
       const c = await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
       if (!c.rowCount) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+      await checkRowAccess(tx, contacts as never, id, actor, 'write');
       // Lokale Zeit der Installation (Europe/Zurich) für Datum/Uhrzeit der Tätigkeit
       const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(started);
       const [d, t] = local.split(' ');
@@ -84,7 +85,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     requirePerm(actor, 'contacts.read');
     const rows = (
       await db.query(
-        `WITH c AS (SELECT id, ${contactNameSql('t')} AS name FROM contact t WHERE t.deleted_at IS NULL),
+        `WITH c AS (SELECT id, ${contactNameSql('t')} AS name FROM contact t WHERE t.deleted_at IS NULL AND book_visible(t.address_book_id, $1::uuid, $2)),
               ch AS (SELECT p.contact_id, x.type, x.value FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id JOIN c ON c.id = p.contact_id)
          SELECT 'email' AS reason, lower(trim(value)) AS value, array_agg(DISTINCT contact_id::text) AS ids FROM ch
            WHERE type = 'email' AND trim(value) <> '' GROUP BY 1, 2 HAVING count(DISTINCT contact_id) > 1
@@ -95,6 +96,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
          SELECT 'phone', regexp_replace(value, '\D', '', 'g'), array_agg(DISTINCT contact_id::text) FROM ch
            WHERE type IN ('phone', 'mobile') AND length(regexp_replace(value, '\D', '', 'g')) >= 7 GROUP BY 1, 2 HAVING count(DISTINCT contact_id) > 1
          ORDER BY 1, 2 LIMIT 200`,
+        [actor.user.id, actor.user.role === 'admin'],
       )
     ).rows as { reason: 'email' | 'name' | 'phone'; value: string; ids: string[] }[];
     const allIds = [...new Set(rows.flatMap((r) => r.ids))];
@@ -107,7 +109,10 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
   /* Altversion: Ansprechpartner als verknüpfte Personenkontakte einer Organisation */
   const orgPeople = async (qx: Queryable, orgId: string, actor: Actor) => {
     const ids = (
-      await qx.query("SELECT id::text FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL ORDER BY org_position NULLS LAST, display_name COLLATE cmx_sort, id", [orgId])
+      await qx.query(
+        "SELECT id::text FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL AND book_visible(address_book_id, $2::uuid, $3) ORDER BY org_position NULLS LAST, display_name COLLATE cmx_sort, id",
+        [orgId, actor.user.id, actor.user.role === 'admin'],
+      )
     ).rows.map((x) => x.id as string);
     const recs = ids.length ? await loadRecords<Contact>(qx as Tx, contacts as never, ids, actor) : [];
     return ids.map((id) => recs.find((c) => c.id === id)).filter((c): c is Contact => !!c);
@@ -129,8 +134,16 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     return withTx(db, async (tx) => {
       const org = (await tx.query('SELECT kind, deleted_at FROM contact WHERE id = $1 FOR UPDATE', [orgId])).rows[0];
       if (!org || org.deleted_at) throw new ApiError('not_found', 'Organisation nicht gefunden.');
+      await checkRowAccess(tx, contacts as never, orgId, actor, 'write');
       if (org.kind !== 'organization') throw new ApiError('validation', 'Ansprechpartner lassen sich nur einer Organisation zuordnen.');
-      const cur = (await tx.query("SELECT id::text, org_position FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL ORDER BY id FOR UPDATE", [orgId])).rows as { id: string; org_position: number | null }[];
+      // nur sichtbare Personen: fremde private Ansprechpartner bleiben unberührt
+      const cur = (
+        await tx.query("SELECT id::text, org_position FROM contact WHERE organization_id = $1 AND kind = 'person' AND deleted_at IS NULL AND book_visible(address_book_id, $2::uuid, $3) ORDER BY id FOR UPDATE", [
+          orgId,
+          actor.user.id,
+          actor.user.role === 'admin',
+        ])
+      ).rows as { id: string; org_position: number | null }[];
       const people = want.length ? (await tx.query(`SELECT id::text, kind, deleted_at, organization_id::text AS org, ${contactNameSql('t')} AS name FROM contact t WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [want])).rows : [];
       const errs: FieldError[] = [];
       want.forEach((id, i) => {
@@ -139,6 +152,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
         else if (p.kind !== 'person') errs.push({ field: `personIds.${i}`, message: `„${p.name}“ ist keine Person.` });
       });
       if (errs.length) throw new ApiError('validation', 'Ansprechpartner ungültig.', errs);
+      for (const pid of want) await checkRowAccess(tx, contacts as never, pid, actor, 'write');
       const linked: string[] = [];
       const unlinked: string[] = [];
       for (const [i, id] of want.entries()) {
@@ -193,6 +207,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     return withTx(db, async (tx) => {
       const both = await tx.query('SELECT id::text, deleted_at FROM contact WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [[keepId, removeId]]);
       if (both.rowCount !== 2 || both.rows.some((x) => x.deleted_at)) throw new ApiError('not_found', 'Einer der Kontakte ist nicht mehr vorhanden.');
+      for (const cid of [keepId, removeId]) await checkRowAccess(tx, contacts as never, cid, actor, 'write');
       // Untergeordnete Einträge aus B bekommen neue IDs (B behält seine eigenen bis zur endgültigen Löschung)
       const data = body.data as Record<string, unknown>;
       const owned = new Set(

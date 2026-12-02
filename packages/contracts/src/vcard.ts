@@ -13,6 +13,13 @@ export interface VCardOptions {
   photo?: { mime: string; base64: string } | null;
   /** Zeitstempel REV (ISO), Standard: updatedAt des Kontakts */
   rev?: string;
+  /** UID der Karte (Abgleich: in Stalwart angelegte Kontakte behalten ihre UID), Standard urn:uuid:<id> */
+  uid?: string;
+  /**
+   * Adressbuch-Abgleich (1.12): nur gemeinsame Standardinhalte – ohne CMX-Geschäftsfelder (Kundennummer, MWST),
+   * ohne Foto, ohne REV und ohne Kanäle „Sonstige“ (NOTE bleibt dem Gegenüber überlassen).
+   */
+  sync?: boolean;
 }
 
 /** Text gemäss RFC 6350 3.4 maskieren. */
@@ -93,7 +100,7 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
   const isOrg = c.kind === 'organization';
   const fn = (isOrg ? c.companyName || c.displayName : c.displayName || [c.firstName, c.lastName].filter(Boolean).join(' ')) || 'Kontakt';
-  const lines: string[] = ['BEGIN:VCARD', 'VERSION:4.0', `UID:urn:uuid:${c.id}`, `KIND:${isOrg ? 'org' : 'individual'}`, `FN:${esc(fn)}`];
+  const lines: string[] = ['BEGIN:VCARD', 'VERSION:4.0', `UID:${esc(o.uid ?? `urn:uuid:${c.id}`)}`, `KIND:${isOrg ? 'org' : 'individual'}`, `FN:${esc(fn)}`];
   const first = isOrg ? p?.firstName ?? '' : c.firstName || p?.firstName || '';
   const last = isOrg ? p?.lastName ?? '' : c.lastName || p?.lastName || '';
   const prefix = p?.salutationId ? o.lookupLabel(p.salutationId) : '';
@@ -105,6 +112,7 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
   if (p?.birthday) lines.push(`BDAY:${p.birthday.replace(/-/g, '')}`);
   if (c.foundedOn) lines.push(`ANNIVERSARY:${c.foundedOn.replace(/-/g, '')}`);
   for (const person of c.persons) for (const ch of person.channels) {
+    if (o.sync && ch.type === 'other') continue;
     const l = channelLine(ch);
     if (l) lines.push(l);
   }
@@ -115,10 +123,12 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
   }
   const cats = c.categoryIds.map((id) => o.lookupLabel(id)).filter(Boolean);
   if (cats.length) lines.push(`CATEGORIES:${cats.map(esc).join(',')}`);
-  if (c.customerNumber) lines.push(`X-CMX-CUSTOMER-NUMBER:${esc(c.customerNumber)}`);
-  if (c.vatNumber) lines.push(`X-CMX-VAT-NUMBER:${esc(c.vatNumber)}`);
-  if (o.photo) lines.push(`PHOTO:data:${o.photo.mime};base64,${o.photo.base64}`);
-  lines.push(`REV:${(o.rev ?? c.updatedAt).replace(/\.\d{3}/, '').replace(/[-:]/g, '')}`);
+  if (!o.sync) {
+    if (c.customerNumber) lines.push(`X-CMX-CUSTOMER-NUMBER:${esc(c.customerNumber)}`);
+    if (c.vatNumber) lines.push(`X-CMX-VAT-NUMBER:${esc(c.vatNumber)}`);
+    if (o.photo) lines.push(`PHOTO:data:${o.photo.mime};base64,${o.photo.base64}`);
+    lines.push(`REV:${(o.rev ?? c.updatedAt).replace(/\.\d{3}/, '').replace(/[-:]/g, '')}`);
+  }
   lines.push('END:VCARD');
   return lines.map(foldLine).join('\r\n') + '\r\n';
 }

@@ -8,6 +8,7 @@ import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
+import { startAddressSyncWorker } from './dav/address-sync';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -43,10 +44,13 @@ async function main(): Promise<void> {
   const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes }, (m) => console.log(m));
   // Adressverzeichnis (swisstopo) monatlich aktualisieren
   const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
+  // 1.12 Adressbücher mit Stalwart abgleichen (CardDAV)
+  const stopDav = config.env === 'test' || process.env.CMX_CARDDAV_WORKER === '0' ? () => undefined : startAddressSyncWorker(db, ring, (m) => console.log(m));
   const stop = () => {
     stopWorker();
     stopInbox();
     stopGeo();
+    stopDav();
     server.close(() => void db.end().then(() => process.exit(0)));
     setTimeout(() => process.exit(1), 10_000).unref();
   };

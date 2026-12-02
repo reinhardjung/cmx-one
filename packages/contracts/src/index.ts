@@ -24,3 +24,4 @@ export * from './ticket-mail';
 export * from './dashboard-info';
 export * from './geo';
 export * from './wordpress';
+export * from './address-books';

@@ -96,6 +96,8 @@ export interface DbState {
   groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
+  /** 1.12 Adressbücher (Mock): Abgleich mit Stalwart nur simuliert, ohne Passwort */
+  addressBooks?: MockAddressBook[];
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
@@ -105,6 +107,10 @@ export interface DbState {
   credentialSecrets: Record<string, string>;
   backup: BackupOverview;
 }
+
+export type MockAddressBook = Omit<import('@cmx/contracts').AddressBook, 'contactCount' | 'canManage' | 'sync'> & {
+  sync: Omit<import('@cmx/contracts').AddressBookSync, 'conflicts' | 'failed'> | null;
+};
 
 const clone = <T,>(v: T): T => structuredClone(v);
 

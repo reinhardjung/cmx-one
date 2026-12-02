@@ -23,6 +23,9 @@ const env = {
   CMX_GEOCODING_URL: 'http://127.0.0.1:9',
   CMX_ADDRESS_SOURCE_URL: 'http://127.0.0.1:9/addresses.zip',
   CMX_MAP_TILE_URL: 'http://127.0.0.1:9/{z}/{x}/{y}.jpeg',
+  // 1.12 Stalwart-Abgleich: lokaler CardDAV-Ersatz im Test (http), kein Hintergrundlauf neben „Jetzt abgleichen“
+  CMX_DAV_ALLOW_HTTP: '1',
+  CMX_CARDDAV_WORKER: '0',
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

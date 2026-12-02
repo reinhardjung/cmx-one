@@ -4,6 +4,7 @@ import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
+import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
@@ -17,7 +18,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'mailbox';
+export type SettingsTab = 'general' | 'addressBooks' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'mailbox';
 
 export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
   const { settings, updateSettings } = useApp();
@@ -82,6 +83,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         onChange={setTab}
         tabs={[
           { key: 'general', label: 'Allgemein' },
+          { key: 'addressBooks', label: 'Adressbücher' },
           { key: 'contacts', label: 'Zusatzfelder Kontakte' },
           { key: 'articles', label: 'Artikel' },
           { key: 'banks', label: 'Banken' },
@@ -117,6 +119,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           </div>
         ) : tab === 'mailbox' ? (
           <MailboxPanel />
+        ) : tab === 'addressBooks' ? (
+          <AddressBooksPanel />
         ) : tab === 'banks' ? (
           <BankAccountsManager compact />
         ) : tab === 'receipts' ? (

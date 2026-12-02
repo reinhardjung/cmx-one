@@ -6,6 +6,7 @@ import type { ServerConfig } from './config';
 import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
+import { registerAddressBookRoutes } from './routes/address-books';
 import { registerAuthRoutes } from './routes/auth';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
@@ -50,6 +51,7 @@ export function createApp(deps: AppDeps) {
   registerDashboardInfoRoutes(router, deps);
   registerGeoRoutes(router, deps);
   registerWordPressRoutes(router, deps);
+  registerAddressBookRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

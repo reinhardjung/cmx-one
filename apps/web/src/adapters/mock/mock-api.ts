@@ -155,8 +155,13 @@ import {
   COMMENT_MODULE,
   type RecordComment,
   isWordPress,
+  DEFAULT_ADDRESS_BOOK_ID,
+  addressBookIssues,
+  davCollectionUrl,
+  syncInputIssues,
+  type AddressBook,
 } from '@cmx/contracts';
-import { MockDb, type Collections, type DbState } from './db';
+import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
 import { simulatedWpStatus } from './wordpress-sim';
@@ -434,6 +439,36 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   /* ------------------------------------------------------------------ Kontakte */
+  /* 1.12 Adressbücher: Standardbuch immer vorhanden; Sichtbarkeit wie Backend (Privat nur Eigentümer, auch nicht Administration) */
+  const mockBooks = (st: DbState): MockAddressBook[] =>
+    (st.addressBooks ??= [{ id: DEFAULT_ADDRESS_BOOK_ID, name: 'Firmenadressbuch', kind: 'global', groupId: null, ownerUserId: null, isDefault: true, version: 1, sync: null }]);
+  const bookVisible = (st: DbState, id: Id | undefined) => {
+    const b = mockBooks(st).find((x) => x.id === (id || DEFAULT_ADDRESS_BOOK_ID));
+    if (!b) return false;
+    if (b.kind === 'global') return true;
+    if (b.kind === 'private') return b.ownerUserId === user().id;
+    return user().role === 'admin' || (st.groupMembers?.[b.groupId ?? ''] ?? []).includes(user().id);
+  };
+
+  const bookOrder = (a: MockAddressBook, b: MockAddressBook) =>
+    Number(b.isDefault) - Number(a.isDefault) || ['global', 'team', 'private'].indexOf(a.kind) - ['global', 'team', 'private'].indexOf(b.kind) || a.name.localeCompare(b.name, 'de-CH');
+  const bookDto = (b: MockAddressBook): AddressBook => {
+    const manage = b.kind === 'private' ? b.ownerUserId === user().id : user().role === 'admin';
+    return {
+      ...structuredClone(b),
+      contactCount: db.state.collections.contacts.filter((c) => !c.deletedAt && (c.addressBookId || DEFAULT_ADDRESS_BOOK_ID) === b.id).length,
+      canManage: manage,
+      sync: b.sync ? { ...structuredClone(b.sync), url: manage ? b.sync.url : '', username: manage ? b.sync.username : '', conflicts: 0, failed: 0 } : null,
+    };
+  };
+  const manageable = (id: Id) => {
+    const b = mockBooks(db.state).find((x) => x.id === id && bookVisible(db.state, x.id));
+    if (!b) throw new ApiError('not_found', 'Adressbuch nicht gefunden.');
+    if (!(b.kind === 'private' ? b.ownerUserId === user().id : user().role === 'admin'))
+      throw new ApiError('forbidden', b.kind === 'private' ? 'Nur der Eigentümer verwaltet ein privates Adressbuch.' : 'Globale und Team-Adressbücher verwaltet die Administration.');
+    return b;
+  };
+
   const contactsBase = resource<Contact, Omit<Contact, keyof RecordMeta>>({
     entity: 'contact',
     coll: 'contacts',
@@ -462,6 +497,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return norm(p?.birthday);
         case 'kind':
           return c.kind === 'person' ? 'person' : 'organisation';
+        case 'addressBookId':
+          return c.addressBookId || DEFAULT_ADDRESS_BOOK_ID;
         default:
           return norm((c as unknown as AnyRecord)[key]);
       }
@@ -471,6 +508,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (c.kind === 'person' && !c.firstName.trim() && !c.lastName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Name ist erforderlich.' });
       if (c.kind === 'organization' && !c.companyName.trim() && !c.displayName.trim()) errs.push({ field: 'displayName', message: 'Firmenname ist erforderlich.' });
       if (c.kind === 'organization' && c.isMe) errs.push({ field: 'isMe', message: '„Das bin ich“ gilt nur für Personen.' });
+      if (!bookVisible(st, c.addressBookId || DEFAULT_ADDRESS_BOOK_ID)) errs.push({ field: 'addressBookId', message: 'Adressbuch existiert nicht oder ist für dich nicht sichtbar.' });
       if (c.kind === 'person' && c.isOwnCompany) errs.push({ field: 'isOwnCompany', message: '„Unsere Firma / Belegaussteller“ gilt nur für Organisationen.' });
       const others = st.collections.contacts.filter((x) => x.id !== existing?.id && !x.deletedAt);
       if (c.isOwnCompany && others.some((x) => x.isOwnCompany))
@@ -491,7 +529,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       });
       return errs;
     },
-    prepare: (c) => ({ displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }) }) as Partial<Contact>,
+    prepare: (c) => ({ displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }), addressBookId: c.addressBookId || DEFAULT_ADDRESS_BOOK_ID }) as Partial<Contact>,
+    // 1.12 Sichtbarkeit über das Adressbuch (wie Backend book_visible)
+    access: (c, st) => (bookVisible(st, c.addressBookId) ? 'manage' : null),
+    decorate: (c, st) => {
+      c.addressBookId ||= DEFAULT_ADDRESS_BOOK_ID;
+      const b = mockBooks(st).find((x) => x.id === c.addressBookId);
+      if (b?.sync) c.sync = { bookName: b.name, state: 'synced', conflict: null, error: null, syncedAt: b.sync.lastSuccessAt };
+      else delete c.sync;
+      return c;
+    },
   });
 
   /* ------------------------------------------------------------------ übrige Ressourcen */
@@ -983,7 +1030,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...contactsBase,
       async duplicates() {
         await gate('contacts.read', 'read');
-        const live = db.state.collections.contacts.filter((c) => !c.deletedAt);
+        const live = db.state.collections.contacts.filter((c) => !c.deletedAt && bookVisible(db.state, c.addressBookId));
         const groups = new Map<string, { reason: 'email' | 'name' | 'phone'; value: string; ids: Set<string> }>();
         const add = (reason: 'email' | 'name' | 'phone', value: string, id: string) => {
           if (!value) return;
@@ -2199,6 +2246,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             fileIds: [],
             customFields: [],
             responsibleUserId: user().id,
+            addressBookId: DEFAULT_ADDRESS_BOOK_ID,
           });
           created++;
         }
@@ -2277,6 +2325,96 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* Shop → Home (Frontend Edition): WordPress-Instanzen mit simulierten Messwerten */
+    addressBooks: {
+      async list() {
+        await gate('contacts.read', 'read');
+        return mockBooks(db.state).filter((b) => bookVisible(db.state, b.id)).sort(bookOrder).map(bookDto);
+      },
+      async save(id, input, expectedVersion) {
+        await gate('contacts.write', 'write');
+        const errs = addressBookIssues(input);
+        if (input.kind === 'team' && input.groupId && !db.state.lookups.some((l) => l.id === input.groupId && l.type === 'project.group')) errs.push({ field: 'groupId', message: 'Gruppe existiert nicht.' });
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const books = mockBooks(db.state);
+        if (!id) {
+          if (input.kind !== 'private' && user().role !== 'admin') throw new ApiError('forbidden', 'Globale und Team-Adressbücher legt die Administration an.');
+          const b: MockAddressBook = { id: uuid(), name: input.name.trim(), kind: input.kind, groupId: input.kind === 'team' ? input.groupId : null, ownerUserId: input.kind === 'private' ? user().id : null, isDefault: false, version: 1, sync: null };
+          books.push(b);
+          audit('address_book', b.id, 'create', `Adressbuch „${b.name}“ angelegt`);
+          db.persist();
+          return bookDto(b);
+        }
+        const b = manageable(id);
+        if (expectedVersion !== undefined && b.version !== expectedVersion) throw new ApiError('conflict', 'Das Adressbuch wurde inzwischen geändert. Bitte neu laden.');
+        if (input.kind !== b.kind) throw new ApiError('validation', 'Die Art eines Adressbuchs lässt sich nicht ändern (Sichtbarkeit aller Kontakte). Bitte ein neues Buch anlegen und Kontakte verschieben.', [{ field: 'kind', message: 'Art ist fest.' }]);
+        Object.assign(b, { name: input.name.trim(), groupId: input.kind === 'team' ? input.groupId : null, version: b.version + 1 });
+        audit('address_book', b.id, 'update', `Adressbuch „${b.name}“ geändert`);
+        db.persist();
+        return bookDto(b);
+      },
+      async remove(id, moveTo) {
+        await gate('contacts.write', 'write');
+        const b = manageable(id);
+        if (b.isDefault) throw new ApiError('validation', 'Das Standardadressbuch kann nicht gelöscht werden.');
+        if (moveTo === id) throw new ApiError('validation', 'Zielbuch muss ein anderes Adressbuch sein.');
+        const target = mockBooks(db.state).find((x) => x.id === moveTo && bookVisible(db.state, x.id));
+        if (!target) throw new ApiError('not_found', 'Zieladressbuch nicht gefunden.');
+        let n = 0;
+        for (const c of db.state.collections.contacts)
+          if ((c.addressBookId || DEFAULT_ADDRESS_BOOK_ID) === id) {
+            c.addressBookId = target.id;
+            c.version++;
+            n++;
+          }
+        db.state.addressBooks = mockBooks(db.state).filter((x) => x.id !== id);
+        audit('address_book', id, 'delete', `Adressbuch „${b.name}“ gelöscht, ${n} Kontakt(e) nach „${target.name}“ verschoben`);
+        db.persist();
+      },
+      async saveSync(id, input) {
+        await gate('contacts.write', 'write');
+        const b = manageable(id);
+        const errs = syncInputIssues(input, !!b.sync?.hasPassword);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (!input.enabled && !input.url.trim()) b.sync = null;
+        else {
+          const url = davCollectionUrl(input.url);
+          const fresh = !b.sync || b.sync.url !== url;
+          b.sync = {
+            enabled: input.enabled,
+            url,
+            username: input.username.trim(),
+            hasPassword: input.password === undefined ? !!b.sync?.hasPassword : input.password !== '',
+            state: fresh ? 'never' : b.sync!.state,
+            lastRunAt: fresh ? null : b.sync!.lastRunAt,
+            lastSuccessAt: fresh ? null : b.sync!.lastSuccessAt,
+            error: null,
+            last: fresh ? null : b.sync!.last,
+          };
+        }
+        audit('address_book', id, 'update', b.sync ? `Abgleich für „${b.name}“ ${input.enabled ? 'aktiviert' : 'gespeichert (inaktiv)'}` : `Abgleich für „${b.name}“ entfernt`);
+        db.persist();
+        return bookDto(b);
+      },
+      async testSync(id) {
+        await gate('contacts.write', 'write');
+        const b = manageable(id);
+        if (!b.sync) throw new ApiError('validation', 'Bitte zuerst CardDAV-Adresse und Zugangsdaten speichern.');
+        return { ok: true, message: 'Simulation: Verbindung in Ordnung (in der Frontend-Edition wird Stalwart nicht kontaktiert).' };
+      },
+      async runSync(id) {
+        await gate('contacts.write', 'write');
+        const b = manageable(id);
+        if (!b.sync?.enabled) throw new ApiError('validation', 'Der Abgleich ist für dieses Adressbuch nicht aktiv.');
+        const at = new Date().toISOString();
+        b.sync = { ...b.sync, state: 'ok', lastRunAt: at, lastSuccessAt: at, error: null, last: { at, pulled: 0, pushed: 0, deleted: 0, conflicts: 0, failed: 0, message: 'Simulation: keine Änderungen übertragen' } };
+        db.persist();
+        return bookDto(b);
+      },
+      async resolveConflict() {
+        await gate('contacts.write', 'write');
+        throw new ApiError('not_found', 'Kein offener Konflikt für diesen Kontakt.');
+      },
+    },
     wordpress: {
       async sites() {
         await gate('instances.read', 'read');

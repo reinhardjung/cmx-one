@@ -1678,3 +1678,89 @@ test('Entscheid 02.12.: Kopf im Editor wie in der Liste – Symbol, Titel und �
   const edAdd = (await page.getByTestId('editor-add').boundingBox())!;
   expect(Math.abs(edAdd.y - listAdd.y)).toBeLessThan(2);
 });
+
+test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart und Konfliktentscheid', async ({ page }) => {
+  const ALEX = '00000000-0003-4000-8000-000000000001';
+  const dav = BACKEND ? await (await import('../server/fake-carddav')).startFakeCardDav() : null;
+  try {
+    await boot(page, `contacts/${ALEX}?module=start`);
+    // Kontakt: Adressbuch-Kachel rechts, über den Kontaktbeziehungen
+    const side = page.getByTestId('contact-side');
+    await expect(side.getByTestId('field-address-book')).toContainText('Firmenadressbuch (Global)');
+    await expect(side).toContainText('Für alle mit Kontaktrecht sichtbar.');
+    const sideText = await side.innerText();
+    expect(sideText.indexOf('Adressbuch')).toBeLessThan(sideText.indexOf('Kontaktbeziehungen'));
+
+    // Einstellungen → Adressbücher: privates und globales Buch anlegen
+    await page.getByTestId('open-settings').click();
+    await page.getByRole('tab', { name: 'Adressbücher' }).click();
+    await expect(page.getByTestId('book-item').first()).toContainText('Firmenadressbuch');
+    for (const [name, kind] of [['Meine Kontakte', 'Privat'], ['Stalwart', 'Global']]) {
+      await page.getByTestId('book-add').click();
+      const dlg = page.getByTestId('book-dialog');
+      await dlg.getByTestId('book-name').fill(name);
+      await selectOption(page, 'book-kind', kind);
+      await dlg.getByTestId('book-save').click();
+      await expect(page.getByTestId('book-item').filter({ hasText: new RegExp(`^${name}`) })).toContainText(kind);
+    }
+    // Abgleich einrichten (Mock: simuliert; Backend: lokaler CardDAV-Ersatz, nie externe Dienste)
+    const stalwart = page.getByTestId('book-item').filter({ hasText: /^StalwartGlobal/ });
+    await stalwart.getByTestId('book-sync').click();
+    const sd = page.getByTestId('book-sync-dialog');
+    await sd.getByTestId('book-sync-url').fill(dav?.url ?? 'https://mail.example.invalid/dav/card/anna/default/');
+    await sd.getByLabel('Benutzername').fill('anna@example.invalid');
+    await sd.getByTestId('book-sync-password').fill('app-passwort');
+    await sd.getByTestId('book-sync-save').click();
+    await expect(stalwart).toContainText('Stalwart: Noch nicht abgeglichen');
+    await stalwart.getByTestId('book-test').click();
+    await expect(page.getByText('Verbindung in Ordnung').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Schliessen' }).last().click();
+
+    // Kontakt in das Buch „Stalwart“ verschieben
+    await selectOption(page, 'field-address-book', 'Stalwart (Global)');
+    await page.getByTestId('editor-save').click();
+    await expect(page.getByText('Gespeichert').first()).toBeVisible();
+    if (BACKEND) await expect(side.getByTestId('contact-sync-state')).toContainText('Wird übertragen');
+
+    // Kontaktliste: Auswahl nach Adressbuch
+    await page.getByTestId('editor-back').click();
+    await waitList(page);
+    await selectOption(page, 'address-book-filter', 'Stalwart (Global) · 1');
+    await waitList(page);
+    await expect(page.getByRole('row', { name: /Alex Sommer/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(0);
+
+    await page.getByTestId('open-settings').click();
+    await page.getByRole('tab', { name: 'Adressbücher' }).click();
+    await stalwart.getByTestId('book-run').click();
+    await expect(page.getByText('Abgleich ausgeführt').first()).toBeVisible();
+    await expect(stalwart).toContainText(BACKEND ? '1 übertragen' : 'Simulation');
+    await page.getByRole('button', { name: 'Schliessen' }).last().click();
+    if (!dav) return;
+
+    // Backend: beidseitig unterschiedlich geändert → Konflikt im Kontakt, Entscheid „Stalwart-Stand übernehmen“
+    const href = `${ALEX}.vcf`;
+    expect(dav.cards.get(href)!.card).toContain('FN:Alex Sommer');
+    await page.getByRole('row', { name: /Alex Sommer/ }).click();
+    await page.getByTestId('field-lastName').fill('Sommer-CMX');
+    await page.getByTestId('editor-save').click();
+    await expect(page.getByText('Gespeichert').first()).toBeVisible();
+    dav.put(href, dav.cards.get(href)!.card.replace(/^FN:.*$/m, 'FN:Alex Sommer-Stalwart').replace(/^N:.*$/m, 'N:Sommer-Stalwart;Alex;;;'));
+    await page.getByTestId('open-settings').click();
+    await page.getByRole('tab', { name: 'Adressbücher' }).click();
+    await stalwart.getByTestId('book-run').click();
+    await expect(stalwart).toContainText('1 Konflikt');
+    await page.getByRole('button', { name: 'Schliessen' }).last().click();
+    await page.reload();
+    const conflict = page.getByTestId('sync-conflict');
+    await expect(conflict.getByTestId('sync-conflict-local')).toContainText('Alex Sommer-CMX');
+    await expect(conflict.getByTestId('sync-conflict-remote')).toContainText('Alex Sommer-Stalwart');
+    await expect(side.getByTestId('contact-sync-state')).toContainText('Konflikt');
+    await conflict.getByTestId('sync-take-remote').click();
+    await expect(conflict).toHaveCount(0);
+    await expect(page.getByTestId('editor-title')).toHaveText('Alex Sommer-Stalwart');
+    await expect(side.getByTestId('contact-sync-state')).toContainText('Abgeglichen');
+  } finally {
+    await dav?.close();
+  }
+});

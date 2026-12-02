@@ -217,6 +217,10 @@ export interface Contact extends RecordMeta {
   fileIds: Id[];
   customFields: CustomFieldValue[];
   responsibleUserId: Id | null;
+  /** 1.12 Adressbuch (Global/Team/Privat); bestimmt, wer den Kontakt sieht. */
+  addressBookId: Id;
+  /** 1.12 Abgleichstatus mit Stalwart (nur lesend; null = Adressbuch ohne Abgleich) */
+  sync?: import('./address-books').ContactSyncInfo | null;
 }
 
 export type ContactInput = Omit<Contact, keyof RecordMeta>;
