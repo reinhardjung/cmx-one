@@ -69,6 +69,7 @@ import type { Session } from './identity';
 import type { WpSite } from './wordpress';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
+import type { AiAnalysis, AiConfig, AiTask } from './ai';
 
 /**
  * Generischer Ressourcenvertrag. REST-Abbildung (Phase 4):
@@ -142,6 +143,15 @@ export interface CmxApi {
     joinUrl(id: Id): Promise<{ url: string }>;
     /** nur geplante oder beendete Konferenzen */
     remove(id: Id): Promise<void>;
+  };
+  /** 1.14 KI-Auswertung (selbst betriebenes Ollama mit freigegebenem Qwen-Modell); nur eigene Auswertungen */
+  ai: {
+    config(): Promise<AiConfig>;
+    /** Auswertung starten; läuft im Hintergrund (state 'running'), Ergebnis über get() abfragen */
+    start(task: AiTask, targetId: Id): Promise<AiAnalysis>;
+    get(id: Id): Promise<AiAnalysis>;
+    /** letzte eigene Auswertung zu diesem Datensatz */
+    latest(task: AiTask, targetId: Id): Promise<AiAnalysis | null>;
   };
   /** 1.12 Adressbücher (Global/Team/Privat) und Abgleich mit Stalwart (CardDAV) */
   addressBooks: {

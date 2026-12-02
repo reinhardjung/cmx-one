@@ -69,6 +69,7 @@ import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
+import { AiCard } from '../shared/AiCard';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner } from './AddressBooks';
 import { startMeetingWith } from '../misc/Meetings';
 
@@ -574,6 +575,7 @@ export function ContactEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
+          {ed.record ? <AiCard task="contact" targetId={ed.record.id} /> : null}
         </div>
 
         <div className="space-y-4 xl:col-start-1 xl:col-span-2 xl:row-start-2" data-testid="contact-main">

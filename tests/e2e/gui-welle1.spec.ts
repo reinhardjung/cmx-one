@@ -1824,3 +1824,34 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
     await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz: Videokonferenz mit Alex Sommer\nOfferte bis Freitag senden');
   }
 });
+
+test('Integration 1.14: KI-Auswertung im Ticket, Kontakt und Server (Quellen getrennt von der Interpretation)', async ({ page }) => {
+  const TICKET = '00000000-000e-4000-8000-000000000001';
+  await boot(page, `tickets/${TICKET}?module=tickets`);
+  const card = page.getByTestId('ai-card');
+  await expect(card).toContainText('Selbst betriebenes Qwen');
+  await card.getByTestId('ai-start').click();
+  if (BACKEND) {
+    // Ollama ist in der Testumgebung bewusst nicht erreichbar → sichtbarer Fehler statt erfundenem Ergebnis
+    await expect(card.getByTestId('ai-failed')).toContainText('nicht erreichbar', { timeout: 20_000 });
+    await expect(card.getByTestId('ai-result')).toHaveCount(0);
+  } else {
+    await expect(card.getByTestId('ai-result')).toBeVisible({ timeout: 10_000 });
+    await expect(card.getByTestId('ai-summary')).toContainText('Simulierte Auswertung');
+    await expect(card).toContainText('Prioritätsvorschlag');
+    await expect(page.getByText('Simulierte KI')).toBeVisible();
+  }
+  // Quelleninformationen aufklappen
+  await card.getByTestId('ai-sources-toggle').click();
+  await expect(card.getByTestId('ai-sources')).toContainText('Ticket: T-000001 Zertifikat läuft ab');
+  // beim erneuten Öffnen bleibt die letzte eigene Auswertung sichtbar
+  await page.reload();
+  await expect(page.getByTestId('ai-card').getByTestId('ai-start')).toHaveText(/Neu auswerten/);
+  await expect(page.getByTestId('ai-card').getByTestId(BACKEND ? 'ai-failed' : 'ai-result')).toBeVisible();
+
+  // auch im Kontakt und im Server vorhanden (gleiche Karte in allen Modulen)
+  await boot(page, `contacts/00000000-0003-4000-8000-000000000001?module=start`);
+  await expect(page.getByTestId('ai-card').getByTestId('ai-start')).toHaveText(/Kontakt zusammenfassen/);
+  await boot(page, `servers/00000000-0007-4000-8000-000000000005?module=server`);
+  await expect(page.getByTestId('ai-card').getByTestId('ai-start')).toHaveText(/KI-Diagnose/);
+});

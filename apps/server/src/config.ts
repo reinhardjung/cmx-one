@@ -1,4 +1,4 @@
-import { meetOrigin } from '@cmx/contracts';
+import { AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -29,6 +29,19 @@ export interface ServerConfig {
   instanceKey: Buffer | null;
   /** 1.13 MiroTalk SFU: Ursprung der Installation (CMX_MEET_URL), '' = nicht eingerichtet */
   meetUrl: string;
+  /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
+  ai: AiServerConfig | null;
+}
+
+export interface AiServerConfig {
+  /** Ursprung, z. B. http://ollama:11434 (http nur intern) */
+  url: string;
+  /** freigegebenes Qwen-Modell, z. B. qwen2.5:1.5b */
+  model: string;
+  /** administrative Freigabe: SHA-256-Digest des Modells (ohne „sha256:“) */
+  digest: string;
+  /** optional: Bearer-Token für einen separaten KI-Server (nur über https) */
+  token: string;
 }
 
 export interface OidcConfig {
@@ -109,6 +122,18 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (env === 'production' && !instanceKey) throw new ConfigError('CMX_INSTANCE_KEY(_FILE) muss in Produktion gesetzt sein.');
   const meetUrl = meetOrigin(e.CMX_MEET_URL, env !== 'production');
   if (e.CMX_MEET_URL?.trim() && !meetUrl) throw new ConfigError('CMX_MEET_URL muss ein reiner https-Ursprung sein (z. B. https://meet.example.ch).');
+  let ai: AiServerConfig | null = null;
+  if (e.CMX_AI_URL?.trim()) {
+    const url = aiOrigin(e.CMX_AI_URL);
+    if (!url) throw new ConfigError('CMX_AI_URL muss ein reiner Ursprung sein (http nur intern, z. B. http://ollama:11434; sonst https).');
+    const model = (e.CMX_AI_MODEL ?? '').trim();
+    if (!AI_MODEL_RE.test(model)) throw new ConfigError('CMX_AI_MODEL muss ein getaggtes Qwen-Modell sein (z. B. qwen2.5:1.5b).');
+    const digest = (e.CMX_AI_MODEL_DIGEST ?? '').trim().replace(/^sha256:/, '').toLowerCase();
+    if (!AI_DIGEST_RE.test(digest)) throw new ConfigError('CMX_AI_MODEL_DIGEST (64 Hex-Zeichen) gibt das Modell frei; ohne Freigabe keine KI.');
+    const token = (secret(e, 'CMX_AI_TOKEN') ?? '').trim();
+    if (token && !url.startsWith('https://')) throw new ConfigError('CMX_AI_TOKEN wird nur über https gesendet.');
+    ai = { url, model, digest, token };
+  }
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -125,5 +150,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     oidc,
     instanceKey,
     meetUrl,
+    ai,
   };
 }

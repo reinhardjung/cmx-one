@@ -9,6 +9,7 @@ import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, 
 import { registerAddressBookRoutes } from './routes/address-books';
 import { registerAuthRoutes } from './routes/auth';
 import { registerMeetingRoutes } from './routes/meetings';
+import { registerAiRoutes } from './routes/ai';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerGrantRoutes } from './routes/grants';
@@ -54,6 +55,7 @@ export function createApp(deps: AppDeps) {
   registerWordPressRoutes(router, deps);
   registerAddressBookRoutes(router, deps);
   registerMeetingRoutes(router, deps);
+  registerAiRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerResourceRoutes(router, deps);

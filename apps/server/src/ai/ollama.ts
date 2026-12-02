@@ -1,0 +1,79 @@
+/**
+ * 1.14 Einziger Modelltransport zu Ollama (wie Altversion platform_assistant.Ollama): nur /api/tags und /api/chat,
+ * keine Downloads, keine Werkzeuge, keine Weiterleitungen, begrenzte Anfrage-/Antwortgrössen und Zeitbudget.
+ * Vor jeder Auswertung wird geprüft, dass das freigegebene Modell mit dem freigegebenen Digest vorhanden ist.
+ */
+import { AI_ANSWER_SCHEMA } from '@cmx/contracts';
+import type { AiServerConfig } from '../config';
+
+const MAX_REQUEST = 32 * 1024;
+const MAX_RESPONSE = 256 * 1024;
+
+export class AiError extends Error {}
+
+async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: unknown, deadline: number): Promise<Record<string, unknown>> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  if (payload && Buffer.byteLength(payload) > MAX_REQUEST) throw new AiError('Die Quellen sind zu umfangreich für die KI.');
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (payload) headers['content-type'] = 'application/json';
+  if (cfg.token && cfg.url.startsWith('https://')) headers.authorization = `Bearer ${cfg.token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.url}${path}`, { method: payload ? 'POST' : 'GET', headers, body: payload, redirect: 'manual', signal: AbortSignal.timeout(remaining) });
+  } catch (e) {
+    if ((e as Error).name === 'TimeoutError') throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
+    throw new AiError('Der lokale KI-Dienst ist nicht erreichbar.');
+  }
+  if (res.status !== 200) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new AiError(res.status === 401 || res.status === 403 ? 'Der KI-Server hat den Zugang abgelehnt.' : `Der KI-Dienst antwortet mit Status ${res.status}.`);
+  }
+  // Antwort begrenzt lesen
+  const reader = res.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE) {
+        await reader.cancel();
+        throw new AiError('Die Antwort der KI ist zu gross.');
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    if (e instanceof AiError) throw e;
+    if ((e as Error).name === 'TimeoutError') throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
+    throw new AiError('Die Verbindung zur KI wurde unterbrochen.');
+  }
+  try {
+    const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error();
+    return v as Record<string, unknown>;
+  } catch {
+    throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
+  }
+}
+
+/** Freigegebenes Modell vorhanden und Digest unverändert? (Ein Tag allein ist keine Freigabe.) */
+export async function ollamaCheck(cfg: AiServerConfig, deadline: number): Promise<void> {
+  const tags = await call(cfg, '/api/tags', undefined, deadline);
+  const models = tags.models;
+  if (!Array.isArray(models) || models.length > 1000) throw new AiError('Der Modellbestand der KI konnte nicht bestätigt werden.');
+  const m = models.find((x) => x && typeof x === 'object' && ((x as { name?: unknown }).name === cfg.model || (x as { model?: unknown }).model === cfg.model)) as { digest?: unknown } | undefined;
+  if (!m) throw new AiError(`Das freigegebene Modell ${cfg.model} ist auf dem KI-Server nicht vorhanden. Es wird nichts heruntergeladen.`);
+  const digest = typeof m.digest === 'string' ? m.digest.replace(/^sha256:/, '').toLowerCase() : '';
+  if (digest !== cfg.digest) throw new AiError('Der Modellstand stimmt nicht mit der Freigabe (CMX_AI_MODEL_DIGEST) überein.');
+}
+
+/** Eine Chat-Anfrage ohne Streaming, mit festem Antwortschema; liefert den Antworttext. */
+export async function ollamaChat(cfg: AiServerConfig, messages: { role: string; content: string }[], deadline: number): Promise<string> {
+  const r = await call(cfg, '/api/chat', { model: cfg.model, messages, stream: false, format: AI_ANSWER_SCHEMA, options: { temperature: 0, num_ctx: 8192 }, keep_alive: '10m' }, deadline);
+  const msg = r.message as { content?: unknown } | undefined;
+  if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
+  return msg.content;
+}

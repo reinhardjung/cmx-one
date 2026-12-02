@@ -28,6 +28,10 @@ const env = {
   CMX_CARDDAV_WORKER: '0',
   // 1.13 MiroTalk: unerreichbare lokale Adresse (der eingebettete Raum lädt nie einen externen Dienst)
   CMX_MEET_URL: 'http://127.0.0.1:9',
+  // 1.14 KI: unerreichbares lokales Ollama (kein Modell, kein externer Dienst) – zeigt den ehrlichen Fehlerweg
+  CMX_AI_URL: 'http://127.0.0.1:9',
+  CMX_AI_MODEL: 'qwen2.5:1.5b',
+  CMX_AI_MODEL_DIGEST: '0'.repeat(64),
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

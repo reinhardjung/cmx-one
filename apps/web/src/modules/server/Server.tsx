@@ -36,6 +36,7 @@ import { ContactCard, useContactOptions, UserField } from '../shared/fields';
 import { useModuleOverview } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { AiCard } from '../shared/AiCard';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -152,6 +153,7 @@ export function ServerEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+          {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
         </div>
       </div>
     </div>

@@ -26,3 +26,4 @@ export * from './geo';
 export * from './wordpress';
 export * from './address-books';
 export * from './meetings';
+export * from './ai';

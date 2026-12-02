@@ -47,6 +47,7 @@ import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
+import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
@@ -1022,6 +1023,7 @@ export function TicketEditor({ id }: { id: string }) {
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TicketTimingCard id={ed.record.id} version={ed.record.version} /> : null}
           <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
+          {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
         </div>
       </div>
     </div>

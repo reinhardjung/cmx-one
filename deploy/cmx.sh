@@ -9,6 +9,7 @@
 #   restore <datei>   Sicherung zurückspielen (überschreibt Datenbank und Dateiablage, mit Rückfrage)
 #   pocket-setup      (CMX_POCKETID=1) Gruppen + OIDC-Client in Pocket ID anlegen/abgleichen, Client-Secret
 #                     speichern; leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen
+#   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,6 +18,7 @@ compose() {
   if [[ "${CMX_TLS:-0}" == "1" ]]; then files+=(-f compose.tls.yaml); fi
   if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.pocketid.yaml); fi
   if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.yaml); fi
+  if [[ "${CMX_OLLAMA:-0}" == "1" ]]; then files+=(-f compose.ollama.yaml); fi
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
   if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
@@ -160,8 +162,28 @@ case "${1:-}" in
     chmod 600 secrets/oidc_client_secret
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
     ;;
+  ai-model)
+    load_env
+    [[ "${CMX_OLLAMA:-0}" == "1" ]] || { echo "Ollama im Stack ist aus: CMX_OLLAMA=1 in deploy/.env setzen (oder separaten KI-Server verwenden)." >&2; exit 1; }
+    model="${2:-qwen2.5:1.5b}"
+    [[ "$model" =~ ^qwen[0-9][A-Za-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || { echo "Nur getaggte Qwen-Modelle, z. B. qwen2.5:1.5b" >&2; exit 1; }
+    compose up -d ollama
+    compose exec -T ollama ollama pull "$model"
+    # vollständigen Digest über die App lesen (gleicher Weg wie CMX selbst)
+    digest="$(compose exec -T app node -e '
+      fetch("http://ollama:11434/api/tags").then((r) => r.json()).then((j) => {
+        const m = (j.models || []).find((x) => x.name === process.argv[1] || x.model === process.argv[1]);
+        if (!m) process.exit(2);
+        console.log(String(m.digest).replace(/^sha256:/, ""));
+      }, () => process.exit(3));' "$model")" || { echo "Modell nicht gefunden – läuft die App (deploy/cmx.sh up)?" >&2; exit 1; }
+    echo
+    echo "Modell geladen. Zur Freigabe in deploy/.env eintragen und 'deploy/cmx.sh up' ausführen:"
+    echo "  CMX_AI_URL=http://ollama:11434"
+    echo "  CMX_AI_MODEL=$model"
+    echo "  CMX_AI_MODEL_DIGEST=$digest"
+    ;;
   *)
-    sed -n '2,12p' "$0"
+    sed -n '2,13p' "$0"
     exit 1
     ;;
 esac

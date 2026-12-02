@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type ApiErrorCode, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
+import { ApiError, type AiAnalysis, type ApiErrorCode, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -316,6 +316,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       invite: (id, input) => call('POST', `/meetings/${encodeURIComponent(id)}/invite`, input),
       joinUrl: (id) => call('GET', `/meetings/${encodeURIComponent(id)}/join`),
       remove: (id) => call('DELETE', `/meetings/${encodeURIComponent(id)}`),
+    },
+    ai: {
+      config: () => call('GET', '/ai/config'),
+      start: (task, targetId) => call('POST', '/ai/analyses', { task, targetId }),
+      get: (id) => call('GET', `/ai/analyses/${encodeURIComponent(id)}`),
+      latest: async (task, targetId) => (await call<{ item: AiAnalysis | null }>('GET', `/ai/analyses/latest?task=${encodeURIComponent(task)}&targetId=${encodeURIComponent(targetId)}`)).item,
     },
     addressBooks: {
       list: () => call('GET', '/address-books'),

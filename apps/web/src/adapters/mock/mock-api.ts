@@ -4,6 +4,14 @@
  */
 import {
   addressPointIssues,
+  aiFitFacts,
+  AI_SIMILAR_MIN,
+  AI_TASK_MODULE,
+  simulatedInterpretation,
+  textSimilarity,
+  type AiAnalysis,
+  type AiSource,
+  type AiTask,
   DEFAULT_MAP_SETTINGS,
   mapSettingsIssues,
   ROUTE_PROVIDER_TEXT,
@@ -1045,6 +1053,41 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       rec.hasPassword = !!st.credentialSecrets[rec.id];
     },
   });
+
+  /* 1.14 Quellen wie Backend (vereinfacht), gelesen über die eigenen Dienste → gleiche Rechte/Sichtbarkeit */
+  async function mockAiSources(task: AiTask, targetId: Id): Promise<{ sources: AiSource[]; similar: AiAnalysis['similar'] }> {
+    if (task === 'contact') {
+      const c = await api.contacts.get(targetId);
+      const out: AiSource[] = [{ kind: 'Kontakt', title: c.kind === 'person' ? [c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName : c.companyName || c.displayName, detail: `${c.kind === 'person' ? 'Person' : 'Organisation'} · Status ${c.status}`, at: c.updatedAt }];
+      if (c.activities.length) out.push({ kind: 'Tätigkeiten', title: `Letzte ${Math.min(8, c.activities.length)} Tätigkeit(en)`, detail: c.activities.slice(0, 8).map((a) => `- ${a.date}: ${[a.service, a.product, a.info].filter(Boolean).join(' · ')}`).join('\n'), at: null });
+      if (c.notes.length) out.push({ kind: 'Notizen', title: `Letzte ${Math.min(5, c.notes.length)} Notiz(en)`, detail: c.notes.slice(0, 5).map((n) => `- ${n.date}: ${n.text}`).join('\n'), at: null });
+      return { sources: out, similar: [] };
+    }
+    if (task === 'ticket') {
+      const t = await api.tickets.get(targetId);
+      const out: AiSource[] = [{ kind: 'Ticket', title: `${t.number ? `${t.number} ` : ''}${t.subject}`, detail: t.description, at: t.createdAt }];
+      for (const c of (db.state.comments ?? []).filter((x) => x.entity === 'ticket' && x.entityId === t.id).slice(-3)) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.authorName}`, detail: c.text, at: c.createdAt });
+      const others = (await api.tickets.list({ page: 1, pageSize: 200 })).items.filter((x) => x.id !== t.id);
+      const similar = others
+        .map((x) => ({ id: x.id, title: `${x.number ? `${x.number} ` : ''}${x.subject}`, similarity: Math.round(textSimilarity(`${t.subject} ${t.description}`, `${x.subject} ${x.description}`) * 1000) / 1000 }))
+        .filter((x) => x.similarity >= AI_SIMILAR_MIN)
+        .sort((a, b) => b.similarity - a.similarity)
+        .slice(0, 5);
+      return { sources: out, similar };
+    }
+    const sv = await api.servers.get(targetId);
+    return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, sv.notes].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
+  }
+  /** simulierte Laufzeit: bei der ersten Abfrage nach dem Start abgeschlossen (unabhängig von der Uhr) */
+  function mockAiFinish(a: AiAnalysis) {
+    if (a.state !== 'running') return;
+    a.state = 'succeeded';
+    a.interpretation = simulatedInterpretation(a.task, a.facts);
+    a.facts = a.facts.map((f, i) => ({ ...f, cited: i === 0 }));
+    a.elapsedMs = 600;
+    a.finishedAt = now();
+    db.persist();
+  }
 
   const api: CmxApi & { db: MockDb } = {
     kind: 'mock',
@@ -2428,6 +2471,44 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (m.state === 'running') throw new ApiError('validation', 'Eine laufende Videokonferenz zuerst beenden.');
         db.state.meetings = meetingsOf().filter((x) => x.id !== id);
         db.persist();
+      },
+    },
+    /* 1.14 KI-Auswertung: deterministische Beispielauswertung statt Modell (deutlich als simuliert gekennzeichnet) */
+    ai: {
+      async config() {
+        await gate(null, 'read');
+        return { configured: true, model: 'qwen2.5:1.5b', simulated: true };
+      },
+      async start(task, targetId) {
+        await gate(`${AI_TASK_MODULE[task]}.read`, 'read');
+        const list = (db.state.aiAnalyses ??= []);
+        if (list.filter((x) => x.userId === user().id && x.state === 'running').length >= 2) throw new ApiError('conflict', 'Es laufen bereits zwei KI-Auswertungen. Bitte warten, bis eine abgeschlossen ist.');
+        const { sources, similar } = await mockAiSources(task, targetId);
+        const { facts, skipped } = aiFitFacts(sources);
+        if (!facts.length) throw new ApiError('validation', skipped ? 'Die Quellen enthalten Zugangsdaten und werden der KI nicht vorgelegt.' : 'Keine geeigneten Quellen für die KI vorhanden.');
+        const a: AiAnalysis & { userId: Id } = { id: uuid(), task, targetId, state: 'running', model: 'qwen2.5:1.5b', facts, interpretation: null, similar, skipped, error: '', elapsedMs: null, createdAt: now(), finishedAt: null, userId: user().id };
+        list.push(a);
+        audit(task, targetId, 'access', `KI-Auswertung mit ${facts.length} Quelle(n) (simuliert)`);
+        db.persist();
+        const { userId: _u, ...out } = a;
+        return structuredClone(out);
+      },
+      async get(id) {
+        await gate(null, 'read');
+        const a = (db.state.aiAnalyses ?? []).find((x) => x.id === id && x.userId === user().id);
+        if (!a) throw new ApiError('not_found', 'KI-Auswertung nicht gefunden.');
+        await gate(`${AI_TASK_MODULE[a.task]}.read`, 'read');
+        mockAiFinish(a);
+        const { userId: _u, ...out } = a;
+        return structuredClone(out);
+      },
+      async latest(task, targetId) {
+        await gate(`${AI_TASK_MODULE[task]}.read`, 'read');
+        const a = (db.state.aiAnalyses ?? []).filter((x) => x.userId === user().id && x.task === task && x.targetId === targetId).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+        if (!a) return null;
+        mockAiFinish(a);
+        const { userId: _u, ...out } = a;
+        return structuredClone(out);
       },
     },
     addressBooks: {

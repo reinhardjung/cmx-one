@@ -1,0 +1,19 @@
+# 1.14 KI-Auswertung: Ollama im selben Stack (aktiv mit CMX_OLLAMA=1 in deploy/.env).
+# Kein Hostport – nur die App erreicht Ollama im internen Netz (http://ollama:11434). Modelle werden nie automatisch
+# geladen: `deploy/cmx.sh ai-model qwen2.5:1.5b` lädt ein Qwen-Modell und zeigt Name + Digest zur Freigabe an.
+services:
+  ollama:
+    image: ${CMX_OLLAMA_IMAGE:-ollama/ollama:0.40.8}
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      # Modell nach Gebrauch im Speicher halten, aber nur eines gleichzeitig (KMU-Server)
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_NOPRUNE: "1"
+    volumes:
+      - ollama:/root/.ollama
+    networks: [internal]
+
+volumes:
+  ollama:

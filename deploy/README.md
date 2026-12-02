@@ -58,6 +58,16 @@ UDP/TCP-Ports `SFU_MIN_PORT`–`SFU_MAX_PORT` (Medien laufen nicht über den Pro
 persönlichen E-Mail-Versand der Benutzer (Einstellungen → Belege). Ohne `CMX_MEET_URL` lassen sich Konferenzen
 planen und Tätigkeiten erfassen; Raum und Einladungen sind dann deaktiviert.
 
+## KI-Auswertung (Ollama + Qwen)
+
+Ausschliesslich selbst betrieben, keine externen KI-Dienste. Im Stack: `CMX_OLLAMA=1` in `deploy/.env`,
+`deploy/cmx.sh up`, dann `deploy/cmx.sh ai-model qwen2.5:1.5b` – lädt das Modell (einmalig, braucht Internet) und
+zeigt `CMX_AI_URL`, `CMX_AI_MODEL` und `CMX_AI_MODEL_DIGEST` an. Erst mit diesen Werten in `deploy/.env` und einem
+weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. Ändert sich das Modell
+(gleicher Name, anderer Digest), wertet CMX nicht mehr aus, bis der neue Digest eingetragen ist. Ein separater
+KI-Server ist über `CMX_AI_URL=https://…` (optional `CMX_AI_TOKEN`) möglich; `http` nur für interne Adressen.
+Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

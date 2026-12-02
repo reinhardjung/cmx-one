@@ -79,6 +79,7 @@ export {
   LifeBuoy,
   Link,
   Bold,
+  Sparkles,
   Italic,
   ListOrdered,
   Quote,

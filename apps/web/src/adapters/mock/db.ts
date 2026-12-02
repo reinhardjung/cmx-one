@@ -98,6 +98,8 @@ export interface DbState {
   folders?: Folder[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
+  /** 1.14 KI-Auswertungen (simuliert) */
+  aiAnalyses?: (import('@cmx/contracts').AiAnalysis & { userId: string })[];
   /** 1.12 Adressbücher (Mock): Abgleich mit Stalwart nur simuliert, ohne Passwort */
   addressBooks?: MockAddressBook[];
   counters: { inventory: number; receipt: Record<string, number> };
