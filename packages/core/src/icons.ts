@@ -113,6 +113,7 @@ export {
   Save,
   Search,
   Server,
+  Siren,
   ServerCog,
   Settings,
   Share2,

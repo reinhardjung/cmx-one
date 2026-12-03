@@ -1,5 +1,6 @@
 import type { VaultE2ESetup } from './vault-e2e';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
+import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings } from './geo';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
@@ -214,6 +215,18 @@ export interface CmxApi {
     send(input: SmsSendInput): Promise<SmsMessage>;
     /** Postausgang: Administration alle, sonst eigene (neueste zuerst, höchstens 200) */
     outbox(): Promise<SmsMessage[]>;
+  };
+  /** 8.5 Alarmierung: Systemalarme als Tickets, Alarmempfänger (nur Administration) */
+  alarms: {
+    settings(): Promise<AlarmSettings>;
+    saveSettings(input: AlarmSettingsInput): Promise<AlarmSettings>;
+    /** Testnachricht an den Alarmempfänger (höchstens alle 30 s je Kanal) */
+    test(channel: 'email' | 'sms'): Promise<{ state: AlarmDeliveryState; error: string | null }>;
+    keys(): Promise<AlarmKey[]>;
+    /** Schlüssel wird nur hier einmal geliefert */
+    createKey(label: string, source: AlarmSource): Promise<{ item: AlarmKey; key: string }>;
+    revokeKey(id: Id): Promise<void>;
+    incidents(): Promise<AlarmIncident[]>;
   };
   /** 6.4 Anwendungspasswörter für den WebDAV-Zugang (eigene; Passwort nur bei der Erstellung) */
   appPasswords: {

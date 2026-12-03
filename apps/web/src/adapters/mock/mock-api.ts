@@ -4,6 +4,9 @@
  */
 import {
   PLAYABLE_VIDEO,
+  smsNumber,
+  isAlarmSource,
+  SMS_NUMBER_RE,
   smsSendIssues,
   smsSettingsIssues,
   textSnippet,
@@ -314,6 +317,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return set('failed', '', e instanceof TextExtractionError ? e.message : 'Dokument konnte nicht sicher verarbeitet werden.');
     }
   }
+  const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -1574,6 +1578,69 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.read', 'read');
         const admin = user().role === 'admin';
         return structuredClone(smsState().messages.filter((m) => admin || m.userId === user().id).slice(0, 200).map(({ key: _k, userId: _u, ...m }) => m));
+      },
+    },
+    /* 8.5 Alarmierung (simuliert): Regeln wie Backend; Monitoring-Eingang nur mit Server */
+    alarms: {
+      async settings() {
+        await gate('settings.manage', 'read');
+        return structuredClone(alarmState().settings);
+      },
+      async saveSettings(input) {
+        await gate('settings.manage', 'write');
+        const st = alarmState();
+        const email = input.email.trim();
+        const phone = input.phone.trim() ? (smsNumber(input.phone) ?? input.phone.trim()) : '';
+        const errs: FieldError[] = [];
+        if (email && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) errs.push({ field: 'email', message: 'Bitte eine gültige E-Mail-Adresse eingeben.' });
+        if (phone && !SMS_NUMBER_RE.test(phone)) errs.push({ field: 'phone', message: 'Mobiltelefonnummer im internationalen Format eingeben, z. B. +41791234567.' });
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (st.settings.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Alarm-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        st.settings = { email, phone, mailSenderName: user().displayName, version: st.settings.version + 1 };
+        audit('settings', '00000000-0000-0000-0000-000000000002', 'update', 'Alarmempfänger gespeichert');
+        db.persist();
+        return structuredClone(st.settings);
+      },
+      async test(channel) {
+        await gate('settings.manage', 'write');
+        const st = alarmState();
+        const last = st.lastTest?.[channel] ?? 0;
+        if (Date.now() - last < 30_000) throw new ApiError('conflict', 'Bitte 30 Sekunden bis zum nächsten Test warten.');
+        (st.lastTest ??= {})[channel] = Date.now();
+        const recipient = channel === 'email' ? st.settings.email : st.settings.phone;
+        if (!recipient) return { state: 'not_configured' as const, error: channel === 'email' ? 'Kein E-Mail-Empfänger hinterlegt.' : 'Keine Mobilnummer hinterlegt.' };
+        if (channel === 'sms' && !smsState().settings.configured) return { state: 'not_configured' as const, error: 'SMS ist nicht eingerichtet (Einstellungen → SMS).' };
+        return { state: 'accepted' as const, error: null };
+      },
+      async keys() {
+        await gate('settings.manage', 'read');
+        return structuredClone(alarmState().keys);
+      },
+      async createKey(label, source) {
+        await gate('settings.manage', 'write');
+        const clean = label.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+        if (!clean || clean.length > 80) throw new ApiError('validation', 'Bezeichnung (1–80 Zeichen) ist erforderlich.', [{ field: 'label', message: 'Bezeichnung ist erforderlich.' }]);
+        if (!isAlarmSource(source)) throw new ApiError('validation', 'Unbekannte Quelle.', [{ field: 'source', message: 'Unbekannte Quelle.' }]);
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        const key = `cmxa_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+        const item = { id: uuid(), label: clean, source, createdAt: now(), lastUsedAt: null };
+        alarmState().keys.unshift(item);
+        audit('alarm_key', item.id, 'create', `Alarm-Schlüssel „${clean}“ (${source}) erstellt`);
+        db.persist();
+        return { item: structuredClone(item), key };
+      },
+      async revokeKey(id) {
+        await gate('settings.manage', 'write');
+        const st = alarmState();
+        const k = st.keys.find((x) => x.id === id);
+        if (!k) throw new ApiError('not_found', 'Alarm-Schlüssel nicht gefunden.');
+        st.keys = st.keys.filter((x) => x.id !== id);
+        audit('alarm_key', id, 'delete', `Alarm-Schlüssel „${k.label}“ widerrufen`);
+        db.persist();
+      },
+      async incidents() {
+        await gate('settings.manage', 'read');
+        return [];
       },
     },
     /* 6.4 Anwendungspasswörter (simuliert): Passwort nur bei der Erstellung, WebDAV selbst nur mit Server */

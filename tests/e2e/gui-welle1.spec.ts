@@ -1857,6 +1857,7 @@ test('Integration 1.14: KI-Auswertung im Ticket, Kontakt und Server (Quellen get
 });
 
 test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen“ mit QR-Code auf der offenen Rechnung', async ({ page }) => {
+  test.slow(); // erzeugt zwei Beleg-PDFs (allein ~25 s), unter Last sonst über dem Zeitlimit
   await boot(page, 'dashboard?module=start');
   const openPrint = async () => {
     await page.getByTestId('open-settings').click();
@@ -2080,4 +2081,43 @@ test('Integration 8.5: SMS – SMSly einrichten, Zugang prüfen, aus dem Kontakt
   await page.getByRole('tab', { name: 'SMS' }).click();
   await expect(page.getByTestId('sms-outbox-item').first()).toContainText('+41791234567');
   await expect(page.getByTestId('sms-outbox-item').first()).toContainText(BACKEND ? 'Status unklar' : 'Vom Anbieter angenommen');
+});
+
+test('Integration 8.5: Alarmierung – Empfänger, Alarm-Schlüssel einmal anzeigen, Systemalarm wird Ticket „[System]“', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'SMS und Alarmierung' }).click();
+  const box = page.getByTestId('alarm-settings');
+  await box.getByTestId('alarm-email').fill('alarm@example.invalid');
+  await box.getByTestId('alarm-phone').fill('079 123 45 67');
+  await box.getByTestId('alarm-save').click();
+  await expect(page.getByText('Alarmempfänger gespeichert').last()).toBeVisible();
+  await expect(box.getByTestId('alarm-phone')).toHaveValue('+41791234567');
+  // Alarm-Schlüssel für eigene Prüfungen
+  const keys = page.getByTestId('alarm-keys');
+  await keys.getByTestId('alarm-key-label').fill('Eigene Prüfung');
+  await selectOption(page, 'alarm-key-source', 'System (eigene Prüfungen)');
+  await keys.getByTestId('alarm-key-create').click();
+  await expect(keys.getByTestId('alarm-key-url')).toHaveText(/\/api\/v1\/monitoring\/system$/);
+  const key = (await keys.getByTestId('alarm-key-value').textContent())!;
+  expect(key).toMatch(/^cmxa_/);
+  await expect(keys.getByTestId('alarm-key-item').filter({ hasText: 'Eigene Prüfung' })).toContainText('noch nie verwendet');
+  if (BACKEND) {
+    // echter Eingang: Systemalarm → Ticket „[System] …“, sichtbar unter „Letzte Vorfälle“
+    const r = await page.request.post('/api/v1/monitoring/system', { headers: { Authorization: `Bearer ${key}` }, data: { schema: 1, event_id: 'e2e-1', incident_key: 'disk:root', summary: 'Speicher fast voll', message: '95 % belegt', state: 'firing', severity: 'warning' } });
+    expect(r.status()).toBe(200);
+    await page.getByTestId('settings-dialog').getByRole('button', { name: 'Schliessen', exact: true }).click();
+    await page.getByTestId('open-settings').click();
+    await page.getByRole('tab', { name: 'SMS und Alarmierung' }).click();
+    const inc = page.getByTestId('alarm-incident').first();
+    await expect(inc).toContainText('Speicher fast voll');
+    await expect(inc).toContainText('Aktiv');
+    await inc.getByRole('link').click();
+    await expect(page.getByRole('heading', { name: /\[System\] Speicher fast voll/ })).toBeVisible();
+    return;
+  }
+  // widerrufen
+  await keys.getByTestId('alarm-key-item').filter({ hasText: 'Eigene Prüfung' }).getByTestId('alarm-key-revoke').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(keys.getByTestId('alarm-key-item')).toHaveCount(0);
 });

@@ -80,6 +80,12 @@ einem Anwendungspasswort aus „WebDAV-Zugang“ (Werkzeugleiste der Dateiseiten
 dort nicht. Ein vorgeschalteter Proxy muss die Methoden PROPFIND, PROPPATCH, MKCOL, COPY, MOVE, LOCK und UNLOCK
 durchlassen und den Header `Authorization` weitergeben.
 
+## Alarmierung
+
+Monitoring-Werkzeuge melden an `https://<domain>/api/v1/monitoring/<quelle>` (`system`, `uptime-kuma`, `beszel`,
+`wazuh`, `crowdsec`, `kopia`, `cmx-guard`) mit `Authorization: Bearer <Alarm-Schlüssel>`. Schlüssel, Alarmempfänger
+und Testversand unter Einstellungen → SMS und Alarmierung. Jeder aktive Vorfall wird ein Ticket „[System] …“.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

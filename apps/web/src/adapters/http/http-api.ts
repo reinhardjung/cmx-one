@@ -211,6 +211,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       send: (input) => call('POST', '/sms/send', input),
       outbox: () => call('GET', '/sms/outbox'),
     },
+    alarms: {
+      settings: () => call('GET', '/alarms/settings'),
+      saveSettings: (input) => call('PUT', '/alarms/settings', input),
+      test: (channel) => call('POST', '/alarms/test', { channel }),
+      keys: () => call('GET', '/alarms/keys'),
+      createKey: (label, source) => call('POST', '/alarms/keys', { label, source }),
+      revokeKey: (id) => call('DELETE', `/alarms/keys/${encodeURIComponent(id)}`),
+      incidents: () => call('GET', '/alarms/incidents'),
+    },
     appPasswords: {
       list: () => call('GET', '/me/app-passwords'),
       create: (label) => call('POST', '/me/app-passwords', { label }),

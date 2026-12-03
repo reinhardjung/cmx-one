@@ -394,6 +394,26 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('8.5 Alarmierung (Altversion Alarmempfänger, Monitoring-Schlüssel)', () => {
+    it('Empfänger prüfen und normalisieren, Schlüssel einmal sichtbar, widerrufen, Test ohne Empfänger', async () => {
+      const s0 = await api.alarms.settings();
+      expect(await code(api.alarms.saveSettings({ email: 'kein-mail', phone: '', expectedVersion: s0.version }))).toBe('validation');
+      const s1 = await api.alarms.saveSettings({ email: 'alarm@example.invalid', phone: '079 123 45 67', expectedVersion: s0.version });
+      expect(s1).toMatchObject({ email: 'alarm@example.invalid', phone: '+41791234567', version: s0.version + 1 });
+      expect(await code(api.alarms.saveSettings({ email: '', phone: '', expectedVersion: s0.version }))).toBe('conflict');
+      const s2 = await api.alarms.saveSettings({ email: '', phone: '', expectedVersion: s1.version });
+      expect(await api.alarms.test('email')).toMatchObject({ state: 'not_configured' });
+      void s2;
+      const r = await api.alarms.createKey('Kuma', 'uptime-kuma');
+      expect(r.key).toMatch(/^cmxa_[A-Za-z0-9_-]{40,}$/);
+      expect(JSON.stringify(await api.alarms.keys())).not.toContain(r.key);
+      expect(await code(api.alarms.createKey('X', 'unbekannt' as never))).toBe('validation');
+      await api.alarms.revokeKey(r.item.id);
+      expect((await api.alarms.keys()).some((k) => k.id === r.item.id)).toBe(false);
+      expect(Array.isArray(await api.alarms.incidents())).toBe(true);
+    });
+  });
+
   describe('6.4 Anwendungspasswörter für WebDAV (Altversion CMX Files)', () => {
     it('erstellen (Passwort nur einmal), auflisten ohne Passwort, widerrufen', async () => {
       const before = (await api.appPasswords.list()).length;

@@ -19,8 +19,8 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
-| SMS (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang, Tätigkeit „SMS“ |
-| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 Alarmierung und RustDesk, Kopia-Sicherung |
+| SMS und Alarmierung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS |
+| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 RustDesk, Kopia-Sicherung |
 
 Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6) und SMSly (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
