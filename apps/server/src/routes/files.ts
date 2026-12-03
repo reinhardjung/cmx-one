@@ -1,7 +1,7 @@
-import { ApiError, type FileArea, type FileRecord, type Folder } from '@cmx/contracts';
+import { ApiError, type FileArea, type FileRecord, type FileRevision, type Folder } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -31,6 +31,95 @@ export function sanitizeFileName(raw: string): string {
   return name;
 }
 
+
+/** Request-Body mit Grössenlimit und SHA-256 in eine temporäre Datei streamen (Schlüssel serverseitig erzeugt). */
+export async function receiveObject(body: NodeJS.ReadableStream, name: string, config: { storageDir: string; maxUploadBytes: number }) {
+  const key = randomUUID();
+  const tmpDir = join(config.storageDir, 'tmp');
+  await mkdir(tmpDir, { recursive: true });
+  const tmp = join(tmpDir, key);
+  const hash = createHash('sha256');
+  let size = 0;
+  const tooBig = () => new ApiError('validation', `${name}: Datei ist grösser als ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.`);
+  const guard = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      size += chunk.length;
+      if (size > config.maxUploadBytes) return cb(tooBig());
+      hash.update(chunk);
+      cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(body, guard, createWriteStream(tmp, { flags: 'wx', mode: 0o600 }));
+  } catch (e) {
+    await rm(tmp, { force: true });
+    if (e instanceof ApiError) throw e;
+    throw new ApiError('unavailable', 'Upload abgebrochen.');
+  }
+  return { key, tmp, size, sha256: hash.digest() };
+}
+
+/** Temporäre Datei an ihren endgültigen Objektpfad verschieben. */
+export async function placeObject(storageDir: string, tmp: string, key: string) {
+  await mkdir(join(storageDir, 'objects', key.slice(0, 2)), { recursive: true });
+  await rename(tmp, objectPath(storageDir, key));
+}
+
+const INLINE_MIME = /^(image\/(png|jpe?g|gif|webp|avif)|video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp4|ogg|webm|wav|x-wav|flac|aac))$/;
+/** 6.4 Höchstens so viele frühere Versionen je Datei; ältere werden endgültig entfernt. */
+export const MAX_FILE_REVISIONS = 20;
+
+/** Einfacher „Range: bytes=a-b“ (ein Bereich, RFC 9110); ungültig → null, nicht erfüllbar → 'unsatisfiable'. */
+export function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | 'unsatisfiable' {
+  if (!header) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (!n) return 'unsatisfiable';
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    if (start >= size) return 'unsatisfiable';
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+    if (end < start) return null;
+  }
+  if (start >= size || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return 'unsatisfiable';
+  return { start, end };
+}
+
+/** Objekt als Download bzw. inline (Bilder, Videos, Audio) mit Range-Unterstützung ausliefern. */
+export async function serveObject(storageDir: string, key: string, meta: { name: string; mimeType: string; sizeBytes: number }, rangeHeader: string | undefined, forceDownload = false): Promise<RawResponse> {
+  const path = objectPath(storageDir, key);
+  const st = await stat(path).catch(() => {
+    throw new ApiError('not_found', 'Dateiinhalt fehlt im Speicher.');
+  });
+  const size = st.size;
+  const inline = !forceDownload && INLINE_MIME.test(meta.mimeType);
+  const headers: Record<string, string> = {
+    'Content-Type': inline ? meta.mimeType : 'application/octet-stream',
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+    'Cache-Control': 'private, no-store',
+    'Accept-Ranges': 'bytes',
+    // Direkt geöffnete Inhalte laufen ohne Skripte und ohne Zugriff auf CMX
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+  };
+  const range = parseRange(rangeHeader, size);
+  if (range === 'unsatisfiable') return new RawResponse(416, { ...headers, 'Content-Range': `bytes */${size}` }, null);
+  if (range) {
+    return new RawResponse(206, { ...headers, 'Content-Length': String(range.end - range.start + 1), 'Content-Range': `bytes ${range.start}-${range.end}/${size}` }, createReadStream(path, { start: range.start, end: range.end }));
+  }
+  return new RawResponse(200, { ...headers, 'Content-Length': String(size) }, createReadStream(path));
+}
+
+const IF_MATCH = (h: string | string[] | undefined) => {
+  const v = String(Array.isArray(h) ? h[0] : (h ?? '')).replace(/^W\//, '').replace(/"/g, '').trim();
+  return /^\d{1,9}$/.test(v) ? Number(v) : null;
+};
+
 export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
   r.post('/api/v1/files/upload', async (req) => {
     const actor = actorOf(req);
@@ -56,27 +145,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     if (tagIds.some((t) => !UUID_RE.test(t))) throw new ApiError('validation', 'Ungültiger Tag.');
 
     // Streamen mit Grössenlimit und Prüfsumme; erst nach erfolgreicher DB-Transaktion an den Zielort verschieben
-    const key = randomUUID();
-    const tmpDir = join(config.storageDir, 'tmp');
-    await mkdir(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, key);
-    const hash = createHash('sha256');
-    let size = 0;
-    const guard = new Transform({
-      transform(chunk: Buffer, _enc, cb) {
-        size += chunk.length;
-        if (size > config.maxUploadBytes) return cb(new ApiError('validation', `${name}: Datei ist grösser als ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.`));
-        hash.update(chunk);
-        cb(null, chunk);
-      },
-    });
-    try {
-      await pipeline(req.raw, guard, createWriteStream(tmp, { flags: 'wx', mode: 0o600 }));
-    } catch (e) {
-      await rm(tmp, { force: true });
-      if (e instanceof ApiError) throw e;
-      throw new ApiError('unavailable', 'Upload abgebrochen.');
-    }
+    const { key, tmp, size, sha256 } = await receiveObject(req.raw, name, config);
     const final = objectPath(config.storageDir, key);
     try {
       const rec = await withTx(db, async (tx) => {
@@ -90,13 +159,12 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
         await tx.query(
           `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
-          [id, name, mime, size, hash.digest(), key, area, folderId, actor.user.id],
+          [id, name, mime, size, sha256, key, area, folderId, actor.user.id],
         );
         for (const t of new Set(tagIds)) await tx.query('INSERT INTO file_tag (file_id, lookup_id) VALUES ($1, $2)', [id, t]);
         if (links.length) await writeFileLinks(tx, id, links);
         await audit(tx, actor, 'file', id, 'create', `${name} hochgeladen`);
-        await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
-        await rename(tmp, final);
+        await placeObject(config.storageDir, tmp, key);
         const [f] = await loadRecords<FileRecord>(tx, files as never, [id], actor);
         return f;
       });
@@ -188,28 +256,139 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     });
   });
 
+  const fileId = (raw: string | undefined) => {
+    if (!raw || !UUID_RE.test(raw)) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    return raw.toLowerCase();
+  };
+  const revNo = (raw: string | undefined) => {
+    if (!raw || !/^\d{1,9}$/.test(raw)) throw new ApiError('not_found', 'Version nicht gefunden.');
+    return Number(raw);
+  };
+  const rangeOf = (req: { raw: { headers: Record<string, string | string[] | undefined> } }) => {
+    const h = req.raw.headers.range;
+    return Array.isArray(h) ? h[0] : h;
+  };
+
   r.get('/api/v1/files/:id/content', async (req) => {
-    const actor = actorOf(req);
-    requirePerm(actor, 'files.read');
-    const id = req.params.id!;
-    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    requirePerm(actorOf(req), 'files.read');
+    const id = fileId(req.params.id);
     const row = (await db.query('SELECT name, mime_type, size_bytes, storage_key FROM file WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
     if (!row) throw new ApiError('not_found', 'Datei nicht gefunden.');
-    const path = objectPath(config.storageDir, row.storage_key);
-    await stat(path).catch(() => {
-      throw new ApiError('not_found', 'Dateiinhalt fehlt im Speicher.');
+    return serveObject(config.storageDir, row.storage_key, { name: row.name, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes) }, rangeOf(req), req.query.get('download') === '1');
+  });
+
+  /** Ersetzt den Inhalt (neue Version) bzw. stellt einen früheren Inhalt wieder her – immer in einer Transaktion. */
+  async function newRevision(actor: ReturnType<typeof actorOf>, id: string, expectedVersion: number, next: { key: string; mime: string | null; size: number; sha256: Buffer }, summary: (n: number) => string) {
+    const outcome = await withTx(db, async (tx) => {
+      const cur = (await tx.query('SELECT * FROM file WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0];
+      if (!cur) throw new ApiError('not_found', 'Datei nicht gefunden.');
+      if (cur.version !== expectedVersion) throw new ApiError('conflict', `„${cur.name}“ wurde inzwischen geändert. Bitte neu laden und erneut versuchen.`);
+      if (Buffer.compare(cur.sha256, next.sha256) === 0) return { unchanged: true, removed: [] as string[] };
+      const since = (await tx.query('SELECT replaced_at, replaced_by FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT 1', [id])).rows[0];
+      await tx.query(
+        `INSERT INTO file_revision (file_id, revision, mime_type, size_bytes, sha256, storage_key, created_at, created_by, replaced_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, cur.revision, cur.mime_type, cur.size_bytes, cur.sha256, cur.storage_key, since?.replaced_at ?? cur.uploaded_at, since ? since.replaced_by : cur.created_by, actor.user.id],
+      );
+      await tx.query(
+        'UPDATE file SET storage_key = $2, mime_type = $3, size_bytes = $4, sha256 = $5, revision = revision + 1, version = version + 1, modified_at = now(), updated_at = now(), updated_by = $6 WHERE id = $1',
+        [id, next.key, next.mime ?? cur.mime_type, next.size, next.sha256, actor.user.id],
+      );
+      // Älteste Versionen über der Grenze endgültig entfernen (Inhalt nach erfolgreicher Transaktion)
+      const removed = (
+        await tx.query(
+          'DELETE FROM file_revision WHERE file_id = $1 AND revision NOT IN (SELECT revision FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT $2) RETURNING storage_key',
+          [id, MAX_FILE_REVISIONS],
+        )
+      ).rows.map((x) => x.storage_key as string);
+      await audit(tx, actor, 'file', id, 'update', summary(cur.revision + 1));
+      return { unchanged: false, removed };
     });
-    const inline = /^image\/(png|jpe?g|gif|webp|avif)$/.test(row.mime_type);
-    const encoded = encodeURIComponent(row.name);
-    return new RawResponse(
-      200,
-      {
-        'Content-Type': inline ? row.mime_type : 'application/octet-stream',
-        'Content-Length': String(row.size_bytes),
-        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`,
-        'Cache-Control': 'private, no-store',
-      },
-      createReadStream(path),
-    );
+    for (const k of outcome.removed) await rm(objectPath(config.storageDir, k), { force: true });
+    return outcome.unchanged;
+  }
+  const loadFile = async (id: string, actor: ReturnType<typeof actorOf>) => (await loadRecords<FileRecord>(db, files as never, [id], actor))[0]!;
+
+  /* 6.4 Neue Version hochladen (Office lokal bearbeiten): If-Match = aktuelle Datensatzversion */
+  r.put('/api/v1/files/:id/content', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'files.write');
+    const id = fileId(req.params.id);
+    const expected = IF_MATCH(req.raw.headers['if-match']);
+    if (expected === null) throw new ApiError('validation', 'Aktuelle Version (If-Match) fehlt.');
+    const row = (await db.query('SELECT name FROM file WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    if (!row) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    const declared = Number(req.raw.headers['content-length'] ?? NaN);
+    if (Number.isFinite(declared) && declared > config.maxUploadBytes) throw new ApiError('validation', `${row.name}: Datei ist grösser als ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.`);
+    const ct = String(req.raw.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    const mime = MIME_RE.test(ct) && ct !== 'application/octet-stream' ? ct : null;
+    const obj = await receiveObject(req.raw, row.name, config);
+    let placed = false;
+    try {
+      await placeObject(config.storageDir, obj.tmp, obj.key);
+      placed = true;
+      const unchanged = await newRevision(actor, id, expected, { key: obj.key, mime, size: obj.size, sha256: obj.sha256 }, (n) => `Neue Version ${n} hochgeladen`);
+      if (unchanged) await rm(objectPath(config.storageDir, obj.key), { force: true });
+    } catch (e) {
+      await rm(obj.tmp, { force: true });
+      if (placed) await rm(objectPath(config.storageDir, obj.key), { force: true });
+      throw e;
+    }
+    return loadFile(id, actor);
+  });
+
+  r.get('/api/v1/files/:id/revisions', async (req): Promise<FileRevision[]> => {
+    requirePerm(actorOf(req), 'files.read');
+    const id = fileId(req.params.id);
+    const cur = (await db.query('SELECT revision, mime_type, size_bytes, uploaded_at, created_by FROM file WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    if (!cur) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    const old = (
+      await db.query(
+        `SELECT r.*, coalesce(u.display_name, '') AS by_name FROM file_revision r LEFT JOIN app_user u ON u.id = r.created_by WHERE r.file_id = $1 ORDER BY r.revision DESC`,
+        [id],
+      )
+    ).rows;
+    const latest = (await db.query(`SELECT r.replaced_at, coalesce(u.display_name, '') AS by_name FROM file_revision r LEFT JOIN app_user u ON u.id = r.replaced_by WHERE r.file_id = $1 ORDER BY r.revision DESC LIMIT 1`, [id])).rows[0];
+    const creator = latest ? null : (await db.query(`SELECT coalesce(display_name, '') AS n FROM app_user WHERE id = $1`, [cur.created_by])).rows[0];
+    return [
+      { revision: cur.revision, current: true, mimeType: cur.mime_type, sizeBytes: Number(cur.size_bytes), createdAt: new Date(latest?.replaced_at ?? cur.uploaded_at).toISOString(), createdByName: latest?.by_name ?? creator?.n ?? '' },
+      ...old.map((x) => ({ revision: x.revision, current: false, mimeType: x.mime_type, sizeBytes: Number(x.size_bytes), createdAt: new Date(x.created_at).toISOString(), createdByName: x.by_name })),
+    ];
+  });
+
+  r.get('/api/v1/files/:id/revisions/:rev/content', async (req) => {
+    requirePerm(actorOf(req), 'files.read');
+    const id = fileId(req.params.id);
+    const rev = revNo(req.params.rev);
+    const row = (await db.query('SELECT f.name, r.mime_type, r.size_bytes, r.storage_key FROM file_revision r JOIN file f ON f.id = r.file_id WHERE r.file_id = $1 AND r.revision = $2 AND f.deleted_at IS NULL', [id, rev])).rows[0];
+    if (!row) throw new ApiError('not_found', 'Version nicht gefunden.');
+    const dot = row.name.lastIndexOf('.');
+    const name = dot > 0 ? `${row.name.slice(0, dot)} (Version ${rev})${row.name.slice(dot)}` : `${row.name} (Version ${rev})`;
+    return serveObject(config.storageDir, row.storage_key, { name, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes) }, rangeOf(req), true);
+  });
+
+  r.post('/api/v1/files/:id/revisions/:rev/restore', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'files.write');
+    const id = fileId(req.params.id);
+    const rev = revNo(req.params.rev);
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.expectedVersion !== 'number') throw new ApiError('validation', 'Erwartet { expectedVersion }.');
+    const row = (await db.query('SELECT mime_type, size_bytes, sha256, storage_key FROM file_revision WHERE file_id = $1 AND revision = $2', [id, rev])).rows[0];
+    if (!row) throw new ApiError('not_found', 'Version nicht gefunden.');
+    // Kopie unter neuem Schlüssel: die frühere Version bleibt unverändert in der Liste
+    const key = randomUUID();
+    await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
+    await copyFile(objectPath(config.storageDir, row.storage_key), objectPath(config.storageDir, key)).catch(() => {
+      throw new ApiError('not_found', 'Inhalt der Version fehlt im Speicher.');
+    });
+    try {
+      const unchanged = await newRevision(actor, id, b.expectedVersion, { key, mime: row.mime_type, size: Number(row.size_bytes), sha256: row.sha256 }, (n) => `Version ${rev} wiederhergestellt (neue Version ${n})`);
+      if (unchanged) await rm(objectPath(config.storageDir, key), { force: true });
+    } catch (e) {
+      await rm(objectPath(config.storageDir, key), { force: true });
+      throw e;
+    }
+    return loadFile(id, actor);
   });
 }

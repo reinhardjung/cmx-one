@@ -507,6 +507,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       await checkRowAccess(tx, def as never, id, actor, 'write');
       const row = (await tx.query(`SELECT ${def.titleExpr} AS title${def.table === 'file' ? ', t.storage_key' : ''} FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
       if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
+      // 6.4 frühere Versionen einer Datei werden mit ihr gelöscht (Zeilen per CASCADE, Inhalte danach)
+      const revisionKeys = def.table === 'file' ? (await tx.query('SELECT storage_key FROM file_revision WHERE file_id = $1', [id])).rows.map((x) => x.storage_key as string) : [];
       try {
         await tx.query("DELETE FROM record_grant WHERE record_id = $1", [id]); // Freigaben gehören zum Eintrag
         await tx.query(`DELETE FROM ${q(def.table)} WHERE id = $1`, [id]);
@@ -515,11 +517,12 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         throw e;
       }
       await audit(tx, actor, def.entity, id, 'delete', `${row.title} endgültig gelöscht`);
-      return (row.storage_key as string | undefined) ?? null;
+      return { key: (row.storage_key as string | undefined) ?? null, revisionKeys };
     });
-    if (key) {
-      const still = await db.query('SELECT 1 FROM file WHERE storage_key = $1 LIMIT 1', [key]);
-      if (!still.rowCount) await rm(objectPath(config.storageDir, key), { force: true });
+    for (const k of [key.key, ...key.revisionKeys]) {
+      if (!k) continue;
+      const still = await db.query('SELECT 1 FROM file WHERE storage_key = $1 UNION ALL SELECT 1 FROM file_revision WHERE storage_key = $1 LIMIT 1', [k]);
+      if (!still.rowCount) await rm(objectPath(config.storageDir, k), { force: true });
     }
   }
 

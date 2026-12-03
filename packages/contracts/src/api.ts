@@ -24,6 +24,7 @@ import type {
   ExternalServiceStatus,
   FileInput,
   FileRecord,
+  FileRevision,
   Instance,
   InstanceInput,
   InventoryDevice,
@@ -188,6 +189,14 @@ export interface CmxApi {
     move(ids: Id[], folderId: Id | null): Promise<number>;
     /** Dateiinhalt (G37 Export); in der Frontend Edition nur für in der Sitzung hochgeladene Dateien */
     content(id: Id): Promise<Blob>;
+    /** 6.4 Neue Version hochladen (Office lokal bearbeitet): ersetzt den Inhalt, der bisherige bleibt als Version erhalten. */
+    replaceContent(id: Id, file: File, expectedVersion: number, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord>;
+    /** 6.4 Versionen, neueste zuerst (aktuelle eingeschlossen) */
+    revisions(id: Id): Promise<FileRevision[]>;
+    /** 6.4 Inhalt einer früheren Version */
+    revisionContent(id: Id, revision: number): Promise<Blob>;
+    /** 6.4 Frühere Version wiederherstellen (als neue Version; nichts geht verloren) */
+    restoreRevision(id: Id, revision: number, expectedVersion: number): Promise<FileRecord>;
   };
   /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */
   vault: {

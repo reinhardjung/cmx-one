@@ -1907,3 +1907,54 @@ test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen�
   await box.getByTestId('print-save').click();
   await expect(page.getByText('Druckvorlage gespeichert').last()).toBeVisible();
 });
+
+test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versionen wiederherstellen; Video-Player', async ({ page }) => {
+  await boot(page, 'files-office?module=files');
+  await waitList(page);
+  const name = `Offerte ${Date.now()}.docx`;
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('page-add').click();
+  await (await chooser).setFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('Fassung eins') });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
+  await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
+  const dlg = page.getByTestId('file-dialog');
+  await expect(dlg.getByTestId('office-hint')).toContainText('lokal installierten Anwendung');
+  await expect(dlg.getByTestId('file-revision')).toHaveText('1');
+  await expect(dlg.getByTestId('file-revisions')).toHaveCount(0);
+  // Herunterladen liefert den aktuellen Inhalt
+  const dl = page.waitForEvent('download');
+  await dlg.getByTestId('file-download').click();
+  expect((await dl).suggestedFilename()).toBe(name);
+  // Bearbeitete Datei als neue Version hochladen
+  await expect(dlg.getByTestId('file-new-version')).toHaveText(/Bearbeitete Datei als neue Version hochladen/);
+  await dlg.getByTestId('file-new-version-input').setInputFiles({ name: 'lokal.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('Fassung zwei, bearbeitet') });
+  await expect(page.getByText('Version 2 gespeichert').last()).toBeVisible();
+  await expect(dlg.getByTestId('file-revision')).toHaveText('2');
+  const revs = dlg.getByTestId('file-revisions');
+  await expect(revs.getByTestId('file-revision-2')).toContainText('aktuell');
+  await expect(revs.getByTestId('file-revision-1')).toContainText('Version 1');
+  await expect(dlg.getByTestId('file-history')).toContainText('Neue Version 2 hochgeladen');
+  // frühere Version wiederherstellen → neue Version 3, nichts geht verloren
+  await revs.getByTestId('file-revision-restore-1').click();
+  await expect(page.getByText('Version 1 wiederhergestellt').last()).toBeVisible();
+  await expect(dlg.getByTestId('file-revision')).toHaveText('3');
+  await expect(revs.getByTestId('file-revision-3')).toContainText('aktuell');
+  await expect(revs.getByTestId('file-revision-2')).toBeVisible();
+  // Metadaten speichern bleibt möglich (aktuelle Datensatzversion)
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Datei gespeichert').last()).toBeVisible();
+
+  // Video-Player: abspielbares Video wird im Detail mit Steuerelementen angezeigt
+  await boot(page, 'videos?module=files');
+  await waitList(page);
+  const vname = `Rundgang ${Date.now()}.webm`;
+  const vchooser = page.waitForEvent('filechooser');
+  await page.getByTestId('page-add').click();
+  await (await vchooser).setFiles({ name: vname, mimeType: 'video/webm', buffer: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]) });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: vname })).toBeVisible();
+  await page.getByTestId('row').filter({ hasText: vname }).getByRole('link', { name: vname }).click();
+  const video = page.getByTestId('file-dialog').getByTestId('video-player').locator('video');
+  await expect(video).toHaveAttribute('controls', '');
+  expect(await video.getAttribute('src')).toMatch(BACKEND ? /^\/api\/v1\/files\/[0-9a-f-]+\/content$/ : /^blob:/);
+  await expect(page.getByTestId('file-dialog').getByTestId('office-hint')).toHaveCount(0);
+});

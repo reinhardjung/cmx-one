@@ -3,6 +3,7 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  PLAYABLE_VIDEO,
   addressPointIssues,
   aiFitFacts,
   AI_SIMILAR_MIN,
@@ -237,6 +238,30 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (kind === 'write' && db.controls.failure === 'save') throw new ApiError('internal', 'Simulierter Serverfehler beim Speichern (Mock-Steuerung).');
   }
 
+  /** 6.4 Inhalt ersetzen: bisheriger Inhalt wird frühere Version (Metadaten im Zustand, Inhalt nur in der Sitzung) */
+  const replaceMockContent = (id: Id, expectedVersion: number, content: Blob | null, mime: string | null, summary: (n: number) => string, size?: number): FileRecord =>
+    db.transaction(() => {
+      const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+      if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+      if (f.version !== expectedVersion) throw new ApiError('conflict', `„${f.name}“ wurde inzwischen geändert. Bitte neu laden und erneut versuchen.`);
+      const list = ((db.state.fileRevisions ??= {})[id] ??= []);
+      const last = list[list.length - 1];
+      list.push({ revision: f.revision, mimeType: f.mimeType, sizeBytes: f.sizeBytes, createdAt: last?.replacedAt ?? f.uploadedAt, createdByName: last?.replacedByName ?? 'Testbenutzer', replacedAt: now(), replacedByName: user().displayName });
+      const prev = mockFileContent.get(id);
+      if (prev) mockFileContent.set(`${id}@${f.revision}`, prev);
+      while (list.length > 20) mockFileContent.delete(`${id}@${list.shift()!.revision}`);
+      if (content) mockFileContent.set(id, content);
+      else mockFileContent.delete(id);
+      f.mimeType = mime || f.mimeType;
+      f.sizeBytes = size ?? content?.size ?? f.sizeBytes;
+      f.revision++;
+      f.version++;
+      f.modifiedAt = now();
+      f.updatedAt = now();
+      f.previewUrl = content && (f.mimeType.startsWith('image/') || PLAYABLE_VIDEO.test(f.mimeType)) && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(content) : null;
+      audit('file', id, 'update', summary(f.revision));
+      return structuredClone(f);
+    });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
     db.state.audit.unshift({ id: uuid(), at: now(), actorId: u.id, actorName: u.displayName, entity, entityId, action, summary });
@@ -1350,6 +1375,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (signal?.aborted) throw new ApiError('unavailable', 'Upload abgebrochen.');
         const isImg = file.type.startsWith('image/');
         const isVid = file.type.startsWith('video/');
+        const playable = isImg || PLAYABLE_VIDEO.test(file.type);
         if (meta.id && db.state.collections.files.some((f) => f.id === meta.id)) throw new ApiError('conflict', `${file.name}: Datei mit dieser ID existiert bereits.`);
         const saved = await files.save({
           data: {
@@ -1362,7 +1388,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             links: meta.links ?? [],
             uploadedAt: now(),
             modifiedAt: now(),
-            previewUrl: isImg && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(file) : null,
+            previewUrl: playable && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(file) : null,
+            revision: 1,
           },
         });
         // G37: Wiederherstellung mit fester ID; Inhalt für spätere Exporte in der Sitzung behalten
@@ -1381,6 +1408,43 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (kept) return kept;
         if (f.previewUrl) return await (await fetch(f.previewUrl)).blob();
         throw new ApiError('not_found', `${f.name}: In der Frontend Edition ist kein Dateiinhalt vorhanden (nur Metadaten).`);
+      },
+      /* 6.4 Versionen wie Backend: früherer Inhalt bleibt (in der Sitzung) erhalten, höchstens 20 frühere Versionen */
+      async replaceContent(id, file, expectedVersion, onProgress, signal) {
+        await gate('files.write', 'write');
+        if (file.size > 50 * 1024 * 1024) throw new ApiError('validation', `${file.name}: Datei ist grösser als 50 MB.`);
+        for (let p = 0; p <= 100; p += 25) {
+          if (signal?.aborted) throw new ApiError('unavailable', 'Upload abgebrochen.');
+          onProgress?.(p);
+          await sleep(Math.max(30, db.controls.latency / 4));
+        }
+        return replaceMockContent(id, expectedVersion, file, file.type || null, (n) => `Neue Version ${n} hochgeladen`);
+      },
+      async revisions(id) {
+        await gate('files.read', 'read');
+        const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+        if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+        const old = db.state.fileRevisions?.[id] ?? [];
+        const last = old[old.length - 1];
+        return [
+          { revision: f.revision, current: true, mimeType: f.mimeType, sizeBytes: f.sizeBytes, createdAt: last?.replacedAt ?? f.uploadedAt, createdByName: last?.replacedByName ?? 'Testbenutzer' },
+          ...[...old].reverse().map(({ replacedAt: _a, replacedByName: _b, ...r }) => ({ ...r, current: false })),
+        ];
+      },
+      async revisionContent(id, revision) {
+        await gate('files.read', 'read');
+        const r = db.state.fileRevisions?.[id]?.find((x) => x.revision === revision);
+        if (!r) throw new ApiError('not_found', 'Version nicht gefunden.');
+        const kept = mockFileContent.get(`${id}@${revision}`);
+        if (!kept) throw new ApiError('not_found', 'In der Frontend Edition ist der Inhalt dieser Version nicht mehr vorhanden (nur Metadaten).');
+        return kept;
+      },
+      async restoreRevision(id, revision, expectedVersion) {
+        await gate('files.write', 'write');
+        const r = db.state.fileRevisions?.[id]?.find((x) => x.revision === revision);
+        if (!r) throw new ApiError('not_found', 'Version nicht gefunden.');
+        const kept = mockFileContent.get(`${id}@${revision}`) ?? null;
+        return replaceMockContent(id, expectedVersion, kept, r.mimeType, (n) => `Version ${revision} wiederhergestellt (neue Version ${n})`, r.sizeBytes);
       },
     },
     vault: {

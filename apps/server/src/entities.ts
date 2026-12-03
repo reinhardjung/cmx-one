@@ -72,6 +72,7 @@ import {
   cardSummary,
   parseSingleCard,
   type ContactSyncInfo,
+  PLAYABLE_VIDEO,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
@@ -717,6 +718,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     ref('folderId', 'folder_id'),
     { f: 'uploadedAt', c: 'uploaded_at', t: 'text', readOnly: true },
     { f: 'modifiedAt', c: 'modified_at', t: 'text', readOnly: true },
+    { f: 'revision', c: 'revision', t: 'int', readOnly: true },
   ],
   sets: [{ f: 'tagIds', table: 'file_tag', fk: 'file_id', vc: 'lookup_id', t: 'uuid', lookup: 'file.tag' }],
   listExpr: {
@@ -738,7 +740,8 @@ export const files: EntityDef<FileRecord, FileInput> = {
       f.links = r.rows.filter((x) => x.file_id === f.id).map((x) => `${x.entity_type}:${x.entity_id}`);
       f.uploadedAt = new Date(f.uploadedAt).toISOString();
       f.modifiedAt = new Date(f.modifiedAt).toISOString();
-      f.previewUrl = f.mimeType.startsWith('image/') ? `/api/v1/files/${f.id}/content` : null;
+      // Bilder als Vorschau, abspielbare Videos für den Video-Player (6.4)
+      f.previewUrl = f.mimeType.startsWith('image/') || PLAYABLE_VIDEO.test(f.mimeType) ? `/api/v1/files/${f.id}/content` : null;
     }
   },
   async validate(f, _existing, { tx }) {

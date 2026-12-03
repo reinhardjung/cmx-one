@@ -355,6 +355,29 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('6.4 Dateiversionen (Altversion CMX Files, Office lokal bearbeiten)', () => {
+    it('neue Version ersetzt den Inhalt, frühere bleibt abrufbar und wiederherstellbar; veraltete Version → Konflikt', async () => {
+      const f1 = await api.files.upload(new File(['eins'], 'Budget.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), { area: 'office' });
+      expect(f1.revision).toBe(1);
+      const f2 = await api.files.replaceContent(f1.id, new File(['zwei!'], 'irgendwas.xlsx'), f1.version);
+      expect(f2).toMatchObject({ id: f1.id, name: 'Budget.xlsx', area: 'office', revision: 2, sizeBytes: 5 });
+      expect(f2.version).toBeGreaterThan(f1.version);
+      expect(await code(api.files.replaceContent(f1.id, new File(['drei'], 'x.xlsx'), f1.version))).toBe('conflict');
+      expect((await api.files.revisions(f1.id)).map((r) => [r.revision, r.current, r.sizeBytes])).toEqual([
+        [2, true, 5],
+        [1, false, 4],
+      ]);
+      expect(await (await api.files.revisionContent(f1.id, 1)).text()).toBe('eins');
+      expect(await code(api.files.revisionContent(f1.id, 7))).toBe('not_found');
+      const f3 = await api.files.restoreRevision(f1.id, 1, f2.version);
+      expect(f3).toMatchObject({ revision: 3, sizeBytes: 4 });
+      expect(await (await api.files.content(f1.id)).text()).toBe('eins');
+      expect((await api.files.revisions(f1.id)).map((r) => r.revision)).toEqual([3, 2, 1]);
+      expect(await code(api.files.restoreRevision(f1.id, 1, f2.version))).toBe('conflict');
+      expect((await api.audit('file', f1.id)).map((h) => h.summary)).toEqual(expect.arrayContaining(['Neue Version 2 hochgeladen', 'Version 1 wiederhergestellt (neue Version 3)']));
+    });
+  });
+
   describe('Portal: Kachelgrösse und Lieblinks (Altversion)', () => {
     it('persönlich gespeichert, geprüft und in Reihenfolge', async () => {
       const p = await api.preferences.update({ tileSizes: { recentContacts: 'large' }, favoriteLinks: [{ id: '', title: 'Wiki', url: 'https://wiki.example.invalid' }, { id: '', title: 'Status', url: 'http://status.example.invalid/' }] });

@@ -6,6 +6,7 @@ import { errorMessage } from '../../app/hooks';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { FileContentActions, FileRevisions, VideoPlayer } from './FileContent';
 import { FolderBar, folderPath, useFolders } from './FolderBar';
 
 export const FILE_AREAS: Record<string, FileArea | null> = {
@@ -137,12 +138,12 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
           </div>
         )}
       />
-      <FileDetailDialog file={detail} onClose={() => setDetail(null)} onSaved={() => (setDetail(null), setK((x) => x + 1))} />
+      <FileDetailDialog file={detail} onClose={() => setDetail(null)} onSaved={() => (setDetail(null), setK((x) => x + 1))} onChanged={(f) => (setDetail(f), setK((x) => x + 1))} />
     </FileDropArea>
   );
 }
 
-function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null; onClose: () => void; onSaved: () => void }) {
+function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRecord | null; onClose: () => void; onSaved: () => void; onChanged: (f: FileRecord) => void }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -196,6 +197,7 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
     >
       {file ? (
         <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+          <VideoPlayer file={file} />
           <div className="aspect-square rounded-xl bg-[var(--default)] grid place-items-center overflow-hidden">
             {file.previewUrl && file.mimeType.startsWith('image/') ? (
               <img src={file.previewUrl} alt={`Vorschau ${file.name}`} className="w-full h-full object-contain" />
@@ -251,10 +253,14 @@ function FileDetailDialog({ file, onClose, onSaved }: { file: FileRecord | null;
               <dd>{fmt.dateTime(file.uploadedAt)}</dd>
               <dt className="text-[var(--muted)]">Letzte Änderung</dt>
               <dd>{fmt.dateTime(file.modifiedAt)}</dd>
+              <dt className="text-[var(--muted)]">Version</dt>
+              <dd data-testid="file-revision">{file.revision}</dd>
               <dt className="text-[var(--muted)]">Verknüpfungen</dt>
               <dd>{file.links.length ? file.links.join(', ') : 'keine'}</dd>
             </dl>
           </div>
+          <FileContentActions file={file} onReplaced={onChanged} />
+          <FileRevisions file={file} onRestored={onChanged} />
           <FileHistory id={file.id} version={file.version} />
         </div>
       ) : null}

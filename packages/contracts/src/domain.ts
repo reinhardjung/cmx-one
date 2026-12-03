@@ -564,10 +564,23 @@ export interface FileRecord extends RecordMeta {
   links: string[];
   uploadedAt: IsoDateTime;
   modifiedAt: IsoDateTime;
-  /** Nur Mock: Objekt-URL für Vorschau. */
+  /** Vorschau-/Abspieladresse (Bilder, Videos); Mock: Objekt-URL. */
   previewUrl: string | null;
+  /** 6.4 Inhaltsversion (1 = erster Upload); steigt nur mit „Neue Version hochladen“ bzw. WebDAV */
+  revision: number;
 }
 export type FileInput = Omit<FileRecord, keyof RecordMeta>;
+
+/** 6.4 Frühere bzw. aktuelle Inhaltsversion einer Datei (Altversion CMX Files: Versionen). */
+export interface FileRevision {
+  revision: number;
+  current: boolean;
+  mimeType: string;
+  sizeBytes: number;
+  /** seit wann dieser Inhalt galt */
+  createdAt: IsoDateTime;
+  createdByName: string;
+}
 
 export interface Folder {
   id: Id;

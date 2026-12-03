@@ -91,7 +91,7 @@ Status: ☐ offen · ◐ teilweise · ☑ erledigt.
 | 6.1 | Filter Typ/Grösse/Datum, Verschieben in Ordner, Import/Export | A | ☑ 0027 (Ordner mit Unterordnern je Ablage, Brotkrumen, markierte verschieben, Ordner im Detail; Filter Typ/Datum, Grösse sortierbar; Import/Export über ZIP) |
 | 6.2 | Papierkorb mit endgültigem Löschen | A | ☑ (endgültig löschen entfernt den Dateiinhalt, „Papierkorb leeren“) |
 | 6.3 | Tresor mit Ende-zu-Ende-Verschlüsselung im Browser (Passphrase) | A | ☑ 0036 (Datenschlüssel AES-256-GCM, mit Passphrase verpackt via PBKDF2 600 000; Server sieht nur Chiffretext; Notizen und Dateien; entsperren/sperren, Passphrase ändern ohne Neuverschlüsselung; Passphrase vergessen = Zurücksetzen löscht E2E-Einträge, Entscheid 01.12.2026) |
-| 6.4 | DMS/OCR-Verarbeitung, Office-Bearbeitung, WebDAV-Zugang, Video-Player | I | ☐ |
+| 6.4 | DMS/OCR-Verarbeitung, Office-Bearbeitung, WebDAV-Zugang, Video-Player | I | ◐ 0045 Office-Bearbeitung und Video-Player (Office wie Altversion lokal: „Herunterladen“ und „Bearbeitete Datei als neue Version hochladen“ mit Prüfung der aktuellen Version (If-Match), Formate wie `office-formats.json`; Versionen für alle Dateien: bisheriger Inhalt bleibt erhalten, frühere Versionen herunterladen oder wiederherstellen (als neue Version), höchstens 20 frühere je Datei, endgültiges Löschen entfernt alle Inhalte, Verlauf im Änderungsverlauf; Video-Player im Datei-Detail mit den Steuerelementen des Browsers, Videos inline mit Range (Spulen), direkt geöffnete Inhalte in einer Sandbox, ohne video.js/HLS-Umwandlung; serverseitiger Office-Editor (Euro-Office) war in der Altversion nicht freigegeben und entfällt). Offen: Texterkennung/OCR mit Volltextsuche und DMS-Angaben, WebDAV-Zugang |
 
 ## 7. Server / Instanzen
 

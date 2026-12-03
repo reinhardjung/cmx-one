@@ -70,12 +70,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     return rawUpload<FileRecord>(`${BASE}/files/upload?${p}`, file, onProgress, signal);
   }
 
-  async function rawUpload<T>(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
+  async function rawUpload<T>(url: string, file: File, onProgress?: (pct: number) => void, signal?: AbortSignal, extra: Record<string, string> = {}, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-CSRF-Token': csrfToken(), Accept: 'application/json', ...extra };
     if (!opts.fetch && typeof XMLHttpRequest !== 'undefined') {
       return new Promise<T>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', url);
+        xhr.open(method, url);
         xhr.withCredentials = true;
         for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
         xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100));
@@ -99,7 +99,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     onProgress?.(0);
     let res: Response;
     try {
-      res = await doFetch(url, { method: 'POST', credentials: 'same-origin', headers, body: file, signal });
+      res = await doFetch(url, { method, credentials: 'same-origin', headers, body: file, signal });
     } catch {
       throw new ApiError('unavailable', signal?.aborted ? 'Upload abgebrochen.' : 'Der Server ist nicht erreichbar.');
     }
@@ -188,6 +188,19 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
         return res.blob();
       },
+      replaceContent: (id, file, expectedVersion, onProgress, signal) => rawUpload(`${BASE}/files/${encodeURIComponent(id)}/content`, file, onProgress, signal, { 'If-Match': String(expectedVersion) }, 'PUT'),
+      revisions: (id) => call('GET', `/files/${encodeURIComponent(id)}/revisions`),
+      revisionContent: async (id, revision) => {
+        let res: Response;
+        try {
+          res = await doFetch(`${BASE}/files/${encodeURIComponent(id)}/revisions/${revision}/content`, { credentials: 'same-origin' });
+        } catch {
+          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+        }
+        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+        return res.blob();
+      },
+      restoreRevision: (id, revision, expectedVersion) => call('POST', `/files/${encodeURIComponent(id)}/revisions/${revision}/restore`, { expectedVersion }),
     },
     vault: {
       list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),

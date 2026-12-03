@@ -10,6 +10,7 @@ export * from './pdf/receipt-pdf';
 export * from './pdf/qr';
 export * from './pdf/payment';
 export * from './pdf/payrexx';
+export * from './file-formats';
 export * from './portability/zip';
 export * from './portability/tables';
 export * from './vcard';

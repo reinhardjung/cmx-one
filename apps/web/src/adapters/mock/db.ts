@@ -96,6 +96,8 @@ export interface DbState {
   groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
+  /** 6.4 frühere Dateiversionen (Metadaten; Inhalt nur in der Sitzung) */
+  fileRevisions?: Record<string, (Omit<import('@cmx/contracts').FileRevision, 'current'> & { replacedAt: string; replacedByName: string })[]>;
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */
@@ -219,6 +221,7 @@ export class MockDb {
     // Ältere gespeicherte Zustände (vor G40) ergänzen
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
     if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
+    for (const f of st?.collections?.files ?? []) f.revision ??= 1;
     this.state = st ?? initialState();
     this.controls = ctl ?? { ...DEFAULT_CONTROLS };
   }

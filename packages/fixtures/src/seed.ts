@@ -462,6 +462,7 @@ const file = (n: number, name: string, mime: string, kb: number, area: FileRecor
   uploadedAt: '2026-10-15T09:00:00.000Z',
   modifiedAt: mod,
   previewUrl: preview,
+  revision: 1,
 });
 export const files: FileRecord[] = [
   file(1, 'Abendlicht.svg', 'image/svg+xml', 5.7, 'images', 'Foto', '2026-10-24T09:00:00.000Z', svg('#c4b5fd', '#7c3aed')),
