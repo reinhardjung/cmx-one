@@ -218,6 +218,7 @@ export class MockDb {
     }
     // Ältere gespeicherte Zustände (vor G40) ergänzen
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
+    if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
     this.state = st ?? initialState();
     this.controls = ctl ?? { ...DEFAULT_CONTROLS };
   }

@@ -226,6 +226,8 @@ export const RECEIPT_TYPE_ORDER: ReceiptType[] = ['quote', 'order_confirmation',
 export const DEFAULT_RECEIPT_PRINT: ReceiptPrintSettings = {
   exemptNote: '',
   terms: '',
+  payrexxInstance: '',
+  payrexxTerminalId: '',
   types: {
     quote: { profile: 'dl_left', footer: '**Vielen Dank für die Anfrage und das Vertrauen in meine Dienstleistungen**' },
     order_confirmation: { profile: 'dl_left', footer: '' },

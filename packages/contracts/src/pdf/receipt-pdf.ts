@@ -61,6 +61,8 @@ export interface ReceiptPdfData {
   notes: { mwst: string; paymentTerms: string; footer: string; terms: string };
   /** Zahlungs-QR (Swiss QR-Rechnung oder EPC-QR), sonst null */
   payment?: PaymentPart | null;
+  /** 3.6 Payrexx: „Jetzt online bezahlen“ (VPOS-Link) mit QR-Code unter dem Datumsblock, sonst null */
+  onlinePayment?: { url: string } | null;
 }
 
 const PX = 0.75;
@@ -134,6 +136,7 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
   }
 
   // Datumsblock (40 mm, breiter nur wenn nötig) auf der dem Fenster gegenüberliegenden Seite
+  let metaBottom = TOP1 + mm(g.metaTop);
   if (d.meta.length) {
     const lw = Math.max(...d.meta.map((m) => textWidth(m.label, 9)));
     const vw = Math.max(...d.meta.map((m) => textWidth(m.value, 9)));
@@ -145,7 +148,9 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
       page.text(mx + bw, base(my, 9, 1.1), m.value, { size: 9, align: 'right' });
       my += 9.9;
     }
+    metaBottom = my;
   }
+  if (d.onlinePayment) drawOnlinePayment(page, d.onlinePayment.url, g.right ? X0 : X1 - mm(59), metaBottom + mm(11));
 
   // Brieffenster: Rücksendezeile (7,5 pt, bei Überlänge verkleinert) und Empfänger fett
   const wx = X0 + mm(g.rx - 13.23 + 8);
@@ -404,6 +409,37 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
     if (i > 0) p.text(50, 55 + 11 * 0.8, d.title, { size: 11, font: 'bold', color: MUTED });
   });
   return doc;
+}
+
+const PAY_BLUE: PdfColor = [0.094, 0.345, 0.659];
+const PAY_BORDER: PdfColor = [0.075, 0.278, 0.506];
+const PAY_NOTE: PdfColor = [0.294, 0.333, 0.388];
+
+/**
+ * 3.6 Payrexx-Kasten wie Altversion (59 mm breit, 11 mm unter dem Datumsblock): links 34 mm mit blauem Knopf
+ * „Jetzt online bezahlen“ (fett 7,5 pt, Innenabstand 2,2/2,8 mm) und Hinweis „TWINT, Visa, Apple Pay etc.“ (6,75 pt),
+ * rechts der QR-Code des Links (22,6 mm inkl. Ruhezone). Knopf und QR-Code sind anklickbar.
+ */
+function drawOnlinePayment(p: PdfPage, url: string, x: number, top: number) {
+  const label = 'Jetzt online bezahlen';
+  const note = 'TWINT, Visa, Apple Pay etc.';
+  const qrSize = mm(22.6);
+  const actionsW = mm(34);
+  const bw = textWidth(label, 7.5, 'bold') + mm(5.6);
+  const bh = 7.5 * 1.25 + mm(4.4);
+  const noteH = mm(1) + 6.75 * 1.25;
+  const by = top + (qrSize - bh - noteH) / 2;
+  const bx = x + (actionsW - bw) / 2;
+  p.rect(bx, by, bw, bh, { fill: PAY_BLUE, stroke: PAY_BORDER });
+  p.text(bx + mm(2.8), base(by + mm(2.2), 7.5, 1.25), label, { size: 7.5, font: 'bold', color: WHITE });
+  p.link(bx, by, bw, bh, url);
+  p.text(x + (actionsW - textWidth(note, 6.75)) / 2 - 2.25, base(by + bh + mm(1), 6.75, 1.25), note, { size: 6.75, color: PAY_NOTE });
+  const matrix = qrMatrix(url);
+  const module = qrSize / (matrix.length + 8);
+  const qx = x + mm(59) - qrSize;
+  p.rect(qx, top, qrSize, qrSize, { fill: WHITE });
+  p.qr(matrix, qx + 4 * module, top + 4 * module, matrix.length * module);
+  p.link(qx, top, qrSize, qrSize, url);
 }
 
 /** Schweizerkreuz (7 × 7 mm) mittig auf dem QR-Code. */

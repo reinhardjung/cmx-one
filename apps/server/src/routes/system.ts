@@ -28,6 +28,9 @@ import {
   type UserPreferences,
   type ReceiptType,
   DEFAULT_RECEIPT_PRINT,
+  isValidPayrexxTerminalId,
+  PAYREXX_INSTANCE_ERROR,
+  payrexxInstance,
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
   LIST_VIEWS,
@@ -58,7 +61,13 @@ async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   for (const r of (await qx.query('SELECT receipt_type, profile, footer FROM receipt_print_type')).rows) types[r.receipt_type as ReceiptType] = { profile: r.profile, footer: r.footer };
   return {
     dateFormat: (kv.get('date_format') ?? 'dd.MM.yyyy') as SystemSettings['dateFormat'],
-    receiptPrint: { exemptNote: kv.get('receipt_exempt_note') ?? '', terms: kv.get('receipt_terms') ?? '', types },
+    receiptPrint: {
+      exemptNote: kv.get('receipt_exempt_note') ?? '',
+      terms: kv.get('receipt_terms') ?? '',
+      types,
+      payrexxInstance: kv.get('receipt_payrexx_instance') ?? '',
+      payrexxTerminalId: kv.get('receipt_payrexx_terminal_id') ?? '',
+    },
     defaultCurrency: kv.get('default_currency') ?? 'CHF',
     defaultCountries: countries,
     moduleCountries,
@@ -264,6 +273,17 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           if (rp[k] === undefined) continue;
           if (typeof rp[k] !== 'string' || (rp[k] as string).length > 20000) throw new ApiError('validation', 'Ungültiger Text in der Druckvorlage.', [{ field: `receiptPrint.${k}`, message: 'Text zu lang (max. 20 000 Zeichen).' }]);
           await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [rp[k], key]);
+        }
+        // 3.6 Payrexx: Instanzname oder https://<instanz>.payrexx.com (normalisiert), Terminal-ID als Text
+        if (rp.payrexxInstance !== undefined) {
+          const inst = typeof rp.payrexxInstance === 'string' ? payrexxInstance(rp.payrexxInstance) : null;
+          if (inst === null) throw new ApiError('validation', PAYREXX_INSTANCE_ERROR, [{ field: 'receiptPrint.payrexxInstance', message: PAYREXX_INSTANCE_ERROR }]);
+          await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'receipt_payrexx_instance'", [inst]);
+        }
+        if (rp.payrexxTerminalId !== undefined) {
+          if (typeof rp.payrexxTerminalId !== 'string' || !isValidPayrexxTerminalId(rp.payrexxTerminalId.trim()))
+            throw new ApiError('validation', 'Ungültige Payrexx-Terminal-ID.', [{ field: 'receiptPrint.payrexxTerminalId', message: 'Höchstens 255 Zeichen ohne Steuerzeichen.' }]);
+          await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'receipt_payrexx_terminal_id'", [rp.payrexxTerminalId.trim()]);
         }
         if (rp.types !== undefined) {
           if (!isRecord(rp.types)) throw new ApiError('validation', 'Ungültige Druckvorlage.');

@@ -130,6 +130,9 @@ import {
   isValidBic,
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
+  isValidPayrexxTerminalId,
+  PAYREXX_INSTANCE_ERROR,
+  payrexxInstance,
   CONTACT_STATUS,
   TRANSACTION_STATE_TEXT,
   transactionState,
@@ -1865,6 +1868,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (rp) {
           const bad = Object.entries(rp.types ?? {}).some(([t, v]) => !RECEIPT_TYPE_ORDER.includes(t as never) || !LETTER_PROFILES.some((p) => p.value === v?.profile) || typeof v?.footer !== 'string' || v.footer.length > 4000);
           if (bad || (rp.exemptNote ?? '').length > 20000 || (rp.terms ?? '').length > 20000) throw new ApiError('validation', 'Ungültige Druckvorlage.');
+          // 3.6 Payrexx wie Server: Instanz normalisieren, Terminal-ID begrenzen
+          if (rp.payrexxInstance !== undefined) {
+            const inst = payrexxInstance(rp.payrexxInstance);
+            if (inst === null) throw new ApiError('validation', PAYREXX_INSTANCE_ERROR, [{ field: 'receiptPrint.payrexxInstance', message: PAYREXX_INSTANCE_ERROR }]);
+            patch = { ...patch, receiptPrint: { ...rp, payrexxInstance: inst } };
+          }
+          if (rp.payrexxTerminalId !== undefined) {
+            if (!isValidPayrexxTerminalId(rp.payrexxTerminalId.trim())) throw new ApiError('validation', 'Ungültige Payrexx-Terminal-ID.', [{ field: 'receiptPrint.payrexxTerminalId', message: 'Höchstens 255 Zeichen ohne Steuerzeichen.' }]);
+            patch = { ...patch, receiptPrint: { ...patch.receiptPrint!, payrexxTerminalId: rp.payrexxTerminalId.trim() } };
+          }
         }
         for (const [m, codes] of Object.entries(patch.moduleCountries ?? {})) {
           const msg = m in COUNTRY_MODULES ? checkCountrySelection(codes) : 'Ungültiger Fachbereich für die Länderauswahl.';
@@ -1877,7 +1890,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return db.transaction(() => {
           if (patch.moduleCurrencies) patch = { ...patch, moduleCurrencies: { ...{ articles: 'CHF', receipts: 'CHF' }, ...db.state.settings.moduleCurrencies, ...patch.moduleCurrencies } };
           if (patch.moduleCountries) patch = { ...patch, moduleCountries: { ...selectedAll(db.state.settings.moduleCountries), ...patch.moduleCountries } };
-          db.state.settings = { ...db.state.settings, ...patch, ...(rp ? { receiptPrint: { ...db.state.settings.receiptPrint, ...rp, types: { ...db.state.settings.receiptPrint.types, ...(rp.types ?? {}) } } } : {}) };
+          const rpn = patch.receiptPrint;
+          db.state.settings = { ...db.state.settings, ...patch, ...(rpn ? { receiptPrint: { ...db.state.settings.receiptPrint, ...rpn, types: { ...db.state.settings.receiptPrint.types, ...(rpn.types ?? {}) } } } : {}) };
           audit('settings', 'system', 'update', 'Systemeinstellungen geändert');
           return structuredClone(db.state.settings);
         });

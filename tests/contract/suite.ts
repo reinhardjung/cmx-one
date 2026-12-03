@@ -168,6 +168,13 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(s1.receiptPrint.terms).toBe('AGB unter example.invalid');
       expect((await api.settings.get()).receiptPrint.types.invoice.profile).toBe('dl_left');
       expect(await code(api.settings.update({ receiptPrint: { ...s0.receiptPrint, types: { ...s0.receiptPrint.types, quote: { profile: 'a4_top' as never, footer: '' } } } }))).toBe('validation');
+      // 3.6 Payrexx: Instanz normalisiert (Name oder https://<name>.payrexx.com), Terminal-ID begrenzt
+      expect(s0.receiptPrint).toMatchObject({ payrexxInstance: '', payrexxTerminalId: '' });
+      const s2 = await api.settings.update({ receiptPrint: { ...s0.receiptPrint, payrexxInstance: 'https://Meine-Firma.payrexx.com/', payrexxTerminalId: ' 4711 ' } });
+      expect(s2.receiptPrint).toMatchObject({ payrexxInstance: 'meine-firma', payrexxTerminalId: '4711' });
+      expect((await api.settings.get()).receiptPrint.payrexxInstance).toBe('meine-firma');
+      for (const bad of ['http://firma.payrexx.com', 'https://firma.example.com', 'firma payrexx']) expect(await code(api.settings.update({ receiptPrint: { ...s0.receiptPrint, payrexxInstance: bad } }))).toBe('validation');
+      expect(await code(api.settings.update({ receiptPrint: { ...s0.receiptPrint, payrexxTerminalId: 'x'.repeat(256) } }))).toBe('validation');
       await api.settings.update({ receiptPrint: s0.receiptPrint });
     });
     it('G37 Datensicherung: Export → Tabellen → Import stellt geänderte, gelöschte und fehlende Datensätze exakt wieder her', async () => {

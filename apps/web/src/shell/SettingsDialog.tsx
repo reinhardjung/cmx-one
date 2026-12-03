@@ -1,4 +1,4 @@
-import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings } from '@cmx/contracts';
+import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
@@ -204,7 +204,7 @@ function CustomFieldsEditor({ module }: { module: CustomFieldDefinition['module'
 /** G40: Druckvorlage der Belege – Briefprofil und Fusstext je Belegart, MWST-befreit-Hinweis, AGB. */
 function ReceiptPrintEditor({ manage }: { manage: boolean }) {
   const { settings, updateSettings } = useApp();
-  const [d, setD] = useState<ReceiptPrintSettings>(() => structuredClone(settings.receiptPrint ?? DEFAULT_RECEIPT_PRINT));
+  const [d, setD] = useState<ReceiptPrintSettings>(() => ({ ...structuredClone(DEFAULT_RECEIPT_PRINT), ...structuredClone(settings.receiptPrint ?? {}) }));
   const [saving, setSaving] = useState(false);
   const setType = (t: keyof ReceiptPrintSettings['types'], patch: Partial<ReceiptPrintSettings['types'][typeof t]>) => setD({ ...d, types: { ...d.types, [t]: { ...d.types[t], ...patch } } });
   return (
@@ -220,19 +220,33 @@ function ReceiptPrintEditor({ manage }: { manage: boolean }) {
       ))}
       <TextArea label="Hinweis bei nicht MWST-pflichtigen Belegen" rows={2} value={d.exemptNote} onChange={(v) => setD({ ...d, exemptNote: v })} disabled={!manage} hint="Erscheint statt der MWST-Nummer, wenn ein Beleg keine Mehrwertsteuer enthält." data-testid="print-exempt" />
       <TextArea label="AGB / Hinweis am Belegende" rows={3} value={d.terms} onChange={(v) => setD({ ...d, terms: v })} disabled={!manage} data-testid="print-terms" />
+      <div className="grid gap-3 sm:grid-cols-2" data-testid="print-payrexx">
+        <TextField
+          label="Payrexx-Instanz"
+          value={d.payrexxInstance}
+          onChange={(v) => setD({ ...d, payrexxInstance: v })}
+          disabled={!manage}
+          placeholder="meinefirma oder https://meinefirma.payrexx.com"
+          error={payrexxInstance(d.payrexxInstance) === null ? PAYREXX_INSTANCE_ERROR : undefined}
+          data-testid="print-payrexx-instance"
+        />
+        <TextField label="Payrexx-Terminal-ID" value={d.payrexxTerminalId} onChange={(v) => setD({ ...d, payrexxTerminalId: v })} disabled={!manage} maxLength={255} data-testid="print-payrexx-terminal" />
+      </div>
+      <p className="-mt-2 text-xs text-[var(--muted)]">Bei eingerichteter Payrexx-Instanz zeigen offene ausgehende Rechnungen „Jetzt online bezahlen“ und einen QR-Code für den offenen Betrag (TWINT, Visa, Apple Pay etc.). Das PDF löst keine Zahlung aus.</p>
       <div className="flex justify-end gap-2">
-        <Button onPress={() => setD(structuredClone(DEFAULT_RECEIPT_PRINT))} isDisabled={!manage}>
+        <Button onPress={() => setD({ ...structuredClone(DEFAULT_RECEIPT_PRINT), payrexxInstance: d.payrexxInstance, payrexxTerminalId: d.payrexxTerminalId })} isDisabled={!manage}>
           Standardtexte
         </Button>
         <Button
           variant="primary"
-          isDisabled={!manage}
+          isDisabled={!manage || payrexxInstance(d.payrexxInstance) === null}
           isPending={saving}
           data-testid="print-save"
           onPress={async () => {
             setSaving(true);
             try {
               await updateSettings({ receiptPrint: d });
+              setD((x) => ({ ...x, payrexxInstance: payrexxInstance(x.payrexxInstance) ?? x.payrexxInstance, payrexxTerminalId: x.payrexxTerminalId.trim() }));
               notify.success('Druckvorlage gespeichert');
             } catch (e) {
               notify.error('Speichern fehlgeschlagen', errorMessage(e));

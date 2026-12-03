@@ -5,6 +5,7 @@ import {
   formatPostalAddress,
   groupIban,
   partyFromAddress,
+  payrexxVposUrl,
   pickBillingAddress,
   positionTotal,
   receiptPrintFor,
@@ -184,6 +185,28 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     paymentError = res.error;
   }
 
+  // 3.6 Payrexx wie Altversion: nur eigene (erstellte) Verkaufsrechnungen mit offenem Betrag und eingerichteter Instanz
+  let onlinePayment: { url: string } | null = null;
+  if (r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && t.open > 0 && ctx.print?.payrexxInstance) {
+    const org = counterparty?.kind === 'organization';
+    const person = counterparty ? (org ? (counterparty.persons.find((p) => p.isDefault) ?? counterparty.persons[0] ?? null) : null) : null;
+    const channels = counterparty ? [...counterparty.persons].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).flatMap((p) => [...p.channels].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))) : [];
+    const url = payrexxVposUrl({
+      instance: ctx.print.payrexxInstance,
+      terminalId: ctx.print.payrexxTerminalId ?? '',
+      open: t.open,
+      currency: r.currency,
+      purpose: r.number || title,
+      contact: {
+        company: counterparty && org ? orgName(counterparty, ctx.lookupLabel) : '',
+        forename: (person ?? counterparty)?.firstName ?? '',
+        surname: (person ?? counterparty)?.lastName ?? '',
+        email: channels.find((c) => c.type === 'email')?.value.trim() ?? '',
+      },
+    });
+    if (url) onlinePayment = { url };
+  }
+
   const meta = [
     ...(r.receiptDate ? [{ label: 'Datum', value: ctx.date(r.receiptDate) }] : []),
     ...(r.type === 'invoice' && r.dueDate ? [{ label: 'Fällig bis', value: ctx.date(r.dueDate) }] : []),
@@ -229,6 +252,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
       bankLines: prices && bank && !payment ? [`${bank.bankName} ${bank.holder}`.trim(), `IBAN ${groupIban(bank.iban)}${bank.bic ? ` ${bank.bic}` : ''}`] : null,
       notes: { mwst, paymentTerms: prices ? r.paymentTerms : '', footer: tpl.footer, terms: tpl.terms },
       payment,
+      onlinePayment,
     },
   };
 }

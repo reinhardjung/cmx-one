@@ -1855,3 +1855,55 @@ test('Integration 1.14: KI-Auswertung im Ticket, Kontakt und Server (Quellen get
   await boot(page, `servers/00000000-0007-4000-8000-000000000005?module=server`);
   await expect(page.getByTestId('ai-card').getByTestId('ai-start')).toHaveText(/KI-Diagnose/);
 });
+
+test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen“ mit QR-Code auf der offenen Rechnung', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  const openPrint = async () => {
+    await page.getByTestId('open-settings').click();
+    await page.getByRole('tab', { name: 'Belege' }).click();
+    return page.getByTestId('receipt-print-settings');
+  };
+  let box = await openPrint();
+  // ungültige Instanz: Hinweis wie Altversion, Speichern gesperrt
+  await box.getByTestId('print-payrexx-instance').fill('http://firma.payrexx.com');
+  await expect(box.getByTestId('print-payrexx')).toContainText('Payrexx benötigt den Instanznamen oder https://Instanz.payrexx.com.');
+  await expect(box.getByTestId('print-save')).toBeDisabled();
+  await box.getByTestId('print-payrexx-instance').fill('https://Meine-Firma.payrexx.com/');
+  await box.getByTestId('print-payrexx-terminal').fill('4711');
+  await box.getByTestId('print-save').click();
+  await expect(page.getByText('Druckvorlage gespeichert')).toBeVisible();
+  await expect(box.getByTestId('print-payrexx-instance')).toHaveValue('meine-firma');
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+
+  const pdfOf = async (name: RegExp) => {
+    await page.goto('/#/receipts?module=business');
+    await waitList(page);
+    await page.getByRole('link', { name }).first().click();
+    await page.evaluate(() => {
+      const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
+      w.__opened = [];
+      w.open = (u) => (w.__opened.push(String(u)), {} as Window);
+    });
+    await page.getByTestId('receipt-pdf').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(1);
+    return page.evaluate(async () => (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text());
+  };
+  // offene Rechnung: Knopf, Hinweis und Link auf das VPOS der Instanz mit dem offenen Betrag
+  const invoice = await pdfOf(/Hosting Übersicht/);
+  expect(invoice).toContain('(Jetzt online bezahlen)');
+  expect(invoice).toContain('(TWINT, Visa, Apple Pay etc.)');
+  expect(invoice).toMatch(/\/URI \(https:\/\/meine-firma\.payrexx\.com\/de\/vpos\?tid=4711&amount=\d+\.\d{2}&currency=CHF&purpose=/);
+  // Offerte: kein Bezahlknopf
+  const quote = await pdfOf(/Website-Konzept/);
+  expect(quote).not.toContain('Jetzt online bezahlen');
+
+  // gemeinsamer Backend-Stand: Payrexx wieder ausschalten
+  box = await (async () => {
+    await page.goto('/#/dashboard?module=start');
+    return openPrint();
+  })();
+  await box.getByTestId('print-payrexx-instance').fill('');
+  await box.getByTestId('print-payrexx-terminal').fill('');
+  await box.getByTestId('print-save').click();
+  await expect(page.getByText('Druckvorlage gespeichert').last()).toBeVisible();
+});
