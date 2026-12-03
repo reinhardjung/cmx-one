@@ -64,6 +64,13 @@ describe('KI-Auswertung – Regeln', () => {
     for (const b of bad) expect(() => parseAiAnswer(b, ['s1', 's2'])).toThrow(/Antwort der KI ist ungültig/);
   });
 
+  it('Schweizer Rechtschreibung: „ß“ in der Antwort wird zu „ss“', () => {
+    const r = parseAiAnswer(answer({ summary: 'Grosse Maßnahmen', possible_cause: 'Festplatte ist groß', recommendation: 'Logs schließen; STRAẞE' }), ['s1']);
+    expect(r.interpretation).toMatchObject({ summary: 'Grosse Massnahmen', possibleCause: 'Festplatte ist gross', recommendation: 'Logs schliessen; STRASSE' });
+    const [sys] = aiMessages('ticket', aiFitFacts([{ kind: 'Ticket', title: 'T', detail: '', at: null }]).facts);
+    expect(sys!.content).toContain('nie „ß“');
+  });
+
   it('Textähnlichkeit (Jaccard über Wörter ab drei Zeichen)', () => {
     expect(textSimilarity('Zertifikat läuft ab', 'Zertifikat läuft ab')).toBe(1);
     expect(textSimilarity('Zertifikat läuft ab', 'Drucker druckt nicht')).toBe(0);
