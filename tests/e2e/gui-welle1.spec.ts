@@ -2121,3 +2121,21 @@ test('Integration 8.5: Alarmierung – Empfänger, Alarm-Schlüssel einmal anzei
   await page.getByTestId('confirm-ok').click();
   await expect(keys.getByTestId('alarm-key-item')).toHaveCount(0);
 });
+
+test('Integration 8.5: Fernwartung (RustDesk) – Verbindungsdaten, Schlüssel, Downloads; ohne Server „Nicht eingerichtet“', async ({ page }) => {
+  await boot(page, 'support?module=tickets');
+  await page.getByRole('link', { name: 'Fernwartung' }).first().click();
+  const view = page.getByTestId('remote-support');
+  await expect(view.getByRole('heading', { name: 'Fernwartung' })).toBeVisible();
+  if (BACKEND) {
+    // Testserver ohne CMX_RUSTDESK_HOST
+    await expect(view.getByTestId('remote-support-off')).toContainText('CMX_RUSTDESK=1');
+    return;
+  }
+  await expect(view.getByTestId('rustdesk-id-server')).toHaveText('remote.example.invalid');
+  await expect(view.getByTestId('rustdesk-relay-server')).toHaveText('remote.example.invalid');
+  await expect(view.getByTestId('rustdesk-key')).toHaveText(/^[A-Za-z0-9+/]{43}=$/);
+  await expect(view.getByTestId('remote-support-status')).toContainText('nicht bestätigt');
+  await expect(view.getByTestId('rustdesk-downloads').getByRole('link')).toHaveCount(4);
+  await expect(view.getByRole('link', { name: /Windows/ })).toHaveAttribute('href', /github\.com\/rustdesk\/rustdesk\/releases\/download\/1\.5\.3\/rustdesk-1\.5\.3-x86_64\.exe$/);
+});

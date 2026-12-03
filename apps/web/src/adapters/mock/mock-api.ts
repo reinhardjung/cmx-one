@@ -1643,6 +1643,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return [];
       },
     },
+    /* 8.5 Fernwartung (simuliert): kein RustDesk-Server in der Frontend Edition */
+    remoteSupport: {
+      async info() {
+        await gate('tickets.read', 'read');
+        return { configured: true, host: 'remote.example.invalid', publicKey: 'U2ltdWxpZXJ0ZXJTY2hsdWVzc2VsRnVlckN4bU9uZTA=', serverActive: null, simulated: true };
+      },
+    },
     /* 6.4 Anwendungspasswörter (simuliert): Passwort nur bei der Erstellung, WebDAV selbst nur mit Server */
     appPasswords: {
       async list() {

@@ -1,4 +1,4 @@
-import { AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin } from '@cmx/contracts';
+import { RUSTDESK_HOST_RE, AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -35,6 +35,8 @@ export interface ServerConfig {
   ocr: OcrConfig;
   /** 8.5 SMSly-API (Vorgabe https://app.smsly.ch/api/v1; http nur ausserhalb Produktion, z. B. Testersatz) */
   smslyUrl: string;
+  /** 8.5 RustDesk-Server (null = nicht eingerichtet) */
+  rustdesk: { host: string; keyFile: string; internal: string } | null;
 }
 
 export interface OcrConfig {
@@ -156,6 +158,10 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const smslyUrl = (e.CMX_SMSLY_URL ?? 'https://app.smsly.ch/api/v1').trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl)))
     throw new ConfigError('CMX_SMSLY_URL muss eine https-Adresse ohne Zugangsdaten sein.');
+  const rdHost = (e.CMX_RUSTDESK_HOST ?? '').trim().toLowerCase();
+  if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
+  const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
+  if (!/^[a-z0-9.-]{1,253}$/i.test(rdInternal)) throw new ConfigError('CMX_RUSTDESK_INTERNAL muss ein Hostname sein.');
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -175,5 +181,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     ai,
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,
+    rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

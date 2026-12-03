@@ -19,10 +19,10 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
-| SMS und Alarmierung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS |
-| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 RustDesk, Kopia-Sicherung |
+| SMS, Alarmierung, Fernwartung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS; eigener RustDesk-Server mit Seite „Fernwartung“ |
+| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), Kopia-Sicherung |
 
-Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6) und SMSly (8.5);
+Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
 
 ## Entwicklung
@@ -61,14 +61,14 @@ npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstan
 npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Letzter Gesamtlauf (03.12.2026): Unit 211, Server 218, E2E Mock 151, E2E Backend 100 (+3 übersprungen).
+Letzter Gesamtlauf (04.12.2026): Unit 214, Server 225, E2E Mock 153, E2E Backend 102 (+3 übersprungen).
 Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, SMSly, OCR-Werkzeuge …) werden lokal
 ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 
 ## Betrieb
 
 Docker Compose mit `db` (PostgreSQL), `app` (Node-Server inkl. Poppler/Tesseract) und `web` (Caddy); optional
-Pocket ID und Ollama im selben Stack. Gebaut wird direkt aus diesem Repository:
+Pocket ID, Ollama und RustDesk im selben Stack. Gebaut wird direkt aus diesem Repository:
 
 ```bash
 deploy/cmx.sh init     # Secrets und deploy/.env anlegen
@@ -91,6 +91,7 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Videokonferenzen | `CMX_MEET_URL` (MiroTalk, nur https-Ursprung) |
 | KI | `CMX_OLLAMA=1`, `CMX_AI_URL`, `CMX_AI_MODEL`, `CMX_AI_MODEL_DIGEST` (Freigabe), optional `CMX_AI_TOKEN` |
 | Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
+| Fernwartung | `CMX_RUSTDESK=1`, `CMX_RUSTDESK_HOST` (öffentlicher Hostname für die Clients), optional `CMX_RUSTDESK_BIND` |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,
 Adressbücher, Payrexx, SMSly (SMS) und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort

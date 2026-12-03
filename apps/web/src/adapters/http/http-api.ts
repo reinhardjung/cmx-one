@@ -220,6 +220,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       revokeKey: (id) => call('DELETE', `/alarms/keys/${encodeURIComponent(id)}`),
       incidents: () => call('GET', '/alarms/incidents'),
     },
+    remoteSupport: { info: () => call('GET', '/remote-support') },
     appPasswords: {
       list: () => call('GET', '/me/app-passwords'),
       create: (label) => call('POST', '/me/app-passwords', { label }),

@@ -86,6 +86,14 @@ Monitoring-Werkzeuge melden an `https://<domain>/api/v1/monitoring/<quelle>` (`s
 `wazuh`, `crowdsec`, `kopia`, `cmx-guard`) mit `Authorization: Bearer <Alarm-Schlüssel>`. Schlüssel, Alarmempfänger
 und Testversand unter Einstellungen → SMS und Alarmierung. Jeder aktive Vorfall wird ein Ticket „[System] …“.
 
+## Fernwartung (RustDesk)
+
+`CMX_RUSTDESK=1` und `CMX_RUSTDESK_HOST=remote.<domain>` (DNS auf den Server) in `deploy/.env`, dann
+`deploy/cmx.sh up`. Startet RustDesk Server OSS (hbbs/hbbr, Version 1.1.16, auf Digest festgelegt). Die Firewall muss
+21115–21117/tcp und 21116/udp öffnen; `CMX_RUSTDESK_BIND` (Vorgabe 0.0.0.0) begrenzt die Adresse. Nur Clients mit dem
+öffentlichen Schlüssel können den Server nutzen; Schlüssel und Verbindungsdaten zeigt CMX unter Tickets → Fernwartung.
+Das Volume `rustdesk_data` enthält den privaten Serverschlüssel; `deploy/cmx.sh backup` sichert es mit (und `restore` spielt es zurück).
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

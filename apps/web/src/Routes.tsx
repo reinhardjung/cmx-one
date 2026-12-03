@@ -19,6 +19,7 @@ import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { NotSpecified } from './modules/placeholder/NotSpecified';
 import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
+import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
 import { WordPressHome } from './modules/server/WordPressHome';
@@ -52,6 +53,7 @@ const ROUTES: Record<string, RouteDef> = {
   gantt: { perm: 'tasks', render: () => <TaskViewRedirect view="timeline" /> },
   tickets: { perm: 'tickets', render: (id) => (id ? <TicketEditor id={id} key={id} /> : <TicketsList />) },
   support: { perm: 'tickets', render: () => <SupportOverview /> },
+  'remote-support': { perm: 'tickets', render: () => <RemoteSupportPage /> },
   servers: { perm: 'servers', render: (id) => (id ? <ServerEditor id={id} key={id} /> : <ServersList />) },
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
   wordpress: { perm: 'instances', render: () => <WordPressHome /> },

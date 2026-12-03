@@ -10,6 +10,7 @@
 #   pocket-setup      (CMX_POCKETID=1) Gruppen + OIDC-Client in Pocket ID anlegen/abgleichen, Client-Secret
 #                     speichern; leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
+# Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_TLS=1 …
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,6 +20,7 @@ compose() {
   if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.pocketid.yaml); fi
   if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.yaml); fi
   if [[ "${CMX_OLLAMA:-0}" == "1" ]]; then files+=(-f compose.ollama.yaml); fi
+  if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.rustdesk.yaml); fi
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
   if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
@@ -37,6 +39,7 @@ load_env() {
 
 # Volume von Pocket ID (Name aus Compose) und tar über einen Hilfscontainer
 pocket_volume() { compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["pocketid"]["name"])'; }
+rustdesk_volume() { compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["rustdesk_data"]["name"])'; }
 tar_volume_out() { docker run --rm -v "$1:/d:ro" "${CMX_DB_IMAGE:-postgres:16-alpine}" tar -C /d -cf - .; }
 tar_volume_in() { docker run --rm -i -v "$1:/d" "${CMX_DB_IMAGE:-postgres:16-alpine}" sh -c 'rm -rf /d/* && tar -C /d -xf -'; }
 
@@ -111,6 +114,8 @@ case "${1:-}" in
       tar_volume_out "$(pocket_volume)" > "$tmp/pocketid.tar" || { compose start pocket-id >/dev/null; exit 1; }
       compose start pocket-id >/dev/null
     fi
+    # RustDesk: Serverschlüssel (id_ed25519) – ohne ihn müssten alle Clients den neuen öffentlichen Schlüssel erhalten
+    if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then tar_volume_out "$(rustdesk_volume)" > "$tmp/rustdesk.tar"; fi
     version > "$tmp/VERSION"
     tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
     chmod 600 "$dir/cmx-$ts.tar.gz"
@@ -135,6 +140,11 @@ case "${1:-}" in
       compose stop pocket-id
       tar_volume_in "$(pocket_volume)" < "$tmp/pocketid.tar"
       compose start pocket-id
+    fi
+    if [[ -f "$tmp/rustdesk.tar" && "${CMX_RUSTDESK:-0}" == "1" ]]; then
+      compose stop rustdesk-hbbs rustdesk-hbbr
+      tar_volume_in "$(rustdesk_volume)" < "$tmp/rustdesk.tar"
+      compose start rustdesk-hbbs rustdesk-hbbr
     fi
     compose start app
     echo "Wiederhergestellt aus $file"

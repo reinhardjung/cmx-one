@@ -93,6 +93,7 @@ export const MODULES: ModuleDef[] = [
     items: [
       { key: 'support', label: 'Dashboard', icon: LayoutDashboard, path: 'support', perm: 'tickets' },
       { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' },
+      { key: 'remote-support', label: 'Fernwartung', icon: Monitor, path: 'remote-support', perm: 'tickets' },
       contacts,
     ],
   },
@@ -191,6 +192,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Aufzeichnungen.' },
   displays: { title: 'Displays', subtitle: 'Digitale Anzeigen.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
+  'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },
   meetings: { title: 'Videokonferenzen', subtitle: 'Videokonferenzen planen, durchführen und Gäste einladen (MiroTalk).' },
   'meeting-call': { title: 'Videokonferenz', subtitle: 'Laufende Videokonferenz.' },
   catalog: { title: 'CMX Core Katalog', subtitle: 'Alle zentralen Komponenten und Zustände – Grundlage für visuelle Prüfung.' },

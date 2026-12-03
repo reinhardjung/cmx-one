@@ -1,4 +1,5 @@
 import type { VaultE2ESetup } from './vault-e2e';
+import type { RemoteSupportInfo } from './remote-support';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -228,6 +229,8 @@ export interface CmxApi {
     revokeKey(id: Id): Promise<void>;
     incidents(): Promise<AlarmIncident[]>;
   };
+  /** 8.5 Fernwartung (RustDesk): Verbindungsdaten und Serverstatus */
+  remoteSupport: { info(): Promise<RemoteSupportInfo> };
   /** 6.4 Anwendungspasswörter für den WebDAV-Zugang (eigene; Passwort nur bei der Erstellung) */
   appPasswords: {
     list(): Promise<AppPassword[]>;
