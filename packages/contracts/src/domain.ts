@@ -39,6 +39,8 @@ export const LOOKUP_TYPES = {
   'inventory.status': 'Inventarstatus',
   'inventory.tag': 'Inventar-Tags',
   'file.tag': 'Datei-Tags',
+  /** 6.4 DMS wie Altversion CMX Files (Metadaten „Dokumenttyp“) */
+  'file.documentType': 'Dokumenttypen',
   'project.group': 'Projektgruppen',
   /** Altversion „Status je Bereich“: konfigurierbar, jeder Status hat eine feste Grundbedeutung (category). */
   'project.status': 'Projektstatus',
@@ -568,6 +570,22 @@ export interface FileRecord extends RecordMeta {
   previewUrl: string | null;
   /** 6.4 Inhaltsversion (1 = erster Upload); steigt nur mit „Neue Version hochladen“ bzw. WebDAV */
   revision: number;
+  /** 6.4 DMS-Angaben wie Altversion (Metadaten) */
+  documentTypeId: Id | null;
+  correspondent: string;
+  documentDate: IsoDate | null;
+  description: string;
+}
+
+/** 6.4 Verarbeitungsstatus (Texterkennung/OCR) der aktuellen Inhaltsversion wie Altversion */
+export interface FileProcessing {
+  status: import('./document-text').ProcessingStatus;
+  revision: number;
+  attempts: number;
+  error: string | null;
+  updatedAt: IsoDateTime | null;
+  /** Anzahl erkannter Zeichen (0 = kein Text) */
+  chars: number;
 }
 export type FileInput = Omit<FileRecord, keyof RecordMeta>;
 

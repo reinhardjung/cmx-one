@@ -201,6 +201,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         return res.blob();
       },
       restoreRevision: (id, revision, expectedVersion) => call('POST', `/files/${encodeURIComponent(id)}/revisions/${revision}/restore`, { expectedVersion }),
+      processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
+      reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
     vault: {
       list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),

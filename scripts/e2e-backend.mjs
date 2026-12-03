@@ -5,6 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 import pg from 'pg';
 
 const BASE = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
@@ -32,6 +33,8 @@ const env = {
   CMX_AI_URL: 'http://127.0.0.1:9',
   CMX_AI_MODEL: 'qwen2.5:1.5b',
   CMX_AI_MODEL_DIGEST: '0'.repeat(64),
+  // 6.4 Texterkennung: Ersatzwerkzeuge statt Poppler/Tesseract (deterministisch, keine Abhängigkeit vom Testrechner)
+  CMX_OCR_BIN_DIR: resolve('tests/server/fake-ocr'),
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

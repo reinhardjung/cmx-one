@@ -9,6 +9,7 @@ import { startDeliveryWorker } from './mail/delivery';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startAddressSyncWorker } from './dav/address-sync';
+import { startTextWorker } from './documents/worker';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -46,7 +47,10 @@ async function main(): Promise<void> {
   const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
   // 1.12 Adressbücher mit Stalwart abgleichen (CardDAV)
   const stopDav = config.env === 'test' || process.env.CMX_CARDDAV_WORKER === '0' ? () => undefined : startAddressSyncWorker(db, ring, (m) => console.log(m));
+  // 6.4 Texterkennung (OCR) und Textextraktion für die Volltextsuche
+  const stopText = config.env === 'test' || process.env.CMX_OCR_WORKER === '0' ? () => undefined : startTextWorker(db, config, (m) => console.log(m));
   const stop = () => {
+    stopText();
     stopWorker();
     stopInbox();
     stopGeo();

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Testersatz für Tesseract: tesseract <bild> stdout -l <sprachen>; gibt den Text nach „OCRTEXT=“ aus
+[ "$2" = "stdout" ] && [ "$3" = "-l" ] || exit 2
+/usr/bin/grep -a -o 'OCRTEXT=.*' "$1" | /usr/bin/sed 's/^OCRTEXT=//'

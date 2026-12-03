@@ -6,6 +6,7 @@ import { audit } from '../audit';
 import { decField, type KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { statusColumns } from '../entities';
+import { enqueueText } from '../documents/worker';
 import { BLOCKED_EXT, objectPath, sanitizeFileName } from '../routes/files';
 import { ImapError, ImapSession, type ImapConfig } from './imap';
 import { parseMail, stripQuoted, type ParsedMail } from './mime';
@@ -208,6 +209,7 @@ export async function processMessage(
         `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, 'support', $7, $7)`,
         [fid, name, a.mime, a.content.length, createHash('sha256').update(a.content).digest(), key, opts.actor?.user.id ?? null],
       );
+      await enqueueText(tx, fid, 1); // 6.4 Volltextsuche auch für Anhänge (Verarbeitung im Hintergrund)
       await tx.query(
         "INSERT INTO file_link (file_id, entity_type, entity_id, position) VALUES ($1, 'ticket', $2, (SELECT coalesce(max(position) + 1, 0) FROM file_link WHERE entity_type = 'ticket' AND entity_id = $2))",
         [fid, tid],

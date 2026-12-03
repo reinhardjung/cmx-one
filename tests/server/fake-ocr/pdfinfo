@@ -1,0 +1,7 @@
+#!/bin/sh
+# Testersatz für Poppler pdfinfo: Seitenzahl/Verschlüsselung aus Markierungen der Test-PDF (keine echte PDF-Verarbeitung)
+pages=$(/usr/bin/sed -n 's/^%FAKE-PAGES:\([0-9]*\).*/\1/p' "$1" | /usr/bin/head -n 1)
+[ -n "$pages" ] || exit 1
+echo "Producer:       CMX Test"
+echo "Pages:          $pages"
+if /usr/bin/grep -q '^%FAKE-ENCRYPTED' "$1"; then echo "Encrypted:      yes (print:yes copy:no)"; else echo "Encrypted:      no"; fi

@@ -13,6 +13,7 @@ import { loadRecords, requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import { files, writeFileLinks } from '../entities';
 import { RawResponse, type Router } from '../http/http';
+import { enqueueText, notifyText, processingOf } from '../documents/worker';
 
 /** Aus Sicherheitsgründen nicht angenommene Dateitypen (wie Mock-Adapter, R08). */
 export const BLOCKED_EXT = /\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar|vbs|hta|dll)$/i;
@@ -164,10 +165,12 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
         for (const t of new Set(tagIds)) await tx.query('INSERT INTO file_tag (file_id, lookup_id) VALUES ($1, $2)', [id, t]);
         if (links.length) await writeFileLinks(tx, id, links);
         await audit(tx, actor, 'file', id, 'create', `${name} hochgeladen`);
+        await enqueueText(tx, id, 1);
         await placeObject(config.storageDir, tmp, key);
         const [f] = await loadRecords<FileRecord>(tx, files as never, [id], actor);
         return f;
       });
+      notifyText();
       return rec;
     } catch (e) {
       await rm(tmp, { force: true });
@@ -302,8 +305,10 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
         )
       ).rows.map((x) => x.storage_key as string);
       await audit(tx, actor, 'file', id, 'update', summary(cur.revision + 1));
+      await enqueueText(tx, id, cur.revision + 1);
       return { unchanged: false, removed };
     });
+    if (!outcome.unchanged) notifyText();
     for (const k of outcome.removed) await rm(objectPath(config.storageDir, k), { force: true });
     return outcome.unchanged;
   }
@@ -390,5 +395,29 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
       throw e;
     }
     return loadFile(id, actor);
+  });
+
+  /* 6.4 Texterkennung (OCR): Status der aktuellen Version, erneut verarbeiten */
+  r.get('/api/v1/files/:id/processing', async (req) => {
+    requirePerm(actorOf(req), 'files.read');
+    const p = await processingOf(db, fileId(req.params.id));
+    if (!p) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    return p;
+  });
+  r.post('/api/v1/files/:id/processing', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'files.write');
+    const id = fileId(req.params.id);
+    const b = await req.body();
+    const force = isRecord(b) && b.forceOcr === true;
+    const p = await withTx(db, async (tx) => {
+      const f = (await tx.query('SELECT name, revision FROM file WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0];
+      if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+      await enqueueText(tx, id, f.revision, force);
+      await audit(tx, actor, 'file', id, 'update', force ? 'Texterkennung erzwungen' : 'Erneut verarbeiten');
+      return processingOf(tx, id);
+    });
+    notifyText();
+    return p;
   });
 }

@@ -24,6 +24,7 @@ import type {
   ExternalServiceStatus,
   FileInput,
   FileRecord,
+  FileProcessing,
   FileRevision,
   Instance,
   InstanceInput,
@@ -197,6 +198,10 @@ export interface CmxApi {
     revisionContent(id: Id, revision: number): Promise<Blob>;
     /** 6.4 Frühere Version wiederherstellen (als neue Version; nichts geht verloren) */
     restoreRevision(id: Id, revision: number, expectedVersion: number): Promise<FileRecord>;
+    /** 6.4 Status der Texterkennung (OCR) für die aktuelle Version */
+    processing(id: Id): Promise<FileProcessing>;
+    /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
+    reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
   };
   /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */
   vault: {

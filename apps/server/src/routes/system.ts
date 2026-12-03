@@ -1,5 +1,6 @@
 import {
   ApiError,
+  textSnippet,
   DEFAULT_ADDRESS_BOOK_ID,
   can,
   checkCountrySelection,
@@ -430,7 +431,13 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       const params: unknown[] = [like, 30 - hits.length];
       const acc = accessSql(def as never, actor, 'read', params);
       const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond})${acc ? ` AND ${acc}` : ''} ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, params);
-      for (const row of res.rows) hits.push({ entity: def.entity as SearchHit['entity'], id: row.id, title: row.title, subtitle: ENTITY_LABEL[def.entity] ?? def.entity, href: def.href(row.id) });
+      // 6.4 Dateien: Treffer im erkannten Text mit Ausschnitt wie Altversion (Documents::snippet)
+      const texts = def.entity === 'file' && res.rows.length ? new Map((await db.query('SELECT f.id, ft.content FROM file f JOIN file_text ft ON ft.file_id = f.id AND ft.revision = f.revision WHERE f.id = ANY($1::uuid[])', [res.rows.map((x) => x.id)])).rows.map((x) => [x.id as string, x.content as string])) : null;
+      for (const row of res.rows) {
+        const content = texts?.get(row.id);
+        const snippet = content && !String(row.title).toLocaleLowerCase('de-CH').includes(term.toLocaleLowerCase('de-CH')) && content.toLocaleLowerCase('de-CH').includes(term.toLocaleLowerCase('de-CH')) ? textSnippet(content, term, 120) : '';
+        hits.push({ entity: def.entity as SearchHit['entity'], id: row.id, title: row.title, subtitle: snippet ? `${ENTITY_LABEL[def.entity] ?? def.entity} · ${snippet}` : (ENTITY_LABEL[def.entity] ?? def.entity), href: def.href(row.id) });
+      }
       if (hits.length >= 30) break;
     }
     return hits;

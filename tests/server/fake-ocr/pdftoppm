@@ -1,0 +1,4 @@
+#!/bin/sh
+# Testersatz für Poppler pdftoppm: -f n -l n -singlefile -gray -png -scale-to 3500 <pdf> <base> → <base>.png mit „OCRTEXT=“ der Seite
+page="$2"; in="${10}"; base="${11}"
+{ printf 'OCRTEXT='; /usr/bin/sed -n "s/^%FAKE-OCR$page://p" "$in"; } > "$base.png"

@@ -4,6 +4,14 @@
  */
 import {
   PLAYABLE_VIDEO,
+  textSnippet,
+  htmlText,
+  officeText,
+  readZip,
+  TextExtractionError,
+  textFormat,
+  validText,
+  type FileProcessing,
   addressPointIssues,
   aiFitFacts,
   AI_SIMILAR_MIN,
@@ -260,8 +268,50 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       f.updatedAt = now();
       f.previewUrl = content && (f.mimeType.startsWith('image/') || PLAYABLE_VIDEO.test(f.mimeType)) && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(content) : null;
       audit('file', id, 'update', summary(f.revision));
+      scheduleMockText(id);
       return structuredClone(f);
     });
+
+  /* 6.4 Texterkennung (simuliert): Text- und Office-Dateien wie Server (gemeinsame Regeln), PDF/Bilder nur mit Server */
+  const mockProcessing = (f: FileRecord): FileProcessing => {
+    const t = db.state.fileTexts?.[f.id];
+    if (!t || t.revision !== f.revision) return { status: textFormat(f.name, f.mimeType) ? 'queued' : 'unsupported', revision: f.revision, attempts: 0, error: null, updatedAt: null, chars: 0 };
+    return { status: t.status, revision: t.revision, attempts: t.attempts, error: t.error, updatedAt: t.updatedAt, chars: t.content.length };
+  };
+  function scheduleMockText(id: Id, forceOcr = false) {
+    const f = db.state.collections.files.find((x) => x.id === id);
+    if (!f) return;
+    (db.state.fileTexts ??= {})[id] = { revision: f.revision, status: 'queued', content: '', attempts: 0, error: null, updatedAt: now(), forceOcr };
+    const rev = f.revision;
+    setTimeout(() => void runMockText(id, rev), Math.max(60, db.controls.latency));
+  }
+  async function runMockText(id: Id, rev: number) {
+    const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+    const t = db.state.fileTexts?.[id];
+    if (!f || !t || t.revision !== rev || f.revision !== rev || t.status !== 'queued') return;
+    const set = (status: FileProcessing['status'], content: string, error: string | null) => {
+      Object.assign(t, { status, content: content.slice(0, 200_000), error, attempts: t.attempts + 1, updatedAt: now() });
+      db.persist();
+    };
+    const format = textFormat(f.name, f.mimeType);
+    if (!format) return set('unsupported', '', null);
+    if (format === 'pdf' || format === 'image') return set('unsupported', '', 'Texterkennung (OCR) ist in der Frontend Edition nicht verfügbar.');
+    const blob = mockFileContent.get(id);
+    if (!blob) return set('unsupported', '', 'In der Frontend Edition ist kein Dateiinhalt vorhanden (nur Metadaten).');
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (format === 'text' || format === 'html') {
+        const s = new TextDecoder().decode(bytes);
+        return set('not_needed', format === 'html' ? htmlText(s) : validText(s), null);
+      }
+      const entries = await readZip(bytes);
+      const dec = new TextDecoder();
+      const map = new Map(entries.map((e) => [e.name, e.data]));
+      return set('not_needed', officeText(format, [...map.keys()], (n) => (map.has(n) ? dec.decode(map.get(n)) : null)), null);
+    } catch (e) {
+      return set('failed', '', e instanceof TextExtractionError ? e.message : 'Dokument konnte nicht sicher verarbeitet werden.');
+    }
+  }
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
     db.state.audit.unshift({ id: uuid(), at: now(), actorId: u.id, actorName: u.displayName, entity, entityId, action, summary });
@@ -781,9 +831,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'files',
     title: (f) => f.name,
     href: (f) => `#/files?module=files&id=${f.id}`,
-    searchKeys: ['name'],
+    searchKeys: ['name', 'correspondent', 'description', 'content'],
     text: (f, k, st) =>
-      k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });
 
   const servers = resource<Server, ServerInput>({
@@ -1390,6 +1440,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             modifiedAt: now(),
             previewUrl: playable && typeof URL !== 'undefined' && 'createObjectURL' in URL ? URL.createObjectURL(file) : null,
             revision: 1,
+            documentTypeId: meta.documentTypeId ?? null,
+            correspondent: meta.correspondent ?? '',
+            documentDate: meta.documentDate ?? null,
+            description: meta.description ?? '',
           },
         });
         // G37: Wiederherstellung mit fester ID; Inhalt für spätere Exporte in der Sitzung behalten
@@ -1397,6 +1451,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const row = db.state.collections.files.find((f) => f.id === saved.id)!;
         row.id = id;
         mockFileContent.set(id, file);
+        scheduleMockText(id);
         db.persist();
         return { ...saved, id };
       },
@@ -1445,6 +1500,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!r) throw new ApiError('not_found', 'Version nicht gefunden.');
         const kept = mockFileContent.get(`${id}@${revision}`) ?? null;
         return replaceMockContent(id, expectedVersion, kept, r.mimeType, (n) => `Version ${revision} wiederhergestellt (neue Version ${n})`, r.sizeBytes);
+      },
+      async processing(id) {
+        await gate('files.read', 'read');
+        const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+        if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+        return mockProcessing(f);
+      },
+      async reprocess(id, forceOcr) {
+        await gate('files.write', 'write');
+        const f = db.state.collections.files.find((x) => x.id === id && !x.deletedAt);
+        if (!f) throw new ApiError('not_found', 'Datei nicht gefunden.');
+        scheduleMockText(id, !!forceOcr);
+        audit('file', id, 'update', forceOcr ? 'Texterkennung erzwungen' : 'Erneut verarbeiten');
+        db.persist();
+        return mockProcessing(f);
       },
     },
     vault: {
@@ -2135,7 +2205,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) {
           if (r.deletedAt || !e.may(r, 'read')) continue;
           if (e.searchKeys.some((k) => e.text(r, k).includes(s))) {
-            hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: ENTITY_LABEL[e.entity] ?? e.entity, href: e.href(r) });
+            // 6.4 wie Backend: Treffer im erkannten Text einer Datei mit Ausschnitt
+            const t = e.entity === 'file' ? db.state.fileTexts?.[r.id] : undefined;
+            const content = t && t.revision === (r as unknown as FileRecord).revision ? t.content : '';
+            const snippet = content && !norm(e.title(r)).includes(s) && norm(content).includes(s) ? textSnippet(content, q.trim(), 120) : '';
+            hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: snippet ? `${ENTITY_LABEL[e.entity] ?? e.entity} · ${snippet}` : (ENTITY_LABEL[e.entity] ?? e.entity), href: e.href(r) });
             if (hits.length >= 30) return hits;
           }
         }

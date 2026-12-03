@@ -1958,3 +1958,41 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
   expect(await video.getAttribute('src')).toMatch(BACKEND ? /^\/api\/v1\/files\/[0-9a-f-]+\/content$/ : /^blob:/);
   await expect(page.getByTestId('file-dialog').getByTestId('office-hint')).toHaveCount(0);
 });
+
+test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Volltextsuche im Inhalt', async ({ page }) => {
+  await boot(page, 'files-dms?module=files');
+  await waitList(page);
+  const stamp = Date.now();
+  const name = `Mietvertrag ${stamp}.html`;
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('page-add').click();
+  await (await chooser).setFiles({ name, mimeType: 'text/html', buffer: Buffer.from(`<html><body><h1>Mietvertrag</h1><p>Lagerhalle Kennwort ${stamp}Glasfaser</p><script>nie()</script></body></html>`) });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
+  await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
+  const dlg = page.getByTestId('file-dialog');
+  // Verarbeitungsstatus wie Altversion; wechselt nach der Verarbeitung ohne Neuladen
+  await expect(dlg.getByTestId('file-processing-status')).toHaveAttribute('data-status', 'not_needed', { timeout: 20_000 });
+  await expect(dlg.getByTestId('file-processing-status')).toContainText('Vorhandener Text übernommen');
+  await expect(dlg.getByTestId('file-processing-status')).toContainText('Zeichen durchsuchbar');
+  // DMS-Angaben: Dokumenttyp (neu angelegt), Korrespondent, Dokumentdatum, Beschreibung
+  const type = dlg.getByTestId('file-document-type');
+  await type.getByRole('combobox').fill(`Verträge ${stamp}`);
+  await page.getByRole('option', { name: new RegExp(`„Verträge ${stamp}“ anlegen`) }).click();
+  await dlg.getByLabel('Korrespondent').fill('Immobilien Muster AG');
+  await dlg.getByLabel('Dokumentdatum').fill('30.11.2026');
+  await dlg.getByLabel('Beschreibung').fill('Lagerfläche Halle 3');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Datei gespeichert').last()).toBeVisible();
+  // erneut öffnen: Angaben gespeichert
+  await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
+  await expect(dlg.getByLabel('Korrespondent')).toHaveValue('Immobilien Muster AG');
+  await expect(dlg.getByLabel('Dokumentdatum')).toHaveValue('30.11.2026');
+  await expect(type).toContainText(`Verträge ${stamp}`);
+  await expect(dlg.getByTestId('file-reprocess')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Schliessen', exact: true }).click();
+  // Volltextsuche: Text aus dem Inhalt (nicht im Namen) findet die Datei, Skripte werden nicht indexiert
+  await page.getByTestId('global-search').fill(`${stamp}Glasfaser`);
+  await expect(page.getByRole('option').filter({ hasText: name })).toContainText(`${stamp}Glasfaser`);
+  await page.getByTestId('global-search').fill('nie()');
+  await expect(page.getByRole('option').filter({ hasText: name })).toHaveCount(0);
+});

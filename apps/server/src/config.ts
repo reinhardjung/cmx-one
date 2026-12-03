@@ -31,6 +31,17 @@ export interface ServerConfig {
   meetUrl: string;
   /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
   ai: AiServerConfig | null;
+  /** 6.4 Texterkennung (Poppler/Tesseract im App-Abbild) */
+  ocr: OcrConfig;
+}
+
+export interface OcrConfig {
+  /** Verzeichnis mit pdfinfo, pdftotext, pdftoppm, tesseract (fester Pfad, nie PATH-Suche) */
+  binDir: string;
+  /** Tesseract-Sprachen, z. B. deu+eng */
+  languages: string;
+  /** Zeitgrenze je Dokument */
+  timeoutSeconds: number;
 }
 
 export interface AiServerConfig {
@@ -134,6 +145,12 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     if (token && !url.startsWith('https://')) throw new ConfigError('CMX_AI_TOKEN wird nur über https gesendet.');
     ai = { url, model, digest, token };
   }
+  const ocrLanguages = (e.CMX_OCR_LANGUAGES ?? 'deu+eng').trim();
+  if (!/^[a-z]{3}(?:_[a-z]{3,4})?(?:\+[a-z]{3}(?:_[a-z]{3,4})?){0,9}$/.test(ocrLanguages)) throw new ConfigError('CMX_OCR_LANGUAGES: Tesseract-Sprachen wie deu+eng.');
+  const ocrTimeout = int(e.CMX_OCR_TIMEOUT_SECONDS, 900, 'CMX_OCR_TIMEOUT_SECONDS');
+  if (ocrTimeout < 10 || ocrTimeout > 3600) throw new ConfigError('CMX_OCR_TIMEOUT_SECONDS muss zwischen 10 und 3600 liegen.');
+  const ocrBinDir = (e.CMX_OCR_BIN_DIR ?? '/usr/bin').trim();
+  if (!ocrBinDir.startsWith('/')) throw new ConfigError('CMX_OCR_BIN_DIR muss ein absoluter Pfad sein.');
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -151,5 +168,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     instanceKey,
     meetUrl,
     ai,
+    ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
   };
 }

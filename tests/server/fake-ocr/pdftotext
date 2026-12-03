@@ -1,0 +1,11 @@
+#!/bin/sh
+# Testersatz für Poppler pdftotext: pdftotext -enc UTF-8 <pdf> <txt>; Seitentext aus Zeilen „%FAKE-TEXT<n>:…“, Seiten durch \f getrennt
+in="$3"; out="$4"
+pages=$(/usr/bin/sed -n 's/^%FAKE-PAGES:\([0-9]*\).*/\1/p' "$in" | /usr/bin/head -n 1)
+: > "$out"
+i=1
+while [ "$i" -le "$pages" ]; do
+  /usr/bin/sed -n "s/^%FAKE-TEXT$i://p" "$in" >> "$out"
+  printf '\f' >> "$out"
+  i=$((i + 1))
+done

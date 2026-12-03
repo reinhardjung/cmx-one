@@ -20,6 +20,13 @@ ENV NODE_ENV=production \
     CMX_TRUST_PROXY=true \
     CMX_STORAGE_DIR=/data/storage
 WORKDIR /app
+# 6.4 Texterkennung wie Altversion: Poppler (pdfinfo/pdftotext/pdftoppm) und Tesseract mit Deutsch/Englisch aus den
+# Debian-Paketquellen; Prüfung von Werkzeugen und Sprachdaten beim Bauen
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/* \
+ && pdfinfo -v >/dev/null 2>&1 && pdftoppm -v >/dev/null 2>&1 \
+ && tesseract --list-langs 2>/dev/null | grep -qx deu && tesseract --list-langs 2>/dev/null | grep -qx eng
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/migrations ./migrations
 COPY --from=build /src/package.json /tmp/root-package.json

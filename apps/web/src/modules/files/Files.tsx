@@ -1,12 +1,12 @@
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Button, Dialog, FileDrop, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { Button, DateField, Dialog, FileDrop, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
-import { FileContentActions, FileRevisions, VideoPlayer } from './FileContent';
+import { FileContentActions, FileProcessingStatus, FileRevisions, VideoPlayer } from './FileContent';
 import { FolderBar, folderPath, useFolders } from './FolderBar';
 
 export const FILE_AREAS: Record<string, FileArea | null> = {
@@ -149,6 +149,11 @@ function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRec
   const fmt = useFormat();
   const [name, setName] = useState('');
   const [tags, setTags] = useState<string[]>([]);
+  // 6.4 DMS-Angaben wie Altversion (Metadaten)
+  const [docType, setDocType] = useState<string | null>(null);
+  const [correspondent, setCorrespondent] = useState('');
+  const [docDate, setDocDate] = useState('');
+  const [description, setDescription] = useState('');
   const [area, setArea] = useState<FileArea>('files');
   const [folderId, setFolderId] = useState<string | null>(null);
   const folders = useFolders(area, file?.id);
@@ -158,6 +163,10 @@ function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRec
     setLastId(file.id);
     setName(file.name);
     setTags(file.tagIds);
+    setDocType(file.documentTypeId);
+    setCorrespondent(file.correspondent);
+    setDocDate(file.documentDate ?? '');
+    setDescription(file.description);
     setArea(file.area);
     setFolderId(file.folderId);
     setPending([]);
@@ -181,7 +190,7 @@ function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRec
                 try {
                   const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, ...rest } = file;
                   (void createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived);
-                  await api.files.save({ id, expectedVersion: version, data: { ...rest, name, tagIds: tags, area, folderId, modifiedAt: new Date().toISOString() }, pendingLookups: pending });
+                  await api.files.save({ id, expectedVersion: version, data: { ...rest, name, tagIds: tags, area, folderId, documentTypeId: docType, correspondent: correspondent.trim(), documentDate: docDate || null, description, modifiedAt: new Date().toISOString() }, pendingLookups: pending });
                   notify.success('Datei gespeichert');
                   onSaved();
                 } catch (e) {
@@ -243,7 +252,13 @@ function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRec
               ]}
               data-testid="file-folder"
             />
-            <LookupField label="Tags" type="file.tag" multiple value={tags} onChange={(v) => setTags((v as string[]) ?? [])} pending={pending} setPending={setPending} disabled={ro} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <LookupField label="Dokumenttyp" type="file.documentType" value={docType} onChange={(v) => setDocType((v as string | null) ?? null)} pending={pending} setPending={setPending} disabled={ro} testId="file-document-type" />
+              <TextField label="Korrespondent" value={correspondent} onChange={setCorrespondent} disabled={ro} maxLength={255} data-testid="file-correspondent" />
+              <DateField label="Dokumentdatum" value={docDate} onChange={setDocDate} disabled={ro} data-testid="file-document-date" />
+              <LookupField label="Tags" type="file.tag" multiple value={tags} onChange={(v) => setTags((v as string[]) ?? [])} pending={pending} setPending={setPending} disabled={ro} />
+            </div>
+            <TextArea label="Beschreibung" value={description} onChange={setDescription} disabled={ro} maxLength={10000} data-testid="file-description" />
             <dl className="text-sm grid grid-cols-[140px_1fr] gap-y-1">
               <dt className="text-[var(--muted)]">Grösse</dt>
               <dd>{formatBytes(file.sizeBytes)}</dd>
@@ -260,6 +275,7 @@ function FileDetailDialog({ file, onClose, onSaved, onChanged }: { file: FileRec
             </dl>
           </div>
           <FileContentActions file={file} onReplaced={onChanged} />
+          <FileProcessingStatus file={file} />
           <FileRevisions file={file} onRestored={onChanged} />
           <FileHistory id={file.id} version={file.version} />
         </div>

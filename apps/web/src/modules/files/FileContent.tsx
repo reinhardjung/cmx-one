@@ -1,4 +1,4 @@
-import { isOfficeFile, PLAYABLE_VIDEO, type FileRecord, type FileRevision } from '@cmx/contracts';
+import { isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
 import { Button, Download, formatBytes, notify, RotateCcw, Upload, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -192,6 +192,88 @@ export function FileRevisions({ file, onRestored }: { file: FileRecord; onRestor
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * 6.4 OCR- und Suchstatus wie Altversion (DocumentProcessing): nur im geöffneten Detail, Aktualisierung alle 3 s solange
+ * eingeplant oder in Arbeit. „Erneut verarbeiten“ bzw. „Texterkennung erzwingen“ (PDF mit vorhandenem Text).
+ */
+export function FileProcessingStatus({ file }: { file: FileRecord }) {
+  const { api } = useApp();
+  const can = useCan();
+  const [state, setState] = useState<FileProcessing | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  const format = textFormat(file.name, file.mimeType);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const p = await api.files.processing(file.id);
+        if (!alive) return;
+        setState(p);
+        setFailed(false);
+        if (p.status === 'queued' || p.status === 'running') timer = setTimeout(() => void load(), 3000);
+      } catch {
+        if (alive) setFailed(true);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [api, file.id, file.revision, tick]);
+  if (!format && state?.status === 'unsupported') return null;
+  const again = async (force: boolean) => {
+    try {
+      setState(await api.files.reprocess(file.id, force));
+      setTick((x) => x + 1);
+    } catch (e) {
+      notify.error('Verarbeitung nicht möglich', errorMessage(e));
+    }
+  };
+  return (
+    <section className="md:col-span-2 border-t border-[var(--border)] pt-3 space-y-1" aria-label="OCR- und Suchstatus" aria-live="polite" data-testid="file-processing">
+      <h3 className="text-sm font-semibold">Texterkennung und Volltextsuche</h3>
+      {state ? (
+        <>
+          <p className="text-sm" data-testid="file-processing-status" data-status={state.status}>
+            {PROCESSING_LABEL[state.status]}
+            {state.status === 'done' || state.status === 'not_needed' ? ` · ${state.chars ? `${state.chars.toLocaleString('de-CH')} Zeichen durchsuchbar` : 'kein Text gefunden'}` : ''}
+          </p>
+          {state.attempts > 1 ? <p className="text-xs text-[var(--muted)]">Verarbeitungsversuche: {state.attempts}</p> : null}
+          {state.error ? (
+            <p role="alert" className="text-sm text-[var(--danger)]" data-testid="file-processing-error">
+              {state.error.slice(0, 500)}
+            </p>
+          ) : null}
+          {can('files.write') && format && state.status !== 'queued' && state.status !== 'running' ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button size="sm" icon={RotateCcw} onPress={() => void again(false)} data-testid="file-reprocess">
+                Erneut verarbeiten
+              </Button>
+              {format === 'pdf' && state.status === 'not_needed' ? (
+                <Button size="sm" onPress={() => void again(true)} data-testid="file-force-ocr">
+                  Texterkennung erzwingen
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : failed ? (
+        <p role="status" className="text-sm text-[var(--muted)]">
+          Der Verarbeitungsstatus ist derzeit nicht verfügbar.{' '}
+          <button type="button" className="text-[var(--accent)]" onClick={() => setTick((x) => x + 1)}>
+            Status erneut laden
+          </button>
+        </p>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">Verarbeitungsstatus wird geladen …</p>
+      )}
     </section>
   );
 }

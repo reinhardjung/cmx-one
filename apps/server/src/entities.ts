@@ -719,6 +719,11 @@ export const files: EntityDef<FileRecord, FileInput> = {
     { f: 'uploadedAt', c: 'uploaded_at', t: 'text', readOnly: true },
     { f: 'modifiedAt', c: 'modified_at', t: 'text', readOnly: true },
     { f: 'revision', c: 'revision', t: 'int', readOnly: true },
+    // 6.4 DMS-Angaben wie Altversion (Metadaten)
+    ref('documentTypeId', 'document_type_id', { lookup: 'file.documentType' }),
+    text('correspondent', 'correspondent'),
+    date('documentDate', 'document_date'),
+    text('description', 'description'),
   ],
   sets: [{ f: 'tagIds', table: 'file_tag', fk: 'file_id', vc: 'lookup_id', t: 'uuid', lookup: 'file.tag' }],
   listExpr: {
@@ -728,8 +733,12 @@ export const files: EntityDef<FileRecord, FileInput> = {
     folder: `coalesce(t.folder_id::text, 'root')`,
     modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     uploadedAt: `to_char(t.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    documentType: `(SELECT label FROM lookup_value WHERE id = t.document_type_id)`,
+    documentDate: `t.document_date::text`,
+    // 6.4 Volltext: erkannter Text der aktuellen Inhaltsversion (OCR/Textextraktion)
+    content: `(SELECT ft.content FROM file_text ft WHERE ft.file_id = t.id AND ft.revision = t.revision)`,
   },
-  searchKeys: ['name'],
+  searchKeys: ['name', 'correspondent', 'description', 'content'],
   titleExpr: 't.name',
   title: (f) => f.name,
   href: (id) => `#/files?module=files&id=${id}`,
@@ -747,6 +756,8 @@ export const files: EntityDef<FileRecord, FileInput> = {
   async validate(f, _existing, { tx }) {
     const e = required(!!f.name.trim(), 'name', 'Name ist erforderlich.');
     if (/[\\/\u0000]/.test(f.name)) e.push({ field: 'name', message: 'Name darf keine Pfadzeichen enthalten.' });
+    if (f.correspondent.length > 255) e.push({ field: 'correspondent', message: 'Höchstens 255 Zeichen.' });
+    if (f.description.length > 10000) e.push({ field: 'description', message: 'Höchstens 10 000 Zeichen.' });
     // Altversion CMX Files: Ordner muss existieren und zum Bereich der Datei gehören
     if (f.folderId) {
       const folder = (await tx.query('SELECT area FROM folder WHERE id = $1', [f.folderId])).rows[0];
