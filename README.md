@@ -19,9 +19,10 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
-| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 (Support, SMS, Alarmierung, RustDesk), Kopia-Sicherung |
+| SMS (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang, Tätigkeit „SMS“ |
+| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 Alarmierung und RustDesk, Kopia-Sicherung |
 
-Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13) und Payrexx (3.6);
+Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6) und SMSly (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
 
 ## Entwicklung
@@ -60,8 +61,8 @@ npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstan
 npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Letzter Gesamtlauf (03.12.2026): Unit 207, Server 214, E2E Mock 150, E2E Backend 99 (+3 übersprungen).
-Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, OCR-Werkzeuge …) werden lokal
+Letzter Gesamtlauf (03.12.2026): Unit 211, Server 218, E2E Mock 151, E2E Backend 100 (+3 übersprungen).
+Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, SMSly, OCR-Werkzeuge …) werden lokal
 ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 
 ## Betrieb
@@ -92,7 +93,7 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,
-Adressbücher, Payrexx und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
+Adressbücher, Payrexx, SMSly (SMS) und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
 verschlüsselt mit dem Instanzschlüssel gespeichert.
 
 ## Verbindliche Unterlagen

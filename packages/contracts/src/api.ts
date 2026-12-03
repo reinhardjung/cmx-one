@@ -1,4 +1,5 @@
 import type { VaultE2ESetup } from './vault-e2e';
+import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings } from './geo';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
@@ -203,6 +204,16 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+  };
+  /** 8.5 SMS über das SMSly-Konto der Installation (Einstellungen nur Administration) */
+  sms: {
+    settings(): Promise<SmsSettings>;
+    saveSettings(input: SmsSettingsInput): Promise<SmsSettings>;
+    /** Zugang und Absender prüfen, ohne SMS zu versenden; liefert das Guthaben */
+    check(): Promise<{ credits: number }>;
+    send(input: SmsSendInput): Promise<SmsMessage>;
+    /** Postausgang: Administration alle, sonst eigene (neueste zuerst, höchstens 200) */
+    outbox(): Promise<SmsMessage[]>;
   };
   /** 6.4 Anwendungspasswörter für den WebDAV-Zugang (eigene; Passwort nur bei der Erstellung) */
   appPasswords: {

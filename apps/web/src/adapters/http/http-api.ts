@@ -204,6 +204,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
+    sms: {
+      settings: () => call('GET', '/sms/settings'),
+      saveSettings: (input) => call('PUT', '/sms/settings', input),
+      check: () => call('POST', '/sms/check'),
+      send: (input) => call('POST', '/sms/send', input),
+      outbox: () => call('GET', '/sms/outbox'),
+    },
     appPasswords: {
       list: () => call('GET', '/me/app-passwords'),
       create: (label) => call('POST', '/me/app-passwords', { label }),

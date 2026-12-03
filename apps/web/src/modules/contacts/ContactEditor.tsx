@@ -57,8 +57,9 @@ import { DateField,
   FolderKanban,
   ConfirmDialog,
   ChoiceMenu,
+  MessageSquare,
 } from '@cmx/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
@@ -70,6 +71,7 @@ import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
+import { SmsDialog } from './Sms';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner } from './AddressBooks';
 import { startMeetingWith } from '../misc/Meetings';
 
@@ -170,6 +172,9 @@ export function ContactEditor({ id }: { id: string }) {
   const projects = useProjects();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [smsOpen, setSmsOpen] = useState(false);
+  // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
+  const smsSent = useRef(false);
   const d = ed.draft;
   // Altversion: Länderauswahl der Kontakte; gespeicherte Länder ausserhalb der Auswahl bleiben erhalten
   const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
@@ -257,6 +262,7 @@ export function ContactEditor({ id }: { id: string }) {
                 ]}
               />
             )}
+            <IconButton icon={MessageSquare} label="SMS senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
             <IconButton
               icon={Copy}
               label="Duplizieren"
@@ -588,7 +594,7 @@ export function ContactEditor({ id }: { id: string }) {
                   <SubCard
                     key={a.id}
                     testId="activity-card"
-                    title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : ''}`}
+                    title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : a.source === 'sms' ? ' · SMS' : ''}`}
                     icon={ClipboardList}
                     onRemove={ro ? undefined : () => set({ activities: d.activities.filter((x) => x.id !== a.id) })}
                     actions={
@@ -658,6 +664,7 @@ export function ContactEditor({ id }: { id: string }) {
       <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
+      {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={d.persons.flatMap((p) => p.channels)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
       <ConfirmDialog
         open={confirmArchive}

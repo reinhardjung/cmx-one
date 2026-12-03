@@ -96,6 +96,8 @@ export interface DbState {
   groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
+  /** 8.5 SMS (simuliert, ohne Schlüssel und ohne Versand) */
+  sms?: { settings: import('@cmx/contracts').SmsSettings; messages: (import('@cmx/contracts').SmsMessage & { key: string; userId: string })[] };
   /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
   appPasswords?: (import('@cmx/contracts').AppPassword & { userId: string })[];
   /** 6.4 erkannter Text je Datei (simuliert) */

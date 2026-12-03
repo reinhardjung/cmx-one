@@ -2039,3 +2039,45 @@ test('Integration 6.4: WebDAV-Zugang – Serveradresse, Anwendungspasswort einma
   await page.getByTestId('office-webdav').locator('summary').click();
   await expect(page.getByTestId('office-webdav-url')).toHaveText(new RegExp(`/dav/Office/${encodeURIComponent(name).replace(/[.()]/g, '\\$&')}$`));
 });
+
+test('Integration 8.5: SMS – SMSly einrichten, Zugang prüfen, aus dem Kontakt senden, Tätigkeit und Postausgang', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'SMS' }).click();
+  const box = page.getByTestId('sms-settings');
+  await expect(page.getByTestId('sms-settings-state')).toHaveText('Nicht eingerichtet');
+  await box.getByTestId('sms-sender').fill('ab');
+  await box.getByTestId('sms-api-key').fill('demo-smsly-key-0123456789');
+  await box.getByTestId('sms-settings-save').click();
+  await expect(box).toContainText('3–11 Zeichen');
+  await box.getByTestId('sms-sender').fill('CMXOne');
+  await box.getByTestId('sms-settings-save').click();
+  await expect(page.getByText('SMS-Einstellungen gespeichert').last()).toBeVisible();
+  await expect(page.getByTestId('sms-settings-state')).toHaveText('Eingerichtet');
+  await expect(box.getByTestId('sms-api-key')).toHaveAttribute('placeholder', /Gespeichert/);
+  await box.getByTestId('sms-check').click();
+  // Frontend Edition simuliert SMSly; gegen das Backend ist SMSly im Test bewusst unerreichbar
+  await expect(page.getByText(BACKEND ? 'SMSly-Zugang nicht bestätigt' : 'SMSly-Zugang und Absender geprüft').last()).toBeVisible();
+  await page.getByTestId('settings-dialog').getByRole('button', { name: 'Schliessen', exact: true }).click();
+  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+
+  await page.goto(`/#/contacts/${BERGWERK}?module=start`); // ohne boot(): Einrichtung bleibt erhalten
+  await page.getByTestId('send-sms').click();
+  const dlg = page.getByTestId('sms-dialog');
+  await dlg.getByTestId('sms-recipient').fill('079 123 45 67');
+  await dlg.getByTestId('sms-message').fill('Grüsse aus dem Büro – Termin bestätigt.');
+  await expect(dlg.getByTestId('sms-counter')).toContainText('1 SMS');
+  await dlg.getByTestId('sms-send').click();
+  await expect(dlg.getByTestId('sms-result')).toContainText(BACKEND ? 'Status unklar' : 'Vom Anbieter angenommen');
+  await expect(dlg.getByTestId('sms-send')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Schliessen', exact: true }).click();
+  // Tätigkeit „SMS“ beim Kontakt (nicht verrechenbar)
+  const card = page.getByTestId('activity-card').first();
+  await expect(card.getByTestId('activity-info')).toHaveValue('SMS an +41791234567: Grüsse aus dem Büro – Termin bestätigt.');
+  await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
+  // Postausgang
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'SMS' }).click();
+  await expect(page.getByTestId('sms-outbox-item').first()).toContainText('+41791234567');
+  await expect(page.getByTestId('sms-outbox-item').first()).toContainText(BACKEND ? 'Status unklar' : 'Vom Anbieter angenommen');
+});

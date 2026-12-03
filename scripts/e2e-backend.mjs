@@ -33,6 +33,8 @@ const env = {
   CMX_AI_URL: 'http://127.0.0.1:9',
   CMX_AI_MODEL: 'qwen2.5:1.5b',
   CMX_AI_MODEL_DIGEST: '0'.repeat(64),
+  // 8.5 SMS: unerreichbare lokale SMSly-Adresse (nie ein echter Versand) – zeigt den ehrlichen Weg „Status unklar“
+  CMX_SMSLY_URL: 'http://127.0.0.1:9/api/v1',
   // 6.4 Texterkennung: Ersatzwerkzeuge statt Poppler/Tesseract (deterministisch, keine Abhängigkeit vom Testrechner)
   CMX_OCR_BIN_DIR: resolve('tests/server/fake-ocr'),
 };

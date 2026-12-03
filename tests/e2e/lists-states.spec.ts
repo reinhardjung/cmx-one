@@ -146,6 +146,7 @@ test('Platzhalter erfinden keine Funktion', async ({ page }) => {
 });
 
 test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {
+  test.slow(); // besucht alle Module nacheinander (allein ~30 s), unter Last sonst über dem Zeitlimit
   const modules: [string, string][] = [
     ['projects?module=projects', 'Kennzahlen'],
     ['tasks?module=projects', 'Anstehende Aufgaben'],

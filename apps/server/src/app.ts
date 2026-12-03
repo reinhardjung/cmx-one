@@ -22,6 +22,7 @@ import { registerWordPressRoutes } from './routes/wordpress';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
+import { registerSmsRoutes } from './routes/sms';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
@@ -61,6 +62,7 @@ export function createApp(deps: AppDeps) {
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
+  registerSmsRoutes(router, deps);
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
   const dav = createDavHandler({ db, config, log });

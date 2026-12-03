@@ -162,7 +162,7 @@ export interface Activity {
   billable: boolean;
   billed: boolean;
   /** Herkunft, z. B. 'videoconference' für kontaktgestartete Videokonferenzen (R16). */
-  source: 'manual' | 'videoconference';
+  source: 'manual' | 'videoconference' | 'sms';
   /** Altversion „Zugeordneter Artikel“ (Dienstleistung/Produkt aus dem Artikelstamm). */
   articleId: Id | null;
 }

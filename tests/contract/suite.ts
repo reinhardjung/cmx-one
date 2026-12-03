@@ -378,6 +378,22 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('8.5 SMS-Einstellungen (Altversion SMSly)', () => {
+    it('Absender prüfen, Schlüssel nie zurückgeben, Versionskonflikt; Versand ohne Einrichtung abgelehnt', async () => {
+      const s0 = await api.sms.settings();
+      expect(s0).toMatchObject({ configured: false, apiKeyConfigured: false });
+      expect(await code(api.sms.send({ idempotencyKey: 'contract-1', recipient: '+41791234567', message: 'x' }))).toBe('unavailable');
+      expect(await code(api.sms.saveSettings({ sender: 'x', expectedVersion: s0.version }))).toBe('validation');
+      const s1 = await api.sms.saveSettings({ sender: 'CMXOne', apiKey: 'k'.repeat(24), expectedVersion: s0.version });
+      expect(s1).toMatchObject({ sender: 'CMXOne', apiKeyConfigured: true, configured: true, version: s0.version + 1 });
+      expect(JSON.stringify(s1)).not.toContain('kkkkkkkk');
+      expect(await code(api.sms.saveSettings({ sender: 'CMXOne', expectedVersion: s0.version }))).toBe('conflict');
+      const s2 = await api.sms.saveSettings({ sender: 'CMXOne', clearApiKey: true, expectedVersion: s1.version });
+      expect(s2).toMatchObject({ apiKeyConfigured: false, configured: false });
+      expect(await code(api.sms.send({ idempotencyKey: 'contract-2', recipient: '0791', message: 'x' }))).toBe('validation');
+    });
+  });
+
   describe('6.4 Anwendungspasswörter für WebDAV (Altversion CMX Files)', () => {
     it('erstellen (Passwort nur einmal), auflisten ohne Passwort, widerrufen', async () => {
       const before = (await api.appPasswords.list()).length;

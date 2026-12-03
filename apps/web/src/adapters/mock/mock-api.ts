@@ -4,6 +4,8 @@
  */
 import {
   PLAYABLE_VIDEO,
+  smsSendIssues,
+  smsSettingsIssues,
   textSnippet,
   htmlText,
   officeText,
@@ -312,6 +314,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return set('failed', '', e instanceof TextExtractionError ? e.message : 'Dokument konnte nicht sicher verarbeitet werden.');
     }
   }
+  const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
     db.state.audit.unshift({ id: uuid(), at: now(), actorId: u.id, actorName: u.displayName, entity, entityId, action, summary });
@@ -1515,6 +1518,62 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('file', id, 'update', forceOcr ? 'Texterkennung erzwungen' : 'Erneut verarbeiten');
         db.persist();
         return mockProcessing(f);
+      },
+    },
+    /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */
+    sms: {
+      async settings() {
+        await gate('contacts.read', 'read');
+        return structuredClone(smsState().settings);
+      },
+      async saveSettings(input) {
+        await gate('settings.manage', 'write');
+        const errs = smsSettingsIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const st = smsState();
+        if (st.settings.version !== input.expectedVersion) throw new ApiError('conflict', 'Die SMS-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const keyed = input.clearApiKey ? false : !!input.apiKey?.trim() || st.settings.apiKeyConfigured;
+        st.settings = { sender: input.sender.trim(), apiKeyConfigured: keyed, configured: keyed && !!input.sender.trim(), version: st.settings.version + 1 };
+        audit('settings', '00000000-0000-0000-0000-000000000001', 'update', 'SMS-Einstellungen gespeichert');
+        db.persist();
+        return structuredClone(st.settings);
+      },
+      async check() {
+        await gate('settings.manage', 'write');
+        if (!smsState().settings.configured) throw new ApiError('validation', 'Zuerst API-Schlüssel und Absender speichern.');
+        return { credits: 500 };
+      },
+      async send(input) {
+        await gate('contacts.write', 'write');
+        const errs = smsSendIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const st = smsState();
+        const prev = st.messages.find((m) => m.key === input.idempotencyKey);
+        if (prev) {
+          if (prev.recipient !== input.recipient || prev.message !== input.message) throw new ApiError('conflict', 'Diese Versandkennung wurde bereits für eine andere Nachricht verwendet.');
+          const { key: _k, userId: _u, ...dto } = prev;
+          return structuredClone(dto);
+        }
+        if (!st.settings.configured) throw new ApiError('unavailable', 'SMS ist noch nicht eingerichtet (Einstellungen → SMS).');
+        const msg = { id: uuid(), createdAt: now(), recipient: input.recipient, message: input.message, state: 'accepted' as const, purpose: 'manual' as const, providerId: String(100000 + st.messages.length), error: null, contactId: input.contactId ?? null, userName: user().displayName, key: input.idempotencyKey, userId: user().id };
+        st.messages.unshift(msg);
+        audit('sms', msg.id, 'create', `SMS an ${input.recipient}: vom Anbieter angenommen`);
+        const c = input.contactId ? db.state.collections.contacts.find((x) => x.id === input.contactId) : undefined;
+        if (c) {
+          const d = new Date();
+          const pad = (n: number) => String(n).padStart(2, '0');
+          c.activities.unshift({ id: uuid(), service: '', product: '', durationHours: 0, info: `SMS an ${input.recipient}: ${input.message}`.slice(0, 2000), date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, billable: false, billed: false, source: 'sms', articleId: null });
+          c.version++;
+          c.updatedAt = now();
+        }
+        db.persist();
+        const { key: _k, userId: _u, ...dto } = msg;
+        return structuredClone(dto);
+      },
+      async outbox() {
+        await gate('contacts.read', 'read');
+        const admin = user().role === 'admin';
+        return structuredClone(smsState().messages.filter((m) => admin || m.userId === user().id).slice(0, 200).map(({ key: _k, userId: _u, ...m }) => m));
       },
     },
     /* 6.4 Anwendungspasswörter (simuliert): Passwort nur bei der Erstellung, WebDAV selbst nur mit Server */

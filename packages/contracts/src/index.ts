@@ -12,6 +12,7 @@ export * from './pdf/payment';
 export * from './pdf/payrexx';
 export * from './file-formats';
 export * from './document-text';
+export * from './sms';
 export * from './portability/zip';
 export * from './portability/tables';
 export * from './vcard';
