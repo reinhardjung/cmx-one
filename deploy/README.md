@@ -68,6 +68,18 @@ weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. 
 KI-Server ist über `CMX_AI_URL=https://…` (optional `CMX_AI_TOKEN`) möglich; `http` nur für interne Adressen.
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
+## Dateien: Texterkennung (OCR) und WebDAV
+
+Texterkennung und Volltextsuche laufen im App-Container (Poppler und Tesseract mit Deutsch/Englisch aus den
+Debian-Paketquellen, keine zusätzlichen Dienste). Optional: `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`; weitere Sprachen
+brauchen die passenden `tesseract-ocr-…`-Pakete), `CMX_OCR_TIMEOUT_SECONDS` (Vorgabe 900), `CMX_OCR_WORKER=0`
+schaltet die Hintergrundverarbeitung ab.
+
+WebDAV ist unter `https://<domain>/dav/` erreichbar (alle Ablagen als Ordner). Anmeldung nur mit E-Mail-Adresse und
+einem Anwendungspasswort aus „WebDAV-Zugang“ (Werkzeugleiste der Dateiseiten); Pocket-ID-Zugänge und Sitzungen gelten
+dort nicht. Ein vorgeschalteter Proxy muss die Methoden PROPFIND, PROPPATCH, MKCOL, COPY, MOVE, LOCK und UNLOCK
+durchlassen und den Header `Authorization` weitergeben.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

@@ -96,6 +96,8 @@ export interface DbState {
   groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
+  /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
+  appPasswords?: (import('@cmx/contracts').AppPassword & { userId: string })[];
   /** 6.4 erkannter Text je Datei (simuliert) */
   fileTexts?: Record<string, { revision: number; status: import('@cmx/contracts').ProcessingStatus; content: string; attempts: number; error: string | null; updatedAt: string; forceOcr: boolean }>;
   /** 6.4 frühere Dateiversionen (Metadaten; Inhalt nur in der Sitzung) */

@@ -1517,6 +1517,37 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockProcessing(f);
       },
     },
+    /* 6.4 Anwendungspasswörter (simuliert): Passwort nur bei der Erstellung, WebDAV selbst nur mit Server */
+    appPasswords: {
+      async list() {
+        await gate('files.read', 'read');
+        return structuredClone((db.state.appPasswords ?? []).filter((p) => p.userId === user().id).map(({ userId: _u, ...p }) => p)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      async create(label) {
+        await gate('files.read', 'write');
+        const clean = label.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+        if (!clean || clean.length > 80) throw new ApiError('validation', 'Bezeichnung (1–80 Zeichen) ist erforderlich.', [{ field: 'label', message: 'Bezeichnung ist erforderlich.' }]);
+        const mine = (db.state.appPasswords ?? []).filter((p) => p.userId === user().id);
+        if (mine.length >= 20) throw new ApiError('conflict', 'Höchstens 20 Anwendungspasswörter je Benutzer. Bitte ein nicht mehr benötigtes widerrufen.');
+        const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+        const bytes = crypto.getRandomValues(new Uint8Array(25));
+        const password = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('').match(/.{5}/g)!.join('-');
+        const item = { id: uuid(), label: clean, createdAt: now(), lastUsedAt: null };
+        (db.state.appPasswords ??= []).push({ ...item, userId: user().id });
+        audit('app_password', item.id, 'create', `Anwendungspasswort „${clean}“ erstellt`);
+        db.persist();
+        return { item, password, username: user().email };
+      },
+      async revoke(id) {
+        await gate('files.read', 'write');
+        const list = db.state.appPasswords ?? [];
+        const i = list.findIndex((p) => p.id === id && p.userId === user().id);
+        if (i < 0) throw new ApiError('not_found', 'Anwendungspasswort nicht gefunden.');
+        const [p] = list.splice(i, 1);
+        audit('app_password', id, 'delete', `Anwendungspasswort „${p!.label}“ widerrufen`);
+        db.persist();
+      },
+    },
     vault: {
       async list(ownerId) {
         await gate('vault.read', 'read');

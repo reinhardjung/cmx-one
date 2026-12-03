@@ -1,5 +1,5 @@
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Button, DateField, Dialog, FileDrop, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { Button, DateField, Dialog, FileDrop, IconButton, Plug, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -7,6 +7,7 @@ import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { FileContentActions, FileProcessingStatus, FileRevisions, VideoPlayer } from './FileContent';
+import { WebDavAccessDialog } from './WebDavAccess';
 import { FolderBar, folderPath, useFolders } from './FolderBar';
 
 export const FILE_AREAS: Record<string, FileArea | null> = {
@@ -42,6 +43,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const area = FILE_AREAS[pageKey] ?? null;
   const [k, setK] = useState(0);
   const [detail, setDetail] = useState<FileRecord | null>(null);
+  const [dav, setDav] = useState(false);
   // Altversion CMX Files: Ordner je Bereich (Hauptseite „Dateien“ = Bereich „files“)
   const folderArea: FileArea = area ?? 'files';
   const [folder, setFolder] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         defaultSort={{ field: 'name', direction: 'asc' }}
         onOpen={setDetail}
         onNew={canUpload ? () => pickRef.current?.click() : undefined}
+        toolbarEnd={<IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />}
         importPanel={dropZone}
         emptyTitle="Noch keine Einträge"
         emptyDescription="Mit „+“ Dateien auswählen oder einfach hierher ziehen."
@@ -138,6 +141,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
           </div>
         )}
       />
+      <WebDavAccessDialog open={dav} onClose={() => setDav(false)} initialArea={folderArea} />
       <FileDetailDialog file={detail} onClose={() => setDetail(null)} onSaved={() => (setDetail(null), setK((x) => x + 1))} onChanged={(f) => (setDetail(f), setK((x) => x + 1))} />
     </FileDropArea>
   );

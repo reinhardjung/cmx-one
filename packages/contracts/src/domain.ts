@@ -577,6 +577,27 @@ export interface FileRecord extends RecordMeta {
   description: string;
 }
 
+/** 6.4 Anwendungspasswort für WebDAV (Altversion CMX Files „WebDAV-Zugang“); das Passwort selbst wird nur einmal angezeigt */
+export interface AppPassword {
+  id: Id;
+  label: string;
+  createdAt: IsoDateTime;
+  lastUsedAt: IsoDateTime | null;
+}
+
+/** 6.4 WebDAV: Ablagen als Ordner unter /dav/ (Name in der Adresse wie in der Navigation) */
+export const DAV_FOLDERS: readonly (readonly [FileArea, string])[] = [
+  ['files', 'Dateien'],
+  ['images', 'Bilder'],
+  ['videos', 'Videos'],
+  ['projects', 'Projekte'],
+  ['support', 'Support'],
+  ['emails', 'E-Mails'],
+  ['business', 'Business'],
+  ['office', 'Office'],
+  ['dms', 'DMS'],
+];
+
 /** 6.4 Verarbeitungsstatus (Texterkennung/OCR) der aktuellen Inhaltsversion wie Altversion */
 export interface FileProcessing {
   status: import('./document-text').ProcessingStatus;

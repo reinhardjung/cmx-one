@@ -26,9 +26,17 @@
 		reverse_proxy app:8080
 	}
 
+	# 6.4 WebDAV-Zugang (Anmeldung mit Anwendungspasswort); grosse Uploads ohne Zwischenspeicherung
+	@dav path /dav /dav/*
+	handle @dav {
+		reverse_proxy app:8080 {
+			flush_interval -1
+		}
+	}
+
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
-	@shell not path /assets/* /api/* /auth/*
+	@shell not path /assets/* /api/* /auth/* /dav /dav/*
 	header @shell Cache-Control "no-cache"
 
 	handle {

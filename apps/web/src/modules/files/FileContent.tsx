@@ -1,8 +1,10 @@
-import { isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
+import { DAV_FOLDERS, isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
 import { Button, Download, formatBytes, notify, RotateCcw, Upload, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { folderPath, useFolders } from './FolderBar';
+import { CopyRow, davUrl } from './WebDavAccess';
 
 /** Blob als Datei speichern (Browser-Download) */
 export function saveBlob(blob: Blob, fileName: string) {
@@ -52,6 +54,8 @@ export function FileContentActions({ file, onReplaced }: { file: FileRecord; onR
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState('');
   const office = isOfficeFile(file.name, file.mimeType);
+  const folders = useFolders(file.area, office ? file.id : undefined);
+  const davAddress = davUrl(file.area, [...(file.folderId ? folderPath(folders, file.folderId).map((f) => f.name) : []), file.name]);
   const download = async () => {
     try {
       saveBlob(await api.files.content(file.id), file.name);
@@ -111,6 +115,17 @@ export function FileContentActions({ file, onReplaced }: { file: FileRecord; onR
         <p role="alert" className="text-sm text-[var(--danger)]" data-testid="file-new-version-error">
           {error}
         </p>
+      ) : null}
+      {office ? (
+        <details className="text-sm" data-testid="office-webdav">
+          <summary className="cursor-pointer text-[var(--accent)]">Mit WebDAV lokal bearbeiten</summary>
+          <div className="mt-2 space-y-2">
+            <p className="text-[var(--muted)]">
+              Wenn WebDAV auf deinem Gerät eingerichtet ist, öffne die Datei dort unter „{DAV_FOLDERS.find(([a]) => a === file.area)?.[1]}“ und speichere direkt – jede Speicherung wird eine neue Version. Verwende ein Anwendungspasswort aus „WebDAV-Zugang“.
+            </p>
+            <CopyRow label="Dateiadresse" value={davAddress} testId="office-webdav-url" />
+          </div>
+        </details>
       ) : null}
     </section>
   );

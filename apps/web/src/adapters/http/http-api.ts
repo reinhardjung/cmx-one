@@ -204,6 +204,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
+    appPasswords: {
+      list: () => call('GET', '/me/app-passwords'),
+      create: (label) => call('POST', '/me/app-passwords', { label }),
+      revoke: (id) => call('DELETE', `/me/app-passwords/${encodeURIComponent(id)}`),
+    },
     vault: {
       list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
       getNote: (id) => call('GET', `/vault/notes/${encodeURIComponent(id)}`),

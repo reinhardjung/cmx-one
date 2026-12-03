@@ -1996,3 +1996,46 @@ test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Vollt
   await page.getByTestId('global-search').fill('nie()');
   await expect(page.getByRole('option').filter({ hasText: name })).toHaveCount(0);
 });
+
+test('Integration 6.4: WebDAV-Zugang – Serveradresse, Anwendungspasswort einmal anzeigen, Verbindung prüfen, widerrufen; Office-Dateiadresse', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await boot(page, 'files-office?module=files');
+  await waitList(page);
+  await page.getByTestId('tb-webdav').click();
+  const dlg = page.getByTestId('webdav-dialog');
+  await expect(dlg.getByTestId('webdav-server')).toHaveText(/\/dav\/Office\/$/);
+  await selectOption(page, 'webdav-area', 'Alle Ablagen');
+  await expect(dlg.getByTestId('webdav-server')).toHaveText(/\/dav\/$/);
+  await expect(dlg.getByTestId('webdav-username')).toContainText('@');
+  if (!BACKEND) await expect(dlg.getByTestId('webdav-simulated')).toBeVisible();
+  // Anwendungspasswort erstellen: einmal sichtbar
+  const label = `Finder ${Date.now()}`;
+  await dlg.getByTestId('app-password-label').fill(label);
+  await dlg.getByTestId('app-password-create').click();
+  await expect(dlg.getByTestId('webdav-password')).toHaveText(/^[a-z2-9]{5}(-[a-z2-9]{5}){4}$/);
+  await expect(dlg.getByTestId('app-password-item').filter({ hasText: label })).toContainText('noch nicht verwendet');
+  if (BACKEND) {
+    // echte Anmeldung über WebDAV mit dem neuen Anwendungspasswort
+    await dlg.getByTestId('webdav-check').click();
+    await expect(dlg.getByTestId('webdav-check-result')).toHaveText('Verbindung erfolgreich. WebDAV ist erreichbar.');
+  }
+  // nach Schliessen nicht mehr sichtbar
+  await dlg.getByRole('button', { name: 'Schliessen', exact: true }).click();
+  await page.getByTestId('tb-webdav').click();
+  await expect(dlg.getByTestId('webdav-password')).toHaveCount(0);
+  // widerrufen
+  await dlg.getByTestId('app-password-item').filter({ hasText: label }).getByTestId('app-password-revoke').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByText('Anwendungspasswort widerrufen').last()).toBeVisible();
+  await expect(dlg.getByTestId('app-password-item').filter({ hasText: label })).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Schliessen', exact: true }).click();
+  // Office-Dokument: WebDAV-Dateiadresse zum lokalen Bearbeiten
+  const name = `Plan ${Date.now()}.xlsx`;
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('page-add').click();
+  await (await chooser).setFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('x') });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
+  await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
+  await page.getByTestId('office-webdav').locator('summary').click();
+  await expect(page.getByTestId('office-webdav-url')).toHaveText(new RegExp(`/dav/Office/${encodeURIComponent(name).replace(/[.()]/g, '\\$&')}$`));
+});

@@ -24,6 +24,7 @@ import type {
   ExternalServiceStatus,
   FileInput,
   FileRecord,
+  AppPassword,
   FileProcessing,
   FileRevision,
   Instance,
@@ -202,6 +203,12 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+  };
+  /** 6.4 Anwendungspasswörter für den WebDAV-Zugang (eigene; Passwort nur bei der Erstellung) */
+  appPasswords: {
+    list(): Promise<AppPassword[]>;
+    create(label: string): Promise<{ item: AppPassword; password: string; username: string }>;
+    revoke(id: Id): Promise<void>;
   };
   /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */
   vault: {

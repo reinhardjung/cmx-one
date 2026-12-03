@@ -378,6 +378,23 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('6.4 Anwendungspasswörter für WebDAV (Altversion CMX Files)', () => {
+    it('erstellen (Passwort nur einmal), auflisten ohne Passwort, widerrufen', async () => {
+      const before = (await api.appPasswords.list()).length;
+      const r = await api.appPasswords.create('Arbeitsplatz');
+      expect(r.password).toMatch(/^[a-z2-9]{5}(-[a-z2-9]{5}){4}$/);
+      expect(r.username).toContain('@');
+      expect(r.item).toMatchObject({ label: 'Arbeitsplatz', lastUsedAt: null });
+      const list = await api.appPasswords.list();
+      expect(list).toHaveLength(before + 1);
+      expect(JSON.stringify(list)).not.toContain(r.password);
+      expect(await code(api.appPasswords.create(''))).toBe('validation');
+      await api.appPasswords.revoke(r.item.id);
+      expect((await api.appPasswords.list()).some((p) => p.id === r.item.id)).toBe(false);
+      expect(await code(api.appPasswords.revoke(r.item.id))).toBe('not_found');
+    });
+  });
+
   describe('Portal: Kachelgrösse und Lieblinks (Altversion)', () => {
     it('persönlich gespeichert, geprüft und in Reihenfolge', async () => {
       const p = await api.preferences.update({ tileSizes: { recentContacts: 'large' }, favoriteLinks: [{ id: '', title: 'Wiki', url: 'https://wiki.example.invalid' }, { id: '', title: 'Status', url: 'http://status.example.invalid/' }] });

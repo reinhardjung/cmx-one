@@ -104,6 +104,7 @@ export {
   Pencil,
   MessageSquare,
   Phone,
+  Plug,
   Plus,
   Printer,
   Receipt,

@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { actorOf, type AppDeps } from '../app';
+import type { Actor } from '../engine/types';
 import { audit } from '../audit';
-import { withTx } from '../db/pool';
+import { withTx, type Db, type Tx } from '../db/pool';
 import { checkLookupTypes } from '../engine/lookups';
 import { loadRecords, requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
@@ -121,6 +122,98 @@ const IF_MATCH = (h: string | string[] | undefined) => {
   return /^\d{1,9}$/.test(v) ? Number(v) : null;
 };
 
+/** 6.4 WebDAV-Sperre eines anderen Clients auf der Datei (oder einem Ordner darüber mit Tiefe „unendlich“) → 423 wie Altversion */
+export async function assertNotDavLocked(tx: Tx, fileId: string): Promise<void> {
+  const locked = await tx.query(
+    `WITH RECURSIVE f AS (SELECT id, area, folder_id FROM file WHERE id = $1),
+       up AS (SELECT fo.id, fo.parent_id FROM folder fo JOIN f ON fo.id = f.folder_id UNION ALL SELECT fo.id, fo.parent_id FROM folder fo JOIN up ON fo.id = up.parent_id)
+     SELECT 1 FROM dav_lock l, f WHERE l.expires_at > now() AND (l.file_id = f.id OR (l.depth_infinity AND (l.folder_id IN (SELECT id FROM up) OR (l.folder_id IS NULL AND l.file_id IS NULL AND l.area = f.area)))) LIMIT 1`,
+    [fileId],
+  );
+  if (locked.rowCount) throw new ApiError('conflict', 'Die Datei ist durch einen WebDAV-Client gesperrt (z. B. in Office geöffnet). Bitte später erneut versuchen.');
+}
+
+/**
+ * 6.4 Inhalt ersetzen (neue Version) bzw. früheren Inhalt wiederherstellen – immer in einer Transaktion.
+ * expectedVersion null: ohne Versionsprüfung (WebDAV, Prüfung dort über ETag/Sperren). Rückgabe true = Inhalt unverändert.
+ */
+export async function newFileRevision(
+  db: Db,
+  storageDir: string,
+  actor: Actor,
+  id: string,
+  expectedVersion: number | null,
+  next: { key: string; mime: string | null; size: number; sha256: Buffer },
+  summary: (n: number) => string,
+  opts: { davLocksChecked?: boolean } = {},
+): Promise<boolean> {
+  const outcome = await withTx(db, async (tx) => {
+    const cur = (await tx.query('SELECT * FROM file WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0];
+    if (!cur) throw new ApiError('not_found', 'Datei nicht gefunden.');
+    if (expectedVersion !== null && cur.version !== expectedVersion) throw new ApiError('conflict', `„${cur.name}“ wurde inzwischen geändert. Bitte neu laden und erneut versuchen.`);
+    if (!opts.davLocksChecked) await assertNotDavLocked(tx, id);
+    if (Buffer.compare(cur.sha256, next.sha256) === 0) return { unchanged: true, removed: [] as string[] };
+    // WebDAV legt Dateien vor dem Schreiben leer an (LOCK auf neue Adresse): die leere erste Fassung wird ersetzt, nicht versioniert
+    if (cur.revision === 1 && Number(cur.size_bytes) === 0 && cur.created_by === actor.user.id && Date.now() - new Date(cur.uploaded_at).getTime() < 3_600_000) {
+      await tx.query('UPDATE file SET storage_key = $2, mime_type = $3, size_bytes = $4, sha256 = $5, version = version + 1, modified_at = now(), updated_at = now(), updated_by = $6 WHERE id = $1', [
+        id,
+        next.key,
+        next.mime ?? cur.mime_type,
+        next.size,
+        next.sha256,
+        actor.user.id,
+      ]);
+      await enqueueText(tx, id, 1);
+      return { unchanged: false, removed: [cur.storage_key as string] };
+    }
+    const since = (await tx.query('SELECT replaced_at, replaced_by FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT 1', [id])).rows[0];
+    await tx.query(
+      `INSERT INTO file_revision (file_id, revision, mime_type, size_bytes, sha256, storage_key, created_at, created_by, replaced_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [id, cur.revision, cur.mime_type, cur.size_bytes, cur.sha256, cur.storage_key, since?.replaced_at ?? cur.uploaded_at, since ? since.replaced_by : cur.created_by, actor.user.id],
+    );
+    await tx.query(
+      'UPDATE file SET storage_key = $2, mime_type = $3, size_bytes = $4, sha256 = $5, revision = revision + 1, version = version + 1, modified_at = now(), updated_at = now(), updated_by = $6 WHERE id = $1',
+      [id, next.key, next.mime ?? cur.mime_type, next.size, next.sha256, actor.user.id],
+    );
+    // Älteste Versionen über der Grenze endgültig entfernen (Inhalt nach erfolgreicher Transaktion)
+    const removed = (
+      await tx.query(
+        'DELETE FROM file_revision WHERE file_id = $1 AND revision NOT IN (SELECT revision FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT $2) RETURNING storage_key',
+        [id, MAX_FILE_REVISIONS],
+      )
+    ).rows.map((x) => x.storage_key as string);
+    await audit(tx, actor, 'file', id, 'update', summary(cur.revision + 1));
+    await enqueueText(tx, id, cur.revision + 1);
+    return { unchanged: false, removed };
+  });
+  if (!outcome.unchanged) notifyText();
+  for (const k of outcome.removed) {
+    const still = await db.query('SELECT 1 FROM file WHERE storage_key = $1 UNION ALL SELECT 1 FROM file_revision WHERE storage_key = $1 LIMIT 1', [k]);
+    if (!still.rowCount) await rm(objectPath(storageDir, k), { force: true });
+  }
+  return outcome.unchanged;
+}
+
+/** Datei anlegen (Upload, WebDAV); Inhalt liegt bereits unter `key` bzw. wird vom Aufrufer nach Erfolg platziert. */
+export async function insertFile(
+  tx: Tx,
+  actor: Actor,
+  f: { id?: string; name: string; mime: string; size: number; sha256: Buffer; key: string; area: FileArea; folderId: string | null; tagIds?: string[]; links?: string[]; summary?: string },
+): Promise<string> {
+  const id = f.id ?? randomUUID();
+  await tx.query(
+    `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
+    [id, f.name, f.mime, f.size, f.sha256, f.key, f.area, f.folderId, actor.user.id],
+  );
+  for (const t of new Set(f.tagIds ?? [])) await tx.query('INSERT INTO file_tag (file_id, lookup_id) VALUES ($1, $2)', [id, t]);
+  if (f.links?.length) await writeFileLinks(tx, id, f.links);
+  await audit(tx, actor, 'file', id, 'create', f.summary ?? `${f.name} hochgeladen`);
+  await enqueueText(tx, id, 1);
+  return id;
+}
+
 export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
   r.post('/api/v1/files/upload', async (req) => {
     const actor = actorOf(req);
@@ -156,16 +249,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
         const wanted = req.query.get('id');
         if (wanted && !UUID_RE.test(wanted)) throw new ApiError('validation', 'Ungültige Datei-ID.');
         if (wanted && (await tx.query('SELECT 1 FROM file WHERE id = $1', [wanted])).rowCount) throw new ApiError('conflict', `${name}: Datei mit dieser ID existiert bereits.`);
-        const id = wanted ? wanted.toLowerCase() : randomUUID();
-        await tx.query(
-          `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
-          [id, name, mime, size, sha256, key, area, folderId, actor.user.id],
-        );
-        for (const t of new Set(tagIds)) await tx.query('INSERT INTO file_tag (file_id, lookup_id) VALUES ($1, $2)', [id, t]);
-        if (links.length) await writeFileLinks(tx, id, links);
-        await audit(tx, actor, 'file', id, 'create', `${name} hochgeladen`);
-        await enqueueText(tx, id, 1);
+        const id = await insertFile(tx, actor, { id: wanted ? wanted.toLowerCase() : undefined, name, mime, size, sha256, key, area, folderId, tagIds, links });
         await placeObject(config.storageDir, tmp, key);
         const [f] = await loadRecords<FileRecord>(tx, files as never, [id], actor);
         return f;
@@ -280,38 +364,6 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     return serveObject(config.storageDir, row.storage_key, { name: row.name, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes) }, rangeOf(req), req.query.get('download') === '1');
   });
 
-  /** Ersetzt den Inhalt (neue Version) bzw. stellt einen früheren Inhalt wieder her – immer in einer Transaktion. */
-  async function newRevision(actor: ReturnType<typeof actorOf>, id: string, expectedVersion: number, next: { key: string; mime: string | null; size: number; sha256: Buffer }, summary: (n: number) => string) {
-    const outcome = await withTx(db, async (tx) => {
-      const cur = (await tx.query('SELECT * FROM file WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0];
-      if (!cur) throw new ApiError('not_found', 'Datei nicht gefunden.');
-      if (cur.version !== expectedVersion) throw new ApiError('conflict', `„${cur.name}“ wurde inzwischen geändert. Bitte neu laden und erneut versuchen.`);
-      if (Buffer.compare(cur.sha256, next.sha256) === 0) return { unchanged: true, removed: [] as string[] };
-      const since = (await tx.query('SELECT replaced_at, replaced_by FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT 1', [id])).rows[0];
-      await tx.query(
-        `INSERT INTO file_revision (file_id, revision, mime_type, size_bytes, sha256, storage_key, created_at, created_by, replaced_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [id, cur.revision, cur.mime_type, cur.size_bytes, cur.sha256, cur.storage_key, since?.replaced_at ?? cur.uploaded_at, since ? since.replaced_by : cur.created_by, actor.user.id],
-      );
-      await tx.query(
-        'UPDATE file SET storage_key = $2, mime_type = $3, size_bytes = $4, sha256 = $5, revision = revision + 1, version = version + 1, modified_at = now(), updated_at = now(), updated_by = $6 WHERE id = $1',
-        [id, next.key, next.mime ?? cur.mime_type, next.size, next.sha256, actor.user.id],
-      );
-      // Älteste Versionen über der Grenze endgültig entfernen (Inhalt nach erfolgreicher Transaktion)
-      const removed = (
-        await tx.query(
-          'DELETE FROM file_revision WHERE file_id = $1 AND revision NOT IN (SELECT revision FROM file_revision WHERE file_id = $1 ORDER BY revision DESC LIMIT $2) RETURNING storage_key',
-          [id, MAX_FILE_REVISIONS],
-        )
-      ).rows.map((x) => x.storage_key as string);
-      await audit(tx, actor, 'file', id, 'update', summary(cur.revision + 1));
-      await enqueueText(tx, id, cur.revision + 1);
-      return { unchanged: false, removed };
-    });
-    if (!outcome.unchanged) notifyText();
-    for (const k of outcome.removed) await rm(objectPath(config.storageDir, k), { force: true });
-    return outcome.unchanged;
-  }
   const loadFile = async (id: string, actor: ReturnType<typeof actorOf>) => (await loadRecords<FileRecord>(db, files as never, [id], actor))[0]!;
 
   /* 6.4 Neue Version hochladen (Office lokal bearbeiten): If-Match = aktuelle Datensatzversion */
@@ -332,7 +384,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     try {
       await placeObject(config.storageDir, obj.tmp, obj.key);
       placed = true;
-      const unchanged = await newRevision(actor, id, expected, { key: obj.key, mime, size: obj.size, sha256: obj.sha256 }, (n) => `Neue Version ${n} hochgeladen`);
+      const unchanged = await newFileRevision(db, config.storageDir, actor, id, expected, { key: obj.key, mime, size: obj.size, sha256: obj.sha256 }, (n) => `Neue Version ${n} hochgeladen`);
       if (unchanged) await rm(objectPath(config.storageDir, obj.key), { force: true });
     } catch (e) {
       await rm(obj.tmp, { force: true });
@@ -388,7 +440,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
       throw new ApiError('not_found', 'Inhalt der Version fehlt im Speicher.');
     });
     try {
-      const unchanged = await newRevision(actor, id, b.expectedVersion, { key, mime: row.mime_type, size: Number(row.size_bytes), sha256: row.sha256 }, (n) => `Version ${rev} wiederhergestellt (neue Version ${n})`);
+      const unchanged = await newFileRevision(db, config.storageDir, actor, id, b.expectedVersion, { key, mime: row.mime_type, size: Number(row.size_bytes), sha256: row.sha256 }, (n) => `Version ${rev} wiederhergestellt (neue Version ${n})`);
       if (unchanged) await rm(objectPath(config.storageDir, key), { force: true });
     } catch (e) {
       await rm(objectPath(config.storageDir, key), { force: true });

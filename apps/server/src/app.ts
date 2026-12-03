@@ -19,6 +19,8 @@ import { registerTicketMailRoutes } from './mail/ticket-mail';
 import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerGeoRoutes } from './routes/geo';
 import { registerWordPressRoutes } from './routes/wordpress';
+import { registerAppPasswordRoutes } from './dav/app-passwords';
+import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -58,12 +60,19 @@ export function createApp(deps: AppDeps) {
   registerAiRoutes(router, deps);
   registerVaultRoutes(router, deps);
   registerSystemRoutes(router, deps);
+  registerAppPasswordRoutes(router, deps);
   registerResourceRoutes(router, deps);
+  // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
+  const dav = createDavHandler({ db, config, log });
 
   return async function handle(raw: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(raw.url ?? '/', 'http://localhost');
       const method = (raw.method ?? 'GET').toUpperCase();
+      if (url.pathname === '/dav' || url.pathname.startsWith('/dav/')) {
+        const fwdDav = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
+        return await dav(raw, res, url, (config.trustProxy && fwdDav ? fwdDav : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null);
+      }
       const m = router.match(method, url.pathname);
       if (m === null) throw new ApiError('not_found', 'Unbekannte Adresse.');
       if (m === 'method') {
