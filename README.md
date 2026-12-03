@@ -1,10 +1,28 @@
-# CMX One Next – Startpaket
+# CMX One Next
 
-Dieses Paket bereitet einen unabhängigen Neuaufbau vor. Lies zuerst `MASTER-REBUILD-PROMPT.md`, dann die darin genannten Unterlagen und `PROJECT-STATUS.md`. Der Prompt beauftragt alle Phasen selbstständig in der vorgegebenen Reihenfolge; es gibt keine Freigabepflicht zwischen den Entwicklungsphasen.
+Neuaufbau von CMX One: Kontakte, Artikel, Belege, Zahlungen, Projekte/Aufgaben/Tickets, Dateien/Tresor, Server/Instanzen
+und Portal in einer Anwendung – React 19 + HeroUI 3 im Browser, Node.js + PostgreSQL 16 auf dem Server, Anmeldung über
+Pocket ID. Ziel ist der Funktionsumfang der Altversion (`/Volumes/Daten/VPS/cmx-one`); der Abgleich Punkt für Punkt
+steht in [`docs/ALT-NEU-ABGLEICH.md`](docs/ALT-NEU-ABGLEICH.md).
 
-**Wichtige Grenze:** Der historische Projektbestand wurde bisher nicht vollständig analysiert. Dieses Paket enthält bestätigte Anforderungen und einen nachvollziehbaren Zwischenstand, jedoch keine Garantie, dass sämtliche alten Funktionen, Integrationen und UI-Zustände enthalten sind. Lücken sind in `OPEN-QUESTIONS.md` vermerkt. Ein Agent darf fehlende Spezifikationen nicht erfinden.
+**Stand 03.12.2026:** Fachmodule vollständig mit Backend; Integrationen weitgehend umgesetzt (siehe unten). Lokal im
+Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment ohne Freigabe.
 
-Die zwei beigefügten Kontaktlistenbilder sind anonymisierte Aufnahmen einer lokalen Designvorschau mit Testdaten. Sie belegen weder den Produktivstand noch Backendfunktion. Herkunft, Bildgrössen und Grenzen stehen in `UI-UX-GUIDELINES.md`.
+## Funktionsstand
+
+| Bereich | Stand |
+|---|---|
+| Fachmodule (Kontakte, Artikel, Belege, Zahlungen, Projekte, Aufgaben, Tickets, Inventar, Dateien, Tresor, Server, Portal) | umgesetzt, Mock und Backend |
+| Anmeldung, Rechte, Sicherheit | Pocket ID (OIDC + PKCE, Back-Channel-Logout), Rollen, Freigaben je Eintrag, Tresor mit Ende-zu-Ende-Verschlüsselung |
+| E-Mail | Belegversand per SMTP (3.5), Ticket-E-Mail-Eingang IMAP/SMTP (5.7) |
+| Kontakte | Karte und Adresssuche (1.4/1.5), Adressbücher mit Stalwart-Abgleich über CardDAV (1.12), Videokonferenzen mit MiroTalk (1.13), KI-Auswertung mit Ollama/Qwen (1.14) |
+| Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
+| Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
+| Portal | Wetter, Postfach, Systemstatus (8.3) |
+| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), 8.5 (Support, SMS, Alarmierung, RustDesk), Kopia-Sicherung |
+
+Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13) und Payrexx (3.6);
+Details in `docs/ALT-NEU-ABGLEICH.md`.
 
 ## Entwicklung
 
@@ -16,7 +34,7 @@ npx playwright install chromium   # einmalig für E2E
 npm run dev                        # http://localhost:5173 – simulierte Daten, Mock-Steuerung über „Simulierte Daten“
 ```
 
-Mit Backend (Phase 4, lokal und isoliert, synthetische Daten):
+Mit Backend (lokal, isoliert, synthetische Daten):
 
 ```bash
 npm run db:up                                   # PostgreSQL 16 in Docker, nur 127.0.0.1:55432
@@ -25,19 +43,60 @@ npm run dev:server                              # API auf http://127.0.0.1:8080 
 npm run dev:backend -w @cmx/web                 # Web auf http://localhost:5173 mit HTTP-Adapter
 ```
 
-Prüfungen:
+Struktur: `packages/contracts` (Verträge, Fachregeln, PDF, CAMT, ZIP), `packages/core` (Designsystem CMX Core),
+`packages/fixtures` (synthetische Testdaten), `apps/web` (Shell und Module, Mock- und HTTP-Adapter), `apps/server`
+(Backend, SQL-Migrationen `apps/server/migrations`), `tests/` (Unit, Vertragssuite, Server, E2E, visuelle Referenzen),
+`deploy/` (Betrieb), `docs/` (Abgleich, Status, Phasenberichte).
+
+## Prüfungen
 
 ```bash
-npm run typecheck && npm test && npm run test:server && npm run test:e2e && npm run test:e2e:backend && npm run check:contracts
+npm run typecheck          # Root, Web, Server
+npm test                   # Unit + Vertragssuite gegen den Mock
+npm run test:server        # Vertragssuite über HTTP, Sicherheit, Integrationen mit lokalen Ersatzdiensten
+npm run test:e2e           # Oberfläche + visuelle Referenzen (Mock)
+npm run test:e2e:backend   # dieselben Abläufe gegen das echte Backend (braucht npm run db:up)
+npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstanz (scripts/pocketid-test.sh up)
+npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Struktur: `packages/contracts` (Verträge, Fachregeln, CAMT), `packages/core` (CMX Core Designsystem), `packages/fixtures` (synthetische Testdaten), `apps/web` (Shell + Module, Mock-/HTTP-Adapter), `apps/server` (Backend, SQL-Migrationen), `tests/` (Unit, Vertrag, Server, E2E, visuelle Referenzen), `docs/` (Phasenberichte), `docs/STATUS.md` (Phasenstatus).
+Letzter Gesamtlauf (03.12.2026): Unit 207, Server 214, E2E Mock 150, E2E Backend 99 (+3 übersprungen).
+Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, OCR-Werkzeuge …) werden lokal
+ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 
-Anmeldung über Pocket ID gegen eine isolierte Testinstanz (Phase 5):
+## Betrieb
+
+Docker Compose mit `db` (PostgreSQL), `app` (Node-Server inkl. Poppler/Tesseract) und `web` (Caddy); optional
+Pocket ID und Ollama im selben Stack. Gebaut wird direkt aus diesem Repository:
 
 ```bash
-scripts/pocketid-test.sh up      # eigener Wegwerf-Container nur für Tests (127.0.0.1:1412), getrennt von jeder bestehenden Installation
-npm run test:e2e:oidc            # richtet Testbenutzer/Client per Admin-API ein, Server ohne Entwicklungsanmeldung
+deploy/cmx.sh init     # Secrets und deploy/.env anlegen
+deploy/cmx.sh up       # bauen, migrieren, starten
+deploy/cmx.sh status | logs | backup | restore | pocket-setup | ai-model <modell>
 ```
 
-Serverkonfiguration ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`): `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_TRUST_PROXY`, `CMX_OIDC_ISSUER`, `CMX_OIDC_CLIENT_ID`, `CMX_OIDC_CLIENT_SECRET(_FILE)`, `CMX_OIDC_GROUP_ADMIN|MEMBER|READONLY`, `CMX_INSTANCE_KEY(_FILE)` u. a. Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. Den Instanzschlüssel getrennt von Datenbank-Backups sichern – ohne ihn sind Tresor und Zugangsdaten nicht lesbar.
+Ausführlich: [`deploy/README.md`](deploy/README.md). `deploy/.env` und `deploy/secrets/` gehören nie ins Repository;
+`deploy/secrets/instance_key` zusätzlich ausserhalb des Servers sichern (ohne ihn sind Tresor und Zugangsdaten
+nicht lesbar).
+
+## Konfiguration
+
+Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betrieb über `deploy/.env`:
+
+| Bereich | Variablen |
+|---|---|
+| Grundlagen | `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_MAX_UPLOAD_BYTES`, `CMX_TRUST_PROXY`, `CMX_INSTANCE_KEY(_FILE)` |
+| Pocket ID | `CMX_OIDC_ISSUER`, `CMX_OIDC_CLIENT_ID`, `CMX_OIDC_CLIENT_SECRET(_FILE)`, `CMX_OIDC_GROUP_ADMIN/MEMBER/READONLY` |
+| Videokonferenzen | `CMX_MEET_URL` (MiroTalk, nur https-Ursprung) |
+| KI | `CMX_OLLAMA=1`, `CMX_AI_URL`, `CMX_AI_MODEL`, `CMX_AI_MODEL_DIGEST` (Freigabe), optional `CMX_AI_TOKEN` |
+| Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
+
+Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,
+Adressbücher, Payrexx und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
+verschlüsselt mit dem Instanzschlüssel gespeichert.
+
+## Verbindliche Unterlagen
+
+`AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF-DONE.md`, `DEVELOPMENT-ROADMAP.md`; visuelle
+Referenzen `SCREENSHOT-INVENTORY.md` und `VISUAL-REFERENCE-GUIDE.md` (Kontakte sind die zentrale UI-Referenz).
+Statusbericht: [`docs/STATUS.md`](docs/STATUS.md).

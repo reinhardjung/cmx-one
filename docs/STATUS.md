@@ -1,6 +1,6 @@
 # Statusbericht CMX One Next
 
-Stand: 27.11.2026. Kein Deployment, keine produktiven Systeme berührt.
+Stand: 03.12.2026. Lokaler Probebetrieb (OrbStack), kein produktives Deployment.
 
 | Phase | Status | Nachweis |
 |---|---|---|
