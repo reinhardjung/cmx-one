@@ -16,6 +16,9 @@ export interface TermixConfig {
   userId: string;
   shareRoleId: number;
   installation: string;
+  /** 7.3 CMX-Zugang: Termix-Zugangsdaten (SSH-Schlüssel) des Connectors und öffentlicher Teil */
+  credentialId?: number;
+  publicKey?: string;
 }
 
 const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
@@ -45,7 +48,9 @@ export function loadTermixConfig(env: NodeJS.ProcessEnv = process.env): TermixCo
     Number.isInteger(c.shareRoleId) &&
     (c.shareRoleId as number) > 0 &&
     typeof c.installation === 'string' &&
-    /^[a-z0-9.-]{1,253}$/i.test(c.installation);
+    /^[a-z0-9.-]{1,253}$/i.test(c.installation) &&
+    (c.credentialId === undefined || (Number.isSafeInteger(c.credentialId) && c.credentialId > 0)) &&
+    (c.publicKey === undefined || (typeof c.publicKey === 'string' && /^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( [^\x00-\x1f\x7f]*)?$/.test(c.publicKey)));
   return ok ? (c as TermixConfig) : null;
 }
 
@@ -66,9 +71,11 @@ export const termixHooks: { fetch?: typeof fetch } = {};
 const UNAVAILABLE = 'Termix ist nicht erreichbar. Der Server bleibt gespeichert.';
 
 /** Eine Connector-Sitzung je Vorgang: anmelden → Aufrufe → abmelden */
-export async function withTermix<T>(cfg: TermixConfig, run: (api: <R = unknown>(method: string, path: string, body?: unknown) => Promise<R>) => Promise<T>): Promise<T> {
+export type TermixApi = <R = unknown>(method: string, path: string, body?: unknown, timeoutMs?: number) => Promise<R>;
+
+export async function withTermix<T>(cfg: TermixConfig, run: (api: TermixApi) => Promise<T>): Promise<T> {
   let cookie = '';
-  const api = async <R,>(method: string, path: string, body?: unknown): Promise<R> => {
+  const api = async <R,>(method: string, path: string, body?: unknown, timeoutMs = 15_000): Promise<R> => {
     let res: Response;
     try {
       res = await (termixHooks.fetch ?? fetch)(cfg.url.replace(/\/$/, '') + path, {
@@ -76,7 +83,7 @@ export async function withTermix<T>(cfg: TermixConfig, run: (api: <R = unknown>(
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       throw new ApiError('unavailable', UNAVAILABLE);

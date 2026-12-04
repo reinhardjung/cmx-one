@@ -129,7 +129,19 @@ process.stdin.on('end', async () => {
     // Anmeldung beweist das Passwort und entsperrt die Daten des Connectors nach einem Neustart
     if (!(await login('cmx-connector', config.password))) throw Error('Connector-Anmeldung fehlgeschlagen');
     if (!Array.isArray(await api('/host/db/host'))) throw Error('Connector kann keine Server verwalten');
-    process.stdout.write(JSON.stringify({ user_id: users[0].userId, share_role_id: roles[0].id }));
+    // 7.3 CMX-Zugang: eigener SSH-Schlüssel des Connectors (privater Teil nur in Termix, verschlüsselt)
+    phase = 'credential';
+    const NAME = 'CMX One (Server-Zugang)';
+    let creds = (await api('/credentials')).filter((c) => c.name === NAME && c.userId === users[0].userId);
+    if (creds.length > 1) throw Error('CMX-Zugang in Termix nicht eindeutig');
+    let created = false;
+    if (!creds.length) {
+      if (typeof config.ssh_private_key !== 'string' || !config.ssh_private_key.includes('PRIVATE KEY')) throw Error('CMX-Schlüssel fehlt');
+      creds = [await api('/credentials', 'POST', { name: NAME, description: 'Von deploy/cmx.sh termix-setup angelegt – nur für CMX One (WordPress, Prüfungen).', authType: 'key', username: 'cmx', key: config.ssh_private_key })];
+      created = true;
+    }
+    if (!Number.isSafeInteger(creds[0]?.id)) throw Error('CMX-Zugang ohne ID');
+    process.stdout.write(JSON.stringify({ user_id: users[0].userId, share_role_id: roles[0].id, credential_id: creds[0].id, credential_created: created }));
   } catch (error) {
     process.stderr.write('Termix-Einrichtung fehlgeschlagen (' + String(error?.message || phase).slice(0, 200) + '); bestehende Konten bleiben erhalten.\n');
     process.exitCode = 1;

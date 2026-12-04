@@ -366,6 +366,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     systemStatus: () => call('GET', '/system/status'),
     wordpress: {
       sites: () => call('GET', '/wordpress/sites'),
+      access: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/cmx-access`),
+      verifyAccess: (serverId, fingerprint) => call('POST', `/servers/${encodeURIComponent(serverId)}/cmx-access/verify`, fingerprint ? { fingerprint } : {}),
+      refresh: (id) => call('POST', `/wordpress/sites/${encodeURIComponent(id)}/refresh`),
+      preview: (id, input) => call('POST', `/wordpress/sites/${encodeURIComponent(id)}/preview`, input),
+      run: (id, input, intentHash, requestKey) => call('POST', `/wordpress/sites/${encodeURIComponent(id)}/jobs`, { ...input, intentHash, requestKey }),
+      jobs: (id) => call('GET', `/wordpress/sites/${encodeURIComponent(id)}/jobs`),
+      job: (id) => call('GET', `/wordpress/jobs/${encodeURIComponent(id)}`),
+      cancel: (id) => call('POST', `/wordpress/jobs/${encodeURIComponent(id)}/cancel`),
+      backups: (id) => call('GET', `/wordpress/sites/${encodeURIComponent(id)}/backups`),
     },
     meetings: {
       config: () => call('GET', '/meetings/config'),

@@ -11,6 +11,7 @@ export async function activate(ctx) {
   // Bindung an den CMX-Connector (von deploy/cmx.sh termix-setup im privaten Plugin-Datenordner abgelegt)
   const binding = async () => JSON.parse(await readFile(join(await ctx.files.dataDir(), 'connector.json'), 'utf8'));
   createExecutions(ctx, binding, router);
+  createWordPress(ctx, binding, router);
   // Rücksprung zu CMX One für das Frontend (keine Geheimnisse)
   router.get('/config', async (req, res) => {
     try {
@@ -208,4 +209,214 @@ export function createExecutions(ctx, binding, router) {
     }
     active.clear();
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 7.3 CMX-Zugang und WordPress (abgeleitet von onboarding.mjs/wordpress.py der Altversion): nur der Connector ruft
+// auf; verbunden wird mit dem in Termix hinterlegten CMX-Schlüssel des Connectors. Der Host-Schlüssel muss dem in CMX
+// bestätigten SHA-256-Fingerabdruck entsprechen – nie stillschweigend angenommen. Befehle sind hier fest definiert;
+// CMX liefert nur geprüfte Parameter (Pfad, Slugs, Zeitstempel).
+export const hostFingerprint = (hex) => 'SHA256:' + createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64').replace(/=+$/, '');
+
+/** Ersatz für den Rückfrage-Socket von Termix: entscheidet anhand des in CMX bestätigten Fingerabdrucks */
+export function hostKeyGuard(expected) {
+  const listeners = new Set();
+  let observed = null;
+  const ws = {
+    readyState: 1,
+    on: (event, fn) => event === 'message' && listeners.add(fn),
+    off: (event, fn) => listeners.delete(fn),
+    removeListener: (event, fn) => listeners.delete(fn),
+    send(raw) {
+      let message;
+      try {
+        message = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (message?.type !== 'host_key_verification_required') return;
+      observed = /^[a-f0-9]+$/i.test(message.data?.fingerprint || '') ? hostFingerprint(message.data.fingerprint) : 'invalid';
+      // neuer Schlüssel nur mit bestätigtem, gleichem Fingerabdruck; geänderter Schlüssel nie
+      const accept = message.data?.scenario === 'new' && typeof expected === 'string' && observed === expected;
+      const reply = Buffer.from(JSON.stringify({ type: 'host_key_verification_response', data: { action: accept ? 'accept' : 'reject' } }));
+      setImmediate(() => listeners.forEach((fn) => fn(reply)));
+    },
+  };
+  return { ws, observed: () => observed };
+}
+
+const wpQuote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
+const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+const STAMP = /^\d{8}T\d{6}Z$/;
+const WP_ACTIONS = ['status', 'backup', 'restore', 'core.update', 'updates', 'checksums', 'plugin.install', 'plugin.activate', 'plugin.deactivate', 'plugin.update', 'theme.install', 'theme.activate', 'theme.update'];
+
+/** feste Shell-Abläufe je Aktion; Werte nur gequotet */
+export function wordpressScript(p) {
+  const path = wpQuote(p.path);
+  const head = [
+    'set -u',
+    'umask 077',
+    `cd ${path} || exit 125`,
+    'command -v wp >/dev/null 2>&1 || { echo "WP-CLI fehlt" >&2; exit 126; }',
+    // Plugins/Themes nicht laden: eine defekte Erweiterung verhindert so keine Verwaltung
+    `wp_() { wp --path=${path} --skip-plugins --skip-themes --no-color "$@"; }`,
+    `bk=$HOME/cmx-backups/${p.instance}`,
+  ];
+  const backup = (stamp) => [
+    `d="$bk/${stamp}"`,
+    'mkdir -p "$d" || exit 120',
+    'wp_ db export - | gzip > "$d/db.sql.gz" || exit 121',
+    `tar -C ${path} -czf "$d/wp-content.tar.gz" wp-content || exit 122`,
+    `printf 'CMX_BACKUP:%s\\n' ${wpQuote(stamp)}`,
+  ];
+  const sec = (name) => `printf '\\n@@CMX:%s\\n' ${wpQuote(name)}`;
+  switch (p.action) {
+    case 'status':
+      return [
+        ...head,
+        sec('version'), 'wp_ core version',
+        sec('core_updates'), 'wp_ core check-update --format=json',
+        sec('plugins'), 'wp_ plugin list --fields=name,title,status,version,update_version,auto_update --format=json',
+        sec('themes'), 'wp_ theme list --fields=name,title,status,version,update_version,auto_update --format=json',
+        sec('php'), "php -r 'echo PHP_VERSION;'",
+        sec('db'), "wp_ db query 'SELECT VERSION()' --skip-column-names 2>/dev/null",
+        sec('siteurl'), 'wp_ option get siteurl',
+        sec('wp_debug'), 'wp_ config get WP_DEBUG 2>/dev/null',
+        sec('wp_debug_display'), 'wp_ config get WP_DEBUG_DISPLAY 2>/dev/null',
+        sec('auto_core'), 'wp_ config get WP_AUTO_UPDATE_CORE 2>/dev/null',
+        sec('admins'), 'wp_ user list --role=administrator --format=count 2>/dev/null',
+        sec('disk'), `du -sk ${path} 2>/dev/null | cut -f1`,
+        sec('dbsize'), 'wp_ db size --size_format=b 2>/dev/null',
+        sec('backups'), 'ls -1 "$bk" 2>/dev/null',
+        sec('debuglog'), `tail -c 262144 ${wpQuote(p.path + '/wp-content/debug.log')} 2>/dev/null`,
+        sec('end'),
+      ].join('\n');
+    case 'backup':
+      return [...head, ...backup(p.backup_stamp)].join('\n');
+    case 'restore': {
+      const lines = [...head, `src="$bk/${p.stamp}"`, '[ -f "$src/db.sql.gz" ] && [ -f "$src/wp-content.tar.gz" ] || { echo "Sicherung fehlt" >&2; exit 123; }', ...backup(p.backup_stamp), 'set -e'];
+      if (p.scope !== 'files') lines.push('gunzip -c "$src/db.sql.gz" | wp_ db import -');
+      if (p.scope !== 'database')
+        lines.push(
+          `tmp=$(mktemp -d ${wpQuote(p.path + '/.cmx-restore.XXXXXX')})`,
+          'tar -C "$tmp" -xzf "$src/wp-content.tar.gz"',
+          `old=${wpQuote(p.path + '/.cmx-replaced-' + p.backup_stamp)}`,
+          `mv ${wpQuote(p.path + '/wp-content')} "$old"`,
+          `mv "$tmp/wp-content" ${wpQuote(p.path + '/wp-content')}`,
+          'rm -rf "$old" "$tmp"',
+        );
+      lines.push(`printf 'CMX_RESTORED:%s\\n' ${wpQuote(p.stamp)}`);
+      return lines.join('\n');
+    }
+    case 'checksums':
+      return [...head, 'rc=0', 'wp_ core verify-checksums || rc=1', 'for s in $(wp_ plugin list --field=name 2>/dev/null); do wp_ plugin verify-checksums "$s" --strict || echo "Nicht geprüft: $s"; done', 'exit $rc'].join('\n');
+    case 'core.update':
+      return [...head, ...backup(p.backup_stamp), 'set -e', 'wp_ core update', 'wp_ core update-db'].join('\n');
+    case 'updates': {
+      const steps = p.slugs.split(',').map((c) => (c === 'core' ? 'wp_ core update && wp_ core update-db' : `wp_ ${c.split(':')[0]} update ${wpQuote(c.split(':')[1])}`));
+      return [...head, ...backup(p.backup_stamp), 'set -e', ...steps].join('\n');
+    }
+    default: {
+      const [kind, op] = p.action.split('.');
+      // Installieren/Aktualisieren mit Sicherung davor; Aktivieren/Deaktivieren ohne
+      const pre = op === 'install' || op === 'update' ? backup(p.backup_stamp) : [];
+      return [...head, ...pre, 'set -e', `wp_ ${kind} ${op} ${wpQuote(p.slug)}`].join('\n');
+    }
+  }
+}
+
+export function validateWordPress(p) {
+  const bad = (reason = 'invalid_wordpress') => Object.assign(new Error(reason), { status: 422, reason });
+  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'instance', 'path', 'action', 'slug', 'slugs', 'stamp', 'scope', 'backup_stamp'].includes(k))) throw bad();
+  // fingerprint null: Termix hat den Host-Schlüssel bereits gespeichert (jede Rückfrage wird dann abgelehnt)
+  if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || '')) || !/^[a-f0-9]{32}$/.test(p.instance || '')) throw bad();
+  if (typeof p.path !== 'string' || !p.path.startsWith('/') || p.path.length > 2048 || /[\x00-\x1f\x7f]|(?:^|\/)\.\.(?:\/|$)/.test(p.path)) throw bad('invalid_path');
+  if (!WP_ACTIONS.includes(p.action)) throw bad('invalid_action');
+  if ((p.action.startsWith('plugin.') || p.action.startsWith('theme.')) && !SLUG.test(p.slug || '')) throw bad('invalid_slug');
+  if (p.action === 'updates') {
+    const list = String(p.slugs || '').split(',');
+    if (!list.length || list.length > 20 || new Set(list).size !== list.length || list.some((c) => c !== 'core' && !/^(plugin|theme):[a-z0-9][a-z0-9._-]{0,99}$/.test(c))) throw bad('invalid_updates');
+  }
+  if (p.action === 'restore' && (!STAMP.test(p.stamp || '') || !['all', 'files', 'database'].includes(p.scope))) throw bad('invalid_restore');
+  if (p.action !== 'status' && !STAMP.test(p.backup_stamp || '')) throw bad('invalid_backup_stamp');
+  return p;
+}
+
+export function createWordPress(ctx, binding, router) {
+  const busy = new Set();
+  const failure = (status, reason) => Object.assign(new Error(reason), { status, reason });
+  async function connector(req, run) {
+    const config = await binding();
+    if (req.userId !== config.user_id || req.body?.installation !== config.installation) throw failure(403, 'connector_only');
+    return run(config);
+  }
+  const respond = (res, promise) =>
+    promise.then(
+      (out) => res.json(out),
+      (error) => {
+        if (!error.status) ctx.log?.error?.('CMX-WordPress fehlgeschlagen: ' + String(error?.message || error).slice(0, 300));
+        res.status(error.status || 503).json({ reason: error.reason || 'wordpress_unavailable' });
+      },
+    );
+  // nur vom Connector angelegte Hosts mit hinterlegtem CMX-Schlüssel
+  async function ownHost(hostId, config) {
+    const host = await ctx.ssh.resolveHost(hostId);
+    if (!host || host.userId !== config.user_id || !String(host.notes || '').startsWith('CMX One ' + config.installation + '/')) throw failure(404, 'host_missing');
+    if (host.authType !== 'key') throw failure(409, 'access_not_configured');
+    return host;
+  }
+  async function run(host, command, expected, timeoutMs) {
+    const guard = hostKeyGuard(expected);
+    try {
+      const out = await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-wordpress', prompt: { hostKeySocket: guard.ws } });
+      return { out, observed: guard.observed() };
+    } catch (error) {
+      const observed = guard.observed();
+      if (observed && observed !== expected) throw Object.assign(failure(409, expected ? 'host_key_changed' : 'host_key_unconfirmed'), { observed });
+      const text = String(error?.message || '');
+      if (/authentication|auth methods|permission denied/i.test(text)) throw failure(422, 'access_denied');
+      if (/timed out|timeout/i.test(text)) throw failure(504, 'timeout');
+      throw failure(503, 'unreachable');
+    }
+  }
+
+  router.post('/access/verify', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = req.body;
+        if (Object.keys(p).some((k) => !['installation', 'host_id', 'expected'].includes(k)) || !Number.isSafeInteger(p.host_id) || (p.expected !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.expected || ''))) throw failure(422, 'invalid_access');
+        const host = await ownHost(p.host_id, config);
+        try {
+          const { out, observed } = await run(host, "printf 'CMX_ACCESS_OK\\n'", p.expected, 20_000);
+          if (out.code !== 0 || !String(out.stdout).includes('CMX_ACCESS_OK')) throw failure(422, 'access_denied');
+          return { state: 'verified', fingerprint: observed };
+        } catch (error) {
+          // erster Kontakt: Fingerabdruck zur Bestätigung in CMX zurückgeben, nichts gespeichert
+          if (error.reason === 'host_key_unconfirmed') return { state: 'confirm', fingerprint: error.observed };
+          throw error;
+        }
+      }),
+    ),
+  );
+
+  router.post('/wordpress/run', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateWordPress(req.body);
+        const key = p.host_id + ':' + p.path;
+        if (p.action !== 'status' && busy.has(key)) throw failure(409, 'wordpress_busy');
+        const host = await ownHost(p.host_id, config);
+        if (p.action !== 'status') busy.add(key);
+        try {
+          const { out } = await run(host, wordpressScript(p), p.fingerprint, p.action === 'status' ? 60_000 : 540_000);
+          await ctx.audit.record({ action: 'cmx_wordpress_' + p.action.replace('.', '_'), resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ instance: p.instance, exit_code: out.code, timed_out: !!out.timedOut }), success: out.code === 0 });
+          return { exit_code: out.code, timed_out: !!out.timedOut, truncated: !!out.truncated, stdout: String(out.stdout), stderr: String(out.stderr).slice(-16384) };
+        } finally {
+          busy.delete(key);
+        }
+      }),
+    ),
+  );
 }

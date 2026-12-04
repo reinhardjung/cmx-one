@@ -109,6 +109,12 @@ hinterlegt und geprüft. Snippets laufen nur nach Freigabe in CMX (Inhalt per SH
 gültig) in der neu verbundenen Sitzung des angemeldeten Termix-Benutzers; Ergebnis und Exit-Code landen im Protokoll
 am Server bzw. an der Instanz. Instanz-Snippets starten im Installationspfad.
 
+WordPress (7.3): `termix-setup` legt zusätzlich den CMX-Schlüssel an (privater Teil nur in Termix, öffentlicher in
+`deploy/secrets/termix_ssh_key.pub`). Je Server im Editor unter „CMX-Zugang“ den angezeigten Befehl beim SSH-Benutzer
+ausführen (trägt den Schlüssel in `~/.ssh/authorized_keys` ein), dann „Zugang prüfen“ und den Fingerabdruck des
+Host-Schlüssels bestätigen. Auf dem Server braucht es WP-CLI (`wp`) und Schreibrechte des SSH-Benutzers auf die
+Installation; Sicherungen liegen unter `~/cmx-backups/<Instanz>/`.
+
 Ohne Pocket ID im Stack: Client `cmx-termix` beim eigenen Identitätsanbieter anlegen (Redirect-URI
 `https://term.<domain>/users/oidc/callback`) und `CMX_TERMIX_OIDC_CLIENT_SECRET` setzen. Lokal mit OrbStack zusätzlich
 `CMX_TERMIX_SITE_ADDRESS=http://term.cmx.local` und `CMX_TERMIX_CA_FILE` (OrbStack-Stammzertifikat), damit Termix die

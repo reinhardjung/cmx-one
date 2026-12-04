@@ -23,7 +23,8 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Backup (8.6) | Kopia: verschlüsselte Sicherungen von Datenbank, Dateiablage, Pocket ID und RustDesk-Schlüssel auf eigenem S3, Zeitplan, Prüfung, Wiederherstellung mit `deploy/cmx.sh kopia-restore` |
 | Terminal (7.1) | Termix im Stack: Server werden ohne SSH-Geheimnisse eingetragen, „Per SSH öffnen“ (in CMX eingebettet oder in Termix), Snippets nur nach Freigabe des angezeigten Inhalts (SHA-256) in der echten SSH-Sitzung, Ergebnis mit Exit-Code im Protokoll |
 | Plattformdienste (7.2) | Sicherheit → Verbundene Dienste: Zustand der Dienste der Installation, lesende Prüfaufträge und Prüfabläufe über den Plattform-Worker, begrenzter Supportzugang (30 Minuten, nur lesend), Plattformnachweise mit CSV |
-| Offen | 7.3–7.4 (WordPress, Host-Sicherheit) |
+| WordPress (7.3) | Shop → Home mit echten Messwerten per WP-CLI über Termix (CMX-Zugang je Server mit bestätigtem Host-Schlüssel), Updates, Plugins/Themes, Prüfsummen, Sicherung und Wiederherstellung – jede Änderung nach Freigabe, mit Sicherung davor |
+| Offen | 7.4 (Host-Sicherheit inkl. GeoBlocking) |
 
 Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
@@ -64,7 +65,7 @@ npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstan
 npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Letzter Gesamtlauf (04.12.2026): Unit 223, Server 244, E2E Mock 157, E2E Backend 105 (+4 übersprungen; Last-Ausreisser einzeln grün).
+Letzter Gesamtlauf (04.12.2026): Unit 226, Server 250, E2E Mock 158, E2E Backend 106 (+4 übersprungen).
 Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, SMSly, OCR-Werkzeuge …) werden lokal
 ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 

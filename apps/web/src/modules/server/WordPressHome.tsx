@@ -1,4 +1,4 @@
-import { phpSupport, PHP_SUPPORT_TEXT, sslDaysLeft, wpIssues, wpState, wpUpdateCount, type WpComponent, type WpSite } from '@cmx/contracts';
+import { phpSupport, PHP_SUPPORT_TEXT, sslDaysLeft, wpIssues, wpState, wpUpdateCount, type WpComponent, type WpJobInput, type WpSite } from '@cmx/contracts';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -10,6 +10,7 @@ import {
   formatBytes,
   Globe,
   LoadingState,
+  notify,
   PageHeader,
   RefreshCw,
   SimulatedBadge,
@@ -23,7 +24,8 @@ import {
 } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
-import { useLoad } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
+import { BackupsList, InstallComponent, JobsList, useWpAdmin, useWpApproval } from './WordPressJobs';
 import { href, navigate, useRoute } from '../../app/router';
 
 type Filter = 'all' | 'attention' | 'updates' | 'errors' | 'nodata';
@@ -132,7 +134,7 @@ export function WordPressHome() {
           )}
         </>
       )}
-      <SiteDetail site={detail} today={today} onClose={() => setDetail(null)} />
+      <SiteDetail site={detail} today={today} onClose={() => setDetail(null)} onChanged={reload} />
     </div>
   );
 }
@@ -227,7 +229,7 @@ function SiteCard({ s, today, onDetail, onOpen }: { s: WpSite; today: string; on
         </>
       ) : (
         <p className="mt-4 text-sm text-[var(--muted)]" data-testid="wp-nodata">
-          Noch keine Messwerte. Versionen, Plugins, Themes und PHP-Fehler liest CMX künftig per WP-CLI auf dem Server aus (WordPress-Anbindung).
+          Noch keine Messwerte. Versionen, Plugins, Themes und PHP-Fehler liest CMX per WP-CLI über den CMX-Zugang des Servers (Server → CMX-Zugang prüfen, Installationspfad an der Instanz).
         </p>
       )}
       {s.error ? (
@@ -242,11 +244,9 @@ function SiteCard({ s, today, onDetail, onOpen }: { s: WpSite; today: string; on
           {w?.diskBytes ? ` · ${formatBytes(w.diskBytes)}` : ''}
         </span>
         <span className="ml-auto flex gap-1">
-          {w ? (
-            <Button size="sm" variant="ghost" onPress={onDetail} data-testid="wp-detail-open">
-              Details
-            </Button>
-          ) : null}
+          <Button size="sm" variant="ghost" onPress={onDetail} data-testid="wp-detail-open">
+            {w ? 'Details' : 'Verwalten'}
+          </Button>
           <Button size="sm" variant="ghost" icon={ArrowUpRight} onPress={onOpen} data-testid="wp-instance-open">
             Instanz
           </Button>
@@ -256,7 +256,8 @@ function SiteCard({ s, today, onDetail, onOpen }: { s: WpSite; today: string; on
   );
 }
 
-function ComponentTable({ items, kind }: { items: WpComponent[]; kind: string }) {
+function ComponentTable({ items, kind, onAction }: { items: WpComponent[]; kind: string; onAction?: (input: WpJobInput) => void }) {
+  const k = kind === 'Plugins' ? 'plugin' : 'theme';
   if (!items.length) return <p className="text-sm text-[var(--muted)]">Keine {kind}.</p>;
   return (
     <table className="w-full text-sm">
@@ -266,6 +267,7 @@ function ComponentTable({ items, kind }: { items: WpComponent[]; kind: string })
           <th className="py-1 font-medium">Version</th>
           <th className="py-1 font-medium">Status</th>
           <th className="py-1 font-medium">Update</th>
+          {onAction ? <th aria-label="Aktionen" /> : null}
         </tr>
       </thead>
       <tbody className="divide-y divide-[var(--separator)]">
@@ -280,6 +282,24 @@ function ComponentTable({ items, kind }: { items: WpComponent[]; kind: string })
               <td className="py-1.5 pr-2 tabular-nums">{p.version}</td>
               <td className="py-1.5 pr-2">{p.active ? <StatusChip tone="success">aktiv</StatusChip> : <StatusChip>inaktiv</StatusChip>}</td>
               <td className="py-1.5">{p.updateVersion ? <StatusChip tone="warning">{p.updateVersion}</StatusChip> : <span className="text-[var(--muted)]">–</span>}</td>
+              {onAction ? (
+                <td className="py-1.5 text-right whitespace-nowrap">
+                  {p.updateVersion ? (
+                    <Button size="sm" variant="ghost" onPress={() => onAction({ action: k === 'plugin' ? 'plugin.update' : 'theme.update', slug: p.slug })} aria-label={`${p.name} aktualisieren`}>
+                      Aktualisieren
+                    </Button>
+                  ) : null}
+                  {k === 'plugin' ? (
+                    <Button size="sm" variant="ghost" onPress={() => onAction({ action: p.active ? 'plugin.deactivate' : 'plugin.activate', slug: p.slug })} aria-label={`${p.name} ${p.active ? 'deaktivieren' : 'aktivieren'}`}>
+                      {p.active ? 'Deaktivieren' : 'Aktivieren'}
+                    </Button>
+                  ) : !p.active ? (
+                    <Button size="sm" variant="ghost" onPress={() => onAction({ action: 'theme.activate', slug: p.slug })} aria-label={`${p.name} aktivieren`}>
+                      Aktivieren
+                    </Button>
+                  ) : null}
+                </td>
+              ) : null}
             </tr>
           ))}
       </tbody>
@@ -287,27 +307,75 @@ function ComponentTable({ items, kind }: { items: WpComponent[]; kind: string })
   );
 }
 
-function SiteDetail({ site, today, onClose }: { site: WpSite | null; today: string; onClose: () => void }) {
+function SiteDetail({ site, today, onClose, onChanged }: { site: WpSite | null; today: string; onClose: () => void; onChanged: () => void }) {
+  const { api } = useApp();
   const fmt = useFormat();
-  const [tab, setTab] = useState<'overview' | 'plugins' | 'themes' | 'errors'>('overview');
+  const admin = useWpAdmin();
+  const [tab, setTab] = useState<'overview' | 'plugins' | 'themes' | 'errors' | 'jobs' | 'backups'>('overview');
+  const [runs, setRuns] = useState(0);
+  const approval = useWpApproval(site?.instanceId ?? '', () => (setRuns((n) => n + 1), setTab('jobs'), onChanged()));
   const w = site?.site;
+  const act = admin ? (i: WpJobInput) => void approval.ask(i) : undefined;
+  const refresh = () =>
+    void api.wordpress.refresh(site!.instanceId).then(
+      () => (notify.success('Messwerte werden abgerufen'), setRuns((n) => n + 1), setTab('jobs')),
+      (e) => notify.error('Abruf nicht möglich', errorMessage(e)),
+    );
+  const updates = w ? [...(w.wpUpdate ? ['core'] : []), ...w.plugins.filter((p) => p.updateVersion).map((p) => `plugin:${p.slug}`), ...w.themes.filter((t) => t.updateVersion).map((t) => `theme:${t.slug}`)].slice(0, 20) : [];
   return (
-    <Dialog open={!!site && !!w} onClose={() => (setTab('overview'), onClose())} title={site?.name ?? ''} description={site?.domain} size="lg" testId="wp-detail">
-      {site && w ? (
+    <Dialog open={!!site} onClose={() => (setTab('overview'), onClose())} title={site?.name ?? ''} description={site?.domain} size="lg" testId="wp-detail">
+      {site ? (
         <>
+          {admin ? (
+            <div className="mb-3 flex flex-wrap gap-2" data-testid="wp-actions">
+              <Button size="sm" icon={RefreshCw} onPress={refresh} data-testid="wp-refresh">
+                Messwerte abrufen
+              </Button>
+              {w?.wpUpdate ? (
+                <Button size="sm" variant="ghost" onPress={() => act?.({ action: 'core.update' })} data-testid="wp-core-update">
+                  WordPress {w.wpUpdate} einspielen
+                </Button>
+              ) : null}
+              {updates.length > 1 ? (
+                <Button size="sm" variant="ghost" onPress={() => act?.({ action: 'updates', slugs: updates })} data-testid="wp-all-updates">
+                  Alle {updates.length} Updates
+                </Button>
+              ) : null}
+              <Button size="sm" variant="ghost" onPress={() => act?.({ action: 'backup' })} data-testid="wp-backup-create">
+                Sicherung erstellen
+              </Button>
+              <Button size="sm" variant="ghost" onPress={() => act?.({ action: 'checksums' })}>
+                Prüfsummen prüfen
+              </Button>
+              <InstallComponent onInstall={(kind, slug) => act?.({ action: kind === 'plugin' ? 'plugin.install' : 'theme.install', slug })} />
+            </div>
+          ) : null}
+          {approval.dialog}
           <Tabs
             label="Bereiche"
             selected={tab}
             onChange={setTab}
             tabs={[
               { key: 'overview', label: 'Übersicht' },
-              { key: 'plugins', label: 'Plugins', count: w.plugins.length },
-              { key: 'themes', label: 'Themes', count: w.themes.length },
-              { key: 'errors', label: 'PHP-Fehler', count: w.phpErrors24h },
+              ...(w
+                ? [
+                    { key: 'plugins' as const, label: 'Plugins', count: w.plugins.length },
+                    { key: 'themes' as const, label: 'Themes', count: w.themes.length },
+                    { key: 'errors' as const, label: 'PHP-Fehler', count: w.phpErrors24h },
+                  ]
+                : []),
+              { key: 'jobs', label: 'Aufträge' },
+              { key: 'backups', label: 'Sicherungen' },
             ]}
           />
           <div className="mt-4">
-            {tab === 'overview' ? (
+            {tab === 'jobs' ? (
+              <JobsList instanceId={site.instanceId} reloadKey={runs} />
+            ) : tab === 'backups' ? (
+              <BackupsList instanceId={site.instanceId} reloadKey={runs} onRestore={(stamp, scope) => act?.({ action: 'restore', stamp, scope })} />
+            ) : !w ? (
+              <p className="text-sm text-[var(--muted)]">{site.error ? `Letzte Abfrage fehlgeschlagen: ${site.error}` : 'Noch keine Messwerte.'}</p>
+            ) : tab === 'overview' ? (
               <div className="space-y-4">
                 <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-sm">
                   {[
@@ -344,9 +412,9 @@ function SiteDetail({ site, today, onClose }: { site: WpSite | null; today: stri
                 </div>
               </div>
             ) : tab === 'plugins' ? (
-              <ComponentTable items={w.plugins} kind="Plugins" />
+              <ComponentTable items={w.plugins} kind="Plugins" onAction={act} />
             ) : tab === 'themes' ? (
-              <ComponentTable items={w.themes} kind="Themes" />
+              <ComponentTable items={w.themes} kind="Themes" onAction={act} />
             ) : w.recentErrors.length ? (
               <ul className="divide-y divide-[var(--separator)] text-sm" data-testid="wp-error-list">
                 {w.recentErrors.map((e, i) => (

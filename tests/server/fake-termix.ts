@@ -3,7 +3,7 @@
  * (deploy/termix-plugin/backend.mjs) mit nachgebildetem Plugin-Kontext. „sessions.live“ ist eine lokale sh, damit
  * Befehlszeile, Quoting und Exit-Code-Markierung real geprüft werden.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -47,6 +47,13 @@ export interface FakeTermix {
   users: Map<string, { id: string; password: string }>;
   kv: Map<string, Record<string, unknown>>;
   audits: { action: string; success: boolean }[];
+  /** 7.3: gespeicherter Host-Schlüssel je Host (hex) und Schlüssel, den der „Server“ vorzeigt */
+  hostKeys: Map<number, string>;
+  serverKey: { hex: string };
+  /** Umgebung für ctx.ssh.exec (z. B. PATH mit WP-CLI-Ersatz, HOME) */
+  execEnv: Record<string, string>;
+  /** CMX-Schlüssel beim Server eingetragen? */
+  authorized: { value: boolean };
   /** native Termix-Sitzung des Browser-Benutzers (lokale sh) öffnen */
   openSession(userId: string, hostId: number): string;
   /** wie der Browser: Freigabe einlösen und Fortschritt abfragen */
@@ -64,6 +71,10 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
   const kv = new Map<string, Record<string, unknown>>();
   const audits: { action: string; success: boolean }[] = [];
   const sessions = new Map<string, LiveSession>();
+  const hostKeys = new Map<number, string>();
+  const serverKey = { hex: 'ab'.repeat(51) };
+  const execEnv: Record<string, string> = {};
+  const authorized = { value: true };
   const routes: { path: string; handlers: Handler[] }[] = [];
   let nextHost = 1;
 
@@ -82,6 +93,41 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     audit: { record: async (a: { action: string; success: boolean }) => void audits.push({ action: a.action, success: a.success }) },
     rbac: { require: () => (_req: PluginReq, _res: PluginRes, next: () => void) => next() },
     hosts: { get: async (id: number) => hosts.find((h) => h.id === id) ?? null },
+    log: { error: () => undefined, info: () => undefined, warn: () => undefined },
+    ssh: {
+      resolveHost: async (id: number) => hosts.find((h) => h.id === id) ?? null,
+      // wie Termix: gespeicherter Schlüssel wird verglichen; neuer Schlüssel → Rückfrage über hostKeySocket (sonst ohne Rückfrage angenommen)
+      exec: async (host: FakeHost, command: string, opts: { timeoutMs?: number; prompt?: { hostKeySocket?: { on: (e: string, f: (d: Buffer) => void) => void; removeListener: (e: string, f: (d: Buffer) => void) => void; send: (s: string) => void } } }) => {
+        const stored = hostKeys.get(host.id);
+        const ws = opts.prompt?.hostKeySocket;
+        if (stored !== serverKey.hex) {
+          if (!ws) {
+            if (stored) throw new Error('Host key mismatch');
+          } else {
+            const accepted = await new Promise<boolean>((resolve) => {
+              const handler = (d: Buffer) => {
+                const m = JSON.parse(String(d));
+                if (m.type === 'host_key_verification_response') {
+                  ws.removeListener('message', handler);
+                  resolve(m.data.action === 'accept');
+                }
+              };
+              ws.on('message', handler);
+              ws.send(JSON.stringify({ type: 'host_key_verification_required', data: { scenario: stored ? 'changed' : 'new', fingerprint: serverKey.hex } }));
+            });
+            if (!accepted) throw new Error('Host key verification rejected');
+            if (!stored) hostKeys.set(host.id, serverKey.hex);
+          }
+        }
+        if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
+        return new Promise((resolve) => {
+          execFile('sh', ['-c', command], { env: { ...process.env, ...execEnv }, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+            const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : null) : 0;
+            resolve({ stdout, stderr, code, truncated: false, timedOut: !!(err as { killed?: boolean } | null)?.killed });
+          });
+        });
+      },
+    },
     disposables: { add: () => undefined },
     services: {
       get: (_name: string, o: { userId: string }) => ({
@@ -195,6 +241,10 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     users,
     kv,
     audits,
+    hostKeys,
+    serverKey,
+    execEnv,
+    authorized,
     openSession(user, hostId) {
       const id = 'sess-' + randomBytes(4).toString('hex');
       const sh = spawn('sh', [], { stdio: ['pipe', 'pipe', 'pipe'] });

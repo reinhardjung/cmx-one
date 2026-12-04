@@ -271,9 +271,14 @@ PY
       echo "Ersteinrichtung: Notfall-Administrator cmx-admin wird angelegt."
       CMX_TERMIX_ALLOW_REGISTRATION=true compose up -d --wait termix
     fi
-    status=0
     sso=0; if [[ -n "$issuer" ]]; then sso=1; fi
-    result="$(CMX_SSO="$sso" CMX_INSTALLATION="${CMX_PUBLIC_HOST:?CMX_PUBLIC_HOST fehlt}" CMX_DASHBOARD="${CMX_PUBLIC_ORIGIN%/}/servers" python3 - <<'PY' | run_termix
+    # 7.3 CMX-Schlüssel: neues Paar nur für den Fall, dass Termix noch keinen CMX-Zugang hat; der private Teil
+    # wird nur über stdin übergeben und danach gelöscht
+    keydir="$(mktemp -d)"
+    trap 'rm -rf "$keydir"' EXIT
+    ssh-keygen -q -t ed25519 -N '' -C "cmx-one@${CMX_PUBLIC_HOST:-cmx}" -f "$keydir/key" </dev/null
+    status=0
+    result="$(CMX_KEYDIR="$keydir" CMX_SSO="$sso" CMX_INSTALLATION="${CMX_PUBLIC_HOST:?CMX_PUBLIC_HOST fehlt}" CMX_DASHBOARD="${CMX_PUBLIC_ORIGIN%/}/servers" python3 - <<'PY' | run_termix
 import json, os
 prev = {}
 try:
@@ -283,21 +288,31 @@ except Exception:
 print(json.dumps({'mode': 'setup', 'admin_password': open('secrets/termix_admin').read().strip(),
                   'password': open('secrets/termix_connector_password').read().strip(), 'user_id': prev.get('userId'),
                   'installation': os.environ['CMX_INSTALLATION'], 'dashboard': os.environ['CMX_DASHBOARD'],
-                  'plugin_manifest': json.load(open('termix-plugin/manifest.json')), 'sso': os.environ['CMX_SSO'] == '1'}))
+                  'plugin_manifest': json.load(open('termix-plugin/manifest.json')), 'sso': os.environ['CMX_SSO'] == '1',
+                  'ssh_private_key': open(os.environ['CMX_KEYDIR'] + '/key').read()}))
 PY
 )" || status=$?
     # Registrierung in jedem Fall wieder schliessen
     compose up -d --wait termix
     [[ $status -eq 0 ]] || exit $status
     CMX_SSO="$sso" python3 -c 'import json,os; print(json.dumps({"mode":"verify","sso":os.environ["CMX_SSO"]=="1","admin_password":open("secrets/termix_admin").read().strip()}))' | run_termix >/dev/null
-    RESULT="$result" ORIGIN="$origin" INSTALLATION="$CMX_PUBLIC_HOST" python3 - <<'PY'
-import json, os
+    RESULT="$result" ORIGIN="$origin" INSTALLATION="$CMX_PUBLIC_HOST" CMX_KEYDIR="$keydir" python3 - <<'PY'
+import json, os, shutil
 r = json.loads(os.environ['RESULT'])
-if not isinstance(r.get('user_id'), str) or not isinstance(r.get('share_role_id'), int):
+if not isinstance(r.get('user_id'), str) or not isinstance(r.get('share_role_id'), int) or not isinstance(r.get('credential_id'), int):
     raise SystemExit('Termix hat den Connector nicht bestätigt.')
+# öffentlicher CMX-Schlüssel: neu, wenn Termix den Zugang eben angelegt hat; sonst der bisherige
+pub = 'secrets/termix_ssh_key.pub'
+if r.get('credential_created'):
+    shutil.copyfile(os.environ['CMX_KEYDIR'] + '/key.pub', pub)
+    os.chmod(pub, 0o600)
+    print('Neuer CMX-Schlüssel in Termix hinterlegt (öffentlicher Teil: deploy/secrets/termix_ssh_key.pub).')
+if not os.path.isfile(pub):
+    raise SystemExit('Öffentlicher CMX-Schlüssel fehlt: in Termix den Zugang „CMX One (Server-Zugang)“ des Connectors löschen und termix-setup wiederholen.')
 cfg = {'url': 'http://termix:8080', 'publicUrl': os.environ['ORIGIN'], 'username': 'cmx-connector',
        'password': open('secrets/termix_connector_password').read().strip(), 'userId': r['user_id'],
-       'shareRoleId': r['share_role_id'], 'installation': os.environ['INSTALLATION']}
+       'shareRoleId': r['share_role_id'], 'installation': os.environ['INSTALLATION'],
+       'credentialId': r['credential_id'], 'publicKey': open(pub).read().strip()}
 fd = os.open('secrets/termix.json', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, 'w') as f:
     json.dump(cfg, f)

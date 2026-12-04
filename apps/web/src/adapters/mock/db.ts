@@ -124,6 +124,10 @@ export interface DbState {
   backupSettings?: import('@cmx/contracts').BackupSettings;
   /** 7.1 Snippet-Ausführungen (simuliert, ohne Termix) */
   snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
+  /** 7.3 WordPress (simuliert): CMX-Zugang je Server, Aufträge und Sicherungen je Instanz */
+  wpAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
+  wpJobs?: (import('@cmx/contracts').WpJob & { actorId: string; requestKey: string | null })[];
+  wpBackups?: Record<string, import('@cmx/contracts').WpBackup[]>;
   /** 7.2 Plattformdienste (simuliert) */
   platform?: {
     services: import('@cmx/contracts').PlatformService[];

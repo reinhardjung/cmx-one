@@ -2271,3 +2271,46 @@ test('7.2 Plattformdienste: Dienste übernehmen, alle prüfen, Supportzugang mit
   await expect(box.getByTestId('support-grant').first()).toContainText('Widerrufen');
   await expect(page.getByRole('table', { name: 'Plattformnachweise' })).toContainText('CMX One');
 });
+
+test('7.3 WordPress: CMX-Zugang mit Host-Schlüssel bestätigen, Plugin-Update freigeben, Auftrag und Sicherung', async ({ page }) => {
+  test.slow();
+  if (!BACKEND) {
+    await boot(page, 'servers?module=server');
+    await waitList(page);
+    await page.getByText('Bergwerk Apps', { exact: true }).first().click();
+    const card = page.getByTestId('cmx-access');
+    await expect(card.getByTestId('cmx-access-command')).toContainText('authorized_keys');
+    await card.getByTestId('cmx-access-verify').click();
+    const confirm = page.getByTestId('cmx-access-confirm');
+    await expect(confirm.getByTestId('cmx-access-fingerprint')).toContainText('SHA256:');
+    await confirm.getByTestId('cmx-access-confirm-run').click();
+    await expect(page.getByText('CMX-Zugang geprüft').last()).toBeVisible();
+    await expect(card).toContainText('Host-Schlüssel SHA256:');
+    await page.goto('/#/wordpress?module=shop');
+  } else {
+    await boot(page, 'wordpress?module=shop');
+  }
+  const site = page.getByTestId('wp-site').filter({ hasText: 'Bergwerk Shop' });
+  await site.getByTestId('wp-detail-open').click();
+  const dlg = page.getByTestId('wp-detail');
+  if (BACKEND) {
+    // Testserver ohne Termix: Abruf verlangt zuerst den geprüften CMX-Zugang
+    await dlg.getByTestId('wp-refresh').click();
+    await expect(page.getByText('Zuerst am Server den CMX-Zugang prüfen.').last()).toBeVisible();
+    return;
+  }
+  await dlg.getByRole('tab', { name: /Plugins/ }).click();
+  await dlg.getByRole('button', { name: /aktualisieren$/ }).first().click();
+  const ap = page.getByTestId('wp-approve');
+  await expect(ap.getByTestId('wp-approve-steps')).toContainText('Sicherung: wp db export');
+  await expect(ap.getByTestId('wp-approve-steps')).toContainText('wp plugin update');
+  await ap.getByTestId('wp-approve-run').click();
+  await expect(dlg.getByTestId('wp-job').first()).toContainText('Plugin aktualisieren');
+  await expect(dlg.getByTestId('wp-job').first()).toContainText('Erfolgreich', { timeout: 15_000 });
+  await expect(dlg.getByTestId('wp-job').first()).toContainText('Sicherung');
+  await dlg.getByRole('tab', { name: 'Sicherungen' }).click();
+  await expect(dlg.getByTestId('wp-backup')).toHaveCount(1);
+  await dlg.getByRole('button', { name: 'Wiederherstellen …' }).click();
+  await page.getByTestId('wp-restore-next').click();
+  await expect(page.getByTestId('wp-approve').getByTestId('wp-approve-steps')).toContainText('wp db import');
+});

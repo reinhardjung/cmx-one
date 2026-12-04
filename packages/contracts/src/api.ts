@@ -76,6 +76,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { WpSite } from './wordpress';
+import type { ServerAccess, ServerAccessCheck, WpBackup, WpIntent, WpJob, WpJobInput } from './wordpress-jobs';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
@@ -135,6 +136,17 @@ export interface CmxApi {
   /** Shop → Home: WordPress-Instanzen mit Kennzahlen (Messwerte folgen mit der WordPress-Anbindung) */
   wordpress: {
     sites(): Promise<WpSite[]>;
+    /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
+    access(serverId: Id): Promise<ServerAccess>;
+    /** ohne Fingerabdruck: liefert beim ersten Kontakt den Fingerabdruck zur Bestätigung */
+    verifyAccess(serverId: Id, fingerprint?: string): Promise<ServerAccessCheck>;
+    refresh(instanceId: Id): Promise<WpJob>;
+    preview(instanceId: Id, input: WpJobInput): Promise<WpIntent>;
+    run(instanceId: Id, input: WpJobInput, intentHash: string, requestKey: string): Promise<WpJob>;
+    jobs(instanceId: Id): Promise<WpJob[]>;
+    job(id: Id): Promise<WpJob>;
+    cancel(id: Id): Promise<WpJob>;
+    backups(instanceId: Id): Promise<WpBackup[]>;
   };
   /** 1.13 / G30 Videokonferenzen (MiroTalk SFU): eigene Konferenzen des Benutzers */
   meetings: {

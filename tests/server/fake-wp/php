@@ -1,0 +1,3 @@
+#!/bin/sh
+# PHP-Ersatz für Servertests: nur „php -r 'echo PHP_VERSION;'“
+printf '8.2.12'

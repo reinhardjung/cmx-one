@@ -18,6 +18,7 @@ export * from './remote-support';
 export * from './backup';
 export * from './terminal';
 export * from './platform';
+export * from './wordpress-jobs';
 export * from './portability/zip';
 export * from './portability/tables';
 export * from './vcard';

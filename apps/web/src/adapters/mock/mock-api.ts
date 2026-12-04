@@ -4,6 +4,10 @@
  */
 import {
   PLAYABLE_VIDEO,
+  WP_BACKUP_FIRST,
+  WP_JOB_TEXT,
+  wpJobIssues,
+  wpJobSteps,
   PLATFORM_STATE_TEXT,
   SUPPORT_GRANT_MINUTES,
   shownState,
@@ -29,6 +33,8 @@ import {
   type FileProcessing,
   type SnippetExecution,
   type TerminalObject,
+  type WpJob,
+  type WpJobInput,
   type PlatformAction,
   type PlatformRun,
   type PlatformServiceKey,
@@ -391,6 +397,46 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     const a = { id: uuid(), actionKey: 'health.check' as const, serviceId, serviceName: svc.name, state: 'queued' as const, resultCode: '', createdAt: now(), startedAt: null, finishedAt: null, origin: user().displayName, runId: null, actorId: user().id, requestKey: null, grantId: null, ...extra };
     p.actions.unshift(a);
     return a;
+  };
+
+  /* 7.3 WordPress (simuliert): Zugang, Vorschau, Aufträge; der „Worker“ bestätigt beim nächsten Abruf */
+  const MOCK_CMX_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISimuliertSimuliertSimuliertSimuliert cmx-one@example.invalid';
+  const MOCK_HOST_FP = 'SHA256:SimuliertSimuliertSimuliertSimuliertSimul00';
+  const wpAdmin = async (perm: 'servers.write' | 'instances.write') => {
+    await gate(perm, 'write');
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  };
+  const wpVerified = (instanceId: Id) => {
+    const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt && isWordPress(x.application));
+    if (!inst) throw new ApiError('not_found', 'WordPress-Instanz nicht gefunden.');
+    if (!inst.serverId || !db.state.wpAccess?.[inst.serverId]) throw new ApiError('validation', 'Zuerst am Server den CMX-Zugang prüfen.');
+    if (!inst.installPath) throw new ApiError('validation', 'Installationspfad der Instanz fehlt.');
+    return inst;
+  };
+  const wpCheckInput = (instanceId: Id, input: WpJobInput) => {
+    const err = wpJobIssues(input);
+    if (err) throw new ApiError('validation', err);
+    if (input.action === 'restore' && !(db.state.wpBackups?.[instanceId] ?? []).some((b) => b.stamp === input.stamp)) throw new ApiError('validation', 'Diese Sicherung ist nicht (mehr) vorhanden.');
+  };
+  const wpIntent = (instanceId: Id, i: WpJobInput) => sha256(JSON.stringify([instanceId, i.action, i.slug ?? null, i.slugs ?? null, i.stamp ?? null, i.scope ?? null]));
+  const wpOut = (j: WpJob & { actorId: string; requestKey: string | null }): WpJob => {
+    const { actorId: _a, requestKey: _r, ...x } = j;
+    return structuredClone(x);
+  };
+  const wpQueue = (instanceId: Id, action: WpJob['action'], input: Partial<WpJobInput>, requestKey: string | null) => {
+    const label = WP_JOB_TEXT[action] + (input.slug ? ` „${input.slug}“` : input.stamp ? ` ${input.stamp}` : input.slugs ? ` (${input.slugs.length})` : '');
+    const j = { id: uuid(), instanceId, action, label, state: 'queued' as const, exitCode: null, backupStamp: null, output: '', error: null, actorName: user().displayName, createdAt: now(), startedAt: null, finishedAt: null, actorId: user().id, requestKey };
+    (db.state.wpJobs ??= []).unshift(j);
+    return j;
+  };
+  const wpWork = () => {
+    for (const j of (db.state.wpJobs ?? []).filter((x) => x.state === 'queued')) {
+      const stamp = new Date(Date.now()).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+      const backup = WP_BACKUP_FIRST.includes(j.action) || j.action === 'backup';
+      if (backup) (db.state.wpBackups ??= {})[j.instanceId] = [{ stamp, createdAt: now() }, ...(db.state.wpBackups?.[j.instanceId] ?? []).filter((b) => b.stamp !== stamp)];
+      Object.assign(j, { state: 'succeeded', exitCode: 0, backupStamp: backup ? stamp : null, startedAt: now(), finishedAt: now(), output: backup ? `CMX_BACKUP:${stamp}\nSuccess (simuliert).` : 'Success (simuliert).' });
+    }
+    db.persist();
   };
 
   /** 7.1 wie Backend: nur Administration mit Schreibrecht auf Server; Instanz → zugeordneter Server */
@@ -3255,6 +3301,72 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             site: db.controls.servicesDown ? null : simulatedWpStatus(i.name, at),
             error: db.controls.servicesDown ? 'Server nicht erreichbar (simuliert).' : null,
           }));
+      },
+      async access(serverId) {
+        await gate('servers.read', 'read');
+        const s = db.state.collections.servers.find((x) => x.id === serverId && !x.deletedAt);
+        if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
+        const a = db.state.wpAccess?.[serverId];
+        return { configured: true, publicKey: MOCK_CMX_KEY, installCommand: `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${MOCK_CMX_KEY}' >> ~/.ssh/authorized_keys`, sshUser: s.sshUser, fingerprint: a?.fingerprint ?? null, verifiedAt: a?.verifiedAt ?? null };
+      },
+      async verifyAccess(serverId, fingerprint) {
+        await wpAdmin('servers.write');
+        if (!fingerprint && !db.state.wpAccess?.[serverId]) return { state: 'confirm', fingerprint: MOCK_HOST_FP };
+        if (fingerprint && fingerprint !== MOCK_HOST_FP) throw new ApiError('conflict', 'Der Host-Schlüssel des Servers stimmt nicht mit dem bestätigten Fingerabdruck überein. Verbindung abgelehnt.');
+        (db.state.wpAccess ??= {})[serverId] = { fingerprint: MOCK_HOST_FP, verifiedAt: now() };
+        audit('server', serverId, 'update', `CMX-Zugang geprüft (Host-Schlüssel ${MOCK_HOST_FP}, simuliert)`);
+        db.persist();
+        return { state: 'verified', access: await this.access(serverId) };
+      },
+      async refresh(instanceId) {
+        await wpAdmin('instances.write');
+        wpVerified(instanceId);
+        return wpOut(wpQueue(instanceId, 'status', {}, null));
+      },
+      async preview(instanceId, input) {
+        await wpAdmin('instances.write');
+        const inst = wpVerified(instanceId);
+        wpCheckInput(instanceId, input);
+        return { intentHash: await wpIntent(instanceId, input), steps: wpJobSteps(input), backupFirst: WP_BACKUP_FIRST.includes(input.action), effects: `${WP_JOB_TEXT[input.action]} auf „${inst.name}“ (${inst.domain || inst.installPath}) über den CMX-Zugang des Servers (simuliert).${WP_BACKUP_FIRST.includes(input.action) ? ' Vorher werden Datenbank und wp-content auf dem Server gesichert; schlägt die Sicherung fehl, wird nichts geändert.' : ''}` };
+      },
+      async run(instanceId, input, intentHash, requestKey) {
+        await wpAdmin('instances.write');
+        const prev = (db.state.wpJobs ?? []).find((j) => j.actorId === user().id && j.requestKey === requestKey);
+        if (prev) return wpOut(prev);
+        wpVerified(instanceId);
+        wpCheckInput(instanceId, input);
+        if ((await wpIntent(instanceId, input)) !== intentHash) throw new ApiError('conflict', 'Instanz oder Zugang haben sich geändert. Bitte die Vorschau neu öffnen.');
+        if ((db.state.wpJobs ?? []).some((j) => j.instanceId === instanceId && j.action !== 'status' && (j.state === 'queued' || j.state === 'running'))) throw new ApiError('conflict', 'Auf dieser Instanz ist bereits ein Auftrag eingeplant oder in Ausführung.');
+        const j = wpQueue(instanceId, input.action, input, requestKey);
+        audit('instance', instanceId, 'update', `WordPress: ${WP_JOB_TEXT[input.action]} freigegeben (simuliert)`);
+        db.persist();
+        return wpOut(j);
+      },
+      async jobs(instanceId) {
+        await gate('instances.read', 'read');
+        wpWork();
+        return (db.state.wpJobs ?? []).filter((j) => j.instanceId === instanceId && !(j.action === 'status' && j.state === 'succeeded')).slice(0, 20).map(wpOut);
+      },
+      async job(id) {
+        await gate('instances.read', 'read');
+        wpWork();
+        const j = (db.state.wpJobs ?? []).find((x) => x.id === id);
+        if (!j) throw new ApiError('not_found', 'Auftrag nicht gefunden.');
+        return wpOut(j);
+      },
+      async cancel(id) {
+        await wpAdmin('instances.write');
+        const j = (db.state.wpJobs ?? []).find((x) => x.id === id);
+        if (!j) throw new ApiError('not_found', 'Auftrag nicht gefunden.');
+        if (j.state !== 'queued') throw new ApiError('conflict', 'Der Auftrag läuft bereits oder ist abgeschlossen.');
+        Object.assign(j, { state: 'cancelled', finishedAt: now() });
+        db.persist();
+        return wpOut(j);
+      },
+      async backups(instanceId) {
+        await gate('instances.read', 'read');
+        wpWork();
+        return structuredClone(db.state.wpBackups?.[instanceId] ?? []);
       },
     },
     /* 1.4/1.5 Karte und Adresssuche (Frontend Edition): simuliertes Verzeichnis und simulierte Kacheln */

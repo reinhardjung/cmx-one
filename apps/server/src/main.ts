@@ -1,4 +1,5 @@
 import { startPlatformWorker } from './platform/worker';
+import { startWordPressWorker } from './wordpress/jobs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -52,7 +53,10 @@ async function main(): Promise<void> {
   const stopText = config.env === 'test' || process.env.CMX_OCR_WORKER === '0' ? () => undefined : startTextWorker(db, config, (m) => console.log(m));
   // 7.2 Plattform-Worker: lesende Dienstprüfungen
   const stopPlatform = config.env === 'test' || process.env.CMX_PLATFORM_WORKER === '0' ? () => undefined : startPlatformWorker(db, config, (m) => console.log(m));
+  // 7.3 WordPress-Aufträge und regelmässige Messwerte (über Termix)
+  const stopWp = config.env === 'test' || process.env.CMX_WORDPRESS_WORKER === '0' ? () => undefined : startWordPressWorker(db, config, (m) => console.log(m));
   const stop = () => {
+    stopWp();
     stopPlatform();
     stopText();
     stopWorker();
