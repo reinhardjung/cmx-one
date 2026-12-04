@@ -1,6 +1,6 @@
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
-import { Button, Checkbox, RadioGroup, formatBytes, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
+import { Button, Checkbox, RadioGroup, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
@@ -243,17 +243,13 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
             {formatBytes(settings.storageUsedBytes)} von {formatBytes(settings.storageQuotaBytes)} verwendet
           </div>
         </div>
-        <div className="border-t border-[var(--border)] pt-3 flex items-center gap-2 px-1" data-testid="user-card">
-          <div className="size-8 shrink-0 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center text-sm font-semibold" aria-hidden>
-            {session.user.displayName.slice(0, 1)}
-          </div>
-          <div className="flex-1 min-w-0">
-            {/* schmale Modulspalte: Name darf auf zwei Zeilen umbrechen statt abgeschnitten zu werden */}
-            <div className="text-sm font-semibold leading-tight line-clamp-2 break-words [hyphens:auto]" lang="de" title={session.user.displayName}>
-              {session.user.displayName}
-            </div>
-            <div className="text-xs text-[var(--muted)]">{roleText}</div>
-          </div>
+        <div className="border-t border-[var(--border)] pt-3 flex items-center justify-between gap-2 px-1" data-testid="user-card">
+          {/* Name und Rolle nur als Tooltip am Avatar (Entscheid 04.12.2026) */}
+          <HoverHint label={`${session.user.displayName} · ${roleText}`}>
+            <span className="size-8 shrink-0 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center text-sm font-semibold" aria-hidden data-testid="user-avatar">
+              {session.user.displayName.slice(0, 1)}
+            </span>
+          </HoverHint>
           <IconButton icon={LogOut} label="Abmelden" size="sm" onPress={() => void api.auth.logout().then(() => window.location.reload())} data-testid="logout" />
         </div>
       </div>

@@ -2139,3 +2139,24 @@ test('Integration 8.5: Fernwartung (RustDesk) – Verbindungsdaten, Schlüssel, 
   await expect(view.getByTestId('rustdesk-downloads').getByRole('link')).toHaveCount(4);
   await expect(view.getByRole('link', { name: /Windows/ })).toHaveAttribute('href', /github\.com\/rustdesk\/rustdesk\/releases\/download\/1\.5\.3\/rustdesk-1\.5\.3-x86_64\.exe$/);
 });
+
+test('Entscheid 04.12.: Benutzer unten links nur als Avatar, Name und Rolle als Tooltip', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  const card = page.getByTestId('user-card');
+  await expect(card.getByTestId('user-avatar')).toBeVisible();
+  await expect(card).not.toContainText(BACKEND ? 'Admin' : 'Testbenutzer');
+  const avatar = card.getByRole('button', { name: / · Admin$/ });
+  // echte Mausbewegung auf den Avatar
+  const box = (await avatar.boundingBox())!;
+  await page.mouse.move(10, 10);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await expect(page.getByRole('tooltip')).toContainText(/ · Admin$/);
+  await page.mouse.move(800, 600, { steps: 5 });
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // auch per Tastatur erreichbar
+  await avatar.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await expect(card.getByTestId('logout')).toBeVisible();
+});

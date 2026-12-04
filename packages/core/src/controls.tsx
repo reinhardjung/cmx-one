@@ -102,6 +102,18 @@ export function IconButton({ icon: Icon, label, onPress, variant = 'ghost', size
   );
 }
 
+/** Hinweis beim Darüberfahren bzw. bei Tastaturfokus für ein nicht bedienbares Element (z. B. Avatar). */
+export function HoverHint({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <Tooltip delay={300} closeDelay={0}>
+      <Tooltip.Trigger aria-label={label} className={cx('inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]', className)}>
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  );
+}
+
 /* ------------------------------------------------------------------------------------------
  * Felder – einheitliche Beschriftung, Pflichtkennzeichnung, Fehlertext, ARIA-Verknüpfung
  * ---------------------------------------------------------------------------------------- */
