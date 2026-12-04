@@ -31,6 +31,7 @@ services:
 
   app:
     environment:
+      CMX_RUSTDESK_HOST: ${CMX_RUSTDESK_HOST}
       CMX_RUSTDESK_INTERNAL: rustdesk-hbbs
       CMX_RUSTDESK_KEY_FILE: /data/rustdesk/id_ed25519.pub
     volumes:
