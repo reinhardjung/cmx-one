@@ -42,6 +42,29 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "dist/main.js"]
 
+# Kopia-Sicherungsdienst (optional, CMX_KOPIA=1): pg_dump passend zur Datenbank (PostgreSQL 16), SQLite für die
+# Online-Sicherung von Pocket ID, Kopia als offizielles Release mit geprüftem SHA-256 (wie Altversion: 0.23.1).
+FROM postgres:16-alpine AS backup
+ARG KOPIA_VERSION=0.23.1
+ARG KOPIA_SHA256_AMD64=416d0f84a3dbb321a8b2d8f0997b1a0a6e915babe79ee76fa6e4d2bd1e1c5178
+ARG KOPIA_SHA256_ARM64=a4ffbc019e0b0f932e2632054e73ec521dc1e80172a00095369c53ecf4e5a6cb
+ARG TARGETARCH
+RUN apk add --no-cache nodejs sqlite ca-certificates tzdata \
+ && case "${TARGETARCH:-amd64}" in amd64) a=x64; sum="$KOPIA_SHA256_AMD64";; arm64) a=arm64; sum="$KOPIA_SHA256_ARM64";; *) echo "Architektur nicht unterstützt" >&2; exit 1;; esac \
+ && wget -qO /tmp/kopia.tgz "https://github.com/kopia/kopia/releases/download/v${KOPIA_VERSION}/kopia-${KOPIA_VERSION}-linux-${a}.tar.gz" \
+ && echo "$sum  /tmp/kopia.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/kopia.tgz -C /tmp \
+ && install -m 0755 "/tmp/kopia-${KOPIA_VERSION}-linux-${a}/kopia" /usr/local/bin/kopia \
+ && rm -rf /tmp/kopia* \
+ && kopia --version && pg_dump --version && sqlite3 --version && node --version
+WORKDIR /app
+COPY --from=app /app/dist ./dist
+COPY --from=app /app/node_modules ./node_modules
+COPY --from=app /app/package.json ./package.json
+ENV NODE_ENV=production TZ=Europe/Zurich
+ENTRYPOINT []
+CMD ["node", "dist/backup-worker.js"]
+
 FROM ${CADDY_IMAGE} AS web
 COPY --from=build /src/apps/web/dist /srv
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

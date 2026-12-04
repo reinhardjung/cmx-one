@@ -4,6 +4,9 @@
  */
 import {
   PLAYABLE_VIDEO,
+  backupEndpoint,
+  backupReady,
+  backupSettingsIssues,
   smsNumber,
   isAlarmSource,
   SMS_NUMBER_RE,
@@ -317,6 +320,38 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return set('failed', '', e instanceof TextExtractionError ? e.message : 'Dokument konnte nicht sicher verarbeitet werden.');
     }
   }
+  /* Kopia (simuliert): Aufträge werden sofort „ausgeführt“; kein S3, keine Daten verlassen den Browser */
+  const backupSettingsState = () =>
+    (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: false, scheduleTime: '02:30', retention: 'keep_all', connected: false, version: 0 });
+  const mockBackup = () => {
+    const b = db.state.backup;
+    const s = backupSettingsState();
+    b.configured = s.connected;
+    if (s.bucket) b.repository = `s3://${s.bucket}/${s.prefix}${s.endpoint ? ` · ${s.endpoint}` : ''}`;
+    b.schedule = s.scheduleEnabled ? `täglich ${s.scheduleTime} Uhr` : 'aus';
+    b.workerSeenAt = now();
+    b.jobs ??= [];
+    return b;
+  };
+  const mockBackupJob = async (kind: 'backup' | 'connect' | 'verify') => {
+    const s = backupSettingsState();
+    if (kind !== 'connect' && !s.connected) throw new ApiError('validation', 'Zuerst das Repository verbinden.');
+    await sleep(Math.max(200, db.controls.latency));
+    return db.transaction(() => {
+      if (kind === 'connect') s.connected = true;
+      const b = mockBackup();
+      const at = now();
+      const id = uuid();
+      const message = kind === 'backup' ? '2 Snapshots (database, storage), simuliert' : kind === 'connect' ? 'Repository verbunden (simuliert)' : 'Snapshots geprüft (simuliert)';
+      b.jobs!.unshift({ id, kind, state: 'succeeded', scheduled: false, createdAt: at, startedAt: at, finishedAt: at, message, error: null, requestedByName: user().displayName });
+      if (kind === 'backup') {
+        b.snapshots.unshift({ id: uuid(), at, sizeBytes: 815 * 1024 ** 2, source: 'Dateiablage', status: 'ok', runId: id, files: 1240 }, { id: uuid(), at, sizeBytes: 12 * 1024 ** 2, source: 'Datenbank', status: 'ok', runId: id, files: 1 });
+        b.lastRunAt = at;
+      }
+      audit('backup', id, 'create', `${kind === 'backup' ? 'Sicherung' : kind === 'connect' ? 'Repository verbinden' : 'Prüfung'} (simuliert)`);
+      return structuredClone(b);
+    });
+  };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
@@ -2998,19 +3033,51 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async overview() {
         await gate('backup.read', 'read');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
-        return structuredClone(db.state.backup);
+        return structuredClone(mockBackup());
       },
       async runNow() {
         await gate('backup.manage', 'write');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
-        await sleep(600);
-        return db.transaction(() => {
-          const at = now();
-          db.state.backup.snapshots.unshift({ id: uuid(), at, sizeBytes: 815 * 1024 ** 2, source: 'Datenbank + Dateien', status: 'ok' });
-          db.state.backup.lastRunAt = at;
-          audit('backup', 'run', 'create', 'Simulierte Sicherung ausgeführt');
-          return structuredClone(db.state.backup);
-        });
+        return mockBackupJob('backup');
+      },
+      async settings() {
+        await gate('backup.manage', 'read');
+        return structuredClone(backupSettingsState());
+      },
+      async saveSettings(input) {
+        await gate('backup.manage', 'write');
+        const cur = backupSettingsState();
+        if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Sicherungseinstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const errs = backupSettingsIssues(input, cur);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const endpoint = backupEndpoint(input.endpoint)!;
+        const moved = cur.connected && (endpoint !== cur.endpoint || input.bucket !== cur.bucket || input.prefix !== cur.prefix);
+        db.state.backupSettings = {
+          endpoint,
+          region: input.region.trim(),
+          bucket: input.bucket.trim(),
+          prefix: input.prefix.trim(),
+          accessKeyId: input.accessKeyId.trim(),
+          secretKeyConfigured: cur.secretKeyConfigured || !!input.secretKey,
+          passwordConfigured: cur.passwordConfigured || !!input.repositoryPassword,
+          scheduleEnabled: input.scheduleEnabled,
+          scheduleTime: input.scheduleTime,
+          retention: input.retention,
+          connected: cur.connected && !moved,
+          version: cur.version + 1,
+        };
+        audit('backup', '00000000-0000-0000-0000-000000000003', 'update', 'Sicherungseinstellungen gespeichert');
+        db.persist();
+        return structuredClone(db.state.backupSettings);
+      },
+      async connect() {
+        await gate('backup.manage', 'write');
+        if (!backupReady(backupSettingsState())) throw new ApiError('validation', 'Zuerst S3-Endpunkt, Bucket, Zugangsschlüssel und Repository-Passwort speichern.');
+        return mockBackupJob('connect');
+      },
+      async verify() {
+        await gate('backup.manage', 'write');
+        return mockBackupJob('verify');
       },
     },
   };

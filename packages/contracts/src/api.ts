@@ -1,5 +1,6 @@
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
+import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -405,5 +406,16 @@ export interface CmxApi {
     /** Bildadresse einer Kartenkachel (Web-Mercator z/x/y) */
     tileUrl(z: number, x: number, y: number): string;
   };
-  backup: { overview(): Promise<BackupOverview>; runNow(): Promise<BackupOverview> };
+  backup: {
+    overview(): Promise<BackupOverview>;
+    /** Sicherung einplanen (der Sicherungsdienst führt sie aus) */
+    runNow(): Promise<BackupOverview>;
+    /** Kopia-Sicherung: Einstellungen nur mit backup.manage */
+    settings(): Promise<BackupSettings>;
+    saveSettings(input: BackupSettingsInput): Promise<BackupSettings>;
+    /** Repository verbinden bzw. beim ersten Mal anlegen */
+    connect(): Promise<BackupOverview>;
+    /** Stichprobenprüfung der Snapshots */
+    verify(): Promise<BackupOverview>;
+  };
 }

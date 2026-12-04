@@ -2160,3 +2160,44 @@ test('Entscheid 04.12.: Benutzer unten links nur als Avatar, Name und Rolle als 
   await expect(page.getByRole('tooltip')).toBeVisible();
   await expect(card.getByTestId('logout')).toBeVisible();
 });
+
+test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern; Geheimnisse nie angezeigt', async ({ page }) => {
+  await boot(page, 'backup?module=backup');
+  const box = page.getByTestId('backup-settings');
+  await box.getByTestId('backup-endpoint').fill('http://s3.example.ch');
+  await box.getByTestId('backup-bucket').fill('cmx-backup');
+  await box.getByTestId('backup-prefix').fill('one/');
+  await box.getByTestId('backup-access-key').fill('AKIATEST');
+  await box.getByTestId('backup-secret').fill('geheimer-s3-schluessel');
+  await box.getByTestId('backup-password').fill('repo-passwort-123');
+  await box.getByTestId('backup-password2').fill('repo-passwort-12');
+  await expect(box).toContainText('Die Passwörter stimmen nicht überein.');
+  await expect(box.getByTestId('backup-settings-save')).toBeDisabled();
+  await box.getByTestId('backup-password2').fill('repo-passwort-123');
+  await box.getByTestId('backup-settings-save').click();
+  await expect(box).toContainText('nur https');
+  await box.getByTestId('backup-endpoint').fill('https://s3.example.ch');
+  await box.getByTestId('backup-settings-save').click();
+  await expect(page.getByText('Sicherungseinstellungen gespeichert').last()).toBeVisible();
+  await expect(box.getByTestId('backup-endpoint')).toHaveValue('s3.example.ch');
+  await expect(box.getByTestId('backup-secret')).toHaveValue('');
+  await expect(box.getByTestId('backup-secret')).toHaveAttribute('placeholder', /Gespeichert/);
+  await expect(page.getByTestId('page-backup')).not.toContainText('geheimer-s3-schluessel');
+  await expect(page.getByTestId('backup-summary')).toContainText('s3://cmx-backup/one/');
+  await box.getByTestId('backup-connect').click();
+  await expect(page.getByText('Repository verbinden eingeplant').last()).toBeVisible();
+  const job = page.getByTestId('backup-job').first();
+  await expect(job).toContainText('Repository verbinden/erstellen');
+  if (BACKEND) {
+    // Testserver ohne Sicherungsdienst: Auftrag bleibt eingeplant, Hinweis auf CMX_KOPIA
+    await expect(job).toContainText('Eingeplant');
+    await expect(page.getByTestId('backup-summary')).toContainText('Sicherungsdienst nicht aktiv');
+    await expect(page.getByTestId('backup-summary')).toContainText('CMX_KOPIA=1');
+    return;
+  }
+  await expect(job).toContainText('Erfolgreich');
+  await page.getByTestId('backup-run').click();
+  await expect(page.getByTestId('backup-job').first()).toContainText('Sicherung');
+  await expect(page.getByRole('table', { name: 'Sicherungen' })).toContainText('Datenbank');
+  await expect(page.getByTestId('backup-restore-hint')).toContainText('deploy/cmx.sh kopia-restore');
+});

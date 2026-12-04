@@ -10,7 +10,9 @@
 #   pocket-setup      (CMX_POCKETID=1) Gruppen + OIDC-Client in Pocket ID anlegen/abgleichen, Client-Secret
 #                     speichern; leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
-# Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_TLS=1 …
+#   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
+#   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
+# Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1, CMX_TLS=1 …
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,6 +23,11 @@ compose() {
   if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.yaml); fi
   if [[ "${CMX_OLLAMA:-0}" == "1" ]]; then files+=(-f compose.ollama.yaml); fi
   if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.rustdesk.yaml); fi
+  if [[ "${CMX_KOPIA:-0}" == "1" ]]; then
+    files+=(-f compose.kopia.yaml)
+    if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.kopia.pocketid.yaml); fi
+    if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.kopia.rustdesk.yaml); fi
+  fi
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
   if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
@@ -148,6 +155,26 @@ case "${1:-}" in
     fi
     compose start app
     echo "Wiederhergestellt aus $file"
+    ;;
+  kopia-runs)
+    load_env
+    [[ "${CMX_KOPIA:-0}" == "1" ]] || { echo "Kopia ist aus: CMX_KOPIA=1 in deploy/.env setzen." >&2; exit 1; }
+    compose run --rm --no-deps -T backup node dist/backup-worker.js runs
+    ;;
+  kopia-restore)
+    load_env
+    [[ "${CMX_KOPIA:-0}" == "1" ]] || { echo "Kopia ist aus: CMX_KOPIA=1 in deploy/.env setzen." >&2; exit 1; }
+    which="${2:?Lauf-ID oder latest angeben (Liste: deploy/cmx.sh kopia-runs)}"
+    read -rp "Datenbank, Dateiablage$([[ "${CMX_POCKETID:-0}" == "1" ]] && echo ", Pocket ID")$([[ "${CMX_RUSTDESK:-0}" == "1" ]] && echo ", RustDesk-Schlüssel") werden aus Kopia-Lauf '$which' ersetzt. Fortfahren? (ja/nein) " ok
+    [[ "$ok" == "ja" ]] || exit 1
+    stopped=(app backup)
+    if [[ "${CMX_POCKETID:-0}" == "1" ]]; then stopped+=(pocket-id); fi
+    if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then stopped+=(rustdesk-hbbs rustdesk-hbbr); fi
+    compose stop "${stopped[@]}"
+    status=0
+    compose run --rm --no-deps -T backup-restore node dist/backup-worker.js restore "$which" || status=$?
+    compose start "${stopped[@]}"
+    [[ $status -eq 0 ]] && echo "Wiederherstellung abgeschlossen." || { echo "Wiederherstellung fehlgeschlagen (Code $status)." >&2; exit $status; }
     ;;
   pocket-setup)
     load_env

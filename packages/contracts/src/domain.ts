@@ -1030,12 +1030,22 @@ export interface BackupSnapshot {
   sizeBytes: number;
   source: string;
   status: 'ok' | 'failed';
+  /** Kopia: Sicherungslauf (Auftrag), zu dem der Snapshot gehört */
+  runId?: Id | null;
+  files?: number;
 }
 
 export interface BackupOverview {
   repository: string;
   lastRunAt: IsoDateTime | null;
   snapshots: BackupSnapshot[];
+  /** Repository eingerichtet und verbunden */
+  configured?: boolean;
+  /** letztes Lebenszeichen des Sicherungsdienstes (null = nie) */
+  workerSeenAt?: IsoDateTime | null;
+  /** Zeitplan als Text, z. B. „täglich 02:30“ oder „aus“ */
+  schedule?: string;
+  jobs?: import('./backup').BackupJob[];
 }
 
 export interface TrashEntry {

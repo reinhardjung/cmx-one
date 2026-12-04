@@ -744,13 +744,5 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     actorOf(req);
     return INTEGRATION_SERVICES.map((s) => ({ ...s, state: 'unavailable', detail: 'Adapter noch nicht angebunden (Phase 6).' }));
   });
-  r.get('/api/v1/backup', async (req) => {
-    requirePerm(actorOf(req), 'backup.read');
-    throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist noch nicht angebunden (Phase 6).');
-  });
-  r.post('/api/v1/backup/run', async (req) => {
-    requirePerm(actorOf(req), 'backup.manage');
-    throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist noch nicht angebunden (Phase 6).');
-  });
 
 }

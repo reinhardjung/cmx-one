@@ -379,6 +379,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       locate: (a) => call('GET', `/geo/locate?${new URLSearchParams({ street: a.street, houseNumber: a.houseNumber, postalCode: a.postalCode, city: a.city, countryCode: a.countryCode }).toString()}`),
       tileUrl: (z, x, y) => `${BASE}/geo/tiles/${z}/${x}/${y}`,
     },
-    backup: { overview: () => call('GET', '/backup'), runNow: () => call('POST', '/backup/run') },
+    backup: {
+      overview: () => call('GET', '/backup'),
+      runNow: () => call('POST', '/backup/run'),
+      settings: () => call('GET', '/backup/settings'),
+      saveSettings: (input) => call('PUT', '/backup/settings', input),
+      connect: () => call('POST', '/backup/connect'),
+      verify: () => call('POST', '/backup/verify'),
+    },
   };
 }

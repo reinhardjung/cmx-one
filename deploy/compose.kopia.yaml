@@ -1,0 +1,40 @@
+# Kopia-Sicherung (aktiv mit CMX_KOPIA=1 in deploy/.env): eigener Sicherungsdienst ohne Port und ohne Docker-Socket.
+# Er arbeitet Aufträge aus der Datenbank ab (Einstellungen und Start unter Backup in CMX), liest die Dateiablage nur und
+# sichert verschlüsselt in das eigene S3. Wiederherstellung: deploy/cmx.sh kopia-restore <lauf|latest>.
+x-backup: &backup
+  image: cmx-one-backup:${CMX_TAG:-latest}
+  env_file: .env
+  environment:
+    CMX_DATABASE_URL_FILE: /run/secrets/database_url
+    CMX_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    CMX_INSTANCE_KEY_FILE: /run/secrets/instance_key
+  secrets: [database_url, oidc_client_secret, instance_key]
+  depends_on:
+    db: { condition: service_healthy }
+  security_opt: ["no-new-privileges:true"]
+  networks: [internal]
+
+services:
+  backup:
+    <<: *backup
+    build: { context: .., dockerfile: deploy/Dockerfile, target: backup }
+    restart: unless-stopped
+    # Dateien der App (Besitzer node, 0600) nur lesen
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    volumes:
+      - storage:/data/storage:ro
+      - backup_state:/backup
+
+  # nur für deploy/cmx.sh kopia-restore (schreibt Datenbank und Dateiablage)
+  backup-restore:
+    <<: *backup
+    profiles: [restore]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, DAC_READ_SEARCH, CHOWN, FOWNER]
+    volumes:
+      - storage:/data/storage
+      - backup_state:/backup
+
+volumes:
+  backup_state:

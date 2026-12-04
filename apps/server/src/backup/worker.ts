@@ -1,0 +1,335 @@
+/**
+ * Kopia-Sicherungsdienst wie Altversion (docs/backup/architecture.md): fester Auftragsvertrag über die Datenbank,
+ * Aufträge mit FOR UPDATE SKIP LOCKED, native PostgreSQL-Sicherung (pg_dump), Pocket-ID-SQLite über die
+ * Online-Backup-Funktion, Dateiablage und RustDesk-Schlüssel als Kopia-Snapshots mit Lauf-Tag.
+ * Geheimnisse nur über die Prozessumgebung (nie als Argument), Fehlertexte ohne Zugangsdaten.
+ */
+import { backupSafeError, backupScheduleDue, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
+import { spawn } from 'node:child_process';
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { decField, type KeyRing } from '../auth/keys';
+import type { Db } from '../db/pool';
+import { enqueueBackupJob, loadBackupSettings, PASSWORD_AAD, SECRET_AAD, type SettingsRow } from '../routes/backup';
+
+export interface BackupEnv {
+  kopiaBin: string;
+  /** privates Arbeitsverzeichnis (Kopia-Konfiguration, Cache, Staging) */
+  stateDir: string;
+  /** Quellen, die gesichert werden, sofern vorhanden */
+  storageDir: string;
+  pocketIdDir: string | null;
+  rustdeskDir: string | null;
+  /** Datenbankverbindung für pg_dump/pg_restore */
+  databaseUrl: string;
+  /** Nur Tests: lokales Kopia-Dateisystem-Repository statt S3 */
+  filesystemRepo?: string | null;
+  /** Nur lokale Abnahme: S3 ohne TLS (z. B. SeaweedFS) */
+  allowHttp?: boolean;
+  /** Testersatz für pg_dump */
+  dump?: (file: string) => Promise<void>;
+  log?: (m: string) => void;
+}
+
+interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+function run(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number, cwd?: string): Promise<RunResult> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: env.HOME ?? '/tmp', ...env }, cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const cap = (s: string, d: Buffer) => (s.length < 4_000_000 ? s + d.toString('utf8') : s);
+    child.stdout.on('data', (d: Buffer) => (stdout = cap(stdout, d)));
+    child.stderr.on('data', (d: Buffer) => (stderr = cap(stderr, d)));
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ code: 127, stdout, stderr: `${cmd}: ${(e as Error).message}` });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+class JobError extends Error {}
+
+/** Zugriff auf Kopia mit entschlüsselten Zugangsdaten (nur Umgebung) */
+function kopia(env: BackupEnv, s: SettingsRow, keys: KeyRing) {
+  const password = s.repo_password ? decField(keys.sharedKey(), ...PASSWORD_AAD, s.repo_password) : '';
+  const secret = s.secret_key ? decField(keys.sharedKey(), ...SECRET_AAD, s.secret_key) : '';
+  const k = join(env.stateDir, 'kopia');
+  const procEnv: Record<string, string> = {
+    KOPIA_PASSWORD: password,
+    AWS_ACCESS_KEY_ID: s.access_key_id,
+    AWS_SECRET_ACCESS_KEY: secret,
+    KOPIA_CONFIG_PATH: join(k, 'repository.config'),
+    KOPIA_CACHE_DIRECTORY: join(k, 'cache'),
+    KOPIA_LOG_DIR: join(k, 'logs'),
+    KOPIA_CHECK_FOR_UPDATES: 'false',
+    HOME: k,
+  };
+  const secrets = [password, secret];
+  const exec = async (args: string[], timeoutMs = 30 * 60_000) => run(env.kopiaBin, args, procEnv, timeoutMs);
+  const must = async (args: string[], what: string, timeoutMs?: number) => {
+    const r = await exec(args, timeoutMs);
+    if (r.code !== 0) throw new JobError(`${what} fehlgeschlagen: ${backupSafeError(r.stderr || r.stdout, secrets) || `Code ${r.code}`}`);
+    return r;
+  };
+  const storage = (): string[] => {
+    if (env.filesystemRepo) return ['filesystem', `--path=${env.filesystemRepo}`];
+    const a = ['s3', `--bucket=${s.bucket}`, `--endpoint=${s.endpoint}`];
+    if (s.prefix) a.push(`--prefix=${s.prefix}`);
+    if (s.region) a.push(`--region=${s.region}`);
+    if (env.allowHttp) a.push('--disable-tls');
+    return a;
+  };
+  return { exec, must, storage, secrets, dir: k };
+}
+
+// Passwort nie im Repository-Config bzw. Schlüsselbund speichern – nur über die Umgebung (KOPIA_PASSWORD)
+const IDENTITY = ['--override-hostname=cmx-one', '--override-username=backup', '--no-persist-credentials'];
+
+interface KopiaSnap {
+  id: string;
+  startTime: string;
+  tags?: Record<string, string>;
+  rootEntry?: { summ?: { size?: number; files?: number } };
+}
+const SOURCES = ['database', 'storage', 'pocket-id', 'rustdesk'];
+/** CMX-Snapshots (mit Lauf- und Quellen-Tag) direkt aus dem Repository */
+async function listCmxSnapshots(k: ReturnType<typeof kopia>): Promise<(KopiaSnap & { run: string; source: string })[]> {
+  const r = await k.must(['snapshot', 'list', '--all', '--json'], 'Snapshots auflisten');
+  let all: KopiaSnap[] = [];
+  try {
+    all = JSON.parse(r.stdout || '[]');
+  } catch {
+    throw new JobError('Snapshot-Liste von Kopia nicht lesbar.');
+  }
+  return all
+    .map((x) => ({ ...x, run: x.tags?.['tag:cmx-run'] ?? '', source: x.tags?.['tag:cmx-source'] ?? '' }))
+    .filter((x) => /^[0-9a-f-]{36}$/.test(x.run) && SOURCES.includes(x.source));
+}
+/** Katalog aus dem Repository ergänzen (z. B. nach Neuinstallation oder Wiederherstellung) */
+async function syncCatalog(k: ReturnType<typeof kopia>, db: Db): Promise<number> {
+  let n = 0;
+  for (const x of await listCmxSnapshots(k)) {
+    const job = (await db.query('SELECT 1 FROM backup_job WHERE id = $1', [x.run])).rowCount ? x.run : null;
+    const res = await db.query('INSERT INTO backup_snapshot (id, job_id, source, created_at, size_bytes, files) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING', [
+      x.id,
+      job,
+      x.source,
+      x.startTime,
+      Number(x.rootEntry?.summ?.size ?? 0),
+      Number(x.rootEntry?.summ?.files ?? 0),
+    ]);
+    n += res.rowCount ?? 0;
+  }
+  return n;
+}
+
+async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
+  const s = await loadBackupSettings(db);
+  const k = kopia(env, s, keys);
+  await mkdir(k.dir, { recursive: true, mode: 0o700 });
+  let created = false;
+  const c = await k.exec(['repository', 'connect', ...k.storage(), ...IDENTITY]);
+  if (c.code !== 0) {
+    if (!/not initialized/i.test(c.stderr)) throw new JobError(`Repository verbinden fehlgeschlagen: ${backupSafeError(c.stderr, k.secrets)}`);
+    await k.must(['repository', 'create', ...k.storage(), ...IDENTITY], 'Repository anlegen');
+    created = true;
+  }
+  await k.must(['policy', 'set', '--global', '--compression=zstd-fastest', ...KOPIA_RETENTION_ARGS[s.retention]], 'Aufbewahrung setzen');
+  await db.query('UPDATE backup_settings SET connected = true WHERE id = 1 AND version = $1', [s.version]);
+  if (created) return 'Repository angelegt und verbunden';
+  const found = await syncCatalog(k, db);
+  return `Repository verbunden${found ? ` (${found} vorhandene Snapshots übernommen)` : ''}`;
+}
+
+/** Dateibaum kopieren; SQLite-Datenbanken über die Online-Backup-Funktion (konsistent trotz laufendem Pocket ID) */
+async function copyTree(src: string, dst: string, sqlite: (from: string, to: string) => Promise<void>) {
+  await mkdir(dst, { recursive: true });
+  for (const e of await readdir(src, { withFileTypes: true })) {
+    const from = join(src, e.name);
+    const to = join(dst, e.name);
+    if (e.isDirectory()) await copyTree(from, to, sqlite);
+    else if (e.isFile()) {
+      if (/\.db-(wal|shm)$/.test(e.name)) continue;
+      if (/\.db$/.test(e.name)) await sqlite(from, to);
+      else await copyFile(from, to);
+    }
+  }
+}
+
+const exists = (p: string | null) => (p ? stat(p).then(() => true, () => false) : Promise.resolve(false));
+
+async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): Promise<string> {
+  const s = await loadBackupSettings(db);
+  const k = kopia(env, s, keys);
+  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  await k.must(['policy', 'set', '--global', ...KOPIA_RETENTION_ARGS[s.retention]], 'Aufbewahrung setzen');
+  const staging = join(env.stateDir, 'staging');
+  const sources: { source: string; path: string }[] = [];
+  // 1. Datenbank: nativer Dump im Custom-Format
+  const dbDir = join(staging, 'database');
+  await rm(dbDir, { recursive: true, force: true });
+  await mkdir(dbDir, { recursive: true, mode: 0o700 });
+  if (env.dump) await env.dump(join(dbDir, 'cmx.dump'));
+  else {
+    const r = await run('pg_dump', ['--format=custom', '--no-owner', `--file=${join(dbDir, 'cmx.dump')}`, `--dbname=${env.databaseUrl}`], {}, 60 * 60_000);
+    if (r.code !== 0) throw new JobError(`Datenbanksicherung fehlgeschlagen: ${backupSafeError(r.stderr, [env.databaseUrl])}`);
+  }
+  sources.push({ source: 'database', path: dbDir });
+  // 2. Dateiablage (ohne temporäre Uploads)
+  if (await exists(env.storageDir)) {
+    await k.must(['policy', 'set', env.storageDir, '--add-ignore=tmp/'], 'Ausnahmen setzen');
+    sources.push({ source: 'storage', path: env.storageDir });
+  }
+  // 3. Pocket ID (SQLite online gesichert)
+  if (await exists(env.pocketIdDir)) {
+    const pid = join(staging, 'pocket-id');
+    await rm(pid, { recursive: true, force: true });
+    await copyTree(env.pocketIdDir!, pid, async (from, to) => {
+      const r = await run('sqlite3', [from, `.backup '${to.replace(/'/g, "''")}'`], {}, 10 * 60_000);
+      if (r.code !== 0) throw new JobError(`Pocket-ID-Datenbank konnte nicht gesichert werden: ${backupSafeError(r.stderr)}`);
+    });
+    sources.push({ source: 'pocket-id', path: pid });
+  }
+  // 4. RustDesk-Serverschlüssel
+  if (await exists(env.rustdeskDir)) sources.push({ source: 'rustdesk', path: env.rustdeskDir! });
+
+  let size = 0;
+  let files = 0;
+  for (const src of sources) {
+    const r = await k.must(['snapshot', 'create', src.path, '--json', `--tags=cmx-run:${jobId}`, `--tags=cmx-source:${src.source}`, `--description=CMX One ${src.source}`], `Snapshot ${src.source}`, 6 * 60 * 60_000);
+    let m: { id?: string; startTime?: string; rootEntry?: { summ?: { size?: number; files?: number; numFailed?: number } } };
+    try {
+      m = JSON.parse(r.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop() ?? '{}');
+    } catch {
+      throw new JobError(`Snapshot ${src.source}: Antwort von Kopia nicht lesbar.`);
+    }
+    if (!m.id) throw new JobError(`Snapshot ${src.source}: keine Snapshot-ID erhalten.`);
+    if (m.rootEntry?.summ?.numFailed) throw new JobError(`Snapshot ${src.source}: ${m.rootEntry.summ.numFailed} Einträge nicht lesbar.`);
+    const sz = Number(m.rootEntry?.summ?.size ?? 0);
+    const fl = Number(m.rootEntry?.summ?.files ?? 0);
+    size += sz;
+    files += fl;
+    await db.query('INSERT INTO backup_snapshot (id, job_id, source, created_at, size_bytes, files) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING', [m.id, jobId, src.source, m.startTime ?? new Date().toISOString(), sz, fl]);
+  }
+  await rm(dbDir, { recursive: true, force: true });
+  await rm(join(staging, 'pocket-id'), { recursive: true, force: true });
+  return `${sources.length} Snapshots (${sources.map((x) => x.source).join(', ')}), ${files} Dateien, ${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function verifyRun(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
+  const s = await loadBackupSettings(db);
+  const k = kopia(env, s, keys);
+  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  await k.must(['snapshot', 'verify', '--verify-files-percent=10'], 'Prüfung', 6 * 60 * 60_000);
+  return 'Snapshots geprüft (Struktur vollständig, 10 % der Dateien gelesen)';
+}
+
+/** Lebenszeichen, Zeitplan, abgebrochene Läufe, nächster Auftrag. false = nichts zu tun */
+export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = new Date()): Promise<boolean> {
+  const version = (await run(env.kopiaBin, ['--version'], {}, 10_000)).stdout.split(/\s/)[0] ?? '';
+  await db.query('INSERT INTO backup_worker (id, seen_at, kopia_version) VALUES (1, now(), $1) ON CONFLICT (id) DO UPDATE SET seen_at = now(), kopia_version = $1', [version]);
+  await db.query("UPDATE backup_job SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'running' AND lease_until < now()");
+  const s = await loadBackupSettings(db);
+  if (s.schedule_enabled && s.connected) {
+    const last = (await db.query('SELECT created_at FROM backup_job WHERE scheduled ORDER BY created_at DESC LIMIT 1')).rows[0];
+    if (backupScheduleDue(now, s.schedule_time, last ? new Date(last.created_at) : null)) await enqueueBackupJob(db, 'backup', null, true).catch(() => undefined);
+  }
+  const job = (
+    await db.query(
+      `UPDATE backup_job SET state = 'running', started_at = now(), lease_until = now() + interval '8 hours'
+       WHERE id = (SELECT id FROM backup_job WHERE state = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
+    )
+  ).rows[0];
+  if (!job) return false;
+  try {
+    const msg = job.kind === 'connect' ? await connectRepo(env, db, keys) : job.kind === 'backup' ? await backupRun(env, db, keys, job.id) : await verifyRun(env, db, keys);
+    await db.query("UPDATE backup_job SET state = 'succeeded', finished_at = now(), message = $2, lease_until = NULL WHERE id = $1", [job.id, msg]);
+  } catch (e) {
+    const text = e instanceof JobError ? e.message : 'Interner Fehler im Sicherungsdienst.';
+    if (!(e instanceof JobError)) env.log?.(`[backup] ${(e as Error).stack ?? e}`);
+    await db.query("UPDATE backup_job SET state = 'failed', finished_at = now(), error = $2, lease_until = NULL WHERE id = $1", [job.id, text.slice(0, 1000)]);
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ Wiederherstellung (nur über deploy/cmx.sh) */
+export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | null }, db: Db, keys: KeyRing, which: string, log: (m: string) => void): Promise<void> {
+  const s = await loadBackupSettings(db);
+  const k = kopia(env, s, keys);
+  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  // Auswahl aus dem Repository selbst (funktioniert auch auf einem frisch installierten Server)
+  const list = await listCmxSnapshots(k);
+  const runId = which === 'latest' ? list.filter((x) => x.source === 'database').sort((a, b) => b.startTime.localeCompare(a.startTime))[0]?.run : which;
+  if (!runId) throw new JobError('Keine CMX-Sicherung im Repository gefunden.');
+  const snaps = list.filter((x) => x.run === runId).map((x) => ({ id: x.id, source: x.source }));
+  if (!snaps.some((x) => x.source === 'database')) throw new JobError(`Lauf ${runId}: kein Datenbank-Snapshot im Repository.`);
+  const target = join(env.stateDir, 'restore', runId);
+  await rm(target, { recursive: true, force: true });
+  for (const sn of snaps) {
+    log(`Kopia: Snapshot ${sn.source} (${sn.id}) wird geladen …`);
+    await k.must(['snapshot', 'restore', sn.id, join(target, sn.source)], `Wiederherstellen ${sn.source}`, 6 * 60 * 60_000);
+  }
+  // Datenbank ersetzen (eigene Verbindung zur Verwaltungsdatenbank „postgres“)
+  const admin = new URL(env.databaseUrl);
+  const dbName = admin.pathname.slice(1) || 'cmx';
+  admin.pathname = '/postgres';
+  log('Datenbank wird ersetzt …');
+  for (const sql of [`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`, `CREATE DATABASE "${dbName}" OWNER "${decodeURIComponent(admin.username)}"`]) {
+    const r = await run('psql', [`--dbname=${admin.toString()}`, '-v', 'ON_ERROR_STOP=1', '-c', sql], {}, 10 * 60_000);
+    if (r.code !== 0) throw new JobError(`Datenbank: ${backupSafeError(r.stderr, [env.databaseUrl])}`);
+  }
+  // Verbindung zur alten Datenbank ist durch DROP beendet: Katalog nach dem Import erneut lesbar
+  const r = await run('pg_restore', ['--no-owner', `--dbname=${env.databaseUrl}`, join(target, 'database', 'cmx.dump')], {}, 6 * 60 * 60_000);
+  if (r.code !== 0) throw new JobError(`pg_restore: ${backupSafeError(r.stderr, [env.databaseUrl])}`);
+  // Inhalt ersetzen; Besitzer wie bisher (z. B. App-Benutzer der Dateiablage), sonst kann der Dienst nicht lesen
+  const replace = async (from: string, to: string) => {
+    const owner = await stat(to);
+    for (const e of await readdir(to)) await rm(join(to, e), { recursive: true, force: true });
+    await copyTree(from, to, async (a, b) => copyFile(a, b));
+    if (process.getuid?.() === 0) {
+      const r = await run('chown', ['-R', `${owner.uid}:${owner.gid}`, to], {}, 30 * 60_000);
+      if (r.code !== 0) throw new JobError(`Besitzer setzen fehlgeschlagen: ${backupSafeError(r.stderr)}`);
+    }
+  };
+  if (snaps.some((x) => x.source === 'storage')) {
+    log('Dateiablage wird ersetzt …');
+    await replace(join(target, 'storage'), env.storageDir);
+  }
+  if (env.pocketIdTarget && snaps.some((x) => x.source === 'pocket-id')) {
+    log('Pocket ID wird ersetzt …');
+    await replace(join(target, 'pocket-id'), env.pocketIdTarget);
+  }
+  if (env.rustdeskDir && snaps.some((x) => x.source === 'rustdesk')) {
+    log('RustDesk-Schlüssel werden ersetzt …');
+    await replace(join(target, 'rustdesk'), env.rustdeskDir);
+  }
+  await rm(target, { recursive: true, force: true });
+  // Katalog der wiederhergestellten Datenbank um die Snapshots ergänzen, die nach dem Dump entstanden
+  await syncCatalog(k, db).catch(() => 0);
+  log(`Wiederhergestellt aus Lauf ${runId} (${snaps.map((x) => x.source).join(', ')}).`);
+}
+
+/** Läufe im Repository für die Auswahl bei der Wiederherstellung */
+export async function listRuns(env: BackupEnv, db: Db, keys: KeyRing): Promise<{ run: string; at: string; sources: string[] }[]> {
+  const s = await loadBackupSettings(db);
+  const k = kopia(env, s, keys);
+  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  const runs = new Map<string, { run: string; at: string; sources: string[] }>();
+  for (const x of await listCmxSnapshots(k)) {
+    const r = runs.get(x.run) ?? { run: x.run, at: x.startTime, sources: [] };
+    r.sources.push(x.source);
+    if (x.startTime < r.at) r.at = x.startTime;
+    runs.set(x.run, r);
+  }
+  return [...runs.values()].sort((a, b) => b.at.localeCompare(a.at));
+}

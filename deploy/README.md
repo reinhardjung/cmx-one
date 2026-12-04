@@ -141,5 +141,20 @@ Sicherungen älter als `CMX_BACKUP_KEEP_DAYS`. Täglich per Cron, z. B.:
 ```
 
 `deploy/cmx.sh restore <datei>` spielt Datenbank und Dateiablage zurück (Rückfrage). Geprüft im Kreis
-(Datensatz und Datei löschen → zurückspielen → identisch). Kopia (verschlüsselt, extern) folgt als
-Integration in Phase 6.
+(Datensatz und Datei löschen → zurückspielen → identisch).
+
+### Kopia (verschlüsselt, extern auf eigenem S3)
+
+`CMX_KOPIA=1` in `deploy/.env`, dann `deploy/cmx.sh up`: startet den Sicherungsdienst `backup` (Kopia 0.23.1 mit
+geprüftem SHA-256, pg_dump 16, ohne Port und ohne Docker-Socket). In CMX unter **Backup**: S3-Endpunkt (nur https),
+Bucket, Präfix, Zugangsschlüssel und Repository-Passwort speichern → „Repository verbinden/erstellen“ → „Jetzt
+sichern“, optional täglicher Zeitplan und Aufbewahrung (Vorgabe: alles behalten). Gesichert werden der Datenbank-Dump,
+die Dateiablage (ohne `tmp/`), Pocket ID (SQLite online, mit `CMX_POCKETID=1`) und der RustDesk-Schlüssel (mit
+`CMX_RUSTDESK=1`). **Das Repository-Passwort zusätzlich ausserhalb des Servers aufbewahren** – ohne es sind die
+Sicherungen nicht lesbar.
+
+Wiederherstellung: `deploy/cmx.sh kopia-runs` listet die Läufe, `deploy/cmx.sh kopia-restore <lauf|latest>` stoppt
+App, Sicherungsdienst, Pocket ID und RustDesk, ersetzt Datenbank, Dateiablage, Pocket-ID-Daten und RustDesk-Schlüssel
+und startet die Dienste wieder. Auf einem neuen Server: installieren, `deploy/secrets/instance_key` aus der
+Aufbewahrung einspielen, CMX starten, unter Backup dieselben S3-Angaben und dasselbe Repository-Passwort eintragen,
+verbinden, dann `kopia-restore latest`.

@@ -18,6 +18,6 @@ export default defineConfig({
     sourcemap: true,
     minify: false,
     // dev-seed.js: nur Entwicklung/Test, verweigert Produktion und nicht-leere Datenbanken
-    rollupOptions: { input: { main: 'src/main.ts', 'dev-seed': 'src/dev/seed-cli.ts' }, output: { format: 'es', entryFileNames: '[name].js' } },
+    rollupOptions: { input: { main: 'src/main.ts', 'dev-seed': 'src/dev/seed-cli.ts', 'backup-worker': 'src/backup-main.ts' }, output: { format: 'es', entryFileNames: '[name].js' } },
   },
 });

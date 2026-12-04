@@ -1,0 +1,130 @@
+/**
+ * Kopia-Sicherung wie Altversion (docs/backup/architecture.md, CMX One → Backup): verschlüsselte Sicherungen auf
+ * dem eigenen S3-Speicher. Die App verwaltet Einstellungen und Aufträge; ein eigener Sicherungsdienst (Container
+ * „backup“ mit Kopia und pg_dump) führt sie aus. Zugangsdaten nur serverseitig, verschlüsselt mit dem Instanzschlüssel.
+ */
+import type { FieldError, Id, IsoDateTime } from './common';
+
+export type BackupRetention = 'keep_all' | 'standard';
+export const BACKUP_RETENTION_TEXT: Record<BackupRetention, string> = {
+  keep_all: 'Alle Sicherungen behalten (kein automatisches Löschen)',
+  standard: 'Kopia-Standard: 10 letzte, 14 tägliche, 8 wöchentliche, 12 monatliche, 3 jährliche',
+};
+/** Kopia-Aufbewahrungsregeln je Einstellung */
+export const KOPIA_RETENTION_ARGS: Record<BackupRetention, string[]> = {
+  keep_all: ['--keep-latest', '1000000', '--keep-hourly', '0', '--keep-daily', '0', '--keep-weekly', '0', '--keep-monthly', '0', '--keep-annual', '0'],
+  standard: ['--keep-latest', '10', '--keep-hourly', '0', '--keep-daily', '14', '--keep-weekly', '8', '--keep-monthly', '12', '--keep-annual', '3'],
+};
+
+export interface BackupSettings {
+  /** S3-Endpunkt ohne Schema, z. B. s3.eu-central-2.wasabisys.com oder s3.example.ch:9000 (immer https) */
+  endpoint: string;
+  region: string;
+  bucket: string;
+  /** Präfix im Bucket, z. B. cmx-one/ */
+  prefix: string;
+  accessKeyId: string;
+  secretKeyConfigured: boolean;
+  /** Kopia-Repository-Passwort hinterlegt (ohne dieses Passwort sind Sicherungen nicht lesbar) */
+  passwordConfigured: boolean;
+  scheduleEnabled: boolean;
+  /** HH:MM, Europe/Zurich */
+  scheduleTime: string;
+  retention: BackupRetention;
+  /** Repository wurde erfolgreich verbunden bzw. angelegt */
+  connected: boolean;
+  version: number;
+}
+
+export interface BackupSettingsInput {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  accessKeyId: string;
+  /** neu; leer/fehlend = bisheriger bleibt */
+  secretKey?: string;
+  /** neu; leer/fehlend = bisheriges bleibt. Nach dem ersten Verbinden nicht mehr änderbar. */
+  repositoryPassword?: string;
+  scheduleEnabled: boolean;
+  scheduleTime: string;
+  retention: BackupRetention;
+  expectedVersion: number;
+}
+
+export type BackupJobKind = 'connect' | 'backup' | 'verify';
+export type BackupJobState = 'queued' | 'running' | 'succeeded' | 'failed';
+export const BACKUP_JOB_KIND_TEXT: Record<BackupJobKind, string> = { connect: 'Repository verbinden/erstellen', backup: 'Sicherung', verify: 'Prüfung' };
+export const BACKUP_JOB_STATE_TEXT: Record<BackupJobState, string> = { queued: 'Eingeplant', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' };
+
+export interface BackupJob {
+  id: Id;
+  kind: BackupJobKind;
+  state: BackupJobState;
+  /** automatisch nach Zeitplan */
+  scheduled: boolean;
+  createdAt: IsoDateTime;
+  startedAt: IsoDateTime | null;
+  finishedAt: IsoDateTime | null;
+  message: string | null;
+  error: string | null;
+  requestedByName: string;
+}
+
+const HOST_RE = /^(?=.{1,253}(:|$))([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:\d{1,5})?$/i;
+/** Endpunkt normalisieren: https:// und abschliessender Schrägstrich werden entfernt; http ist nicht erlaubt */
+export function backupEndpoint(raw: string): string | null {
+  const v = raw.trim().replace(/^https:\/\//i, '').replace(/\/+$/, '');
+  if (!v) return '';
+  if (/^[a-z]+:\/\//i.test(v) || /[/@?#\s]/.test(v) || !HOST_RE.test(v)) return null;
+  const port = Number(v.split(':')[1] ?? 443);
+  return port >= 1 && port <= 65535 ? v.toLowerCase() : null;
+}
+
+export function backupSettingsIssues(i: BackupSettingsInput, current: Pick<BackupSettings, 'connected' | 'passwordConfigured'>): FieldError[] {
+  const e: FieldError[] = [];
+  if (backupEndpoint(i.endpoint) === null) e.push({ field: 'endpoint', message: 'S3-Endpunkt als Hostname (optional mit Port), nur https, z. B. s3.example.ch.' });
+  if (i.region && !/^[a-z0-9-]{1,40}$/.test(i.region)) e.push({ field: 'region', message: 'Ungültige Region.' });
+  if (i.bucket && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(i.bucket)) e.push({ field: 'bucket', message: 'Bucket-Name: 3–63 Zeichen, Kleinbuchstaben, Ziffern, Punkt, Bindestrich.' });
+  if (i.prefix && (!/^[A-Za-z0-9._/-]{1,200}$/.test(i.prefix) || i.prefix.startsWith('/') || i.prefix.includes('..'))) e.push({ field: 'prefix', message: 'Präfix: Buchstaben, Ziffern, . _ - /, ohne führenden Schrägstrich.' });
+  if (i.accessKeyId && !/^[\x21-\x7e]{3,200}$/.test(i.accessKeyId)) e.push({ field: 'accessKeyId', message: 'Ungültige Access Key ID.' });
+  if (i.secretKey && !/^[\x21-\x7e]{8,400}$/.test(i.secretKey)) e.push({ field: 'secretKey', message: 'Ungültiger Secret Access Key.' });
+  if (i.repositoryPassword !== undefined && i.repositoryPassword !== '') {
+    if (current.connected) e.push({ field: 'repositoryPassword', message: 'Das Repository-Passwort kann nach dem Verbinden nicht mehr geändert werden.' });
+    else if (i.repositoryPassword.length < 12 || i.repositoryPassword.length > 200) e.push({ field: 'repositoryPassword', message: 'Repository-Passwort: 12–200 Zeichen.' });
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(i.scheduleTime)) e.push({ field: 'scheduleTime', message: 'Uhrzeit als HH:MM.' });
+  if (i.retention !== 'keep_all' && i.retention !== 'standard') e.push({ field: 'retention', message: 'Ungültige Aufbewahrung.' });
+  return e;
+}
+
+/** Alle Angaben für ein S3-Repository vorhanden */
+export const backupReady = (s: Pick<BackupSettings, 'endpoint' | 'bucket' | 'accessKeyId' | 'secretKeyConfigured' | 'passwordConfigured'>) =>
+  !!(s.endpoint && s.bucket && s.accessKeyId && s.secretKeyConfigured && s.passwordConfigured);
+
+/** Lokales Datum und Minuten seit Mitternacht in Europe/Zurich */
+function zurich(d: Date): { day: string; minutes: number } {
+  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  const [day, hm] = p.split(' ');
+  const [h, m] = hm!.split(':').map(Number);
+  return { day: day!, minutes: h! * 60 + m! };
+}
+
+/** Zeitplan fällig: Uhrzeit heute (Zürich) erreicht und heute noch keine geplante Sicherung angelegt */
+export function backupScheduleDue(now: Date, time: string, lastScheduledAt: Date | null): boolean {
+  const [h, m] = time.split(':').map(Number);
+  const cur = zurich(now);
+  if (cur.minutes < h! * 60 + m!) return false;
+  return !lastScheduledAt || zurich(lastScheduledAt).day !== cur.day;
+}
+
+/** Ausgaben von Werkzeugen für die Anzeige: begrenzt, ohne Zugangsdaten-ähnliche Werte */
+export function backupSafeError(text: string, secrets: string[] = []): string {
+  let t = text.slice(0, 2000);
+  for (const s of secrets) if (s && s.length >= 4) t = t.split(s).join('***');
+  return t
+    .replace(/(password|secret|access[-_ ]?key|token)(\s*[:=]\s*)\S+/gi, '$1$2***')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
+}

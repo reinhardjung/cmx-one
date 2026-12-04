@@ -1,0 +1,10 @@
+# Kopia + Pocket ID im Stack: Pocket-ID-Daten mitsichern (SQLite über die Online-Backup-Funktion, daher beschreibbar
+# eingebunden für die SQLite-Sperrdateien; der Dienst ändert keine Daten).
+services:
+  backup:
+    cap_add: [DAC_READ_SEARCH, DAC_OVERRIDE]
+    volumes:
+      - pocketid:/data/pocketid
+  backup-restore:
+    volumes:
+      - pocketid:/data/pocketid

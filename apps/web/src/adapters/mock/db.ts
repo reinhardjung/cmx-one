@@ -120,6 +120,8 @@ export interface DbState {
   /** Passwörter der Zugangsdaten (nie Teil des Datensatzes, nur über reveal) */
   credentialSecrets: Record<string, string>;
   backup: BackupOverview;
+  /** Kopia-Einstellungen (simuliert, ohne Geheimnisse) */
+  backupSettings?: import('@cmx/contracts').BackupSettings;
 }
 
 export type MockAddressBook = Omit<import('@cmx/contracts').AddressBook, 'contactCount' | 'canManage' | 'sync'> & {

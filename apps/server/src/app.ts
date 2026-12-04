@@ -25,6 +25,7 @@ import { registerFileRoutes } from './routes/files';
 import { registerSmsRoutes } from './routes/sms';
 import { registerAlarmRoutes } from './routes/alarms';
 import { registerRemoteSupportRoutes } from './routes/remote-support';
+import { registerBackupRoutes } from './routes/backup';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
@@ -67,6 +68,7 @@ export function createApp(deps: AppDeps) {
   registerSmsRoutes(router, deps);
   registerAlarmRoutes(router, deps);
   registerRemoteSupportRoutes(router, deps);
+  registerBackupRoutes(router, deps);
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
   const dav = createDavHandler({ db, config, log });

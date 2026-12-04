@@ -1,0 +1,8 @@
+# Kopia + RustDesk im Stack: Serverschlüssel mitsichern.
+services:
+  backup:
+    volumes:
+      - rustdesk_data:/data/rustdesk:ro
+  backup-restore:
+    volumes:
+      - rustdesk_data:/data/rustdesk

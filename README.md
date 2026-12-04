@@ -20,7 +20,8 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
 | SMS, Alarmierung, Fernwartung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS; eigener RustDesk-Server mit Seite „Fernwartung“ |
-| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit), Kopia-Sicherung |
+| Backup (8.6) | Kopia: verschlüsselte Sicherungen von Datenbank, Dateiablage, Pocket ID und RustDesk-Schlüssel auf eigenem S3, Zeitplan, Prüfung, Wiederherstellung mit `deploy/cmx.sh kopia-restore` |
+| Offen | 7.1–7.4 (Terminal/Termix, Plattformdienste, WordPress, Host-Sicherheit) |
 
 Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
@@ -68,12 +69,12 @@ ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 ## Betrieb
 
 Docker Compose mit `db` (PostgreSQL), `app` (Node-Server inkl. Poppler/Tesseract) und `web` (Caddy); optional
-Pocket ID, Ollama und RustDesk im selben Stack. Gebaut wird direkt aus diesem Repository:
+Pocket ID, Ollama, RustDesk und der Kopia-Sicherungsdienst im selben Stack. Gebaut wird direkt aus diesem Repository:
 
 ```bash
 deploy/cmx.sh init     # Secrets und deploy/.env anlegen
 deploy/cmx.sh up       # bauen, migrieren, starten
-deploy/cmx.sh status | logs | backup | restore | pocket-setup | ai-model <modell>
+deploy/cmx.sh status | logs | backup | restore | pocket-setup | ai-model <modell> | kopia-runs | kopia-restore <lauf>
 ```
 
 Ausführlich: [`deploy/README.md`](deploy/README.md). `deploy/.env` und `deploy/secrets/` gehören nie ins Repository;
@@ -92,6 +93,7 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | KI | `CMX_OLLAMA=1`, `CMX_AI_URL`, `CMX_AI_MODEL`, `CMX_AI_MODEL_DIGEST` (Freigabe), optional `CMX_AI_TOKEN` |
 | Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
 | Fernwartung | `CMX_RUSTDESK=1`, `CMX_RUSTDESK_HOST` (öffentlicher Hostname für die Clients), optional `CMX_RUSTDESK_BIND` |
+| Backup | `CMX_KOPIA=1` (S3-Zugang und Repository-Passwort werden in der Anwendung unter Backup eingerichtet) |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,
 Adressbücher, Payrexx, SMSly (SMS) und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
