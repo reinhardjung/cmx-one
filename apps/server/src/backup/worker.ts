@@ -136,6 +136,9 @@ async function syncCatalog(k: ReturnType<typeof kopia>, db: Db): Promise<number>
 async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
   const s = await loadBackupSettings(db);
   const k = kopia(env, s, keys);
+  // Immer mit leerer Konfiguration und leerem Cache verbinden: Kopia hält die Repository-Beschreibung im Cache; nach einem
+  // Wechsel von Bucket/Präfix würden sonst Indexdaten mit dem Schlüssel des vorherigen Repositorys geschrieben.
+  await rm(k.dir, { recursive: true, force: true });
   await mkdir(k.dir, { recursive: true, mode: 0o700 });
   let created = false;
   const c = await k.exec(['repository', 'connect', ...k.storage(), ...IDENTITY]);
@@ -146,7 +149,11 @@ async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<strin
   }
   await k.must(['policy', 'set', '--global', '--compression=zstd-fastest', ...KOPIA_RETENTION_ARGS[s.retention]], 'Aufbewahrung setzen');
   await db.query('UPDATE backup_settings SET connected = true WHERE id = 1 AND version = $1', [s.version]);
-  if (created) return 'Repository angelegt und verbunden';
+  if (created) {
+    // neues Repository: bisherige Katalogeinträge gehören zu einem anderen Repository
+    await db.query('DELETE FROM backup_snapshot');
+    return 'Repository angelegt und verbunden';
+  }
   const found = await syncCatalog(k, db);
   return `Repository verbunden${found ? ` (${found} vorhandene Snapshots übernommen)` : ''}`;
 }
@@ -305,14 +312,18 @@ export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | nu
     log('Dateiablage wird ersetzt …');
     await replace(join(target, 'storage'), env.storageDir);
   }
-  if (env.pocketIdTarget && snaps.some((x) => x.source === 'pocket-id')) {
+  const hasPocket = await exists(env.pocketIdTarget ?? null);
+  const hasRustdesk = await exists(env.rustdeskDir);
+  if (hasPocket && snaps.some((x) => x.source === 'pocket-id')) {
     log('Pocket ID wird ersetzt …');
-    await replace(join(target, 'pocket-id'), env.pocketIdTarget);
+    await replace(join(target, 'pocket-id'), env.pocketIdTarget!);
   }
-  if (env.rustdeskDir && snaps.some((x) => x.source === 'rustdesk')) {
+  if (hasRustdesk && snaps.some((x) => x.source === 'rustdesk')) {
     log('RustDesk-Schlüssel werden ersetzt …');
-    await replace(join(target, 'rustdesk'), env.rustdeskDir);
+    await replace(join(target, 'rustdesk'), env.rustdeskDir!);
   }
+  const skipped = snaps.filter((x) => (x.source === 'pocket-id' && !hasPocket) || (x.source === 'rustdesk' && !hasRustdesk)).map((x) => x.source);
+  if (skipped.length) log(`Nicht übernommen (auf diesem Server nicht eingerichtet): ${skipped.join(', ')}`);
   await rm(target, { recursive: true, force: true });
   // Katalog der wiederhergestellten Datenbank um die Snapshots ergänzen, die nach dem Dump entstanden
   await syncCatalog(k, db).catch(() => 0);

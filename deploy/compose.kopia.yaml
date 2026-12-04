@@ -8,6 +8,8 @@ x-backup: &backup
     CMX_DATABASE_URL_FILE: /run/secrets/database_url
     CMX_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
     CMX_INSTANCE_KEY_FILE: /run/secrets/instance_key
+    # nur lokale Abnahme mit S3-Ersatz ohne TLS (z. B. SeaweedFS); im Betrieb immer 0
+    CMX_BACKUP_ALLOW_HTTP: ${CMX_BACKUP_ALLOW_HTTP:-0}
   secrets: [database_url, oidc_client_secret, instance_key]
   depends_on:
     db: { condition: service_healthy }

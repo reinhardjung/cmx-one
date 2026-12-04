@@ -130,4 +130,34 @@ describe.skipIf(!KOPIA)('Kopia-Sicherung – Sicherungsdienst mit echtem Kopia',
     await backupTick({ ...env, kopiaBin: '/bin/false' }, s.db, keys);
     expect((await s.db.query('SELECT count(*)::int AS n FROM backup_job WHERE scheduled')).rows[0].n).toBe(1);
   }, 120_000);
+
+  it('Wechsel des Repositorys: neues Repository bleibt auf einem frischen Server lesbar (kein veralteter Kopia-Cache)', async () => {
+    const { s, api } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'cmx-kopia-switch-'));
+    const storage = join(dir, 'storage');
+    await mkdir(storage, { recursive: true });
+    await writeFile(join(storage, 'a.txt'), 'A');
+    const base: BackupEnv = { kopiaBin: KOPIA!, stateDir: join(dir, 'state'), storageDir: storage, pocketIdDir: null, rustdeskDir: null, databaseUrl: 'postgres://unused', filesystemRepo: join(dir, 'repoA'), dump: async (f) => writeFile(f, 'PGDMP') };
+    await mkdir(base.filesystemRepo!, { recursive: true });
+    await mkdir(join(dir, 'repoB'), { recursive: true });
+    const keys = new KeyRing(s.config.instanceKey);
+    await api.backup.saveSettings({ ...settings, expectedVersion: 0 });
+    await api.backup.connect();
+    await backupTick(base, s.db, keys);
+    await api.backup.runNow();
+    await backupTick(base, s.db, keys);
+    // anderer Bucket → nicht mehr verbunden → neu verbinden legt Repository B an (gleicher Arbeitsordner mit altem Cache)
+    const cur = await api.backup.settings();
+    expect((await api.backup.saveSettings({ ...settings, repositoryPassword: undefined, bucket: 'anderer-bucket', expectedVersion: cur.version })).connected).toBe(false);
+    const envB = { ...base, filesystemRepo: join(dir, 'repoB') };
+    await api.backup.connect();
+    await backupTick(envB, s.db, keys);
+    expect((await api.backup.overview()).snapshots).toEqual([]); // Katalog von Repository A geleert
+    await api.backup.runNow();
+    await backupTick(envB, s.db, keys);
+    const runB = (await api.backup.overview()).jobs![0]!.id;
+    // frischer Server (leerer Arbeitsordner) liest Repository B
+    const runs = await listRuns({ ...envB, stateDir: join(dir, 'fresh') }, s.db, keys);
+    expect(runs.map((r) => r.run)).toEqual([runB]);
+  }, 120_000);
 });
