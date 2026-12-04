@@ -60,6 +60,14 @@ function components(text: string | undefined, kind: 'plugin' | 'theme'): WpCompo
     });
 }
 
+/** Versionsvergleich numerisch je Abschnitt (6.10 > 6.9) */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.+_-]/).map((x) => Number.parseInt(x, 10) || 0);
+  const pb = b.split(/[.+_-]/).map((x) => Number.parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
 const truthy = (s: string | undefined) => /^(1|true|yes|minor)$/i.test(String(s ?? '').trim());
 const MONTHS: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
 const LEVEL: [RegExp, WpPhpError['level']][] = [
@@ -101,8 +109,10 @@ export function parseStatus(stdout: string, installPath: string, now = Date.now(
   const s = sections(stdout);
   const wpVersion = clean(s.get('version'), 40);
   if (!VERSION.test(wpVersion)) throw new Error('WP-CLI lieferte keine WordPress-Version.');
+  // „wp core update“ spielt die neueste angebotene Version ein → höchste Version anzeigen
   const core = json<{ version?: string }[]>(s.get('core_updates'));
-  const upd = Array.isArray(core) ? clean(core[0]?.version, 40) : '';
+  const offered = (Array.isArray(core) ? core : []).map((x) => clean(x?.version, 40)).filter((v) => VERSION.test(v));
+  const upd = offered.sort(compareVersions).at(-1) ?? '';
   const php = clean(s.get('php'), 40);
   const db = clean(s.get('db'), 80);
   const kb = Number(clean(s.get('disk'), 20));

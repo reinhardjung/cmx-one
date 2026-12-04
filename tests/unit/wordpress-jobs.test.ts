@@ -33,6 +33,9 @@ describe('7.3 WordPress-Regeln', () => {
     expect(st.themes.map((t) => t.active)).toEqual([true, true]);
     expect(st.errors).toEqual([{ at: '2026-12-04T11:00:00.000Z', level: 'fatal', message: 'syntax error', source: 'wp-content/x.php:3' }]);
     expect(phpErrors('kein Treffer', '/x', now)).toEqual([]);
+    // mehrere Core-Updates (Unter- und Hauptversion): neueste anzeigen, wie „wp core update“ sie einspielt
+    const multi = out.replace('@@CMX:core_updates\n[]', '@@CMX:core_updates\n' + JSON.stringify([{ version: '6.6.12' }, { version: '6.10' }, { version: '6.9.1' }]));
+    expect(parseStatus(multi, '/srv/www/a', now).wpUpdate).toBe('6.10');
     expect(backupStamp(new Date('2026-12-04T10:11:12.345Z'))).toBe('20261204T101112Z');
   });
 
