@@ -1,3 +1,4 @@
+import { startPlatformWorker } from './platform/worker';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -49,7 +50,10 @@ async function main(): Promise<void> {
   const stopDav = config.env === 'test' || process.env.CMX_CARDDAV_WORKER === '0' ? () => undefined : startAddressSyncWorker(db, ring, (m) => console.log(m));
   // 6.4 Texterkennung (OCR) und Textextraktion für die Volltextsuche
   const stopText = config.env === 'test' || process.env.CMX_OCR_WORKER === '0' ? () => undefined : startTextWorker(db, config, (m) => console.log(m));
+  // 7.2 Plattform-Worker: lesende Dienstprüfungen
+  const stopPlatform = config.env === 'test' || process.env.CMX_PLATFORM_WORKER === '0' ? () => undefined : startPlatformWorker(db, config, (m) => console.log(m));
   const stop = () => {
+    stopPlatform();
     stopText();
     stopWorker();
     stopInbox();

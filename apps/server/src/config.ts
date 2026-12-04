@@ -40,6 +40,8 @@ export interface ServerConfig {
   rustdesk: { host: string; keyFile: string; internal: string } | null;
   /** 7.1 Termix-Connector aus CMX_TERMIX_CONFIG_FILE (null = Terminal nicht eingerichtet) */
   termix: TermixConfig | null;
+  /** 8.6 Sicherungsdienst im Stack (CMX_KOPIA=1) – für die Dienstübersicht (7.2) */
+  kopia: boolean;
 }
 
 export interface OcrConfig {
@@ -185,6 +187,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,
     termix: loadTermixConfig(e),
+    kopia: e.CMX_KOPIA === '1',
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

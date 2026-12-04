@@ -114,6 +114,14 @@ Ohne Pocket ID im Stack: Client `cmx-termix` beim eigenen Identitätsanbieter an
 `CMX_TERMIX_SITE_ADDRESS=http://term.cmx.local` und `CMX_TERMIX_CA_FILE` (OrbStack-Stammzertifikat), damit Termix die
 Anmeldeadresse per HTTPS prüfen kann.
 
+## Plattformdienste
+
+Unter Server → SSH-Schlüssel (Seite „Sicherheit“) zeigt „Verbundene Dienste“ die Dienste dieser Installation: CMX One,
+Pocket ID, Termix, Ollama, RustDesk, Sicherungsdienst und MiroTalk – je nachdem, was in `deploy/.env` eingerichtet ist.
+Der Plattform-Worker in der App übernimmt sie beim Start und führt die eingeplanten, lesenden Prüfungen aus.
+Supportzugänge rufen `GET /api/v1/platform/support/status`, `POST /api/v1/platform/support/checks` und
+`GET /api/v1/platform/support/checks/<id>` von Server zu Server mit `Authorization: Bearer <Schlüssel>` auf.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

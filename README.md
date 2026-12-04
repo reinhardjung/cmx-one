@@ -22,7 +22,8 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | SMS, Alarmierung, Fernwartung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS; eigener RustDesk-Server mit Seite „Fernwartung“ |
 | Backup (8.6) | Kopia: verschlüsselte Sicherungen von Datenbank, Dateiablage, Pocket ID und RustDesk-Schlüssel auf eigenem S3, Zeitplan, Prüfung, Wiederherstellung mit `deploy/cmx.sh kopia-restore` |
 | Terminal (7.1) | Termix im Stack: Server werden ohne SSH-Geheimnisse eingetragen, „Per SSH öffnen“ (in CMX eingebettet oder in Termix), Snippets nur nach Freigabe des angezeigten Inhalts (SHA-256) in der echten SSH-Sitzung, Ergebnis mit Exit-Code im Protokoll |
-| Offen | 7.2–7.4 (Plattformdienste, WordPress, Host-Sicherheit) |
+| Plattformdienste (7.2) | Sicherheit → Verbundene Dienste: Zustand der Dienste der Installation, lesende Prüfaufträge und Prüfabläufe über den Plattform-Worker, begrenzter Supportzugang (30 Minuten, nur lesend), Plattformnachweise mit CSV |
+| Offen | 7.3–7.4 (WordPress, Host-Sicherheit) |
 
 Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
@@ -63,7 +64,7 @@ npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstan
 npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Letzter Gesamtlauf (04.12.2026): Unit 221, Server 236, E2E Mock 156, E2E Backend 104 (+4 übersprungen; je ein Last-Ausreisser einzeln grün).
+Letzter Gesamtlauf (04.12.2026): Unit 223, Server 244, E2E Mock 157, E2E Backend 105 (+4 übersprungen; Last-Ausreisser einzeln grün).
 Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, SMSly, OCR-Werkzeuge …) werden lokal
 ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 
@@ -95,6 +96,7 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
 | Fernwartung | `CMX_RUSTDESK=1`, `CMX_RUSTDESK_HOST` (öffentlicher Hostname für die Clients), optional `CMX_RUSTDESK_BIND` |
 | Backup | `CMX_KOPIA=1` (S3-Zugang und Repository-Passwort werden in der Anwendung unter Backup eingerichtet) |
+| Plattformdienste | keine eigenen Variablen (Dienste aus der übrigen Konfiguration), `CMX_PLATFORM_WORKER=0` schaltet den Plattform-Worker ab |
 | Terminal | `CMX_TERMIX=1`, `CMX_TERMIX_HOST` (eigene Adresse), danach `deploy/cmx.sh termix-setup`; die App liest den Connector aus `CMX_TERMIX_CONFIG_FILE` |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,

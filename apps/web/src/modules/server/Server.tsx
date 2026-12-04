@@ -38,6 +38,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton } from './Terminal';
+import { PlatformSection } from './Platform';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -433,6 +434,7 @@ export function SshKeysPage() {
         <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
         <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />
       </Dialog>
+      <PlatformSection />
     </div>
   );
 }

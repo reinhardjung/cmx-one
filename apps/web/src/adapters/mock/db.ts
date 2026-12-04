@@ -124,6 +124,14 @@ export interface DbState {
   backupSettings?: import('@cmx/contracts').BackupSettings;
   /** 7.1 Snippet-Ausführungen (simuliert, ohne Termix) */
   snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
+  /** 7.2 Plattformdienste (simuliert) */
+  platform?: {
+    services: import('@cmx/contracts').PlatformService[];
+    actions: (import('@cmx/contracts').PlatformAction & { actorId: string | null; requestKey: string | null; grantId: string | null })[];
+    runs: { id: string; actorId: string; requestKey: string; createdAt: string }[];
+    grants: (import('@cmx/contracts').SupportGrant & { requestKey: string; createdBy: string })[];
+    workerSeenAt: string | null;
+  };
 }
 
 export type MockAddressBook = Omit<import('@cmx/contracts').AddressBook, 'contactCount' | 'canManage' | 'sync'> & {

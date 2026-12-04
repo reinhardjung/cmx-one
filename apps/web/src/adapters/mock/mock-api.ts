@@ -4,6 +4,10 @@
  */
 import {
   PLAYABLE_VIDEO,
+  PLATFORM_STATE_TEXT,
+  SUPPORT_GRANT_MINUTES,
+  shownState,
+  supportGrantIssues,
   SSH_USER_RE,
   snippetExecutable,
   sshAddress,
@@ -25,6 +29,10 @@ import {
   type FileProcessing,
   type SnippetExecution,
   type TerminalObject,
+  type PlatformAction,
+  type PlatformRun,
+  type PlatformServiceKey,
+  type SupportGrant,
   addressPointIssues,
   aiFitFacts,
   AI_SIMILAR_MIN,
@@ -326,6 +334,65 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     }
   }
   /* Kopia (simuliert): Aufträge werden sofort „ausgeführt“; kein S3, keine Daten verlassen den Browser */
+  /* 7.2 Plattformdienste (simuliert): feste Dienste der Frontend Edition, Prüfungen bestätigt der „Worker“ beim nächsten Abruf */
+  const MOCK_SERVICES: { key: PlatformServiceKey; name: string; endpoint: string; version: string | null }[] = [
+    { key: 'cmx-one', name: 'CMX One', endpoint: 'https://one.example.invalid', version: '0.1.0' },
+    { key: 'pocket-id', name: 'Pocket ID (Anmeldung)', endpoint: 'https://login.example.invalid', version: null },
+    { key: 'termix', name: 'Termix (Terminal)', endpoint: 'https://terminal.example.invalid', version: null },
+    { key: 'ollama', name: 'KI (Ollama)', endpoint: 'http://ollama:11434', version: '0.40.8' },
+    { key: 'backup', name: 'Sicherungsdienst (Kopia)', endpoint: 'Dienst „backup“ (ohne Port)', version: null },
+  ];
+  const platformState = () =>
+    (db.state.platform ??= {
+      services: MOCK_SERVICES.map((m, i) => ({ id: `00000000-0000-4000-8000-0000000072${String(i).padStart(2, '0')}`, key: m.key, name: m.name, endpoint: m.endpoint, state: 'not_configured', observedVersion: null, checkedAt: null, resultCode: '', version: 1 })),
+      actions: [],
+      runs: [],
+      grants: [],
+      workerSeenAt: null,
+    });
+  const mockIntent = (s: { id: string; version: number }) => sha256(`health.check|${s.id}|${s.version}`);
+  /** simulierter Worker: wartende Prüfungen bestätigen */
+  const platformWork = () => {
+    const p = platformState();
+    p.workerSeenAt = now();
+    for (const a of p.actions.filter((x) => x.state === 'queued')) {
+      const svc = p.services.find((x) => x.id === a.serviceId)!;
+      const def = MOCK_SERVICES.find((m) => m.key === svc.key)!;
+      const code = svc.key === 'ollama' ? 'model_approved' : svc.key === 'backup' ? 'heartbeat_recent' : 'ok';
+      Object.assign(a, { state: 'succeeded', resultCode: code, startedAt: now(), finishedAt: now() });
+      Object.assign(svc, { state: svc.key === 'ollama' ? 'authorized' : 'reachable', observedVersion: def.version, checkedAt: now(), resultCode: code });
+    }
+  };
+  const platformAdmin = async () => {
+    await gate('servers.read', 'read');
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  };
+  const svcDto = (s: import('@cmx/contracts').PlatformService) => ({ ...structuredClone(s), state: shownState(s) });
+  const actionOut = (a: PlatformAction & { actorId: string | null; requestKey: string | null; grantId: string | null }): PlatformAction => {
+    const { actorId: _a, requestKey: _r, grantId: _g, ...x } = a;
+    return structuredClone(x);
+  };
+  const runOut = (r: { id: string; createdAt: string }): PlatformRun => {
+    const latest = new Map<string, string>();
+    for (const a of [...platformState().actions].reverse()) if (a.runId === r.id) latest.set(a.serviceId, a.state);
+    const states = [...latest.values()];
+    const completed = states.filter((x) => x === 'succeeded').length;
+    const pending = states.filter((x) => x === 'queued' || x === 'running').length;
+    const failed = states.length - completed - pending;
+    return { id: r.id, createdAt: r.createdAt, completed, failed, pending, canResume: failed > 0 && pending === 0 };
+  };
+  const grantOut = (g: SupportGrant & { requestKey: string; createdBy: string }): SupportGrant => {
+    const { requestKey: _r, createdBy: _c, ...x } = g;
+    return { ...structuredClone(x), state: x.state === 'revoked' ? 'revoked' : Date.parse(x.expiresAt) <= Date.now() ? 'expired' : 'active' };
+  };
+  const queueCheck = (serviceId: string, extra: Partial<PlatformAction & { actorId: string | null; requestKey: string | null; grantId: string | null }>) => {
+    const p = platformState();
+    const svc = p.services.find((x) => x.id === serviceId)!;
+    const a = { id: uuid(), actionKey: 'health.check' as const, serviceId, serviceName: svc.name, state: 'queued' as const, resultCode: '', createdAt: now(), startedAt: null, finishedAt: null, origin: user().displayName, runId: null, actorId: user().id, requestKey: null, grantId: null, ...extra };
+    p.actions.unshift(a);
+    return a;
+  };
+
   /** 7.1 wie Backend: nur Administration mit Schreibrecht auf Server; Instanz → zugeordneter Server */
   const terminalTarget = async (kind: TerminalObject, id: Id) => {
     await gate('servers.write', 'write');
@@ -1713,6 +1780,138 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async info() {
         await gate('tickets.read', 'read');
         return { configured: true, host: 'remote.example.invalid', publicKey: 'U2ltdWxpZXJ0ZXJTY2hsdWVzc2VsRnVlckN4bU9uZTA=', serverActive: null, simulated: true };
+      },
+    },
+    platform: {
+      async overview() {
+        await gate('servers.read', 'read');
+        platformWork();
+        db.persist();
+        return { services: platformState().services.map(svcDto), workerSeenAt: platformState().workerSeenAt, canManage: user().role === 'admin', simulated: true };
+      },
+      async sync() {
+        await platformAdmin();
+        audit('platform', '00000000-0000-0000-0000-000000000072', 'update', 'Dienste aus der Installation übernommen (simuliert)');
+        db.persist();
+        return { services: platformState().services.map(svcDto), workerSeenAt: platformState().workerSeenAt, canManage: true, simulated: true };
+      },
+      async preview(id) {
+        await gate('servers.read', 'read');
+        const s = platformState().services.find((x) => x.id === id);
+        if (!s) throw new ApiError('not_found', 'Dienst nicht gefunden.');
+        return { intentHash: await mockIntent(s), serviceVersion: s.version, effects: `Liest den Zustand von „${s.name}“ (${s.endpoint}) über die in der Installation hinterlegte Adresse. Es wird nichts verändert; das Ergebnis meldet der Plattform-Worker.` };
+      },
+      async check(id, intentHash, requestKey) {
+        await gate('servers.read', 'write');
+        const p = platformState();
+        const prev = p.actions.find((a) => a.actorId === user().id && a.requestKey === requestKey);
+        if (prev) return actionOut(prev);
+        const s = p.services.find((x) => x.id === id);
+        if (!s) throw new ApiError('not_found', 'Dienst nicht gefunden.');
+        if ((await mockIntent(s)) !== intentHash) throw new ApiError('conflict', 'Der Dienst wurde inzwischen geändert. Bitte die Prüfung neu vorbereiten.');
+        const a = queueCheck(s.id, { requestKey });
+        audit('platform', s.id, 'access', `Prüfung von „${s.name}“ eingeplant`);
+        db.persist();
+        return actionOut(a);
+      },
+      async actions() {
+        await gate('servers.read', 'read');
+        platformWork();
+        db.persist();
+        const admin = user().role === 'admin';
+        return platformState().actions.filter((a) => a.actorId === user().id || (admin && a.grantId)).slice(0, 50).map(actionOut);
+      },
+      async cancel(id) {
+        await gate('servers.read', 'write');
+        const a = platformState().actions.find((x) => x.id === id && x.actorId === user().id);
+        if (!a) throw new ApiError('not_found', 'Auftrag nicht gefunden.');
+        if (a.state !== 'queued') throw new ApiError('conflict', 'Der Auftrag läuft bereits oder ist abgeschlossen.');
+        Object.assign(a, { state: 'cancelled', finishedAt: now() });
+        db.persist();
+        return actionOut(a);
+      },
+      async previewRun() {
+        await gate('servers.read', 'read');
+        const list = platformState().services;
+        return { previewHash: await sha256(`existing-services.health|${list.map((s) => `${s.id}:${s.version}`).sort().join(',')}`), serviceIds: list.map((s) => s.id), effects: `Plant je eine lesende Prüfung für ${list.length} Dienste (${list.map((s) => s.name).join(', ')}). Es wird nichts verändert.` };
+      },
+      async startRun(previewHash, serviceIds, requestKey) {
+        await gate('servers.read', 'write');
+        const p = platformState();
+        const prev = p.runs.find((r) => r.actorId === user().id && r.requestKey === requestKey);
+        if (prev) return runOut(prev);
+        const hash = await sha256(`existing-services.health|${p.services.map((s) => `${s.id}:${s.version}`).sort().join(',')}`);
+        if (hash !== previewHash || [...serviceIds].sort().join() !== p.services.map((s) => s.id).sort().join()) throw new ApiError('conflict', 'Die Dienste haben sich geändert. Bitte den Prüfablauf neu vorbereiten.');
+        const run = { id: uuid(), actorId: user().id, requestKey, createdAt: now() };
+        p.runs.unshift(run);
+        for (const s of p.services) queueCheck(s.id, { runId: run.id, origin: `Prüfablauf · ${user().displayName}` });
+        audit('platform', run.id, 'access', `Prüfablauf für ${p.services.length} Dienste eingeplant`);
+        db.persist();
+        return runOut(run);
+      },
+      async runs() {
+        await gate('servers.read', 'read');
+        platformWork();
+        return platformState().runs.filter((r) => r.actorId === user().id).slice(0, 20).map(runOut);
+      },
+      async resumeRun(id) {
+        await gate('servers.read', 'write');
+        const run = platformState().runs.find((r) => r.id === id && r.actorId === user().id);
+        if (!run) throw new ApiError('not_found', 'Prüfablauf nicht gefunden.');
+        const r = runOut(run);
+        if (!r.canResume) throw new ApiError('validation', 'Keine fehlgeschlagenen Schritte zum Wiederholen.');
+        db.persist();
+        return r;
+      },
+      async grants() {
+        await platformAdmin();
+        return platformState().grants.map(grantOut);
+      },
+      async createGrant(input) {
+        await platformAdmin();
+        const p = platformState();
+        const prev = p.grants.find((g) => g.createdBy === user().id && g.requestKey === input.requestKey);
+        if (prev) return { grant: grantOut(prev), token: null };
+        const clean = { managerId: input.managerId.trim(), managerOrigin: input.managerOrigin.trim().toLowerCase().replace(/\/$/, ''), managerSubject: input.managerSubject.trim(), serviceId: input.serviceId };
+        const errs = supportGrantIssues(clean);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const s = p.services.find((x) => x.id === clean.serviceId);
+        if (!s) throw new ApiError('not_found', 'Dienst nicht gefunden.');
+        const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+        const g = { id: uuid(), ...clean, serviceName: s.name, createdAt: now(), expiresAt: new Date(Date.now() + SUPPORT_GRANT_MINUTES * 60_000).toISOString(), lastUsedAt: null, state: 'active' as const, requestKey: input.requestKey, createdBy: user().id };
+        p.grants.unshift(g);
+        audit('platform', g.id, 'create', `Supportzugang für ${clean.managerId} (${clean.managerOrigin}) auf „${s.name}“ für ${SUPPORT_GRANT_MINUTES} Minuten freigegeben`);
+        db.persist();
+        return { grant: grantOut(g), token };
+      },
+      async revokeGrant(id) {
+        await platformAdmin();
+        const g = platformState().grants.find((x) => x.id === id);
+        if (!g) throw new ApiError('not_found', 'Freigabe nicht gefunden.');
+        g.state = 'revoked';
+        db.persist();
+        return grantOut(g);
+      },
+      async report() {
+        await platformAdmin();
+        const p = platformState();
+        const to = new Date(Date.now());
+        const from = new Date(to.getTime() - 24 * 3600_000);
+        return {
+          from: from.toISOString(),
+          to: to.toISOString(),
+          interpretation: 'Gespeicherte Prüfaufträge der letzten 24 Stunden (simuliert). Verfügbarkeit, SLA und eingesparte Arbeitszeit sind damit nicht gemessen.',
+          items: p.services.map((s) => {
+            const list = p.actions.filter((a) => a.serviceId === s.id);
+            return { serviceId: s.id, serviceName: s.name, actions: list.length, succeeded: list.filter((a) => a.state === 'succeeded').length, failed: list.filter((a) => a.state === 'failed' || a.state === 'unknown_result').length, supportChecks: list.filter((a) => a.grantId).length, meanSeconds: list.some((a) => a.state === 'succeeded') ? 0 : null, state: shownState(s) };
+          }),
+        };
+      },
+      async reportCsv() {
+        const r = await this.report();
+        const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const rows = [['Dienst', 'Zustand', 'Aufträge', 'Bestätigt', 'Fehlgeschlagen/unklar', 'Über Supportzugang', 'Mittlere Dauer (s)', 'Von', 'Bis'], ...r.items.map((i) => [i.serviceName, PLATFORM_STATE_TEXT[i.state], i.actions, i.succeeded, i.failed, i.supportChecks, i.meanSeconds ?? '', r.from, r.to])];
+        return { filename: 'cmx-plattformnachweise.csv', content: '\ufeff' + rows.map((l) => l.map(q).join(';')).join('\r\n') + '\r\n' };
       },
     },
     /* 7.1 Terminal (simuliert): ohne Termix kein echtes SSH; Freigabe, Prüfsumme und Protokoll wie Backend */

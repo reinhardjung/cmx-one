@@ -1,5 +1,6 @@
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
+import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, PlatformRun, PlatformRunPreview, SupportGrant, SupportGrantCreated, SupportGrantInput } from './platform';
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
@@ -232,6 +233,26 @@ export interface CmxApi {
     incidents(): Promise<AlarmIncident[]>;
   };
   /** 7.1 Terminal (Termix) und Snippet-Ausführung */
+  /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
+  platform: {
+    overview(): Promise<PlatformOverview>;
+    /** Dienste aus der Installationskonfiguration übernehmen (Administration) */
+    sync(): Promise<PlatformOverview>;
+    preview(serviceId: Id): Promise<PlatformIntent>;
+    /** Prüfung einplanen; dieselbe requestKey erstellt keinen zweiten Auftrag */
+    check(serviceId: Id, intentHash: string, requestKey: string): Promise<PlatformAction>;
+    actions(): Promise<PlatformAction[]>;
+    cancel(actionId: Id): Promise<PlatformAction>;
+    previewRun(): Promise<PlatformRunPreview>;
+    startRun(previewHash: string, serviceIds: Id[], requestKey: string): Promise<PlatformRun>;
+    runs(): Promise<PlatformRun[]>;
+    resumeRun(runId: Id): Promise<PlatformRun>;
+    grants(): Promise<SupportGrant[]>;
+    createGrant(input: SupportGrantInput): Promise<SupportGrantCreated>;
+    revokeGrant(id: Id): Promise<SupportGrant>;
+    report(): Promise<PlatformReport>;
+    reportCsv(): Promise<{ filename: string; content: string }>;
+  };
   terminal: {
     status(): Promise<TerminalStatus>;
     /** Server in Termix abgleichen und Terminal-Adresse liefern */

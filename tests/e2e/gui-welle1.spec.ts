@@ -2233,3 +2233,41 @@ test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten
   await expect(page.getByTestId('snippet-executions')).toContainText('Speicherplatz prüfen');
   await expect(page.getByTestId('snippet-executions')).toContainText('Erfolgreich beendet');
 });
+
+test('7.2 Plattformdienste: Dienste übernehmen, alle prüfen, Supportzugang mit einmaligem Schlüssel, Nachweise', async ({ page }) => {
+  test.slow();
+  await boot(page, 'keys?module=server');
+  const box = page.getByTestId('platform');
+  await box.getByTestId('platform-sync').click();
+  await expect(box.getByTestId('platform-service').filter({ hasText: 'CMX One' })).toBeVisible();
+  // einzelne Prüfung mit Vorschau
+  await box.getByRole('button', { name: 'CMX One prüfen' }).first().click();
+  const dlg = page.getByTestId('platform-check-dialog');
+  await expect(dlg).toContainText('Es wird nichts verändert');
+  await dlg.getByTestId('platform-check-run').click();
+  await expect(box.getByTestId('platform-service').filter({ hasText: 'CMX One' })).toContainText('Erreichbar', { timeout: 20_000 });
+  // Prüfablauf für alle Dienste
+  await box.getByTestId('platform-run-prepare').click();
+  await page.getByTestId('platform-run-start').click();
+  await expect(box.getByTestId('platform-run').first()).toContainText('Ausstehend 0', { timeout: 20_000 });
+  await expect(box.getByTestId('platform-action').first()).toBeVisible();
+  // Supportzugang
+  await box.getByTestId('support-prepare').click();
+  const sd = page.getByTestId('support-dialog');
+  await sd.getByTestId('support-manager').fill('partner-1');
+  await sd.getByTestId('support-origin').fill('http://support.example.ch');
+  await sd.getByTestId('support-subject').fill('Max Muster');
+  await sd.getByTestId('support-submit').click();
+  await expect(sd).toContainText('Nur https-Origin');
+  await sd.getByTestId('support-origin').fill('https://support.example.ch');
+  await sd.getByTestId('support-submit').click();
+  const rc = page.getByTestId('support-receipt');
+  await expect(rc.getByTestId('support-token')).toHaveText(/^[a-f0-9]{64}$/);
+  await rc.getByRole('button', { name: 'Schliessen' }).last().click();
+  const grant = box.getByTestId('support-grant').first();
+  await expect(grant).toContainText('Aktiv');
+  await expect(box).not.toContainText(/[a-f0-9]{64}/);
+  await grant.getByRole('button', { name: 'Freigabe partner-1 widerrufen' }).click();
+  await expect(box.getByTestId('support-grant').first()).toContainText('Widerrufen');
+  await expect(page.getByRole('table', { name: 'Plattformnachweise' })).toContainText('CMX One');
+});
