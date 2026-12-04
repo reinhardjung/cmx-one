@@ -62,7 +62,7 @@ npm run test:e2e:oidc      # Anmeldung gegen eine isolierte Pocket-ID-Testinstan
 npm run check:contracts    # kein JSON/JSONB in der Datenbank, kein Mock im Produktionsbuild
 ```
 
-Letzter Gesamtlauf (04.12.2026): Unit 214, Server 225, E2E Mock 153, E2E Backend 102 (+3 übersprungen).
+Letzter Gesamtlauf (04.12.2026): Unit 218, Server 228, E2E Mock 155, E2E Backend 103 (+4 übersprungen).
 Tests sprechen nie mit externen Diensten; Fremdsysteme (SMTP/IMAP, CardDAV, Ollama, SMSly, OCR-Werkzeuge …) werden lokal
 ersetzt. Die vollständigen E2E- und Server-Suiten nicht gleichzeitig starten.
 
