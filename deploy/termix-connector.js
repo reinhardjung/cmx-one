@@ -132,8 +132,9 @@ process.stdin.on('end', async () => {
     // 7.3 CMX-Zugang: eigener SSH-Schlüssel des Connectors (privater Teil nur in Termix, verschlüsselt)
     phase = 'credential';
     const NAME = 'CMX One (Server-Zugang)';
-    let creds = (await api('/credentials')).filter((c) => c.name === NAME && c.userId === users[0].userId);
-    if (creds.length > 1) throw Error('CMX-Zugang in Termix nicht eindeutig');
+    // Termix liefert eigene (zuerst) und geteilte Zugänge ohne Besitzerfeld: Erkennung über den festen Namen
+    let creds = (await api('/credentials')).filter((c) => c.name === NAME);
+    if (creds.length > 1) throw Error('CMX-Zugang in Termix nicht eindeutig: überzählige Einträge „' + NAME + '“ des Connectors löschen');
     let created = false;
     if (!creds.length) {
       if (typeof config.ssh_private_key !== 'string' || !config.ssh_private_key.includes('PRIVATE KEY')) throw Error('CMX-Schlüssel fehlt');
@@ -141,7 +142,10 @@ process.stdin.on('end', async () => {
       created = true;
     }
     if (!Number.isSafeInteger(creds[0]?.id)) throw Error('CMX-Zugang ohne ID');
-    process.stdout.write(JSON.stringify({ user_id: users[0].userId, share_role_id: roles[0].id, credential_id: creds[0].id, credential_created: created }));
+    // öffentlicher Schlüssel immer aus Termix (Quelle der Wahrheit), nie aus einer lokalen Kopie
+    const publicKey = String(creds[0].publicKey || '').trim().split(/\s+/).slice(0, 2).join(' ');
+    if (!/^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$/.test(publicKey)) throw Error('CMX-Zugang ohne öffentlichen ed25519-Schlüssel');
+    process.stdout.write(JSON.stringify({ user_id: users[0].userId, share_role_id: roles[0].id, credential_id: creds[0].id, credential_created: created, public_key: publicKey }));
   } catch (error) {
     process.stderr.write('Termix-Einrichtung fehlgeschlagen (' + String(error?.message || phase).slice(0, 200) + '); bestehende Konten bleiben erhalten.\n');
     process.exitCode = 1;

@@ -54,6 +54,8 @@ export interface FakeTermix {
   execEnv: Record<string, string>;
   /** CMX-Schlüssel beim Server eingetragen? */
   authorized: { value: boolean };
+  /** 7.4: Antworten des „Servers“ steuern statt lokaler Shell (null = lokale Shell) */
+  execHandler: { fn: ((command: string) => { stdout: string; stderr?: string; code: number } | null) | null };
   /** native Termix-Sitzung des Browser-Benutzers (lokale sh) öffnen */
   openSession(userId: string, hostId: number): string;
   /** wie der Browser: Freigabe einlösen und Fortschritt abfragen */
@@ -75,6 +77,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
   const serverKey = { hex: 'ab'.repeat(51) };
   const execEnv: Record<string, string> = {};
   const authorized = { value: true };
+  const execHandler: FakeTermix['execHandler'] = { fn: null };
   const routes: { path: string; handlers: Handler[] }[] = [];
   let nextHost = 1;
 
@@ -120,6 +123,8 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
           }
         }
         if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
+        const handled = execHandler.fn?.(command);
+        if (handled) return { stdout: handled.stdout, stderr: handled.stderr ?? '', code: handled.code, truncated: false, timedOut: false };
         return new Promise((resolve) => {
           execFile('sh', ['-c', command], { env: { ...process.env, ...execEnv }, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
             const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : null) : 0;
@@ -245,6 +250,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     serverKey,
     execEnv,
     authorized,
+    execHandler,
     openSession(user, hostId) {
       const id = 'sess-' + randomBytes(4).toString('hex');
       const sh = spawn('sh', [], { stdio: ['pipe', 'pipe', 'pipe'] });

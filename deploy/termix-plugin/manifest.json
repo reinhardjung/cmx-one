@@ -1,8 +1,8 @@
 {
   "id": "cmx-one",
   "name": "CMX One",
-  "version": "2.1.0",
-  "description": "CMX One: Terminal öffnen, freigegebene Snippets in der eigenen Sitzung ausführen und WordPress über den CMX-Zugang verwalten.",
+  "version": "2.2.1",
+  "description": "CMX One: Terminal, freigegebene Snippets, WordPress- und Host-Sicherheitsaufträge über den CMX-Zugang.",
   "author": {
     "name": "CLOUD Meister"
   },

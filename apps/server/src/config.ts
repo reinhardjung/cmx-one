@@ -42,6 +42,8 @@ export interface ServerConfig {
   termix: TermixConfig | null;
   /** 8.6 Sicherungsdienst im Stack (CMX_KOPIA=1) – für die Dienstübersicht (7.2) */
   kopia: boolean;
+  /** 7.4 Wordfence-Intelligence-Feed (Scanner); http nur ausserhalb Produktion (Testersatz) */
+  wordfenceUrl: string;
 }
 
 export interface OcrConfig {
@@ -163,6 +165,9 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const smslyUrl = (e.CMX_SMSLY_URL ?? 'https://app.smsly.ch/api/v1').trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl)))
     throw new ConfigError('CMX_SMSLY_URL muss eine https-Adresse ohne Zugangsdaten sein.');
+  const wordfenceUrl = (e.CMX_WORDFENCE_URL ?? 'https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner').trim();
+  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl)))
+    throw new ConfigError('CMX_WORDFENCE_URL muss eine https-Adresse sein.');
   const rdHost = (e.CMX_RUSTDESK_HOST ?? '').trim().toLowerCase();
   if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
   const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
@@ -188,6 +193,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     smslyUrl,
     termix: loadTermixConfig(e),
     kopia: e.CMX_KOPIA === '1',
+    wordfenceUrl,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

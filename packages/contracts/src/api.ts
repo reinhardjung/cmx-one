@@ -76,6 +76,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { WpSite } from './wordpress';
+import type { HostContainer, HostIntent, HostSecurity, ServerJob, VulnSourceSettings, WpSecurityPolicy, WpSecurityState } from './host-security';
 import type { ServerAccess, ServerAccessCheck, WpBackup, WpIntent, WpJob, WpJobInput } from './wordpress-jobs';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
@@ -245,6 +246,25 @@ export interface CmxApi {
     incidents(): Promise<AlarmIncident[]>;
   };
   /** 7.1 Terminal (Termix) und Snippet-Ausführung */
+  /** 7.4 Host-Sicherheit: Status je Server, Host-Reparatur, WAF/GeoBlocking je WordPress-Domain, Schwachstellen */
+  hostSecurity: {
+    status(serverId: Id): Promise<HostSecurity>;
+    refresh(serverId: Id): Promise<ServerJob>;
+    jobs(serverId: Id): Promise<ServerJob[]>;
+    job(id: Id): Promise<ServerJob>;
+    cancel(id: Id): Promise<ServerJob>;
+    containers(serverId: Id): Promise<HostContainer[]>;
+    refreshContainers(serverId: Id): Promise<ServerJob>;
+    previewRepair(serverId: Id, containerId: string): Promise<HostIntent>;
+    repair(serverId: Id, containerId: string, window: { start: string; end: string }, intentHash: string, requestKey: string): Promise<ServerJob>;
+    wordpress(instanceId: Id): Promise<WpSecurityState>;
+    savePolicy(instanceId: Id, policy: WpSecurityPolicy, expectedVersion: number): Promise<{ policy: WpSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
+    previewPolicy(instanceId: Id): Promise<HostIntent>;
+    applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
+    vulnSettings(): Promise<VulnSourceSettings & { notice: string }>;
+    saveVulnSettings(input: { apiKey?: string; remove?: boolean; expectedVersion: number }): Promise<VulnSourceSettings & { notice: string }>;
+    refreshVulns(): Promise<VulnSourceSettings & { notice: string }>;
+  };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
   platform: {
     overview(): Promise<PlatformOverview>;

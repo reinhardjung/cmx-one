@@ -128,6 +128,13 @@ Der Plattform-Worker in der App übernimmt sie beim Start und führt die eingepl
 Supportzugänge rufen `GET /api/v1/platform/support/status`, `POST /api/v1/platform/support/checks` und
 `GET /api/v1/platform/support/checks/<id>` von Server zu Server mit `Authorization: Bearer <Schlüssel>` auf.
 
+## Host-Sicherheit (7.4)
+
+Zielserver mit dem Bausatz [`deploy/host-security`](host-security/README.md) vorbereiten (Caddy mit Coraza und
+MaxMind-Geolocation, `import /etc/caddy/cmx/<domain>.caddy` je WordPress-Site, `sh setup-host.sh <ssh-benutzer>`).
+Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je Website unter Shop → Home → Sicherheit
+speichern und „Auf Server anwenden“. Wordfence-Schlüssel unter Einstellungen → WordPress.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

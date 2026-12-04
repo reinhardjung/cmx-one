@@ -26,6 +26,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { BackupsList, InstallComponent, JobsList, useWpAdmin, useWpApproval } from './WordPressJobs';
+import { WpSecurityTab } from './HostSecurity';
 import { href, navigate, useRoute } from '../../app/router';
 
 type Filter = 'all' | 'attention' | 'updates' | 'errors' | 'nodata';
@@ -311,7 +312,7 @@ function SiteDetail({ site, today, onClose, onChanged }: { site: WpSite | null; 
   const { api } = useApp();
   const fmt = useFormat();
   const admin = useWpAdmin();
-  const [tab, setTab] = useState<'overview' | 'plugins' | 'themes' | 'errors' | 'jobs' | 'backups'>('overview');
+  const [tab, setTab] = useState<'overview' | 'plugins' | 'themes' | 'errors' | 'jobs' | 'backups' | 'security'>('overview');
   const [runs, setRuns] = useState(0);
   const approval = useWpApproval(site?.instanceId ?? '', () => (setRuns((n) => n + 1), setTab('jobs'), onChanged()));
   const w = site?.site;
@@ -366,10 +367,13 @@ function SiteDetail({ site, today, onClose, onChanged }: { site: WpSite | null; 
                 : []),
               { key: 'jobs', label: 'Aufträge' },
               { key: 'backups', label: 'Sicherungen' },
+              { key: 'security', label: 'Sicherheit' },
             ]}
           />
           <div className="mt-4">
-            {tab === 'jobs' ? (
+            {tab === 'security' ? (
+              <WpSecurityTab instanceId={site.instanceId} />
+            ) : tab === 'jobs' ? (
               <JobsList instanceId={site.instanceId} reloadKey={runs} />
             ) : tab === 'backups' ? (
               <BackupsList instanceId={site.instanceId} reloadKey={runs} onRestore={(stamp, scope) => act?.({ action: 'restore', stamp, scope })} />

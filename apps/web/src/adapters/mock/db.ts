@@ -128,6 +128,14 @@ export interface DbState {
   wpAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
   wpJobs?: (import('@cmx/contracts').WpJob & { actorId: string; requestKey: string | null })[];
   wpBackups?: Record<string, import('@cmx/contracts').WpBackup[]>;
+  /** 7.4 Host-Sicherheit (simuliert) */
+  hostSec?: {
+    checked: Record<string, string>;
+    jobs: (import('@cmx/contracts').ServerJob & { requestKey: string | null })[];
+    started: string[];
+    policies: Record<string, { policy: import('@cmx/contracts').WpSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
+    vuln: { keyConfigured: boolean; checkedAt: string | null; version: number };
+  };
   /** 7.2 Plattformdienste (simuliert) */
   platform?: {
     services: import('@cmx/contracts').PlatformService[];

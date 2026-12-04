@@ -2314,3 +2314,66 @@ test('7.3 WordPress: CMX-Zugang mit Host-Schlüssel bestätigen, Plugin-Update f
   await page.getByTestId('wp-restore-next').click();
   await expect(page.getByTestId('wp-approve').getByTestId('wp-approve-steps')).toContainText('wp db import');
 });
+
+test('7.4 Host-Sicherheit: Status, Host-Reparatur im Fenster, WAF/GeoBlocking-Richtlinie, Wordfence-Schlüssel', async ({ page }) => {
+  test.slow();
+  // Einstellungen → WordPress: Wordfence-Schlüssel (global), wird nie angezeigt
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await page.getByRole('tab', { name: 'WordPress' }).click();
+  const vs = page.getByTestId('vuln-settings');
+  await expect(vs.getByTestId('vuln-state')).toContainText('nicht eingerichtet');
+  await vs.getByTestId('vuln-key').fill('kurz');
+  await vs.getByTestId('vuln-save').click();
+  await expect(vs).toContainText('nur Buchstaben und Ziffern');
+  await vs.getByTestId('vuln-key').fill('A'.repeat(40));
+  await vs.getByTestId('vuln-save').click();
+  await expect(vs.getByTestId('vuln-key')).toHaveAttribute('placeholder', /Gespeichert/);
+  await expect(vs.getByTestId('vuln-key')).toHaveValue('');
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await page.goto('/#/servers?module=server');
+  await waitList(page);
+  await page.getByText('Bergwerk Apps', { exact: true }).first().click();
+  const card = page.getByTestId('host-security');
+  await expect(card).toContainText('Noch kein Sicherheitsstatus');
+  if (BACKEND) {
+    // Testserver ohne Termix: Abruf verlangt den geprüften CMX-Zugang
+    await page.getByTestId('host-sec-refresh').click();
+    await expect(page.getByText('Zuerst am Server den CMX-Zugang prüfen.').last()).toBeVisible();
+  } else {
+    await page.getByTestId('cmx-access-verify').click();
+    await page.getByTestId('cmx-access-confirm-run').click();
+    await page.getByTestId('host-sec-refresh').click();
+    await expect(card).toContainText('Wirksamkeit im produktiven Anfragepfad: nicht nachgewiesen');
+    await expect(card.getByTestId('host-issues')).toContainText('3 Sicherheitsupdates ausstehend');
+    await page.getByTestId('host-containers-refresh').click();
+    await card.getByTestId('host-container-start').click();
+    const ap = page.getByTestId('host-approve');
+    await expect(ap.getByTestId('host-approve-steps')).toContainText('docker start');
+    await expect(ap).toContainText('Ausführung nur im Fenster');
+    await ap.getByTestId('host-approve-run').click();
+    await card.getByText('Serveraufträge').click();
+    await expect(card.getByTestId('server-job').first()).toContainText('Erfolgreich', { timeout: 15_000 });
+  }
+  // WordPress: Richtlinie speichern (Sollwert), anwenden nur mit Zugang
+  await page.goto('/#/wordpress?module=shop');
+  await page.getByTestId('wp-site').filter({ hasText: 'Bergwerk Shop' }).getByTestId('wp-detail-open').click();
+  const dlg = page.getByTestId('wp-detail');
+  await dlg.getByRole('tab', { name: 'Sicherheit' }).click();
+  const sec = dlg.getByTestId('wp-security');
+  await selectOption(page, 'wp-sec-geo', 'Nur diese Länder erlauben');
+  await sec.getByTestId('wp-sec-countries').fill('de, at');
+  await sec.getByTestId('wp-sec-save').click();
+  await expect(sec).toContainText('Schweiz (CH)');
+  await sec.getByTestId('wp-sec-countries').fill('ch, de, at');
+  await sec.getByTestId('wp-sec-save').click();
+  await expect(sec).toContainText('Gespeichert: Fassung 1');
+  await sec.getByTestId('wp-sec-apply').click();
+  if (BACKEND) {
+    await expect(page.getByText('Zuerst am Server den CMX-Zugang prüfen.').last()).toBeVisible();
+    return;
+  }
+  await expect(page.getByTestId('host-approve').getByTestId('host-approve-steps')).toContainText('GeoBlocking: Nur diese Länder erlauben (CH, DE, AT)');
+  await page.getByTestId('host-approve-run').click();
+  await expect(sec).toContainText('Angewendet: Fassung 1');
+});

@@ -400,6 +400,28 @@ export function createWordPress(ctx, binding, router) {
     ),
   );
 
+  router.post('/host/run', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateHost(req.body);
+        if (p.window_end && Date.now() / 1000 > p.window_end) throw failure(409, 'window_expired');
+        const host = await ownHost(p.host_id, config);
+        const key = 'host:' + p.host_id;
+        const changing = p.action === 'container_start' || p.action === 'waf_apply';
+        if (changing && busy.has(key)) throw failure(409, 'host_busy');
+        if (changing) busy.add(key);
+        try {
+          const { out } = await run(host, hostScript(p), p.fingerprint, p.action === 'security_status' ? 90_000 : 180_000);
+          await ctx.audit.record({ action: 'cmx_host_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code, domain: p.domain ?? null, container: p.container_id ?? null }), success: out.code === 0 });
+          return { exit_code: out.code, timed_out: !!out.timedOut, stdout: String(out.stdout), stderr: String(out.stderr).slice(-16384) };
+        } finally {
+          busy.delete(key);
+        }
+      }),
+    ),
+  );
+
   router.post('/wordpress/run', ctx.rbac.require('execute'), (req, res) =>
     respond(
       res,
@@ -419,4 +441,153 @@ export function createWordPress(ctx, binding, router) {
       }),
     ),
   );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 7.4 Host-Sicherheit (abgeleitet von monitoring.py/HostSecurity der Altversion): fester Ablauf je Aktion.
+// Layout auf dem Zielserver: /etc/caddy/cmx/<domain>.caddy (von CMX erzeugt, in der Site per „import“ eingebunden),
+// GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb, Coraza-Protokoll /var/log/caddy/cmx-coraza-<domain>.log.
+const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const HOST_ACTIONS = ['security_status', 'containers', 'container_start', 'waf_apply'];
+
+export function validateHost(p) {
+  const bad = (reason = 'invalid_host_action') => Object.assign(new Error(reason), { status: 422, reason });
+  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'action', 'domain', 'waf_mode', 'threshold', 'geo_mode', 'countries', 'exclusions', 'container_id', 'image_id', 'window_end'].includes(k))) throw bad();
+  if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || ''))) throw bad();
+  if (!HOST_ACTIONS.includes(p.action)) throw bad();
+  if (p.action === 'container_start') {
+    if (!/^[a-f0-9]{64}$/.test(p.container_id || '') || !/^sha256:[a-f0-9]{64}$/.test(p.image_id || '') || !Number.isSafeInteger(p.window_end)) throw bad('invalid_container');
+  }
+  if (p.action === 'waf_apply') {
+    if (!DOMAIN.test(p.domain || '') || p.domain.length > 253) throw bad('invalid_domain');
+    if (!['off', 'detection', 'blocking'].includes(p.waf_mode) || !Number.isInteger(p.threshold) || p.threshold < 5 || p.threshold > 100) throw bad('invalid_policy');
+    if (!['off', 'allow', 'block'].includes(p.geo_mode) || !Array.isArray(p.countries) || p.countries.length > 100 || p.countries.some((c) => !/^[A-Z]{2}$/.test(c))) throw bad('invalid_policy');
+    if (p.geo_mode !== 'off' && !p.countries.length) throw bad('invalid_policy');
+    if (!Array.isArray(p.exclusions) || p.exclusions.length > 50 || p.exclusions.some((x) => !x || Object.keys(x).some((k) => !['rule_id', 'path'].includes(k)) || !Number.isInteger(x.rule_id) || x.rule_id < 900000 || x.rule_id > 999999 || !/^\/[A-Za-z0-9._~/%-]{0,255}$/.test(x.path || ''))) throw bad('invalid_policy');
+  }
+  return p;
+}
+
+/** Caddy-Snippet für eine Domain (nur aus geprüften Werten) */
+export function wafSnippet(p) {
+  const geo = p.geo_mode === 'off' ? 'off' : p.geo_mode + ':' + p.countries.join(',');
+  const lines = [
+    `# CMX One – WAF und GeoBlocking für ${p.domain} (von CMX erzeugt, nicht von Hand bearbeiten)`,
+    `# cmx-domain: ${p.domain}`,
+    `# cmx-waf: ${p.waf_mode}`,
+    `# cmx-geo: ${geo}`,
+  ];
+  if (p.geo_mode !== 'off')
+    lines.push(
+      '@cmx_geo_blocked not maxmind_geolocation {',
+      '\tdb_path /etc/caddy/cmx/geoip/country.mmdb',
+      `\t${p.geo_mode === 'allow' ? 'allow_countries' : 'deny_countries'} ${p.countries.join(' ')}`,
+      '}',
+      'respond @cmx_geo_blocked "Zugriff aus diesem Land nicht erlaubt" 403',
+    );
+  if (p.waf_mode !== 'off')
+    lines.push(
+      'coraza_waf {',
+      '\tload_owasp_crs',
+      '\tdirectives `',
+      '\t\tInclude @coraza.conf-recommended',
+      `\t\tSecRuleEngine ${p.waf_mode === 'blocking' ? 'On' : 'DetectionOnly'}`,
+      '\t\tSecAuditEngine RelevantOnly',
+      '\t\tSecAuditLogFormat JSON',
+      '\t\tSecAuditLogType Serial',
+      // K = ausgelöste Regeln (sonst fehlen die Meldungen im JSON-Protokoll)
+      '\t\tSecAuditLogParts ABHKZ',
+      '\t\tSecAuditLogFileMode 0640',
+      `\t\tSecAuditLog /var/log/caddy/cmx-coraza-${p.domain}.log`,
+      '\t\tInclude @crs-setup.conf.example',
+      `\t\tSecAction "id:9900001,phase:1,pass,nolog,t:none,setvar:tx.inbound_anomaly_score_threshold=${p.threshold}"`,
+      ...p.exclusions.map((x, i) => `\t\tSecRule REQUEST_FILENAME "@streq ${x.path}" "id:${9901000 + i},phase:1,pass,nolog,t:none,ctl:ruleRemoveById=${x.rule_id}"`),
+      '\t\tInclude @owasp_crs/*.conf',
+      '\t`',
+      '}',
+    );
+  return lines.join('\n') + '\n';
+}
+
+export function hostScript(p) {
+  const sec = (name) => `printf '\\n@@CMX:%s\\n' ${wpQuote(name)}`;
+  switch (p.action) {
+    case 'security_status':
+      return [
+        'set -u',
+        'S() { sudo -n "$@" 2>/dev/null; }',
+        sec('caddy'), 'command -v caddy >/dev/null 2>&1 && caddy version 2>/dev/null | head -1',
+        sec('caddy_active'), 'systemctl is-active caddy 2>/dev/null || (pgrep -x caddy >/dev/null && echo active)',
+        sec('caddy_modules'), "command -v caddy >/dev/null 2>&1 && caddy list-modules 2>/dev/null | grep -E '^(http\\.handlers\\.waf|http\\.matchers\\.maxmind_geolocation|crowdsec|http\\.handlers\\.crowdsec)$'",
+        sec('cmx_layout'), 'if [ -d /etc/caddy/cmx ]; then [ -w /etc/caddy/cmx ] && echo writable || echo readonly; else echo missing; fi',
+        sec('cmx_files'), 'for f in /etc/caddy/cmx/*.caddy; do [ -f "$f" ] && grep -E "^# cmx-(domain|waf|geo): " "$f" | head -3; done',
+        sec('imports'), "cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | grep -oE 'import /etc/caddy/cmx/[A-Za-z0-9.-]+\\.caddy' | sort -u",
+        // nur eine gültige MaxMind-DB zählt (Metadaten-Kennung am Dateiende)
+        sec('geodb'), 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" && stat -c %Y "$db" 2>/dev/null',
+        sec('coraza_events'), 'for f in /var/log/caddy/cmx-coraza-*.log; do [ -r "$f" ] || continue; d=${f##*/cmx-coraza-}; d=${d%.log}; tail -n 100 "$f" | while IFS= read -r l; do printf \'%s\\t%s\\n\' "$d" "$l"; done; done | tail -c 262144',
+        sec('crowdsec_active'), 'systemctl is-active crowdsec 2>/dev/null || (command -v cscli >/dev/null 2>&1 && echo installed)',
+        sec('crowdsec_decisions'), 'command -v cscli >/dev/null 2>&1 && { S cscli decisions list -o json || echo NOPERM; }',
+        sec('crowdsec_bouncers'), 'command -v cscli >/dev/null 2>&1 && { S cscli bouncers list -o json || echo NOPERM; }',
+        sec('wazuh_active'), 'systemctl is-active wazuh-agent 2>/dev/null || ([ -d /var/ossec ] && echo installed)',
+        // nur „sudo -n cat <Datei>“ – eng begrenzte Sudoers-Regel genügt (deploy/host-security)
+        sec('wazuh_state'), '[ -d /var/ossec ] && { o=$(S cat /var/ossec/var/run/wazuh-agentd.state) && printf %s "$o" | grep -E "^status=" || echo NOPERM; }',
+        sec('wazuh_fim'), "[ -d /var/ossec ] && { o=$(S cat /var/ossec/etc/ossec.conf) && printf %s \"$o\" | sed -n '/<syscheck>/,/<\\/syscheck>/p' | grep -m1 -E '<disabled>' || echo NOPERM; }",
+        sec('firewall'), 'if command -v ufw >/dev/null 2>&1; then S ufw status | head -1 || echo NOPERM; fi; S nft list tables 2>/dev/null | head -5',
+        sec('ssh_password'), 'grep -hiE "^[[:space:]]*PasswordAuthentication[[:space:]]" /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -1',
+        sec('ssh_root'), 'grep -hiE "^[[:space:]]*PermitRootLogin[[:space:]]" /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -1',
+        sec('updates'), 'if [ -x /usr/lib/update-notifier/apt-check ]; then /usr/lib/update-notifier/apt-check 2>&1 | tail -1; elif command -v apt-get >/dev/null 2>&1; then apt-get -s upgrade 2>/dev/null | grep -ci "^Inst.*securi"; fi',
+        sec('reboot'), '[ -f /var/run/reboot-required ] && echo yes || echo no',
+        sec('sudo'), 'sudo -n true 2>/dev/null && echo yes || echo no',
+        sec('end'),
+      ].join('\n');
+    case 'containers':
+      return [
+        'set -u',
+        'command -v docker >/dev/null 2>&1 || { echo "Docker fehlt" >&2; exit 140; }',
+        'ids=$(docker ps -aq --no-trunc --filter status=exited --filter status=dead 2>/dev/null) || { echo "Keine Docker-Berechtigung" >&2; exit 141; }',
+        sec('containers'),
+        '[ -n "$ids" ] && docker inspect --format \'{{.Id}}|{{.Image}}|{{.Name}}|{{.State.Status}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}\' $ids | head -200',
+        sec('end'),
+      ].join('\n');
+    case 'container_start': {
+      const id = wpQuote(p.container_id);
+      return [
+        'set -u',
+        `cur=$(docker inspect --format '{{.Id}}|{{.Image}}|{{.State.Status}}' ${id} 2>/dev/null) || { echo "Container nicht gefunden" >&2; exit 142; }`,
+        `[ "\${cur%|*}" = ${wpQuote(p.container_id + '|' + p.image_id)} ] || { echo "Container oder Abbild hat sich geändert – nichts gestartet" >&2; exit 143; }`,
+        'case "${cur##*|}" in exited|dead|created) ;; *) echo "Container läuft bereits oder ist nicht gestoppt" >&2; exit 144;; esac',
+        `docker start ${id} >/dev/null || exit 145`,
+        'sleep 5',
+        `st=$(docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' ${id})`,
+        'echo "Zustand: $st"',
+        'case "$st" in running\\|none|running\\|healthy|running\\|starting) echo CMX_STARTED;; *) exit 146;; esac',
+      ].join('\n');
+    }
+    case 'waf_apply': {
+      const d = p.domain;
+      const f = wpQuote(`/etc/caddy/cmx/${d}.caddy`);
+      const content = Buffer.from(wafSnippet(p)).toString('base64');
+      return [
+        'set -u',
+        'umask 022',
+        '[ -d /etc/caddy/cmx ] && [ -w /etc/caddy/cmx ] || { echo "CMX-Layout /etc/caddy/cmx fehlt oder ist nicht beschreibbar" >&2; exit 130; }',
+        `cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | grep -qF ${wpQuote(`import /etc/caddy/cmx/${d}.caddy`)} || { echo ${wpQuote(`Snippet nicht eingebunden: in der Site ${d} „import /etc/caddy/cmx/${d}.caddy“ ergänzen`)} >&2; exit 131; }`,
+        // Caddy akzeptiert eine beschädigte GeoIP-Datenbank und sperrt dann jede Anfrage → vorher selbst prüfen
+        p.geo_mode !== 'off' ? 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" || { echo "GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb fehlt oder ist beschädigt" >&2; exit 132; }' : ':',
+        `f=${f}`,
+        `tmp=$(mktemp /etc/caddy/cmx/.cmx-${d}.XXXXXX) || exit 133`,
+        `printf %s ${wpQuote(content)} | base64 -d > "$tmp" || exit 133`,
+        'chmod 644 "$tmp"',
+        'if [ -f "$f" ]; then cp -p "$f" "$f.cmx-prev"; else rm -f "$f.cmx-prev"; fi',
+        'mv "$tmp" "$f"',
+        'restore() { if [ -f "$f.cmx-prev" ]; then mv "$f.cmx-prev" "$f"; else rm -f "$f"; fi; }',
+        // caddy reload prüft die Konfiguration vollständig; bei Fehler bleibt die laufende Konfiguration aktiv
+        'if ! caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1; then restore; echo "Neue Konfiguration abgelehnt – vorherige wiederhergestellt" >&2; exit 134; fi',
+        `printf 'CMX_WAF_APPLIED:%s\\n' ${wpQuote(d)}`,
+        'cat "$f"',
+      ].join('\n');
+    }
+    default:
+      throw new Error('unbekannte Aktion');
+  }
 }

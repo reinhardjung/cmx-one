@@ -40,6 +40,7 @@ import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton } from './Terminal';
 import { PlatformSection } from './Platform';
 import { CmxAccessCard } from './WordPressJobs';
+import { HostSecurityCard } from './HostSecurity';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -161,6 +162,7 @@ export function ServerEditor({ id }: { id: string }) {
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
         </div>

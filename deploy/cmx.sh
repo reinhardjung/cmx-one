@@ -297,22 +297,23 @@ PY
     [[ $status -eq 0 ]] || exit $status
     CMX_SSO="$sso" python3 -c 'import json,os; print(json.dumps({"mode":"verify","sso":os.environ["CMX_SSO"]=="1","admin_password":open("secrets/termix_admin").read().strip()}))' | run_termix >/dev/null
     RESULT="$result" ORIGIN="$origin" INSTALLATION="$CMX_PUBLIC_HOST" CMX_KEYDIR="$keydir" python3 - <<'PY'
-import json, os, shutil
+import json, os
 r = json.loads(os.environ['RESULT'])
 if not isinstance(r.get('user_id'), str) or not isinstance(r.get('share_role_id'), int) or not isinstance(r.get('credential_id'), int):
     raise SystemExit('Termix hat den Connector nicht bestätigt.')
-# öffentlicher CMX-Schlüssel: neu, wenn Termix den Zugang eben angelegt hat; sonst der bisherige
+# öffentlicher CMX-Schlüssel kommt aus Termix (Quelle der Wahrheit); die Datei ist nur eine Kopie zum Nachlesen
 pub = 'secrets/termix_ssh_key.pub'
+if not str(r.get('public_key', '')).startswith('ssh-ed25519 '):
+    raise SystemExit('Termix lieferte keinen öffentlichen CMX-Schlüssel.')
+fd = os.open(pub, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w') as f:
+    f.write(r['public_key'] + ' cmx-one@' + os.environ['INSTALLATION'] + '\n')
 if r.get('credential_created'):
-    shutil.copyfile(os.environ['CMX_KEYDIR'] + '/key.pub', pub)
-    os.chmod(pub, 0o600)
     print('Neuer CMX-Schlüssel in Termix hinterlegt (öffentlicher Teil: deploy/secrets/termix_ssh_key.pub).')
-if not os.path.isfile(pub):
-    raise SystemExit('Öffentlicher CMX-Schlüssel fehlt: in Termix den Zugang „CMX One (Server-Zugang)“ des Connectors löschen und termix-setup wiederholen.')
 cfg = {'url': 'http://termix:8080', 'publicUrl': os.environ['ORIGIN'], 'username': 'cmx-connector',
        'password': open('secrets/termix_connector_password').read().strip(), 'userId': r['user_id'],
        'shareRoleId': r['share_role_id'], 'installation': os.environ['INSTALLATION'],
-       'credentialId': r['credential_id'], 'publicKey': open(pub).read().strip()}
+       'credentialId': r['credential_id'], 'publicKey': r['public_key']}
 fd = os.open('secrets/termix.json', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, 'w') as f:
     json.dump(cfg, f)

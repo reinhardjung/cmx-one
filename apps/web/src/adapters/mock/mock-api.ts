@@ -4,6 +4,13 @@
  */
 import {
   PLAYABLE_VIDEO,
+  DEFAULT_WP_POLICY,
+  GEO_MODE_TEXT,
+  SERVER_JOB_TEXT,
+  WAF_MODE_TEXT,
+  WORDFENCE_NOTICE,
+  versionAffected,
+  wpPolicyIssues,
   WP_BACKUP_FIRST,
   WP_JOB_TEXT,
   wpJobIssues,
@@ -35,6 +42,9 @@ import {
   type TerminalObject,
   type WpJob,
   type WpJobInput,
+  type HostSecurity,
+  type ServerJob,
+  type WpSecurityPolicy,
   type PlatformAction,
   type PlatformRun,
   type PlatformServiceKey,
@@ -437,6 +447,45 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       Object.assign(j, { state: 'succeeded', exitCode: 0, backupStamp: backup ? stamp : null, startedAt: now(), finishedAt: now(), output: backup ? `CMX_BACKUP:${stamp}\nSuccess (simuliert).` : 'Success (simuliert).' });
     }
     db.persist();
+  };
+
+  /* 7.4 Host-Sicherheit (simuliert): Status nach „Abrufen“, ein gestoppter Container, Richtlinien, Wordfence-Beispiel */
+  const hsState = () => (db.state.hostSec ??= { checked: {}, jobs: [], started: [], policies: {}, vuln: { keyConfigured: false, checkedAt: null, version: 0 } });
+  const MOCK_CONTAINER = { containerId: 'c0ffee'.padEnd(64, '0'), imageId: 'sha256:' + 'ab'.repeat(32), name: 'wordpress-shop', project: 'shop', service: 'wordpress', state: 'exited' };
+  const hsJob = (serverId: string, action: ServerJob['action'], requestKey: string | null = null, windowEnd: string | null = null) => {
+    const j = { id: uuid(), serverId, action, label: SERVER_JOB_TEXT[action], state: 'queued' as const, exitCode: null, output: '', error: null, actorName: user().displayName, createdAt: now(), finishedAt: null, windowEnd, requestKey };
+    hsState().jobs.unshift(j);
+    return j;
+  };
+  const hsOut = (j: ServerJob & { requestKey: string | null }): ServerJob => {
+    const { requestKey: _r, ...x } = j;
+    return structuredClone(x);
+  };
+  const hsWork = () => {
+    const st = hsState();
+    for (const j of st.jobs.filter((x) => x.state === 'queued')) {
+      if (j.action === 'security_status') st.checked[j.serverId] = now();
+      if (j.action === 'container_start') st.started.push(j.serverId);
+      Object.assign(j, { state: 'succeeded', exitCode: 0, finishedAt: now(), output: j.action === 'container_start' ? 'Zustand: running|healthy\nCMX_STARTED (simuliert)' : j.action === 'waf_apply' ? 'CMX_WAF_APPLIED (simuliert)' : '' });
+    }
+    db.persist();
+  };
+  const hsAdmin = async (perm: 'servers.write' | 'instances.write' | 'settings.manage') => {
+    await gate(perm, 'write');
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  };
+  const hsAccess = (serverId: string) => {
+    if (!db.state.wpAccess?.[serverId]) throw new ApiError('validation', 'Zuerst am Server den CMX-Zugang prüfen.');
+  };
+  const wpDomainsOf = (serverId: string) => db.state.collections.instances.filter((i) => i.serverId === serverId && !i.deletedAt && isWordPress(i.application));
+  const mockFindings = (instanceId: string) => {
+    if (!hsState().vuln.keyConfigured) return [];
+    const inst = db.state.collections.instances.find((x) => x.id === instanceId);
+    const site = inst ? simulatedWpStatus(inst.name, new Date()) : null;
+    const wc = site?.plugins.find((p) => p.slug === 'woocommerce');
+    return wc && versionAffected(wc.version, { from: '*', fromIncl: true, to: '9.4.2', toIncl: true })
+      ? [{ advisoryId: 'simuliert-1', kind: 'plugin' as const, slug: 'woocommerce', detectedVersion: wc.version, title: 'WooCommerce <= 9.4.2 – Cross-Site Scripting (simuliert)', cve: 'CVE-0000-0000', cvss: 6.4, fixVersions: ['9.4.3'], referenceUrl: 'https://www.wordfence.com/threat-intel/' }]
+      : [];
   };
 
   /** 7.1 wie Backend: nur Administration mit Schreibrecht auf Server; Instanz → zugeordneter Server */
@@ -1826,6 +1875,162 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async info() {
         await gate('tickets.read', 'read');
         return { configured: true, host: 'remote.example.invalid', publicKey: 'U2ltdWxpZXJ0ZXJTY2hsdWVzc2VsRnVlckN4bU9uZTA=', serverActive: null, simulated: true };
+      },
+    },
+    hostSecurity: {
+      async status(serverId) {
+        await gate('servers.read', 'read');
+        hsWork();
+        const at = hsState().checked[serverId] ?? null;
+        const domains = wpDomainsOf(serverId).map((i) => {
+          const p = hsState().policies[i.id];
+          return { domain: i.domain, wafMode: (p?.appliedVersion ? p.policy.wafMode : 'detection') as HostSecurity['domains'][number]['wafMode'], geo: p?.appliedVersion && p.policy.geoMode !== 'off' ? `${p.policy.geoMode}:${p.policy.geoCountries.join(',')}` : 'off', imported: true };
+        });
+        const known = !!at;
+        const v = (x: string) => (known ? x : 'unknown');
+        return {
+          checkedAt: at, caddy: v('active'), coraza: v('installed'), geoip: v('installed'), cmxLayout: v('writable'), crowdsec: v('active'), crowdsecBouncers: known ? 1 : null,
+          wazuh: v('active'), wazuhConnection: v('connected'), wazuhFim: v('enabled'), firewall: v('active'), sshPasswordAuth: v('no'), sshRootLogin: v('no'),
+          securityUpdates: known ? 3 : null, rebootRequired: known ? false : null, sudo: known ? true : null, geoDbAt: known ? now() : null,
+          domains: known ? domains : [],
+          events: known ? [{ at: now(), domain: domains[0]?.domain ?? null, ruleId: 941100, message: 'XSS Attack Detected via libinjection (simuliert)', uri: '/?s=<script>' }] : [],
+          decisions: known ? [{ value: '203.0.113.7', scope: 'Ip', origin: 'crowdsec', scenario: 'crowdsecurity/http-probing', duration: '3h12m' }] : [],
+          error: null, effectiveness: 'unverified',
+        };
+      },
+      async refresh(serverId) {
+        await hsAdmin('servers.write');
+        hsAccess(serverId);
+        const j = hsJob(serverId, 'security_status');
+        db.persist();
+        return hsOut(j);
+      },
+      async jobs(serverId) {
+        await gate('servers.read', 'read');
+        hsWork();
+        return hsState().jobs.filter((j) => j.serverId === serverId && !(['security_status', 'containers'].includes(j.action) && j.state === 'succeeded')).slice(0, 20).map(hsOut);
+      },
+      async job(id) {
+        await gate('servers.read', 'read');
+        hsWork();
+        const j = hsState().jobs.find((x) => x.id === id);
+        if (!j) throw new ApiError('not_found', 'Auftrag nicht gefunden.');
+        return hsOut(j);
+      },
+      async cancel(id) {
+        await hsAdmin('servers.write');
+        const j = hsState().jobs.find((x) => x.id === id);
+        if (!j || j.state !== 'queued') throw new ApiError('conflict', 'Der Auftrag läuft bereits oder ist abgeschlossen.');
+        Object.assign(j, { state: 'cancelled', finishedAt: now() });
+        db.persist();
+        return hsOut(j);
+      },
+      async containers(serverId) {
+        await gate('servers.read', 'read');
+        hsWork();
+        return hsState().checked[`c:${serverId}`] && !hsState().started.includes(serverId) ? [{ ...MOCK_CONTAINER, observedAt: hsState().checked[`c:${serverId}`]! }] : [];
+      },
+      async refreshContainers(serverId) {
+        await hsAdmin('servers.write');
+        hsAccess(serverId);
+        hsState().checked[`c:${serverId}`] = now();
+        const j = hsJob(serverId, 'containers');
+        db.persist();
+        return hsOut(j);
+      },
+      async previewRepair(serverId, containerId) {
+        await hsAdmin('servers.write');
+        hsAccess(serverId);
+        if (containerId !== MOCK_CONTAINER.containerId) throw new ApiError('not_found', 'Container nicht (mehr) als gestoppt bekannt. Bitte neu lesen.');
+        const start = new Date(Date.now());
+        const end = new Date(start.getTime() + 5 * 60_000);
+        return { intentHash: await sha256(`repair|${serverId}|${containerId}|${start.toISOString()}`), effects: `Startet den gestoppten Container „${MOCK_CONTAINER.name}“ (Compose-Projekt ${MOCK_CONTAINER.project}, Dienst ${MOCK_CONTAINER.service}) – simuliert.`, steps: [`docker inspect ${containerId.slice(0, 12)} – Abbild muss übereinstimmen`, `docker start ${containerId.slice(0, 12)}`, 'Zustand nach 5 Sekunden prüfen (laufend, ggf. gesund)'], window: { start: start.toISOString(), end: end.toISOString() } };
+      },
+      async repair(serverId, containerId, window, intentHash, requestKey) {
+        await hsAdmin('servers.write');
+        const prev = hsState().jobs.find((j) => j.requestKey === requestKey);
+        if (prev) return hsOut(prev);
+        if ((await sha256(`repair|${serverId}|${containerId}|${window.start}`)) !== intentHash) throw new ApiError('conflict', 'Der Reparaturplan hat sich geändert. Bitte neu vorbereiten.');
+        const j = hsJob(serverId, 'container_start', requestKey, window.end);
+        j.label += ` ${containerId.slice(0, 12)}`;
+        audit('server', serverId, 'update', 'Host-Reparatur freigegeben (simuliert)');
+        db.persist();
+        return hsOut(j);
+      },
+      async wordpress(instanceId) {
+        await gate('instances.read', 'read');
+        hsWork();
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
+        if (!inst) throw new ApiError('not_found', 'WordPress-Instanz nicht gefunden.');
+        const p = hsState().policies[instanceId] ?? { policy: structuredClone(DEFAULT_WP_POLICY), version: 0, appliedVersion: null, appliedAt: null };
+        const at = inst.serverId ? hsState().checked[inst.serverId] : null;
+        const v = hsState().vuln;
+        return {
+          ...structuredClone(p),
+          domain: inst.domain,
+          observed: at ? { domain: inst.domain, wafMode: p.appliedVersion ? p.policy.wafMode : 'detection', geo: p.appliedVersion && p.policy.geoMode !== 'off' ? `${p.policy.geoMode}:${p.policy.geoCountries.join(',')}` : 'off', imported: true } : null,
+          findings: mockFindings(instanceId),
+          source: { provider: 'wordfence', state: v.keyConfigured ? 'available' : 'not_configured', checkedAt: v.checkedAt, error: null, advisories: v.keyConfigured ? 1 : 0 },
+        };
+      },
+      async savePolicy(instanceId, policy, expectedVersion) {
+        await hsAdmin('instances.write');
+        const clean: WpSecurityPolicy = { ...policy, geoCountries: policy.geoCountries.map((c) => c.trim().toUpperCase()), exclusions: policy.exclusions.map((x) => ({ ruleId: Number(x.ruleId), exactPath: x.exactPath.trim(), reason: x.reason.trim() })) };
+        const errs = wpPolicyIssues(clean);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const cur = hsState().policies[instanceId];
+        if ((cur?.version ?? 0) !== expectedVersion) throw new ApiError('conflict', 'Die Richtlinie wurde inzwischen geändert. Bitte neu laden.');
+        hsState().policies[instanceId] = { policy: clean, version: (cur?.version ?? 0) + 1, appliedVersion: cur?.appliedVersion ?? null, appliedAt: cur?.appliedAt ?? null };
+        audit('instance', instanceId, 'update', `Sicherheitsrichtlinie gespeichert: WAF ${WAF_MODE_TEXT[clean.wafMode]}, GeoBlocking ${GEO_MODE_TEXT[clean.geoMode]}`);
+        db.persist();
+        return structuredClone(hsState().policies[instanceId]!);
+      },
+      async previewPolicy(instanceId) {
+        await hsAdmin('instances.write');
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
+        if (!inst?.serverId) throw new ApiError('validation', 'Der Instanz ist kein Server zugeordnet.');
+        hsAccess(inst.serverId);
+        const p = hsState().policies[instanceId];
+        if (!p) throw new ApiError('validation', 'Zuerst die Richtlinie speichern.');
+        return {
+          intentHash: await sha256(JSON.stringify(['waf_apply', instanceId, p.version])),
+          effects: `Wendet die gespeicherte Richtlinie (Fassung ${p.version}) für ${inst.domain} auf dem Server an (simuliert).`,
+          steps: [`Datei /etc/caddy/cmx/${inst.domain}.caddy schreiben (vorherige Fassung wird gesichert)`, `WAF (Coraza mit OWASP CRS): ${WAF_MODE_TEXT[p.policy.wafMode]}`, `GeoBlocking: ${GEO_MODE_TEXT[p.policy.geoMode]}${p.policy.geoCountries.length ? ` (${p.policy.geoCountries.join(', ')})` : ''}`, 'caddy reload – lehnt Caddy die Konfiguration ab, wird die vorherige Datei wiederhergestellt'],
+          window: null,
+        };
+      },
+      async applyPolicy(instanceId, intentHash, requestKey) {
+        await hsAdmin('instances.write');
+        const prev = hsState().jobs.find((j) => j.requestKey === requestKey);
+        if (prev) return hsOut(prev);
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt)!;
+        const p = hsState().policies[instanceId];
+        if (!p || (await sha256(JSON.stringify(['waf_apply', instanceId, p.version]))) !== intentHash) throw new ApiError('conflict', 'Die Richtlinie wurde inzwischen geändert. Bitte die Vorschau neu öffnen.');
+        const j = hsJob(inst.serverId!, 'waf_apply', requestKey);
+        Object.assign(p, { appliedVersion: p.version, appliedAt: now() });
+        db.persist();
+        return hsOut(j);
+      },
+      async vulnSettings() {
+        await hsAdmin('settings.manage');
+        const v = hsState().vuln;
+        return { provider: 'wordfence', state: v.keyConfigured ? 'available' : 'not_configured', checkedAt: v.checkedAt, error: null, advisories: v.keyConfigured ? 1 : 0, keyConfigured: v.keyConfigured, version: v.version, notice: WORDFENCE_NOTICE };
+      },
+      async saveVulnSettings(input) {
+        await hsAdmin('settings.manage');
+        const v = hsState().vuln;
+        if (v.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellung wurde inzwischen geändert. Bitte neu laden.');
+        if (input.apiKey && !/^[A-Za-z0-9]{32,256}$/.test(input.apiKey.trim())) throw new ApiError('validation', 'Ungültiger Wordfence-Schlüssel.', [{ field: 'apiKey', message: 'Wordfence-API-Schlüssel (nur Buchstaben und Ziffern).' }]);
+        Object.assign(v, { keyConfigured: input.remove ? false : !!input.apiKey || v.keyConfigured, checkedAt: input.apiKey ? now() : v.checkedAt, version: v.version + 1 });
+        db.persist();
+        return this.vulnSettings();
+      },
+      async refreshVulns() {
+        await hsAdmin('settings.manage');
+        if (!hsState().vuln.keyConfigured) throw new ApiError('unavailable', 'Kein Wordfence-Schlüssel hinterlegt.');
+        hsState().vuln.checkedAt = now();
+        db.persist();
+        return this.vulnSettings();
       },
     },
     platform: {
