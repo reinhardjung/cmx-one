@@ -865,6 +865,9 @@ export interface Server extends RecordMeta {
   sshKeyIds: Id[];
   notes: string;
   responsibleUserId: Id | null;
+  /** 7.1 SSH-Verbindung (Termix): Port und Benutzer; Anmeldung und Schlüssel bleiben in Termix */
+  sshPort: number;
+  sshUser: string;
 }
 export type ServerInput = Omit<Server, keyof RecordMeta>;
 
@@ -878,6 +881,8 @@ export interface Instance extends RecordMeta {
   contactId: Id | null;
   notes: string;
   responsibleUserId: Id | null;
+  /** 7.1 absoluter Installationspfad auf dem Server (Arbeitsverzeichnis für Instanz-Snippets) */
+  installPath: string;
 }
 export type InstanceInput = Omit<Instance, keyof RecordMeta>;
 

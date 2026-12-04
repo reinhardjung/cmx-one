@@ -7,6 +7,7 @@
 Der API-Schlüssel kommt über stdin (nie als Argument). Das Client-Secret landet ausschliesslich in
 deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch aktives Secret wird nicht rotiert.
 --bootstrap-admins: ist die erste Gruppe (Admin) leer, werden die Pocket-ID-Administratoren hinzugefügt.
+Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
 """
 import argparse
@@ -80,7 +81,14 @@ def main():
     ap.add_argument('--create-groups', action='store_true', help='fehlende Gruppen anlegen')
     ap.add_argument('--bootstrap-admins', action='store_true', help='leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen')
     ap.add_argument('--branding', default='', help='Ordner mit cmx-logo.png und pocket-id/anmeldung.png: Logo und Anmeldebild hochladen')
+    ap.add_argument('--callback', default='', help='Redirect-URI (Standard: <origin>/auth/callback)')
+    ap.add_argument('--logout-callback', default='', help='Abmelde-Weiterleitung (Standard: <origin>/)')
+    ap.add_argument('--no-backchannel', action='store_true', help='kein Back-Channel-Logout (Client ohne diese Schnittstelle)')
+    ap.add_argument('--secret-file', default='', help='Datei für das Client-Secret (Standard: deploy/secrets/oidc_client_secret)')
     a = ap.parse_args()
+    global SECRET
+    if a.secret_file:
+        SECRET = Path(a.secret_file).resolve()
     origin = a.origin.rstrip('/')
     if not origin.startswith('https://'):
         raise SystemExit('--origin muss https verwenden.')
@@ -104,13 +112,14 @@ def main():
     # Client
     payload = {
         'name': a.name,
-        'callbackURLs': [origin + '/auth/callback'],
-        'logoutCallbackURLs': [origin + '/'],
+        'callbackURLs': [a.callback or origin + '/auth/callback'],
+        'logoutCallbackURLs': [a.logout_callback or origin + '/'],
         'launchURL': origin + '/',
-        'backchannelLogoutURL': origin + '/auth/backchannel-logout',
         'isPublic': False, 'pkceEnabled': True, 'skipConsent': True,
         'isGroupRestricted': bool(wanted),
     }
+    if not a.no_backchannel:
+        payload['backchannelLogoutURL'] = origin + '/auth/backchannel-logout'
     existing = next((c for c in api.all('/oidc/clients') if c['id'] == cid), None)
     if existing:
         api('PUT', '/oidc/clients/' + cid, payload)

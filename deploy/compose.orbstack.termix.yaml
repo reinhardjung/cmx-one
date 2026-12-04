@@ -1,0 +1,5 @@
+# Lokaler Probebetrieb (OrbStack) mit Termix: zusätzliche Adresse CMX_TERMIX_HOST auf web:80.
+services:
+  web:
+    labels:
+      dev.orbstack.domains: ${CMX_PUBLIC_HOST:?CMX_PUBLIC_HOST fehlt},${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt},${CMX_TERMIX_HOST:?CMX_TERMIX_HOST fehlt}

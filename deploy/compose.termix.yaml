@@ -1,0 +1,48 @@
+# 7.1 Terminal: Termix im selben Stack wie Altversion (aktiv mit CMX_TERMIX=1 und CMX_TERMIX_HOST in deploy/.env).
+# Einrichtung: deploy/cmx.sh termix-setup (Pocket-ID-Client, Notfall-Administrator, Connector-Benutzer, Plugin).
+# SSH-Schlüssel und Passwörter bleiben ausschliesslich in Termix; CMX meldet nur Servername, Adresse, Port und Benutzer.
+# Termix braucht ausgehende SSH-Verbindungen zu den Servern (Netz „internal“ ist nicht abgeschottet).
+services:
+  termix:
+    image: ${CMX_TERMIX_IMAGE:-ghcr.io/termix-ssh/termix:26.10.5@sha256:28a627c1e2a568ea8c2d3fd83861675fdd3d8327a09f5a245c399b4864ad5ceb}
+    restart: unless-stopped
+    # von termix-setup geschrieben (enthält das OIDC-Client-Secret), vorher ohne Anmeldung per Pocket ID
+    env_file:
+      - path: ./secrets/termix.env
+        required: false
+    environment:
+      PORT: "8080"
+      DATA_DIR: /app/data
+      ENABLE_TELEMETRY: "false"
+      # nur während der Ersteinrichtung (termix-setup) kurz offen; Anmeldung sonst über Pocket ID oder den Notfall-Administrator
+      ALLOW_REGISTRATION: ${CMX_TERMIX_ALLOW_REGISTRATION:-false}
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    volumes:
+      - termix_data:/app/data
+      # geprüfter Plugin-Code nur lesend; nie Entwicklermodus
+      - ./termix-plugin:/app/dist/plugins/cmx-one:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:30001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks: [internal]
+
+  app:
+    environment:
+      CMX_TERMIX_CONFIG_FILE: /run/secrets/termix_connector
+    secrets: [termix_connector]
+
+  web:
+    environment:
+      CMX_TERMIX_SITE_ADDRESS: ${CMX_TERMIX_SITE_ADDRESS:-${CMX_TERMIX_HOST:?CMX_TERMIX_HOST fehlt}}
+    volumes:
+      - ./Caddyfile.termix:/etc/caddy/sites/termix.caddy:ro
+
+secrets:
+  # Connector-Zugang (von termix-setup geschrieben; leer = Terminal nicht eingerichtet)
+  termix_connector: { file: ./secrets/termix.json }
+
+volumes:
+  termix_data:

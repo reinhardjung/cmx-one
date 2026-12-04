@@ -129,6 +129,7 @@ export {
   Tag,
   Tags,
   Terminal,
+  Play,
   Ticket,
   Trash2,
   TrendingUp,

@@ -1,5 +1,6 @@
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
+import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
@@ -229,6 +230,19 @@ export interface CmxApi {
     createKey(label: string, source: AlarmSource): Promise<{ item: AlarmKey; key: string }>;
     revokeKey(id: Id): Promise<void>;
     incidents(): Promise<AlarmIncident[]>;
+  };
+  /** 7.1 Terminal (Termix) und Snippet-Ausführung */
+  terminal: {
+    status(): Promise<TerminalStatus>;
+    /** Server in Termix abgleichen und Terminal-Adresse liefern */
+    open(kind: TerminalObject, id: Id): Promise<TerminalTarget>;
+    /** ausführbare Snippets für dieses Ziel (eigene und passende allgemeine) */
+    snippets(kind: TerminalObject, id: Id): Promise<Snippet[]>;
+    /** Freigabe: Snippet in einer neuen Termix-Sitzung ausführen (Inhalt per Prüfsumme bestätigt) */
+    execute(kind: TerminalObject, id: Id, snippetId: Id, contentSha256: string): Promise<SnippetExecutionStart>;
+    /** Ausführung abfragen (gleicht den Stand mit Termix ab) */
+    execution(id: Id): Promise<SnippetExecution>;
+    executions(kind: TerminalObject, id: Id): Promise<SnippetExecution[]>;
   };
   /** 8.5 Fernwartung (RustDesk): Verbindungsdaten und Serverstatus */
   remoteSupport: { info(): Promise<RemoteSupportInfo> };

@@ -4,6 +4,9 @@
  */
 import {
   PLAYABLE_VIDEO,
+  SSH_USER_RE,
+  snippetExecutable,
+  sshAddress,
   backupEndpoint,
   backupReady,
   backupSettingsIssues,
@@ -20,6 +23,8 @@ import {
   textFormat,
   validText,
   type FileProcessing,
+  type SnippetExecution,
+  type TerminalObject,
   addressPointIssues,
   aiFitFacts,
   AI_SIMILAR_MIN,
@@ -321,6 +326,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     }
   }
   /* Kopia (simuliert): Aufträge werden sofort „ausgeführt“; kein S3, keine Daten verlassen den Browser */
+  /** 7.1 wie Backend: nur Administration mit Schreibrecht auf Server; Instanz → zugeordneter Server */
+  const terminalTarget = async (kind: TerminalObject, id: Id) => {
+    await gate('servers.write', 'write');
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Terminal und Snippet-Ausführung sind der Administration vorbehalten.');
+    let serverId = id;
+    if (kind === 'instance') {
+      const inst = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
+      if (!inst) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+      if (!inst.serverId) throw new ApiError('validation', 'Der Instanz ist kein Server zugeordnet.');
+      serverId = inst.serverId;
+    }
+    const server = db.state.collections.servers.find((x) => x.id === serverId && !x.deletedAt);
+    if (!server) throw new ApiError('not_found', 'Server nicht gefunden.');
+    if (!sshAddress(server) || !server.sshUser) throw new ApiError('validation', 'Für das Terminal Hostname bzw. IP-Adresse und SSH-Benutzer am Server ergänzen.');
+    return { server };
+  };
   const backupSettingsState = () =>
     (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: false, scheduleTime: '02:30', retention: 'keep_all', connected: false, version: 0 });
   const mockBackup = () => {
@@ -886,7 +907,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (s) => `#/servers/${s.id}?module=server`,
     searchKeys: ['name', 'hostname', 'ipAddress'],
     text: (s, k, st) => (k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
-    validate: (s) => (s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }]),
+    validate: (s) => {
+      const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
+      if (!Number.isInteger(s.sshPort) || s.sshPort < 1 || s.sshPort > 65535) e.push({ field: 'sshPort', message: 'Port 1–65535.' });
+      if (s.sshUser && !SSH_USER_RE.test(s.sshUser)) e.push({ field: 'sshUser', message: 'Ungültiger SSH-Benutzer.' });
+      return e;
+    },
   });
   const instances = resource<Instance, InstanceInput>({
     entity: 'instance',
@@ -897,7 +923,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     searchKeys: ['name', 'domain'],
     text: (s, k, st) =>
       k === 'server' ? norm(st.collections.servers.find((x) => x.id === s.serverId)?.name) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : norm((s as unknown as AnyRecord)[k]),
-    validate: (s) => (s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }]),
+    validate: (s) => {
+      const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
+      if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
+      return e;
+    },
   });
 
   /** Konfigurierter Status: Bezeichnung für Listen/Filter, Zusammenführung wie Backend (contracts/labels.ts). */
@@ -1683,6 +1713,61 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async info() {
         await gate('tickets.read', 'read');
         return { configured: true, host: 'remote.example.invalid', publicKey: 'U2ltdWxpZXJ0ZXJTY2hsdWVzc2VsRnVlckN4bU9uZTA=', serverActive: null, simulated: true };
+      },
+    },
+    /* 7.1 Terminal (simuliert): ohne Termix kein echtes SSH; Freigabe, Prüfsumme und Protokoll wie Backend */
+    terminal: {
+      async status() {
+        await gate('servers.read', 'read');
+        return { configured: true, publicUrl: 'https://terminal.example.invalid', simulated: true };
+      },
+      async open(kind, id) {
+        const t = await terminalTarget(kind, id);
+        audit('server', t.server.id, 'access', 'Terminal in Termix geöffnet (simuliert)');
+        db.persist();
+        return { url: 'https://terminal.example.invalid/?view=terminal&hostId=1#cmx-server', hostId: 1 };
+      },
+      async snippets(kind, id) {
+        await gate('snippets.read', 'read');
+        return structuredClone(
+          db.state.collections.snippets
+            .filter((x) => !x.deletedAt && !x.archived && (x.scope === 'general' || (x.scope === kind && (x.targetId === id || x.targetId === null))) && snippetExecutable(x.content))
+            .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+        );
+      },
+      async execute(kind, id, snippetId, contentSha256) {
+        const t = await terminalTarget(kind, id);
+        await gate('snippets.read', 'write');
+        const sn = db.state.collections.snippets.find((x) => x.id === snippetId && !x.deletedAt && !x.archived);
+        if (!sn) throw new ApiError('not_found', 'Snippet nicht gefunden.');
+        if (sn.scope !== 'general' && (sn.scope !== kind || (sn.targetId && sn.targetId !== id))) throw new ApiError('validation', 'Das Snippet gehört nicht zu diesem Ziel.');
+        if (!snippetExecutable(sn.content)) throw new ApiError('validation', 'Das Snippet ist leer, zu lang oder enthält Steuerzeichen.');
+        const digest = await sha256(sn.content);
+        if (digest !== contentSha256) throw new ApiError('conflict', 'Das Snippet wurde inzwischen geändert. Bitte den aktuellen Inhalt prüfen und erneut freigeben.');
+        const execution: SnippetExecution = {
+          id: uuid(), snippetId: sn.id, snippetName: sn.name, objectType: kind, objectId: id, serverId: t.server.id, state: 'prepared', exitCode: null,
+          contentSha256: digest, createdAt: now(), startedAt: null, finishedAt: null, actorName: user().displayName,
+        };
+        (db.state.snippetExecutions ??= []).unshift(execution);
+        audit(kind, id, 'update', `Snippet „${sn.name}“ zur Ausführung freigegeben (SHA-256 ${digest.slice(0, 12)}…)`);
+        db.persist();
+        return { execution: structuredClone(execution), url: '' };
+      },
+      async execution(id) {
+        await gate('servers.read', 'read');
+        const x = (db.state.snippetExecutions ?? []).find((e) => e.id === id);
+        if (!x) throw new ApiError('not_found', 'Ausführung nicht gefunden.');
+        // Simulation: beim ersten Abfragen erfolgreich beendet (Exit-Code 0)
+        if (x.state === 'prepared' || x.state === 'running') {
+          Object.assign(x, { state: 'succeeded', exitCode: 0, startedAt: x.startedAt ?? now(), finishedAt: now() });
+          audit(x.objectType, x.objectId, 'update', `Snippet „${x.snippetName}“: succeeded (Exit-Code 0)`);
+          db.persist();
+        }
+        return structuredClone(x);
+      },
+      async executions(kind, id) {
+        await gate('servers.read', 'read');
+        return structuredClone((db.state.snippetExecutions ?? []).filter((e) => e.objectType === kind && e.objectId === id).slice(0, 20));
       },
     },
     /* 6.4 Anwendungspasswörter (simuliert): Passwort nur bei der Erstellung, WebDAV selbst nur mit Server */

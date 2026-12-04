@@ -73,6 +73,7 @@ import {
   parseSingleCard,
   type ContactSyncInfo,
   PLAYABLE_VIDEO,
+  SSH_USER_RE,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
@@ -907,7 +908,7 @@ export const servers: EntityDef<Server, ServerInput> = {
   entity: 'server',
   module: 'servers',
   table: 'server',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user')],
   sets: [{ f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' }],
   listExpr: { customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],
@@ -917,6 +918,8 @@ export const servers: EntityDef<Server, ServerInput> = {
   validate: (s) => {
     const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
     for (const k of ['ramUsagePercent', 'diskUsagePercent'] as const) if (s[k] != null && (s[k]! < 0 || s[k]! > 100)) e.push({ field: k, message: '0–100 %.' });
+    if (!Number.isInteger(s.sshPort) || s.sshPort < 1 || s.sshPort > 65535) e.push({ field: 'sshPort', message: 'Port 1–65535.' });
+    if (s.sshUser && !SSH_USER_RE.test(s.sshUser)) e.push({ field: 'sshUser', message: 'Ungültiger SSH-Benutzer.' });
     return e;
   },
 };
@@ -926,13 +929,17 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   entity: 'instance',
   module: 'instances',
   table: 'instance',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path')],
   listExpr: { server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
   searchKeys: ['name', 'domain'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/instances/${id}?module=server`,
-  validate: (s) => required(!!s.name.trim(), 'name', 'Name ist erforderlich.'),
+  validate: (s) => {
+    const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
+    return e;
+  },
 };
 
 /** Snippet.targetId wird je nach Geltungsbereich auf server_id oder instance_id abgebildet. */

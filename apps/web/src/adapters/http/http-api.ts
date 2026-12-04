@@ -221,6 +221,14 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       incidents: () => call('GET', '/alarms/incidents'),
     },
     remoteSupport: { info: () => call('GET', '/remote-support') },
+    terminal: {
+      status: () => call('GET', '/terminal/status'),
+      open: (kind, id) => call('POST', `/terminal/${kind}/${encodeURIComponent(id)}/open`),
+      snippets: (kind, id) => call('GET', `/terminal/${kind}/${encodeURIComponent(id)}/snippets`),
+      execute: (kind, id, snippetId, contentSha256) => call('POST', `/terminal/${kind}/${encodeURIComponent(id)}/executions`, { snippetId, contentSha256 }),
+      execution: (id) => call('GET', `/terminal/executions/${encodeURIComponent(id)}`),
+      executions: (kind, id) => call('GET', `/terminal/${kind}/${encodeURIComponent(id)}/executions`),
+    },
     appPasswords: {
       list: () => call('GET', '/me/app-passwords'),
       create: (label) => call('POST', '/me/app-passwords', { label }),

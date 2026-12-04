@@ -15,7 +15,7 @@ describe('WordPress-Übersicht', () => {
     expect(before.find((s) => s.name === 'Bergwerk Shop')!.serverName).not.toBe('');
 
     // Anwendung mit Zusatz zählt, ähnliche Namen nicht; Papierkorb und Archiv bleiben aussen vor
-    const base = { status: 'active' as const, serverId: null, domain: 'x.example.invalid', appVersion: '', contactId: null, notes: '', responsibleUserId: null };
+    const base = { status: 'active' as const, serverId: null, domain: 'x.example.invalid', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' };
     await api.instances.save({ data: { ...base, name: 'Multisite', application: 'WordPress Multisite' } });
     await api.instances.save({ data: { ...base, name: 'Kein WP', application: 'WordPressy' } });
     const gone = await api.instances.save({ data: { ...base, name: 'Alt', application: 'wordpress' } });

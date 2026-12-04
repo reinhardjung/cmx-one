@@ -119,11 +119,11 @@ export interface MenuAction {
 }
 
 /** Kontextmenü „…“ (Zeilenaktionen) bzw. beliebiger Auslöser. */
-export function ActionMenu({ actions, label = 'Aktionen', trigger, testId }: { actions: MenuAction[]; label?: string; trigger?: ReactNode; testId?: string }) {
+export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, triggerClassName }: { actions: MenuAction[]; label?: string; trigger?: ReactNode; testId?: string; triggerClassName?: string }) {
   const disabledKeys = actions.filter((a) => a.isDisabled).map((a) => a.key);
   return (
     <Dropdown>
-      <Dropdown.Trigger aria-label={label} className="inline-flex size-8 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--muted)]" data-testid={testId}>
+      <Dropdown.Trigger aria-label={label} className={triggerClassName ?? 'inline-flex size-8 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--muted)]'} data-testid={testId}>
         {trigger ?? <MoreHorizontal size={18} aria-hidden />}
       </Dropdown.Trigger>
       <Dropdown.Popover placement="bottom end" className="min-w-48">

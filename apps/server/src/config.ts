@@ -1,3 +1,4 @@
+import { loadTermixConfig, type TermixConfig } from './termix/client';
 import { RUSTDESK_HOST_RE, AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 
@@ -37,6 +38,8 @@ export interface ServerConfig {
   smslyUrl: string;
   /** 8.5 RustDesk-Server (null = nicht eingerichtet) */
   rustdesk: { host: string; keyFile: string; internal: string } | null;
+  /** 7.1 Termix-Connector aus CMX_TERMIX_CONFIG_FILE (null = Terminal nicht eingerichtet) */
+  termix: TermixConfig | null;
 }
 
 export interface OcrConfig {
@@ -181,6 +184,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     ai,
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,
+    termix: loadTermixConfig(e),
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

@@ -16,6 +16,7 @@ export * from './sms';
 export * from './alerts';
 export * from './remote-support';
 export * from './backup';
+export * from './terminal';
 export * from './portability/zip';
 export * from './portability/tables';
 export * from './vcard';

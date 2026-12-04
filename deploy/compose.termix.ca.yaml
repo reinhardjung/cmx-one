@@ -1,0 +1,8 @@
+# Nur lokaler Probebetrieb: zusätzliche Stammzertifizierungsstelle (z. B. OrbStack), damit Termix die Pocket-ID-Adresse
+# per HTTPS prüfen kann (OIDC-Schlüssel). Aktiv mit CMX_TERMIX_CA_FILE=<Pfad zur PEM-Datei> in deploy/.env.
+services:
+  termix:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/cmx/extra-ca.pem
+    volumes:
+      - ${CMX_TERMIX_CA_FILE:?CMX_TERMIX_CA_FILE fehlt}:/run/cmx/extra-ca.pem:ro

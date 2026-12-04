@@ -396,6 +396,8 @@ const server = (n: number, name: string, status: Server['status'], ram: number, 
   sshKeyIds: [sid(9, 1)],
   notes: '',
   responsibleUserId: USER_ADMIN,
+  sshPort: 22,
+  sshUser: 'cmx',
 });
 export const servers: Server[] = [
   server(6, 'Archiv', 'active', 19, 63, ORG.eigener),
@@ -417,6 +419,7 @@ const inst = (n: number, name: string, status: Instance['status'], serverN: numb
   contactId: null,
   notes: '',
   responsibleUserId: USER_ADMIN,
+  installPath: `/srv/projekt-${n}`,
 });
 export const instances: Instance[] = [
   inst(7, 'Atelier Magazin', 'active', 1, 'WordPress'),

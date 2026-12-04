@@ -1,0 +1,56 @@
+{
+  "id": "cmx-one",
+  "name": "CMX One",
+  "version": "2.0.4",
+  "description": "CMX One: Terminal für eingetragene Server öffnen und freigegebene Snippets in der eigenen Sitzung ausführen.",
+  "author": {
+    "name": "CLOUD Meister"
+  },
+  "license": "AGPL-3.0-only",
+  "category": "Infrastructure",
+  "engine": {
+    "termix": ">=26.10.5",
+    "api": "1"
+  },
+  "backend": "backend.mjs",
+  "frontend": "frontend.js",
+  "dependencies": {
+    "ssh-terminal": "^1.1.0"
+  },
+  "requires": [
+    {
+      "service": "sessions.live",
+      "versionRange": "^1.0.0"
+    }
+  ],
+  "capabilities": [
+    "files:own",
+    "kv:own",
+    "hosts:read",
+    "ssh:connect",
+    "network:serve"
+  ],
+  "contributes": {
+    "tabs": [
+      {
+        "id": "cmx-server-terminal",
+        "titleKey": "CMX One",
+        "icon": "SquareTerminal",
+        "openFrom": [
+          "host-context-menu"
+        ]
+      }
+    ],
+    "permissions": [
+      {
+        "name": "execute",
+        "titleKey": "execute",
+        "descriptionKey": "executeDescription",
+        "defaultRoles": [
+          "admin",
+          "user"
+        ]
+      }
+    ]
+  }
+}

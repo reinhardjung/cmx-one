@@ -1,0 +1,6 @@
+# Termix (Terminal) unter eigener Adresse – eingebunden über compose.termix.yaml. WebSockets leitet Caddy direkt weiter.
+{$CMX_TERMIX_SITE_ADDRESS} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy termix:8080
+}

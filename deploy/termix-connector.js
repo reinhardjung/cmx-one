@@ -1,0 +1,139 @@
+// CMX One – Termix einrichten (läuft im Termix-Container über deploy/cmx.sh termix-setup; Geheimnisse nur über stdin).
+// Abgeleitet von termix_connector.js der Altversion. Modi: „probe“ (Notfall-Administrator vorhanden?) und „setup“
+// (Administrator bei Bedarf anlegen, Connector-Benutzer ohne Adminrechte, Plugin-Bindung, Freigaben, Aktivierung).
+let input = '';
+process.stdin.on('data', (part) => (input += part));
+process.stdin.on('end', async () => {
+  let cookie = '';
+  let phase = 'start';
+  const base = 'http://localhost:8080';
+  async function call(path, method = 'GET', data) {
+    return fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      signal: AbortSignal.timeout(15000),
+    });
+  }
+  async function api(path, method = 'GET', data) {
+    const response = await call(path, method, data);
+    if (!response.ok) throw Error(phase + ': HTTP ' + response.status);
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) cookie = cookies.map((value) => value.split(';')[0]).join('; ');
+    return response.json();
+  }
+  const login = async (username, password) => {
+    const r = await call('/users/auth/password/verify', 'POST', { username, password });
+    const cookies = r.headers.getSetCookie();
+    if (r.ok && cookies.length) cookie = cookies.map((value) => value.split(';')[0]).join('; ');
+    return r.ok && cookies.length > 0;
+  };
+  try {
+    const config = JSON.parse(input);
+    if (config.mode === 'probe') {
+      process.stdout.write(JSON.stringify({ admin: await login('cmx-admin', config.admin_password) }));
+      return;
+    }
+    if (config.mode === 'verify') {
+      // nach dem letzten Neustart: Plugin wirklich aktiv (Abhängigkeiten erfüllt)?
+      phase = 'verify';
+      if (!(await login('cmx-admin', config.admin_password))) throw Error('administrator login');
+      const p = (await api('/plugins')).filter((x) => x.id === 'cmx-one');
+      if (p.length !== 1 || p[0].state !== 'active') throw Error('CMX-Plugin nach dem Neustart nicht aktiv: ' + String(p[0]?.lastError || p[0]?.state || 'fehlt').slice(0, 160));
+      if (config.sso === true && (await api('/plugins')).find((x) => x.id === 'sso')?.state !== 'active') throw Error('SSO-Plugin nach dem Neustart nicht aktiv');
+      process.stdout.write(JSON.stringify({ active: true }));
+      return;
+    }
+    phase = 'administrator';
+    if (!(await login('cmx-admin', config.admin_password))) {
+      // nur während der Ersteinrichtung möglich (ALLOW_REGISTRATION kurzzeitig an); der erste Benutzer wird Administrator
+      const created = await call('/users/create', 'POST', { username: 'cmx-admin', password: config.admin_password });
+      if (!created.ok) throw Error('administrator: HTTP ' + created.status);
+      if (!(await login('cmx-admin', config.admin_password))) throw Error('administrator login');
+    }
+    const admins = (await api('/users/list')).users.filter((u) => u.username === 'cmx-admin');
+    if (admins.length !== 1 || admins[0].is_admin !== true) throw Error('cmx-admin ist kein Termix-Administrator');
+    phase = 'roles';
+    const roles = (await api('/rbac/roles')).roles.filter((role) => role.name === 'admin' && role.isSystem);
+    if (roles.length !== 1) throw Error('Termix-Administratorrolle nicht eindeutig');
+    phase = 'connector';
+    let users = (await api('/users/list')).users.filter((u) => u.username === 'cmx-connector');
+    if (!users.length) {
+      if (config.user_id) throw Error('bestehender Connector-Benutzer fehlt');
+      await api('/users/admin-create', 'POST', { username: 'cmx-connector', password: config.password });
+      users = (await api('/users/list')).users.filter((u) => u.username === 'cmx-connector');
+    }
+    if (users.length !== 1 || users[0].is_admin || !users[0].userId || (config.user_id && users[0].userId !== config.user_id)) throw Error('Connector-Benutzer weicht ab; unverändert belassen');
+    phase = 'plugin_binding';
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const data = process.env.DATA_DIR || '/app/data';
+    const owner = fs.statSync(path.join(data, 'db.sqlite.encrypted'));
+    const parent = path.join(data, 'plugin-data');
+    if (!fs.existsSync(parent)) {
+      fs.mkdirSync(parent, { mode: 0o755 });
+      fs.chownSync(parent, owner.uid, owner.gid);
+    }
+    if (fs.lstatSync(parent).isSymbolicLink()) throw Error('Plugin-Datenpfad ist ein Link');
+    const directory = path.join(parent, 'cmx-one');
+    if (fs.existsSync(directory)) {
+      const stat = fs.lstatSync(directory);
+      if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== owner.uid || stat.mode & 0o077) throw Error('Plugin-Datenordner unerwartet');
+    } else {
+      fs.mkdirSync(directory, { mode: 0o700 });
+      fs.chownSync(directory, owner.uid, owner.gid);
+    }
+    const file = path.join(directory, 'connector.json');
+    const binding = { user_id: users[0].userId, installation: config.installation, dashboard: config.dashboard };
+    if (typeof binding.installation !== 'string' || !binding.installation || !/^https:\/\//.test(binding.dashboard || '')) throw Error('Plugin-Bindung ungültig');
+    if (fs.existsSync(file)) {
+      const stat = fs.lstatSync(file);
+      if (stat.isSymbolicLink() || stat.uid !== owner.uid || (stat.mode & 0o777) !== 0o600) throw Error('Plugin-Bindung unerwartet');
+      const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (previous.user_id !== binding.user_id || previous.installation !== binding.installation) throw Error('Plugin-Bindung gehört zu einer anderen Installation');
+    }
+    const tmp = file + '.tmp';
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(tmp, JSON.stringify(binding) + '\n', { flag: 'wx', mode: 0o600 });
+    fs.chownSync(tmp, owner.uid, owner.gid);
+    fs.renameSync(tmp, file);
+    phase = 'plugin';
+    const reviewed = config.plugin_manifest;
+    if (reviewed?.id !== 'cmx-one' || typeof reviewed.version !== 'string' || !Array.isArray(reviewed.capabilities)) throw Error('Plugin-Manifest fehlt');
+    let plugins = (await api('/plugins')).filter((p) => p.id === 'cmx-one');
+    if (plugins.length === 1 && plugins[0].source === 'bundled' && plugins[0].version !== reviewed.version) {
+      await api('/plugins/cmx-one/restore-bundled', 'POST', {});
+      plugins = (await api('/plugins')).filter((p) => p.id === 'cmx-one');
+    }
+    if (plugins.length !== 1 || plugins[0].source !== 'bundled' || plugins[0].version !== reviewed.version || JSON.stringify([...plugins[0].capabilities].sort()) !== JSON.stringify([...reviewed.capabilities].sort()))
+      throw Error('CMX-Plugin in Termix weicht ab');
+    phase = 'plugin_grants';
+    for (const capability of reviewed.capabilities) if (!plugins[0].grantedCapabilities.includes(capability)) await api('/plugins/cmx-one/grants', 'POST', { capability });
+    phase = 'plugin_activation';
+    if (plugins[0].state !== 'active') await api('/plugins/cmx-one/state', 'PATCH', { enabled: true });
+    plugins = (await api('/plugins')).filter((p) => p.id === 'cmx-one');
+    if (plugins.length !== 1 || plugins[0].state !== 'active') throw Error('CMX-Plugin nicht aktiv');
+    // Anmeldung über Pocket ID: Termix schaltet „sso“ nur bei der Erstinbetriebnahme mit OIDC ein – hier nachholen
+    if (config.sso === true) {
+      phase = 'sso';
+      let sso = (await api('/plugins')).filter((p) => p.id === 'sso');
+      if (sso.length !== 1 || sso[0].source !== 'bundled') throw Error('SSO-Plugin fehlt');
+      for (const capability of sso[0].capabilities) if (!sso[0].grantedCapabilities.includes(capability)) await api('/plugins/sso/grants', 'POST', { capability });
+      if (sso[0].state !== 'active') await api('/plugins/sso/state', 'PATCH', { enabled: true });
+      sso = (await api('/plugins')).filter((p) => p.id === 'sso');
+      if (sso[0]?.state !== 'active') throw Error('SSO-Plugin nicht aktiv: ' + String(sso[0]?.lastError || sso[0]?.state).slice(0, 160));
+    }
+    phase = 'connector_login';
+    await api('/users/logout', 'POST', {});
+    cookie = '';
+    // Anmeldung beweist das Passwort und entsperrt die Daten des Connectors nach einem Neustart
+    if (!(await login('cmx-connector', config.password))) throw Error('Connector-Anmeldung fehlgeschlagen');
+    if (!Array.isArray(await api('/host/db/host'))) throw Error('Connector kann keine Server verwalten');
+    process.stdout.write(JSON.stringify({ user_id: users[0].userId, share_role_id: roles[0].id }));
+  } catch (error) {
+    process.stderr.write('Termix-Einrichtung fehlgeschlagen (' + String(error?.message || phase).slice(0, 200) + '); bestehende Konten bleiben erhalten.\n');
+    process.exitCode = 1;
+  } finally {
+    if (cookie) await call('/users/logout', 'POST', {}).catch(() => undefined);
+  }
+});

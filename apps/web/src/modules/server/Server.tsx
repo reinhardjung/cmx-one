@@ -37,6 +37,7 @@ import { useModuleOverview } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { AiCard } from '../shared/AiCard';
+import { ExecutionsCard, SshButton } from './Terminal';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -87,8 +88,9 @@ export function ServerEditor({ id }: { id: string }) {
   useEffect(() => {
     api.sshKeys.list({ page: 1, pageSize: 200 }).then((r) => setKeys(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id }));
+  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id, sshPort: 22, sshUser: '' }));
   const ro = !can('servers.write');
+  const [runs, setRuns] = useState(0);
   const back = () => navigate(href('servers', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Server" />;
@@ -102,6 +104,7 @@ export function ServerEditor({ id }: { id: string }) {
         subtitle={d.hostname}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod))}
         addLabel="Server: neu anlegen"
+        extraActions={ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -120,6 +123,8 @@ export function ServerEditor({ id }: { id: string }) {
               <TextField label="IP-Adresse" value={d.ipAddress} onChange={(v) => set({ ipAddress: v })} disabled={ro} />
               <TextField label="Betriebssystem" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} />
               <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
+              <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
+              <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
@@ -130,9 +135,9 @@ export function ServerEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
           <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
-            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates, Befehle) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. In der Frontend Edition werden sie nicht ausgeführt.</p>
+            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: „Per SSH öffnen“ oben.</p>
             <div className="flex flex-wrap gap-2">
-              {['Neustart', 'Updates prüfen', 'Snippet ausführen'].map((a) => (
+              {['Neustart', 'Updates prüfen'].map((a) => (
                 <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
                   {a}
                 </Button>
@@ -153,6 +158,7 @@ export function ServerEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+          {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
         </div>
       </div>
@@ -203,8 +209,9 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '' }));
   const ro = !can('instances.write');
+  const [runs, setRuns] = useState(0);
   const back = () => navigate(href('instances', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diese Instanz" />;
@@ -218,6 +225,7 @@ export function InstanceEditor({ id }: { id: string }) {
         subtitle={d.domain}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod))}
         addLabel="Instanz: neu anlegen"
+        extraActions={ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -236,6 +244,7 @@ export function InstanceEditor({ id }: { id: string }) {
             <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
             <TextField label="Anwendung" value={d.application} onChange={(v) => set({ application: v })} disabled={ro} />
             <TextField label="Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
+            <TextField label="Installationspfad" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
           </FormGrid>
           <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           <p className="mt-3 text-xs text-[var(--muted)]">Hinweis: Die mandantenfähige WordPress-Provisionierung wurde ausdrücklich zurückgenommen (R10) und ist nicht Bestandteil.</p>
@@ -245,6 +254,7 @@ export function InstanceEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
+          {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
         </div>
       </div>
     </div>

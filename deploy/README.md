@@ -94,6 +94,26 @@ und Testversand unter Einstellungen → SMS und Alarmierung. Jeder aktive Vorfal
 öffentlichen Schlüssel können den Server nutzen; Schlüssel und Verbindungsdaten zeigt CMX unter Tickets → Fernwartung.
 Das Volume `rustdesk_data` enthält den privaten Serverschlüssel; `deploy/cmx.sh backup` sichert es mit (und `restore` spielt es zurück).
 
+## Terminal (Termix)
+
+`CMX_TERMIX=1` und `CMX_TERMIX_HOST=term.<domain>` (DNS auf den Server) in `deploy/.env`, dann `deploy/cmx.sh up` und
+einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.10.5 (auf Digest festgelegt) unter eigener Adresse und richtet
+ein: Pocket-ID-Client `cmx-termix` (nur Gruppe Administration, Secret in `secrets/termix_oidc_secret`), Notfall-
+Administrator `cmx-admin` (Passwort in `secrets/termix_admin`; Registrierung nur während der Ersteinrichtung kurz offen),
+Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix-plugin`, schreibgeschützt eingebunden).
+Der Befehl ist wiederholbar; bestehende Konten und Secrets bleiben erhalten.
+
+CMX trägt einen Server beim ersten „Per SSH öffnen“ in Termix ein (Name, Adresse, Port, Benutzer; nie Passwörter oder
+Schlüssel) und gibt ihn der Termix-Administratorrolle mit „connect“ frei. SSH-Zugang und Host-Schlüssel werden in Termix
+hinterlegt und geprüft. Snippets laufen nur nach Freigabe in CMX (Inhalt per SHA-256 gebunden, Freigabe 2 Minuten
+gültig) in der neu verbundenen Sitzung des angemeldeten Termix-Benutzers; Ergebnis und Exit-Code landen im Protokoll
+am Server bzw. an der Instanz. Instanz-Snippets starten im Installationspfad.
+
+Ohne Pocket ID im Stack: Client `cmx-termix` beim eigenen Identitätsanbieter anlegen (Redirect-URI
+`https://term.<domain>/users/oidc/callback`) und `CMX_TERMIX_OIDC_CLIENT_SECRET` setzen. Lokal mit OrbStack zusätzlich
+`CMX_TERMIX_SITE_ADDRESS=http://term.cmx.local` und `CMX_TERMIX_CA_FILE` (OrbStack-Stammzertifikat), damit Termix die
+Anmeldeadresse per HTTPS prüfen kann.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

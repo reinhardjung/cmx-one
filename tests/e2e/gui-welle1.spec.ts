@@ -2201,3 +2201,35 @@ test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern
   await expect(page.getByRole('table', { name: 'Sicherungen' })).toContainText('Datenbank');
   await expect(page.getByTestId('backup-restore-hint')).toContainText('deploy/cmx.sh kopia-restore');
 });
+
+test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten Inhalts, Ergebnis im Protokoll', async ({ page }) => {
+  await boot(page, 'servers?module=server');
+  await waitList(page);
+  await page.getByText('Atelier Web', { exact: true }).first().click();
+  const editor = page.getByTestId('server-editor');
+  await expect(editor.getByLabel('SSH-Port')).toBeVisible();
+  await expect(editor.getByLabel('SSH-Benutzer')).toBeVisible();
+  await page.getByTestId('ssh-menu').click();
+  if (BACKEND) {
+    // Testserver ohne Termix: Hinweis auf die Einrichtung, keine Aktionen
+    await expect(page.getByRole('menuitem', { name: /Termix ist nicht eingerichtet/ })).toBeVisible();
+    return;
+  }
+  await expect(page.getByRole('menuitem', { name: 'In CMX One öffnen' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'In Termix öffnen' })).toBeVisible();
+  // allgemeine und eigene Snippets, keine der Instanzen
+  await expect(page.getByRole('menuitem', { name: 'Dienststatus · In CMX One ausführen' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /WordPress Plugins/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Speicherplatz prüfen · In CMX One ausführen' }).click();
+  const dlg = page.getByTestId('snippet-approve');
+  await expect(dlg.getByTestId('snippet-approve-content')).toHaveText('df -h');
+  // SHA-256 von „df -h“
+  await expect(dlg).toContainText('SHA-256: 798339512a506f29d1c0b37e9e8cbaec68357873a3b840c9b10379d6632cbae2');
+  await dlg.getByTestId('snippet-approve-run').click();
+  const session = page.getByTestId('terminal-session');
+  await expect(session.getByTestId('terminal-execution-status')).toContainText('Erfolgreich beendet');
+  await expect(session.getByTestId('terminal-execution-status')).toContainText('Exit-Code 0');
+  await session.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(page.getByTestId('snippet-executions')).toContainText('Speicherplatz prüfen');
+  await expect(page.getByTestId('snippet-executions')).toContainText('Erfolgreich beendet');
+});

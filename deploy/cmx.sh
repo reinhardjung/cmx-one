@@ -12,17 +12,26 @@
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
 #   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
-# Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1, CMX_TLS=1 …
+#   termix-setup      (CMX_TERMIX=1) Termix einrichten: Pocket-ID-Client, Notfall-Administrator, Connector, CMX-Plugin
+# Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1,
+#   CMX_TERMIX=1 (+ CMX_TERMIX_HOST), CMX_TLS=1 …
 set -euo pipefail
 cd "$(dirname "$0")"
 
 compose() {
+  # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
+  export CMX_TAG="${CMX_TAG:-$(version)}"
   local files=(-f compose.yaml)
   if [[ "${CMX_TLS:-0}" == "1" ]]; then files+=(-f compose.tls.yaml); fi
   if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.pocketid.yaml); fi
   if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.yaml); fi
   if [[ "${CMX_OLLAMA:-0}" == "1" ]]; then files+=(-f compose.ollama.yaml); fi
   if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.rustdesk.yaml); fi
+  if [[ "${CMX_TERMIX:-0}" == "1" ]]; then
+    files+=(-f compose.termix.yaml)
+    if [[ "${CMX_ORBSTACK:-0}" == "1" ]]; then files+=(-f compose.orbstack.termix.yaml); fi
+    if [[ -n "${CMX_TERMIX_CA_FILE:-}" ]]; then files+=(-f compose.termix.ca.yaml); fi
+  fi
   if [[ "${CMX_KOPIA:-0}" == "1" ]]; then
     files+=(-f compose.kopia.yaml)
     if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.kopia.pocketid.yaml); fi
@@ -92,6 +101,8 @@ case "${1:-}" in
     ;;
   up)
     need_env; load_env
+    # Termix: leere Connector-Datei bis termix-setup (= Terminal nicht eingerichtet)
+    if [[ "${CMX_TERMIX:-0}" == "1" && ! -e secrets/termix.json ]]; then (umask 077; : > secrets/termix.json); fi
     if [[ -n "${CMX_PROXY_NETWORK:-}" ]] && ! docker network inspect "$CMX_PROXY_NETWORK" >/dev/null 2>&1; then
       docker network create "$CMX_PROXY_NETWORK" >/dev/null
       echo "Docker-Netz $CMX_PROXY_NETWORK angelegt – den Proxy-Container damit verbinden."
@@ -199,6 +210,102 @@ case "${1:-}" in
     chmod 600 secrets/oidc_client_secret
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
     ;;
+  termix-setup)
+    load_env
+    [[ "${CMX_TERMIX:-0}" == "1" ]] || { echo "Termix ist aus: CMX_TERMIX=1 und CMX_TERMIX_HOST in deploy/.env setzen, dann deploy/cmx.sh up." >&2; exit 1; }
+    host="${CMX_TERMIX_HOST:?CMX_TERMIX_HOST fehlt}"
+    origin="https://$host"
+    umask 077
+    [[ -s secrets/termix_admin ]] || openssl rand -hex 24 > secrets/termix_admin
+    [[ -s secrets/termix_connector_password ]] || openssl rand -hex 32 > secrets/termix_connector_password
+    [[ -e secrets/termix.json ]] || : > secrets/termix.json
+    # 1. Anmeldung über Pocket ID (nur Gruppe Administration, wie Altversion)
+    issuer=''; discovery=''
+    if [[ "${CMX_POCKETID:-0}" == "1" ]]; then
+      pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}"
+      key="$(openssl rand -hex 32)"
+      close_api() { CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true; }
+      trap close_api EXIT
+      CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id
+      printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$origin" --client-id cmx-termix --name Termix \
+        --callback "$origin/users/oidc/callback" --no-backchannel --secret-file secrets/termix_oidc_secret \
+        --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}"
+      close_api; trap - EXIT
+      issuer="https://${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt}"
+      discovery="$(curl -fsS "$pid_url/.well-known/openid-configuration")"
+    elif [[ -n "${CMX_TERMIX_OIDC_CLIENT_SECRET:-}" ]]; then
+      # externer Identitätsanbieter: Client „cmx-termix“ dort anlegen (Redirect-URI $origin/users/oidc/callback)
+      printf '%s' "$CMX_TERMIX_OIDC_CLIENT_SECRET" > secrets/termix_oidc_secret
+      issuer="${CMX_OIDC_ISSUER%/}"
+      discovery="$(curl -fsS "$issuer/.well-known/openid-configuration")"
+    else
+      echo "Hinweis: ohne Pocket ID im Stack und ohne CMX_TERMIX_OIDC_CLIENT_SECRET nur Anmeldung mit dem Notfall-Administrator."
+    fi
+    if [[ -n "$issuer" ]]; then
+      DISCOVERY="$discovery" ISSUER="$issuer" ADMIN_GROUP="${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" python3 - <<'PY'
+import json, os
+d = json.loads(os.environ['DISCOVERY']); issuer = os.environ['ISSUER']
+for k in ('authorization_endpoint', 'token_endpoint', 'userinfo_endpoint'):
+    if not str(d.get(k, '')).startswith(issuer + '/'):
+        raise SystemExit('Unerwarteter OIDC-Endpunkt: ' + k)
+secret = open('secrets/termix_oidc_secret').read().strip()
+env = {
+    'OIDC_CLIENT_ID': 'cmx-termix', 'OIDC_CLIENT_SECRET': secret, 'OIDC_ISSUER_URL': issuer,
+    'OIDC_AUTHORIZATION_URL': d['authorization_endpoint'], 'OIDC_TOKEN_URL': d['token_endpoint'], 'OIDC_USERINFO_URL': d['userinfo_endpoint'],
+    'OIDC_SCOPES': 'openid email profile groups', 'OIDC_ADMIN_GROUP': os.environ['ADMIN_GROUP'], 'OIDC_GROUP_CLAIM': 'groups',
+    'EXTERNAL_FORCE_HTTPS': 'true', 'EXTERNAL_ALLOW_REGISTRATION': 'true', 'OIDC_SILENT_LOGIN_DEFAULT': 'true',
+}
+if any('\n' in v for v in env.values()):
+    raise SystemExit('Ungültiger Wert für termix.env')
+fd = os.open('secrets/termix.env', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w') as f:
+    f.write(''.join(f'{k}={v}\n' for k, v in env.items()))
+print('Termix-Anmeldung über ' + issuer + ' eingerichtet.')
+PY
+    fi
+    # 2. Notfall-Administrator (Registrierung nur für die Ersteinrichtung kurz offen) und Connector
+    compose up -d --wait termix
+    run_termix() { compose exec -T termix node -e "$(cat termix-connector.js)"; }
+    probe="$(python3 -c 'import json,sys; print(json.dumps({"mode":"probe","admin_password":open("secrets/termix_admin").read().strip()}))' | run_termix)"
+    if [[ "$probe" != *'"admin":true'* ]]; then
+      echo "Ersteinrichtung: Notfall-Administrator cmx-admin wird angelegt."
+      CMX_TERMIX_ALLOW_REGISTRATION=true compose up -d --wait termix
+    fi
+    status=0
+    sso=0; if [[ -n "$issuer" ]]; then sso=1; fi
+    result="$(CMX_SSO="$sso" CMX_INSTALLATION="${CMX_PUBLIC_HOST:?CMX_PUBLIC_HOST fehlt}" CMX_DASHBOARD="${CMX_PUBLIC_ORIGIN%/}/servers" python3 - <<'PY' | run_termix
+import json, os
+prev = {}
+try:
+    prev = json.load(open('secrets/termix.json'))
+except Exception:
+    pass
+print(json.dumps({'mode': 'setup', 'admin_password': open('secrets/termix_admin').read().strip(),
+                  'password': open('secrets/termix_connector_password').read().strip(), 'user_id': prev.get('userId'),
+                  'installation': os.environ['CMX_INSTALLATION'], 'dashboard': os.environ['CMX_DASHBOARD'],
+                  'plugin_manifest': json.load(open('termix-plugin/manifest.json')), 'sso': os.environ['CMX_SSO'] == '1'}))
+PY
+)" || status=$?
+    # Registrierung in jedem Fall wieder schliessen
+    compose up -d --wait termix
+    [[ $status -eq 0 ]] || exit $status
+    CMX_SSO="$sso" python3 -c 'import json,os; print(json.dumps({"mode":"verify","sso":os.environ["CMX_SSO"]=="1","admin_password":open("secrets/termix_admin").read().strip()}))' | run_termix >/dev/null
+    RESULT="$result" ORIGIN="$origin" INSTALLATION="$CMX_PUBLIC_HOST" python3 - <<'PY'
+import json, os
+r = json.loads(os.environ['RESULT'])
+if not isinstance(r.get('user_id'), str) or not isinstance(r.get('share_role_id'), int):
+    raise SystemExit('Termix hat den Connector nicht bestätigt.')
+cfg = {'url': 'http://termix:8080', 'publicUrl': os.environ['ORIGIN'], 'username': 'cmx-connector',
+       'password': open('secrets/termix_connector_password').read().strip(), 'userId': r['user_id'],
+       'shareRoleId': r['share_role_id'], 'installation': os.environ['INSTALLATION']}
+fd = os.open('secrets/termix.json', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w') as f:
+    json.dump(cfg, f)
+print('Connector gespeichert (secrets/termix.json).')
+PY
+    if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
+    echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
+    ;;
   ai-model)
     load_env
     [[ "${CMX_OLLAMA:-0}" == "1" ]] || { echo "Ollama im Stack ist aus: CMX_OLLAMA=1 in deploy/.env setzen (oder separaten KI-Server verwenden)." >&2; exit 1; }
@@ -220,7 +327,7 @@ case "${1:-}" in
     echo "  CMX_AI_MODEL_DIGEST=$digest"
     ;;
   *)
-    sed -n '2,13p' "$0"
+    sed -n '2,18p' "$0"
     exit 1
     ;;
 esac

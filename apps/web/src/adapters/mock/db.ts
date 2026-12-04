@@ -122,6 +122,8 @@ export interface DbState {
   backup: BackupOverview;
   /** Kopia-Einstellungen (simuliert, ohne Geheimnisse) */
   backupSettings?: import('@cmx/contracts').BackupSettings;
+  /** 7.1 Snippet-Ausführungen (simuliert, ohne Termix) */
+  snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
 }
 
 export type MockAddressBook = Omit<import('@cmx/contracts').AddressBook, 'contactCount' | 'canManage' | 'sync'> & {
@@ -232,6 +234,9 @@ export class MockDb {
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
     if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
     for (const f of st?.collections?.files ?? []) Object.assign(f, { revision: f.revision ?? 1, documentTypeId: f.documentTypeId ?? null, correspondent: f.correspondent ?? '', documentDate: f.documentDate ?? null, description: f.description ?? '' });
+    // 7.1 SSH-Zugang und Installationspfad (ältere Zustände)
+    for (const x of st?.collections?.servers ?? []) Object.assign(x, { sshPort: x.sshPort ?? 22, sshUser: x.sshUser ?? '' });
+    for (const x of st?.collections?.instances ?? []) Object.assign(x, { installPath: x.installPath ?? '' });
     this.state = st ?? initialState();
     this.controls = ctl ?? { ...DEFAULT_CONTROLS };
   }
