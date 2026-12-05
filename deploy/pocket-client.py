@@ -161,7 +161,9 @@ def upload_branding(api, folder):
     """Standardlogo (hell/dunkel) und Anmeldebild (Bahnhof: 2 s aus, dann an) in Pocket ID setzen."""
     base = Path(folder)
     logo = base / 'cmx-logo.png'
-    login = base / 'pocket-id' / 'anmeldung.png'
+    # animiertes Anmeldebild (deploy/branding.sh), sonst das beleuchtete Standbild
+    login = next((f for f in (base / 'pocket-id' / 'anmeldung.png', base / 'pocket-id' / 'bahnhof-an.png') if f.is_file()),
+                 base / 'pocket-id' / 'anmeldung.png')
     if logo.is_file():
         api.upload('/application-images/logo?light=true', logo)
         api.upload('/application-images/logo?light=false', logo)
@@ -170,7 +172,7 @@ def upload_branding(api, folder):
         api.upload('/application-images/background', login)
         print('Anmeldebild gesetzt.')
     elif (base / 'pocket-id').is_dir():
-        print('Anmeldebild fehlt (deploy/branding.sh erzeugt es aus bahnhof-aus.png und bahnhof-an.png).')
+        print('Kein Anmeldebild in assets/branding/pocket-id – Pocket ID zeigt sein Standardbild.')
 
 
 if __name__ == '__main__':
