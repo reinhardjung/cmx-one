@@ -273,7 +273,7 @@ export function ArticleEditor({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <SectionCard title="Stammdaten" icon={Package}>
-            <div className="grid gap-3 sm:grid-cols-2 items-end">
+            <div className="grid gap-3 sm:grid-cols-2 items-start">
               <RadioGroup
                 label="Art"
                 value={d.kind}

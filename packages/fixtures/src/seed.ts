@@ -77,7 +77,6 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['file.tag', ['Foto', 'Entwurf', 'Projekt', 'Vertrag']],
   ['project.group', ['Kundenprojekte', 'Intern']],
   // Am Ende angehängt, damit bestehende Seed-IDs stabil bleiben
-  ['inventory.status', ['Verfügbar', 'Reserviert']],
   ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige']],
   ['contact.messenger', ['WhatsApp', 'Signal', 'Telegram', 'Matrix', 'Skype']],
   ['contact.social', ['LinkedIn', 'X', 'Facebook', 'Instagram', 'Mastodon']],
@@ -250,7 +249,7 @@ export const contacts: Contact[] = [
         id === ORG.bergwerk
           ? [
               { id: sid(34, 1), type: 'phone', value: '+41 44 555 02 00', isDefault: true, label: 'Geschäftlich' },
-              { id: sid(34, 2), type: 'email', value: 'info@bergwerkstudio.example.invalid', isDefault: true, label: 'Geschäftlich' },
+              { id: sid(34, 2), type: 'email', value: 'zentrale@bw-studio.example.invalid', isDefault: true, label: 'Geschäftlich' },
             ]
           : [],
       addresses: [
@@ -569,8 +568,12 @@ const inv = (n: number, name: string, cat: string, manu: string, model: string, 
   serialNumber: serial,
   description: '',
   conditionId: lk$('inventory.condition', 'Gut'),
-  statusId: lk$('inventory.status', 'Verfügbar'),
   partStatus: status,
+  purchaseDate: null,
+  purchasePrice: null,
+  supplierContactId: null,
+  warrantyUntil: null,
+  fileIds: [],
   contactId: null,
   locationId: lk$('inventory.location', 'Büro Zürich'),
   assignedToUserId: null,
@@ -586,7 +589,7 @@ const inv = (n: number, name: string, cat: string, manu: string, model: string, 
 });
 export const DEVICE_1 = sid(16, 1);
 export const inventory: InventoryItem[] = [
-  inv(1, 'Notebook Arbeitsplatz 1', 'Notebook', 'Lenovo', 'ThinkPad T14', 'SN-T14-0001', 'lent', DEVICE_1, { diskCount: 1, sizeGb: 512, osId: lk$('inventory.os', 'Ubuntu 24.04 LTS'), contactId: sid(3, 6) }),
+  inv(1, 'Notebook Arbeitsplatz 1', 'Notebook', 'Lenovo', 'ThinkPad T14', 'SN-T14-0001', 'lent', DEVICE_1, { diskCount: 1, sizeGb: 512, osId: lk$('inventory.os', 'Ubuntu 24.04 LTS'), contactId: sid(3, 6), purchaseDate: '2024-12-10', purchasePrice: 1490, warrantyUntil: '2026-12-10' }),
   inv(2, 'Monitor 27"', 'Monitor', 'Dell', 'U2724D', 'SN-U27-0002', 'lent', DEVICE_1, { contactId: sid(3, 6) }),
   inv(3, 'Netzteil 65 W', 'Zubehör', 'Lenovo', 'USB-C 65W', 'SN-PSU-0003', 'stock', null),
   inv(4, 'Access Point', 'Netzwerk', 'Ubiquiti', 'U6 Lite', 'SN-AP-0004', 'defective', null, { ipAddress: '192.0.2.40' }),

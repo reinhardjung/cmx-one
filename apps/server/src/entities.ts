@@ -615,8 +615,11 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     text('serialNumber', 'serial_number'),
     text('description', 'description'),
     ref('conditionId', 'condition_id', { lookup: 'inventory.condition' }),
-    ref('statusId', 'status_id', { lookup: 'inventory.status' }),
     partStatusCol,
+    date('purchaseDate', 'purchase_date'),
+    num('purchasePrice', 'purchase_price'),
+    ref('supplierContactId', 'supplier_contact_id'),
+    date('warrantyUntil', 'warranty_until'),
     ref('contactId', 'contact_id'),
     ref('locationId', 'location_id', { lookup: 'inventory.location' }),
     ref('assignedToUserId', 'assigned_to_user_id'),
@@ -628,11 +631,15 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     { f: 'ipAddress', c: 'ip_address', t: 'inet' },
     { f: 'deviceId', c: 'device_id', t: 'uuid', nullable: true, readOnly: true },
   ],
-  sets: [{ f: 'tags', table: 'inventory_item_tag', fk: 'item_id', vc: 'tag', t: 'text' }],
+  sets: [
+    { f: 'tags', table: 'inventory_item_tag', fk: 'item_id', vc: 'tag', t: 'text' },
+    { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'inventory' }, position: 'position' },
+  ],
   listExpr: {
     category: lookupLabelOf('t.category_id'),
-    status: lookupLabelOf('t.status_id'),
+    condition: lookupLabelOf('t.condition_id'),
     partStatus: labelExpr('t.part_status', PART_STATUS_TEXT),
+    supplier: contactNameOf('t.supplier_contact_id'),
     contact: contactNameOf('t.contact_id'),
   },
   searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
@@ -643,6 +650,8 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     const e = required(!!i.name.trim(), 'name', 'Bezeichnung ist erforderlich.');
     if (i.sizeGb != null && i.sizeGb < 0) e.push({ field: 'sizeGb', message: 'Grösse muss eine positive Zahl sein.' });
     if (i.diskCount != null && i.diskCount < 0) e.push({ field: 'diskCount', message: 'Anzahl darf nicht negativ sein.' });
+    if (i.purchasePrice != null && i.purchasePrice < 0) e.push({ field: 'purchasePrice', message: 'Kaufpreis darf nicht negativ sein.' });
+    if (i.purchaseDate && i.warrantyUntil && i.warrantyUntil < i.purchaseDate) e.push({ field: 'warrantyUntil', message: 'Garantie endet vor dem Kaufdatum.' });
     return e;
   },
 };

@@ -994,12 +994,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (i) => `${i.inventoryNumber} ${i.name}`,
     href: (i) => `#/inventory/${i.id}?module=business`,
     searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
-    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'status' ? norm(lookupLabel(st, i.statusId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : norm((i as unknown as AnyRecord)[k])),
+    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'condition' ? norm(lookupLabel(st, i.conditionId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : k === 'supplier' ? norm(contactName(st, i.supplierContactId)) : norm((i as unknown as AnyRecord)[k])),
     validate: (i) => {
       const e: FieldError[] = [];
       if (!i.name.trim()) e.push({ field: 'name', message: 'Bezeichnung ist erforderlich.' });
       if (i.sizeGb != null && (Number.isNaN(i.sizeGb) || i.sizeGb < 0)) e.push({ field: 'sizeGb', message: 'Grösse muss eine positive Zahl sein.' });
       if (i.ipAddress && !/^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$/.test(i.ipAddress)) e.push({ field: 'ipAddress', message: 'Ungültige IP-Adresse.' });
+      if (i.purchasePrice != null && i.purchasePrice < 0) e.push({ field: 'purchasePrice', message: 'Kaufpreis darf nicht negativ sein.' });
+      if (i.purchaseDate && i.warrantyUntil && i.warrantyUntil < i.purchaseDate) e.push({ field: 'warrantyUntil', message: 'Garantie endet vor dem Kaufdatum.' });
       return e;
     },
     prepare: (_i, existing, st) => {

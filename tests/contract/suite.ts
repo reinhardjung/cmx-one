@@ -225,7 +225,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(c.activities[0]).toMatchObject({ info: 'Videokonferenz', billable: false, durationHours: 0.5, source: 'videoconference' });
     });
     it('R11: Inventarnummer automatisch', async () => {
-      const i = await api.inventory.save({ data: { name: 'Neu', categoryId: null, subcategoryId: null, manufacturerId: null, model: '', serialNumber: '', description: '', conditionId: null, statusId: null, partStatus: 'stock', contactId: null, locationId: null, assignedToUserId: null, responsibleUserId: null, tags: [], notes: '', diskCount: null, sizeGb: 256, osId: null, ipAddress: '', deviceId: null } });
+      const i = await api.inventory.save({ data: { name: 'Neu', categoryId: null, subcategoryId: null, manufacturerId: null, model: '', serialNumber: '', description: '', conditionId: null, partStatus: 'stock', purchaseDate: null, purchasePrice: null, supplierContactId: null, warrantyUntil: null, fileIds: [], contactId: null, locationId: null, assignedToUserId: null, responsibleUserId: null, tags: [], notes: '', diskCount: null, sizeGb: 256, osId: null, ipAddress: '', deviceId: null } });
       expect(i.inventoryNumber).toBe('INV-00005');
     });
     it('R12: Rückgabe setzt Komponenten auf Lager', async () => {

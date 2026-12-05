@@ -1,7 +1,6 @@
 import {
   companyNameWithLegalForm,
   contactListName,
-  normalizeLookupLabel,
   formatPostalAddress,
   pickBillingAddress,
   type InventoryDevice,
@@ -14,7 +13,10 @@ import {
 } from '@cmx/contracts';
 import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 import { DateField,
+  ArrowLeftRight,
   Button,
+  Receipt,
+  Undo2,
   Checkbox,
   Dialog,
   EditorHeader,
@@ -40,12 +42,13 @@ import { DateField,
   type ColumnDef,
   type Tone,
 } from '@cmx/core';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
 import { ContactCard, ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
+import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 
@@ -63,6 +66,9 @@ export function InventoryPage() {
   const tab: Tab = (route.params.get('tab') as Tab) ?? 'items';
   const setTab = (t: Tab) => navigate(href('inventory', route.params.get('module') ?? 'business', t === 'items' ? {} : { tab: t }));
   const [lookups, setLookups] = useState(false);
+  // G21: „+“ neben dem Titel legt im aktiven Bereich an (statt rundem Knopf in der Werkzeugleiste)
+  const [addFn, setAddFn] = useState<(() => void) | null>(null);
+  const registerNew = useCallback((fn: (() => void) | null) => setAddFn(() => fn), []);
   const { api } = useApp();
   const mod = route.params.get('module') ?? 'business';
   // Modulübersicht wie CMX One: Bestand, Zuletzt geändert, offene Übergaben
@@ -71,7 +77,13 @@ export function InventoryPage() {
   ]);
   return (
     <div data-testid="page-inventory">
-      <PageHeader title="Inventar" subtitle="Geräte, Komponenten und Übergaben verwalten." iconSlot={overview.menu} />
+      <PageHeader
+        title="Inventar"
+        subtitle="Geräte, Komponenten und Übergaben verwalten."
+        iconSlot={overview.menu}
+        onAdd={addFn ?? undefined}
+        addLabel={tab === 'items' ? 'Inventarteil: neu anlegen' : tab === 'devices' ? 'Gerät: neu anlegen' : 'Ausgabe oder Rückgabe erfassen'}
+      />
       {overview.view}
       <div className="mb-1 flex justify-between items-center gap-2 flex-wrap">
         <Tabs
@@ -89,26 +101,42 @@ export function InventoryPage() {
           Nachschlagetabellen
         </Button>
       </div>
-      <div className="mt-4">{tab === 'items' ? <Items /> : tab === 'devices' ? <Devices /> : <Handovers />}</div>
+      <div className="mt-4">{tab === 'items' ? <Items registerNew={registerNew} /> : tab === 'devices' ? <Devices registerNew={registerNew} /> : <Handovers registerNew={registerNew} />}</div>
       <LookupTablesDialog open={lookups} onClose={() => setLookups(false)} initialType="inventory.category" />
     </div>
   );
 }
 
-function Items() {
+type RegisterNew = (fn: (() => void) | null) => void;
+
+/** G21: Garantiehinweis – abgelaufen bzw. läuft in den nächsten 60 Tagen ab. */
+export function warrantyState(until: string | null, today = todayIso()): 'expired' | 'soon' | null {
+  if (!until) return null;
+  if (until < today) return 'expired';
+  const soon = new Date(`${today}T00:00:00Z`);
+  soon.setUTCDate(soon.getUTCDate() + 60);
+  return until <= soon.toISOString().slice(0, 10) ? 'soon' : null;
+}
+
+function Items({ registerNew }: { registerNew: RegisterNew }) {
   const { api } = useApp();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const label = useLookupLabel();
   const contacts = useContactOptions();
+  const fmt = useFormat();
   const columns: ColumnDef<InventoryItem>[] = [
-    { key: 'inventoryNumber', label: 'Inventarnummer', width: 150, primary: true, render: (i) => i.inventoryNumber },
-    { key: 'name', label: 'Bezeichnung', width: 220, render: (i) => i.name },
-    { key: 'category', label: 'Kategorie', width: 150, render: (i) => label(i.categoryId) },
-    { key: 'serialNumber', label: 'Seriennummer', width: 160, render: (i) => i.serialNumber },
-    { key: 'status', label: 'Status', width: 130, render: (i) => label(i.statusId) },
-    { key: 'partStatus', label: 'Status des Teils', width: 150, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
-    { key: 'contact', label: 'Kontakt', width: 170, filter: 'none', render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
+    { key: 'inventoryNumber', label: 'Inventarnummer', width: 140, primary: true, render: (i) => i.inventoryNumber },
+    { key: 'name', label: 'Bezeichnung', width: 210, render: (i) => i.name },
+    { key: 'category', label: 'Kategorie', width: 140, render: (i) => label(i.categoryId) },
+    { key: 'serialNumber', label: 'Seriennummer', width: 150, render: (i) => i.serialNumber },
+    // G20: Status (fest) und Zustand (pflegbar)
+    { key: 'partStatus', label: 'Status', width: 120, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
+    { key: 'condition', label: 'Zustand', width: 120, render: (i) => label(i.conditionId) },
+    { key: 'contact', label: 'Kontakt', width: 160, filter: 'none', render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
+    { key: 'warrantyUntil', label: 'Garantie bis', width: 140, filter: 'none', defaultVisible: false, render: (i) => { const w = warrantyState(i.warrantyUntil); return i.warrantyUntil ? <span className={w ? 'text-[var(--warning)]' : undefined} title={w === 'expired' ? 'Garantie abgelaufen' : w === 'soon' ? 'Garantie läuft bald ab' : undefined}>{fmt.date(i.warrantyUntil)}</span> : ''; } },
+    { key: 'purchaseDate', label: 'Kaufdatum', width: 120, filter: 'none', defaultVisible: false, render: (i) => fmt.date(i.purchaseDate) },
+    { key: 'supplier', label: 'Lieferant', width: 160, filter: 'none', sortable: false, defaultVisible: false, render: (i) => contacts.find((c) => c.value === i.supplierContactId)?.label ?? '' },
     { key: 'model', label: 'Modell', width: 150, defaultVisible: false, render: (i) => i.model },
     { key: 'ipAddress', label: 'IP-Adresse', width: 150, defaultVisible: false, render: (i) => i.ipAddress },
   ];
@@ -126,6 +154,7 @@ function Items() {
       defaultSort={{ field: 'inventoryNumber', direction: 'asc' }}
       onOpen={(i) => navigate(href(`inventory/${i.id}`, mod))}
       onNew={() => navigate(href('inventory/new', mod))}
+      registerNew={registerNew}
       emptyTitle="Keine Inventareinträge gefunden."
     />
   );
@@ -133,8 +162,7 @@ function Items() {
 
 export function InventoryEditor({ id }: { id: string }) {
   const { api, session, lookups } = useApp();
-  /** Vorgabe „Verfügbar“ (Entscheidung O5), sofern in der Nachschlagetabelle vorhanden. */
-  const defaultStatusId = lookups.find((l) => l.type === 'inventory.status' && l.active && l.normalized === normalizeLookupLabel('Verfügbar'))?.id ?? null;
+  const fmt = useFormat();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -147,8 +175,12 @@ export function InventoryEditor({ id }: { id: string }) {
     serialNumber: '',
     description: '',
     conditionId: null,
-    statusId: defaultStatusId,
     partStatus: 'stock',
+    purchaseDate: null,
+    purchasePrice: null,
+    supplierContactId: null,
+    warrantyUntil: null,
+    fileIds: [],
     contactId: null,
     locationId: null,
     assignedToUserId: null,
@@ -169,6 +201,7 @@ export function InventoryEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  const warranty = warrantyState(d.warrantyUntil);
   const lf = (label: string, type: Parameters<typeof LookupField>[0]['type'], key: keyof InventoryItemInput) => (
     <LookupField label={label} type={type} value={d[key] as string | null} onChange={(v) => set({ [key]: v } as never)} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId={`inv-${String(key)}`} />
   );
@@ -192,7 +225,7 @@ export function InventoryEditor({ id }: { id: string }) {
       <div className="space-y-4 min-w-0">
         <SectionCard title="Stammdaten">
           <FormGrid cols={3}>
-            {/* Anordnung wie Referenz: Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Status des Teils */}
+            {/* Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Inventarnummer (G20) */}
             <TextField label="Bezeichnung" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="inv-name" />
             <TextField label="Seriennummer" value={d.serialNumber} onChange={(v) => set({ serialNumber: v })} disabled={ro} />
             <TextField label="Modell" value={d.model} onChange={(v) => set({ model: v })} disabled={ro} />
@@ -212,11 +245,24 @@ export function InventoryEditor({ id }: { id: string }) {
             />
             <LookupField label="Unterkategorie" type="inventory.subcategory" parentId={d.categoryId} value={d.subcategoryId} onChange={(v) => set({ subcategoryId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="inv-subcategoryId" />
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
-            {lf('Status', 'inventory.status', 'statusId')}
+            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
             {lf('Zustand', 'inventory.condition', 'conditionId')}
-            <SelectField label="Status des Teils" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
+        </SectionCard>
+        {/* G21: Kaufdaten, Lieferant und Garantie mit Hinweis vor Ablauf */}
+        <SectionCard title="Kauf und Garantie" icon={Receipt}>
+          <FormGrid cols={4}>
+            <DateField label="Kaufdatum" value={d.purchaseDate ?? ''} onChange={(v) => set({ purchaseDate: v || null })} disabled={ro} data-testid="inv-purchaseDate" />
+            <NumberField label="Kaufpreis" value={d.purchasePrice} onChange={(v) => set({ purchasePrice: v })} error={ed.fieldErrors.purchasePrice} disabled={ro} data-testid="inv-purchasePrice" />
+            <ContactField label="Lieferant" value={d.supplierContactId} onChange={(v) => set({ supplierContactId: v })} disabled={ro} testId="inv-supplier" />
+            <DateField label="Garantie bis" value={d.warrantyUntil ?? ''} onChange={(v) => set({ warrantyUntil: v || null })} error={ed.fieldErrors.warrantyUntil} disabled={ro} data-testid="inv-warranty" />
+          </FormGrid>
+          {warranty ? (
+            <p role="status" className={`mt-3 text-sm ${warranty === 'expired' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'}`} data-testid="inv-warranty-hint">
+              {warranty === 'expired' ? `Garantie am ${fmt.date(d.warrantyUntil)} abgelaufen.` : `Garantie läuft am ${fmt.date(d.warrantyUntil)} ab.`}
+            </p>
+          ) : null}
         </SectionCard>
         <div className="grid gap-4 lg:grid-cols-2 items-start">
           <SectionCard title="Beschreibung">
@@ -264,6 +310,7 @@ export function InventoryEditor({ id }: { id: string }) {
             </FormGrid>
           </SectionCard>
         </div>
+        {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} onChanged={ed.reload} /> : null}
       </div>
       <div className="space-y-4">
         <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
@@ -274,13 +321,15 @@ export function InventoryEditor({ id }: { id: string }) {
             <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </div>
         </SectionCard>
+        {/* G21: Kaufbeleg, Fotos, Handbücher */}
+        <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
       </div>
       </div>
     </div>
   );
 }
 
-function Devices() {
+function Devices({ registerNew }: { registerNew: RegisterNew }) {
   const { api } = useApp();
   const [edit, setEdit] = useState<InventoryDevice | 'new' | null>(null);
   const [k, setK] = useState(0);
@@ -291,7 +340,7 @@ function Devices() {
   ];
   return (
     <>
-      <ResourceListPage<InventoryDevice> hideHeader backup="devices" listKey="devices" pageKey="inventory" perm="inventory" entity="device" service={api.devices} columns={columns} rowLabel={(d) => d.name} onOpen={(d) => setEdit(d)} onNew={() => setEdit('new')} reloadKey={k} emptyTitle="Noch keine Geräte zusammengestellt." />
+      <ResourceListPage<InventoryDevice> hideHeader backup="devices" listKey="devices" pageKey="inventory" perm="inventory" entity="device" service={api.devices} columns={columns} rowLabel={(d) => d.name} onOpen={(d) => setEdit(d)} onNew={() => setEdit('new')} registerNew={registerNew} reloadKey={k} emptyTitle="Noch keine Geräte zusammengestellt." />
       <DeviceDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
   );
@@ -372,7 +421,7 @@ function DeviceDialog({ value, onNew, onClose, onSaved }: { value: InventoryDevi
   );
 }
 
-function Handovers() {
+function Handovers({ registerNew }: { registerNew: RegisterNew }) {
   const { api } = useApp();
   const fmt = useFormat();
   const userName = useUserName();
@@ -403,6 +452,7 @@ function Handovers() {
         rowLabel={(h) => `${h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'} ${h.actualDate ?? h.plannedDate ?? ''}`}
         onOpen={(h) => setEdit(h)}
         onNew={() => setEdit('new')}
+        registerNew={registerNew}
         reloadKey={k}
         extraRowActions={(h) => [{ key: 'pdf', label: 'Übergabeprotokoll (PDF)', icon: FileText, onAction: () => setPdf(h) }]}
       />
@@ -412,11 +462,11 @@ function Handovers() {
   );
 }
 
-function HandoverDialog({ value, onClose, onSaved, onPdf }: { value: InventoryHandover | 'new' | null; onClose: () => void; onSaved: () => void; onPdf: (h: InventoryHandover) => void }) {
+function HandoverDialog({ value, preset, onClose, onSaved, onPdf }: { value: InventoryHandover | 'new' | null; preset?: Partial<InventoryHandoverInput>; onClose: () => void; onSaved: () => void; onPdf: (h: InventoryHandover) => void }) {
   const { api, session } = useApp();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [devices, setDevices] = useState<InventoryDevice[]>([]);
-  const empty = (): InventoryHandoverInput => ({ kind: 'issue', deviceId: null, itemIds: [], contactId: null, plannedDate: todayIso(), actualDate: null, performedByUserId: session.user.id, accessories: '', note: '' });
+  const empty = (): InventoryHandoverInput => ({ kind: 'issue', deviceId: null, itemIds: [], contactId: null, plannedDate: todayIso(), actualDate: null, performedByUserId: session.user.id, accessories: '', note: '', ...preset });
   const [d, setD] = useState<InventoryHandoverInput>(empty);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -500,6 +550,67 @@ function HandoverDialog({ value, onClose, onSaved, onPdf }: { value: InventoryHa
       <p className="mt-2 text-xs text-[var(--muted)]">Mit dem tatsächlichen Termin wird der Status der Komponenten gesetzt (Ausgabe → verliehen, Rückgabe → Lager). Regel vorläufig, siehe offene Punkte.</p>
       {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
     </Dialog>
+  );
+}
+
+/**
+ * G21: Ausgaben und Rückgaben eines Teils im Editor – an wen, seit wann, Rückgabe – mit „Ausgeben“ bzw.
+ * „Zurücknehmen“ (verliehene Teile). Der Status folgt der Übergabe mit tatsächlichem Termin (O6).
+ */
+function ItemHandoversCard({ item, ro, dirty, onChanged }: { item: InventoryItem; ro: boolean; dirty: boolean; onChanged: () => void }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const contacts = useContactOptions();
+  const [rows, setRows] = useState<InventoryHandover[] | null>(null);
+  const [edit, setEdit] = useState<InventoryHandover | 'new' | null>(null);
+  const [pdf, setPdf] = useState<InventoryHandover | null>(null);
+  const [k, setK] = useState(0);
+  useEffect(() => {
+    api.handovers.list({ page: 1, pageSize: 1000 }).then(
+      (r) => setRows(r.items.filter((h) => h.itemIds.includes(item.id)).sort((a, b) => (b.actualDate ?? b.plannedDate ?? '').localeCompare(a.actualDate ?? a.plannedDate ?? ''))),
+      () => setRows([]),
+    );
+  }, [api, item.id, k]);
+  const lent = item.partStatus === 'lent';
+  const name = (id: string | null) => contacts.find((c) => c.value === id)?.label ?? '–';
+  return (
+    <SectionCard
+      title="Ausgaben & Rückgaben"
+      icon={ArrowLeftRight}
+      actions={
+        ro ? null : (
+          <Button size="sm" icon={lent ? Undo2 : ArrowLeftRight} onPress={() => (dirty ? notify.info('Bitte zuerst speichern', 'Ungespeicherte Änderungen würden sonst mit dem neuen Status kollidieren.') : setEdit('new'))} data-testid="inv-handover">
+            {lent ? 'Zurücknehmen' : 'Ausgeben'}
+          </Button>
+        )
+      }
+    >
+      {!rows ? (
+        <p className="text-sm text-[var(--muted)]">Wird geladen …</p>
+      ) : !rows.length ? (
+        <p className="text-sm text-[var(--muted)]">Noch keine Ausgaben oder Rückgaben.</p>
+      ) : (
+        <ul className="divide-y divide-[var(--separator)] -mx-1" data-testid="inv-handovers">
+          {rows.map((h) => (
+            <li key={h.id} className="flex items-center gap-3 px-1 py-2 text-sm" data-testid="inv-handover-row">
+              <StatusChip tone={h.kind === 'issue' ? 'accent' : 'neutral'}>{h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'}</StatusChip>
+              <button type="button" className="flex-1 min-w-0 truncate text-left hover:underline" onClick={() => setEdit(h)}>
+                {h.kind === 'issue' ? 'an' : 'von'} {name(h.contactId)}
+              </button>
+              <span className="text-[var(--muted)] whitespace-nowrap">{h.actualDate ? fmt.date(h.actualDate) : `geplant ${fmt.date(h.plannedDate)}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <HandoverDialog
+        value={edit}
+        preset={{ kind: lent ? 'return' : 'issue', itemIds: [item.id], contactId: lent ? item.contactId : null, actualDate: todayIso() }}
+        onClose={() => setEdit(null)}
+        onSaved={() => (setEdit(null), setK((x) => x + 1), onChanged())}
+        onPdf={(h) => setPdf(h)}
+      />
+      <HandoverPdf handover={pdf} onClose={() => setPdf(null)} />
+    </SectionCard>
   );
 }
 

@@ -1248,8 +1248,12 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   const url = page.url();
+  // G13: Notizen ist in der Artikelliste nur noch optional – die Beschreibung erscheint nach dem Einblenden als Text
   await page.goto('/#/articles?module=business');
   await waitList(page);
+  await page.getByTestId('tb-columns').click();
+  await page.getByTestId('column-config').getByTestId('colcfg-notes').getByText('Notizen').click();
+  await page.getByTestId('column-config-save').click();
   await expect(page.getByTestId('row').first()).toContainText('Wichtig');
   await page.goto(url);
   await expect(page.getByTestId('article-description').locator('strong').first()).toHaveText('Wichtig');

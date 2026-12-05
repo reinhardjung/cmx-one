@@ -30,7 +30,7 @@ import {
   type LucideIcon,
   useIsNarrow,
 } from '@cmx/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
@@ -80,6 +80,11 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   hideToolbar?: boolean;
   /** Seitenkopf unterdrücken, wenn die Liste in eine Seite mit eigenem Kopf eingebettet ist. */
   hideHeader?: boolean;
+  /**
+   * G21: Bei hideHeader „+“ neben dem Titel der umgebenden Seite statt rundem Knopf in der Werkzeugleiste – die Liste
+   * meldet ihre Anlegen-Aktion (oder null ohne Schreibrecht) an die Seite. Muss eine stabile Funktion sein.
+   */
+  registerNew?: (fn: (() => void) | null) => void;
   /** Zusätzliche Ansichten im Umschalter (Kanban, Zeitleiste) – gleiche Seite, gleiche Filter. */
   views?: ListExtraView[];
   /** Links in der Werkzeugleiste, z. B. Schalter „Nur meine“. */
@@ -148,6 +153,15 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
   const write = can(`${p.perm}.write`);
   const del = can(`${p.perm}.delete`);
+  const newRef = useRef(p.onNew);
+  newRef.current = p.onNew;
+  const { registerNew } = p;
+  const canNew = write && !!p.onNew;
+  useEffect(() => {
+    if (!registerNew) return;
+    registerNew(canNew ? () => newRef.current?.() : null);
+    return () => registerNew(null);
+  }, [registerNew, canNew]);
 
   const rowActions = (r: T): MenuAction[] => [
     ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
@@ -218,7 +232,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
           {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
-          {p.hideHeader && p.onNew && write ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
+          {p.hideHeader && p.onNew && write && !registerNew ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
           {activeFilterKeys.length > 1 ? (
             <Button
               size="sm"

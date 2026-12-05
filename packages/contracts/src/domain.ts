@@ -35,8 +35,6 @@ export const LOOKUP_TYPES = {
   'inventory.condition': 'Zustände',
   'inventory.os': 'Betriebssysteme',
   'inventory.location': 'Standorte',
-  /** Entscheidung O5 (27.11.2026): pflegbarer Inventarstatus, Vorgabe „Verfügbar“. */
-  'inventory.status': 'Inventarstatus',
   'inventory.tag': 'Inventar-Tags',
   'file.tag': 'Datei-Tags',
   /** 6.4 DMS wie Altversion CMX Files (Metadaten „Dokumenttyp“) */
@@ -519,11 +517,17 @@ export interface InventoryItem extends RecordMeta {
   model: string;
   serialNumber: string;
   description: string;
+  /** G20: „Zustand“ (pflegbar, z. B. Gut). */
   conditionId: Id | null;
-  /** „Status“ (pflegbare Nachschlagetabelle inventory.status, Entscheidung O5). */
-  statusId: Id | null;
-  /** „Status des Teils“ (fest, R11). */
+  /** G20: „Status“ (fest, R11: Lager, verliehen, gestohlen, defekt; Übergänge nach O6). */
   partStatus: InventoryPartStatus;
+  /** G21: Kaufdaten, Lieferant (Kontakt) und Garantie */
+  purchaseDate: IsoDate | null;
+  purchasePrice: number | null;
+  supplierContactId: Id | null;
+  warrantyUntil: IsoDate | null;
+  /** G21: Kaufbeleg, Fotos, Handbücher */
+  fileIds: Id[];
   contactId: Id | null;
   locationId: Id | null;
   assignedToUserId: Id | null;
