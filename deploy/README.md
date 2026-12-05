@@ -170,8 +170,7 @@ sie in der Container-Registry des Projekts ab (`registry.gitlab.com/cmx-one/base
 Der Tag muss zur Version in `package.json` passen, sonst bricht der Lauf ab. Neue Version veröffentlichen:
 
 ```sh
-npm version 1.2.0 --no-git-tag-version   # package.json anheben, committen
-git tag v1.2.0 && git push origin main v1.2.0
+npm run release 1.2.0   # prüft Stand und Nummer, fragt nach, setzt Version, committet, taggt v1.2.0, pusht
 ```
 
 Auf dem Server in `deploy/.env`:

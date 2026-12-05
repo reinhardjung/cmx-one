@@ -26,7 +26,8 @@
     "db:down": "scripts/dev-db.sh down",
     "test:server": "vitest run -c vitest.server.config.ts",
     "test:e2e:backend": "playwright test -c playwright.backend.config.ts",
-    "test:e2e:oidc": "playwright test -c playwright.oidc.config.ts"
+    "test:e2e:oidc": "playwright test -c playwright.oidc.config.ts",
+    "release": "scripts/release.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
