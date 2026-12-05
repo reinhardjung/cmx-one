@@ -187,6 +187,21 @@ fi
 version="${version#v}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Ungültige Version: $version"
 
+# Direkt nach einem Release baut GitLab die Abbilder noch (ca. 2–3 Minuten): bis zu 15 Minuten darauf warten
+image_ready() {  # image_ready <abbild> – Manifest der Version in der Registry vorhanden?
+  local t; t="$(curl -fsS "$GITLAB/jwt/auth?service=container_registry&scope=repository:$PROJECT/$1:pull" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')" || return 1
+  curl -fsSI -o /dev/null -H "Authorization: Bearer $t" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+    "https://${REGISTRY%%/*}/v2/$PROJECT/$1/manifests/$version"
+}
+for i in $(seq 1 45); do
+  if image_ready app && image_ready web; then break; fi
+  (( i == 45 )) && die "Abbilder für Version $version sind nicht in der Registry (Pipeline in GitLab prüfen)."
+  (( i == 1 )) && warn "Abbilder für $version werden noch gebaut – warte (höchstens 15 Minuten) …"
+  sleep 20
+done
+
 fetch() {  # fetch <pfad im Repository> <ziel> – Ordner aus dem Archiv der Version holen
   local tmp; tmp="$(mktemp -d)"
   curl -fsSL "$GITLAB/api/v4/projects/${PROJECT/\//%2F}/repository/archive.tar.gz?sha=v$version&path=$1" | tar -xz -C "$tmp" \
