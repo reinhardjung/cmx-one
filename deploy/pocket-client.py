@@ -158,7 +158,7 @@ def main():
 
 
 def upload_branding(api, folder):
-    """Standardlogo (hell/dunkel) und Anmeldebild (Bahnhof: 2 s aus, dann an) in Pocket ID setzen."""
+    """Standardlogo (hell/dunkel), Anmeldebild (Bahnhof: 2 s aus, dann an) und Standard-Avatar in Pocket ID setzen."""
     base = Path(folder)
     logo = base / 'cmx-logo.png'
     # animiertes Anmeldebild (deploy/branding.sh), sonst das beleuchtete Standbild
@@ -171,6 +171,11 @@ def upload_branding(api, folder):
     if login.is_file():
         api.upload('/application-images/background', login)
         print('Anmeldebild gesetzt.')
+    avatar = base / 'pocket-id' / 'avatar.png'
+    if avatar.is_file():
+        # Standard-Profilbild für alle Benutzer ohne eigenes Bild (statt Initialen)
+        api.upload('/application-images/default-profile-picture', avatar)
+        print('Standard-Avatar gesetzt.')
     elif (base / 'pocket-id').is_dir():
         print('Kein Anmeldebild in assets/branding/pocket-id – Pocket ID zeigt sein Standardbild.')
 

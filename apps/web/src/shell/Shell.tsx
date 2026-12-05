@@ -246,9 +246,17 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
         <div className="border-t border-[var(--border)] pt-3 flex items-center justify-between gap-2 px-1" data-testid="user-card">
           {/* Name und Rolle nur als Tooltip am Avatar (Entscheid 04.12.2026) */}
           <HoverHint label={`${session.user.displayName} · ${roleText}`}>
-            <span className="size-8 shrink-0 rounded-full bg-[var(--cmx-icon-tile)] text-[var(--accent)] grid place-items-center text-sm font-semibold" aria-hidden data-testid="user-avatar">
-              {session.user.displayName.slice(0, 1)}
-            </span>
+            {/* Standard-Avatar der Installation (public/avatar.png, aus assets/branding/pocket-id/avatar.png) */}
+            <img
+              src={`${import.meta.env.BASE_URL}avatar.png`}
+              width={32}
+              height={32}
+              alt=""
+              aria-hidden
+              draggable={false}
+              className="size-8 shrink-0 rounded-full object-cover bg-[var(--cmx-icon-tile)] select-none"
+              data-testid="user-avatar"
+            />
           </HoverHint>
           <IconButton icon={LogOut} label="Abmelden" size="sm" onPress={() => void api.auth.logout().then(() => window.location.reload())} data-testid="logout" />
         </div>
