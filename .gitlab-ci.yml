@@ -6,6 +6,9 @@ stages: [release]
 
 release-images:
   stage: release
+  # GitLab-eigene Runner (privilegiert, Docker-in-Docker möglich). Der eigene Runner „my-home-cmxone“ läuft
+  # bewusst nicht privilegiert; dort startet Docker-in-Docker nicht.
+  tags: [saas-linux-small-amd64]
   image: docker:27
   services: [docker:27-dind]
   variables:
