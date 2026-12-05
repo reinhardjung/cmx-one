@@ -21,7 +21,7 @@ services:
     networks: [internal]
 
   app:
-    image: cmx-one-app:${CMX_TAG:-latest}
+    image: ${CMX_REGISTRY:-cmx-one-}app:${CMX_TAG:-latest}
     build: { context: .., dockerfile: deploy/Dockerfile, target: app }
     restart: unless-stopped
     env_file: .env
@@ -37,7 +37,7 @@ services:
     networks: [internal]
 
   web:
-    image: cmx-one-web:${CMX_TAG:-latest}
+    image: ${CMX_REGISTRY:-cmx-one-}web:${CMX_TAG:-latest}
     build: { context: .., dockerfile: deploy/Dockerfile, target: web }
     restart: unless-stopped
     environment:

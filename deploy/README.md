@@ -163,7 +163,44 @@ python3 deploy/pocket-client.py --pocket http://127.0.0.1:1411 --origin https://
 Legt den Client an bzw. gleicht ihn ab, gibt die Gruppen frei und speichert das Client-Secret nur in
 `deploy/secrets/oidc_client_secret`. Ein vorhandenes Secret wird nicht rotiert.
 
+## Release-Betrieb (fertige Abbilder statt Bauen auf dem Server)
+
+Bei jedem Git-Tag `vX.Y.Z` baut GitLab CI (`.gitlab-ci.yml`) die Abbilder `app`, `web` und `backup` und legt
+sie in der Container-Registry des Projekts ab (`registry.gitlab.com/cmx-one/base/<abbild>:X.Y.Z` und `:latest`).
+Der Tag muss zur Version in `package.json` passen, sonst bricht der Lauf ab. Neue Version veröffentlichen:
+
+```sh
+npm version 1.2.0 --no-git-tag-version   # package.json anheben, committen
+git tag v1.2.0 && git push origin main v1.2.0
+```
+
+Auf dem Server in `deploy/.env`:
+
+```sh
+CMX_REGISTRY=registry.gitlab.com/cmx-one/base/
+CMX_VERSION=1.2.0
+```
+
+Dann lädt `deploy/cmx.sh up` die Abbilder dieser Version, statt sie zu bauen. Ohne die beiden Werte bleibt
+alles wie bisher (Bauen aus dem Quellcode). Die Abbilder enthalten keine Secrets; für öffentliches Laden ohne
+Anmeldung muss das GitLab-Projekt öffentlich sein (Einstellungen → Allgemein → Sichtbarkeit, Container-Registry
+„Alle mit Zugriff“).
+
 ## Aktualisieren
+
+Release-Betrieb:
+
+```sh
+deploy/cmx.sh update 1.3.0
+```
+
+Ablauf: neue Abbilder laden (fehlen sie, bricht das Update ab, ohne etwas zu verändern) → Sicherung →
+Betriebsdateien `deploy/` auf den Tag `v1.3.0` (mit git per `checkout`, sonst Archiv von GitLab; `.env`,
+`secrets/` und `backups/` bleiben unberührt) → starten und auf gesunde Container warten. Startet die neue
+Version nicht sauber, stellt `update` die vorherige Version wieder her und nennt die Sicherung für `restore`,
+falls Migrationen die Datenbank schon umgestellt haben.
+
+Entwicklungsbetrieb (Bauen aus dem Quellcode):
 
 ```sh
 cd /opt/cmx-one && deploy/cmx.sh backup && git pull && deploy/cmx.sh up

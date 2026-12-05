@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # CMX One Next – Betrieb auf dem VPS (Phase 7).
 #   init              Secrets erzeugen (DB-Passwort, Instanzschlüssel), .env aus Vorlage anlegen
-#   up                Abbilder bauen und starten (Migrationen laufen beim Start der App)
+#   up                Abbilder bauen und starten (Migrationen laufen beim Start der App);
+#                     im Release-Betrieb (CMX_REGISTRY + CMX_VERSION) fertige Abbilder laden statt bauen
+#   update <version>  (Release-Betrieb) Sicherung, neue Version laden und starten; bei Fehler zurück
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
 #   logs [dienst]     Protokolle folgen
@@ -20,7 +22,8 @@ cd "$(dirname "$0")"
 
 compose() {
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
-  export CMX_TAG="${CMX_TAG:-$(version)}"
+  # im Release-Betrieb immer genau die Version aus deploy/.env (auch nach exec aus update/_finish-update)
+  if release_mode; then export CMX_TAG="$(version)"; else export CMX_TAG="${CMX_TAG:-$(version)}"; fi
   local files=(-f compose.yaml)
   if [[ "${CMX_TLS:-0}" == "1" ]]; then files+=(-f compose.tls.yaml); fi
   if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.pocketid.yaml); fi
@@ -44,8 +47,37 @@ compose() {
   docker compose "${files[@]}" "$@"
 }
 
-# Version: git-Stand, sonst VERSION-Datei des ausgelieferten Pakets
-version() { git rev-parse --short HEAD 2>/dev/null || cat ../VERSION 2>/dev/null || echo latest; }
+# Version: im Release-Betrieb CMX_VERSION, sonst git-Stand, sonst VERSION-Datei des ausgelieferten Pakets
+version() {
+  if [[ -n "${CMX_VERSION:-}" ]]; then echo "$CMX_VERSION"; return; fi
+  git rev-parse --short HEAD 2>/dev/null || cat ../VERSION 2>/dev/null || echo latest
+}
+
+# Release-Betrieb: fertige Abbilder aus der Registry (CMX_REGISTRY, z. B. registry.gitlab.com/cmx-one/base/)
+release_mode() { [[ -n "${CMX_REGISTRY:-}" ]]; }
+
+# Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
+set_env() {
+  if grep -q "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
+  else printf '%s=%s\n' "$1" "$2" >> .env; fi
+}
+
+# Betriebsdateien (deploy/) auf den Stand von Version $1 bringen: mit git per Tag, sonst Archiv aus GitLab.
+# deploy/.env, deploy/secrets und deploy/backups sind nicht im Repository und bleiben unberührt.
+fetch_deploy() {
+  local tag="v$1"
+  if git -C .. rev-parse --git-dir >/dev/null 2>&1; then
+    git -C .. fetch --quiet --tags origin || { echo "git fetch fehlgeschlagen." >&2; return 1; }
+    git -C .. -c advice.detachedHead=false checkout --quiet "$tag" || { echo "git checkout $tag fehlgeschlagen." >&2; return 1; }
+  else
+    local base="${CMX_RELEASE_ARCHIVE:-https://gitlab.com/cmx-one/base/-/archive}"
+    local tmp; tmp="$(mktemp)"
+    curl -fsSL -o "$tmp" "$base/$tag/base-$tag.tar.gz?path=deploy" || { rm -f "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
+    tar -xzf "$tmp" --strip-components=2 -C . --exclude='*/deploy/.env' --exclude='*/deploy/secrets' --exclude='*/deploy/backups' || { rm -f "$tmp"; echo "Archiv für $tag beschädigt." >&2; return 1; }
+    rm -f "$tmp"
+    echo "$1" > ../VERSION
+  fi
+}
 
 load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
@@ -61,6 +93,9 @@ tar_volume_in() { docker run --rm -i -v "$1:/d" "${CMX_DB_IMAGE:-postgres:16-alp
 
 need_env() {
   [[ -f .env ]] || { echo "deploy/.env fehlt – zuerst: deploy/cmx.sh init" >&2; exit 1; }
+  if release_mode && [[ ! "${CMX_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Release-Betrieb: CMX_VERSION in deploy/.env fehlt oder ist ungültig (z. B. 1.0.0)." >&2; exit 1
+  fi
   for f in db_password database_url instance_key; do
     [[ -s secrets/$f ]] || { echo "Secret secrets/$f fehlt oder ist leer." >&2; exit 1; }
   done
@@ -107,12 +142,59 @@ case "${1:-}" in
       docker network create "$CMX_PROXY_NETWORK" >/dev/null
       echo "Docker-Netz $CMX_PROXY_NETWORK angelegt – den Proxy-Container damit verbinden."
     fi
-    CMX_TAG="$(version)" compose up -d --build
+    if release_mode; then
+      CMX_TAG="$(version)" compose pull
+      CMX_TAG="$(version)" compose up -d --no-build
+    else
+      CMX_TAG="$(version)" compose up -d --build
+    fi
     compose ps
+    ;;
+  update)
+    load_env
+    release_mode || { echo "update nur im Release-Betrieb (CMX_REGISTRY und CMX_VERSION in deploy/.env). Sonst: git pull && deploy/cmx.sh up" >&2; exit 1; }
+    need_env
+    new="${2:?Version angeben, z. B.: deploy/cmx.sh update 1.2.0}"; new="${new#v}"
+    [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Version: $new (erwartet z. B. 1.2.0)" >&2; exit 1; }
+    old="$CMX_VERSION"
+    [[ "$new" != "$old" ]] || { echo "Version $new läuft bereits."; exit 0; }
+    # 1. neue Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
+    imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
+    for i in "${imgs[@]}"; do docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – Update abgebrochen, nichts verändert." >&2; exit 1; }; done
+    # 2. Sicherung des laufenden Stands
+    bak="$("$PWD/cmx.sh" backup | sed -n 's/^Sicherung: \(.*\) (.*)$/\1/p')"
+    [[ -n "$bak" && -f "$bak" ]] || { echo "Sicherung fehlgeschlagen – Update abgebrochen, nichts verändert." >&2; exit 1; }
+    [[ "$bak" = /* ]] || bak="$PWD/${bak#./}"
+    # 3. Betriebsdateien und Version umstellen, dann mit dem neuen cmx.sh weitermachen
+    fetch_deploy "$new" || { echo "Update abgebrochen, Version $old läuft weiter." >&2; exit 1; }
+    set_env CMX_VERSION "$new"
+    exec "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
+    ;;
+  _finish-update)
+    load_env; need_env
+    old="${2:?}"; new="${3:?}"; bak="${4:?}"
+    if compose up -d --no-build --wait; then
+      compose ps
+      echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
+    else
+      echo "Version $new startet nicht sauber – zurück auf $old." >&2
+      fetch_deploy "$old" || echo "WARNUNG: Betriebsdateien von $old nicht wiederhergestellt." >&2
+      set_env CMX_VERSION "$old"
+      exec "$PWD/cmx.sh" _rollback "$old" "$bak"
+    fi
+    ;;
+  _rollback)
+    load_env; need_env
+    compose up -d --no-build --wait || true
+    compose ps
+    echo "Zurück auf Version ${2:?}. Hat die neue Version die Datenbank schon umgestellt, Sicherung zurückspielen:" >&2
+    echo "  deploy/cmx.sh restore ${3:?}" >&2
+    exit 1
     ;;
   down) load_env; compose down ;;
   status)
     load_env
+    echo "Version: $(version)$(release_mode && echo " (Release-Abbilder aus ${CMX_REGISTRY})")"
     compose ps
     curl -fsS "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" && echo || echo "Gesundheitsprüfung über Web fehlgeschlagen" >&2
     ;;
@@ -343,7 +425,7 @@ PY
     echo "  CMX_AI_MODEL_DIGEST=$digest"
     ;;
   *)
-    sed -n '2,18p' "$0"
+    sed -n '2,20p' "$0"
     exit 1
     ;;
 esac

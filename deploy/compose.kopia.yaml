@@ -2,7 +2,7 @@
 # Er arbeitet Aufträge aus der Datenbank ab (Einstellungen und Start unter Backup in CMX), liest die Dateiablage nur und
 # sichert verschlüsselt in das eigene S3. Wiederherstellung: deploy/cmx.sh kopia-restore <lauf|latest>.
 x-backup: &backup
-  image: cmx-one-backup:${CMX_TAG:-latest}
+  image: ${CMX_REGISTRY:-cmx-one-}backup:${CMX_TAG:-latest}
   env_file: .env
   environment:
     CMX_DATABASE_URL_FILE: /run/secrets/database_url
