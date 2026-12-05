@@ -17,6 +17,8 @@ set -euo pipefail
 # (sonst könnten Unterprozesse den Rest des Skripts von stdin wegessen). Eingaben kommen von /dev/tty.
 main() {
 exec </dev/null
+set -E
+trap 'echo "${red:-}✗ Abbruch in Zeile $LINENO: $BASH_COMMAND${off:-}" >&2' ERR
 
 PROJECT="cmx-one/base"
 GITLAB="https://gitlab.com"
@@ -128,7 +130,9 @@ APT::Periodic::Unattended-Upgrade "1";
 CFG
 ok "Automatische Sicherheitsupdates aktiv"
 
-ssh_port="$(sshd -T 2>/dev/null | awk '/^port / {print $2; exit}')"; ssh_port="${ssh_port:-22}"
+# Ubuntu 24.04 startet SSH per Socket: /run/sshd fehlt dann, und "sshd -T/-t" bricht ohne es ab
+mkdir -p /run/sshd
+ssh_port="$({ sshd -T 2>/dev/null || true; } | awk '/^port / {print $2; exit}')"; ssh_port="${ssh_port:-22}"
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
 ufw allow "$ssh_port/tcp" >/dev/null
