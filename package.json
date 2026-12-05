@@ -1,8 +1,8 @@
 {
   "name": "cmx-one",
   "private": true,
-  "version": "0.1.0",
-  "description": "CMX One \u2013 Die Arbeitswelt aus der Cloud. Open Source. Datensouver\u00e4n. Unabh\u00e4ngig.",
+  "version": "0.1.1",
+  "description": "CMX One – Die Arbeitswelt aus der Cloud. Open Source. Datensouverän. Unabhängig.",
   "license": "UNLICENSED",
   "type": "module",
   "workspaces": [
