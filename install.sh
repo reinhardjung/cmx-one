@@ -76,8 +76,10 @@ else
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron >/dev/null
+# Frische VPS führen beim ersten Start oft selbst Updates aus: bis zu 10 Minuten auf die apt-Sperre warten
+apt() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+apt update -qq
+apt install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron >/dev/null
 ok "Grundpakete installiert"
 
 # ---------------------------------------------------------------------------------------------------------
@@ -163,8 +165,8 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
     > /etc/apt/sources.list.d/docker.list
-  apt-get update -qq
-  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+  apt update -qq
+  apt install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
   systemctl enable --now docker >/dev/null 2>&1
 fi
 ok "$(docker --version), Compose $(docker compose version --short)"
