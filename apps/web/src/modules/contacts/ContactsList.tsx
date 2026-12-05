@@ -13,9 +13,10 @@ import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
 import { AddressBookFilter } from './AddressBooks';
 
 
+/** G11: allgemeine Kontaktdaten der Organisation vor denen des Standard-Ansprechpartners. */
 export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
-  return p?.channels.find((ch) => types.includes(ch.type))?.value ?? '';
+  return [...(c.channels ?? []), ...(p?.channels ?? [])].find((ch) => types.includes(ch.type) && ch.value.trim())?.value ?? '';
 };
 
 const STATUS_TONE: Record<ContactStatus, 'success' | 'neutral' | 'warning' | 'danger'> = { active: 'success', inactive: 'neutral', pause: 'warning', stop: 'danger', blocked: 'danger' };
@@ -48,9 +49,10 @@ export function ContactsList() {
       width: 240,
       primary: true,
       render: (c) => (
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
           {c.kind === 'organization' ? <Building2 size={14} className="text-[var(--muted)]" aria-label="Organisation" /> : null}
-          {contactListName(c)}
+          {/* G10: Name ohne Umbruch; Abzeichen rücken bei Platzmangel in die nächste Zeile */}
+          <span className="whitespace-nowrap">{contactListName(c)}</span>
           {c.isMe ? <StatusChip tone="accent">Das bin ich</StatusChip> : null}
           {c.isOwnCompany ? <StatusChip tone="accent">Belegaussteller</StatusChip> : null}
           {c.status !== 'active' && c.status !== 'inactive' ? <StatusChip tone={STATUS_TONE[c.status]}>{CONTACT_STATUS[c.status].label}</StatusChip> : null}

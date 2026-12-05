@@ -1,4 +1,4 @@
-import { defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   Archive,
   Box,
@@ -55,20 +55,23 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
   const columns: ColumnDef<Article>[] = [
+    // G13: Standardspalten Name, Nummer, Kategorie, VK mit Währung, Einheit, Status (Werte der Standardvariante)
     { key: 'title', label: 'Name', width: 220, primary: true, render: (a) => a.title },
-    { key: 'number', label: 'Artikelnummer', width: 150, render: (a) => a.number || a.variants[0]?.number || '' },
+    { key: 'number', label: 'Nummer', width: 130, render: (a) => a.number || a.variants[0]?.number || '' },
     { key: 'category', label: 'Kategorie', width: 160, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
-    { key: 'notes', label: 'Notizen', width: 280, render: (a) => <span className="line-clamp-1">{richTextToPlain(a.description)}</span> },
+    { key: 'price', label: 'Verkaufspreis', width: 140, filter: 'none', sortable: false, render: (a) => { const v = defaultVariant(a)?.salesPrice; return v == null ? '–' : `${a.currency} ${money(v)}`; } },
+    { key: 'unit', label: 'Einheit', width: 110, filter: 'none', sortable: false, render: (a) => lookupLabel(defaultVariant(a)?.unitId) },
+    { key: 'status', label: 'Status', width: 170, filter: 'none', sortable: false, render: (a) => { if (!a.active) return <StatusChip tone="neutral">Inaktiv</StatusChip>; const st = VARIANT_STATUS.find((x) => x.value === defaultVariant(a)?.status); return st ? <StatusChip tone={st.tone}>{st.label}</StatusChip> : '–'; } },
+    { key: 'notes', label: 'Notizen', width: 280, defaultVisible: false, render: (a) => <span className="line-clamp-1">{richTextToPlain(a.description)}</span> },
     { key: 'kind', label: 'Art', width: 130, defaultVisible: false, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
     { key: 'brand', label: 'Marke', width: 150, defaultVisible: false, render: (a) => lookupLabel(a.brandId) },
     { key: 'supplier', label: 'Lieferant', width: 200, defaultVisible: false, render: (a) => supplierNames(a) },
     // Altversion: Preisspalten der Standardvariante (SK = EK + Aufwand, DB = VK − SK)
-    { key: 'purchase', label: 'EK', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'price', label: 'VK', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
-    { key: 'cost', label: 'Kosten', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
+    { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
+    { key: 'cost', label: 'Selbstkosten', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
     { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
-    { key: 'margin', label: 'Marge', width: 100, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
+    { key: 'margin', label: 'Marge in %', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
     { key: 'shop', label: 'Online-Shop', width: 120, filter: 'none', sortable: false, defaultVisible: !!shopOnly, render: (a) => (a.variants.some((v) => v.onlineShop) ? <StatusChip tone="success">im Shop</StatusChip> : '–') },
   ];
   return (
@@ -126,6 +129,7 @@ export function ArticleEditor({ id }: { id: string }) {
     description: '',
     kind: 'product',
     currency: moduleDefaultCurrency(settings, 'articles'),
+    vatPercent: null,
     active: true,
     imageFileId: null,
     categoryIds: [],
@@ -213,13 +217,13 @@ export function ArticleEditor({ id }: { id: string }) {
                     <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" />
                     <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" />
                     <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
-                    <NumberField label="EK" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
+                    {/* G13: Kürzel ausgeschrieben; Altversion: SK = EK + Aufwand, DB = VK − SK, Marge in % vom VK – berechnet, nicht erfasst */}
+                    <NumberField label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
-                    <NumberField label="VK" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
-                    {/* Altversion: SK = EK + Aufwand, DB = VK − SK, Marge in % vom VK – berechnet, nicht erfasst */}
-                    <TextField label="SK" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
-                    <TextField label="DB" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
-                    <TextField label="Marge" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
+                    <NumberField label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
+                    <TextField label="Selbstkosten (SK)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly hint="Einkaufspreis + Aufwand" data-testid="variant-sk" />
+                    <TextField label="Deckungsbeitrag (DB)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly hint="Verkaufspreis − Selbstkosten" data-testid="variant-db" />
+                    <TextField label="Marge in %" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly hint="Deckungsbeitrag in % vom Verkaufspreis" data-testid="variant-margin" />
                   </FormGrid>
                   <SelectField
                     label="Status"
@@ -280,10 +284,16 @@ export function ArticleEditor({ id }: { id: string }) {
                   { value: 'service', label: 'Dienstleistung' },
                 ]}
               />
-              <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} isDisabled={ro} />
+              <div className="space-y-3">
+                <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} isDisabled={ro} />
+                {/* G13: Standard-MWST-Satz, in Belegpositionen übernommen und dort änderbar */}
+                <NumberField label="MWST-Satz %" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} list="dl-article-vat" placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} data-testid="field-article-vat" />
+                <datalist id="dl-article-vat">{lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)).map((n) => <option key={n} value={n} />)}</datalist>
+              </div>
             </div>
-            <div className="mt-3">
-              <Checkbox label="Aktiv" checked={d.active} onChange={(v) => set({ active: v })} isDisabled={ro} />
+            {/* G13: „Aktiv“ optisch getrennt von Produkt/Dienstleistung */}
+            <div className="mt-4 pt-3 border-t border-[var(--separator)]">
+              <Checkbox label="Aktiv (in Belegen und im Shop auswählbar)" checked={d.active} onChange={(v) => set({ active: v })} isDisabled={ro} data-testid="field-article-active" />
             </div>
           </SectionCard>
           <SectionCard title="Klassifikation">

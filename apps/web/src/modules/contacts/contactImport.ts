@@ -194,7 +194,9 @@ export function csvRowToDraft(row: string[], map: CsvTarget[], ctx: { userId: st
   if (v.fax) channels.push(channel('fax', v.fax, 'Geschäftlich', true));
   if (v.website) channels.push(channel('website', v.website, 'Geschäftlich', true));
   const salutationId = v.salutation ? resolve('contact.salutation', v.salutation) : null;
-  if (channels.length || first || last || v.jobTitle || v.department || salutationId || v.birthday) {
+  // G11: bei Organisationen sind E-Mail/Telefon/Website allgemeine Kontaktdaten der Organisation
+  if (isOrg) input.channels = channels;
+  if ((!isOrg && channels.length) || first || last || v.jobTitle || v.department || salutationId || v.birthday) {
     input.persons = [
       person({
         firstName: first,
@@ -203,7 +205,7 @@ export function csvRowToDraft(row: string[], map: CsvTarget[], ctx: { userId: st
         jobTitle: v.jobTitle ?? '',
         department: v.department ?? '',
         birthday: v.birthday ? parseDate(v.birthday) : null,
-        channels,
+        channels: isOrg ? [] : channels,
       }),
     ];
   }
@@ -241,18 +243,24 @@ function importedToDraft(c: ImportedVCardContact, ctx: { userId: string; lookups
     seen.add(ch.type);
     return channel(ch.type, ch.value, ch.label ?? '', isDefault);
   });
-  input.persons = [
-    person({
-      firstName: c.firstName,
-      lastName: c.lastName,
-      salutationId: c.salutation ? resolve('contact.salutation', c.salutation) : null,
-      jobTitle: c.jobTitle,
-      department: c.department,
-      role: c.role,
-      birthday: c.birthday,
-      channels,
-    }),
-  ];
+  const isOrg = c.kind === 'organization';
+  if (isOrg) input.channels = channels; // G11
+  const personData = !!(c.firstName || c.lastName || c.salutation || c.jobTitle || c.department || c.role || c.birthday);
+  input.persons =
+    !isOrg || personData
+      ? [
+          person({
+            firstName: c.firstName,
+            lastName: c.lastName,
+            salutationId: c.salutation ? resolve('contact.salutation', c.salutation) : null,
+            jobTitle: c.jobTitle,
+            department: c.department,
+            role: c.role,
+            birthday: c.birthday,
+            channels: isOrg ? [] : channels,
+          }),
+        ]
+      : [];
   input.addresses = c.addresses.map((a, i) => address({ ...a, isDefault: i === 0, countryCode: a.countryCode || ctx.defaultCountry }, ctx.defaultCountry));
   input.categoryIds = c.categories.map((x) => resolve('contact.category', x)).filter((x): x is string => !!x);
   return { input, pending, photo: c.photo, name: c.displayName, email: c.channels.find((x) => x.type === 'email')?.value ?? '' };

@@ -121,6 +121,15 @@ export interface ContactPerson {
   channels: CommunicationChannel[];
 }
 
+/**
+ * Alle Kanäle eines Kontakts in Vorrangreihenfolge: allgemeine Kontaktdaten der Organisation (G11), danach die der
+ * Ansprechpartner (Standard zuerst), jeweils Standardkanal zuerst.
+ */
+export function contactChannels(c: { channels?: CommunicationChannel[]; persons?: ContactPerson[] }): CommunicationChannel[] {
+  const byDefault = <T extends { isDefault: boolean }>(xs: T[]) => [...xs].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  return [...byDefault(c.channels ?? []), ...byDefault(c.persons ?? []).flatMap((p) => byDefault(p.channels))];
+}
+
 export type AddressKind = 'business' | 'billing' | 'delivery' | 'private' | 'other';
 
 export interface Address {
@@ -208,6 +217,8 @@ export interface Contact extends RecordMeta {
   photoFileId: Id | null;
   /** Organisation einer Person (Listenspalte „Organisation“). */
   organizationId: Id | null;
+  /** G11: allgemeine Kontaktdaten der Organisation (Haupttelefon, allgemeine E-Mail …); bei Personen leer. */
+  channels: CommunicationChannel[];
   persons: ContactPerson[];
   addresses: Address[];
   relations: ContactRelation[];
@@ -277,6 +288,8 @@ export interface Article extends RecordMeta {
   description: string;
   kind: ArticleKind;
   currency: string;
+  /** G13: Standard-MWST-Satz in %; wird in Belegpositionen übernommen (dort änderbar). null = Standardsatz der Belege. */
+  vatPercent: number | null;
   active: boolean;
   imageFileId: Id | null;
   categoryIds: Id[];

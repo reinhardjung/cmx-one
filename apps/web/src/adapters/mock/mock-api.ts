@@ -106,6 +106,7 @@ import {
   LOOKUP_TYPES,
   can,
   contactListName,
+  contactChannels,
   normalizeLookupLabel,
   parsePublicSshKey,
   permissionsForRole,
@@ -835,10 +836,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return norm(contactListName(c));
         case 'organization':
           return norm(c.kind === 'person' ? contactName(st, c.organizationId) : '');
-        case 'email':
-          return norm(p?.channels.find((ch) => ch.type === 'email')?.value);
+        case 'email': // G11: allgemeine Kontaktdaten der Organisation zuerst
+          return norm([...(c.channels ?? []), ...(p?.channels ?? [])].find((ch) => ch.type === 'email' && ch.value.trim())?.value);
         case 'phone':
-          return norm(p?.channels.find((ch) => ch.type === 'phone' || ch.type === 'mobile')?.value);
+          return norm([...(c.channels ?? []), ...(p?.channels ?? [])].find((ch) => (ch.type === 'phone' || ch.type === 'mobile') && ch.value.trim())?.value);
         case 'categories':
           return norm(c.categoryIds.map((id) => lookupLabel(st, id)).join(' '));
         case 'status':
@@ -866,6 +867,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (c.isOwnCompany && others.some((x) => x.isOwnCompany))
         errs.push({ field: 'isOwnCompany', message: 'Es ist bereits eine andere Organisation als Belegaussteller markiert. Bitte dort zuerst entfernen.' });
       if (c.isMe && others.some((x) => x.isMe)) errs.push({ field: 'isMe', message: 'Eine andere Person ist bereits als „Das bin ich“ markiert.' });
+      if (c.kind === 'person' && (c.channels ?? []).length) errs.push({ field: 'channels', message: 'Allgemeine Kontaktdaten gelten nur für Organisationen; bei Personen gehören sie zum Ansprechpartner.' });
+      (c.channels ?? []).forEach((ch, j) => {
+        if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
+      });
       c.persons.forEach((p, i) =>
         p.channels.forEach((ch, j) => {
           if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
@@ -909,6 +914,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         ? []
         : [{ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` }]),
       ...(sanitizeRichText(a.description).length > RICH_TEXT_MAX ? [{ field: 'description', message: 'Beschreibung ist zu lang.' }] : []),
+      ...(a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100) ? [{ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' }] : []),
     ],
     prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description) }),
   });
@@ -1437,8 +1443,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         };
         for (const c of live) {
           add('name', contactListName(c).trim().replace(/\s+/g, ' ').toLowerCase(), c.id);
-          for (const p of c.persons)
-            for (const ch of p.channels) {
+          for (const ch of contactChannels(c)) {
               if (ch.type === 'email') add('email', ch.value.trim().toLowerCase(), c.id);
               if (ch.type === 'phone' || ch.type === 'mobile') {
                 const digits = ch.value.replace(/\D/g, '');
@@ -1500,9 +1505,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (keepId === removeId) throw new ApiError('validation', 'Ein Kontakt kann nicht mit sich selbst zusammengeführt werden.');
         const b = db.state.collections.contacts.find((x) => x.id === removeId && !x.deletedAt);
         if (!b) throw new ApiError('not_found', 'Einer der Kontakte ist nicht mehr vorhanden.');
-        const own = new Set<string>([...b.persons.flatMap((p) => [p.id, ...p.channels.map((ch) => ch.id)]), ...b.addresses.map((x) => x.id), ...b.activities.map((x) => x.id), ...b.relations.map((x) => x.id), ...b.notes.map((x) => x.id)]);
+        const own = new Set<string>([...(b.channels ?? []).map((ch) => ch.id), ...b.persons.flatMap((p) => [p.id, ...p.channels.map((ch) => ch.id)]), ...b.addresses.map((x) => x.id), ...b.activities.map((x) => x.id), ...b.relations.map((x) => x.id), ...b.notes.map((x) => x.id)]);
         const fresh = <T,>(v: T): T => (Array.isArray(v) ? (v.map(fresh) as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'id' && typeof x === 'string' && own.has(x) ? uuid() : fresh(x)])) as T) : v);
-        const merged = { ...data, persons: fresh(data.persons), addresses: fresh(data.addresses), activities: fresh(data.activities), notes: fresh(data.notes), relations: fresh(data.relations).filter((r) => r.relatedContactId !== removeId), organizationId: data.organizationId === removeId ? null : data.organizationId };
+        const merged = { ...data, channels: fresh(data.channels ?? []), persons: fresh(data.persons), addresses: fresh(data.addresses), activities: fresh(data.activities), notes: fresh(data.notes), relations: fresh(data.relations).filter((r) => r.relatedContactId !== removeId), organizationId: data.organizationId === removeId ? null : data.organizationId };
         const saved = await contactsBase.save({ id: keepId, expectedVersion, data: merged, pendingLookups });
         // Alle Verweise anderer Datensätze von B auf A umhängen (gleiche Regel wie der Server: Fremdschlüssel auf Kontakte)
         const REF = /^(contactId|organizationId|relatedContactId|issuerContactId|supplierContactId)$/;
@@ -2851,7 +2856,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const t = db.state.collections.tickets.find((x) => x.id === ticketId && !x.deletedAt);
         if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
         const contact = t.contactId ? db.state.collections.contacts.find((c) => c.id === t.contactId) : null;
-        const suggestions = [...new Set((contact?.persons ?? []).flatMap((p) => p.channels.filter((ch) => ch.type === 'email').map((ch) => ch.value.trim().toLowerCase())).filter(isEmail))];
+        const suggestions = [...new Set((contact ? contactChannels(contact) : []).filter((ch) => ch.type === 'email').map((ch) => ch.value.trim().toLowerCase()).filter(isEmail))];
         return {
           inboxes: tm().inboxes.filter((b) => b.enabled).map((b) => ({ id: b.id, label: b.label, address: b.address })),
           contacts: tm().contacts.filter((c) => c.ticketId === ticketId).map(({ inboxId, address }) => ({ inboxId, address })),
@@ -3159,6 +3164,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             continue;
           }
           const isPerson = !!(first || last);
+          const chans = () => [...(email ? [{ id: uuid(), type: 'email' as const, value: email, isDefault: true }] : []), ...(iPhone >= 0 && cols[iPhone] ? [{ id: uuid(), type: 'phone' as const, value: cols[iPhone]!, isDefault: true }] : [])];
           db.state.collections.contacts.push({
             id: uuid(),
             version: 1,
@@ -3186,9 +3192,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             logoFileId: null,
             photoFileId: null,
             organizationId: null,
-            persons: isPerson || email
-              ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [...(email ? [{ id: uuid(), type: 'email' as const, value: email, isDefault: true }] : []), ...(iPhone >= 0 && cols[iPhone] ? [{ id: uuid(), type: 'phone' as const, value: cols[iPhone]!, isDefault: true }] : [])] }]
-              : [],
+            channels: isPerson ? [] : chans(),
+            persons: isPerson ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: chans() }] : [],
             addresses: [],
             relations: [],
             categoryIds: [],

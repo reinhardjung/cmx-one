@@ -266,6 +266,7 @@ export function emptyContactInput(userId: Id | null, kind: ContactInput['kind'] 
     logoFileId: null,
     photoFileId: null,
     organizationId: null,
+    channels: [],
     persons: [],
     addresses: [],
     relations: [],
@@ -329,23 +330,30 @@ export function applyRemoteCard(existing: ContactInput, imp: ImportedVCardContac
     return !!hit;
   };
   if (data.website && !take('website', data.website)) data.website = '';
+  // G11: Organisationen behalten ihre allgemeinen Kontaktdaten; neue Kanäle einer Organisation kommen dorthin
+  const orgChannels: CommunicationChannel[] = isOrg ? (data.channels ?? []).filter((ch) => ch.type === 'other' || take(ch.type, ch.value)) : [];
   const persons: ContactPerson[] = data.persons.map((p) => ({ ...p, channels: p.channels.filter((ch) => ch.type === 'other' || take(ch.type, ch.value)) }));
   let main = persons.find((p) => p.isDefault) ?? persons[0];
-  if (!main) {
+  const personData = !!(imp.firstName || imp.lastName || imp.salutation || imp.jobTitle || imp.department || imp.role || imp.birthday);
+  if (!main && (!isOrg || personData)) {
     main = { id: ctx.newId(), isDefault: true, salutationId: null, firstName: '', lastName: '', jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [] };
     persons.push(main);
   }
   for (const r of remote.filter((x) => !x.used)) {
-    const hasDefault = persons.some((p) => p.channels.some((c) => c.type === r.type && c.isDefault));
-    main.channels.push({ id: ctx.newId(), type: r.type, value: r.value.trim(), label: r.label ?? '', isDefault: !hasDefault } satisfies CommunicationChannel);
+    const target = isOrg ? orgChannels : main!.channels;
+    const hasDefault = isOrg ? orgChannels.some((c) => c.type === r.type && c.isDefault) : persons.some((p) => p.channels.some((c) => c.type === r.type && c.isDefault));
+    target.push({ id: ctx.newId(), type: r.type, value: r.value.trim(), label: r.label ?? '', isDefault: !hasDefault } satisfies CommunicationChannel);
   }
-  main.firstName = imp.firstName;
-  main.lastName = imp.lastName;
-  main.salutationId = imp.salutation ? resolve('contact.salutation', imp.salutation) : null;
-  main.jobTitle = imp.jobTitle;
-  main.department = imp.department;
-  main.role = imp.role;
-  main.birthday = imp.birthday;
+  if (main) {
+    main.firstName = imp.firstName;
+    main.lastName = imp.lastName;
+    main.salutationId = imp.salutation ? resolve('contact.salutation', imp.salutation) : null;
+    main.jobTitle = imp.jobTitle;
+    main.department = imp.department;
+    main.role = imp.role;
+    main.birthday = imp.birthday;
+  }
+  data.channels = orgChannels;
   data.persons = persons;
 
   // Adressen: gleiche Adresse behält Art, Bezeichnung, Rechnungskennzeichen und Kartenpunkt

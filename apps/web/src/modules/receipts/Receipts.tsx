@@ -4,6 +4,7 @@ import {
   defaultReceiptOrigin,
   RECEIPT_ORIGIN_TEXT,
   moduleDefaultCurrency,
+  contactChannels,
   contactListName,
   formatPostalAddress,
   pickBillingAddress,
@@ -228,7 +229,7 @@ export function ReceiptEditor({ id }: { id: string }) {
         edUpdate({
           subject: a.title,
           currency: a.currency,
-          positions: [{ ...newPosition('article'), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, note: v?.receiptDescription ?? '' }],
+          positions: [{ ...newPosition('article'), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: v?.receiptDescription ?? '' }],
         } as Partial<ReceiptInput>);
       },
       (e) => notify.error('Artikel nicht übernommen', errorMessage(e)),
@@ -292,7 +293,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     return { fileName, bytes: signing?.enabled && signing.certificate ? await api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }) : bytes };
   };
   const mailContact = contacts.find((c) => c.value === ed.record?.contactId)?.contact ?? null;
-  const contactEmails = Array.from(new Set((mailContact?.persons ?? []).slice().sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).flatMap((p) => p.channels.filter((c) => c.type === 'email' && c.value).sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((c) => c.value))));
+  const contactEmails = Array.from(new Set((mailContact ? contactChannels(mailContact) : []).filter((c) => c.type === 'email' && c.value).map((c) => c.value)));
   const canSend = !ed.isNew && !ed.dirty && !ro && !ed.record?.archived;
 
   return (
@@ -408,7 +409,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                           onChange={(aid) => {
                             const a = articles.find((x) => x.id === aid);
                             const v = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
-                            setP(p.id, { articleId: aid, variantId: v?.id ?? null, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, note: v?.receiptDescription || p.note });
+                            setP(p.id, { articleId: aid, variantId: v?.id ?? null, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note }); // G13: MWST-Satz des Artikels, danach änderbar
                           }}
                           options={articles.map((a) => ({ value: a.id, label: `${a.number} ${a.title}`.trim() }))}
                           isDisabled={ro}

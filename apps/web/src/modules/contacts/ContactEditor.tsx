@@ -4,6 +4,7 @@ import {
   contactToVCard,
   channelLabelLookup,
   CONTACT_STATUS,
+  contactChannels,
   contactListName,
   type Activity,
   type Address,
@@ -58,6 +59,7 @@ import { DateField,
   ConfirmDialog,
   ChoiceMenu,
   MessageSquare,
+  X,
 } from '@cmx/core';
 import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -191,6 +193,73 @@ export function ContactEditor({ id }: { id: string }) {
 
   const title = ed.isNew ? (d.kind === 'organization' ? 'Neue Organisation' : 'Neuer Kontakt') : contactListName({ ...d, displayName: d.displayName });
   const setPersons = (persons: ContactPerson[]) => set({ persons });
+  const statusField = (
+    <SelectField
+      label="Status"
+      required
+      value={d.status}
+      onChange={(v) => v && set({ status: v as ContactStatus })}
+      isDisabled={ro}
+      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
+      data-testid="contact-status"
+    />
+  );
+  /** Kanalzeilen (E-Mail, Telefon, Messenger …) – für Ansprechpartner und die allgemeinen Kontaktdaten der Organisation (G11). */
+  const channelEditor = (channels: CommunicationChannel[], onChange: (next: CommunicationChannel[]) => void, errAt: (j: number) => string | undefined, testScope?: string) => (
+    <div className="space-y-2 @container" data-testid={testScope}>
+      {channels.map((ch, j) => {
+        const upCh = (patch: Partial<CommunicationChannel>) => onChange(channels.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)));
+        const labels = labelOptions(ch.type, ch.label);
+        return (
+          <div key={ch.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @md:grid-cols-[120px_130px_minmax(0,1fr)_auto] gap-2 items-start" data-testid="channel-row">
+            <SelectField
+              aria-label="Kanal"
+              value={ch.type}
+              required
+              onChange={(v) => v && upCh({ type: v, label: channelLabelLookup(v) === channelLabelLookup(ch.type) ? ch.label : channelLabelLookup(v) === 'contact.channelPurpose' ? 'Geschäftlich' : '' })}
+              options={CHANNEL_TYPES}
+              isDisabled={ro}
+            />
+            {channelLabelLookup(ch.type) ? (
+              <SelectField
+                aria-label={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
+                placeholder={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
+                value={ch.label || null}
+                onChange={(v) => upCh({ label: v ?? '' })}
+                options={labels}
+                isDisabled={ro}
+                data-testid="channel-label"
+              />
+            ) : (
+              <span />
+            )}
+            <div className="order-last col-span-3 @md:order-none @md:col-span-1">
+              <TextField
+                aria-label={CHANNEL_TYPES.find((t) => t.value === ch.type)?.label}
+                type={CHANNEL_INPUT[ch.type] ?? 'tel'}
+                placeholder={ch.type === 'messenger' ? 'Nummer oder Benutzername' : ch.type === 'social' ? 'Profil-Adresse' : undefined}
+                value={ch.value}
+                onChange={(v) => upCh({ value: v })}
+                error={errAt(j)}
+                disabled={ro}
+                data-testid={`channel-${ch.type}`}
+              />
+            </div>
+            {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => onChange(channels.filter((c) => c.id !== ch.id))} tooltip={false} /> : null}
+          </div>
+        );
+      })}
+      {!ro ? (
+        <div className="flex flex-wrap gap-2">
+          {ADD_CHANNEL.map((a) => (
+            <Button key={a.type} size="sm" variant="ghost" icon={Plus} onPress={() => onChange([...channels, newChannel(a.type, channels)])} data-testid={`add-${a.type}`}>
+              {a.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
   const setAddresses = (addresses: Address[]) => set({ addresses });
 
   /** Altversion: „Diesen Kontakt als vCard herunterladen“ – gespeicherter Stand inkl. Kontaktbild. */
@@ -351,35 +420,25 @@ export function ContactEditor({ id }: { id: string }) {
               <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
               <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
               <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
+              {/* G10: bei Personen füllt der Status die fünfte Spalte – keine Lücke, keine eigene Zeile */}
+              {d.kind === 'person' ? statusField : null}
             </FormGrid>
-            {/* R05: getrennte Kennzeichen; MWST rechts neben dem Organisationskennzeichen, responsiv */}
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
-              {d.kind === 'person' ? (
-                <div>
-                  <Checkbox label="Das bin ich" checked={d.isMe} onChange={(v) => set({ isMe: v })} isDisabled={ro} data-testid="flag-isMe" />
-                  {err('isMe') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1">{err('isMe')}</p> : null}
+            {/* R05: getrennte Kennzeichen; G10: auf demselben 5-Spalten-Raster wie die Zeilen darüber */}
+            {d.kind === 'person' ? (
+              <div>
+                <Checkbox label="Das bin ich" checked={d.isMe} onChange={(v) => set({ isMe: v })} isDisabled={ro} data-testid="flag-isMe" />
+                {err('isMe') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1">{err('isMe')}</p> : null}
+              </div>
+            ) : (
+              <FormGrid cols={5}>
+                <div className="lg:col-span-2 self-end sm:pb-2.5">
+                  <Checkbox label="Unsere Firma / Belegaussteller" checked={d.isOwnCompany} onChange={(v) => set({ isOwnCompany: v })} isDisabled={ro} data-testid="flag-isOwnCompany" />
+                  {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
                 </div>
-              ) : (
-                <>
-                  <div className="sm:pb-2.5">
-                    <Checkbox label="Unsere Firma / Belegaussteller" checked={d.isOwnCompany} onChange={(v) => set({ isOwnCompany: v })} isDisabled={ro} data-testid="flag-isOwnCompany" />
-                    {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
-                  </div>
-                  <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="sm:w-72" disabled={ro} data-testid="field-vatNumber" />
-                </>
-              )}
-              {/* Status rechts neben MWST bzw. „Das bin ich“ (spart eine eigene Zeile) */}
-              <SelectField
-                label="Status"
-                required
-                value={d.status}
-                onChange={(v) => v && set({ status: v as ContactStatus })}
-                isDisabled={ro}
-                className="sm:w-56"
-                options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
-                data-testid="contact-status"
-              />
-            </div>
+                <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="lg:col-span-2" disabled={ro} data-testid="field-vatNumber" />
+                {statusField}
+              </FormGrid>
+            )}
           </div>
         </div>
       </section>
@@ -390,9 +449,21 @@ export function ContactEditor({ id }: { id: string }) {
         DOM-Reihenfolge = Reihenfolge auf schmalen Bildschirmen (R19).
       */}
       <div className="grid gap-4 xl:grid-cols-3 xl:grid-rows-[auto_1fr] items-start" data-testid="contact-layout">
+        {/* G10: Kommunikation, Ansprechpartner und Adressen untereinander über zwei Spalten – keine Leerflächen zwischen Karten */}
+        <div className="space-y-4 xl:col-span-2 min-w-0" data-testid="contact-primary">
         {/* Kommunikation */}
         <SectionCard title="Kommunikation" icon={Mail} onAdd={ro ? undefined : () => setPersons([...d.persons, newPerson(d.persons.length === 0)])} addLabel="Ansprechpartner hinzufügen">
-          {d.persons.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Ansprechpartner. Mit „+“ hinzufügen.</p> : null}
+          {d.kind === 'organization' ? (
+            /* G11: allgemeine Kontaktdaten der Organisation (Haupttelefon, allgemeine E-Mail …) oberhalb der Ansprechpartner */
+            <div className="mb-4" data-testid="org-channels">
+              <h4 className="text-sm font-semibold mb-2 inline-flex items-center gap-1.5">
+                <Building2 size={15} aria-hidden /> Allgemein
+              </h4>
+              {(d.channels ?? []).length === 0 ? <p className="text-sm text-[var(--muted)] mb-2">Noch keine allgemeinen Kontaktdaten (z. B. Haupttelefon, allgemeine E-Mail).</p> : null}
+              {channelEditor(d.channels ?? [], (channels) => set({ channels }), (j) => err(`channels.${j}`), 'org-channel-list')}
+            </div>
+          ) : null}
+          {d.persons.length === 0 ? <p className="text-sm text-[var(--muted)]">{d.kind === 'organization' ? 'Keine Ansprechpartner mit eigenen Angaben. Mit „+“ hinzufügen.' : 'Noch keine Ansprechpartner. Mit „+“ hinzufügen.'}</p> : null}
           <div className="space-y-3">
             {d.persons.map((p, i) => {
               const up = (patch: Partial<ContactPerson>) => setPersons(d.persons.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
@@ -418,59 +489,7 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
                     <DateField label="Geburtsdatum" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
                   </FormGrid>
-                  <div className="mt-3 space-y-2 @container">
-                    {p.channels.map((ch, j) => {
-                      const upCh = (patch: Partial<CommunicationChannel>) => up({ channels: p.channels.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)) });
-                      const labels = labelOptions(ch.type, ch.label);
-                      return (
-                        <div key={ch.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @md:grid-cols-[120px_130px_minmax(0,1fr)_auto] gap-2 items-start" data-testid="channel-row">
-                          <SelectField
-                            aria-label="Kanal"
-                            value={ch.type}
-                            required
-                            onChange={(v) => v && upCh({ type: v, label: channelLabelLookup(v) === channelLabelLookup(ch.type) ? ch.label : channelLabelLookup(v) === 'contact.channelPurpose' ? 'Geschäftlich' : '' })}
-                            options={CHANNEL_TYPES}
-                            isDisabled={ro}
-                          />
-                          {channelLabelLookup(ch.type) ? (
-                            <SelectField
-                              aria-label={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
-                              placeholder={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
-                              value={ch.label || null}
-                              onChange={(v) => upCh({ label: v ?? '' })}
-                              options={labels}
-                              isDisabled={ro}
-                              data-testid="channel-label"
-                            />
-                          ) : (
-                            <span />
-                          )}
-                          <div className="order-last col-span-3 @md:order-none @md:col-span-1">
-                          <TextField
-                            aria-label={CHANNEL_TYPES.find((t) => t.value === ch.type)?.label}
-                            type={CHANNEL_INPUT[ch.type] ?? 'tel'}
-                            placeholder={ch.type === 'messenger' ? 'Nummer oder Benutzername' : ch.type === 'social' ? 'Profil-Adresse' : undefined}
-                            value={ch.value}
-                            onChange={(v) => upCh({ value: v })}
-                            error={err(`persons.${i}.channels.${j}`)}
-                            disabled={ro}
-                            data-testid={`channel-${ch.type}`}
-                          />
-                          </div>
-                          {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => up({ channels: p.channels.filter((c) => c.id !== ch.id) })} tooltip={false} /> : null}
-                        </div>
-                      );
-                    })}
-                    {!ro ? (
-                      <div className="flex flex-wrap gap-2">
-                        {ADD_CHANNEL.map((a) => (
-                          <Button key={a.type} size="sm" variant="ghost" icon={Plus} onPress={() => up({ channels: [...p.channels, newChannel(a.type, p.channels)] })} data-testid={`add-${a.type}`}>
-                            {a.label}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
+                  <div className="mt-3">{channelEditor(p.channels, (channels) => up({ channels }), (j) => err(`persons.${i}.channels.${j}`))}</div>
                 </SubCard>
               );
             })}
@@ -481,7 +500,7 @@ export function ContactEditor({ id }: { id: string }) {
         {/* Adressen (R19: nicht im Kommunikationsmenü) */}
         <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, countryOptions[0]?.value)])} addLabel="Adresse hinzufügen">
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
-          <div className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-2">
             {d.addresses.map((a, i) => {
               // 1.4: Kartenpunkt gilt nur für die ausgewählte Verzeichnisadresse – Änderung von Strasse/Nummer/PLZ/Ort/Land verwirft ihn
               const up = (patch: Partial<Address>) =>
@@ -492,7 +511,7 @@ export function ContactEditor({ id }: { id: string }) {
                 );
               return (
                 <SubCard key={a.id} testId="address-card" title={<ChoiceMenu label="Adressart" value={a.kind} options={ADDRESS_KINDS} onChange={(v) => up({ kind: v })} isDisabled={ro} testId="addr-kind" />} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
-                  <FormGrid cols={3}>
+                  <div className="grid gap-3 grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                     <AddressStreetField
                       address={a}
                       ro={ro}
@@ -500,13 +519,17 @@ export function ContactEditor({ id }: { id: string }) {
                       onChange={(v) => up({ street: v })}
                       onSelect={(s) => up({ street: s.street, houseNumber: s.houseNumber, postalCode: s.postalCode, city: s.city, region: s.region, countryCode: s.countryCode, latitude: s.latitude, longitude: s.longitude })}
                     />
-                    <TextField label="Hausnummer" value={a.houseNumber} onChange={(v) => up({ houseNumber: v })} disabled={ro} data-testid="addr-no" />
+                    <TextField label="Nr." value={a.houseNumber} onChange={(v) => up({ houseNumber: v })} disabled={ro} data-testid="addr-no" />
+                  </div>
+                  <div className="grid gap-3 grid-cols-2 mt-3">
                     <TextField label="Adresszusatz" value={a.addition} onChange={(v) => up({ addition: v })} disabled={ro} />
                     <TextField label="Postfach" value={a.poBox} onChange={(v) => up({ poBox: v })} disabled={ro} />
-                    <TextField label="Postleitzahl" value={a.postalCode} onChange={(v) => up({ postalCode: v })} disabled={ro} data-testid="addr-zip" />
+                  </div>
+                  <div className="grid gap-3 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] mt-3">
+                    <TextField label="PLZ" value={a.postalCode} onChange={(v) => up({ postalCode: v })} disabled={ro} data-testid="addr-zip" />
                     <TextField label="Ort" value={a.city} onChange={(v) => up({ city: v })} disabled={ro} data-testid="addr-city" />
-                  </FormGrid>
-                  <FormGrid cols={3} className="mt-3">
+                  </div>
+                  <div className="grid gap-3 grid-cols-2 mt-3">
                     <SelectField label="Land" required value={a.countryCode} onChange={(v) => v && up({ countryCode: v, region: regionsFor(v).includes(a.region) ? a.region : v === a.countryCode ? a.region : '' })} options={countryOptions} isDisabled={ro} error={err(`addresses.${i}.countryCode`)} />
                     {regionsFor(a.countryCode).length ? (
                       <SelectField
@@ -521,9 +544,9 @@ export function ContactEditor({ id }: { id: string }) {
                     ) : (
                       <TextField label="Region" value={a.region} onChange={(v) => up({ region: v })} disabled={ro} data-testid="addr-region" />
                     )}
-                    {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
-                    <TextField label="Bezeichnung" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
-                  </FormGrid>
+                  </div>
+                  {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
+                  <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
                   <AddressMap address={a} label={a.label || `Adresse ${i + 1}`} info={geo} />
                   <div className="mt-3 flex flex-wrap gap-4">
                     <Checkbox label="Standard" checked={a.isDefault} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isDefault: x.id === a.id ? v : v ? false : x.isDefault })))} isDisabled={ro} />
@@ -535,6 +558,7 @@ export function ContactEditor({ id }: { id: string }) {
             })}
           </div>
         </SectionCard>
+        </div>
 
         <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
@@ -555,13 +579,37 @@ export function ContactEditor({ id }: { id: string }) {
               })}
             </div>
           </SectionCard>
+          {/* G10: nur verknüpfte Projekte, dazu „Projekt verknüpfen“ statt Häkchenliste aller Projekte */}
           <SectionCard title="Projekte" icon={FolderKanban}>
-            <div className="flex flex-col gap-2">
-              {projects.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Projekte vorhanden.</p> : null}
-              {projects.map((p) => (
-                <Checkbox key={p.id} label={p.name} checked={d.projectIds.includes(p.id)} onChange={(v) => set({ projectIds: v ? [...d.projectIds, p.id] : d.projectIds.filter((x) => x !== p.id) })} isDisabled={ro} />
-              ))}
-            </div>
+            {d.projectIds.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Projekte verknüpft.</p> : null}
+            {d.projectIds.length ? (
+              <ul className="divide-y divide-[var(--separator)] -mx-1" data-testid="contact-projects">
+                {d.projectIds.map((pid) => {
+                  const p = projects.find((x) => x.id === pid);
+                  return (
+                    <li key={pid} className="flex items-center gap-2 px-1 py-1.5" data-testid="contact-project">
+                      <FolderKanban size={15} className="text-[var(--muted)] shrink-0" aria-hidden />
+                      <a href={href(`projects/${pid}`, 'projects')} className="flex-1 min-w-0 truncate text-sm hover:underline">
+                        {p?.name ?? 'Projekt nicht sichtbar'}
+                      </a>
+                      {!ro ? <IconButton icon={X} size="sm" label={`${p?.name ?? 'Projekt'} lösen`} onPress={() => set({ projectIds: d.projectIds.filter((x) => x !== pid) })} tooltip={false} /> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {!ro ? (
+              <SelectField
+                label="Projekt verknüpfen"
+                className="mt-3"
+                placeholder={projects.some((p) => !d.projectIds.includes(p.id)) ? 'Projekt wählen' : 'Alle Projekte verknüpft'}
+                value={null}
+                onChange={(v) => v && set({ projectIds: [...d.projectIds, v] })}
+                options={projects.filter((p) => !d.projectIds.includes(p.id)).map((p) => ({ value: p.id, label: p.name }))}
+                isDisabled={!projects.some((p) => !d.projectIds.includes(p.id))}
+                data-testid="contact-project-link"
+              />
+            ) : null}
           </SectionCard>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
             <SectionCard title="Kategorien" icon={Tags} warm>
@@ -664,7 +712,7 @@ export function ContactEditor({ id }: { id: string }) {
       <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
-      {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={d.persons.flatMap((p) => p.channels)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
+      {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={contactChannels(d)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
       <ConfirmDialog
         open={confirmArchive}

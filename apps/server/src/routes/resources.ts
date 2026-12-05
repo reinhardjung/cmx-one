@@ -77,7 +77,8 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     const rows = (
       await db.query(
         `WITH c AS (SELECT id, ${contactNameSql('t')} AS name FROM contact t WHERE t.deleted_at IS NULL AND book_visible(t.address_book_id, $1::uuid, $2)),
-              ch AS (SELECT p.contact_id, x.type, x.value FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id JOIN c ON c.id = p.contact_id)
+              ch AS (SELECT p.contact_id, x.type, x.value FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id JOIN c ON c.id = p.contact_id
+                     UNION ALL SELECT x.contact_id, x.type, x.value FROM contact_channel x JOIN c ON c.id = x.contact_id)
          SELECT 'email' AS reason, lower(trim(value)) AS value, array_agg(DISTINCT contact_id::text) AS ids FROM ch
            WHERE type = 'email' AND trim(value) <> '' GROUP BY 1, 2 HAVING count(DISTINCT contact_id) > 1
          UNION ALL
@@ -207,6 +208,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
             `SELECT id::text FROM contact_person WHERE contact_id = $1 UNION SELECT id::text FROM address WHERE contact_id = $1
              UNION SELECT id::text FROM activity WHERE contact_id = $1 UNION SELECT id::text FROM contact_relation WHERE contact_id = $1
              UNION SELECT x.id::text FROM communication_channel x JOIN contact_person p ON p.id = x.contact_person_id WHERE p.contact_id = $1
+             UNION SELECT id::text FROM contact_channel WHERE contact_id = $1
              UNION SELECT id::text FROM note WHERE owner_type = 'contact' AND owner_id = $1`,
             [removeId],
           )

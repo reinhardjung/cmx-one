@@ -696,6 +696,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           continue;
         }
         const isPerson = !!(first || last);
+        const chans = () => [...(email ? [{ id: randomUUID(), type: 'email' as const, value: email, isDefault: true }] : []), ...(phone ? [{ id: randomUUID(), type: 'phone' as const, value: phone, isDefault: true }] : [])];
         const data: ContactInput = {
           kind: isPerson ? 'person' : 'organization',
           displayName: isPerson ? `${first} ${last}`.trim() : company,
@@ -715,10 +716,9 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           logoFileId: null,
           photoFileId: null,
           organizationId: null,
-          persons:
-            isPerson || email || phone
-              ? [{ id: randomUUID(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [...(email ? [{ id: randomUUID(), type: 'email' as const, value: email, isDefault: true }] : []), ...(phone ? [{ id: randomUUID(), type: 'phone' as const, value: phone, isDefault: true }] : [])] }]
-              : [],
+          // G11: bei Organisationen allgemeine Kontaktdaten, bei Personen Kanäle des Ansprechpartners
+          channels: isPerson ? [] : chans(),
+          persons: isPerson ? [{ id: randomUUID(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: chans() }] : [],
           addresses: [],
           relations: [],
           categoryIds: [],

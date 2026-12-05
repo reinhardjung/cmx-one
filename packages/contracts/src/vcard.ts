@@ -111,7 +111,7 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
   if (p?.role) lines.push(`ROLE:${esc(p.role)}`);
   if (p?.birthday) lines.push(`BDAY:${p.birthday.replace(/-/g, '')}`);
   if (c.foundedOn) lines.push(`ANNIVERSARY:${c.foundedOn.replace(/-/g, '')}`);
-  for (const person of c.persons) for (const ch of person.channels) {
+  for (const ch of [...(c.channels ?? []), ...c.persons.flatMap((x) => x.channels)]) {
     if (o.sync && ch.type === 'other') continue;
     const l = channelLine(ch);
     if (l) lines.push(l);

@@ -268,7 +268,9 @@ export function registerTicketMailRoutes(r: Router, { db, config }: AppDeps): vo
     const suggestions = t.contact_id
       ? (
           await db.query(
-            `SELECT DISTINCT lower(btrim(ch.value)) AS v FROM communication_channel ch JOIN contact_person p ON p.id = ch.contact_person_id WHERE p.contact_id = $1 AND ch.type = 'email' ORDER BY 1`,
+            `SELECT DISTINCT lower(btrim(v)) AS v FROM (
+               SELECT ch.value AS v FROM communication_channel ch JOIN contact_person p ON p.id = ch.contact_person_id WHERE p.contact_id = $1 AND ch.type = 'email'
+               UNION ALL SELECT value FROM contact_channel WHERE contact_id = $1 AND type = 'email') x ORDER BY 1`,
             [t.contact_id],
           )
         ).rows

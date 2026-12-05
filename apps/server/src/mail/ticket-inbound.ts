@@ -246,8 +246,11 @@ export async function processMessage(
   const contacts = sender
     ? (
         await tx.query(
-          `SELECT DISTINCT p.contact_id FROM communication_channel ch JOIN contact_person p ON p.id = ch.contact_person_id JOIN contact c ON c.id = p.contact_id
-            WHERE ch.type = 'email' AND lower(btrim(ch.value)) = $1 AND c.deleted_at IS NULL LIMIT 2`,
+          `SELECT DISTINCT x.contact_id FROM (
+             SELECT p.contact_id, ch.value FROM communication_channel ch JOIN contact_person p ON p.id = ch.contact_person_id WHERE ch.type = 'email'
+             UNION ALL SELECT contact_id, value FROM contact_channel WHERE type = 'email') x
+             JOIN contact c ON c.id = x.contact_id
+            WHERE lower(btrim(x.value)) = $1 AND c.deleted_at IS NULL LIMIT 2`,
           [sender],
         )
       ).rows

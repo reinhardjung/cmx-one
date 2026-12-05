@@ -163,6 +163,7 @@ const baseContact = (): Omit<Contact, keyof RecordMeta> => ({
   logoFileId: null,
   photoFileId: null,
   organizationId: null,
+  channels: [],
   persons: [],
   addresses: [],
   relations: [],
@@ -244,6 +245,14 @@ export const contacts: Contact[] = [
       vatNumber: id === ORG.eigener ? 'CHE-123.456.789 MWST' : '',
       categoryIds: [lk$('contact.category', id === ORG.eigener ? 'Team' : 'Kunde')],
       levelId: lk$('contact.level', i % 2 ? 'B' : 'A'),
+      // G11: allgemeine Kontaktdaten der Organisation (Beispiel)
+      channels:
+        id === ORG.bergwerk
+          ? [
+              { id: sid(34, 1), type: 'phone', value: '+41 44 555 02 00', isDefault: true, label: 'Geschäftlich' },
+              { id: sid(34, 2), type: 'email', value: 'info@bergwerkstudio.example.invalid', isDefault: true, label: 'Geschäftlich' },
+            ]
+          : [],
       addresses: [
         addr(i * 2 + 1, { street, houseNumber: no, postalCode: plz, city, isDefault: true, label: 'Hauptsitz' }),
         ...(id === ORG.bergwerk
@@ -281,6 +290,7 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   description: plainTextToHtml(desc),
   kind,
   currency: 'CHF',
+  vatPercent: null,
   active: true,
   imageFileId: null,
   categoryIds: [lk$('article.category', cat)],

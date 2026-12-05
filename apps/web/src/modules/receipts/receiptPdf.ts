@@ -1,6 +1,7 @@
 import {
   buildPaymentPart,
   companyNameWithLegalForm,
+  contactChannels,
   contactListName,
   formatPostalAddress,
   groupIban,
@@ -58,8 +59,7 @@ const orgName = (c: Contact, lookupLabel: (id: string | null | undefined) => str
 /** Telefon, E-Mail, Website eines Kontakts (Standardperson zuerst) für die rechte Briefkopfspalte. */
 function contactColumn(c: Contact | null | undefined): { text: string; uri?: string }[] {
   if (!c) return [];
-  const persons = [...c.persons].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
-  const channels = persons.flatMap((p) => [...p.channels].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)));
+  const channels = contactChannels(c);
   const phone = channels.find((x) => x.type === 'phone' || x.type === 'mobile')?.value.trim() ?? '';
   const email = channels.find((x) => x.type === 'email')?.value.trim() ?? '';
   const web = (c.website || channels.find((x) => x.type === 'website')?.value || '').trim();
@@ -190,7 +190,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
   if (r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && t.open > 0 && ctx.print?.payrexxInstance) {
     const org = counterparty?.kind === 'organization';
     const person = counterparty ? (org ? (counterparty.persons.find((p) => p.isDefault) ?? counterparty.persons[0] ?? null) : null) : null;
-    const channels = counterparty ? [...counterparty.persons].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).flatMap((p) => [...p.channels].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))) : [];
+    const channels = counterparty ? contactChannels(counterparty) : [];
     const url = payrexxVposUrl({
       instance: ctx.print.payrexxInstance,
       terminalId: ctx.print.payrexxTerminalId ?? '',

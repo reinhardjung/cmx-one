@@ -171,6 +171,8 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     { f: 'addressBookId', c: 'address_book_id', t: 'uuid' },
   ],
   children: [
+    // G11: allgemeine Kontaktdaten der Organisation
+    { f: 'channels', table: 'contact_channel', fk: 'contact_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] },
     {
       f: 'persons',
       table: 'contact_person',
@@ -206,8 +208,9 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   listExpr: {
     name: contactNameSql('t'),
     organization: `(CASE WHEN t.kind = 'person' THEN ${contactNameOf('t.organization_id')} END)`,
-    email: `(SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type = 'email' ORDER BY ch.position LIMIT 1)`,
-    phone: `(SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type IN ('phone','mobile') ORDER BY ch.position LIMIT 1)`,
+    // G11: allgemeine Kontaktdaten der Organisation vor denen des Standard-Ansprechpartners
+    email: `COALESCE((SELECT value FROM contact_channel WHERE contact_id = t.id AND type = 'email' AND btrim(value) <> '' ORDER BY is_default DESC, position LIMIT 1), (SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type = 'email' ORDER BY ch.position LIMIT 1))`,
+    phone: `COALESCE((SELECT value FROM contact_channel WHERE contact_id = t.id AND type IN ('phone','mobile') AND btrim(value) <> '' ORDER BY is_default DESC, position LIMIT 1), (SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type IN ('phone','mobile') ORDER BY ch.position LIMIT 1))`,
     categories: lookupSetLabels('contact_category', 'contact_id'),
     birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
     kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
@@ -250,6 +253,10 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       const o = await tx.query("SELECT 1 FROM contact WHERE id = $1 AND kind = 'organization' AND deleted_at IS NULL", [c.organizationId]);
       if (!o.rowCount || c.organizationId === existing?.id) errs.push({ field: 'organizationId', message: 'Organisation existiert nicht.' });
     }
+    if (c.kind === 'person' && (c.channels ?? []).length) errs.push({ field: 'channels', message: 'Allgemeine Kontaktdaten gelten nur für Organisationen; bei Personen gehören sie zum Ansprechpartner.' });
+    (c.channels ?? []).forEach((ch, j) => {
+      if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
+    });
     (c.persons ?? []).forEach((p, i) =>
       (p.channels ?? []).forEach((ch, j) => {
         if (ch.type === 'email' && ch.value.trim() && !emailRe.test(ch.value.trim())) errs.push({ field: `persons.${i}.channels.${j}`, message: 'Ungültige E-Mail-Adresse.' });
@@ -289,7 +296,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), text('currency', 'currency'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -328,6 +335,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
     if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
+    if (a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     return e;
   },
