@@ -91,6 +91,13 @@ fetch_deploy() {
     (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups -cf - .) | tar -xf - -C . \
       || { rm -rf "$tmp"; return 1; }
     rm -rf "$tmp"
+    # Branding für Pocket ID (Logo, Anmeldebild, Standard-Avatar) passend zur Version
+    tmp="$(mktemp -d)"
+    if curl -fsSL "$api/repository/archive.tar.gz?sha=$tag&path=assets/branding" | tar -xz -C "$tmp" 2>/dev/null; then
+      src="$(find "$tmp" -mindepth 1 -maxdepth 4 -type d -path '*/assets/branding' | head -1)"
+      if [[ -n "$src" ]]; then mkdir -p ../assets/branding && cp -R "$src/." ../assets/branding/; fi
+    fi
+    rm -rf "$tmp"
     echo "$1" > ../VERSION
   fi
 }
