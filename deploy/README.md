@@ -4,7 +4,24 @@ Drei Container über Docker Compose: **db** (PostgreSQL 16), **app** (Node-Serve
 Migrationen beim Start) und **web** (Caddy: statisches Frontend, leitet `/api` und `/auth` an die App).
 Gebaut wird aus diesem Repository (`deploy/Dockerfile`), direkt auf dem Server.
 
-## Erstinstallation
+## Installation mit einem Befehl (frischer VPS)
+
+Ubuntu 22.04/24.04 oder Debian 12, amd64, mindestens 2 GB RAM (empfohlen 4 GB). Vorher zwei DNS-A-Einträge auf den
+Server legen: App (z. B. `one.beispiel.ch`) und Anmeldung (z. B. `login.beispiel.ch`). Dann als root:
+
+```sh
+curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
+```
+
+`install.sh` prüft System, Ports und DNS, härtet den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443,
+SSH nur mit Schlüssel falls einer hinterlegt ist, Swap bei wenig RAM), installiert Docker aus der offiziellen Quelle,
+holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX One im Release-Betrieb mit Pocket ID und
+TLS durch Caddy. Danach führt es durch die Anlage des ersten Administrators (Passkey unter `https://login…/setup`),
+richtet die tägliche Sicherung ein (`/etc/cron.d/cmx-one`) und zeigt den Instanzschlüssel zum Sichern an.
+Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Ohne Rückfragen:
+`CMX_DOMAIN=… CMX_LOGIN_DOMAIN=… CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`).
+
+## Erstinstallation (manuell, aus dem Quellcode)
 
 ```sh
 git clone git@gitlab.com:cmx-one/base.git /opt/cmx-one && cd /opt/cmx-one

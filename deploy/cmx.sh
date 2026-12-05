@@ -70,11 +70,16 @@ fetch_deploy() {
     git -C .. fetch --quiet --tags origin || { echo "git fetch fehlgeschlagen." >&2; return 1; }
     git -C .. -c advice.detachedHead=false checkout --quiet "$tag" || { echo "git checkout $tag fehlgeschlagen." >&2; return 1; }
   else
-    local base="${CMX_RELEASE_ARCHIVE:-https://gitlab.com/cmx-one/base/-/archive}"
-    local tmp; tmp="$(mktemp)"
-    curl -fsSL -o "$tmp" "$base/$tag/base-$tag.tar.gz?path=deploy" || { rm -f "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
-    tar -xzf "$tmp" --strip-components=2 -C . --exclude='*/deploy/.env' --exclude='*/deploy/secrets' --exclude='*/deploy/backups' || { rm -f "$tmp"; echo "Archiv für $tag beschädigt." >&2; return 1; }
-    rm -f "$tmp"
+    local api="${CMX_RELEASE_API:-https://gitlab.com/api/v4/projects/cmx-one%2Fbase}"
+    local tmp src; tmp="$(mktemp -d)"
+    curl -fsSL "$api/repository/archive.tar.gz?sha=$tag&path=deploy" | tar -xz -C "$tmp" \
+      || { rm -rf "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
+    src="$(find "$tmp" -mindepth 1 -maxdepth 3 -type d -name deploy | head -1)"
+    [[ -n "$src" && -f "$src/cmx.sh" ]] || { rm -rf "$tmp"; echo "Archiv für $tag unvollständig." >&2; return 1; }
+    # .env, secrets und backups gehören der Installation und werden nie überschrieben
+    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups -cf - .) | tar -xf - -C . \
+      || { rm -rf "$tmp"; return 1; }
+    rm -rf "$tmp"
     echo "$1" > ../VERSION
   fi
 }
