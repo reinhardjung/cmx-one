@@ -275,8 +275,10 @@ echo "Sicherung. Kopiere ihn jetzt in deinen Passwort-Manager (nicht auf diesem 
 echo
 echo "  ${bold}$(cat secrets/instance_key)${off}"
 echo
-if [[ "$YES" != "1" && $fresh -eq 1 ]]; then
+# bis zur ersten Bestätigung bei jedem Lauf nachfragen (auch wenn die Erstinstallation abgebrochen war)
+if [[ "$YES" != "1" && ! -f secrets/.instance_key_saved ]]; then
   until confirm "Schlüssel sicher ausserhalb des Servers gespeichert?"; do :; done
+  touch secrets/.instance_key_saved
 fi
 
 echo
