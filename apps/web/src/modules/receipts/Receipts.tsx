@@ -5,12 +5,13 @@ import {
   RECEIPT_ORIGIN_TEXT,
   moduleDefaultCurrency,
   contactChannels,
+  isReceiptOverdue,
+  PAYMENT_STATUS_TEXT,
+  RECEIPT_TYPE_TEXT,
+  type PaymentStatus,
   contactListName,
   formatPostalAddress,
   pickBillingAddress,
-  positionHasTitleField,
-  positionHeading,
-  positionTotal,
   quickDueDate,
   receiptTotals,
   positionHasAmount,
@@ -28,6 +29,7 @@ import {
   type Article,
   renderReceiptPdf,
   isQrIban,
+  groupIban,
   qrStandardOptions,
   resolveQrStandard,
   QR_STANDARD_LABEL,
@@ -46,6 +48,7 @@ import { DateField,
   ForbiddenState,
   FormGrid,
   IconButton,
+  MoreHorizontal,
   LoadingState,
   Mail,
   newId,
@@ -84,6 +87,7 @@ import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
+import { PositionsTable } from './PositionsTable';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -105,6 +109,7 @@ const AREAS = [
   { value: 'purchase' as const, label: 'Einkauf' },
   { value: 'other' as const, label: 'Sonstiges' },
 ];
+const PAYMENT_TONE: Record<PaymentStatus, Tone> = { not_recorded: 'neutral', open: 'warning', partial: 'accent', paid: 'success', overdue: 'danger' };
 const PAYMENT_STATUS = [
   { value: 'not_recorded' as const, label: 'Nicht erfasst' },
   { value: 'open' as const, label: 'Offen' },
@@ -121,16 +126,34 @@ export function ReceiptsList() {
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
   const name = (id: string | null) => contacts.find((c) => c.value === id)?.label ?? '';
+  const today = todayIso();
+  // G16: Standardspalten Nummer, Typ, Betreff, Kunde, Belegdatum, Fällig, Betrag brutto, Offen, Zahlungsstatus, Bearbeitungsstatus
   const columns: ColumnDef<Receipt>[] = [
-    { key: 'subject', label: 'Name', width: 200, primary: true, render: (r) => r.subject },
-    { key: 'number', label: 'Referenz', width: 140, render: (r) => r.number || '–' },
-    { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (r) => name(r.contactId) },
-    { key: 'status', label: 'Status', width: 140, render: (r) => <StatusChip tone={RECEIPT_STATUS[r.status].tone}>{RECEIPT_STATUS[r.status].label}</StatusChip> },
+    { key: 'number', label: 'Nummer', width: 135, primary: true, render: (r) => r.number || '–' },
+    { key: 'type', label: 'Typ', width: 105, render: (r) => RECEIPT_TYPE_TEXT[r.type] },
+    { key: 'subject', label: 'Betreff', width: 150, render: (r) => r.subject },
+    { key: 'customer', label: 'Kunde', width: 135, render: (r) => name(r.contactId) },
+    { key: 'receiptDate', label: 'Belegdatum', width: 100, render: (r) => fmt.date(r.receiptDate) },
+    {
+      key: 'dueDate',
+      label: 'Fällig',
+      width: 95,
+      render: (r) => (isReceiptOverdue(r, today) ? <span className="text-[var(--danger)] font-medium" title="Überfällig" data-testid="receipt-overdue">{fmt.date(r.dueDate)}</span> : fmt.date(r.dueDate)),
+    },
+    { key: 'total', label: 'Betrag brutto', width: 115, filter: 'none', sortable: false, render: (r) => <span className="tabular-nums">{formatMoney(receiptTotals(r).gross, r.currency)}</span> },
+    { key: 'open', label: 'Offen', width: 105, filter: 'none', sortable: false, render: (r) => { const o = receiptTotals(r).open; return <span className={`tabular-nums ${isReceiptOverdue(r, today) ? 'text-[var(--danger)] font-medium' : ''}`}>{o > 0.004 ? formatMoney(o, r.currency) : '–'}</span>; } },
+    {
+      key: 'paymentStatus',
+      label: 'Zahlung',
+      width: 125,
+      render: (r) => {
+        const st = isReceiptOverdue(r, today) ? 'overdue' : r.paymentStatus;
+        return <StatusChip tone={PAYMENT_TONE[st]}>{PAYMENT_STATUS_TEXT[st]}</StatusChip>;
+      },
+    },
+    { key: 'status', label: 'Status', width: 115, render: (r) => <StatusChip tone={RECEIPT_STATUS[r.status].tone}>{RECEIPT_STATUS[r.status].label}</StatusChip> },
     { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
-    { key: 'notes', label: 'Notizen', width: 260, render: (r) => <span className="line-clamp-1">{r.introText}</span> },
-    { key: 'total', label: 'Betrag', width: 140, filter: 'none', sortable: false, defaultVisible: false, render: (r) => formatMoney(receiptTotals(r).gross, r.currency) },
-    { key: 'receiptDate', label: 'Belegdatum', width: 140, defaultVisible: false, render: (r) => fmt.date(r.receiptDate) },
-    { key: 'dueDate', label: 'Fällig', width: 140, defaultVisible: false, render: (r) => fmt.date(r.dueDate) },
+    { key: 'notes', label: 'Notizen', width: 260, defaultVisible: false, render: (r) => <span className="line-clamp-1">{r.introText}</span> },
     { key: 'serviceFrom', label: 'Leistung von', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceFrom) },
     { key: 'serviceTo', label: 'Leistung bis', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceTo) },
   ];
@@ -276,6 +299,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   const set = ed.update;
   const setP = (pid: string, p: Partial<ReceiptPosition>) => set({ positions: d.positions.map((x) => (x.id === pid ? { ...x, ...p } : x)) });
   const contact = contacts.find((c) => c.value === d.contactId)?.contact ?? null;
+  const selectedBank = banks.find((b) => b.id === d.bankAccountId) ?? null;
 
   /** R07: Postanschrift aus Rechnungsadresse des Kontakts ableiten. */
   const applyContact = (cid: string | null) => {
@@ -317,9 +341,11 @@ export function ReceiptEditor({ id }: { id: string }) {
         saving={ed.saving}
         extraActions={
           <>
-            <IconButton
+            {/* G15: Aktionen mit sichtbarer Beschriftung; seltene Aktionen im Menü */}
+            <Button
+              size="sm"
+              variant="ghost"
               icon={FileText}
-              label="PDF öffnen"
               data-testid="receipt-pdf"
               onPress={() => {
                 const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null });
@@ -327,22 +353,38 @@ export function ReceiptEditor({ id }: { id: string }) {
                 if (paymentError) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
                 deliverPdf(renderReceiptPdf(data), fileName);
               }}
-            />
+            >
+              PDF
+            </Button>
             {canDun(d, todayIso()) ? (
-              <IconButton
+              <Button
+                size="sm"
+                variant="ghost"
                 icon={AlertTriangle}
-                label="Mahnung als PDF"
                 data-testid="receipt-dunning-pdf"
                 onPress={() => {
                   const { data, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, dunning: { date: todayIso(), days: 10 } });
                   deliverPdf(renderReceiptPdf(data), fileName);
                 }}
+              >
+                Mahnung
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" icon={Mail} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" aria-label={canSend ? 'Per E-Mail versenden' : 'Per E-Mail versenden (zuerst speichern)'}>
+              E-Mail
+            </Button>
+            {!ed.isNew ? (
+              <ActionMenu
+                label="Weitere Aktionen"
+                trigger={<MoreHorizontal size={18} aria-hidden />}
+                testId="receipt-more"
+                actions={[
+                  ...(!ro ? [{ key: 'dup', label: 'Duplizieren', icon: Copy, onAction: async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod)) }] : []),
+                  ...(!ro ? [{ key: 'archive', label: 'Archivieren', icon: Archive, onAction: async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back()) }] : []),
+                  ...(can('receipts.delete') ? [{ key: 'trash', label: 'In Papierkorb', icon: Trash2, onAction: async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back()) }] : []),
+                ]}
               />
             ) : null}
-            <IconButton icon={Mail} label={canSend ? 'Per E-Mail versenden' : ed.dirty || ed.isNew ? 'Per E-Mail versenden (zuerst speichern)' : 'Per E-Mail versenden'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
-            <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} />
-            <IconButton icon={Archive} label="Archivieren" isDisabled={ed.isNew || ro} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} />
-            <IconButton icon={Trash2} label="In Papierkorb" isDisabled={ed.isNew || !can('receipts.delete')} onPress={async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back())} />
           </>
         }
       />
@@ -395,49 +437,20 @@ export function ReceiptEditor({ id }: { id: string }) {
               )
             }
           >
-            {d.positions.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Positionen.</p> : null}
-            <div className="space-y-3">
-              {d.positions.map((p, i) => {
-                const art = articles.find((a) => a.id === p.articleId);
-                return (
-                  <SubCard key={p.id} title={positionHeading(i, p.kind)} icon={p.kind === 'server' ? ServerIcon : Box} onRemove={ro ? undefined : () => set({ positions: d.positions.filter((x) => x.id !== p.id) })} testId={`position-${p.kind}`}>
-                    {p.kind === 'article' ? (
-                      <FormGrid cols={2} className="mb-3">
-                        <SelectField
-                          label="Artikel"
-                          value={p.articleId}
-                          onChange={(aid) => {
-                            const a = articles.find((x) => x.id === aid);
-                            const v = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
-                            setP(p.id, { articleId: aid, variantId: v?.id ?? null, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note }); // G13: MWST-Satz des Artikels, danach änderbar
-                          }}
-                          options={articles.map((a) => ({ value: a.id, label: `${a.number} ${a.title}`.trim() }))}
-                          isDisabled={ro}
-                        />
-                        {art && art.variants.length > 1 ? (
-                          <SelectField label="Variante" value={p.variantId} onChange={(vid) => setP(p.id, { variantId: vid, unitPrice: art.variants.find((x) => x.id === vid)?.salesPrice ?? p.unitPrice })} options={art.variants.map((v) => ({ value: v.id, label: v.number || v.name }))} isDisabled={ro} />
-                        ) : null}
-                      </FormGrid>
-                    ) : null}
-                    {p.kind === 'server' ? (
-                      <SelectField label="Server" className="mb-3" value={p.serverId} onChange={(sid) => setP(p.id, { serverId: sid })} options={servers.map((s) => ({ value: s.id, label: `${s.name} (${s.hostname})` }))} isDisabled={ro} data-testid="position-server-select" />
-                    ) : null}
-                    {/* R06: Serverposition ohne redundantes Titelfeld */}
-                    {positionHasTitleField(p.kind) ? <TextField label="Titel" value={p.title} onChange={(v) => setP(p.id, { title: v })} disabled={ro} data-testid="position-title" /> : null}
-                    {p.kind === 'article' || p.kind === 'server' ? (
-                      <div className="grid gap-3 grid-cols-2 md:grid-cols-5 mt-3">
-                        <NumberField label="Menge" value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} />
-                        <NumberField label="Preis" value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} />
-                        <NumberField label="Rabatt %" value={p.discountPercent} onChange={(v) => setP(p.id, { discountPercent: v })} disabled={ro} />
-                        <NumberField label="MWST %" value={p.vatPercent} onChange={(v) => setP(p.id, { vatPercent: v })} error={ed.fieldErrors[`positions.${i}.vatPercent`]} disabled={ro} data-testid="position-vat" list="dl-vat-rates" />
-                        <TextField label="Total" value={formatMoney(positionTotal(p), d.currency)} onChange={() => undefined} readOnly />
-                      </div>
-                    ) : null}
-                    <TextArea label="Zusätzliche Notiz" className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} disabled={ro} />
-                  </SubCard>
-                );
-              })}
-            </div>
+            <PositionsTable
+              positions={d.positions}
+              currency={d.currency}
+              articles={articles}
+              servers={servers}
+              ro={ro}
+              errors={ed.fieldErrors}
+              onChange={(positions) => set({ positions })}
+              onArticle={(p, aid) => {
+                const a = articles.find((x) => x.id === aid);
+                const v = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
+                setP(p.id, { articleId: aid, variantId: v?.id ?? null, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note }); // G13: MWST-Satz des Artikels, danach änderbar
+              }}
+            />
           </SectionCard>
           <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: todayIso(), time: '', text: '' }, ...d.notes] })} addLabel="Notiz hinzufügen">
             {d.notes.map((n) => (
@@ -500,7 +513,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Fälligkeit Schnellwahl">
                     {(['today', 10, 14, 30, 'month_end'] as const).map((o) => (
                       <Button key={String(o)} size="sm" variant="ghost" onPress={() => set({ dueDate: quickDueDate(d.receiptDate, o) })}>
-                        {o === 'today' ? 'heute' : o === 'month_end' ? 'Monatsende' : String(o)}
+                        {o === 'today' ? 'heute' : o === 'month_end' ? 'Monatsende' : `+${o} Tage`}
                       </Button>
                     ))}
                   </div>
@@ -518,7 +531,16 @@ export function ReceiptEditor({ id }: { id: string }) {
               <DateField label="Leistung von" value={d.serviceFrom ?? ''} onChange={(v) => set({ serviceFrom: v || null })} disabled={ro} data-testid="field-serviceFrom" />
               <DateField label="Leistung bis" value={d.serviceTo ?? ''} onChange={(v) => set({ serviceTo: v || null })} error={ed.fieldErrors.serviceTo} disabled={ro} data-testid="field-serviceTo" />
               <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
-              <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label} (${b.iban})${isQrIban(b.iban) ? ' · QR-IBAN' : ''}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} />
+              {/* G15: IBAN nicht im Auswahlfeld (lief über den Rand), sondern vollständig darunter */}
+              <div>
+                <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
+                {selectedBank ? (
+                  <p className="mt-1 text-xs text-[var(--muted)] break-all" data-testid="bank-iban">
+                    {groupIban(selectedBank.iban)}
+                    {isQrIban(selectedBank.iban) ? ' · QR-IBAN' : ''}
+                  </p>
+                ) : null}
+              </div>
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
               <DateWithToday label="Bezahlt am" value={d.paidOn} onChange={(v) => set({ paidOn: v })} disabled={ro} />
               {!ro && d.type === 'invoice' && d.paymentStatus !== 'paid' && receiptTotals(d).open > 0 ? (
@@ -581,9 +603,6 @@ export function ReceiptEditor({ id }: { id: string }) {
                 </ul>
               </div>
             ) : null}
-          </SectionCard>
-          <SectionCard title="Projektzuordnung">
-            <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
           </SectionCard>
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />

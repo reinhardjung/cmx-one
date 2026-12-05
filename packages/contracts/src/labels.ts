@@ -1,7 +1,7 @@
 /**
  * Anzeigetexte fester Systemwerte. UI, Mock-Adapter und Backend (Filter/Sortierung/Suche) nutzen dieselben Texte.
  */
-import type { HealthStatus, InventoryPartStatus, ProjectStatus, ReceiptStatus, SnippetScope, TaskStatus, TicketStatus } from './domain';
+import type { HealthStatus, InventoryPartStatus, PaymentStatus, ProjectStatus, ReceiptStatus, ReceiptType, SnippetScope, TaskStatus, TicketStatus } from './domain';
 
 export const PART_STATUS_TEXT: Record<InventoryPartStatus, string> = { stock: 'Lager', lent: 'Verliehen', stolen: 'Gestohlen', defective: 'Defekt' };
 export const HEALTH_TEXT: Record<HealthStatus, string> = { active: 'Aktiv', warning: 'Warnung', error: 'Fehler', unknown: 'Unbekannt' };
@@ -11,6 +11,8 @@ export const TICKET_STATUS_TEXT: Record<TicketStatus, string> = { open: 'Offen',
 export const SNIPPET_SCOPE_TEXT: Record<SnippetScope, string> = { general: 'Allgemein', server: 'Server', instance: 'Instanz' };
 export const RECEIPT_ORIGIN_TEXT = { created: 'Eigenbeleg', received: 'Fremdbeleg' } as const;
 export const RECEIPT_STATUS_TEXT: Record<ReceiptStatus, string> = { draft: 'Entwurf', review: 'In Prüfung', sent: 'Versendet', accepted: 'Angenommen', cancelled: 'Storniert' };
+export const RECEIPT_TYPE_TEXT: Record<ReceiptType, string> = { quote: 'Offerte', order_confirmation: 'Auftragsbestätigung', delivery_note: 'Lieferschein', invoice: 'Rechnung', credit_note: 'Gutschrift', receipt: 'Quittung' };
+export const PAYMENT_STATUS_TEXT: Record<PaymentStatus, string> = { not_recorded: 'Nicht erfasst', open: 'Offen', partial: 'Teilweise bezahlt', paid: 'Bezahlt', overdue: 'Überfällig' };
 
 export const ENTITY_LABEL: Record<string, string> = {
   contact: 'Kontakt',

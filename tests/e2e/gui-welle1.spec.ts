@@ -199,7 +199,9 @@ test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbel
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
   await page.goto('/#/receipts/new?module=business');
-  await expect(page.getByText(/QR-Konto \(CH44 3199 9123 0008 8901 2\) · QR-IBAN · Standard/).first()).toBeVisible();
+  // G15: Bank im Feld, vollständige IBAN darunter
+  await expect(page.getByTestId('field-bank')).toContainText('QR-Konto · Standard');
+  await expect(page.getByTestId('bank-iban')).toHaveText('CH44 3199 9123 0008 8901 2 · QR-IBAN');
   // Vorbelegung gilt nicht als ungespeicherte Änderung: „Abbrechen“ führt direkt zur Liste (sonst: „Änderungen verworfen“)
   await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
   await expect(page).toHaveURL(/#\/receipts\?/);
@@ -284,7 +286,7 @@ test('Entscheid 02.12.: Dateien – „+“ wählt Dateien, Ablegen überall in 
 test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder EPC wählbar', async ({ page }) => {
   await boot(page, 'receipts?module=business');
   await waitList(page);
-  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  await page.getByTestId('row').filter({ hasText: 'Hosting Übersicht' }).getByRole('link').first().click(); // G16: Nummer ist der Zeilenlink
   const field = page.getByTestId('field-qr-standard');
   await expect(field).toContainText('Automatisch – Swiss QR-Rechnung');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('CH-IBAN in CHF');
@@ -320,7 +322,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
   await page.goto('/#/receipts?module=business');
   await waitList(page);
-  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  await page.getByTestId('row').filter({ hasText: 'Hosting Übersicht' }).getByRole('link').first().click(); // G16: Nummer ist der Zeilenlink
   await page.evaluate(() => {
     const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
     w.__opened = [];
@@ -356,7 +358,7 @@ test('G40 Kontaktbild des Firmenkontakts (Kamera-Symbol) erscheint als Logo im B
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.goto('/#/receipts?module=business');
   await waitList(page);
-  await page.getByRole('link', { name: /Hosting Übersicht/ }).first().click();
+  await page.getByTestId('row').filter({ hasText: 'Hosting Übersicht' }).getByRole('link').first().click(); // G16: Nummer ist der Zeilenlink
   await page.evaluate(() => {
     const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
     w.__opened = [];
@@ -1883,7 +1885,7 @@ test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen�
   const pdfOf = async (name: RegExp) => {
     await page.goto('/#/receipts?module=business');
     await waitList(page);
-    await page.getByRole('link', { name }).first().click();
+    await page.getByTestId('row').filter({ hasText: name }).getByRole('link').first().click(); // G16: Nummer ist der Zeilenlink
     await page.evaluate(() => {
       const w = window as unknown as { __opened: string[]; open: (u?: string | URL) => Window | null };
       w.__opened = [];

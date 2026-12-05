@@ -64,7 +64,7 @@ describe('Konkurrenz', () => {
     expect(values).toHaveLength(1);
     expect(new Set(saved.map((x) => x.categoryIds[0]))).toEqual(new Set([values[0]!.id]));
   });
-  it('R06: parallele Belege erhalten lückenlose, eindeutige Nummern', async () => {
+  it('G18: parallele Belege erhalten eindeutige Nummern (Typkürzel + Zeitstempel, gleiche Sekunde → -2 …)', async () => {
     const s = await startServer();
     const c = new Client(s.url);
     await c.login();
@@ -72,8 +72,9 @@ describe('Konkurrenz', () => {
     const base = await api.receipts.get(sid(5, 2));
     const { id: _i, version: _v, ...rest } = base;
     const created = await Promise.all(Array.from({ length: 8 }, () => api.receipts.save({ data: { ...rest, number: '', type: 'invoice', receiptDate: '2026-11-27' } as never })));
-    const numbers = created.map((r) => r.number).sort();
-    expect(numbers).toEqual(Array.from({ length: 8 }, (_, i) => `RE-2026-${String(i + 1).padStart(4, '0')}`));
+    const numbers = created.map((r) => r.number);
+    expect(new Set(numbers).size).toBe(8);
+    for (const n of numbers) expect(n).toMatch(/^RE-\d{6}-\d{6}(-\d+)?$/);
   });
   it('R05: parallele Markierung als Belegaussteller → höchstens einer', async () => {
     const s = await startServer();

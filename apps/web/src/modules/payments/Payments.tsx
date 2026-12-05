@@ -1,5 +1,5 @@
-import { allocationSummary, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { DateField, Button, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { allocationSummary, isReceiptOverdue, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { ArrowRight, DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
@@ -41,41 +41,127 @@ export function Payments() {
   );
 }
 
+type Period = 'month' | 'last_month' | 'year' | 'last_year' | 'custom';
+const PERIODS: { key: Period; label: string }[] = [
+  { key: 'month', label: 'Dieser Monat' },
+  { key: 'last_month', label: 'Letzter Monat' },
+  { key: 'year', label: 'Dieses Jahr' },
+  { key: 'last_year', label: 'Letztes Jahr' },
+  { key: 'custom', label: 'Frei' },
+];
+/** G19: Zeitraum der Schnellwahl als [von, bis] (ISO-Daten, einschliesslich). */
+export function periodRange(p: Exclude<Period, 'custom'>, today: string): [string, string] {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7));
+  const iso = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm - 1, dd)).toISOString().slice(0, 10);
+  if (p === 'year') return [`${y}-01-01`, `${y}-12-31`];
+  if (p === 'last_year') return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+  if (p === 'month') return [iso(y, m, 1), iso(y, m + 1, 0)];
+  return [iso(y, m - 1, 1), iso(y, m, 0)];
+}
+/** Beträge je Währung („CHF 1'200.00 · EUR 300.00“) */
+const sumText = (items: { amount: number; currency: string }[]) => {
+  const by = new Map<string, number>();
+  for (const i of items) by.set(i.currency, (by.get(i.currency) ?? 0) + i.amount);
+  return by.size ? [...by.entries()].map(([c, a]) => formatMoney(a, c)).join(' · ') : formatMoney(0);
+};
+
 function Overview({ onGo }: { onGo: (t: Tab) => void }) {
   const { api } = useApp();
   const fmt = useFormat();
+  const today = todayIso();
+  // G19: Zeitraum standardmässig „Dieses Jahr“ mit Schnellwahl
+  const [period, setPeriod] = useState<Period>('year');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [rFrom, rTo] = period === 'custom' ? [from, to] : periodRange(period, today);
   const { value } = useLoad(async () => {
     const [r, t, imports] = await Promise.all([api.receipts.list({ page: 1, pageSize: 1000 }), api.transactions.list({ page: 1, pageSize: 1000 }), api.transactions.imports()]);
     return { receipts: r.items, tx: t.items, imports };
   }, [api]);
-  const today = new Date().toISOString().slice(0, 10);
-  const invoices = (value?.receipts ?? []).filter((r: Receipt) => r.type === 'invoice' && r.status !== 'cancelled');
-  const open = invoices.filter((r) => r.paymentStatus !== 'paid');
-  const overdue = open.filter((r) => r.dueDate && r.dueDate < today);
-  const inRange = (value?.tx ?? []).filter((t) => (!from || t.bookingDate >= from) && (!to || t.bookingDate <= to) && t.amount > 0);
-  const unassigned = (value?.tx ?? []).filter((t) => ['open', 'partial'].includes(transactionState(t)));
-  const card = (title: string, val: React.ReactNode, link: string, go: () => void, testId: string) => (
-    <div className="cmx-card p-5" data-testid={testId}>
-      <h2 className="font-semibold">{title}</h2>
-      <div className="text-2xl font-semibold mt-2">{val}</div>
-      <Button variant="ghost" size="sm" className="mt-2 -ml-2" onPress={go}>
-        {link}
+  const invoices = (value?.receipts ?? []).filter((r: Receipt) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
+  const openOf = (r: Receipt) => receiptTotals(r).open;
+  const open = invoices.filter((r) => r.paymentStatus !== 'paid' && openOf(r) > 0.004);
+  const overdue = open.filter((r) => isReceiptOverdue(r, today));
+  const inRange = (t: PaymentTransaction) => (!rFrom || t.bookingDate >= rFrom) && (!rTo || t.bookingDate <= rTo);
+  const income = (value?.tx ?? []).filter((t) => inRange(t) && t.amount > 0);
+  const unassigned = (value?.tx ?? []).filter((t) => inRange(t) && ['open', 'partial'].includes(transactionState(t)));
+  const unassignedAmount = (t: PaymentTransaction) => allocationSummary(t).remaining;
+  const oldestOpen = [...open].sort((a, b) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate)).slice(0, 8);
+  const tile = (title: string, scope: string, count: number, amount: string, link: string, go: () => void, testId: string, tone?: 'danger') => (
+    <div className="cmx-card p-5 flex flex-col" data-testid={testId}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="font-semibold">{title}</h2>
+        <span className="text-xs text-[var(--muted)] whitespace-nowrap">{scope}</span>
+      </div>
+      <div className={`mt-2 text-2xl font-semibold tabular-nums ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
+        {count}
+      </div>
+      <div className="text-sm text-[var(--muted)] tabular-nums" data-testid={`${testId}-amount`}>
+        {amount}
+      </div>
+      <Button variant="outline" size="sm" className="mt-3 self-start" onPress={go} data-testid={`${testId}-link`}>
+        {link} <ArrowRight size={14} aria-hidden />
       </Button>
     </div>
   );
+  const rangeText = rFrom && rTo ? `${fmt.date(rFrom)} – ${fmt.date(rTo)}` : rFrom ? `ab ${fmt.date(rFrom)}` : rTo ? `bis ${fmt.date(rTo)}` : 'gesamter Zeitraum';
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-3">
-        <DateField label="Zeitraum von" value={from} onChange={setFrom} className="w-44" />
-        <DateField label="Zeitraum bis" value={to} onChange={setTo} className="w-44" />
+      <div className="flex flex-wrap items-end gap-3">
+        <div role="group" aria-label="Zeitraum" className="inline-flex flex-wrap gap-1 rounded-xl bg-[var(--default)] p-1" data-testid="pay-period">
+          {PERIODS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              aria-pressed={period === p.key}
+              onClick={() => setPeriod(p.key)}
+              className={`rounded-lg px-3 py-1.5 text-sm ${period === p.key ? 'bg-[var(--surface)] shadow-sm font-medium' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {period === 'custom' ? (
+          <>
+            <DateField label="Von" value={from} onChange={setFrom} className="w-44" />
+            <DateField label="Bis" value={to} onChange={setTo} className="w-44" />
+          </>
+        ) : (
+          <span className="text-sm text-[var(--muted)] pb-2" data-testid="pay-range">
+            {rangeText}
+          </span>
+        )}
       </div>
+      {/* G19: einheitliche Kacheln mit Anzahl und Betrag; Verweise als Knopf */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {card('Offene Rechnungen', open.length, 'Offene Posten ansehen', () => navigate(href('receipts', 'business')), 'pay-open')}
-        {card('Überfällige Rechnungen', overdue.length, 'Überfällige Posten ansehen', () => navigate(href('receipts', 'business')), 'pay-overdue')}
-        {card('Zahlungseingänge im Zeitraum', inRange.length ? formatMoney(inRange.reduce((s, t) => s + t.amount, 0)) : <span className="text-sm font-normal">Keine Zahlungseingänge im Zeitraum.</span>, 'Transaktionen', () => onGo('transactions'), 'pay-income')}
-        {card('Nicht vollständig zugeordnet', unassigned.length, 'Transaktionen prüfen', () => onGo('transactions'), 'pay-unassigned')}
+        {tile('Offene Rechnungen', 'Stand heute', open.length, sumText(open.map((r) => ({ amount: openOf(r), currency: r.currency }))), 'Offene Posten ansehen', () => navigate(href('receipts', 'business')), 'pay-open')}
+        {tile('Überfällig', 'Stand heute', overdue.length, sumText(overdue.map((r) => ({ amount: openOf(r), currency: r.currency }))), 'Überfällige ansehen', () => navigate(href('receipts', 'business')), 'pay-overdue', 'danger')}
+        {tile('Eingegangen', 'im Zeitraum', income.length, sumText(income.map((t) => ({ amount: t.amount, currency: t.currency }))), 'Transaktionen ansehen', () => onGo('transactions'), 'pay-income')}
+        {tile('Nicht zugeordnet', 'im Zeitraum', unassigned.length, sumText(unassigned.map((t) => ({ amount: unassignedAmount(t), currency: t.currency }))), 'Transaktionen prüfen', () => onGo('transactions'), 'pay-unassigned')}
+      </div>
+      {/* G19: kurze Liste offener Rechnungen, älteste zuerst */}
+      <div className="cmx-card p-5" data-testid="pay-open-list">
+        <h2 className="font-semibold">Offene Rechnungen – älteste zuerst</h2>
+        {oldestOpen.length ? (
+          <ul className="mt-3 divide-y divide-[var(--separator)] text-sm">
+            {oldestOpen.map((r) => {
+              const late = isReceiptOverdue(r, today);
+              return (
+                <li key={r.id}>
+                  <a href={href(`receipts/${r.id}`, 'business')} className="flex items-center gap-3 py-2 hover:bg-[var(--default)] -mx-2 px-2 rounded-lg" data-testid="pay-open-row">
+                    <span className="w-40 shrink-0 tabular-nums text-[var(--muted)]">{r.number || '–'}</span>
+                    <span className="flex-1 min-w-0 truncate">{r.subject}</span>
+                    <span className={`w-36 shrink-0 text-right ${late ? 'text-[var(--danger)] font-medium' : 'text-[var(--muted)]'}`}>{r.dueDate ? `${late ? 'überfällig seit' : 'fällig'} ${fmt.date(r.dueDate)}` : 'ohne Fälligkeit'}</span>
+                    <span className="w-32 shrink-0 text-right tabular-nums font-medium">{formatMoney(openOf(r), r.currency)}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-[var(--muted)] text-center py-6">Keine offenen Rechnungen.</p>
+        )}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="cmx-card p-5">

@@ -15,9 +15,12 @@ import {
   parsePublicSshKey,
   PRIORITY_TEXT,
   PROJECT_STATUS_TEXT,
-  RECEIPT_PREFIX,
+  receiptNumberBase,
+  uniqueReceiptNumber,
   RECEIPT_ORIGIN_TEXT,
   RECEIPT_STATUS_TEXT,
+  RECEIPT_TYPE_TEXT,
+  PAYMENT_STATUS_TEXT,
   ORIGINAL_RECEIPT_MIME,
   SNIPPET_SCOPE_TEXT,
   TASK_STATUS_TEXT,
@@ -437,6 +440,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     customer: contactNameOf('t.contact_id'),
     notes: 't.intro_text',
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
+    // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
+    type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
+    paymentStatus: labelExpr('t.payment_status', PAYMENT_STATUS_TEXT),
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
@@ -496,16 +502,16 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
     }
   },
-  /** R06: Nummer beim ersten Speichern; Zähler je Typ und Jahr per UPSERT (zeilengesperrt, konkurrenzsicher). */
+  /**
+   * G18: Nummer beim Anlegen aus Typ und Erstellungszeit (Zürich), danach unveränderlich; gleiche Sekunde → „-2“ …
+   * Eine Transaktionssperre serialisiert die Vergabe (die Spalte ist zusätzlich eindeutig).
+   */
   async prepare(r, existing, { tx }) {
     if (existing?.number) return {};
-    const year = Number(r.receiptDate.slice(0, 4));
-    const c = await tx.query(
-      `INSERT INTO receipt_number_counter (receipt_type, year, last_value) VALUES ($1, $2, 1)
-       ON CONFLICT (receipt_type, year) DO UPDATE SET last_value = receipt_number_counter.last_value + 1 RETURNING last_value`,
-      [r.type, year],
-    );
-    return { number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(c.rows[0].last_value).padStart(4, '0')}` };
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cmx.receipt_number'))`);
+    const base = receiptNumberBase(r.type, new Date());
+    const taken = new Set((await tx.query(`SELECT number FROM receipt WHERE number = $1 OR number LIKE $1 || '-%'`, [base])).rows.map((x) => x.number as string));
+    return { number: uniqueReceiptNumber(base, (n) => taken.has(n)) };
   },
 };
 /* ================================================================== Zahlungen */

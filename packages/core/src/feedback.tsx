@@ -209,9 +209,9 @@ export function ToggleMenu({
         <Icon size={20} aria-hidden />
       </Popover.Trigger>
       <Popover.Content placement="bottom start">
-        <Popover.Dialog aria-label={label} className="p-3 min-w-56" data-testid={testId ? `${testId}-panel` : undefined}>
+        <Popover.Dialog aria-label={label} className="p-3 min-w-56 text-left" data-testid={testId ? `${testId}-panel` : undefined}>
           {onSetAll ? (
-            <div className="mb-2 pb-2 border-b border-[var(--separator)]">
+            <div className="mb-2 pb-2 border-b border-[var(--separator)] flex flex-col items-start">
               <Checkbox
                 label={<span className="font-semibold">Alle</span>}
                 checked={allOn}
@@ -221,14 +221,15 @@ export function ToggleMenu({
               />
             </div>
           ) : null}
-          <div className={cx('flex flex-col gap-2', onSetAll && 'pl-1')} role="group" aria-label={label}>
+          {/* linksbündig, einheitlich unter „Alle“ eingerückt (Kontrollkästchen bündig untereinander) */}
+          <div className={cx('flex flex-col items-start gap-2', onSetAll && 'pl-6')} role="group" aria-label={label}>
             {items.map((it) => (
               <Checkbox key={it.key} label={it.label} checked={it.on} onChange={() => onToggle(it.key)} data-testid={testId ? `${testId}-item-${it.key}` : undefined} />
             ))}
           </div>
           {onDefault ? (
-            <div className="mt-3 pt-2 border-t border-[var(--separator)]">
-              <Button size="sm" variant="ghost" onPress={onDefault} data-testid={testId ? `${testId}-default` : undefined}>
+            <div className="mt-3 pt-2 border-t border-[var(--separator)] flex">
+              <Button size="sm" variant="ghost" className="-ml-2" onPress={onDefault} data-testid={testId ? `${testId}-default` : undefined}>
                 Standard
               </Button>
             </div>

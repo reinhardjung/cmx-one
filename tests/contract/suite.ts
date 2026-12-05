@@ -234,12 +234,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(item.partStatus).toBe('stock');
       expect(item.contactId).toBeNull();
     });
-    it('Belegnummer wird beim ersten Speichern vergeben', async () => {
+    it('Belegnummer wird beim Anlegen vergeben: Typkürzel + JJMMTT + hhmmss (G18)', async () => {
       const r = await api.receipts.get(sid(5, 1));
       const { id, version, ...rest } = r;
       void id, version;
       const copy = await api.receipts.save({ data: { ...rest, number: '', type: 'invoice', receiptDate: '2026-11-26' } as never });
-      expect(copy.number).toBe('RE-2026-0001');
+      expect(copy.number).toMatch(/^RE-\d{6}-\d{6}$/);
+      const again = await api.receipts.save({ data: { ...rest, number: '', type: 'invoice', receiptDate: '2026-11-26' } as never });
+      expect(again.number.startsWith(copy.number.slice(0, 9))).toBe(true);
+      expect(again.number).not.toBe(copy.number);
+      const changed = await api.receipts.save({ id: copy.id, expectedVersion: copy.version, data: { ...rest, number: 'X', type: 'quote', subject: 'anders' } as never });
+      expect(changed.number).toBe(copy.number);
     });
     it('Upload: gefährliche Dateitypen werden abgewiesen', async () => {
       const f = new File(['x'], 'tool.exe');

@@ -171,7 +171,7 @@ export function suggestAllocation(remaining: number, receiptOpen: number): numbe
 /** Inventarnummer automatisch: INV-00001 … */
 export const formatInventoryNumber = (n: number): string => `INV-${String(n).padStart(5, '0')}`;
 
-/** Belegnummer je Typ, z. B. RE-2026-0003. */
+/** Typkürzel der Belegnummer (G18). Ältere Belege behalten ihre Nummer im Format RE-2026-0003. */
 export const RECEIPT_PREFIX: Record<Receipt['type'], string> = {
   quote: 'OF',
   order_confirmation: 'AB',
@@ -180,6 +180,27 @@ export const RECEIPT_PREFIX: Record<Receipt['type'], string> = {
   credit_note: 'GS',
   receipt: 'QU',
 };
+
+/**
+ * G18: Belegnummer = Typkürzel + JJMMTT + hhmmss der Erstellung (Zeit in Zürich), z. B. RE-261126-100000.
+ * Vergabe beim Anlegen (auch Entwürfe), danach unveränderlich.
+ */
+export function receiptNumberBase(type: Receipt['type'], at: Date): string {
+  const parts = new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+  const g = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '00';
+  return `${RECEIPT_PREFIX[type]}-${g('year')}${g('month')}${g('day')}-${g('hour')}${g('minute')}${g('second')}`;
+}
+
+/** G18: zwei Belege in derselben Sekunde – Zusatz „-2“, „-3“ … */
+export function uniqueReceiptNumber(base: string, taken: (n: string) => boolean): string {
+  if (!taken(base)) return base;
+  for (let i = 2; ; i++) if (!taken(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** G16: Rechnung mit offenem Betrag nach Fälligkeit (nicht storniert, nicht bezahlt). */
+export function isReceiptOverdue(r: Pick<Receipt, 'type' | 'status' | 'dueDate' | 'paymentStatus' | 'positions' | 'partialPayments' | 'currency' | 'vatIncluded' | 'manualAmount' | 'assignedPayments'>, today: string): boolean {
+  return r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && !!r.dueDate && r.dueDate < today && receiptTotals(r).open > 0.004;
+}
 
 /** Fälligkeits-Schnellwahl: heute / +10 / +14 / +30 Tage / Monatsende. */
 export function quickDueDate(base: string, option: 'today' | 10 | 14 | 30 | 'month_end'): string {

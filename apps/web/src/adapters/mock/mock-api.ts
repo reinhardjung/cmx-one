@@ -107,10 +107,13 @@ import {
   can,
   contactListName,
   contactChannels,
+  RECEIPT_TYPE_TEXT,
+  PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
   parsePublicSshKey,
   permissionsForRole,
-  RECEIPT_PREFIX,
+  receiptNumberBase,
+  uniqueReceiptNumber,
   formatInventoryNumber,
   PART_STATUS_TEXT,
   HEALTH_TEXT,
@@ -948,7 +951,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (r) => `#/receipts/${r.id}?module=business`,
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
-      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(`${PAYMENT_STATUS_TEXT[r.paymentStatus]} ${r.paymentStatus}`) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
@@ -978,12 +981,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     prepare: (r, existing, st) => {
       const qr = { qrStandard: r.qrStandard || 'auto' } as Partial<Receipt>; // ältere Sicherungen ohne Feld
-      if (existing?.number || r.number) return qr;
-      const year = (r.receiptDate || now()).slice(0, 4);
-      const key = `${r.type}-${year}`;
-      const next = (st.counters.receipt[key] ?? 0) + 1;
-      st.counters.receipt[key] = next;
-      return { ...qr, number: `${RECEIPT_PREFIX[r.type]}-${year}-${String(next).padStart(4, '0')}` } as Partial<Receipt>;
+      if (existing?.number) return { ...qr, number: existing.number } as Partial<Receipt>; // G18: unveränderlich (Server: schreibgeschützt)
+      if (r.number) return qr;
+      // G18: Typkürzel + JJMMTT + hhmmss der Erstellung (Zürich), gleiche Sekunde → „-2“ …
+      const taken = new Set(st.collections.receipts.map((x) => x.number));
+      return { ...qr, number: uniqueReceiptNumber(receiptNumberBase(r.type, new Date(now())), (n) => taken.has(n)) } as Partial<Receipt>;
     },
   });
 

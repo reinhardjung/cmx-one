@@ -5,3 +5,10 @@
 @source '../../../packages/core/src';
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* G17: kompakte Eingaben in der Positionstabelle der Belege */
+.cmx-pos-table .cmx-field {
+  min-height: 2.25rem;
+  height: 2.25rem;
+  padding-inline: 0.5rem;
+}

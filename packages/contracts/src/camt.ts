@@ -152,6 +152,8 @@ export function matchInvoice(entry: Pick<CamtEntry, 'amount' | 'currency' | 'ref
   if (entry.amount <= 0) return null;
   const ref = normalizeRef(entry.reference);
   if (!ref) return null;
-  const hits = invoices.filter((i) => i.number && ref.includes(normalizeRef(i.number)) && i.currency === entry.currency && Math.abs(i.open - entry.amount) < 0.005);
+  const found = invoices.filter((i) => i.number && ref.includes(normalizeRef(i.number)) && i.currency === entry.currency && Math.abs(i.open - entry.amount) < 0.005);
+  // G18: „RE-261126-100000-2“ enthält auch „RE-261126-100000“ – die längere (genauere) Nummer gewinnt
+  const hits = found.filter((i) => !found.some((o) => o !== i && normalizeRef(o.number).length > normalizeRef(i.number).length && normalizeRef(o.number).includes(normalizeRef(i.number))));
   return hits.length === 1 ? hits[0]! : null;
 }
