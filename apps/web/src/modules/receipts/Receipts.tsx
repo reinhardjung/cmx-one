@@ -211,6 +211,8 @@ export function ReceiptEditor({ id }: { id: string }) {
     type: 'quote',
     origin: 'created',
     originalFileId: null,
+    vatIncluded: false,
+    manualAmount: null,
     subject: '',
     number: '',
     introText: '',
