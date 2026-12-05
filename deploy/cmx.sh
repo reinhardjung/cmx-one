@@ -20,7 +20,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Linux als root: App (node) und Pocket ID laufen im Container als UID 1000 und lesen ihre Secrets als Datei.
+# Docker übernimmt Besitzer und Rechte der Datei, daher gehören sie UID 1000 (Modus 600). deploy/ selbst bleibt 700,
+# damit ein Host-Benutzer mit UID 1000 nicht herankommt. Auf dem Mac (OrbStack/Docker Desktop) nicht nötig.
+own_secrets() {
+  if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 && -d secrets ]]; then
+    chmod 700 . secrets
+    find secrets -maxdepth 1 -type f -exec chown 1000:1000 {} + -exec chmod 600 {} +
+  fi
+}
+
 compose() {
+  own_secrets
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
   # im Release-Betrieb immer genau die Version aus deploy/.env (auch nach exec aus update/_finish-update)
   if release_mode; then export CMX_TAG="$(version)"; else export CMX_TAG="${CMX_TAG:-$(version)}"; fi
