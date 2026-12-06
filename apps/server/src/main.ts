@@ -10,6 +10,8 @@ import { migrate } from './db/migrate';
 import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
+import { startReminderWorker } from './work-reminders';
+import { startTrashPurgeWorker } from './trash';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startAddressSyncWorker } from './dav/address-sync';
@@ -60,7 +62,13 @@ async function main(): Promise<void> {
   // 7.4 Serveraufträge (Sicherheitsstatus, Host-Reparatur, WAF) und Schwachstellendaten (Wordfence, täglich)
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
   const stopVuln = config.env === 'test' || process.env.CMX_VULN_WORKER === '0' ? () => undefined : startVulnWorker(db, config, ring, (m) => console.log(m));
+  // G25 Terminerinnerungen (Benachrichtigungen)
+  const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
+  // G33: Papierkorb nach 90 Tagen automatisch leeren
+  const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
   const stop = () => {
+    stopReminders();
+    stopTrash();
     stopHost();
     stopVuln();
     stopWp();

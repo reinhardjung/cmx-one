@@ -1,14 +1,14 @@
-import type { Project, Task, Ticket } from '@cmx/contracts';
-import { AlertTriangle, BarChart3, CalendarDays, Inbox, useFormat } from '@cmx/core';
+import { appointmentOnDay, formatWorkMinutes, type Project, type Task, type Ticket } from '@cmx/contracts';
+import { BarChart3, CalendarDays, Inbox, todayIso, useFormat } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import type { OverviewTileDef } from '../shared/ModuleOverview';
+import { MetricLine, type OverviewTileDef } from '../shared/ModuleOverview';
 import { listAll } from './boards';
 
 /** Altversion CMX Projects „Modulübersicht“: Kennzahlen, anstehende Aufgaben bzw. offene Tickets. */
-const minutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`);
+const minutes = formatWorkMinutes;
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-1">{children}</p>;
 
 function Metrics({ items }: { items: { label: string; value: ReactNode }[] }) {
@@ -26,7 +26,7 @@ function Metrics({ items }: { items: { label: string; value: ReactNode }[] }) {
 
 function ProjectMetrics({ reloadKey }: { reloadKey: unknown }) {
   const { api } = useApp();
-  const { value } = useLoad(async () => ({ projects: await listAll(api.projects, {}), tasks: await listAll(api.tasks, {}) }), [api, reloadKey]);
+  const { value } = useLoad(async () => ({ projects: await listAll(api.projects, {}), tasks: await listAll(api.tasks, {}), time: await listAll(api.timeEntries, {}) }), [api, reloadKey]);
   if (!value) return <Empty>Wird geladen …</Empty>;
   return (
     <Metrics
@@ -34,7 +34,8 @@ function ProjectMetrics({ reloadKey }: { reloadKey: unknown }) {
         { label: 'Aktive Projekte', value: value.projects.filter((p: Project) => p.status === 'in_progress').length },
         { label: 'Offene Aufgaben', value: value.tasks.filter((t: Task) => t.status !== 'done').length },
         { label: 'Abgeschlossen', value: value.projects.filter((p: Project) => p.status === 'done').length },
-        { label: 'Erfasste Arbeitszeit', value: minutes(value.tasks.reduce((s: number, t: Task) => s + t.timeSpentMinutes, 0)) },
+        // G26: echte Summe aller Zeiteinträge (Aufgaben, Tickets, Projekte)
+        { label: 'Erfasste Arbeitszeit', value: minutes(value.time.reduce((s, x) => s + x.minutes, 0)) },
       ]}
     />
   );
@@ -78,26 +79,59 @@ function UpcomingTasks({ reloadKey, mod }: { reloadKey: unknown; mod: string }) 
   );
 }
 
-/** Überfällig: offene Aufgaben mit Fälligkeit vor heute, älteste zuerst. */
-function OverdueTasks({ reloadKey, mod }: { reloadKey: unknown; mod: string }) {
+/** Montag der Woche von `day` und Sonntag (ISO-Datum) */
+function weekOf(day: string): [string, string] {
+  const d = new Date(`${day}T12:00:00Z`);
+  const mon = new Date(d);
+  mon.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  const sun = new Date(mon);
+  sun.setUTCDate(mon.getUTCDate() + 6);
+  return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)];
+}
+const plusDays = (day: string, n: number) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** G24: Kennzahlenleiste der Aufgaben (auch Kanban und Zeitleiste) – eine Zeile */
+function TaskMetricLine({ reloadKey }: { reloadKey: unknown }) {
   const { api } = useApp();
-  const fmt = useFormat();
   const { value } = useLoad(() => listAll(api.tasks, {}), [api, reloadKey]);
-  if (!value) return <Empty>Wird geladen …</Empty>;
-  const today = new Date().toISOString().slice(0, 10);
-  const late = value.filter((t) => t.status !== 'done' && t.dueDate && t.dueDate < today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!)).slice(0, 8);
-  if (!late.length) return <Empty>Nichts überfällig.</Empty>;
+  if (!value) return null;
+  const today = todayIso();
+  const open = value.filter((t) => t.status !== 'done');
   return (
-    <ul className="space-y-1.5 text-sm">
-      {late.map((t) => (
-        <li key={t.id} className="flex items-center gap-2 min-w-0">
-          <button type="button" className="truncate text-left hover:text-[var(--accent)] hover:underline flex-1 min-w-0" onClick={() => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }))}>
-            {t.title}
-          </button>
-          <span className="text-xs text-[var(--danger)] tabular-nums whitespace-nowrap">{fmt.date(t.dueDate!)}</span>
-        </li>
-      ))}
-    </ul>
+    <MetricLine
+      items={[
+        { label: 'Offen', value: value.filter((t) => t.status === 'open').length, testId: 'm-open' },
+        { label: 'In Arbeit', value: value.filter((t) => t.status === 'in_progress').length, testId: 'm-progress' },
+        { label: 'Überfällig', value: open.filter((t) => t.dueDate && t.dueDate < today).length, testId: 'm-overdue', tone: open.some((t) => t.dueDate && t.dueDate < today) ? 'danger' : undefined },
+        { label: 'Fällig in 7 Tagen', value: open.filter((t) => t.dueDate && t.dueDate >= today && t.dueDate <= plusDays(today, 7)).length, testId: 'm-due' },
+        { label: 'Erfasste Zeit', value: minutes(value.reduce((s, t) => s + t.timeSpentMinutes, 0)), testId: 'm-time' },
+      ]}
+    />
+  );
+}
+
+/** G24: Kennzahlenleiste des Kalenders – Termine und Fälligkeiten */
+function CalendarMetricLine({ reloadKey }: { reloadKey: unknown }) {
+  const { api } = useApp();
+  const { value } = useLoad(async () => ({ tasks: await listAll(api.tasks, {}), appointments: await listAll(api.appointments, {}) }), [api, reloadKey]);
+  if (!value) return null;
+  const today = todayIso();
+  const [mon, sun] = weekOf(today);
+  const open = value.tasks.filter((t) => t.status !== 'done');
+  const overdue = open.filter((t) => t.dueDate && t.dueDate < today).length;
+  return (
+    <MetricLine
+      items={[
+        { label: 'Termine heute', value: value.appointments.filter((a) => appointmentOnDay(a, today)).length, testId: 'm-today' },
+        { label: 'Termine diese Woche', value: value.appointments.filter((a) => a.startDate <= sun && a.endDate >= mon).length, testId: 'm-week' },
+        { label: 'Aufgaben fällig diese Woche', value: open.filter((t) => t.dueDate && t.dueDate >= mon && t.dueDate <= sun).length, testId: 'm-due-week' },
+        { label: 'Überfällig', value: overdue, testId: 'm-overdue', tone: overdue ? 'danger' : undefined },
+      ]}
+    />
   );
 }
 
@@ -130,19 +164,15 @@ export const projectOverview = (mod: string, reloadKey: unknown) => (d: Overview
   { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
   ...pick(d, 'recent'),
 ];
-export const taskOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
-  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
-  ...pick(d, 'recent'),
-  ...pick(d, 'count'),
+export const taskOverview = (_mod: string, reloadKey: unknown) => (): OverviewTileDef[] => [
+  // G24: nur eine kompakte Kennzahlenleiste; „Anstehende Aufgaben“ gehört auf das Projekte-Dashboard
+  { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <TaskMetricLine reloadKey={reloadKey} /> },
 ];
 export const ticketOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
   { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <TicketMetrics reloadKey={reloadKey} /> },
   { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => <OpenTickets reloadKey={reloadKey} mod={mod} /> },
   ...pick(d, 'recent'),
 ];
-export const calendarOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
-  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
-  { key: 'overdue', label: 'Überfällig', icon: AlertTriangle, render: () => <OverdueTasks reloadKey={reloadKey} mod={mod} /> },
-  { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <ProjectMetrics reloadKey={reloadKey} /> },
-  ...pick(d, 'recent'),
+export const calendarOverview = (_mod: string, reloadKey: unknown): OverviewTileDef[] => [
+  { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <CalendarMetricLine reloadKey={reloadKey} /> },
 ];

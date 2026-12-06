@@ -477,8 +477,10 @@ export function contractSuite(make: () => Promise<Harness>) {
 
   describe('Tickets: Durchlauf- und Wartezeit (Altversion)', () => {
     it('jeder Statuswechsel landet in der Historie; Abschluss beendet die Durchlaufzeit', async () => {
-      const base = { subject: 'Zeitmessung', description: '', status: 'open' as const, priority: 'normal' as const, contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 30 };
+      const base = { subject: 'Zeitmessung', description: '', status: 'open' as const, priority: 'normal' as const, contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 999 };
       const t = await api.tickets.save({ data: base });
+      expect(t.timeSpentMinutes).toBe(0); // G26: nur lesend, Summe der Zeiteinträge
+      await api.timeEntries.save({ data: { userId: null, date: '2026-11-26', minutes: 30, description: 'Analyse', billable: false, rate: null, taskId: null, ticketId: t.id, projectId: null } });
       const w = await api.tickets.save({ id: t.id, expectedVersion: t.version, data: { ...base, status: 'waiting' } });
       const again = await api.tickets.save({ id: t.id, expectedVersion: w.version, data: { ...base, status: 'waiting', description: 'unverändert wartend' } });
       const c = await api.tickets.save({ id: t.id, expectedVersion: again.version, data: { ...base, status: 'closed' } });
@@ -710,7 +712,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       const g = (await api.lookups.list('project.group'))[0]!;
       const p = await api.projects.save({ data: projectData('Vertrauliches Projekt') });
       expect(p.myAccess).toBe('manage');
-      const task = await api.tasks.save({ data: { title: 'Vertrauliche Aufgabe', description: '', status: 'open', priority: 'normal', projectId: p.id, startDate: null, dueDate: null, progress: 0, responsibleUserId: null, timeSpentMinutes: 0, parentTaskId: null, isMilestone: false, dependsOnIds: [], timeEntries: [] } as never });
+      const task = await api.tasks.save({ data: { title: 'Vertrauliche Aufgabe', description: '', status: 'open', priority: 'normal', projectId: p.id, startDate: null, dueDate: null, progress: 0, responsibleUserId: null, timeSpentMinutes: 0, parentTaskId: null, isMilestone: false, dependsOnIds: [] } as never });
       expect(await code(api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'read' }, { subjectType: 'group', subjectId: g.id, level: 'edit' }]))).toBe('validation');
       expect(await code(api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: (await api.lookups.list('contact.category'))[0]!.id, level: 'read' }]))).toBe('validation');
       expect(await api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'read' }])).toEqual([{ subjectType: 'group', subjectId: g.id, level: 'read' }]);
@@ -898,6 +900,79 @@ export function contractSuite(make: () => Promise<Harness>) {
       await h().setRole('readonly');
       expect(await code(api.credentials.list({ page: 1, pageSize: 5 }))).toBe('forbidden');
       expect(await code(api.vault.saveNote({ data: { title: 'x', text: 'y' } }))).toBe('forbidden');
+    });
+  });
+
+  describe('Welle 4: Zeiterfassung (G26) und Termine (G25)', () => {
+    const te = (target: Record<string, string>, minutes: number, extra: Record<string, unknown> = {}) => ({ userId: null, date: '2026-11-24', minutes, description: 'Vertrag', billable: true, rate: 100, taskId: null, ticketId: null, projectId: null, ...target, ...extra });
+
+    it('Summen an der Aufgabe, Projektfilter über Aufgaben, Übernahme in Rechnung, danach verrechnet', async () => {
+      const task = sid(13, 1);
+      const before = (await api.tasks.get(task)).timeSpentMinutes;
+      const x = await api.timeEntries.save({ data: te({ taskId: task }, 60) });
+      expect(x.targetTitle).toBe('Inhalte migrieren');
+      expect(x.effectiveProjectId).toBe(sid(6, 4));
+      expect(x.contactId).toBe(ORG.atelier);
+      expect((await api.tasks.get(task)).timeSpentMinutes).toBe(before + 60);
+      const inProject = await api.timeEntries.list({ page: 1, pageSize: 100, filters: { effectiveProjectId: sid(6, 4) } });
+      expect(inProject.items.some((y) => y.id === x.id)).toBe(true);
+      expect(await code(api.timeEntries.save({ data: te({ taskId: task, projectId: sid(6, 4) }, 60) }))).toBe('validation');
+      const r = await api.timeEntries.bill([x.id], null);
+      expect([r.type, r.status, r.contactId, r.projectId]).toEqual(['invoice', 'draft', ORG.atelier, sid(6, 4)]);
+      expect(r.positions.at(-1)).toMatchObject({ title: 'Vertrag', quantity: 1, unitPrice: 100 });
+      expect((await api.timeEntries.get(x.id)).receiptId).toBe(r.id);
+      expect(await code(api.timeEntries.bill([x.id], null))).toBe('validation');
+      const billed = await api.timeEntries.get(x.id);
+      expect(await code(api.timeEntries.save({ id: x.id, expectedVersion: billed.version, data: te({ taskId: task }, 30) }))).toBe('validation');
+    });
+
+    it('Timer: Start, laufender Eintrag, Stopp', async () => {
+      const a = await api.timeEntries.start({ projectId: sid(6, 3) }, 'Workshop');
+      expect(a.runningSince).toBeTruthy();
+      expect((await api.timeEntries.running())?.id).toBe(a.id);
+      const b = await api.timeEntries.stop(a.id);
+      expect(b.runningSince).toBeNull();
+      expect(b.minutes).toBeGreaterThanOrEqual(1);
+      expect(await api.timeEntries.running()).toBeNull();
+      expect(await code(api.timeEntries.stop(a.id))).toBe('validation');
+    });
+
+    it('Zeiteinträge erben die Freigabe des Bezugs (unsichtbar ohne Zugriff)', async () => {
+      const g = (await api.lookups.list('project.group'))[0]!;
+      const p = await api.projects.save({ data: { name: 'Geheimes Projekt', description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] } as never });
+      const x = await api.timeEntries.save({ data: te({ projectId: p.id }, 15) });
+      await api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'read' }]);
+      await h().setRole('member');
+      expect(await code(api.timeEntries.get(x.id))).toBe('not_found');
+      expect((await api.timeEntries.list({ page: 1, pageSize: 200 })).items.some((y) => y.id === x.id)).toBe(false);
+    });
+
+    it('Termine: Teilnehmende, Prüfung, ganztägig ohne Uhrzeit', async () => {
+      const base = { title: 'Abnahme', description: '', location: '', allDay: false, startDate: '2026-12-03', startTime: '10:00', endDate: '2026-12-03', endTime: '11:30', userIds: [] as string[], contactIds: [sid(3, 2)], contactId: ORG.bergwerk, projectId: sid(6, 3), meetingId: null, reminderMinutes: 15 };
+      const a = await api.appointments.save({ data: base });
+      expect([a.startTime, a.endTime, a.contactIds]).toEqual(['10:00', '11:30', [sid(3, 2)]]);
+      expect(await code(api.appointments.save({ data: { ...base, endDate: '2026-12-02' } }))).toBe('validation');
+      expect(await code(api.appointments.save({ data: { ...base, title: '' } }))).toBe('validation');
+      const all = await api.appointments.save({ id: a.id, expectedVersion: a.version, data: { ...base, allDay: true } });
+      expect([all.startTime, all.endTime]).toEqual(['', '']);
+      const byProject = await api.appointments.list({ page: 1, pageSize: 50, filters: { projectId: sid(6, 3) } });
+      expect(byProject.items.map((x) => x.title)).toEqual(expect.arrayContaining(['Abnahme', 'Kick-off Kundenportal']));
+    });
+  });
+  describe('Welle 5: Papierkorb (G33) und Ticketverlauf (G28)', () => {
+    it('Papierkorb nennt die 90-Tage-Frist; „leeren“ nur für Admins', async () => {
+      await api.contacts.remove(sid(3, 2));
+      const t = (await api.trash.list()).find((x) => x.id === sid(3, 2))!;
+      expect(Date.parse(t.purgeAt) - Date.parse(t.deletedAt)).toBe(90 * 86_400_000);
+      await h().setRole('member');
+      expect(await code(api.trash.empty())).toBe('forbidden');
+    });
+
+    it('Statuswechsel im Verlauf nennen die handelnde Person', async () => {
+      const me = (await api.auth.session())!.user.id;
+      const t = await api.tickets.get(sid(14, 1));
+      await api.tickets.save({ id: t.id, expectedVersion: t.version, data: { ...t, status: 'waiting', statusId: null } as never });
+      expect((await api.tickets.timing(t.id)).history.at(-1)).toMatchObject({ status: 'waiting', userId: me });
     });
   });
 }

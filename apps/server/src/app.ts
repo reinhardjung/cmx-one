@@ -32,6 +32,7 @@ import { registerHostSecurityRoutes } from './routes/host-security';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
+import { registerWorkRoutes } from './routes/work';
 
 export interface AppDeps {
   db: Db;
@@ -66,6 +67,7 @@ export function createApp(deps: AppDeps) {
   registerMeetingRoutes(router, deps);
   registerAiRoutes(router, deps);
   registerVaultRoutes(router, deps);
+  registerWorkRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
   registerSmsRoutes(router, deps);

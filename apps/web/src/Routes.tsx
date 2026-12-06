@@ -18,6 +18,8 @@ import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { NotSpecified } from './modules/placeholder/NotSpecified';
+import { AppointmentEditor } from './modules/projects/Appointments';
+import { TimePage } from './modules/projects/TimeTracking';
 import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
 import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
@@ -50,6 +52,10 @@ const ROUTES: Record<string, RouteDef> = {
   // Kanban und Zeitleiste sind Ansichten der Aufgabenliste; alte Lesezeichen leiten dorthin
   kanban: { perm: 'tasks', render: () => <TaskViewRedirect view="kanban" /> },
   calendar: { perm: 'tasks', render: (_id, m) => <CalendarPage key={m} hideHeaderStats={m === 'meeting'} /> },
+  // G25 Termin-Editor (Liste = Kalender)
+  appointments: { perm: 'tasks', render: (id, m) => (id ? <AppointmentEditor id={id} key={id} /> : <CalendarPage key={m} />) },
+  // G26 Zeiterfassung
+  time: { perm: 'tasks', render: () => <TimePage /> },
   gantt: { perm: 'tasks', render: () => <TaskViewRedirect view="timeline" /> },
   tickets: { perm: 'tickets', render: (id) => (id ? <TicketEditor id={id} key={id} /> : <TicketsList />) },
   support: { perm: 'tickets', render: () => <SupportOverview /> },

@@ -1,4 +1,4 @@
-import { ApiError, ticketTiming, type Contact, type FieldError, type ListQuery, type PendingLookup, type SortDirection } from '@cmx/contracts';
+import { ApiError, ticketTiming, type Contact, type FieldError, type ListQuery, type PendingLookup, type SortDirection, type TicketStatusChange } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -178,7 +178,7 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
     await checkRowAccess(db, tickets as never, id, actor, 'read');
     const iso = (d: Date) => new Date(d).toISOString();
-    let h = (await db.query('SELECT status, at FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at, seq', [id])).rows.map((x) => ({ status: x.status, at: iso(x.at) }));
+    let h: TicketStatusChange[] = (await db.query('SELECT status, at, user_id::text FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at, seq', [id])).rows.map((x) => ({ status: x.status, at: iso(x.at), userId: x.user_id ?? null }));
     // ohne Historie (z. B. direkt eingespielte Daten): wie Migration 0024 – offen ab Erstellung, aktueller Status ab letzter Änderung
     if (!h.length) h = [{ status: 'open', at: iso(t.created_at) }, ...(t.status !== 'open' ? [{ status: t.status, at: iso(t.updated_at) }] : [])];
     return ticketTiming(iso(t.created_at), h, t.time_spent_minutes, iso(t.now));
@@ -239,6 +239,8 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
         const t = `"${tbl.replace(/"/g, '')}"`;
         const cName = `"${col.replace(/"/g, '')}"`;
         if (tbl === 'contact_relation') await tx.query(`DELETE FROM contact_relation WHERE ${cName} = $2 AND contact_id = $1`, [keepId, removeId]);
+        // G25: beide Kontakte im selben Termin → nur einmal teilnehmend
+        if (tbl === 'appointment_contact') await tx.query('DELETE FROM appointment_contact x WHERE x.contact_id = $2 AND EXISTS (SELECT 1 FROM appointment_contact y WHERE y.appointment_id = x.appointment_id AND y.contact_id = $1)', [keepId, removeId]);
         if (tbl === 'user_self_contact') {
           const has = await tx.query('SELECT 1 FROM user_self_contact WHERE contact_id = $1', [keepId]);
           if (has.rowCount) {

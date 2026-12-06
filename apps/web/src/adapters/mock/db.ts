@@ -46,6 +46,8 @@ export type Collections = {
   projects: typeof seed.projects;
   tasks: typeof seed.tasks;
   tickets: typeof seed.tickets;
+  appointments: typeof seed.appointments;
+  timeEntries: typeof seed.timeEntries;
   servers: typeof seed.servers;
   instances: typeof seed.instances;
   snippets: typeof seed.snippets;
@@ -167,6 +169,8 @@ export function initialState(): DbState {
       projects: seed.projects,
       tasks: seed.tasks,
       tickets: seed.tickets,
+      appointments: seed.appointments,
+      timeEntries: seed.timeEntries,
       servers: seed.servers,
       instances: seed.instances,
       snippets: seed.snippets,
@@ -257,6 +261,12 @@ export class MockDb {
     // 7.1 SSH-Zugang und Installationspfad (ältere Zustände)
     for (const x of st?.collections?.servers ?? []) Object.assign(x, { sshPort: x.sshPort ?? 22, sshUser: x.sshUser ?? '' });
     for (const x of st?.collections?.instances ?? []) Object.assign(x, { installPath: x.installPath ?? '' });
+    // G25/G26 Termine und Zeiteinträge (ältere Zustände)
+    if (st?.collections) {
+      st.collections.appointments ??= structuredClone(seed.appointments);
+      st.collections.timeEntries ??= structuredClone(seed.timeEntries);
+      for (const t of st.collections.tasks ?? []) delete (t as { timeEntries?: unknown }).timeEntries;
+    }
     this.state = st ?? initialState();
     this.controls = ctl ?? { ...DEFAULT_CONTROLS };
   }

@@ -3,6 +3,7 @@ import type { RemoteSupportInfo } from './remote-support';
 import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, PlatformRun, PlatformRunPreview, SupportGrant, SupportGrantCreated, SupportGrantInput } from './platform';
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
+import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -331,6 +332,22 @@ export interface CmxApi {
   };
   projects: ResourceService<Project, ProjectInput>;
   tasks: ResourceService<Task, TaskInput>;
+  /** G25 Termine im Kalender (lokal; CalDAV-Abgleich folgt als eigene Anbindung) */
+  appointments: ResourceService<Appointment, AppointmentInput>;
+  /** G26 Zeiterfassung je Aufgabe, Ticket oder Projekt */
+  timeEntries: ResourceService<TimeEntry, TimeEntryInput> & {
+    /** Timer starten (Serverzeit); ein bereits laufender eigener Timer wird dabei gestoppt */
+    start(target: TimeTarget, description: string): Promise<TimeEntry>;
+    /** Timer stoppen: Dauer = Laufzeit in Minuten (mindestens 1) */
+    stop(id: Id): Promise<TimeEntry>;
+    /** Eigener laufender Timer oder null */
+    running(): Promise<TimeEntry | null>;
+    /**
+     * Offene verrechenbare Zeit als Positionen übernehmen und als verrechnet markieren (eine Transaktion).
+     * receiptId = bestehender Entwurf; null = neue Rechnung (Entwurf) für den Kontakt der Einträge.
+     */
+    bill(ids: Id[], receiptId: Id | null): Promise<Receipt>;
+  };
   tickets: ResourceService<Ticket, TicketInput> & {
     /** Altversion: Durchlauf- und Wartezeit aus der Statushistorie, getrennt von der erfassten Arbeitszeit. */
     timing(id: Id): Promise<TicketTiming>;

@@ -25,6 +25,8 @@ import type {
   Task,
   Ticket,
   UserSummary,
+  Appointment,
+  TimeEntry,
 } from '@cmx/contracts';
 import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml } from '@cmx/contracts';
 
@@ -516,7 +518,6 @@ const task = (n: number, title: string, status: Task['status'], prio: Task['prio
   parentTaskId: null,
   isMilestone: false,
   dependsOnIds: [],
-  timeEntries: [],
 });
 export const tasks: Task[] = [
   task(1, 'Inhalte migrieren', 'open', 'normal', PROJ.website, '2026-11-20', '2026-11-30', USER_ADMIN),
@@ -524,6 +525,9 @@ export const tasks: Task[] = [
   task(3, 'Kisten beschriften', 'done', 'low', PROJ.umzug, '2026-10-20', '2026-10-28', USER_ALEX),
   task(4, 'Altdaten sichten', 'open', 'normal', PROJ.archiv, '2026-11-24', '2026-12-04', USER_ADMIN),
 ];
+// G26: erfasste Zeit = Summe der Zeiteinträge (siehe timeEntries)
+tasks[0]!.timeSpentMinutes = 90;
+tasks[1]!.timeSpentMinutes = 60;
 
 export const tickets: Ticket[] = [
   {
@@ -555,6 +559,66 @@ export const tickets: Ticket[] = [
 ];
 // Altversion: Ticketnummer T-000001 (Backend vergibt sie selbst; hier für die Frontend Edition)
 tickets.forEach((t, i) => (t.number = `T-${String(i + 1).padStart(6, '0')}`));
+
+/* ---------------------------------------------------------------- G25 Termine, G26 Zeiterfassung */
+export const appointments: Appointment[] = [
+  {
+    ...meta(sid(18, 1)),
+    title: 'Kick-off Kundenportal',
+    description: 'Rollen und nächste Schritte besprechen.',
+    location: 'Bergwerk Studio, Zürich',
+    allDay: false,
+    startDate: '2026-11-26',
+    startTime: '14:00',
+    endDate: '2026-11-26',
+    endTime: '15:30',
+    userIds: [USER_ADMIN, USER_KIM],
+    contactIds: [sid(3, 2)],
+    contactId: ORG.bergwerk,
+    projectId: PROJ.portal,
+    meetingId: null,
+    reminderMinutes: 30,
+  },
+  {
+    ...meta(sid(18, 2)),
+    title: 'Workshop Website',
+    description: '',
+    location: '',
+    allDay: true,
+    startDate: '2026-11-30',
+    startTime: '',
+    endDate: '2026-12-01',
+    endTime: '',
+    userIds: [USER_ALEX],
+    contactIds: [],
+    contactId: ORG.atelier,
+    projectId: PROJ.website,
+    meetingId: null,
+    reminderMinutes: null,
+  },
+];
+
+const te = (n: number, userId: string, date: string, minutes: number, description: string, billable: boolean, rate: number | null, target: Partial<Pick<TimeEntry, 'taskId' | 'ticketId' | 'projectId'>>): TimeEntry => ({
+  ...meta(sid(19, n)),
+  userId,
+  date,
+  minutes,
+  description,
+  billable,
+  rate,
+  taskId: null,
+  ticketId: null,
+  projectId: null,
+  ...target,
+  runningSince: null,
+  receiptId: null,
+});
+export const timeEntries: TimeEntry[] = [
+  te(1, USER_ADMIN, '2026-11-24', 90, 'Inhalte gesichtet', true, 150, { taskId: sid(13, 1) }),
+  te(2, USER_KIM, '2026-11-25', 60, 'Workshop Rollen', true, 150, { taskId: sid(13, 2) }),
+  te(3, USER_KIM, '2026-11-10', 45, 'Postfach eingerichtet', false, null, { ticketId: sid(14, 2) }),
+  te(4, USER_ADMIN, '2026-11-20', 30, 'Abstimmung mit Kunde', true, null, { projectId: PROJ.website }),
+];
 
 /* ---------------------------------------------------------------- Inventar */
 const inv = (n: number, name: string, cat: string, manu: string, model: string, serial: string, status: InventoryItem['partStatus'], deviceId: string | null, extra: Partial<InventoryItem> = {}): InventoryItem => ({

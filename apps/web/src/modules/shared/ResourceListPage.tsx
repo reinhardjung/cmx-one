@@ -61,6 +61,12 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Bereich über der Liste; als Funktion erhält er aktive Filter, Markierung und Neuladen (z. B. Kontakt-Dashboard). */
   above?: ReactNode | ((ctx: ListExtraViewContext & { selected: string[] }) => ReactNode);
   renderCard?: (r: T) => ReactNode;
+  /** G22: Ansicht ohne gespeicherte Wahl (z. B. Bilder/Videos als Kacheln) */
+  defaultView?: 'list' | 'grid';
+  /** G22: Spalte links neben Werkzeugleiste und Liste (z. B. Ordnerbaum); erhält Markierung und Neuladen */
+  asideStart?: ReactNode | ((ctx: { selected: string[]; reload: () => void }) => ReactNode);
+  /** G22: Seitenleiste rechts (z. B. Vorschau); unter 2xl als Schublade über der Liste */
+  asideEnd?: ReactNode;
   extraRowActions?: (r: T) => MenuAction[];
   emptyTitle?: string;
   emptyDescription?: ReactNode;
@@ -73,6 +79,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
    * Standard: „Bestand“ und „Zuletzt geändert“; Funktion erweitert/ordnet die Standardkacheln; false = keine.
    */
   overview?: false | ((defaults: OverviewTileDef[]) => OverviewTileDef[]);
+  /** G24: Übersicht als kompakte Zeile(n) statt Kacheln */
+  overviewCompact?: boolean;
   /** Ersetzt die Standard-Leerdarstellung, z. B. Ablagefläche für Uploads. */
   emptyAction?: ReactNode;
   defaultSort?: { field: string; direction: 'asc' | 'desc' };
@@ -127,7 +135,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const [confirm, setConfirm] = useState<T | null>(null);
   const [busy, setBusy] = useState(false);
   const narrow = useIsNarrow();
-  const savedView = prefs.listView[p.listKey] ?? 'list';
+  const savedView = prefs.listView[p.listKey] ?? p.defaultView ?? 'list';
   const extra = narrow ? undefined : p.views?.find((v) => v.key === savedView);
   const view: 'list' | 'grid' = savedView === 'grid' ? 'grid' : 'list';
   const setView = (v: ListView) => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: v } });
@@ -221,7 +229,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
 
   const overviewOn = p.overview !== false && !p.hideHeader && !p.headerIcon;
   const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
-  const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : []);
+  const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
 
   return (
     <div data-testid={`page-${p.pageKey}`}>
@@ -229,6 +237,9 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       {overview.view}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
+      <div className={p.asideStart || p.asideEnd ? `grid gap-4 items-start ${p.asideStart ? (p.asideEnd ? 'lg:grid-cols-[220px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_380px]' : 'lg:grid-cols-[220px_minmax(0,1fr)]') : '2xl:grid-cols-[minmax(0,1fr)_380px]'}` : undefined} data-testid={p.asideStart || p.asideEnd ? 'list-layout' : undefined}>
+      {p.asideStart ? <div className="min-w-0 lg:sticky lg:top-4">{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
+      <div className="min-w-0">
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
           {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
@@ -344,6 +355,9 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         }
       />
       )}
+      </div>
+      {p.asideEnd ?? null}
+      </div>
       <ColumnConfigDialog open={colsOpen} onClose={() => setColsOpen(false)} columns={p.columns} state={columnState} onSave={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })} />
       <ConfirmDialog
         open={!!confirm}

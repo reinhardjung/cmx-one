@@ -79,6 +79,8 @@ export async function seedDatabase(db: Db, opts: { env?: string } = {}): Promise
     for (const i of fx.inventory) await put(tx, E.inventory as never, actor, i);
     for (const d of fx.devices) await put(tx, E.devices as never, actor, d);
     for (const h of fx.handovers) await put(tx, E.handovers as never, actor, h);
+    for (const a of fx.appointments) await put(tx, E.appointments as never, actor, a);
+    for (const t of fx.timeEntries) await put(tx, E.timeEntries as never, actor, t);
     // Seed-Zustand des Inventars exakt wie in den Fixtures (Übergabe-Regel O6 nicht rückwirkend anwenden)
     for (const i of fx.inventory) await tx.query('UPDATE inventory_item SET part_status = $2, contact_id = $3, version = 1 WHERE id = $1', [i.id, i.partStatus, i.contactId]);
     // Einheitlicher Ausgangsstand: Version 1, Zeitstempel der Fixtures

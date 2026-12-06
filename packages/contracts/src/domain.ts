@@ -756,15 +756,6 @@ export interface RecordComment {
 }
 export const COMMENT_MODULE: Record<CommentEntity, 'tasks' | 'tickets' | 'projects'> = { task: 'tasks', ticket: 'tickets', project: 'projects' };
 
-/** Altversion „Arbeitszeit erfassen“: Zeitbuchung je Person und Tag. */
-export interface TimeEntry {
-  id: Id;
-  date: IsoDate;
-  minutes: number;
-  note: string;
-  userId: Id | null;
-}
-
 export interface Task extends RecordMeta {
   title: string;
   description: string;
@@ -779,7 +770,7 @@ export interface Task extends RecordMeta {
   dueDate: IsoDate | null;
   progress: number;
   responsibleUserId: Id | null;
-  /** Summe der Zeitbuchungen; ohne Buchungen manuell erfasst */
+  /** G26: Summe der Zeiteinträge (nur lesend) */
   timeSpentMinutes: number;
   /** Altversion „Unteraufgaben“: übergeordnete Aufgabe */
   parentTaskId: Id | null;
@@ -787,7 +778,6 @@ export interface Task extends RecordMeta {
   isMilestone: boolean;
   /** Altversion „Erforderliche Aufgabe“ (Abhängigkeiten) */
   dependsOnIds: Id[];
-  timeEntries: TimeEntry[];
 }
 export type TaskInput = Omit<Task, keyof RecordMeta>;
 
@@ -808,6 +798,7 @@ export interface Ticket extends RecordMeta {
   projectId: Id | null;
   fileIds: Id[];
   responsibleUserId: Id | null;
+  /** G26: Summe der Zeiteinträge (nur lesend) */
   timeSpentMinutes: number;
 }
 export type TicketInput = Omit<Ticket, keyof RecordMeta>;
@@ -816,6 +807,8 @@ export type TicketInput = Omit<Ticket, keyof RecordMeta>;
 export interface TicketStatusChange {
   status: TicketStatus;
   at: IsoDateTime;
+  /** G28: wer den Status gesetzt hat (fehlt bei übernommenen Altdaten und dem Anfangsstatus) */
+  userId?: Id | null;
 }
 
 /**
@@ -1075,7 +1068,13 @@ export interface TrashEntry {
   id: Id;
   title: string;
   deletedAt: IsoDateTime;
+  /** G33: wird an diesem Zeitpunkt automatisch endgültig gelöscht */
+  purgeAt: IsoDateTime;
 }
+
+/** G33: Gelöschte Einträge bleiben 90 Tage im Papierkorb, danach werden sie automatisch endgültig entfernt. */
+export const TRASH_RETENTION_DAYS = 90;
+export const trashPurgeAt = (deletedAt: IsoDateTime, days = TRASH_RETENTION_DAYS): IsoDateTime => new Date(new Date(deletedAt).getTime() + days * 86_400_000).toISOString();
 
 
 /* =========================================================================================

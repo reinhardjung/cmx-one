@@ -77,6 +77,12 @@ import {
   type ContactSyncInfo,
   PLAYABLE_VIDEO,
   SSH_USER_RE,
+  appointmentIssues,
+  timeEntryIssues,
+  type Appointment,
+  type AppointmentInput,
+  type TimeEntry,
+  type TimeEntryInput,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
@@ -836,22 +842,12 @@ export const tasks: EntityDef<Task, TaskInput> = {
   entity: 'task',
   module: 'tasks',
   table: 'task',
-  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false), ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
-  children: [
-    {
-      f: 'timeEntries',
-      table: 'task_time_entry',
-      fk: 'task_id',
-      position: 'position',
-      stampCreatedBy: 'created_by',
-      cols: [ID, date('date', 'entry_date', false), int('minutes', 'minutes', false), text('note', 'note'), ref('userId', 'user_id')],
-    },
-  ],
+  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
   sets: [{ f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' }],
-  // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (Altversion)
+  // G26: erfasste Zeit = Summe der Zeiteinträge (vom Server gepflegt, siehe timeEntries)
   rowAccess: grantAccess('task'),
   decorate: (recs, { tx, actor }) => decorateAccess('task', recs, tx, actor),
-  prepare: async (t, existing, { tx }) => ({ ...(await statusColumns(tx, 'project.taskStatus', t, existing)), ...(t.timeEntries?.length ? { time_spent_minutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}) }),
+  prepare: (t, existing, { tx }) => statusColumns(tx, 'project.taskStatus', t, existing),
   listExpr: {
     parent: `(SELECT p.title FROM task p WHERE p.id = t.parent_task_id)`,
     parentTaskId: 't.parent_task_id::text',
@@ -870,10 +866,6 @@ export const tasks: EntityDef<Task, TaskInput> = {
   async validate(t, existing, { tx }) {
     const e = required(!!t.title.trim(), 'title', 'Titel ist erforderlich.');
     if (t.progress < 0 || t.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
-    if (t.timeSpentMinutes < 0) e.push({ field: 'timeSpentMinutes', message: 'Zeit darf nicht negativ sein.' });
-    t.timeEntries?.forEach((x, i) => {
-      if (!(x.minutes > 0 && x.minutes <= 1440)) e.push({ field: `timeEntries.${i}.minutes`, message: 'Dauer 1–1440 Minuten.' });
-    });
     const id = existing?.id ?? null;
     if (t.parentTaskId) {
       if (t.parentTaskId === id) e.push({ field: 'parentTaskId', message: 'Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.' });
@@ -905,9 +897,9 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   entity: 'ticket',
   module: 'tickets',
   table: 'ticket',
-  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), int('timeSpentMinutes', 'time_spent_minutes', false)],
+  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
-  listExpr: { status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
+  listExpr: { contact: contactNameOf('t.contact_id'), contactId: 't.contact_id::text', responsible: userNameOf('t.responsible_user_id'), responsibleUserId: 't.responsible_user_id::text', projectId: 't.project_id::text', status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
   searchKeys: ['number', 'subject', 'description'],
   titleExpr: "trim(t.number || ' ' || t.subject)",
   title: (t) => `${t.number ? `${t.number} ` : ''}${t.subject}`,
@@ -921,6 +913,140 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
     const last = (await tx.query('SELECT status FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at DESC, seq DESC LIMIT 1', [rec.id])).rows[0];
     if (!last && rec.status !== 'open') await tx.query("INSERT INTO ticket_status_history (ticket_id, status, at) VALUES ($1, 'open', $2)", [rec.id, rec.createdAt]);
     if (last?.status !== rec.status) await tx.query('INSERT INTO ticket_status_history (ticket_id, status, user_id) VALUES ($1, $2, $3)', [rec.id, rec.status, actor.user.id]);
+  },
+};
+
+/* ================================================================== G25 Termine */
+export const appointments: EntityDef<Appointment, AppointmentInput> = {
+  resource: 'appointments',
+  entity: 'appointment',
+  module: 'tasks',
+  table: 'appointment',
+  cols: [
+    text('title', 'title'),
+    text('description', 'description'),
+    text('location', 'location'),
+    bool('allDay', 'all_day'),
+    date('startDate', 'start_date', false),
+    { f: 'startTime', c: 'start_time', t: 'time' },
+    date('endDate', 'end_date', false),
+    { f: 'endTime', c: 'end_time', t: 'time' },
+    ref('contactId', 'contact_id'),
+    ref('projectId', 'project_id'),
+    ref('meetingId', 'meeting_id'),
+    int('reminderMinutes', 'reminder_minutes'),
+  ],
+  sets: [
+    { f: 'userIds', table: 'appointment_user', fk: 'appointment_id', vc: 'user_id', t: 'uuid', position: 'position' },
+    { f: 'contactIds', table: 'appointment_contact', fk: 'appointment_id', vc: 'contact_id', t: 'uuid', position: 'position' },
+  ],
+  listExpr: {
+    contact: contactNameOf('t.contact_id'),
+    contactId: 't.contact_id::text',
+    projectId: 't.project_id::text',
+    project: `(SELECT p.name FROM project p WHERE p.id = t.project_id)`,
+    userIds: `(SELECT string_agg(x.user_id::text, ' ') FROM appointment_user x WHERE x.appointment_id = t.id)`,
+    contactIds: `(SELECT string_agg(x.contact_id::text, ' ') FROM appointment_contact x WHERE x.appointment_id = t.id)`,
+    start: `(t.start_date::text || 'T' || coalesce(to_char(t.start_time, 'HH24:MI'), '00:00'))`,
+  },
+  searchKeys: ['title', 'location', 'description'],
+  titleExpr: 't.title',
+  title: (a) => a.title,
+  href: (id) => `#/appointments/${id}?module=projects`,
+  normalize: (a) => {
+    // ganztägig: keine Uhrzeit speichern
+    if (a && typeof a === 'object' && a.allDay === true) Object.assign(a, { startTime: '', endTime: '' });
+  },
+  async validate(a, _existing, { tx }) {
+    const e = appointmentIssues(a);
+    if (a.meetingId) {
+      const m = await tx.query('SELECT 1 FROM video_meeting WHERE id = $1', [a.meetingId]);
+      if (!m.rowCount) e.push({ field: 'meetingId', message: 'Videokonferenz nicht gefunden.' });
+    }
+    return e;
+  },
+};
+
+/* ================================================================== G26 Zeiterfassung */
+const TE_PROJECT = `coalesce(t.project_id, (SELECT x.project_id FROM task x WHERE x.id = t.task_id), (SELECT x.project_id FROM ticket x WHERE x.id = t.ticket_id))`;
+const TE_CONTACT = `coalesce((SELECT x.contact_id FROM ticket x WHERE x.id = t.ticket_id), (SELECT p.contact_id FROM project p WHERE p.id = ${TE_PROJECT}))`;
+const TE_TARGET = `coalesce((SELECT x.title FROM task x WHERE x.id = t.task_id), (SELECT trim(coalesce(x.number, '') || ' ' || x.subject) FROM ticket x WHERE x.id = t.ticket_id), (SELECT x.name FROM project x WHERE x.id = t.project_id))`;
+/** Zugriff über den Bezug (Freigaben je Aufgabe/Ticket/Projekt); eigene Einträge mit Kommentarrecht änderbar. */
+const teLevel = (n: number) =>
+  `((t.task_id IS NULL OR record_level('task', t.task_id, $UID) >= ${n}) AND (t.ticket_id IS NULL OR record_level('ticket', t.ticket_id, $UID) >= ${n}) AND (t.project_id IS NULL OR record_level('project', t.project_id, $UID) >= ${n}))`;
+
+/** Summen der Aufgabe/des Tickets nachführen (ohne Versionswechsel: reiner Zwischenspeicher für Listen). */
+export async function syncTimeSums(tx: Queryable, refs: { taskId?: string | null; ticketId?: string | null }[]): Promise<void> {
+  const tasks = [...new Set(refs.map((r) => r.taskId).filter(Boolean))] as string[];
+  const tickets = [...new Set(refs.map((r) => r.ticketId).filter(Boolean))] as string[];
+  if (tasks.length) await tx.query(`UPDATE task SET time_spent_minutes = coalesce((SELECT sum(minutes) FROM time_entry e WHERE e.task_id = task.id AND e.deleted_at IS NULL), 0) WHERE id = ANY($1::uuid[])`, [tasks]);
+  if (tickets.length) await tx.query(`UPDATE ticket SET time_spent_minutes = coalesce((SELECT sum(minutes) FROM time_entry e WHERE e.ticket_id = ticket.id AND e.deleted_at IS NULL), 0) WHERE id = ANY($1::uuid[])`, [tickets]);
+}
+
+export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
+  resource: 'time-entries',
+  entity: 'timeEntry',
+  module: 'tasks',
+  table: 'time_entry',
+  cols: [
+    ref('userId', 'user_id'),
+    date('date', 'entry_date', false),
+    int('minutes', 'minutes', false),
+    text('description', 'description'),
+    bool('billable', 'billable'),
+    num('rate', 'rate'),
+    ref('taskId', 'task_id'),
+    ref('ticketId', 'ticket_id'),
+    ref('projectId', 'project_id'),
+    // timestamptz wird als ISO-Text geliefert; nur lesend (Start/Stopp über eigene Aktionen)
+    { f: 'runningSince', c: 'running_since', t: 'date', nullable: true, readOnly: true },
+    { f: 'receiptId', c: 'receipt_id', t: 'uuid', nullable: true, readOnly: true },
+  ],
+  listExpr: {
+    target: TE_TARGET,
+    effectiveProjectId: `${TE_PROJECT}::text`,
+    project: `(SELECT p.name FROM project p WHERE p.id = ${TE_PROJECT})`,
+    contactId: `${TE_CONTACT}::text`,
+    contact: `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${TE_CONTACT})`,
+    user: userNameOf('t.user_id'),
+    minutes: "lpad(t.minutes::text, 5, '0')",
+    billable: "(CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END)",
+    billed: "(CASE WHEN t.receipt_id IS NULL THEN 'offen' ELSE 'verrechnet' END)",
+    receipt: '(SELECT r.number FROM receipt r WHERE r.id = t.receipt_id)',
+    running: "(CASE WHEN t.running_since IS NULL THEN '' ELSE 'läuft' END)",
+  },
+  searchKeys: ['description', 'target'],
+  titleExpr: `(to_char(t.entry_date, 'DD.MM.YYYY') || ' ' || ${TE_TARGET})`,
+  title: (x) => `${x.date.split('-').reverse().join('.')} ${x.targetTitle ?? ''}`.trim(),
+  href: (id) => `#/time?module=projects&entry=${id}`,
+  rowAccess: (actor, mode) => (actor.user.role === 'admin' ? null : mode === 'read' ? teLevel(1) : `((t.user_id = $UID AND ${teLevel(2)}) OR ${teLevel(3)})`),
+  async validate(x, existing, { tx, actor }) {
+    const e = timeEntryIssues(x, !!existing?.runningSince);
+    if (existing?.receiptId) e.push({ field: 'receiptId', message: 'Verrechnete Zeit kann nicht mehr geändert werden.' });
+    for (const [kind, id] of [['task', x.taskId], ['ticket', x.ticketId], ['project', x.projectId]] as const) {
+      if (!id) continue;
+      const r = (await tx.query(`SELECT record_level($1, $2::uuid, $3::uuid) AS l FROM ${kind} WHERE id = $2 AND deleted_at IS NULL`, [kind, id, actor.user.id])).rows[0];
+      if (!r) e.push({ field: 'target', message: 'Bezug nicht gefunden.' });
+      else if (actor.user.role !== 'admin' && r.l < (x.userId === actor.user.id ? 2 : 3)) e.push({ field: 'target', message: 'Für diesen Bezug fehlt die Freigabe.' });
+    }
+    return e;
+  },
+  async after(rec, _input, existing, { tx }) {
+    await syncTimeSums(tx, [rec, ...(existing ? [existing] : [])]);
+  },
+  async afterTouch(rec, _action, { tx }) {
+    await syncTimeSums(tx, [rec]);
+  },
+  async decorate(recs, { tx }) {
+    if (!recs.length) return;
+    const rows = (await tx.query(`SELECT t.id::text AS id, ${TE_TARGET} AS target, ${TE_PROJECT}::text AS project, ${TE_CONTACT}::text AS contact FROM time_entry t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
+    const by = new Map(rows.map((r) => [r.id as string, r]));
+    for (const r of recs) {
+      const x = by.get(r.id);
+      r.targetTitle = (x?.target as string) ?? '';
+      r.effectiveProjectId = (x?.project as string) ?? null;
+      r.contactId = (x?.contact as string) ?? null;
+    }
   },
 };
 
@@ -1117,6 +1243,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

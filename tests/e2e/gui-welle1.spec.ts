@@ -238,14 +238,15 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
   await expect(page.getByRole('row', { name: /Wartung/ })).not.toContainText('GEÄNDERT');
 });
 
-test('G38 Dateien: Import-Symbol blendet die Ablagefläche ein und aus (standardmässig aus)', async ({ page }) => {
+test('G22 Dateien: Knopf „Hochladen“ statt Ablagefläche (G38 abgelöst)', async ({ page }) => {
   await boot(page, 'files?module=files');
   await waitList(page);
   await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
-  await page.getByTestId('tb-import').click();
-  await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toBeVisible();
-  await page.getByTestId('tb-import').click();
-  await expect(page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen')).toHaveCount(0);
+  await expect(page.getByTestId('tb-import')).toHaveCount(0);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('files-upload').click();
+  await (await chooser).setFiles({ name: 'Liste.txt', mimeType: 'text/plain', buffer: Buffer.from('Eins') });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]')).toContainText('Liste.txt');
 });
 
 test('Entscheid 02.12.: Dateien – „+“ wählt Dateien, Ablegen überall in der Liste, Hinweis erst beim Darüberziehen', async ({ page }) => {
@@ -278,7 +279,7 @@ test('Entscheid 02.12.: Dateien – „+“ wählt Dateien, Ablegen überall in 
   await expect(page.getByTestId('row').filter({ hasText: 'Offerte.pdf' })).toBeVisible();
   // Änderungsverlauf je Datei im Detail
   await page.getByTestId('row').filter({ hasText: 'Offerte.pdf' }).getByRole('link', { name: 'Offerte.pdf' }).click();
-  const hist = page.getByTestId('file-dialog').getByTestId('file-history');
+  const hist = page.getByTestId('file-panel').getByTestId('file-history');
   await expect(hist.getByRole('listitem')).not.toHaveCount(0);
   await expect(hist).not.toContainText('Notiz.txt');
 });
@@ -837,12 +838,16 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await waitList(page);
   await page.getByRole('link', { name: 'Inhalte migrieren' }).click();
   await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
+  // G26: Zeiteinträge über den Dialog (Seed: 1 h 30 min)
   const zeit = page.locator('[data-section="Zeiterfassung"]');
-  await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
-  await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
-  await page.getByTestId('time-minutes').nth(0).fill('90');
-  await page.getByTestId('time-minutes').nth(1).fill('45');
-  await expect(page.getByTestId('time-total')).toHaveText('Total 2 h 15 min');
+  await expect(page.getByTestId('time-total')).toHaveText('Total 1 h 30 min');
+  for (const d of ['1:30', '45']) {
+    await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
+    await page.getByTestId('time-duration').fill(d);
+    await page.getByTestId('time-save').click();
+    await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  }
+  await expect(page.getByTestId('time-total')).toHaveText('Total 3 h 45 min');
   await page.getByTestId('task-add-dependency').click();
   await page.getByRole('option', { name: 'Rollen abstimmen' }).click();
   await expect(page.getByTestId('task-dependencies')).toContainText('Rollen abstimmen');
@@ -1022,12 +1027,15 @@ test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async 
   await expect(page.getByTestId('ticket-timing')).toContainText('Durchlaufzeit');
   await expect(page.getByTestId('ticket-timing')).toContainText('Wartezeit');
   await expect(page.getByTestId('ticket-timing')).toContainText('Arbeitszeit');
-  const before = await page.getByTestId('ticket-history').getByRole('listitem').count();
+  // G28: Statuswechsel stehen im gemeinsamen Verlauf
+  const status = page.getByTestId('timeline').getByTestId('timeline-status');
+  await expect(status.first()).toBeVisible();
+  const before = await status.count();
   await page.getByRole('button', { name: /Status Status/ }).first().click();
   await page.getByRole('option', { name: 'Wartet', exact: true }).click();
   await page.getByTestId('editor-save').click();
-  await expect(page.getByTestId('ticket-history').getByRole('listitem')).toHaveCount(before + 1);
-  await expect(page.getByTestId('ticket-history').getByRole('listitem').last()).toContainText('Wartet');
+  await expect(status).toHaveCount(before + 1);
+  await expect(status.last()).toContainText('Status: Wartet');
 });
 
 test('Altversion: Zusatzfelder Ganzzahl und geschützter Wert', async ({ page }) => {
@@ -1104,19 +1112,20 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
 test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei verschieben; Papierkorb leeren', async ({ page }) => {
   await boot(page, 'files?module=files');
   await waitList(page);
+  const tree = page.getByTestId('folder-tree');
   const bar = page.getByTestId('folder-bar');
-  await bar.getByTestId('folder-new').click();
-  await bar.getByTestId('folder-name').fill('Verträge');
-  await bar.getByTestId('folder-save').click();
-  await expect(bar.getByTestId('folder-item').filter({ hasText: 'Verträge' })).toBeVisible();
+  await tree.getByTestId('folder-new').click();
+  await tree.getByTestId('folder-name').fill('Verträge');
+  await tree.getByTestId('folder-save').click();
+  await expect(tree.getByTestId('folder-item').filter({ hasText: 'Verträge' })).toBeVisible();
   const first = page.getByTestId('row').first();
   const name = (await first.getByRole('checkbox').getAttribute('aria-label'))!.replace(/ auswählen$/, '');
   await first.getByRole('checkbox').check({ force: true });
   await bar.getByTestId('folder-move-target').selectOption({ label: 'Verträge' });
-  await bar.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
+  await tree.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText(name);
-  await bar.getByTestId('folder-root').click();
+  await tree.getByTestId('folder-root').click();
   await expect(page.getByTestId('row').first()).toBeVisible();
   // Papierkorb leeren
   await page.goto('/#/trash?module=files');
@@ -1924,7 +1933,7 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
   await (await chooser).setFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('Fassung eins') });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
   await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
-  const dlg = page.getByTestId('file-dialog');
+  const dlg = page.getByTestId('file-panel');
   await expect(dlg.getByTestId('office-hint')).toContainText('lokal installierten Anwendung');
   await expect(dlg.getByTestId('file-revision')).toHaveText('1');
   await expect(dlg.getByTestId('file-revisions')).toHaveCount(0);
@@ -1959,11 +1968,12 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
   await page.getByTestId('page-add').click();
   await (await vchooser).setFiles({ name: vname, mimeType: 'video/webm', buffer: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]) });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: vname })).toBeVisible();
-  await page.getByTestId('row').filter({ hasText: vname }).getByRole('link', { name: vname }).click();
-  const video = page.getByTestId('file-dialog').getByTestId('video-player').locator('video');
+  // G22: Videos standardmässig als Kacheln
+  await page.getByTestId('card').filter({ hasText: vname }).getByRole('button').last().click();
+  const video = page.getByTestId('file-panel').getByTestId('video-player').locator('video');
   await expect(video).toHaveAttribute('controls', '');
   expect(await video.getAttribute('src')).toMatch(BACKEND ? /^\/api\/v1\/files\/[0-9a-f-]+\/content$/ : /^blob:/);
-  await expect(page.getByTestId('file-dialog').getByTestId('office-hint')).toHaveCount(0);
+  await expect(page.getByTestId('file-panel').getByTestId('office-hint')).toHaveCount(0);
 });
 
 test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Volltextsuche im Inhalt', async ({ page }) => {
@@ -1976,7 +1986,7 @@ test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Vollt
   await (await chooser).setFiles({ name, mimeType: 'text/html', buffer: Buffer.from(`<html><body><h1>Mietvertrag</h1><p>Lagerhalle Kennwort ${stamp}Glasfaser</p><script>nie()</script></body></html>`) });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
   await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
-  const dlg = page.getByTestId('file-dialog');
+  const dlg = page.getByTestId('file-panel');
   // Verarbeitungsstatus wie Altversion; wechselt nach der Verarbeitung ohne Neuladen
   await expect(dlg.getByTestId('file-processing-status')).toHaveAttribute('data-status', 'not_needed', { timeout: 20_000 });
   await expect(dlg.getByTestId('file-processing-status')).toContainText('Vorhandener Text übernommen');

@@ -32,6 +32,8 @@ export const ENTITY_LABEL: Record<string, string> = {
   bankaccount: 'Bankkonto',
   transaction: 'Buchung',
   credential: 'Zugangsdaten',
+  appointment: 'Termin',
+  timeEntry: 'Zeiteintrag',
 };
 
 /** Footer-Dienste (Entscheidung O8, 27.11.2026 bestätigt; Terminal/Termix ergänzt 02.12.2026). */

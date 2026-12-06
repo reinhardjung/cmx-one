@@ -146,6 +146,8 @@ import {
   type Session,
   type SessionUser,
   type TrashEntry,
+  TRASH_RETENTION_DAYS,
+  trashPurgeAt,
   type ExternalServiceStatus,
   type Receipt,
   type InventoryItem,
@@ -201,6 +203,17 @@ import {
   type SignCrypto,
   type SigningStatus,
   GRANT_RANK,
+  DEFAULT_VAT_PERCENT,
+  moduleDefaultCurrency,
+  appointmentIssues,
+  runningMinutes,
+  timeBillingIssues,
+  timeEntryIssues,
+  timePositions,
+  type Appointment,
+  type AppointmentInput,
+  type TimeEntry,
+  type TimeEntryInput,
   recordAccess,
   type CommentEntity,
   type GrantEntity,
@@ -242,6 +255,8 @@ const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', s
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
+/** Heutiges Datum in Zürich (wie Backend) */
+const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
 const uuid = () => crypto.randomUUID();
 const norm = (s: unknown) => String(s ?? '').toLocaleLowerCase('de-CH');
 
@@ -257,7 +272,7 @@ interface ResourceOpts<T extends RecordMeta, I> {
   validate?: (input: I, existing: T | null, db: DbState) => FieldError[];
   prepare?: (input: I, existing: T | null, db: DbState) => Partial<T>;
   /** Folgeänderungen innerhalb derselben Transaktion (z. B. Zuordnungen synchronisieren). */
-  after?: (rec: T, db: DbState) => void;
+  after?: (rec: T, db: DbState, existing: T | null) => void;
   /** Folgeänderungen nach Papierkorb/Wiederherstellen (wie Backend afterTouch) */
   afterTouch?: (rec: T, db: DbState) => void;
   /** Lesend berechnete Felder (wie Backend decorate) */
@@ -675,7 +690,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             rows().push(rec);
             audit(o.entity, rec.id, 'create', `${o.title(rec, db.state)} angelegt`);
           }
-          o.after?.(rec, db.state);
+          o.after?.(rec, db.state, existing);
           return out(rec);
         });
       },
@@ -1206,13 +1221,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             : k === 'status'
               ? norm(statusLabel(st, t.statusId, TASK_STATUS_TEXT[t.status]))
               : norm((t as unknown as AnyRecord)[k]),
-    // Zeitbuchungen vorhanden → erfasste Zeit ist deren Summe (gleiche Regel wie das Backend)
-    prepare: (t, existing, st) => ({ ...statusPrepare<Task['status']>('project.taskStatus')(t, existing, st), ...(t.timeEntries.length ? { timeSpentMinutes: t.timeEntries.reduce((s, e) => s + (e.minutes || 0), 0) } : {}) }),
+    // G26: erfasste Zeit = Summe der Zeiteinträge (nur lesend, gleiche Regel wie das Backend)
+    prepare: (t, existing, st) => ({ ...statusPrepare<Task['status']>('project.taskStatus')(t, existing, st), timeSpentMinutes: existing?.timeSpentMinutes ?? 0 }),
     validate: (t, existing, st) => {
       const e: FieldError[] = t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }];
-      t.timeEntries.forEach((x, i) => {
-        if (!(x.minutes > 0 && x.minutes <= 1440)) e.push({ field: `timeEntries.${i}.minutes`, message: 'Dauer 1–1440 Minuten.' });
-      });
       const id = existing?.id;
       const byId = new Map(st.collections.tasks.map((x) => [x.id, x]));
       if (t.parentTaskId && id) {
@@ -1253,19 +1265,221 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (t) => t.subject,
     href: (t) => `#/tickets/${t.id}?module=tickets`,
     searchKeys: ['number', 'subject', 'description'],
-    text: (t, k, st) => (k === 'status' ? norm(statusLabel(st, t.statusId, TICKET_STATUS_TEXT[t.status])) : k === 'attachments' ? String(t.fileIds.length) : norm((t as unknown as AnyRecord)[k])),
+    text: (t, k, st) =>
+      k === 'status'
+        ? norm(statusLabel(st, t.statusId, TICKET_STATUS_TEXT[t.status]))
+        : k === 'attachments'
+          ? String(t.fileIds.length)
+          : k === 'contact'
+            ? norm(contactName(st, t.contactId))
+            : k === 'responsible'
+              ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName)
+              : norm((t as unknown as AnyRecord)[k]),
     validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
-    // Altversion: Ticketnummer T-000001 wird beim Anlegen vergeben und bleibt fest
+    // Altversion: Ticketnummer T-000001 wird beim Anlegen vergeben und bleibt fest; G26: Zeit nur aus Zeiteinträgen
     prepare: (t, existing, st) => ({
       ...statusPrepare<Ticket['status']>('project.ticketStatus')(t, existing, st),
+      timeSpentMinutes: existing?.timeSpentMinutes ?? 0,
       number: existing ? (existing.number ?? null) : `T-${String(Math.max(0, ...st.collections.tickets.map((x) => Number(x.number?.slice(2) ?? 0))) + 1).padStart(6, '0')}`,
     }),
     // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
-    after: (t, st) => {
-      const h = ticketHistory(st, t);
-      if (h[h.length - 1]?.status !== t.status) h.push({ status: t.status, at: now() });
+    after: (t, st, existing) => {
+      // Verlauf aus dem Stand vor der Änderung anlegen, sonst ginge der erste Wechsel verloren
+      const h = ticketHistory(st, existing ?? t);
+      if (h[h.length - 1]?.status !== t.status) h.push({ status: t.status, at: now(), userId: user().id });
     },
   });
+  /* G25 Termine (wie Backend: Datum und Uhrzeit lokal, ganztägig ohne Uhrzeit) */
+  const appointments = resource<Appointment, AppointmentInput>({
+    entity: 'appointment',
+    coll: 'appointments',
+    module: 'tasks',
+    title: (a) => a.title,
+    href: (a) => `#/appointments/${a.id}?module=projects`,
+    searchKeys: ['title', 'location', 'description'],
+    text: (a, k, st) =>
+      k === 'contact'
+        ? norm(contactName(st, a.contactId))
+        : k === 'project'
+          ? norm(st.collections.projects.find((p) => p.id === a.projectId)?.name)
+          : k === 'userIds' || k === 'contactIds'
+            ? a[k].join(' ')
+            : k === 'start'
+              ? `${a.startDate}T${a.allDay ? '00:00' : a.startTime}`
+              : norm((a as unknown as AnyRecord)[k]),
+    validate: (a) => appointmentIssues(a.allDay ? { ...a, startTime: '', endTime: '' } : a),
+    prepare: (a) => (a.allDay ? { startTime: '', endTime: '' } : {}),
+  });
+
+  /* G26 Zeiterfassung (Zugriff über den Bezug wie Backend; Summen an Aufgabe/Ticket nachführen) */
+  const teProject = (st: DbState, x: TimeEntry) =>
+    x.projectId ?? (x.taskId ? st.collections.tasks.find((t) => t.id === x.taskId)?.projectId : x.ticketId ? st.collections.tickets.find((t) => t.id === x.ticketId)?.projectId : null) ?? null;
+  const teContact = (st: DbState, x: TimeEntry) => {
+    const tk = x.ticketId ? st.collections.tickets.find((t) => t.id === x.ticketId) : undefined;
+    if (tk?.contactId) return tk.contactId;
+    const pid = teProject(st, x);
+    return (pid ? st.collections.projects.find((p) => p.id === pid)?.contactId : null) ?? null;
+  };
+  const teTarget = (st: DbState, x: TimeEntry) => {
+    if (x.taskId) return st.collections.tasks.find((t) => t.id === x.taskId)?.title ?? '';
+    if (x.ticketId) {
+      const t = st.collections.tickets.find((y) => y.id === x.ticketId);
+      return t ? `${t.number ? `${t.number} ` : ''}${t.subject}` : '';
+    }
+    return st.collections.projects.find((p) => p.id === x.projectId)?.name ?? '';
+  };
+  const teLevel = (st: DbState, x: Pick<TimeEntry, 'taskId' | 'ticketId' | 'projectId' | 'userId'>): GrantLevel | null => {
+    const t = x.taskId ? st.collections.tasks.find((y) => y.id === x.taskId) : undefined;
+    const k = x.ticketId ? st.collections.tickets.find((y) => y.id === x.ticketId) : undefined;
+    const p = x.projectId ? st.collections.projects.find((y) => y.id === x.projectId) : undefined;
+    const l = t ? accessOf(st, 'task', t) : k ? accessOf(st, 'ticket', k) : p ? accessOf(st, 'project', p) : 'manage';
+    // eigene Einträge mit Kommentarrecht änderbar
+    return l === 'comment' && x.userId === user().id ? 'edit' : l;
+  };
+  const syncTimeSums = (st: DbState) => {
+    const live = st.collections.timeEntries.filter((x) => !x.deletedAt);
+    for (const t of st.collections.tasks) t.timeSpentMinutes = live.filter((x) => x.taskId === t.id).reduce((a, x) => a + x.minutes, 0);
+    for (const t of st.collections.tickets) t.timeSpentMinutes = live.filter((x) => x.ticketId === t.id).reduce((a, x) => a + x.minutes, 0);
+  };
+  const timeEntriesBase = resource<TimeEntry, TimeEntryInput>({
+    access: (x, st) => teLevel(st, x),
+    entity: 'timeEntry',
+    coll: 'timeEntries',
+    module: 'tasks',
+    title: (x, st) => `${x.date.split('-').reverse().join('.')} ${teTarget(st, x)}`.trim(),
+    href: (x) => `#/time?module=projects&entry=${x.id}`,
+    searchKeys: ['description', 'target'],
+    text: (x, k, st) =>
+      k === 'target'
+        ? norm(teTarget(st, x))
+        : k === 'effectiveProjectId'
+          ? norm(teProject(st, x))
+          : k === 'project'
+            ? norm(st.collections.projects.find((p) => p.id === teProject(st, x))?.name)
+            : k === 'contactId'
+              ? norm(teContact(st, x))
+              : k === 'contact'
+                ? norm(contactName(st, teContact(st, x)))
+                : k === 'user'
+                  ? norm(users.find((u) => u.id === x.userId)?.displayName)
+                  : k === 'minutes'
+                    ? String(x.minutes).padStart(5, '0')
+                    : k === 'billable'
+                      ? x.billable
+                        ? 'ja verrechenbar true'
+                        : 'nein nicht verrechenbar false'
+                      : k === 'billed'
+                        ? x.receiptId
+                          ? 'verrechnet'
+                          : 'offen'
+                        : k === 'receipt'
+                          ? norm(st.collections.receipts.find((r) => r.id === x.receiptId)?.number)
+                          : k === 'running'
+                            ? x.runningSince
+                              ? 'läuft'
+                              : ''
+                            : norm((x as unknown as AnyRecord)[k]),
+    decorate: (x, st) => ({ ...x, targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) }),
+    validate: (x, existing, st) => {
+      const e = timeEntryIssues(x, !!existing?.runningSince);
+      if (existing?.receiptId) e.push({ field: 'receiptId', message: 'Verrechnete Zeit kann nicht mehr geändert werden.' });
+      const exists = x.taskId ? st.collections.tasks.some((t) => t.id === x.taskId && !t.deletedAt) : x.ticketId ? st.collections.tickets.some((t) => t.id === x.ticketId && !t.deletedAt) : x.projectId ? st.collections.projects.some((p) => p.id === x.projectId && !p.deletedAt) : true;
+      if (!exists) e.push({ field: 'target', message: 'Bezug nicht gefunden.' });
+      else if (user().role !== 'admin') {
+        const l = teLevel(st, x);
+        if (!l || GRANT_RANK[l] < 3) e.push({ field: 'target', message: 'Für diesen Bezug fehlt die Freigabe.' });
+      }
+      return e;
+    },
+    // nur lesend: Timer und Verrechnung; abgeleitete Anzeigefelder nicht speichern
+    prepare: (_x, existing) => ({ runningSince: existing?.runningSince ?? null, receiptId: existing?.receiptId ?? null, targetTitle: undefined, effectiveProjectId: undefined, contactId: undefined }),
+    after: (_x, st) => syncTimeSums(st),
+    afterTouch: (_x, st) => syncTimeSums(st),
+  });
+  const teOut = (x: TimeEntry) => timeEntriesBase.get(x.id);
+  const stopTimer = (x: TimeEntry) => {
+    if (!x.runningSince) throw new ApiError('validation', 'Der Timer läuft nicht.');
+    x.minutes = runningMinutes(x.runningSince, now());
+    x.runningSince = null;
+    x.version++;
+    x.updatedAt = now();
+    syncTimeSums(db.state);
+    audit('timeEntry', x.id, 'update', `Timer gestoppt (${x.minutes} min)`);
+  };
+  const timeEntries: CmxApi['timeEntries'] = {
+    ...timeEntriesBase,
+    async running() {
+      await gate('tasks.read', 'read');
+      const x = db.state.collections.timeEntries.find((y) => !y.deletedAt && y.runningSince && y.userId === user().id);
+      return x ? teOut(x) : null;
+    },
+    async start(target, description) {
+      await gate('tasks.write', 'write');
+      const prev = db.state.collections.timeEntries.find((y) => !y.deletedAt && y.runningSince && y.userId === user().id);
+      if (prev) db.transaction(() => stopTimer(prev));
+      const t = target as Partial<Record<'taskId' | 'ticketId' | 'projectId', string>>;
+      const saved = await timeEntriesBase.save({ data: { userId: user().id, date: todayIso(), minutes: 1, description: description.slice(0, 2000), billable: false, rate: null, taskId: t.taskId ?? null, ticketId: t.ticketId ?? null, projectId: t.projectId ?? null } });
+      db.transaction(() => {
+        const x = db.state.collections.timeEntries.find((y) => y.id === saved.id)!;
+        Object.assign(x, { minutes: 0, runningSince: now() });
+        syncTimeSums(db.state);
+      });
+      return teOut(saved);
+    },
+    async stop(id) {
+      await gate('tasks.write', 'write');
+      const x = db.state.collections.timeEntries.find((y) => y.id === id && !y.deletedAt);
+      if (!x || !teLevel(db.state, x)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+      db.transaction(() => stopTimer(x));
+      return teOut(x);
+    },
+    async bill(ids, receiptId) {
+      await gate('receipts.write', 'write');
+      const st = db.state;
+      const entries = [...new Set(ids)].map((id) => {
+        const x = st.collections.timeEntries.find((y) => y.id === id);
+        if (!x || !teLevel(st, x)) throw new ApiError('not_found', 'Zeiteintrag nicht gefunden.');
+        return { ...structuredClone(x), targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) };
+      });
+      const target = receiptId ? st.collections.receipts.find((r) => r.id === receiptId && !r.deletedAt) : null;
+      if (receiptId && !target) throw new ApiError('not_found', 'Beleg nicht gefunden.');
+      if (target && (target.status !== 'draft' || target.area !== 'sales')) throw new ApiError('validation', 'Zeit kann nur in einen Verkaufsbeleg im Entwurf übernommen werden.');
+      const issues = timeBillingIssues(entries, target?.contactId ?? null);
+      if (issues.length) throw new ApiError('validation', issues.join(' '));
+      const positions = timePositions(entries, { newId: uuid, userName: (id) => users.find((u) => u.id === id)?.displayName ?? '', vatPercent: DEFAULT_VAT_PERCENT });
+      let saved: Receipt;
+      if (target) {
+        const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = structuredClone(target);
+        saved = await receipts.save({ id, expectedVersion: version, data: { ...data, positions: [...data.positions, ...positions] } });
+      } else {
+        const projects = new Set(entries.map((x) => x.effectiveProjectId ?? null));
+        const projectId = projects.size === 1 ? [...projects][0]! : null;
+        const projectName = projectId ? st.collections.projects.find((p) => p.id === projectId)?.name : undefined;
+        const currency = moduleDefaultCurrency(st.settings, 'receipts');
+        const dates = entries.map((x) => x.date).sort();
+        saved = await receipts.save({
+          data: {
+            area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
+            subject: projectName ? `Arbeitszeit ${projectName}` : 'Arbeitszeit', number: '', introText: '', projectId, contactId: entries[0]!.contactId ?? null,
+            billingAddressId: null, postalAddress: '', positions, receiptDate: todayIso(), dueDate: null, validUntil: null, servicePeriod: '',
+            serviceFrom: dates[0] ?? null, serviceTo: dates.at(-1) ?? null, currency,
+            bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
+            qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
+            partialPayments: [], fileIds: [], notes: [], responsibleUserId: user().id,
+          },
+        });
+      }
+      db.transaction(() => {
+        for (const e of entries) {
+          const x = st.collections.timeEntries.find((y) => y.id === e.id)!;
+          Object.assign(x, { receiptId: saved.id, version: x.version + 1, updatedAt: now() });
+          audit('timeEntry', x.id, 'update', `In Beleg ${saved.number} übernommen`);
+        }
+      });
+      return saved;
+    },
+  };
+
   const snippets = resource<Snippet, SnippetInput>({
     entity: 'snippet',
     coll: 'snippets',
@@ -2388,6 +2602,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     projects,
     tasks,
+    appointments,
+    timeEntries,
     tickets: {
       ...tickets,
       async timing(id) {
@@ -3006,7 +3222,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     trash: {
       async empty() {
-        await gate(null, 'write');
+        // G33: „Papierkorb leeren“ nur für Admins
+        await gate('settings.manage', 'write');
         let purged = 0;
         db.transaction(() => {
           for (const e of entityRegistry) {
@@ -3024,9 +3241,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async list() {
         await gate(null, 'read');
+        // G33: wie der Server-Worker – nach 90 Tagen endgültig entfernt
+        const cutoff = new Date(Date.parse(now()) - TRASH_RETENTION_DAYS * 86_400_000).toISOString();
+        db.transaction(() => {
+          for (const e of entityRegistry) {
+            const arr = db.state.collections[e.coll] as unknown as RecordMeta[];
+            for (const r of arr.filter((x) => x.deletedAt && x.deletedAt < cutoff)) {
+              arr.splice(arr.indexOf(r), 1);
+              mockFileContent.delete(r.id);
+              audit(e.entity, r.id, 'delete', `${e.title(r)} nach ${TRASH_RETENTION_DAYS} Tagen im Papierkorb automatisch gelöscht`);
+            }
+          }
+        });
         const out: TrashEntry[] = [];
         for (const e of entityRegistry)
-          for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) if (r.deletedAt) out.push({ entity: e.entity, id: r.id, title: e.title(r), deletedAt: r.deletedAt });
+          for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) if (r.deletedAt) out.push({ entity: e.entity, id: r.id, title: e.title(r), deletedAt: r.deletedAt, purgeAt: trashPurgeAt(r.deletedAt) });
         return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
       },
       async restore(entity, id) {

@@ -1,11 +1,11 @@
-import type { TrashEntry } from '@cmx/contracts';
-import { Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, notify, PageHeader, RotateCcw, Trash2, useFormat } from '@cmx/core';
+import { TRASH_RETENTION_DAYS, type TrashEntry } from '@cmx/contracts';
+import { Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, notify, PageHeader, RotateCcw, SelectField, StatusChip, Trash2, todayIso, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 
-const LABEL: Record<string, string> = { contact: 'Kontakt', article: 'Artikel', receipt: 'Beleg', project: 'Projekt', task: 'Aufgabe', ticket: 'Ticket', file: 'Datei', server: 'Server', instance: 'Instanz', inventory: 'Inventar', snippet: 'Snippet', sshkey: 'SSH-Schlüssel', device: 'Gerät', handover: 'Übergabe', bankaccount: 'Bankkonto', transaction: 'Transaktion' };
+const LABEL: Record<string, string> = { contact: 'Kontakt', article: 'Artikel', receipt: 'Beleg', project: 'Projekt', task: 'Aufgabe', ticket: 'Ticket', file: 'Datei', server: 'Server', instance: 'Instanz', inventory: 'Inventar', snippet: 'Snippet', sshkey: 'SSH-Schlüssel', device: 'Gerät', handover: 'Übergabe', bankaccount: 'Bankkonto', transaction: 'Transaktion', appointment: 'Termin', timeEntry: 'Zeiteintrag' };
 
 export function TrashPage() {
   const { api } = useApp();
@@ -14,6 +14,12 @@ export function TrashPage() {
   const { value, status, error, reload } = useLoad<TrashEntry[]>(() => api.trash.list(), [api]);
   const [purge, setPurge] = useState<TrashEntry | null>(null);
   const [emptyAll, setEmptyAll] = useState(false);
+  // G33: Filter nach Art
+  const [kind, setKind] = useState<string | null>(null);
+  const kinds = Array.from(new Set((value ?? []).map((t) => t.entity))).sort((a, b) => (LABEL[a] ?? a).localeCompare(LABEL[b] ?? b, 'de-CH'));
+  const shown = (value ?? []).filter((t) => !kind || t.entity === kind);
+  const today = todayIso();
+  const daysLeft = (t: TrashEntry) => Math.max(0, Math.round((Date.parse(t.purgeAt.slice(0, 10)) - Date.parse(today)) / 86_400_000));
   const run = async (fn: () => Promise<void>, ok: string) => {
     try {
       await fn();
@@ -36,6 +42,9 @@ export function TrashPage() {
           ) : null
         }
       />
+      <p className="text-sm text-[var(--muted)] -mt-2 mb-4" data-testid="trash-retention">
+        Gelöschte Einträge bleiben {TRASH_RETENTION_DAYS} Tage im Papierkorb und werden danach automatisch endgültig gelöscht.
+      </p>
       {status === 'loading' ? <LoadingState /> : status === 'error' ? <ErrorState message={error} onRetry={reload} /> : null}
       {status === 'ready' && value ? (
         value.length === 0 ? (
@@ -43,22 +52,41 @@ export function TrashPage() {
             <EmptyState title="Der Papierkorb ist leer" icon={Trash2} />
           </div>
         ) : (
+          <>
+          <div className="flex flex-wrap items-center gap-3 mb-3">
+            <SelectField
+              aria-label="Art"
+              className="w-56"
+              value={kind ?? 'all'}
+              onChange={(v) => setKind(!v || v === 'all' ? null : v)}
+              options={[{ value: 'all', label: 'Alle Arten' }, ...kinds.map((k) => ({ value: k, label: `${LABEL[k] ?? k} (${value.filter((t) => t.entity === k).length})` }))]}
+              data-testid="trash-kind"
+            />
+            <span className="text-sm text-[var(--muted)]" data-testid="trash-count">
+              {shown.length === 1 ? '1 Eintrag' : `${shown.length} Einträge`}
+            </span>
+          </div>
           <div className="cmx-card overflow-x-auto">
             <table className="cmx-table" aria-label="Papierkorb">
               <thead>
                 <tr>
                   <th>Eintrag</th>
-                  <th>Typ</th>
+                  <th>Art</th>
                   <th>Gelöscht</th>
+                  <th>Wird gelöscht am</th>
                   <th className="text-right">Aktionen</th>
                 </tr>
               </thead>
               <tbody>
-                {value.map((t) => (
+                {shown.map((t) => (
                   <tr key={`${t.entity}-${t.id}`} data-testid="trash-row">
                     <td className="cmx-primary-cell">{t.title}</td>
                     <td>{LABEL[t.entity] ?? t.entity}</td>
                     <td>{fmt.dateTime(t.deletedAt)}</td>
+                    <td className="whitespace-nowrap" data-testid="trash-purge-at">
+                      {fmt.date(t.purgeAt.slice(0, 10))}{' '}
+                      {daysLeft(t) <= 7 ? <StatusChip tone="warning">{daysLeft(t) === 0 ? 'heute' : daysLeft(t) === 1 ? 'in 1 Tag' : `in ${daysLeft(t)} Tagen`}</StatusChip> : null}
+                    </td>
                     <td className="text-right whitespace-nowrap">
                       <Button size="sm" icon={RotateCcw} onPress={() => void run(() => api.trash.restore(t.entity, t.id), 'Wiederhergestellt')} data-testid="trash-restore">
                         Wiederherstellen
@@ -72,6 +100,7 @@ export function TrashPage() {
               </tbody>
             </table>
           </div>
+          </>
         )
       ) : null}
       <ConfirmDialog

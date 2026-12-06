@@ -1,0 +1,168 @@
+import { expect, test } from '@playwright/test';
+import { boot, waitList } from './helpers';
+
+/** GUI-Welle 4: Arbeit organisieren (G24 Kennzahlenleiste, G25 Termine, G26 Zeiterfassung, G29 Tickets/Projekt-Editor). */
+const TASK_1 = '00000000-000d-4000-8000-000000000001';
+const PROJ_WEBSITE = '00000000-0006-4000-8000-000000000004';
+
+test('G24: Aufgaben (auch Kanban) und Kalender zeigen nur eine kompakte Kennzahlenleiste', async ({ page }) => {
+  await boot(page, 'tasks?module=projects');
+  await waitList(page);
+  const line = page.getByTestId('overview-metrics').getByTestId('metric-line');
+  await expect(line).toBeVisible();
+  await expect(page.getByTestId('m-open')).toHaveText('2');
+  await expect(page.getByTestId('m-progress')).toHaveText('1');
+  await expect(page.getByTestId('m-time')).toHaveText('2 h 30 min');
+  await expect(page.getByRole('heading', { name: 'Anstehende Aufgaben' })).toHaveCount(0);
+  // eine Zeile (nicht höher als eine Kartenzeile)
+  expect((await line.boundingBox())!.height).toBeLessThan(60);
+  await page.getByTestId('tb-view-kanban').click();
+  await expect(page.getByTestId('kanban')).toBeVisible();
+  await expect(line).toBeVisible();
+  await page.goto('/#/calendar?module=projects');
+  await expect(page.getByTestId('m-today')).toHaveText('1');
+  await expect(page.getByTestId('m-week')).toHaveText('1');
+  await expect(page.getByRole('heading', { name: 'Anstehende Aufgaben' })).toHaveCount(0);
+});
+
+test('G25: Termine im Kalender – anlegen mit Uhrzeit, Teilnehmenden, Ort, Erinnerung; ganztägig; Videokonferenz erzeugen', async ({ page }) => {
+  await boot(page, 'calendar?module=projects');
+  // Seed-Termin am 26.11. um 14:00, mehrtägiger ganztägiger Termin am 30.11. und 1.12.
+  await expect(page.getByTestId('cal-day-2026-11-26').getByTestId('cal-appointment')).toContainText('14:00Kick-off Kundenportal');
+  await expect(page.getByTestId('cal-day-2026-11-30').getByTestId('cal-appointment')).toContainText('ganztägig');
+  await expect(page.getByTestId('cal-day-2026-12-01').getByTestId('cal-appointment')).toContainText('Workshop Website');
+  // Doppelklick auf einen Tag legt einen Termin für diesen Tag an
+  // oben im Feld (neben der Tageszahl), nicht auf einen Eintrag
+  await page.getByTestId('cal-day-2026-11-27').dblclick({ position: { x: 90, y: 10 } });
+  await expect(page.getByTestId('appointment-editor')).toBeVisible();
+  await expect(page.getByTestId('appt-start-date')).toHaveValue('27.11.2026');
+  await page.getByTestId('appt-title').fill('Abnahme Website');
+  await page.getByTestId('appt-start-time').fill('16:00');
+  // Ende zieht mit, wenn es vor dem Beginn läge
+  await expect(page.getByTestId('appt-end-time')).toHaveValue('17:00');
+  await page.getByTestId('appt-location').fill('Atelier Nord, Zürich');
+  await page.getByTestId('appt-contacts-add').click();
+  await page.getByRole('option', { name: 'Alex Sommer' }).click();
+  await expect(page.getByTestId('appt-contacts-chip')).toHaveText(/Alex Sommer/);
+  await page.getByTestId('appt-reminder').click();
+  await page.getByRole('option', { name: '1 Stunde vorher' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  // Videokonferenz aus dem Termin
+  await page.getByTestId('appt-meeting').click();
+  await expect(page.getByTestId('appt-meeting-link')).toContainText('Abnahme Website');
+  await expect(page.getByRole('button', { name: 'Videokonferenz öffnen' })).toBeVisible();
+  // ganztägig: Uhrzeiten verschwinden
+  await page.getByTestId('appt-allday').click();
+  await expect(page.getByTestId('appt-start-time')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Zurück zur Liste' }).first().click();
+  await expect(page.getByTestId('page-calendar')).toBeVisible();
+  await expect(page.getByTestId('cal-day-2026-11-27').getByTestId('cal-appointment')).toContainText('Abnahme Website');
+  // Ende vor Beginn wird abgewiesen
+  await page.getByTestId('cal-day-2026-11-27').getByTestId('cal-appointment').click();
+  await page.getByTestId('appt-allday').click();
+  await page.getByTestId('appt-end-date').fill('26.11.2026');
+  await page.getByTestId('appt-end-date').blur();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Ende liegt vor dem Beginn.')).toBeVisible();
+});
+
+test('G26: Timer in der Aufgabe, Dialog mit Verrechnung und Satz, Übernahme aus der Zeiterfassung in eine Rechnung', async ({ page }) => {
+  await boot(page, `tasks/${TASK_1}?module=projects`);
+  const card = page.locator('[data-section="Zeiterfassung"]');
+  await expect(page.getByTestId('time-total')).toHaveText('Total 1 h 30 min');
+  await page.getByTestId('time-start').click();
+  await expect(page.getByTestId('time-stop')).toBeVisible();
+  await page.getByTestId('time-stop').click();
+  // nach dem Stopp: Dialog zum Ergänzen
+  await expect(page.getByTestId('time-dialog')).toBeVisible();
+  await page.getByTestId('time-description').fill('Bilder übertragen');
+  await page.getByTestId('time-billable').click();
+  await page.getByTestId('time-rate').fill('150');
+  await page.getByTestId('time-save').click();
+  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  await expect(card.getByTestId('time-entry').filter({ hasText: 'Bilder übertragen' })).toContainText('verrechenbar');
+  // ungültige Dauer
+  await card.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
+  await page.getByTestId('time-duration').fill('abc');
+  await page.getByTestId('time-save').click();
+  await expect(page.getByText('Dauer als h:mm (z. B. 1:30) oder in Minuten.')).toBeVisible();
+  await page.getByTestId('time-duration').fill('2:00');
+  await page.getByTestId('time-save').click();
+  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+
+  // Zeiterfassung: offen verrechenbar, Auswahl übernehmen
+  await page.goto('/#/time?module=projects');
+  await waitList(page);
+  await page.getByRole('tab', { name: 'Offen verrechenbar' }).click();
+  await waitList(page);
+  const rows = page.getByTestId('row');
+  await expect(rows).toHaveCount(4); // Seed: 3 verrechenbare + neuer Eintrag
+  await rows.filter({ hasText: 'Bilder übertragen' }).getByRole('checkbox').check({ force: true });
+  await rows.filter({ hasText: 'Inhalte gesichtet' }).getByRole('checkbox').check({ force: true });
+  await page.getByTestId('time-bill-selected').click();
+  await expect(page.getByTestId('positions-table')).toBeVisible();
+  await expect(page.getByTestId('editor-title')).toHaveText('Arbeitszeit Website Atelier');
+  await expect(page.getByTestId('positions-table').getByTestId('position-article')).toHaveCount(2);
+  await expect(page.getByTestId('positions-table').getByTestId('position-title').first()).toHaveValue('Inhalte gesichtet');
+  // Auswertung
+  await page.goto('/#/time?module=projects');
+  await page.getByRole('tab', { name: 'Verrechnet' }).click();
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Auswertung' }).click();
+  await page.getByRole('button', { name: 'Dieses Jahr' }).click();
+  await expect(page.getByTestId('report-projects')).toContainText('Website Atelier');
+  await expect(page.getByTestId('report-users')).toContainText('Kim Berger');
+});
+
+test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bestehenden Entwurf übernehmen', async ({ page }) => {
+  await boot(page, `projects/${PROJ_WEBSITE}?module=projects`);
+  const cards = page.getByTestId('project-cards');
+  await expect(cards.getByTestId('project-tasks-sum')).toContainText('1 offen');
+  await expect(cards.getByTestId('project-tasks-sum')).toContainText('Zeit 1 h 30 min');
+  await expect(cards.getByTestId('project-receipts')).toContainText('Website-Konzept');
+  await expect(cards.getByText('Noch keine Tickets.')).toBeVisible();
+  await expect(page.getByTestId('time-total')).toHaveText('Total 2 h 00 min');
+  // Satz fehlt beim direkten Projekteintrag → Hinweis, Übernahme abgewiesen
+  await page.getByTestId('time-bill').click();
+  await expect(page.getByText('Bei mindestens einem Zeiteintrag fehlt der Satz.')).toBeVisible();
+  await page.getByTestId('time-entry').filter({ hasText: 'Abstimmung mit Kunde' }).click();
+  await page.getByTestId('time-rate').fill('120');
+  await page.getByTestId('time-save').click();
+  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  await page.getByTestId('time-bill').click();
+  await expect(page.getByTestId('positions-table')).toBeVisible();
+  await expect(page.getByTestId('positions-table').getByTestId('position-article')).toHaveCount(2);
+
+  // bestehender Entwurf: Kundenportal-Zeit über „Weitere Aktionen“ übernehmen
+  await page.goto(`/#/receipts/new?module=business&contact=00000000-0003-4000-8000-000000000066`);
+  await page.getByRole('radio', { name: 'Rechnung' }).check({ force: true });
+  await page.getByTestId('field-subject').fill('Portal Dezember');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('receipt-more').click();
+  await page.getByRole('menuitem', { name: 'Arbeitszeit übernehmen' }).click();
+  const dlg = page.getByTestId('bill-time-dialog');
+  await expect(dlg.getByTestId('bill-time-row')).toHaveCount(1);
+  await expect(dlg.getByTestId('bill-time-row')).toContainText('Workshop Rollen');
+  await dlg.getByRole('checkbox', { name: 'Alle' }).check({ force: true });
+  await page.getByTestId('bill-time-run').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByTestId('positions-table').getByTestId('position-title')).toHaveValue('Workshop Rollen');
+});
+
+test('G29: Ticketliste mit Kontakt, Priorität, Verantwortlich, Erstellt und Zuletzt geändert; Zeit im Ticket', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await waitList(page);
+  for (const h of ['Nummer', 'Betreff', 'Kontakt', 'Priorität', 'Status', 'Verantwortlich', 'Erstellt', 'Zuletzt geändert']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) }).first()).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /^Beschreibung/ })).toHaveCount(0);
+  const row = page.getByTestId('row').filter({ hasText: 'Neues Postfach' });
+  await expect(row).toContainText('Bergwerk Studio');
+  await expect(row).toContainText('Kim Berger');
+  await row.getByRole('link', { name: 'Neues Postfach' }).click();
+  await expect(page.getByTestId('time-total')).toHaveText('Total 0 h 45 min');
+  await expect(page.getByText('Erfasste Zeit (min)')).toHaveCount(0);
+});

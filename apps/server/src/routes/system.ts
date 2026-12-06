@@ -26,6 +26,7 @@ import {
   type SortDirection,
   type SystemSettings,
   type TrashEntry,
+  trashPurgeAt,
   type UserPreferences,
   type ReceiptType,
   DEFAULT_RECEIPT_PRINT,
@@ -38,22 +39,21 @@ import {
   type ListView,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
-import { objectPath } from './files';
 import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadModuleCountries } from '../engine/countries';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, checkRowAccess, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
+import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
+import { purgeRecord } from '../trash';
 import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-async function loadSettings(qx: Queryable): Promise<SystemSettings> {
+export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
   const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
   const used = (await qx.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS n FROM file WHERE deleted_at IS NULL')).rows[0].n as number;
@@ -466,7 +466,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       const params: unknown[] = [];
       const acc = accessSql(def as never, actor, 'read', params);
       const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at FROM ${q(def.table)} t WHERE t.deleted_at IS NOT NULL${acc ? ` AND ${acc}` : ''} ORDER BY t.deleted_at DESC LIMIT 500`, params);
-      for (const row of res.rows) out.push({ entity: def.entity, id: row.id, title: row.title, deletedAt: row.deleted_at });
+      for (const row of res.rows) {
+        const deletedAt = new Date(row.deleted_at).toISOString();
+        out.push({ entity: def.entity, id: row.id, title: row.title, deletedAt, purgeAt: trashPurgeAt(deletedAt) });
+      }
     }
     return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   });
@@ -488,6 +491,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   /* Papierkorb leeren: jeden Eintrag einzeln (eigene Transaktion); noch verwendete bleiben liegen */
   r.delete('/api/v1/trash', async (req) => {
     const actor = actorOf(req);
+    // G33: „Papierkorb leeren“ nur für Admins
+    requirePerm(actor, 'settings.manage');
     let purged = 0;
     let skipped = 0;
     for (const def of ENTITIES as EntityDef[]) {
@@ -508,30 +513,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     await audit(db, actor, 'trash', actor.user.id, 'delete', `Papierkorb geleert: ${purged} endgültig gelöscht${skipped ? `, ${skipped} noch verwendet` : ''}`);
     return { purged, skipped };
   });
-  /** Endgültig löschen; bei Dateien wird nach erfolgreicher Transaktion auch der gespeicherte Inhalt entfernt. */
-  async function purgeOne(def: EntityDef, id: string, actor: ReturnType<typeof actorOf>) {
-    const key = await withTx(db, async (tx) => {
-      await checkRowAccess(tx, def as never, id, actor, 'write');
-      const row = (await tx.query(`SELECT ${def.titleExpr} AS title${def.table === 'file' ? ', t.storage_key' : ''} FROM ${q(def.table)} t WHERE t.id = $1 AND t.deleted_at IS NOT NULL FOR UPDATE`, [id])).rows[0];
-      if (!row) throw new ApiError('not_found', 'Nicht im Papierkorb.');
-      // 6.4 frühere Versionen einer Datei werden mit ihr gelöscht (Zeilen per CASCADE, Inhalte danach)
-      const revisionKeys = def.table === 'file' ? (await tx.query('SELECT storage_key FROM file_revision WHERE file_id = $1', [id])).rows.map((x) => x.storage_key as string) : [];
-      try {
-        await tx.query("DELETE FROM record_grant WHERE record_id = $1", [id]); // Freigaben gehören zum Eintrag
-        await tx.query(`DELETE FROM ${q(def.table)} WHERE id = $1`, [id]);
-      } catch (e) {
-        if ((e as { code?: string }).code === '23503') throw new ApiError('conflict', `„${row.title}“ wird noch von anderen Datensätzen verwendet und kann nicht endgültig gelöscht werden.`);
-        throw e;
-      }
-      await audit(tx, actor, def.entity, id, 'delete', `${row.title} endgültig gelöscht`);
-      return { key: (row.storage_key as string | undefined) ?? null, revisionKeys };
-    });
-    for (const k of [key.key, ...key.revisionKeys]) {
-      if (!k) continue;
-      const still = await db.query('SELECT 1 FROM file WHERE storage_key = $1 UNION ALL SELECT 1 FROM file_revision WHERE storage_key = $1 LIMIT 1', [k]);
-      if (!still.rowCount) await rm(objectPath(config.storageDir, k), { force: true });
-    }
-  }
+  /** Endgültig löschen (gemeinsam mit der 90-Tage-Frist, siehe trash.ts). */
+  const purgeOne = (def: EntityDef, id: string, actor: ReturnType<typeof actorOf>) => purgeRecord(db, config.storageDir, def, id, actor);
 
   /* ------------------------------------------------------------ Datenportabilität (R17): CSV mit stabilen IDs */
   // G34: Umfang im Body – { ids } markierte, { query } gefilterte Liste, {} alle. POST wegen Länge der ID-Liste (CSRF-geschützt).

@@ -1,9 +1,10 @@
-import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, type TimeEntry } from '@cmx/contracts';
+import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
 import { BarChart3, DateField, Inbox,
   Checkbox,
   Diamond,
   GitBranch,
-  newId,
+  formatMoney,
+  Receipt as ReceiptIcon,
   Trash2,
   Button,
   CalendarDays,
@@ -49,14 +50,15 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
-import { CommentsCard } from '../shared/Comments';
+import { CommentsCard, type TimelineEvent } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
 import { stripMeta, useEditor } from '../shared/useEditor';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
-import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
+import { TimeEntriesCard } from './TimeTracking';
+import { useModuleOverview } from '../shared/ModuleOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
 const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
@@ -348,6 +350,15 @@ export function ProjectEditor({ id }: { id: string }) {
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
+        {/* G29: Aufgaben, Tickets, Belege und Zeiteinträge des Projekts mit Summen, neben den Dateien */}
+        {ed.record ? (
+          <div className="grid gap-4 lg:grid-cols-2 items-start" data-testid="project-cards">
+            <ProjectTasksCard projectId={ed.record.id} mod={mod} canWrite={!ro && can('tasks.write')} />
+            {can('tickets.read') ? <ProjectTicketsCard projectId={ed.record.id} contactId={d.contactId} canWrite={!ro && can('tickets.write')} /> : null}
+            {can('receipts.read') ? <ProjectReceiptsCard projectId={ed.record.id} contactId={d.contactId} canWrite={can('receipts.write')} /> : null}
+            <TimeEntriesCard target={{ projectId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} />
+          </div>
+        ) : null}
         {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
@@ -355,24 +366,32 @@ export function ProjectEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
-          {ed.record ? <ProjectTasksCard projectId={ed.record.id} mod={mod} canWrite={!ro && can('tasks.write')} /> : null}
-          {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
+          {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
         </div>
       </div>
     </div>
   );
 }
 
+/** Summenzeile unter den Projektkarten */
+const CardFooter = ({ children, testId }: { children: ReactNode; testId?: string }) => (
+  <p className="mt-3 pt-2 border-t border-[var(--separator)] text-sm flex flex-wrap gap-x-3 gap-y-1" data-testid={testId}>
+    {children}
+  </p>
+);
+
 /** Aufgaben des Projekts im Projekt-Editor, „+“ legt eine Aufgabe in diesem Projekt an. */
 function ProjectTasksCard({ projectId, mod, canWrite }: { projectId: string; mod: string; canWrite: boolean }) {
   const { api } = useApp();
   const { value } = useLoad(() => listAll(api.tasks, { projectId }), [api, projectId]);
+  const open = (value ?? []).filter((t) => t.status !== 'done');
+  const sorted = [...open.sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999')), ...(value ?? []).filter((t) => t.status === 'done')];
   return (
-    <SectionCard title="Aufgaben" onAdd={canWrite ? () => navigate(href('tasks/new', mod, { project: projectId, return: `projects/${projectId}` })) : undefined} addLabel="Aufgabe in diesem Projekt anlegen">
+    <SectionCard title="Aufgaben" icon={ListChecks} onAdd={canWrite ? () => navigate(href('tasks/new', mod, { project: projectId, return: `projects/${projectId}` })) : undefined} addLabel="Aufgabe in diesem Projekt anlegen">
       {!value ? null : value.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Aufgaben.</p> : null}
-      <ul className="space-y-1.5">
-        {(value ?? []).map((t) => (
+      <ul className="space-y-1.5" data-testid="project-tasks">
+        {sorted.slice(0, 8).map((t) => (
           <li key={t.id}>
             <a href={href(`tasks/${t.id}`, mod, { return: `projects/${projectId}` })} className="flex items-center gap-2 text-sm hover:text-[var(--accent)]">
               <StatusBadge type="project.taskStatus" r={t} />
@@ -382,6 +401,76 @@ function ProjectTasksCard({ projectId, mod, canWrite }: { projectId: string; mod
           </li>
         ))}
       </ul>
+      {value?.length ? (
+        <CardFooter testId="project-tasks-sum">
+          <span className="font-semibold">{open.length} offen</span>
+          <span className="text-[var(--muted)]">{value.length - open.length} erledigt</span>
+          <span className="text-[var(--muted)]">Zeit {formatWorkMinutes(value.reduce((s2, t) => s2 + t.timeSpentMinutes, 0))}</span>
+        </CardFooter>
+      ) : null}
+    </SectionCard>
+  );
+}
+
+/** G29: Tickets des Projekts */
+function ProjectTicketsCard({ projectId, contactId, canWrite }: { projectId: string; contactId: string | null; canWrite: boolean }) {
+  const { api } = useApp();
+  const { value } = useLoad(() => listAll(api.tickets, { projectId }), [api, projectId]);
+  const open = (value ?? []).filter((t) => t.status !== 'closed');
+  return (
+    <SectionCard title="Tickets" icon={Headset} onAdd={canWrite ? () => navigate(href('tickets/new', 'tickets', { project: projectId, ...(contactId ? { contact: contactId } : {}) })) : undefined} addLabel="Ticket in diesem Projekt anlegen">
+      {!value ? null : value.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Tickets.</p> : null}
+      <ul className="space-y-1.5" data-testid="project-tickets">
+        {[...open, ...(value ?? []).filter((t) => t.status === 'closed')].slice(0, 8).map((t) => (
+          <li key={t.id}>
+            <a href={href(`tickets/${t.id}`, 'tickets')} className="flex items-center gap-2 text-sm hover:text-[var(--accent)]">
+              <StatusBadge type="project.ticketStatus" r={t} />
+              <span className="truncate flex-1">{t.subject}</span>
+              <span className="text-xs text-[var(--muted)] tabular-nums">{t.number}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {value?.length ? (
+        <CardFooter testId="project-tickets-sum">
+          <span className="font-semibold">{open.length} offen</span>
+          <span className="text-[var(--muted)]">{value.length - open.length} abgeschlossen</span>
+          <span className="text-[var(--muted)]">Zeit {formatWorkMinutes(value.reduce((s2, t) => s2 + t.timeSpentMinutes, 0))}</span>
+        </CardFooter>
+      ) : null}
+    </SectionCard>
+  );
+}
+
+/** G29: Belege des Projekts mit Summen (Rechnungen brutto, davon offen) */
+function ProjectReceiptsCard({ projectId, contactId, canWrite }: { projectId: string; contactId: string | null; canWrite: boolean }) {
+  const { api } = useApp();
+  const { value } = useLoad(() => listAll<Receipt>(api.receipts, { projectId }), [api, projectId]);
+  const invoices = (value ?? []).filter((r) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
+  const currency = invoices[0]?.currency ?? value?.[0]?.currency ?? 'CHF';
+  const sameCurrency = invoices.filter((r) => r.currency === currency);
+  const gross = sameCurrency.reduce((s2, r) => s2 + receiptTotals(r).gross, 0);
+  const openSum = sameCurrency.filter((r) => r.paymentStatus !== 'paid').reduce((s2, r) => s2 + receiptTotals(r).open, 0);
+  return (
+    <SectionCard title="Belege" icon={ReceiptIcon} onAdd={canWrite ? () => navigate(href('receipts/new', 'business', { project: projectId, ...(contactId ? { contact: contactId } : {}) })) : undefined} addLabel="Beleg zu diesem Projekt anlegen">
+      {!value ? null : value.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Belege.</p> : null}
+      <ul className="space-y-1.5" data-testid="project-receipts">
+        {[...(value ?? [])].sort((a, b) => b.receiptDate.localeCompare(a.receiptDate)).slice(0, 8).map((r) => (
+          <li key={r.id}>
+            <a href={href(`receipts/${r.id}`, 'business')} className="flex items-center gap-2 text-sm hover:text-[var(--accent)]">
+              <span className="tabular-nums text-[var(--muted)] shrink-0">{r.number || 'Entwurf'}</span>
+              <span className="truncate flex-1">{r.subject}</span>
+              <span className="tabular-nums whitespace-nowrap">{formatMoney(receiptTotals(r).gross, r.currency)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {invoices.length ? (
+        <CardFooter testId="project-receipts-sum">
+          <span className="font-semibold">Rechnungen {formatMoney(gross, currency)}</span>
+          <span className={openSum > 0.004 ? 'text-[var(--warning)]' : 'text-[var(--muted)]'}>offen {formatMoney(openSum, currency)}</span>
+        </CardFooter>
+      ) : null}
     </SectionCard>
   );
 }
@@ -471,6 +560,7 @@ export function TasksPage() {
       pageKey="tasks"
       perm="tasks"
       overview={taskOverview(mod, k)}
+      overviewCompact
       entity="task"
       backup="tasks"
       service={api.tasks}
@@ -600,7 +690,6 @@ export function TaskEditor({ id }: { id: string }) {
     parentTaskId: p.get('parent'),
     isMilestone: false,
     dependsOnIds: [],
-    timeEntries: [],
   }));
   const projectList = useProjects();
   const [allTasks, setAllTasks] = useState<Task[]>([]);
@@ -733,31 +822,7 @@ export function TaskEditor({ id }: { id: string }) {
             ) : null}
           </SectionCard>
           {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
-          <SectionCard title="Zeiterfassung" icon={Clock} onAdd={ro ? undefined : () => set({ timeEntries: [...d.timeEntries, newTimeEntry(session.user.id)] })} addLabel="Arbeitszeit erfassen">
-            {d.timeEntries.length ? (
-              <div className="space-y-2" data-testid="time-entries">
-                {d.timeEntries.map((x, i) => {
-                  const up = (patch: Partial<TimeEntry>) => set({ timeEntries: d.timeEntries.map((y) => (y.id === x.id ? { ...y, ...patch } : y)) });
-                  return (
-                    <div key={x.id} className="rounded-lg border border-[var(--border)] p-2 space-y-2" data-testid="time-entry">
-                      <div className="grid grid-cols-[minmax(0,1fr)_96px_auto] gap-2 items-start">
-                        <DateField aria-label="Datum" value={x.date} onChange={(v) => up({ date: v || todayIso() })} disabled={ro} />
-                        <NumberField aria-label="Dauer (min)" value={x.minutes} onChange={(v) => up({ minutes: Math.max(0, Math.round(v ?? 0)) })} error={ed.fieldErrors[`timeEntries.${i}.minutes`]} disabled={ro} data-testid="time-minutes" />
-                        {!ro ? <IconButton icon={Trash2} size="sm" label="Zeitbuchung entfernen" onPress={() => set({ timeEntries: d.timeEntries.filter((y) => y.id !== x.id) })} tooltip={false} /> : <span />}
-                      </div>
-                      <UserField label="Person" value={x.userId} onChange={(v) => up({ userId: v })} disabled={ro} />
-                      <TextField aria-label="Notiz" placeholder="Notiz" value={x.note} onChange={(v) => up({ note: v })} disabled={ro} />
-                    </div>
-                  );
-                })}
-                <p className="text-sm font-semibold text-right" data-testid="time-total">
-                  Total {formatMinutes(d.timeEntries.reduce((s2, x) => s2 + (x.minutes || 0), 0))}
-                </p>
-              </div>
-            ) : (
-              <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} hint="Mit „+“ einzelne Arbeitszeiten erfassen; die Summe ersetzt dann diesen Wert." disabled={ro} />
-            )}
-          </SectionCard>
+          {ed.record ? <TimeEntriesCard target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
       </div>
     </div>
@@ -768,8 +833,7 @@ export function TaskEditor({ id }: { id: string }) {
   }
 }
 
-const newTimeEntry = (userId: string): TimeEntry => ({ id: newId(), date: todayIso(), minutes: 30, note: '', userId });
-const formatMinutes = (m: number) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+const formatMinutes = formatWorkMinutes;
 
 /** Alte Lesezeichen #/kanban und #/gantt: öffnen die Aufgabenliste in der passenden Ansicht. */
 export function TaskViewRedirect({ view }: { view: 'kanban' | 'timeline' }) {
@@ -798,7 +862,10 @@ interface CalEvent {
   id: string;
   date: string;
   title: string;
-  kind: 'Beginn' | 'Fällig';
+  /** G25: Termin (mit Uhrzeit oder ganztägig) oder Beginn/Fälligkeit einer Aufgabe bzw. eines Projekts */
+  kind: 'Termin' | 'Beginn' | 'Fällig';
+  /** Sortierung und Anzeige: Uhrzeit oder „ganztägig“ */
+  time?: string;
   onOpen: () => void;
 }
 
@@ -810,16 +877,29 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const [view, setView] = useState<CalView>('month');
   const [cursor, setCursor] = useState(() => new Date());
   const openTask = (t: Task) => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }));
-  const newTask = (date?: string) => navigate(href('tasks/new', mod, { return: 'calendar', ...(date ? { start: date } : {}) }));
+  // G25: „+“ und Doppelklick auf einen Tag legen einen Termin an
+  const newAppointment = (date?: string) => navigate(href('appointments/new', mod, { return: 'calendar', ...(date ? { date } : {}) }));
   const { value, status, error, reload } = useTaskData(0);
   const { api } = useApp();
-  const overview = useModuleOverview('calendar', calendarOverview(mod, 0)(defaultOverviewTiles({ service: api.tasks, label: (t: Task) => t.title, onOpen: openTask })));
+  const { value: appts } = useLoad(() => listAll(api.appointments, {}), [api]);
+  const overview = useModuleOverview('calendar', calendarOverview(mod, 0), { compact: true });
   const today = iso(new Date());
 
   const events = useMemo<CalEvent[]>(() => {
     if (!value) return [];
     const tasks = applyFilters(value.tasks, filters);
     const ev: CalEvent[] = [];
+    for (const a of appts ?? []) {
+      if (filters.user && !a.userIds.includes(filters.user) && a.createdBy !== filters.user) continue;
+      if (filters.project && a.projectId !== filters.project) continue;
+      // mehrtägige Termine an jedem Tag zeigen
+      for (let d = a.startDate, n = 0; d <= a.endDate && n < 62; n++) {
+        ev.push({ id: `${a.id}-${d}`, date: d, title: a.title, kind: 'Termin', time: a.allDay ? 'ganztägig' : d === a.startDate ? a.startTime : 'fortgesetzt', onOpen: () => navigate(href(`appointments/${a.id}`, mod, { return: 'calendar' })) });
+        const x = new Date(`${d}T12:00:00Z`);
+        x.setUTCDate(x.getUTCDate() + 1);
+        d = x.toISOString().slice(0, 10);
+      }
+    }
     for (const t of tasks) {
       if (t.startDate) ev.push({ id: `${t.id}-s`, date: t.startDate, title: t.title, kind: 'Beginn', onOpen: () => openTask(t) });
       if (t.dueDate) ev.push({ id: `${t.id}-d`, date: t.dueDate, title: t.title, kind: 'Fällig', onOpen: () => openTask(t) });
@@ -828,8 +908,10 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
       if (p.startDate) ev.push({ id: `${p.id}-s`, date: p.startDate, title: p.name, kind: 'Beginn', onOpen: () => navigate(href(`projects/${p.id}`, 'projects')) });
       if (p.dueDate) ev.push({ id: `${p.id}-d`, date: p.dueDate, title: p.name, kind: 'Fällig', onOpen: () => navigate(href(`projects/${p.id}`, 'projects')) });
     }
-    return ev;
-  }, [value, filters]);
+    // Termine zuerst (ganztägig, dann nach Uhrzeit), danach Fälligkeiten
+    const rank = (e: CalEvent) => (e.kind === 'Termin' ? (e.time === 'ganztägig' || e.time === 'fortgesetzt' ? '0' : `1${e.time}`) : '2');
+    return ev.sort((a, b) => rank(a).localeCompare(rank(b)));
+  }, [value, appts, filters]);
 
   const shift = (dir: -1 | 1) => {
     const d = new Date(cursor);
@@ -846,18 +928,25 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
     const ds = iso(d);
     const evs = events.filter((e) => e.date === ds);
     return (
-      <div key={ds} className={cx('border-r border-b border-[var(--border)] p-1.5 min-w-0', tall ? 'min-h-24' : 'min-h-12', !inMonth && 'bg-[var(--surface-secondary)]')} data-testid={`cal-day-${ds}`} onDoubleClick={() => newTask(ds)}>
+      <div key={ds} className={cx('border-r border-b border-[var(--border)] p-1.5 min-w-0', tall ? 'min-h-24' : 'min-h-12', !inMonth && 'bg-[var(--surface-secondary)]')} data-testid={`cal-day-${ds}`} onDoubleClick={() => newAppointment(ds)}>
         <span className={cx('text-xs inline-grid place-items-center min-w-6 h-6 rounded-md', ds === today ? 'bg-[var(--accent)] text-white font-semibold' : 'text-[var(--muted)]')}>{d.getDate()}</span>
         <ul className="mt-1 space-y-1">
-          {evs.slice(0, 3).map((e) => (
+          {evs.slice(0, tall ? 4 : 3).map((e) => (
             <li key={e.id}>
-              <button type="button" onClick={e.onOpen} className="w-full text-left rounded-md bg-[var(--accent-soft)] px-1.5 py-1 text-[11px] leading-tight text-[var(--accent-soft-foreground)] truncate">
+              <button
+                type="button"
+                onClick={e.onOpen}
+                onDoubleClick={(x) => x.stopPropagation()}
+                className={cx('w-full text-left rounded-md px-1.5 py-1 text-[11px] leading-tight truncate', e.kind === 'Termin' ? 'bg-[var(--accent)] text-white' : 'bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)]')}
+                data-testid={e.kind === 'Termin' ? 'cal-appointment' : 'cal-due'}
+              >
+                {e.kind === 'Termin' && e.time && /^\d/.test(e.time) ? <span className="tabular-nums font-semibold mr-1">{e.time}</span> : null}
                 {e.title}
-                <span className="block opacity-70">{e.kind}</span>
+                <span className="block opacity-70">{e.kind === 'Termin' ? (e.time && !/^\d/.test(e.time) ? `Termin, ${e.time}` : 'Termin') : e.kind}</span>
               </button>
             </li>
           ))}
-          {evs.length > 3 ? <li className="text-[10px] text-[var(--muted)]">+{evs.length - 3} weitere</li> : null}
+          {evs.length > (tall ? 4 : 3) ? <li className="text-[10px] text-[var(--muted)]">+{evs.length - (tall ? 4 : 3)} weitere</li> : null}
         </ul>
       </div>
     );
@@ -886,7 +975,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-calendar">
-      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newTask()} addLabel="Aufgabe: neu anlegen" iconSlot={overview.menu} />
+      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} />
       {overview.view}
       <TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -946,12 +1035,21 @@ export function TicketsList() {
   const { api } = useApp();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
+  const userName = useUserName();
+  const contacts = useContactOptions();
+  const fmt = useFormat();
+  // G29: Nummer, Betreff, Kontakt, Priorität, Status, Verantwortlich, Erstellt, Zuletzt geändert; Beschreibung optional
   const columns: ColumnDef<Ticket>[] = [
-    { key: 'number', label: 'Nr.', width: 100, render: (t) => t.number ?? '–' },
-    { key: 'subject', label: 'Betreff', width: 220, primary: true, render: (t) => t.subject },
-    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
-    { key: 'description', label: 'Beschreibung', width: 280, render: (t) => <span className="line-clamp-1">{t.description}</span> },
-    { key: 'attachments', label: 'Anhang', width: 100, filter: 'none', render: (t) => (t.fileIds.length ? `${t.fileIds.length}` : '–') },
+    { key: 'number', label: 'Nummer', width: 100, render: (t) => t.number ?? '–' },
+    { key: 'subject', label: 'Betreff', width: 200, primary: true, render: (t) => t.subject },
+    { key: 'contact', label: 'Kontakt', width: 150, render: (t) => contacts.find((c) => c.value === t.contactId)?.label ?? '' },
+    { key: 'priority', label: 'Priorität', width: 100, render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
+    { key: 'status', label: 'Status', width: 130, render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
+    { key: 'responsible', label: 'Verantwortlich', width: 130, render: (t) => userName(t.responsibleUserId) },
+    { key: 'createdAt', label: 'Erstellt', width: 140, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
+    { key: 'updatedAt', label: 'Zuletzt geändert', width: 140, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
+    { key: 'description', label: 'Beschreibung', width: 280, defaultVisible: false, render: (t) => <span className="line-clamp-1">{t.description}</span> },
+    { key: 'attachments', label: 'Anhang', width: 100, defaultVisible: false, filter: 'none', render: (t) => (t.fileIds.length ? `${t.fileIds.length}` : '–') },
   ];
   return (
     <ResourceListPage<Ticket>
@@ -976,9 +1074,24 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
   const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
+  // G28: Statuswechsel im gemeinsamen Verlauf (mit Antworten und internen Notizen)
+  const userName = useUserName();
+  const [timing, setTiming] = useState<TicketTiming | null>(null);
+  const recId = ed.record?.id;
+  const recVersion = ed.record?.version;
+  useEffect(() => {
+    if (!recId) return setTiming(null);
+    api.tickets.timing(recId).then(setTiming, () => setTiming(null));
+  }, [api, recId, recVersion]);
+  const statusEvents: TimelineEvent[] | undefined = timing?.history.map((h, i) => ({
+    key: `status-${i}`,
+    at: h.at,
+    label: i === 0 && h.status === 'open' ? 'Ticket eröffnet' : `Status: ${TICKET_STATUS[h.status].label}`,
+    by: h.userId ? userName(h.userId) : undefined,
+  }));
   const back = () => navigate(href('tickets', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Ticket" />;
@@ -1006,7 +1119,7 @@ export function TicketEditor({ id }: { id: string }) {
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
         </SectionCard>
-        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} /> : null}
+        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Status">
@@ -1015,13 +1128,13 @@ export function TicketEditor({ id }: { id: string }) {
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
               <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
-              <NumberField label="Erfasste Zeit (min)" value={d.timeSpentMinutes} onChange={(v) => set({ timeSpentMinutes: Math.max(0, Math.round(v ?? 0)) })} disabled={ro} />
               <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             </div>
           </SectionCard>
           {ticketMail.card}
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
-          {ed.record ? <TicketTimingCard id={ed.record.id} version={ed.record.version} /> : null}
+          {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
+          {timing ? <TicketTimingCard t={timing} /> : null}
           <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
           {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
         </div>
@@ -1031,14 +1144,8 @@ export function TicketEditor({ id }: { id: string }) {
 }
 
 /** Altversion CMX Projects: Durchlaufzeit und Wartezeit – nie mit der erfassten Arbeitszeit verwechseln. */
-function TicketTimingCard({ id, version }: { id: string; version: number }) {
-  const { api } = useApp();
+function TicketTimingCard({ t }: { t: TicketTiming }) {
   const fmt = useFormat();
-  const [t, setT] = useState<TicketTiming | null>(null);
-  useEffect(() => {
-    api.tickets.timing(id).then(setT, () => setT(null));
-  }, [api, id, version]);
-  if (!t) return null;
   return (
     <SectionCard title="Zeiten" icon={Clock}>
       <dl className="grid grid-cols-3 gap-2 text-center" data-testid="ticket-timing">
@@ -1055,15 +1162,7 @@ function TicketTimingCard({ id, version }: { id: string; version: number }) {
           <dd className="font-semibold tabular-nums">{formatMinutes(t.workMinutes)}</dd>
         </div>
       </dl>
-      <p className="mt-2 text-xs text-[var(--muted)]">{t.closedAt ? `Abgeschlossen am ${fmt.dateTime(t.closedAt)}.` : 'Läuft noch – Durchlaufzeit bis jetzt.'} Arbeitszeit ist die tatsächlich erfasste Zeit.</p>
-      <ol className="mt-3 space-y-1 text-xs" aria-label="Statusverlauf" data-testid="ticket-history">
-        {t.history.map((h, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="text-[var(--muted)] tabular-nums w-32 shrink-0">{fmt.dateTime(h.at)}</span>
-            <span>{TICKET_STATUS[h.status].label}</span>
-          </li>
-        ))}
-      </ol>
+      <p className="mt-2 text-xs text-[var(--muted)]">{t.closedAt ? `Abgeschlossen am ${fmt.dateTime(t.closedAt)}.` : 'Läuft noch – Durchlaufzeit bis jetzt.'} Arbeitszeit ist die tatsächlich erfasste Zeit. Die Statuswechsel stehen im Verlauf.</p>
     </SectionCard>
   );
 }
@@ -1104,7 +1203,7 @@ export function SupportOverview() {
           <StatTile value={all.length} label="Tickets gesamt" icon={Headset} />
           <StatTile value={open.length} label="Offene Tickets" icon={Headset} />
           <StatTile value={all.length - open.length} label="Abgeschlossen" icon={CheckCheck} />
-          <StatTile value={`${all.reduce((s, t) => s + t.timeSpentMinutes, 0)} min`} label="Erfasste Arbeitszeit" icon={Clock} />
+          <StatTile value={formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0))} label="Erfasste Arbeitszeit" icon={Clock} />
         </div>
       ),
     },

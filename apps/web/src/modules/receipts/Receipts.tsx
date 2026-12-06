@@ -39,6 +39,7 @@ import {
 } from '@cmx/contracts';
 import { DateField,
   Archive,
+  Timer,
   Box,
   Button,
   Copy,
@@ -88,6 +89,7 @@ import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './recei
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { PositionsTable } from './PositionsTable';
+import { BillTimeDialog } from '../projects/TimeTracking';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -202,6 +204,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   };
   const lookupLabel = useLookupLabel();
   const [sendOpen, setSendOpen] = useState(false);
+  const [billOpen, setBillOpen] = useState(false);
   const [servers, setServers] = useState<Server[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
@@ -216,8 +219,9 @@ export function ReceiptEditor({ id }: { id: string }) {
     subject: '',
     number: '',
     introText: '',
-    projectId: null,
-    contactId: null,
+    // G29: „+“ in der Projektkarte legt den Beleg mit Projekt und Kontakt an
+    projectId: route.params.get('project'),
+    contactId: route.params.get('contact'),
     billingAddressId: null,
     postalAddress: '',
     positions: [],
@@ -381,6 +385,8 @@ export function ReceiptEditor({ id }: { id: string }) {
                 trigger={<MoreHorizontal size={18} aria-hidden />}
                 testId="receipt-more"
                 actions={[
+                  // G26: offene verrechenbare Arbeitszeit als Positionen übernehmen (nur Verkaufsentwurf, gespeichert)
+                  ...(!ro && ed.record?.status === 'draft' && ed.record.area === 'sales' && can('tasks.read') ? [{ key: 'time', label: 'Arbeitszeit übernehmen', icon: Timer, isDisabled: ed.dirty, onAction: () => setBillOpen(true) }] : []),
                   ...(!ro ? [{ key: 'dup', label: 'Duplizieren', icon: Copy, onAction: async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod)) }] : []),
                   ...(!ro ? [{ key: 'archive', label: 'Archivieren', icon: Archive, onAction: async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back()) }] : []),
                   ...(can('receipts.delete') ? [{ key: 'trash', label: 'In Papierkorb', icon: Trash2, onAction: async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back()) }] : []),
@@ -624,6 +630,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
       </div>
+      {billOpen && ed.record ? <BillTimeDialog receiptId={ed.record.id} contactId={ed.record.contactId} onClose={() => setBillOpen(false)} onDone={() => (setBillOpen(false), ed.reload())} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

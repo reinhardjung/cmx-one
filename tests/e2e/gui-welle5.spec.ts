@@ -1,0 +1,169 @@
+import { expect, test } from '@playwright/test';
+import { BACKEND, boot, FIXED_NOW, waitList } from './helpers';
+
+/** GUI-Welle 5: Ticketverlauf (G28), Dateien mit Ordnerbaum und Vorschau (G22), Papierkorb mit 90-Tage-Frist (G33). */
+
+test('G28: gemeinsamer Verlauf – Eröffnung, Notizen, Antworten und Statuswechsel mit Filter', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Zertifikat läuft ab' }).click();
+  const tl = page.getByTestId('timeline');
+  await expect(page.getByRole('heading', { name: 'Verlauf' })).toBeVisible();
+  await expect(tl.getByTestId('timeline-status').first()).toContainText('Ticket eröffnet');
+  await page.getByTestId('comment-text').fill('Zertifikat bei der CA bestellt');
+  await page.getByTestId('comment-add').click();
+  await page.getByTestId('comment-visibility-public').click();
+  await page.getByTestId('comment-text').fill('Wir erneuern das Zertifikat heute.');
+  await page.getByTestId('comment-add').click();
+  await expect(tl.getByTestId('comment')).toHaveCount(2);
+  // Statuswechsel erscheint mit Person im selben Verlauf
+  await page.getByRole('button', { name: /Status Status/ }).first().click();
+  await page.getByRole('option', { name: 'Wartet', exact: true }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(tl.getByTestId('timeline-status').last()).toContainText('Status: Wartet');
+  await expect(tl.getByTestId('timeline-status').last()).toHaveText(/^Status: Wartet· \S.+\d{2}:\d{2}$/);
+  // Filter
+  const filter = page.getByTestId('timeline-filter');
+  await filter.getByRole('radio', { name: 'Interne Notizen' }).click();
+  await expect(tl.getByTestId('comment')).toHaveCount(1);
+  await expect(tl.getByTestId('comment')).toContainText('bei der CA bestellt');
+  await expect(tl.getByTestId('timeline-status')).toHaveCount(0);
+  await filter.getByRole('radio', { name: 'Antworten' }).click();
+  await expect(tl.getByTestId('comment')).toHaveCount(1);
+  await expect(tl.getByTestId('comment')).toContainText('Öffentliche Antwort');
+  await filter.getByRole('radio', { name: 'Statuswechsel' }).click();
+  await expect(tl.getByTestId('comment')).toHaveCount(0);
+  await expect(tl.getByTestId('timeline-status').last()).toContainText('Status: Wartet');
+  await filter.getByRole('radio', { name: 'Alles' }).click();
+  await expect(tl.getByTestId('comment')).toHaveCount(2);
+  // Zeiten-Karte ohne eigene Statusliste
+  await expect(page.getByTestId('ticket-timing')).toBeVisible();
+  await expect(page.getByTestId('ticket-history')).toHaveCount(0);
+});
+
+test('G22: Ordnerbaum – anlegen, Unterordner, umbenennen, per Menü und per Ziehen verschieben; Dateien auf Ordner ziehen', async ({ page }) => {
+  await boot(page, 'files-projects?module=files');
+  await waitList(page);
+  const tree = page.getByTestId('folder-tree');
+  const node = (name: string) => tree.locator(`[data-testid="folder-node"][data-folder="${name}"]`);
+  // anlegen
+  for (const name of ['Kunden', 'Archiv']) {
+    await tree.getByTestId('folder-new').click();
+    await tree.getByTestId('folder-name').fill(name);
+    await tree.getByTestId('folder-name').press('Enter');
+    await expect(node(name)).toBeVisible();
+  }
+  // Unterordner über das Menü
+  await node('Kunden').getByTestId('folder-menu').first().click();
+  await page.getByRole('menuitem', { name: 'Neuer Unterordner' }).click();
+  await tree.getByTestId('folder-name').fill('Bergwerk');
+  await tree.getByTestId('folder-save').click();
+  await expect(node('Bergwerk')).toBeVisible();
+  // umbenennen
+  await node('Bergwerk').getByTestId('folder-menu').click();
+  await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
+  await tree.getByTestId('folder-name').fill('Bergwerk Studio');
+  await tree.getByTestId('folder-name').press('Enter');
+  await expect(node('Bergwerk Studio')).toBeVisible();
+  // per Menü (Tastatur) verschieben: Bergwerk Studio → Archiv
+  await node('Bergwerk Studio').getByTestId('folder-menu').click();
+  await page.getByRole('menuitem', { name: 'Verschieben nach …' }).click();
+  const dlg = page.getByTestId('folder-move-dialog');
+  await dlg.getByTestId('folder-move-parent').getByRole('button').first().click();
+  // eigener Ordner ist kein Ziel
+  await expect(page.getByRole('option', { name: 'Kunden / Bergwerk Studio' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Archiv', exact: true }).click();
+  await dlg.getByTestId('folder-move-run').click();
+  await expect(page.getByText('Ordner „Bergwerk Studio“ verschoben').first()).toBeVisible();
+  await expect(node('Archiv').locator('[data-folder="Bergwerk Studio"]')).toBeVisible();
+  // per Ziehen: Archiv → Kunden
+  await node('Archiv').locator('[draggable="true"]').first().dragTo(node('Kunden').getByTestId('folder-item'));
+  await expect(page.getByText('Ordner „Archiv“ verschoben').first()).toBeVisible();
+  await expect(node('Kunden').locator('[data-folder="Archiv"]')).toBeVisible();
+  // Datei aus der Liste auf einen Ordner ziehen
+  const row = page.getByTestId('row').filter({ hasText: 'Checkliste.pdf' });
+  await row.locator('[draggable="true"]').dragTo(tree.getByTestId('folder-item').filter({ hasText: /^Kunden$/ }));
+  await expect(page.getByText('1 Datei nach „Kunden“ verschoben').first()).toBeVisible();
+  await tree.getByTestId('folder-item').filter({ hasText: /^Kunden$/ }).click();
+  await expect(page.getByTestId('folder-bar')).toContainText('Kunden');
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row')).toContainText('Checkliste.pdf');
+});
+
+test('G22: Bilder als Kacheln (umschaltbar), Knopf „Hochladen“, Vorschau-Seitenleiste für Bild und Text mit Details und Tags', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await boot(page, 'images?module=files');
+  await expect(page.getByTestId('grid')).toBeVisible();
+  await expect(page.getByTestId('card').first()).toBeVisible();
+  await page.getByTestId('tb-view-list').click();
+  await expect(page.getByTestId('grid')).toHaveCount(0);
+  await page.getByTestId('tb-view-grid').click();
+  // Klick auf eine Kachel öffnet rechts die Vorschau
+  await page.getByTestId('card').filter({ hasText: 'Bergsee.svg' }).getByRole('button').last().click();
+  const panel = page.getByTestId('file-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image');
+  await expect(panel.getByRole('img', { name: 'Vorschau Bergsee.svg' })).toBeVisible();
+  await expect(panel).toContainText('Foto');
+  // Liste bleibt daneben sichtbar (breiter Bildschirm)
+  const listBox = (await page.getByTestId('grid').boundingBox())!;
+  const panelBox = (await panel.boundingBox())!;
+  expect(panelBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1);
+  await panel.getByTestId('file-panel-close').click();
+  await expect(panel).toHaveCount(0);
+
+  // Text hochladen und als Text (nie als HTML) ansehen
+  await page.goto('/#/files?module=files');
+  await waitList(page);
+  await expect(page.getByTestId('folder-tree')).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('files-upload').click();
+  await (await chooser).setFiles({ name: 'Notiz.html', mimeType: 'text/html', buffer: Buffer.from('<b>Fett</b><script>window.__x=1</script> Termin Freitag') });
+  await expect(page.locator('[data-testid="upload-item"][data-state="done"]')).toContainText('Notiz.html');
+  await page.getByTestId('row').filter({ hasText: 'Notiz.html' }).getByRole('link', { name: 'Notiz.html' }).click();
+  await expect(panel.getByTestId('file-preview')).toHaveAttribute('data-kind', 'text');
+  await expect(panel.getByTestId('file-preview')).toContainText('<b>Fett</b>');
+  expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+  // Tags und Details in der Seitenleiste speichern
+  await panel.getByLabel('Dateiname').fill('Notiz Freitag.html');
+  await panel.getByTestId('file-save').click();
+  await expect(page.getByText('Datei gespeichert').last()).toBeVisible();
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: 'Notiz Freitag.html' })).toBeVisible();
+});
+
+test('G33: Papierkorb zeigt „Wird gelöscht am“ (90 Tage), filtert nach Art; „leeren“ nur für Admins', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await page.goto('/#/files-business?module=files');
+  await waitList(page);
+  await page.getByRole('row', { name: /Angebotsentwurf/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByRole('row', { name: /Angebotsentwurf/ })).toHaveCount(0);
+  await page.goto('/#/trash?module=files');
+  await expect(page.getByTestId('trash-retention')).toContainText('90 Tage');
+  await expect(page.getByTestId('trash-row')).toHaveCount(2);
+  // Mock: gelöscht am 26.11.2026 → endgültig am 24.02.2027; Backend löscht mit Serverzeit
+  const purge = new Date((BACKEND ? Date.now() : FIXED_NOW.getTime()) + 90 * 86_400_000).toLocaleDateString('de-CH', { timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric' });
+  await expect(page.getByTestId('trash-row').first().getByTestId('trash-purge-at')).toHaveText(purge);
+  await page.getByTestId('trash-kind').getByRole('button').first().click();
+  await page.getByRole('option', { name: 'Datei (1)' }).click();
+  await expect(page.getByTestId('trash-row')).toHaveCount(1);
+  await expect(page.getByTestId('trash-row')).toContainText('Angebotsentwurf.pdf');
+  await expect(page.getByTestId('trash-empty')).toBeVisible();
+});
+
+test('G33: Mitglieder sehen „Papierkorb leeren“ nicht', async ({ page }) => {
+  await boot(page, 'contacts?module=start', { role: 'member' });
+  await waitList(page);
+  await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
+  await page.getByTestId('confirm-ok').click();
+  await page.goto('/#/trash?module=files');
+  await expect(page.getByTestId('trash-row')).toHaveCount(1);
+  await expect(page.getByTestId('trash-empty')).toHaveCount(0);
+});

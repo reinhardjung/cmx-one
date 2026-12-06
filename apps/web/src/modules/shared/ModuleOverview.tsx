@@ -31,9 +31,43 @@ export function OverviewCard({ title, icon: Icon, hint, testId, children }: { ti
   );
 }
 
-export function useModuleOverview(module: string, tiles: OverviewTileDef[]) {
+/** G24: kompakte Kennzahlenleiste (eine Zeile) statt grosser Kacheln */
+export function MetricLine({ items }: { items: { label: string; value: ReactNode; testId?: string; tone?: 'danger' }[] }) {
+  return (
+    <dl className="cmx-card px-4 py-2.5 flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm" data-testid="metric-line">
+      {items.map((m) => (
+        <div key={m.label} className="flex items-baseline gap-1.5 whitespace-nowrap">
+          <dt className="text-[var(--muted)]">{m.label}</dt>
+          <dd className={`font-semibold tabular-nums ${m.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={m.testId}>
+            {m.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * compact (G24): sichtbare Kacheln als schmale Zeilen ohne Kartenkopf (z. B. Kennzahlenleiste auf Aufgaben und
+ * Kalender); ein-/ausblendbar bleibt alles über das Symbol links vom Modulnamen.
+ */
+export function useModuleOverview(module: string, tiles: OverviewTileDef[], opts: { compact?: boolean } = {}) {
   const d = useDashboardTiles(module, tiles.map((t) => ({ key: t.key, label: t.label })));
   const visible = tiles.filter((t) => d.show(t.key));
+  if (opts.compact)
+    return {
+      menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
+      view: visible.length ? (
+        <section className="mb-4 space-y-2" aria-label="Modulübersicht" data-testid="module-overview">
+          {visible.map((t) => (
+            <div key={t.key} data-testid={`overview-${t.key}`}>
+              <h2 className="sr-only">{t.label}</h2>
+              {t.render()}
+            </div>
+          ))}
+        </section>
+      ) : null,
+    };
   return {
     menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
     view: visible.length ? (

@@ -1,5 +1,5 @@
 import { type CommentEntity, type RecordComment } from '@cmx/contracts';
-import { Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, Trash2, useFormat } from '@cmx/core';
+import { ArrowRight, Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -14,6 +14,8 @@ export function CommentsCard({
   perm,
   canComment = true,
   mail,
+  events,
+  reloadKey,
 }: {
   entity: CommentEntity;
   entityId: string;
@@ -21,7 +23,16 @@ export function CommentsCard({
   /** Freigabe je Eintrag: mindestens „Kommentieren“ */
   canComment?: boolean;
   /** Tickets: Versand öffentlicher Antworten per E-Mail (E-Mail-Eingang) */
-  mail?: { compose: ReactNode; afterAdd: (c: RecordComment) => Promise<void>; badge: (c: RecordComment) => ReactNode; action: (c: RecordComment) => ReactNode };
+  mail?: {
+    compose: ReactNode;
+    afterAdd: (c: RecordComment) => Promise<void>;
+    badge: (c: RecordComment) => ReactNode;
+    action: (c: RecordComment) => ReactNode;
+  };
+  /** G28: weitere Ereignisse (Statuswechsel) – dann gemeinsamer „Verlauf“ mit Filter statt „Kommentare“ */
+  events?: TimelineEvent[];
+  /** Neu laden (z. B. nach dem Speichern des Eintrags) */
+  reloadKey?: unknown;
 }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -33,13 +44,14 @@ export function CommentsCard({
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
   const [confirm, setConfirm] = useState<RecordComment | null>(null);
+  const [filter, setFilter] = useState<TimelineFilter>('all');
   const write = can(`${perm}.write` as never) && canComment;
   const load = () => api.comments.list(entity, entityId).then(setItems, (e) => setError(errorMessage(e)));
   useEffect(() => {
     setItems(null);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, entity, entityId]);
+  }, [api, entity, entityId, reloadKey]);
   const mine = (c: RecordComment) => c.authorUserId === session.user.id || session.user.role === 'admin';
 
   const add = async () => {
@@ -57,61 +69,92 @@ export function CommentsCard({
     }
   };
 
+  const renderComment = (c: RecordComment) => (
+    <li key={c.id} className="rounded-xl border border-[var(--border)] p-3" data-testid="comment">
+      <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
+        <span className="font-semibold text-[var(--foreground)]">{c.authorName}</span>
+        <span>{fmt.dateTime(c.createdAt)}</span>
+        {c.editedAt ? <span>· bearbeitet</span> : null}
+        <StatusChip tone={c.visibility === 'public' ? 'warning' : 'neutral'}>{c.externalEmail ? 'Kundenantwort' : c.visibility === 'public' ? 'Öffentliche Antwort' : 'Intern'}</StatusChip>
+        {mail?.badge(c)}
+        <span className="ml-auto inline-flex">
+          {write ? mail?.action(c) : null}
+          {write && mine(c) && !c.externalEmail ? <IconButton icon={Pencil} size="sm" label="Kommentar bearbeiten" onPress={() => setEdit({ id: c.id, text: c.text })} tooltip={false} /> : null}
+          {write && mine(c) ? <IconButton icon={Trash2} size="sm" label="Kommentar löschen" onPress={() => setConfirm(c)} tooltip={false} /> : null}
+        </span>
+      </div>
+      {edit?.id === c.id ? (
+        <div className="space-y-2">
+          <TextArea aria-label="Kommentar bearbeiten" rows={3} value={edit.text} onChange={(v) => setEdit({ ...edit, text: v })} />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onPress={() => setEdit(null)}>
+              Abbrechen
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              isDisabled={!edit.text.trim()}
+              onPress={async () => {
+                try {
+                  await api.comments.edit(edit.id, edit.text);
+                  setEdit(null);
+                  await load();
+                } catch (e) {
+                  notify.error('Korrektur nicht gespeichert', errorMessage(e));
+                }
+              }}
+            >
+              Korrektur speichern
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm whitespace-pre-wrap break-words">{c.text}</p>
+      )}
+    </li>
+  );
+
   return (
-    <SectionCard title="Kommentare" icon={MessageSquare}>
+    <SectionCard title={events ? 'Verlauf' : 'Kommentare'} icon={MessageSquare}>
       {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+      {events ? (
+        <div role="radiogroup" aria-label="Verlauf filtern" className="flex flex-wrap gap-1.5 mb-3" data-testid="timeline-filter">
+          {TIMELINE_FILTERS.map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={filter === v}
+              onClick={() => setFilter(v)}
+              className={`rounded-full px-2.5 py-0.5 text-xs border ${filter === v ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-[var(--accent)] font-semibold' : 'border-[var(--border)] hover:bg-[var(--default)]'}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {!items ? (
-        <p className="text-sm text-[var(--muted)]">Kommentare werden geladen …</p>
-      ) : !items.length ? (
+        <p className="text-sm text-[var(--muted)]">{events ? 'Verlauf wird geladen …' : 'Kommentare werden geladen …'}</p>
+      ) : !items.length && !events?.length ? (
         <p className="text-sm text-[var(--muted)]">Noch keine Kommentare.</p>
       ) : (
-        <ul className="space-y-3 mb-3" data-testid="comments">
-          {items.map((c) => (
-            <li key={c.id} className="rounded-xl border border-[var(--border)] p-3" data-testid="comment">
-              <div className="flex items-center gap-2 text-xs text-[var(--muted)] mb-1">
-                <span className="font-semibold text-[var(--foreground)]">{c.authorName}</span>
-                <span>{fmt.dateTime(c.createdAt)}</span>
-                {c.editedAt ? <span>· bearbeitet</span> : null}
-                <StatusChip tone={c.visibility === 'public' ? 'warning' : 'neutral'}>{c.externalEmail ? 'Kundenantwort' : c.visibility === 'public' ? 'Öffentliche Antwort' : 'Intern'}</StatusChip>
-                {mail?.badge(c)}
-                <span className="ml-auto inline-flex">
-                  {write ? mail?.action(c) : null}
-                  {write && mine(c) && !c.externalEmail ? (
-                    <IconButton icon={Pencil} size="sm" label="Kommentar bearbeiten" onPress={() => setEdit({ id: c.id, text: c.text })} tooltip={false} />
-                  ) : null}
-                  {write && mine(c) ? <IconButton icon={Trash2} size="sm" label="Kommentar löschen" onPress={() => setConfirm(c)} tooltip={false} /> : null}
-                </span>
-              </div>
-              {edit?.id === c.id ? (
-                <div className="space-y-2">
-                  <TextArea aria-label="Kommentar bearbeiten" rows={3} value={edit.text} onChange={(v) => setEdit({ ...edit, text: v })} />
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" onPress={() => setEdit(null)}>
-                      Abbrechen
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      isDisabled={!edit.text.trim()}
-                      onPress={async () => {
-                        try {
-                          await api.comments.edit(edit.id, edit.text);
-                          setEdit(null);
-                          await load();
-                        } catch (e) {
-                          notify.error('Korrektur nicht gespeichert', errorMessage(e));
-                        }
-                      }}
-                    >
-                      Korrektur speichern
-                    </Button>
-                  </div>
-                </div>
+        <ul className="space-y-3 mb-3" data-testid={events ? 'timeline' : 'comments'}>
+          {merge(items, events ?? [])
+            .filter((x) => matches(x, filter))
+            .map((x) =>
+              x.kind === 'event' ? (
+                <li key={x.e.key} className="flex items-center gap-2 text-xs text-[var(--muted)] px-1" data-testid="timeline-status">
+                  <span className="size-5 rounded-full grid place-items-center bg-[var(--surface-secondary)] shrink-0" aria-hidden>
+                    <ArrowRight size={12} />
+                  </span>
+                  <span className="text-[var(--foreground)]">{x.e.label}</span>
+                  {x.e.by ? <span>· {x.e.by}</span> : null}
+                  <span className="ml-auto tabular-nums whitespace-nowrap">{fmt.dateTime(x.e.at)}</span>
+                </li>
               ) : (
-                <p className="text-sm whitespace-pre-wrap break-words">{c.text}</p>
-              )}
-            </li>
-          ))}
+                renderComment(x.c)
+              ),
+            )}
         </ul>
       )}
       {write ? (
@@ -165,4 +208,32 @@ export function CommentsCard({
       />
     </SectionCard>
   );
+}
+
+/** G28: Ereignis im gemeinsamen Verlauf (z. B. Statuswechsel) */
+export interface TimelineEvent {
+  key: string;
+  at: string;
+  label: string;
+  by?: string;
+}
+type TimelineFilter = 'all' | 'replies' | 'notes' | 'status';
+const TIMELINE_FILTERS: [TimelineFilter, string][] = [
+  ['all', 'Alles'],
+  ['replies', 'Antworten'],
+  ['notes', 'Interne Notizen'],
+  ['status', 'Statuswechsel'],
+];
+type TimelineItem = { kind: 'comment'; at: string; c: RecordComment } | { kind: 'event'; at: string; e: TimelineEvent };
+/** Chronologisch (älteste zuerst); bei gleicher Zeit der Statuswechsel vor dem Kommentar */
+function merge(comments: RecordComment[], events: TimelineEvent[]): TimelineItem[] {
+  return [...events.map((e) => ({ kind: 'event' as const, at: e.at, e })), ...comments.map((c) => ({ kind: 'comment' as const, at: c.createdAt, c }))].sort(
+    (a, b) => a.at.localeCompare(b.at) || (a.kind === b.kind ? 0 : a.kind === 'event' ? -1 : 1),
+  );
+}
+function matches(x: TimelineItem, f: TimelineFilter) {
+  if (f === 'all') return true;
+  if (x.kind === 'event') return f === 'status';
+  const reply = x.c.visibility === 'public' || !!x.c.externalEmail;
+  return f === 'replies' ? reply : f === 'notes' ? !reply : false;
 }

@@ -150,9 +150,9 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
   test.slow(); // besucht alle Module nacheinander (allein ~30 s), unter Last sonst über dem Zeitlimit
   const modules: [string, string][] = [
     ['projects?module=projects', 'Kennzahlen'],
-    ['tasks?module=projects', 'Anstehende Aufgaben'],
+    ['tasks?module=projects', 'Kennzahlen'],
     ['tickets?module=tickets', 'Offene Tickets'],
-    ['calendar?module=projects', 'Überfällig'],
+    ['calendar?module=projects', 'Kennzahlen'],
     ['support?module=tickets', 'Zuletzt aktualisiert'],
     ['files?module=files', 'Zuletzt geändert'],
     ['servers?module=server', 'Zuletzt geändert'],
