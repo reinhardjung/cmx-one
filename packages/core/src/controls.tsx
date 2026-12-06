@@ -271,10 +271,12 @@ export interface SelectFieldProps<V extends string> {
   'aria-label'?: string;
   'data-testid'?: string;
   renderValue?: (o: Option<V>) => ReactNode;
+  /** Aktion rechts neben der Beschriftung (z. B. „öffnen“) */
+  labelAction?: ReactNode;
 }
 
 /** Auswahlliste (HeroUI Select / React Aria ListBox): Tastatur, Typeahead, Screenreader. */
-export function SelectField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, ...rest }: SelectFieldProps<V>) {
+export function SelectField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, labelAction, ...rest }: SelectFieldProps<V>) {
   const items = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
   return (
     <div className={cx('min-w-0', className)}>
@@ -290,7 +292,14 @@ export function SelectField<V extends string>({ label, value, onChange, options,
         data-testid={rest['data-testid']}
       >
         {label !== undefined ? (
-          <Label className="cmx-label">{label}</Label>
+          labelAction ? (
+            <div className="flex items-end justify-between gap-2">
+              <Label className="cmx-label">{label}</Label>
+              {labelAction}
+            </div>
+          ) : (
+            <Label className="cmx-label">{label}</Label>
+          )
         ) : null}
         <HSelect.Trigger className="cmx-field flex items-center justify-between gap-2 text-left">
           <HSelect.Value className="flex-1 min-w-0 truncate">

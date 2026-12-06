@@ -186,8 +186,11 @@ export const frigateLink = (base: string, path: string) => (base ? `${base.repla
 
 /* ------------------------------------------------------------------------------- G08 Display (ScreenTinker) */
 export interface DisplayConfig {
+  /** ScreenTinker angebunden (Phase 6, CMX_SCREENTINKER_*) */
   configured: boolean;
+  /** Testdaten statt echter Bildschirme (nur ausserhalb der Produktion ohne Anbindung) */
   simulated: boolean;
+  /** Adresse der ScreenTinker-Oberfläche für den Browser ('' = keine Verweise) */
   screenTinkerUrl: string;
 }
 export interface DisplayScreen {
@@ -198,8 +201,8 @@ export interface DisplayScreen {
   online: boolean;
   lastSeenAt: IsoDateTime | null;
   playlist: string;
-  /** Bildschirm eingeschaltet */
-  screenOn: boolean;
+  /** Bildschirm eingeschaltet; null = von ScreenTinker nicht gemeldet */
+  screenOn: boolean | null;
   platform: string;
   ipAddress: string;
   resolution: string;
@@ -210,6 +213,28 @@ export interface DisplayScreen {
 export type DisplayCommand = 'reload' | 'screen_on' | 'screen_off';
 export const DISPLAY_COMMAND_TEXT: Record<DisplayCommand, string> = { reload: 'Neu laden', screen_on: 'Bildschirm ein', screen_off: 'Bildschirm aus' };
 export const isDisplayCommand = (v: unknown): v is DisplayCommand => v === 'reload' || v === 'screen_on' || v === 'screen_off';
+/** Zustellung: sofort am Bildschirm, in der Warteschlange von ScreenTinker, oder nur simuliert */
+export type DisplayDelivery = 'sent' | 'queued' | 'simulated';
+export interface DisplayCommandResult {
+  screen: DisplayScreen;
+  delivery: DisplayDelivery;
+}
+/** CMX-Befehl → ScreenTinker-Befehl (alle drei mit Token-Stufe „write“ erlaubt; kein Neustart/Herunterfahren) */
+export const SCREENTINKER_COMMAND: Record<DisplayCommand, 'refresh' | 'screen_on' | 'screen_off'> = { reload: 'refresh', screen_on: 'screen_on', screen_off: 'screen_off' };
+export const SCREENTINKER_DEVICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Verweis auf einen Bildschirm in der ScreenTinker-Oberfläche */
+export const screenTinkerDevicePath = (id: string) => `#/device/${encodeURIComponent(id)}`;
+export type ScreenTinkerError = 'denied' | 'scope' | 'unreachable' | 'timeout' | 'http_error' | 'invalid_response' | 'unsupported' | 'refused';
+export const SCREENTINKER_ERROR_TEXT: Record<ScreenTinkerError, string> = {
+  denied: 'ScreenTinker hat den Zugriff abgelehnt – API-Token prüfen.',
+  scope: 'Das API-Token von ScreenTinker darf keine Befehle senden (Stufe „write“ nötig).',
+  unreachable: 'ScreenTinker ist nicht erreichbar.',
+  timeout: 'ScreenTinker antwortet nicht (Zeitüberschreitung).',
+  http_error: 'ScreenTinker meldet einen Fehler.',
+  invalid_response: 'ScreenTinker liefert eine unerwartete Antwort (Version prüfen).',
+  unsupported: 'Dieser Bildschirm unterstützt den Befehl nicht.',
+  refused: 'ScreenTinker hat den Befehl abgewiesen (Bildschirm wird zentral gesteuert).',
+};
 
 /* ------------------------------------------------------------------------------- Testdaten (nur Simulation) */
 const svg = (body: string) => `data:image/svg+xml;base64,${btoa(String.fromCharCode(...new TextEncoder().encode(body)))}`;

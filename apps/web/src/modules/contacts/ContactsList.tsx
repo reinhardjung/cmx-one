@@ -1,8 +1,8 @@
-import { CONTACT_STATUS, contactListName, type Contact, type ContactStatus } from '@cmx/contracts';
-import { GitMerge, IconButton, StatusChip, Tabs, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
+import { ActionMenu, ChevronDown, GitMerge, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
-import { useDashboardTiles } from '../../app/hooks';
+import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -20,6 +20,7 @@ export const primaryChannel = (c: Contact, types: string[]) => {
 };
 
 const STATUS_TONE: Record<ContactStatus, 'success' | 'neutral' | 'warning' | 'danger'> = { active: 'success', inactive: 'neutral', pause: 'warning', stop: 'danger', blocked: 'danger' };
+const STATUS_ICON_CLASS: Record<ContactStatus, string> = { active: 'text-[var(--success)]', inactive: 'text-[var(--muted)]', pause: 'text-[var(--warning)]', stop: 'text-[var(--danger)]', blocked: 'text-[var(--danger)]' };
 
 export function ContactsList() {
   const { api } = useApp();
@@ -27,7 +28,6 @@ export function ContactsList() {
   const mod = route.params.get('module') ?? 'start';
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
-  const [kind, setKind] = useState<'all' | 'person' | 'organisation'>('all');
   const [book, setBook] = useState('');
   const can = useCan();
   const [dupes, setDupes] = useState(false);
@@ -42,6 +42,20 @@ export function ContactsList() {
     );
   }, [api]);
 
+  // Inline-Status wie im Original (Statusmenü je Zeile): speichert nur den Status
+  const setStatus = async (c: Contact, status: ContactStatus) => {
+    try {
+      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = c;
+      await api.contacts.save({ id, expectedVersion: version, data: { ...(data as unknown as ContactInput), status } });
+      notify.success('Status geändert', `${contactListName(c)}: ${CONTACT_STATUS[status].label}`);
+      setReloadTick((t) => t + 1);
+    } catch (e) {
+      notify.error('Status nicht geändert', errorMessage(e));
+    }
+  };
+  const person = (c: Contact) => c.persons.find((x) => x.isDefault) ?? c.persons[0];
+  // Original CMX One (LocalContactsWorkspace) – Standardansicht wie im Live-Original: Name, Organisation, E-Mail,
+  // Kategorien, Typ, Status; weitere Spalten (Kontaktbild, Funktion, Telefon, Ort, Letzte Änderung …) über die Spaltenauswahl
   const columns: ColumnDef<Contact>[] = [
     {
       key: 'name',
@@ -50,18 +64,14 @@ export function ContactsList() {
       primary: true,
       render: (c) => (
         <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-          {c.kind === 'organization' ? <Building2 size={14} className="text-[var(--muted)]" aria-label="Organisation" /> : null}
-          {/* G10: Name ohne Umbruch; Abzeichen rücken bei Platzmangel in die nächste Zeile */}
           <span className="whitespace-nowrap">{contactListName(c)}</span>
           {c.isMe ? <StatusChip tone="accent">Das bin ich</StatusChip> : null}
           {c.isOwnCompany ? <StatusChip tone="accent">Belegaussteller</StatusChip> : null}
-          {c.status !== 'active' && c.status !== 'inactive' ? <StatusChip tone={STATUS_TONE[c.status]}>{CONTACT_STATUS[c.status].label}</StatusChip> : null}
         </span>
       ),
     },
-    { key: 'organization', label: 'Organisation', width: 210, render: (c) => (c.kind === 'person' ? orgNames[c.organizationId ?? ''] ?? '' : '') },
+    { key: 'organization', label: 'Organisation', width: 200, render: (c) => (c.kind === 'person' ? orgNames[c.organizationId ?? ''] ?? '' : contactListName(c)) },
     { key: 'email', label: 'E-Mail', width: 230, render: (c) => primaryChannel(c, ['email']) },
-    { key: 'phone', label: 'Telefon', width: 170, render: (c) => primaryChannel(c, ['phone', 'mobile']) },
     {
       key: 'categories',
       label: 'Kategorien',
@@ -76,10 +86,48 @@ export function ContactsList() {
         </span>
       ),
     },
+    {
+      key: 'kind',
+      label: 'Typ',
+      width: 140,
+      filter: 'select',
+      filterOptions: [
+        { value: 'person', label: 'Person' },
+        { value: 'organisation', label: 'Organisation' },
+      ],
+      render: (c) => <span className="text-[var(--muted)]">{c.kind === 'organization' ? 'Organisation' : 'Person'}</span>,
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      width: 150,
+      filter: 'none',
+      sortable: false,
+      render: (c) =>
+        can('contacts.write') ? (
+          <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+            <ActionMenu
+              label={`Status von ${contactListName(c)}: ${CONTACT_STATUS[c.status].label}`}
+              trigger={
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-sm font-semibold" data-testid="contact-status">
+                  <Play size={13} className={STATUS_ICON_CLASS[c.status]} aria-hidden /> {CONTACT_STATUS[c.status].label}
+                  <ChevronDown size={13} className="text-[var(--muted)]" aria-hidden />
+                </span>
+              }
+              actions={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((st) => ({ key: st, label: CONTACT_STATUS[st].label, isDisabled: st === c.status, onAction: () => void setStatus(c, st) }))}
+            />
+          </span>
+        ) : (
+          <StatusChip tone={STATUS_TONE[c.status] ?? 'neutral'}>{CONTACT_STATUS[c.status]?.label ?? c.status}</StatusChip>
+        ),
+    },
+    { key: 'photo', label: 'Kontaktbild', width: 90, defaultVisible: false, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
+    { key: 'role', label: 'Funktion', width: 160, defaultVisible: false, filter: 'none', sortable: false, render: (c) => person(c)?.jobTitle ?? '' },
+    { key: 'phone', label: 'Telefon', width: 170, defaultVisible: false, render: (c) => primaryChannel(c, ['phone', 'mobile']) },
+    { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => c.addresses[0]?.city ?? '' },
+    { key: 'updatedAt', label: 'Letzte Änderung', width: 185, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
     { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
-    { key: 'status', label: 'Status', width: 150, defaultVisible: false, render: (c) => <StatusChip tone={STATUS_TONE[c.status] ?? 'neutral'}>{CONTACT_STATUS[c.status]?.label ?? c.status}</StatusChip> },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },
-    { key: 'updatedAt', label: 'Letzte Änderung', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
     { key: 'createdAt', label: 'Erstellt', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.createdAt) },
   ];
 
@@ -97,8 +145,10 @@ export function ContactsList() {
       service={api.contacts}
       columns={columns}
       rowLabel={contactListName}
-      baseFilters={kind === 'all' && !book ? undefined : { ...(kind === 'all' ? {} : { kind }), ...(book ? { addressBookId: book } : {}) }}
-      reloadKey={`${kind}|${book}|${reloadTick}`}
+      baseFilters={book ? { addressBookId: book } : undefined}
+      reloadKey={`${book}|${reloadTick}`}
+      toolbarStart={<AddressBookFilter value={book} onChange={setBook} />}
+      stockLabel="Bestand"
       headerIcon={<DashboardMenu d={dash} />}
       toolbarEnd={
         <>
@@ -111,19 +161,6 @@ export function ContactsList() {
       above={(ctx) => (
         <>
           {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} /> : null}
-        <div className="mb-3 -mt-2 flex flex-wrap items-center justify-between gap-2">
-          <Tabs
-            label="Kontaktart"
-            selected={kind}
-            onChange={setKind}
-            tabs={[
-              { key: 'all', label: 'Alle' },
-              { key: 'person', label: 'Personen' },
-              { key: 'organisation', label: 'Organisationen' },
-            ]}
-          />
-          <AddressBookFilter value={book} onChange={setBook} />
-        </div>
         </>
       )}
       renderCard={(c) => (

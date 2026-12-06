@@ -9,14 +9,15 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row')).toContainText('Kim Berger');
   await page.getByTestId('filter-email').fill('');
-  await page.getByRole('tab', { name: 'Organisationen' }).click();
+  // Original: Typ als Auswahl im Spaltenkopf (statt Reitern)
+  await page.getByTestId('filter-kind').selectOption('organisation');
   await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');
   await page.getByRole('button', { name: /^Name/ }).click();
   await expect(page.getByTestId('row').first()).toContainText('Nordlicht');
   // wie CMX One: Vorschlag über den Pfeil wählen …
   await page.getByTestId('page-size-toggle').click();
   await page.getByRole('option', { name: '10', exact: true }).click();
-  await page.getByRole('tab', { name: 'Alle' }).click();
+  await page.getByTestId('filter-kind').selectOption('');
   await expect(page.getByTestId('page-summary')).toHaveText('1–10 von 12 Einträgen');
   await page.getByRole('button', { name: 'Nächste Seite' }).click();
   await expect(page.getByTestId('page-summary')).toHaveText('11–12 von 12 Einträgen');
@@ -29,12 +30,12 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
-  await dlg.getByTestId('colcfg-phone').getByText('Telefon').click();
+  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
+  await dlg.getByTestId('colcfg-email').getByText('E-Mail').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
   await page.getByTestId('column-config-save').click();
-  await expect(page.getByRole('columnheader', { name: /Telefon/ })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: /E-Mail/ })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
 });
 
@@ -152,7 +153,7 @@ test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04/G08 st
   await boot(page, 'nvr-live?module=video');
   await expect(page.getByTestId('page-nvr-live')).toContainText('Testdaten · Frigate nicht angebunden');
   await page.goto('/#/displays?module=display');
-  await expect(page.getByTestId('page-displays')).toContainText('Testdaten · ScreenTinker-Anbindung folgt');
+  await expect(page.getByTestId('page-displays')).toContainText('Testdaten · ScreenTinker nicht angebunden');
 });
 
 test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {

@@ -60,7 +60,7 @@ describe('G08 Display', () => {
     const notes = (await api.notifications.list()).filter((n) => n.title === 'Bildschirm offline: Lager');
     expect(notes).toHaveLength(1);
     const on = await api.displays.command('scr-sitzung', 'screen_on');
-    expect(on.screenOn).toBe(true);
+    expect(on).toMatchObject({ delivery: 'simulated', screen: { screenOn: true } });
     expect((await api.displays.list()).find((d) => d.id === 'scr-sitzung')!.screenOn).toBe(true);
     await expect(api.displays.command('scr-lager', 'reload')).rejects.toMatchObject({ code: 'conflict' });
     await expect(api.displays.command('scr-sitzung', 'reboot' as never)).rejects.toMatchObject({ code: 'validation' });

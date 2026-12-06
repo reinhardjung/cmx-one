@@ -3,6 +3,7 @@
  * (Umgebungsvariablen); Browser liefern nie Adressen oder Zugangsdaten. Jede Prüfung ist lesend, mit kurzer
  * Zeitgrenze, ohne Weiterleitungen und liefert nur feste Ergebniscodes (keine Fremdtexte).
  */
+import { screenTinkerClient } from '../display/screentinker';
 import { frigateClient } from '../video/frigate';
 import type { PlatformServiceKey, PlatformServiceState } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
@@ -191,5 +192,7 @@ export function installationServices(config: ServerConfig, db: Queryable): Servi
   if (mon.uptimeKuma) out.push({ key: 'uptime-kuma', name: 'Uptime Kuma (Erreichbarkeit)', endpoint: mon.uptimeKuma.url, check: () => fromSource(() => fetchKuma(mon.uptimeKuma!)) });
   // Phase 6: Frigate – Anmeldung (falls eingerichtet) und Kameraliste, nur lesend
   if (config.frigate) out.push({ key: 'frigate', name: 'Frigate (Video)', endpoint: config.frigate.url, check: () => fromSource(() => frigateClient(config.frigate!).cameraConfig(true)) });
+  // Phase 6: ScreenTinker – Geräteliste mit dem API-Token, nur lesend
+  if (config.screenTinker) out.push({ key: 'screentinker', name: 'ScreenTinker (Display)', endpoint: config.screenTinker.url, check: () => fromSource(() => screenTinkerClient(config.screenTinker!).devices()) });
   return out;
 }

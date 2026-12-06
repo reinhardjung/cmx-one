@@ -1,7 +1,9 @@
 import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
+  ActionMenu,
   Archive,
-  Box,
+  DateField,
+  Trash2,
   Copy,
   EditorHeader,
   ErrorState,
@@ -54,24 +56,23 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
+  // Original CMX One (ArticleWorkspace): Titel, Varianten-SKU, Art, Währung, Marke, Kategorien, Status; weitere über die Spaltenauswahl
   const columns: ColumnDef<Article>[] = [
-    // G13: Standardspalten Name, Nummer, Kategorie, VK mit Währung, Einheit, Status (Werte der Standardvariante)
-    { key: 'title', label: 'Name', width: 220, primary: true, render: (a) => a.title },
-    { key: 'number', label: 'Nummer', width: 130, render: (a) => a.number || a.variants[0]?.number || '' },
-    { key: 'category', label: 'Kategorie', width: 160, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
-    { key: 'price', label: 'Verkaufspreis', width: 140, filter: 'none', sortable: false, render: (a) => { const v = defaultVariant(a)?.salesPrice; return v == null ? '–' : `${a.currency} ${money(v)}`; } },
-    { key: 'unit', label: 'Einheit', width: 110, filter: 'none', sortable: false, render: (a) => lookupLabel(defaultVariant(a)?.unitId) },
-    { key: 'status', label: 'Status', width: 170, filter: 'none', sortable: false, render: (a) => { if (!a.active) return <StatusChip tone="neutral">Inaktiv</StatusChip>; const st = VARIANT_STATUS.find((x) => x.value === defaultVariant(a)?.status); return st ? <StatusChip tone={st.tone}>{st.label}</StatusChip> : '–'; } },
-    { key: 'notes', label: 'Notizen', width: 280, defaultVisible: false, render: (a) => <span className="line-clamp-1">{richTextToPlain(a.description)}</span> },
-    { key: 'kind', label: 'Art', width: 130, defaultVisible: false, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
-    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
-    { key: 'brand', label: 'Marke', width: 150, defaultVisible: false, render: (a) => lookupLabel(a.brandId) },
-    { key: 'supplier', label: 'Lieferant', width: 200, defaultVisible: false, render: (a) => supplierNames(a) },
-    // Altversion: Preisspalten der Standardvariante (SK = EK + Aufwand, DB = VK − SK)
+    { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
+    { key: 'number', label: 'Varianten-SKU', width: 170, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
+    { key: 'kind', label: 'Art', width: 130, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
+    { key: 'currency', label: 'Währung', width: 100, render: (a) => a.currency },
+    { key: 'brand', label: 'Marke', width: 150, render: (a) => lookupLabel(a.brandId) },
+    { key: 'category', label: 'Kategorien', width: 190, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
+    { key: 'status', label: 'Status', width: 150, filter: 'none', sortable: false, render: (a) => { if (!a.active) return <StatusChip tone="neutral" dot>Deaktiviert</StatusChip>; const st = VARIANT_STATUS.find((x) => x.value === defaultVariant(a)?.status); return st ? <StatusChip tone={st.tone} dot>{st.label}</StatusChip> : '–'; } },
     { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'cost', label: 'Selbstkosten', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
+    { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
     { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
-    { key: 'margin', label: 'Marge in %', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
+    { key: 'margin', label: 'Marge', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
+    { key: 'unit', label: 'Einheit', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => lookupLabel(defaultVariant(a)?.unitId) },
+    { key: 'supplier', label: 'Lieferant', width: 200, defaultVisible: false, render: (a) => supplierNames(a) },
+    { key: 'notes', label: 'Notizen', width: 280, defaultVisible: false, render: (a) => <span className="line-clamp-1">{richTextToPlain(a.description)}</span> },
     { key: 'shop', label: 'Online-Shop', width: 120, filter: 'none', sortable: false, defaultVisible: !!shopOnly, render: (a) => (a.variants.some((v) => v.onlineShop) ? <StatusChip tone="success">im Shop</StatusChip> : '–') },
   ];
   return (
@@ -180,13 +181,26 @@ export function ArticleEditor({ id }: { id: string }) {
               }
         }
         saving={ed.saving}
-        status={!d.active ? <span className="text-sm text-[var(--muted)] mr-2">Deaktiviert</span> : null}
+        status={
+          // Original: Artikelstatus oben in der Kopfzeile (statt Häkchen in den Stammdaten)
+          ro ? (
+            <span className="text-sm text-[var(--muted)] mr-2">{d.active ? 'Aktiv' : 'Deaktiviert'}</span>
+          ) : (
+            <ActionMenu
+              label={`Artikelstatus: ${d.active ? 'Aktiv' : 'Deaktiviert'}`}
+              trigger={<span className="text-sm font-medium px-1">{d.active ? 'Aktiv' : 'Deaktiviert'}</span>}
+              testId="field-article-active"
+              actions={[d.active ? { key: 'off', label: 'Deaktivieren', onAction: () => set({ active: false }) } : { key: 'on', label: 'Aktivieren', onAction: () => set({ active: true }) }]}
+            />
+          )
+        }
         extraActions={
           <>
-            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={async () => (await api.articles.setArchived(ed.record!.id, !ed.record!.archived), notify.success('Gespeichert'), back())} />
-            <IconButton icon={Copy} label="Duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`articles/${(await api.articles.duplicate(ed.record!.id)).id}`, mod))} />
-            {/* Altversion: „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
+            {/* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
             <IconButton icon={Receipt} label="Beleg erstellen" isDisabled={ed.isNew || !can('receipts.write')} onPress={() => navigate(href('receipts/new', 'business', { article: ed.record!.id }))} data-testid="article-create-receipt" />
+            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={async () => (await api.articles.setArchived(ed.record!.id, !ed.record!.archived), notify.success('Gespeichert'), back())} />
+            <IconButton icon={Copy} label="Artikel duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`articles/${(await api.articles.duplicate(ed.record!.id)).id}`, mod))} />
+            {can('articles.delete') ? <IconButton icon={Trash2} label="Artikel in den Papierkorb" isDisabled={ed.isNew || ed.dirty} onPress={async () => (await api.articles.remove(ed.record!.id, ed.record!.version), invalidateArticleCache(), notify.success('In den Papierkorb verschoben'), back())} data-testid="article-trash" /> : null}
           </>
         }
       />
@@ -209,33 +223,32 @@ export function ArticleEditor({ id }: { id: string }) {
           <SectionCard title="Varianten" onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             <div className="space-y-3">
               {d.variants.map((v) => (
-                <SubCard key={v.id} title={v.number || v.name || 'Variante'} icon={Box} isDefault={v.isDefault} onRemove={ro || d.variants.length === 1 ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id) })} testId="variant-card">
-                  <FormGrid cols={4}>
-                    <TextField label="Variantenbezeichnung" value={v.name} onChange={(x) => setV(v.id, { name: x })} disabled={ro} />
-                    <TextField label="Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
+                <SubCard key={v.id} title={v.number || 'Variante'} icon={Package} isDefault={v.isDefault} onRemove={ro || d.variants.length === 1 ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id) })} testId="variant-card">
+                  {/* Original CMX One (kompakte Varianten): Artikel-Nummer, Menge, Einheit, EK, Aufwand / VK, SK, DB, Marge, Status */}
+                  <FormGrid cols={5}>
+                    <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
-                    <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" />
-                    <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" />
                     <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
-                    {/* G13: Kürzel ausgeschrieben; Altversion: SK = EK + Aufwand, DB = VK − SK, Marge in % vom VK – berechnet, nicht erfasst */}
-                    <NumberField label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
+                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
-                    <NumberField label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
-                    <TextField label="Selbstkosten (SK)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly hint="Einkaufspreis + Aufwand" data-testid="variant-sk" />
-                    <TextField label="Deckungsbeitrag (DB)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly hint="Verkaufspreis − Selbstkosten" data-testid="variant-db" />
-                    <TextField label="Marge in %" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly hint="Deckungsbeitrag in % vom Verkaufspreis" data-testid="variant-margin" />
+                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
+                    <TextField label="SK" aria-label="Selbstkosten (SK = EK + Aufwand)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
+                    <TextField label="DB" aria-label="Deckungsbeitrag (DB = VK − SK)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
+                    <TextField label="Marge" aria-label="Marge in % vom Verkaufspreis" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
+                    <SelectField
+                      label="Status"
+                      required
+                      value={v.status}
+                      onChange={(x) => x && setV(v.id, { status: x })}
+                      options={VARIANT_STATUS}
+                      isDisabled={ro}
+                      renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
+                    />
+                    {/* Grösse/Farbe nur, wenn die Nachschlagetabellen genutzt werden (Original: nicht kompakte Varianten) */}
+                    {lookupLabels('article.size').length || v.size ? <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" /> : null}
+                    {lookupLabels('article.color').length || v.color ? <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" /> : null}
                   </FormGrid>
-                  <SelectField
-                    label="Status"
-                    className="mt-3 max-w-xs"
-                    required
-                    value={v.status}
-                    onChange={(x) => x && setV(v.id, { status: x })}
-                    options={VARIANT_STATUS}
-                    isDisabled={ro}
-                    renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
-                  />
-                  <TextArea label="Belegbeschreibung" className="mt-3" rows={2} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} disabled={ro} />
+                  <TextArea label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} disabled={ro} data-testid="variant-description" />
                   <div className="mt-3 flex gap-4">
                     <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
                     {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
@@ -263,16 +276,26 @@ export function ArticleEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
-          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Notiz hinzufügen">
-            {d.notes.map((n) => (
-              <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })} className="mb-3">
-                <TextArea label="Notiztext" rows={3} value={n.text} onChange={(x) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, text: x } : y)) })} disabled={ro} />
-              </SubCard>
-            ))}
+          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
+            <div className="space-y-3">
+              {d.notes.map((n) => {
+                const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
+                return (
+                  <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <SelectField label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} />
+                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
+                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
+                    </div>
+                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} disabled={ro} />
+                  </SubCard>
+                );
+              })}
+            </div>
           </SectionCard>
         </div>
         <div className="space-y-4">
-          <SectionCard title="Stammdaten" icon={Package}>
+          <SectionCard title="Stammdaten">
             <div className="grid gap-3 sm:grid-cols-2 items-start">
               <RadioGroup
                 label="Art"
@@ -290,10 +313,6 @@ export function ArticleEditor({ id }: { id: string }) {
                 <NumberField label="MWST-Satz %" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} list="dl-article-vat" placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} data-testid="field-article-vat" />
                 <datalist id="dl-article-vat">{lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)).map((n) => <option key={n} value={n} />)}</datalist>
               </div>
-            </div>
-            {/* G13: „Aktiv“ optisch getrennt von Produkt/Dienstleistung */}
-            <div className="mt-4 pt-3 border-t border-[var(--separator)]">
-              <Checkbox label="Aktiv (in Belegen und im Shop auswählbar)" checked={d.active} onChange={(v) => set({ active: v })} isDisabled={ro} data-testid="field-article-active" />
             </div>
           </SectionCard>
           <SectionCard title="Klassifikation">

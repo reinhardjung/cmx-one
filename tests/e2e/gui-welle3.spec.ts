@@ -10,49 +10,47 @@ test('G18: Belegnummer Typkürzel + JJMMTT + hhmmss beim Anlegen, danach unverä
   await page.getByTestId('field-subject').fill('Nummerntest');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await expect(page.getByTestId('receipt-more')).toBeVisible();
-  const sub = page.getByText(/^Offerte (OF-\d{6}-\d{6})$/);
-  await expect(sub).toBeVisible();
-  const number = ((await sub.textContent()) ?? '').replace('Offerte ', '');
+  await expect(page.getByTestId('receipt-duplicate')).toBeVisible();
+  const field = page.getByLabel('Belegnummer');
+  await expect(field).toHaveValue(/^OF-\d{6}-\d{6}$/);
+  const number = await field.inputValue();
   if (!BACKEND) expect(number).toBe('OF-261126-100000'); // feste Testzeit 26.11.2026 10:00 Zürich
   // Typ ändern ändert die Nummer nicht
   await page.getByRole('radio', { name: 'Rechnung' }).check({ force: true });
   await page.getByTestId('editor-save').click();
-  await expect(page.getByText(`Rechnung ${number}`)).toBeVisible();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await expect(field).toHaveValue(number);
 });
 
-test('G15/G17: kompakte Positionstabelle – Verschieben per Tastatur, Notiz aufklappen, Aktionen beschriftet', async ({ page }) => {
+test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktionen als Symbole', async ({ page }) => {
   await boot(page, `receipts/${ENT02}?module=business`);
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  // G15: sichtbar beschriftete Aktionen, seltene im Menü; Fälligkeit „+10 Tage“; Projekt nur einmal
-  await expect(page.getByTestId('receipt-pdf')).toContainText('PDF');
-  await expect(page.getByTestId('receipt-send')).toContainText('E-Mail');
-  await page.getByTestId('receipt-more').click();
-  await expect(page.getByRole('menuitem', { name: 'Duplizieren' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: '+10 Tage' })).toBeVisible();
-  await expect(page.getByText('Projektzuordnung')).toHaveCount(0);
+  // Original CMX One: Aktionen als Symbole in der Kopfzeile; Fälligkeit „heute 10 14 30 Monatsende“; Projektzuordnung rechts
+  await expect(page.getByTestId('receipt-pdf')).toHaveAttribute('aria-label', 'Beleg als PDF herunterladen');
+  await expect(page.getByTestId('receipt-duplicate')).toBeVisible();
+  await expect(page.getByTestId('receipt-archive')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Fälligkeit Schnellwahl' }).getByRole('button', { name: '10', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Projektzuordnung' })).toBeVisible();
   await expect(page.getByTestId('bank-iban')).toContainText('CH93 0076 2011 6238 5295 7');
 
-  const table = page.getByTestId('positions-table');
-  await expect(table.getByTestId('position-section')).toContainText('1');
-  await expect(table.getByTestId('position-article').getByTestId('position-total')).toHaveText('CHF 588.00');
+  const list = page.getByTestId('positions');
+  await expect(list.getByTestId('position-section').getByTestId('position-number')).toHaveText('1 Abschnitt');
+  await expect(list.getByTestId('position-article').getByTestId('position-total')).toHaveValue('588.00');
   // Serverposition (3) per Tastatur nach oben
-  await table.getByTestId('position-server').getByTestId('position-handle').focus();
+  await list.getByTestId('position-server').getByTestId('position-handle').focus();
   await page.keyboard.press('ArrowUp');
-  await expect(table.getByTestId('position-server').getByTestId('position-number')).toHaveText('2 Server');
-  await expect(table.getByTestId('position-server').getByTestId('position-handle')).toBeFocused();
-  // Notiz der Artikelposition aufklappen
-  await table.getByTestId('position-article').getByTestId('position-expand').click();
-  await table.getByTestId('position-note').fill('Monatlich im Voraus');
+  await expect(list.getByTestId('position-server').getByTestId('position-number')).toHaveText('2 Server');
+  await expect(list.getByTestId('position-server').getByTestId('position-handle')).toBeFocused();
+  // Zusätzliche Notiz direkt in der Karte
+  await list.getByTestId('position-article').getByTestId('position-note').fill('Monatlich im Voraus');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('positions-table').getByTestId('position-number').nth(1)).toHaveText('2 Server');
-  await expect(page.getByTestId('positions-table').getByTestId('position-article').getByRole('button', { name: 'Notiz anzeigen' })).toBeVisible();
+  await expect(page.getByTestId('positions').getByTestId('position-number').nth(1)).toHaveText('2 Server');
+  await expect(page.getByTestId('positions').getByTestId('position-article').getByTestId('position-note')).toHaveValue('Monatlich im Voraus');
 });
 
-test('G16/G19: Belegliste mit Standardspalten und Überfällig-Markierung, Zahlungsübersicht mit Anzahl und Betrag', async ({ page }) => {
+test('Original/G19: Belegliste mit Original-Spalten und Überfällig-Markierung, Zahlungsübersicht mit Anzahl und Betrag', async ({ page }) => {
   await boot(page, 'payments?module=business');
   await expect(page.getByTestId('pay-range')).toHaveText('01.01.2026 – 31.12.2026');
   await expect(page.getByTestId('pay-open-count')).toHaveText('1');
@@ -71,7 +69,8 @@ test('G16/G19: Belegliste mit Standardspalten und Überfällig-Markierung, Zahlu
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.goto('/#/receipts?module=business');
   await waitList(page);
-  for (const h of ['Nummer', 'Typ', 'Betreff', 'Kunde', 'Belegdatum', 'Fällig', 'Betrag brutto', 'Offen', 'Zahlung', 'Status']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) }).first()).toBeVisible();
+  // Original CMX One: Betreff, Belegnummer, Belegart, Kontakt, Gesamt, Währung, Zahlungsstatus, Fälligkeit
+  for (const h of ['Betreff', 'Belegnummer', 'Belegart', 'Kontakt', 'Gesamt', 'Währung', 'Zahlungsstatus', 'Fälligkeit']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) }).first()).toBeVisible();
   const row = page.getByTestId('row').filter({ hasText: 'Hosting Übersicht' });
   await expect(row.getByTestId('receipt-overdue')).toHaveText('20.11.2026');
   await expect(row).toContainText('Überfällig');

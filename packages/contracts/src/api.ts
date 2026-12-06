@@ -6,7 +6,7 @@ import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
-import type { DisplayCommand, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { DisplayCommand, DisplayCommandResult, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -513,18 +513,18 @@ export interface CmxApi {
     /** Phase 6: Anbindung Beszel/Uptime Kuma (Konfiguration der Installation, letzte Abfrage) */
     status(): Promise<MonitoringStatus>;
   };
-  /** G04 Video (Frigate, bis Phase 6 Testdaten) – nur Administration, Zugriffe protokolliert; kein Videostrom durch CMX */
+  /** G04 Video (Frigate, Phase 6) – nur Administration, Zugriffe protokolliert; kein Videostrom durch CMX */
   video: {
     config(): Promise<VideoConfig>;
     cameras(): Promise<VideoCamera[]>;
     snapshot(cameraId: string): Promise<VideoSnapshot>;
     events(filter?: { cameraId?: string; label?: string }): Promise<VideoEvent[]>;
   };
-  /** G08 Display (ScreenTinker, bis Phase 6 Testdaten) – Befehle nur Administration */
+  /** G08 Display (ScreenTinker, Phase 6) – nur Administration, Befehle protokolliert */
   displays: {
     config(): Promise<DisplayConfig>;
     list(): Promise<DisplayScreen[]>;
-    command(id: string, command: DisplayCommand): Promise<DisplayScreen>;
+    command(id: string, command: DisplayCommand): Promise<DisplayCommandResult>;
   };
   backup: {
     overview(): Promise<BackupOverview>;

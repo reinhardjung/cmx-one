@@ -2,7 +2,8 @@
  * Welle 7: Adapter für Integrationen (Anbindung Phase 6, ADR-07). Bis dahin:
  * - G32 Überwachung: Werte simuliert aus den Stammdaten (Beszel bzw. Uptime Kuma), nur lesend, mit Zeilenrecht.
  * - G04 Video: Frigate (Phase 6, CMX_FRIGATE_*), nur lesend; ohne Anbindung Testdaten nur ausserhalb der Produktion.
- * - G08 Display: Testdaten nur ausserhalb der Produktion; in Produktion ehrlich „nicht angebunden“ (leere Listen).
+ * - G08 Display: ScreenTinker (Phase 6, CMX_SCREENTINKER_*): Bildschirme lesen, nur Neu laden und Bildschirm ein/aus;
+ *   ohne Anbindung Testdaten nur ausserhalb der Produktion.
  * Nur Administration; Video-Zugriffe und Display-Befehle werden protokolliert.
  */
 import {
@@ -16,6 +17,7 @@ import {
   simulatedStill,
   simulatedVideoEvents,
   VIDEO_EVENT_LABELS,
+  type DisplayCommandResult,
   type DisplayConfig,
   type DisplayScreen,
   type InstanceReachability,
@@ -29,6 +31,8 @@ import {
   type VideoSnapshot,
   FRIGATE_CAMERA_RE,
   FRIGATE_ERROR_TEXT,
+  SCREENTINKER_DEVICE_RE,
+  SCREENTINKER_ERROR_TEXT,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -38,9 +42,9 @@ import { instances, servers } from '../entities';
 import type { Router } from '../http/http';
 import { FRESH_SQL } from '../monitoring/poller';
 import { FrigateFailure, frigateClient } from '../video/frigate';
+import { ScreenTinkerFailure, screenTinkerClient } from '../display/screentinker';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const uuid = (id: string | undefined, what: string) => {
   if (!id || !UUID_RE.test(id)) throw new ApiError('not_found', `${what} nicht gefunden.`);
   return id.toLowerCase();
@@ -133,38 +137,59 @@ export function registerIntegrationRoutes(r: Router, { db, config }: AppDeps): v
   });
 
   /* ------------------------------------------------------------------ G08 Display (ScreenTinker) */
-  // Simulation: Zustand „Bildschirm ein/aus“ und bereits gemeldete Offline-Geräte je Prozess
+  const st = config.screenTinker ? screenTinkerClient(config.screenTinker) : null;
+  const simDisplay = simulate && !st;
+  const stLive = async <T>(f: () => Promise<T>): Promise<T> => {
+    try {
+      return await f();
+    } catch (e) {
+      if (e instanceof ScreenTinkerFailure) throw new ApiError('unavailable', SCREENTINKER_ERROR_TEXT[e.code]);
+      throw e;
+    }
+  };
+  // Simulation: Zustand „Bildschirm ein/aus“ je Prozess
   const screenOn = new Map<string, boolean>();
-  const screens = (): DisplayScreen[] => (simulate ? simulatedDisplays(new Date()).map((d) => ({ ...d, screenOn: screenOn.get(d.id) ?? d.screenOn })) : []);
+  const screens = async (): Promise<DisplayScreen[]> => {
+    if (st) return stLive(() => st.screens());
+    return simDisplay ? simulatedDisplays(new Date()).map((d) => ({ ...d, screenOn: screenOn.get(d.id) ?? d.screenOn })) : [];
+  };
+  const mark = simDisplay ? ' (simuliert)' : '';
   r.get('/api/v1/displays/config', async (req): Promise<DisplayConfig> => {
     requirePerm(actorOf(req), 'settings.manage');
-    return { configured: false, simulated: simulate, screenTinkerUrl: '' };
+    return { configured: !!st, simulated: simDisplay, screenTinkerUrl: st ? config.screenTinker!.publicUrl : '' };
   });
   r.get('/api/v1/displays', async (req): Promise<DisplayScreen[]> => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
-    const list = screens();
+    const list = await screens();
     // offline → Benachrichtigung (einmal je Gerät und Benutzer, solange ungelesen)
     for (const d of list.filter((x) => !x.online)) {
       const title = `Bildschirm offline: ${d.name}`.slice(0, 200);
       if ((await db.query('SELECT 1 FROM notification WHERE user_id = $1 AND title = $2 AND read_at IS NULL LIMIT 1', [actor.user.id, title])).rowCount) continue;
       const seen = d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }) : 'nie';
-      await db.query('INSERT INTO notification (id, user_id, title, body, href) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), actor.user.id, title, `${d.location} – zuletzt gesehen ${seen} (simuliert)`.slice(0, 500), '#/displays?module=display']);
+      await db.query('INSERT INTO notification (id, user_id, title, body, href) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), actor.user.id, title, `${d.location ? `${d.location} – ` : ''}zuletzt gesehen ${seen}${mark}`.slice(0, 500), '#/displays?module=display']);
     }
     return list;
   });
-  r.post('/api/v1/displays/:id/command', async (req): Promise<DisplayScreen> => {
+  r.post('/api/v1/displays/:id/command', async (req): Promise<DisplayCommandResult> => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
     const body = (await req.body()) as { command?: unknown } | null;
     const command = body?.command;
     if (!isDisplayCommand(command)) throw new ApiError('validation', 'Unbekannter Befehl.');
     const id = req.params.id ?? '';
-    const d = SLUG_RE.test(id) ? screens().find((x) => x.id === id) : undefined;
+    // nur Bildschirme, die die Quelle selbst führt (Kennung nie ungeprüft weitergeben)
+    const d = SCREENTINKER_DEVICE_RE.test(id) ? (await screens()).find((x) => x.id === id) : undefined;
     if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
     if (!d.online) throw new ApiError('conflict', `„${d.name}“ ist offline – der Befehl kann nicht zugestellt werden.`);
+    if (st) {
+      const delivery = await stLive(() => st.command(d.id, command));
+      if (delivery === 'offline') throw new ApiError('conflict', `„${d.name}“ ist offline – der Befehl kann nicht zugestellt werden.`);
+      await audit(db, actor, 'display', d.id, 'update', `${DISPLAY_COMMAND_TEXT[command]}: ${d.name}${delivery === 'queued' ? ' (in Warteschlange)' : ''}`);
+      return { screen: d, delivery };
+    }
     if (command !== 'reload') screenOn.set(d.id, command === 'screen_on');
     await audit(db, actor, 'display', d.id, 'update', `${DISPLAY_COMMAND_TEXT[command]}: ${d.name} (simuliert)`);
-    return { ...d, screenOn: screenOn.get(d.id) ?? d.screenOn };
+    return { screen: { ...d, screenOn: screenOn.get(d.id) ?? d.screenOn }, delivery: 'simulated' };
   });
 }

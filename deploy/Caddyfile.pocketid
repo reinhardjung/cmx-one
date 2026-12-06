@@ -2,5 +2,17 @@
 {$CMX_LOGIN_SITE_ADDRESS} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy pocket-id:1411
+
+	# Logo, Anmeldebild und Standard-Avatar: Pocket ID erlaubt dem Browser, sie bis zu einem Tag weiterzuverwenden
+	# (max-age=900, stale-while-revalidate=86400) unter stets gleicher Adresse. Nach einem neuen Branding
+	# (deploy/cmx.sh pocket-setup) sähen Benutzer so noch lange das alte Bild – darum höchstens 5 Minuten.
+	@branding path /api/application-images/*
+	handle @branding {
+		reverse_proxy pocket-id:1411 {
+			header_down Cache-Control "public, max-age=300, must-revalidate"
+		}
+	}
+	handle {
+		reverse_proxy pocket-id:1411
+	}
 }

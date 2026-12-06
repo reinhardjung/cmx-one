@@ -202,8 +202,9 @@ export function SubCard({
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 min-w-0 font-semibold text-sm">
           {Icon ? <Icon size={16} className="text-[var(--accent)] shrink-0" aria-hidden /> : null}
-          <span className="truncate">{title}</span>
-          {isDefault ? <span className="rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] px-2 py-0.5 font-medium">Standard</span> : null}
+          {/* Textnamen kürzen; Bedienelemente als Titel (z. B. Adressart) nicht abschneiden, sonst überdeckt das Abzeichen sie */}
+          {typeof title === 'string' ? <span className="truncate">{title}</span> : <span className="min-w-0 shrink-0">{title}</span>}
+          {isDefault ? <span className="shrink-0 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] px-2 py-0.5 font-medium">Standard</span> : null}
           {actions}
         </div>
         {onRemove ? <IconButton icon={Trash2} label={removeLabel ?? 'Entfernen'} onPress={onRemove} size="sm" /> : null}

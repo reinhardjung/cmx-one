@@ -24,9 +24,9 @@ test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ pa
   // R07: Rechnungsadresse (nicht Hauptsitz) wird verwendet
   await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nPostgasse 7\nCH 8049 Zürich');
   await page.getByTestId('add-position').click();
-  await page.getByRole('menuitem', { name: 'Artikelposition' }).click();
+  await page.getByRole('menuitem', { name: 'Artikel', exact: true }).click();
   await page.getByTestId('add-position').click();
-  await page.getByRole('menuitem', { name: 'Serverposition' }).click();
+  await page.getByRole('menuitem', { name: 'Server', exact: true }).click();
   // R06: Nummer zuerst; Serverposition ohne Titelfeld
   await expect(page.getByTestId('position-article')).toContainText('1 Artikel');
   await expect(page.getByTestId('position-server')).toContainText('2 Server');

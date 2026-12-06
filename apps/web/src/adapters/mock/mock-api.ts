@@ -668,7 +668,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async list(q: ListQuery): Promise<ListResult<T>> {
         await gate(`${o.module}.read`, 'read');
         if (db.controls.empty) return { items: [], total: 0, page: 1, pageSize: q.pageSize };
-        let items = rows().filter((r) => !r.deletedAt && (q.includeArchived || !r.archived) && may(r, 'read'));
+        let items = rows().filter((r) => !r.deletedAt && (q.archivedOnly ? !!r.archived : q.includeArchived || !r.archived) && may(r, 'read'));
         const orKeys = new Set(q.orFilters ?? []);
         const anyOf: [string, string][] = [];
         for (const [k, v] of Object.entries(q.filters ?? {})) {
@@ -4020,10 +4020,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
         if (!d.online) throw new ApiError('conflict', `„${d.name}“ ist offline – der Befehl kann nicht zugestellt werden.`);
         return db.transaction(() => {
-          const st = ((db.state.displayState ??= {})[id] ??= { screenOn: d.screenOn });
+          const st = ((db.state.displayState ??= {})[id] ??= { screenOn: d.screenOn ?? false });
           if (command !== 'reload') st.screenOn = command === 'screen_on';
           audit('display', id, 'update', `${DISPLAY_COMMAND_TEXT[command]}: ${d.name} (simuliert)`);
-          return { ...d, screenOn: st.screenOn };
+          return { screen: { ...d, screenOn: st.screenOn }, delivery: 'simulated' as const };
         });
       },
     },

@@ -544,7 +544,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const [k, v] of Object.entries(q.filters)) if (typeof v === 'string' && v.trim()) filters[k] = v.slice(0, 200);
       }
       const sort = isRecord(q.sort) && typeof q.sort.field === 'string' ? { field: q.sort.field, direction: (q.sort.direction === 'desc' ? 'desc' : 'asc') as SortDirection } : undefined;
-      base = { page: 1, pageSize: 1000, filters, sort, search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined, includeArchived: q.includeArchived === true };
+      base = { page: 1, pageSize: 1000, filters, sort, search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined, includeArchived: q.includeArchived === true, archivedOnly: q.archivedOnly === true };
       what = 'gefilterte';
     }
     let rows: Record<string, unknown>[] = [];

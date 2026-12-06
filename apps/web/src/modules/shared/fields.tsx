@@ -165,9 +165,9 @@ export function useProjects() {
   return items;
 }
 
-export function ProjectField({ label = 'Projekt', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
+export function ProjectField({ label = 'Projekt', value, onChange, disabled, testId = 'field-project' }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; testId?: string }) {
   const projects = useProjects();
-  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={projects.map((p) => ({ value: p.id, label: p.name }))} data-testid="field-project" />;
+  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={projects.map((p) => ({ value: p.id, label: p.name }))} data-testid={testId} />;
 }
 
 /** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */

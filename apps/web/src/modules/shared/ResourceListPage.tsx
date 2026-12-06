@@ -1,6 +1,7 @@
 import type { AuditEntry, ExportScope, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
   Archive,
+  SelectField,
   Button,
   ColumnConfigDialog,
   Columns3,
@@ -97,6 +98,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   views?: ListExtraView[];
   /** Links in der Werkzeugleiste, z. B. Schalter „Nur meine“. */
   toolbarStart?: ReactNode;
+  /** Original (z. B. Kontakte): Bestand als beschriftete Auswahl links über der Liste statt in der Symbolleiste */
+  stockLabel?: string;
   /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
   toolbarEnd?: ReactNode;
   /** Einträge ohne Duplizieren/Archiv (z. B. Tresor); Standard: beides vorhanden */
@@ -148,15 +151,32 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const activeFilterKeys = Object.entries(query.filters)
     .filter(([k, v]) => v?.trim() && !(p.baseFilters && k in p.baseFilters))
     .map(([k]) => k);
-  const [showArchived, setShowArchived] = useState(false);
+  // Original CMX One: Bestand „Aktive / Archivierte / Alle …“ als Auswahl über der Liste
+  const [stock, setStock] = useState<'active' | 'archived' | 'all'>('active');
   const listQuery = {
     page: query.page,
     pageSize: query.pageSize,
     sort: query.sort,
     filters: { ...query.filters, ...(p.baseFilters ?? {}) },
-    ...(showArchived ? { includeArchived: true } : {}),
+    ...(stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
   };
+  const stockSelect = (label?: string) => (
+    <SelectField
+      label={label}
+      aria-label={label ? undefined : `${text.title}bestand`}
+      value={stock}
+      onChange={(v) => v && setStock(v)}
+      allowEmpty={false}
+      options={[
+        { value: 'active' as const, label: `Aktive ${text.title}` },
+        { value: 'archived' as const, label: `Archivierte ${text.title}` },
+        { value: 'all' as const, label: `Alle ${text.title}` },
+      ]}
+      className={label ? 'w-48' : 'w-52'}
+      data-testid="tb-stock"
+    />
+  );
   const svc = p.service as ResourceService<T, unknown>;
   const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
   const write = can(`${p.perm}.write`);
@@ -242,7 +262,12 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       <div className="min-w-0">
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
-          {p.toolbarStart ? <div className="mr-auto flex flex-wrap items-center gap-2">{p.toolbarStart}</div> : null}
+          {p.toolbarStart || p.stockLabel ? (
+            <div className="mr-auto flex flex-wrap items-end gap-3">
+              {p.toolbarStart}
+              {p.stockLabel && !p.noArchive ? stockSelect(p.stockLabel) : null}
+            </div>
+          ) : null}
           {p.hideHeader && p.onNew && write && !registerNew ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
           {activeFilterKeys.length > 1 ? (
             <Button
@@ -256,8 +281,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             </Button>
           ) : null}
           {p.toolbarEnd}
-          {/* Altversion: archivierte Einträge ein-/ausblenden (abgeschwächt dargestellt) */}
-          {p.noArchive ? null : <IconButton icon={Archive} label={showArchived ? 'Archiv ausblenden' : 'Archiv anzeigen'} variant="outline" isActive={showArchived} onPress={() => setShowArchived((x) => !x)} data-testid="tb-archived" />}
+          {p.noArchive || p.stockLabel ? null : stockSelect()}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}

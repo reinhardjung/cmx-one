@@ -23,6 +23,7 @@ export function parseListQuery(qs: URLSearchParams): ListQuery {
     filters,
     search: qs.get('q')?.slice(0, 200) ?? undefined,
     includeArchived: qs.get('archived') === '1',
+    archivedOnly: qs.get('archived') === 'only',
     orFilters: (qs.get('or') ?? '').split(',').filter((k) => /^[a-zA-Z0-9_]{1,40}$/.test(k)).slice(0, 30),
   };
 }

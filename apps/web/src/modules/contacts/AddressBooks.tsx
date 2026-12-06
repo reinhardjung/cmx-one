@@ -189,16 +189,15 @@ export function AddressBookFilter({ value, onChange }: { value: string; onChange
   const { books } = useAddressBooks();
   // Liste geöffnet: aktuelle Anzahl je Buch
   useEffect(() => invalidateAddressBooks(), []);
-  if (!books || books.length < 2) return null;
+  if (!books || books.length < 1) return null;
   return (
     <SelectField
-      label={undefined}
-      aria-label="Adressbuch"
+      label="Adressbuch"
       value={value || 'all'}
       onChange={(v) => onChange(!v || v === 'all' ? '' : v)}
-      required
+      allowEmpty={false}
       options={[{ value: 'all', label: 'Alle Adressbücher' }, ...books.map((b) => ({ value: b.id, label: `${bookLabel(b)} · ${b.contactCount}` }))]}
-      className="w-full sm:w-72"
+      className="w-full sm:w-64"
       data-testid="address-book-filter"
     />
   );

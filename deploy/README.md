@@ -102,6 +102,17 @@ Wiedergabe, Zonen, Erkennung und Aufbewahrung bleiben in Frigate. Nur die Admini
 Abrufe werden protokolliert. Kameranamen prüft CMX gegen die Frigate-Konfiguration, bevor sie in eine Adresse
 gelangen. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste („Frigate (Video)“).
 
+## Display (ScreenTinker)
+
+In ScreenTinker (ab Version 3.x) ein persönliches API-Token mit Stufe **write** erzeugen (`st_…`) und in
+`deploy/.env` eintragen: `CMX_SCREENTINKER_URL` (intern `http://screentinker:3001` oder https),
+`CMX_SCREENTINKER_TOKEN(_FILE)`, optional `CMX_SCREENTINKER_PUBLIC_URL` für „In ScreenTinker öffnen“; danach
+`deploy/cmx.sh up`. CMX liest Bildschirme, Gruppen und Playlists (`/api/devices`, `/api/groups`, `/api/playlists`)
+und sendet ausschliesslich `refresh`, `screen_on` und `screen_off` (`POST /api/devices/{id}/command`) – Neustart,
+Herunterfahren und Shell-Befehle bleiben in ScreenTinker, ein Token der Stufe „full“ ist nicht nötig. Den
+Ein/Aus-Zustand meldet die API nicht; CMX zeigt ihn als „nicht gemeldet“. Offline-Bildschirme werden beim Öffnen der
+Seite als Benachrichtigung gemeldet. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste.
+
 ## Überwachung (Beszel und Uptime Kuma)
 
 In `deploy/.env` die Ursprünge und Zugänge eintragen, danach `deploy/cmx.sh up`:

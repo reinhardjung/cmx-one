@@ -145,7 +145,8 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
   const exprs = listExpressions(def as never);
   const where: string[] = ['t.deleted_at IS NULL'];
   const params: unknown[] = [];
-  if (!query.includeArchived) where.push('NOT t.archived');
+  if (query.archivedOnly) where.push('t.archived');
+  else if (!query.includeArchived) where.push('NOT t.archived');
   const acc = accessSql(def as never, actor, 'read', params);
   if (acc) where.push(acc);
   const orKeys = new Set(Array.isArray(query.orFilters) ? query.orFilters : []);

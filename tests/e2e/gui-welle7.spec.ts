@@ -91,7 +91,7 @@ test('G04/G08 für Mitglieder gesperrt', async ({ page }) => {
 
 test('G08 Display: Kennzahlen, offline meldet sich, Gerätedaten, Bildschirm ein/aus', async ({ page }) => {
   await boot(page, 'displays?module=display');
-  await expect(page.getByText('Testdaten · ScreenTinker-Anbindung folgt')).toBeVisible();
+  await expect(page.getByText('Testdaten · ScreenTinker nicht angebunden')).toBeVisible();
   await expect(page.getByTestId('disp-total')).toContainText('4');
   await expect(page.getByTestId('disp-online')).toContainText('3');
   await expect(page.getByTestId('disp-offline')).toContainText('1');

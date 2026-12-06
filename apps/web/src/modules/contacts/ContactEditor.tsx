@@ -26,7 +26,7 @@ import { DateField,
   Copy,
   ArrowDown,
   ArrowUp,
-  BookUser,
+  Download,
   GitMerge,
   EditorHeader,
   ErrorState,
@@ -74,7 +74,7 @@ import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
 import { SmsDialog } from './Sms';
-import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner } from './AddressBooks';
+import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner, useAddressBooks } from './AddressBooks';
 import { startMeetingWith } from '../misc/Meetings';
 
 export { emptyContact } from './contactModel';
@@ -172,6 +172,7 @@ export function ContactEditor({ id }: { id: string }) {
   const orgParam = route.params.get('org');
   const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null }));
   const projects = useProjects();
+  const { books } = useAddressBooks();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
@@ -181,6 +182,8 @@ export function ContactEditor({ id }: { id: string }) {
   // Altversion: Länderauswahl der Kontakte; gespeicherte Länder ausserhalb der Auswahl bleiben erhalten
   const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
   const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
+  // Original: „Geschäftlicher Kontakt“ bzw. „Privater Kontakt“ (privates Adressbuch)
+  const privateBook = books?.find((b) => b.id === d.addressBookId)?.kind === 'private';
   const ro = !can('contacts.write');
   const back = () => navigate(href('contacts', mod));
   const err = (f: string) => ed.fieldErrors[f];
@@ -308,7 +311,7 @@ export function ContactEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="contact-editor">
       <EditorHeader
         title={title || 'Kontakt'}
-        subtitle={d.kind === 'organization' ? 'Geschäftlicher Kontakt' : 'Person'}
+        subtitle={privateBook ? 'Privater Kontakt' : 'Geschäftlicher Kontakt'}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('contacts/new', mod))}
         addLabel="Kontakt: neu anlegen"
         dirty={ed.dirty}
@@ -343,8 +346,26 @@ export function ContactEditor({ id }: { id: string }) {
               }}
             />
             <IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />
-            <IconButton icon={BookUser} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
             <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={() => setConfirmArchive(true)} />
+            {can('contacts.delete') ? (
+              <IconButton
+                icon={Trash2}
+                label="Kontakt in den Papierkorb"
+                isDisabled={ed.isNew || ed.dirty}
+                onPress={async () => {
+                  try {
+                    await api.contacts.remove(ed.record!.id, ed.record!.version);
+                    invalidateContactCache();
+                    notify.success('In den Papierkorb verschoben');
+                    back();
+                  } catch (e) {
+                    notify.error('Nicht verschoben', errorMessage(e));
+                  }
+                }}
+                data-testid="contact-trash"
+              />
+            ) : null}
+            <IconButton icon={Download} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
           </>
         }
       />
@@ -450,7 +471,8 @@ export function ContactEditor({ id }: { id: string }) {
       */}
       <div className="grid gap-4 xl:grid-cols-3 xl:grid-rows-[auto_1fr] items-start" data-testid="contact-layout">
         {/* G10: Kommunikation, Ansprechpartner und Adressen untereinander über zwei Spalten – keine Leerflächen zwischen Karten */}
-        <div className="space-y-4 xl:col-span-2 min-w-0" data-testid="contact-primary">
+        {/* Original CMX One: Kommunikation und Adressen nebeneinander */}
+        <div className="grid gap-4 lg:grid-cols-2 items-start xl:col-span-2 min-w-0" data-testid="contact-primary">
         {/* Kommunikation */}
         <SectionCard title="Kommunikation" icon={Mail} onAdd={ro ? undefined : () => setPersons([...d.persons, newPerson(d.persons.length === 0)])} addLabel="Ansprechpartner hinzufügen">
           {d.kind === 'organization' ? (
@@ -580,7 +602,7 @@ export function ContactEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
           {/* G10: nur verknüpfte Projekte, dazu „Projekt verknüpfen“ statt Häkchenliste aller Projekte */}
-          <SectionCard title="Projekte" icon={FolderKanban}>
+          <SectionCard title="Projektzuweisungen" icon={FolderKanban}>
             {d.projectIds.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Projekte verknüpft.</p> : null}
             {d.projectIds.length ? (
               <ul className="divide-y divide-[var(--separator)] -mx-1" data-testid="contact-projects">
@@ -611,7 +633,7 @@ export function ContactEditor({ id }: { id: string }) {
               />
             ) : null}
           </SectionCard>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+          <div className="grid gap-4 grid-cols-2">
             <SectionCard title="Kategorien" icon={Tags} warm>
               <LookupField label={undefined} type="contact.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-categories" />
             </SectionCard>
@@ -624,11 +646,11 @@ export function ContactEditor({ id }: { id: string }) {
               ) : null}
             </SectionCard>
           </div>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
-          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
           {ed.record ? <AiCard task="contact" targetId={ed.record.id} /> : null}
         </div>
 

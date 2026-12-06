@@ -101,10 +101,10 @@ test('G26: Timer in der Aufgabe, Dialog mit Verrechnung und Satz, Übernahme aus
   await rows.filter({ hasText: 'Bilder übertragen' }).getByRole('checkbox').check({ force: true });
   await rows.filter({ hasText: 'Inhalte gesichtet' }).getByRole('checkbox').check({ force: true });
   await page.getByTestId('time-bill-selected').click();
-  await expect(page.getByTestId('positions-table')).toBeVisible();
+  await expect(page.getByTestId('positions')).toBeVisible();
   await expect(page.getByTestId('editor-title')).toHaveText('Arbeitszeit Website Atelier');
-  await expect(page.getByTestId('positions-table').getByTestId('position-article')).toHaveCount(2);
-  await expect(page.getByTestId('positions-table').getByTestId('position-title').first()).toHaveValue('Inhalte gesichtet');
+  await expect(page.getByTestId('positions').getByTestId('position-article')).toHaveCount(2);
+  await expect(page.getByTestId('positions').getByTestId('position-title').first()).toHaveValue('Inhalte gesichtet');
   // Auswertung
   await page.goto('/#/time?module=projects');
   await page.getByRole('tab', { name: 'Verrechnet' }).click();
@@ -132,24 +132,23 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await page.getByTestId('time-save').click();
   await expect(page.getByTestId('time-dialog')).toHaveCount(0);
   await page.getByTestId('time-bill').click();
-  await expect(page.getByTestId('positions-table')).toBeVisible();
-  await expect(page.getByTestId('positions-table').getByTestId('position-article')).toHaveCount(2);
+  await expect(page.getByTestId('positions')).toBeVisible();
+  await expect(page.getByTestId('positions').getByTestId('position-article')).toHaveCount(2);
 
-  // bestehender Entwurf: Kundenportal-Zeit über „Weitere Aktionen“ übernehmen
+  // bestehender Entwurf: Kundenportal-Zeit über das Symbol „Arbeitszeit übernehmen“ übernehmen
   await page.goto(`/#/receipts/new?module=business&contact=00000000-0003-4000-8000-000000000066`);
   await page.getByRole('radio', { name: 'Rechnung' }).check({ force: true });
   await page.getByTestId('field-subject').fill('Portal Dezember');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await page.getByTestId('receipt-more').click();
-  await page.getByRole('menuitem', { name: 'Arbeitszeit übernehmen' }).click();
+  await page.getByTestId('receipt-bill-time').click();
   const dlg = page.getByTestId('bill-time-dialog');
   await expect(dlg.getByTestId('bill-time-row')).toHaveCount(1);
   await expect(dlg.getByTestId('bill-time-row')).toContainText('Workshop Rollen');
   await dlg.getByRole('checkbox', { name: 'Alle' }).check({ force: true });
   await page.getByTestId('bill-time-run').click();
   await expect(dlg).toHaveCount(0);
-  await expect(page.getByTestId('positions-table').getByTestId('position-title')).toHaveValue('Workshop Rollen');
+  await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Workshop Rollen');
 });
 
 test('G29: Ticketliste mit Kontakt, Priorität, Verantwortlich, Erstellt und Zuletzt geändert; Zeit im Ticket', async ({ page }) => {

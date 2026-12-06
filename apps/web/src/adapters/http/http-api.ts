@@ -113,7 +113,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     const p = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
     if (q.sort) (p.set('sort', q.sort.field), p.set('dir', q.sort.direction));
     if (q.search) p.set('q', q.search);
-    if (q.includeArchived) p.set('archived', '1');
+    if (q.archivedOnly) p.set('archived', 'only');
+    else if (q.includeArchived) p.set('archived', '1');
     for (const [k, v] of Object.entries(q.filters ?? {})) if (v) p.set(`f.${k}`, v);
     if (q.orFilters?.length) p.set('or', q.orFilters.join(','));
     return p.toString();

@@ -2,8 +2,9 @@
  * G08 Display (ScreenTinker): in CMX nur das Wichtigste – Playlists, Inhalte, Zeitpläne und Layouts in ScreenTinker.
  * Liste mit Kennzahlen, Detail mit Gerätedaten und „In ScreenTinker öffnen“; Befehle für die Administration:
  * Neu laden, Bildschirm ein/aus (kein Neustart/Herunterfahren). Offline-Geräte lösen eine Benachrichtigung aus.
+ * Phase 6: ScreenTinker angebunden (CMX_SCREENTINKER_*); den Ein/Aus-Zustand meldet ScreenTinker nicht → „nicht gemeldet“.
  */
-import { DISPLAY_COMMAND_TEXT, frigateLink, type DisplayCommand, type DisplayScreen } from '@cmx/contracts';
+import { DISPLAY_COMMAND_TEXT, frigateLink, screenTinkerDevicePath, type DisplayCommand, type DisplayScreen } from '@cmx/contracts';
 import { Button, Dialog, ErrorState, ExternalLink, ForbiddenState, LoadingState, notify, PageHeader, SimulatedBadge, StatTile, StatusChip, useFormat, Monitor, Wifi, WifiOff } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -26,8 +27,11 @@ export function DisplaysPage() {
   const run = async (s: DisplayScreen, c: DisplayCommand) => {
     setBusy(c);
     try {
-      await api.displays.command(s.id, c);
-      notify.success(`${DISPLAY_COMMAND_TEXT[c]}: ${s.name}`, cfg.value?.simulated ? 'Simuliert – noch keine Verbindung zu ScreenTinker.' : undefined);
+      const r = await api.displays.command(s.id, c);
+      notify.success(
+        `${DISPLAY_COMMAND_TEXT[c]}: ${s.name}`,
+        r.delivery === 'simulated' ? 'Simuliert – keine Verbindung zu ScreenTinker.' : r.delivery === 'queued' ? 'Wird zugestellt, sobald sich der Bildschirm wieder meldet.' : 'An den Bildschirm zugestellt.',
+      );
       list.reload();
     } catch (e) {
       notify.error('Befehl nicht ausgeführt', errorMessage(e));
@@ -36,6 +40,8 @@ export function DisplaysPage() {
     }
   };
   const link = (path: string) => frigateLink(cfg.value?.screenTinkerUrl ?? '', path);
+  const power = (v: boolean | null, long = false) => (v === null ? (long ? 'nicht gemeldet' : '—') : v ? (long ? 'eingeschaltet' : 'ein') : long ? 'ausgeschaltet' : 'aus');
+  const dash = (v: string) => v || '—';
   return (
     <div data-testid="page-displays">
       <PageHeader title={t.title} subtitle={t.subtitle} />
@@ -45,11 +51,15 @@ export function DisplaysPage() {
         <>
           {cfg.value?.simulated ? (
             <p className="-mt-3 mb-4">
-              <SimulatedBadge>Testdaten · ScreenTinker-Anbindung folgt</SimulatedBadge>
+              <SimulatedBadge>Testdaten · ScreenTinker nicht angebunden</SimulatedBadge>
+            </p>
+          ) : cfg.value?.configured ? (
+            <p className="-mt-3 mb-4 text-xs text-[var(--muted)]" data-testid="display-source">
+              Quelle: ScreenTinker{cfg.value.screenTinkerUrl ? '' : ' · keine Adresse für Verweise eingerichtet (CMX_SCREENTINKER_PUBLIC_URL)'}
             </p>
           ) : cfg.value && !cfg.value.configured ? (
             <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]" data-testid="display-not-connected">
-              ScreenTinker ist noch nicht angebunden. Die Bildschirme erscheinen hier nach der Anbindung (Phase 6).
+              ScreenTinker ist nicht angebunden. Die Bildschirme erscheinen hier, sobald die Installation ScreenTinker einträgt (CMX_SCREENTINKER_URL).
             </p>
           ) : null}
           {list.status === 'loading' ? (
@@ -83,17 +93,17 @@ export function DisplaysPage() {
                             {s.name}
                           </button>
                         </td>
-                        <td className="p-3">{s.location}</td>
-                        <td className="p-3">{s.group}</td>
+                        <td className="p-3">{dash(s.location)}</td>
+                        <td className="p-3">{dash(s.group)}</td>
                         <td className="p-3">
                           <StatusChip tone={s.online ? 'success' : 'danger'} dot>
                             {s.online ? 'Online' : 'Offline'}
                           </StatusChip>
                         </td>
                         <td className="p-3 text-[var(--muted)] tabular-nums">{s.lastSeenAt ? fmt.dateTime(s.lastSeenAt) : 'nie'}</td>
-                        <td className="p-3">{s.playlist}</td>
+                        <td className="p-3">{dash(s.playlist)}</td>
                         <td className="p-3" data-testid="display-power">
-                          {s.screenOn ? 'ein' : 'aus'}
+                          {power(s.screenOn)}
                         </td>
                       </tr>
                     ))}
@@ -113,13 +123,13 @@ export function DisplaysPage() {
             footer={
               <>
                 <Button onPress={() => setOpen(null)}>Schliessen</Button>
-                {link(`displays/${current?.id ?? ''}`) ? (
-                  <a className="inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)]" href={link(`displays/${current?.id ?? ''}`)} target="_blank" rel="noopener noreferrer">
+                {current && link(screenTinkerDevicePath(current.id)) ? (
+                  <a className="inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)]" href={link(screenTinkerDevicePath(current.id))} target="_blank" rel="noopener noreferrer">
                     In ScreenTinker öffnen <ExternalLink size={14} aria-hidden />
                   </a>
                 ) : (
                   <Button isDisabled data-testid="display-open">
-                    In ScreenTinker öffnen (nach Anbindung)
+                    In ScreenTinker öffnen (keine Adresse)
                   </Button>
                 )}
               </>
@@ -133,16 +143,16 @@ export function DisplaysPage() {
                 <dl className="grid gap-3 sm:grid-cols-2 text-sm">
                   {(
                     [
-                      ['Standort', current.location],
-                      ['Gruppe', current.group],
-                      ['Playlist', current.playlist],
-                      ['Bildschirm', current.screenOn ? 'eingeschaltet' : 'ausgeschaltet'],
-                      ['Plattform', current.platform],
-                      ['IP-Adresse', current.ipAddress],
-                      ['Auflösung', current.resolution],
+                      ['Standort', dash(current.location)],
+                      ['Gruppe', dash(current.group)],
+                      ['Playlist', dash(current.playlist)],
+                      ['Bildschirm', power(current.screenOn, true)],
+                      ['Plattform', dash(current.platform)],
+                      ['IP-Adresse', dash(current.ipAddress)],
+                      ['Auflösung', dash(current.resolution)],
                       ['Speicher belegt', current.storageUsedPercent != null ? `${current.storageUsedPercent} %` : '—'],
                       ['Temperatur', current.temperatureC != null ? `${current.temperatureC} °C` : '—'],
-                      ['App-Version', current.appVersion],
+                      ['App-Version', dash(current.appVersion)],
                       ['Zuletzt gesehen', current.lastSeenAt ? fmt.dateTime(current.lastSeenAt) : 'nie'],
                     ] as const
                   ).map(([k, v]) => (
@@ -158,9 +168,18 @@ export function DisplaysPage() {
                   <Button onPress={() => void run(current, 'reload')} isPending={busy === 'reload'} isDisabled={!current.online || !!busy} data-testid="display-cmd-reload">
                     {DISPLAY_COMMAND_TEXT.reload}
                   </Button>
-                  <Button onPress={() => void run(current, current.screenOn ? 'screen_off' : 'screen_on')} isPending={busy === 'screen_on' || busy === 'screen_off'} isDisabled={!current.online || !!busy} data-testid="display-cmd-power">
-                    {current.screenOn ? DISPLAY_COMMAND_TEXT.screen_off : DISPLAY_COMMAND_TEXT.screen_on}
-                  </Button>
+                  {current.screenOn === null ? (
+                    // Zustand nicht gemeldet: beide Befehle anbieten statt zu raten
+                    (['screen_on', 'screen_off'] as const).map((c) => (
+                      <Button key={c} onPress={() => void run(current, c)} isPending={busy === c} isDisabled={!current.online || !!busy} data-testid={`display-cmd-${c === 'screen_on' ? 'on' : 'off'}`}>
+                        {DISPLAY_COMMAND_TEXT[c]}
+                      </Button>
+                    ))
+                  ) : (
+                    <Button onPress={() => void run(current, current.screenOn ? 'screen_off' : 'screen_on')} isPending={busy === 'screen_on' || busy === 'screen_off'} isDisabled={!current.online || !!busy} data-testid="display-cmd-power">
+                      {current.screenOn ? DISPLAY_COMMAND_TEXT.screen_off : DISPLAY_COMMAND_TEXT.screen_on}
+                    </Button>
+                  )}
                   {!current.online ? <p className="text-xs text-[var(--muted)] self-center">Offline – Befehle können nicht zugestellt werden.</p> : null}
                 </div>
               </div>

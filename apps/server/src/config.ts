@@ -48,6 +48,17 @@ export interface ServerConfig {
   monitoring: MonitoringConfig;
   /** Phase 6 Video: Frigate (nur lesend); null = nicht angebunden */
   frigate: FrigateConfig | null;
+  /** Phase 6 Display: ScreenTinker; null = nicht angebunden */
+  screenTinker: ScreenTinkerConfig | null;
+}
+
+export interface ScreenTinkerConfig {
+  /** Ursprung für Abfragen des Servers, z. B. http://screentinker:3001 (intern) oder https://signage.example.ch */
+  url: string;
+  /** persönliches API-Token (st_…), Stufe „write“ (Lesen + Neu laden, Bildschirm ein/aus) */
+  token: string;
+  /** Adresse der ScreenTinker-Oberfläche für den Browser ('' = keine Verweise) */
+  publicUrl: string;
 }
 
 export interface FrigateConfig {
@@ -82,6 +93,22 @@ export function serviceOrigin(raw: string | undefined, production: boolean): str
   } catch {
     return null;
   }
+}
+
+/**
+ * Adresse einer Oberfläche für Verweise im Browser: https (http nur ausserhalb der Produktion), ohne Zugangsdaten.
+ * Leer: bei https-Anbindung dieselbe Adresse, sonst keine Verweise.
+ */
+function publicLink(raw: string | undefined, name: string, serviceUrl: string, production: boolean): string {
+  const v = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!v) return serviceUrl.startsWith('https://') ? serviceUrl : '';
+  try {
+    const u = new URL(v);
+    if (!u.username && !u.password && !u.search && !u.hash && (u.protocol === 'https:' || (!production && u.protocol === 'http:'))) return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    /* unten */
+  }
+  throw new ConfigError(`${name} muss eine https-Adresse ohne Zugangsdaten sein.`);
 }
 
 export interface OcrConfig {
@@ -223,20 +250,15 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const frigateUser = (e.CMX_FRIGATE_USER ?? '').trim();
   const frigatePassword = secret(e, 'CMX_FRIGATE_PASSWORD') ?? '';
   if (!!frigateUser !== !!frigatePassword) throw new ConfigError('Für die Anmeldung bei Frigate sind CMX_FRIGATE_USER und CMX_FRIGATE_PASSWORD(_FILE) gemeinsam erforderlich.');
-  const frigatePublicRaw = (e.CMX_FRIGATE_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
-  let frigatePublic = '';
-  if (frigatePublicRaw) {
-    let ok = false;
-    try {
-      const u = new URL(frigatePublicRaw);
-      ok = !u.username && !u.password && !u.search && !u.hash && (u.protocol === 'https:' || (env !== 'production' && u.protocol === 'http:'));
-      frigatePublic = ok ? `${u.origin}${u.pathname.replace(/\/+$/, '')}` : '';
-    } catch {
-      ok = false;
-    }
-    if (!ok) throw new ConfigError('CMX_FRIGATE_PUBLIC_URL muss eine https-Adresse ohne Zugangsdaten sein.');
-  } else if (frigateUrl && frigateUrl.startsWith('https://')) frigatePublic = frigateUrl;
+  const frigatePublic = publicLink(e.CMX_FRIGATE_PUBLIC_URL, 'CMX_FRIGATE_PUBLIC_URL', frigateUrl, env === 'production');
   const frigate: FrigateConfig | null = frigateUrl ? { url: frigateUrl, publicUrl: frigatePublic, login: frigateUser ? { user: frigateUser, password: frigatePassword } : null } : null;
+  // Phase 6: ScreenTinker (Display) mit persönlichem API-Token (st_…, Stufe „write“)
+  const stUrl = serviceOrigin(e.CMX_SCREENTINKER_URL, env === 'production');
+  if (stUrl === null) throw new ConfigError('CMX_SCREENTINKER_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://screentinker:3001).');
+  const stToken = (secret(e, 'CMX_SCREENTINKER_TOKEN') ?? '').trim();
+  if (stUrl && !stToken) throw new ConfigError('Für ScreenTinker ist CMX_SCREENTINKER_TOKEN(_FILE) erforderlich (API-Token st_…).');
+  if (stToken && !/^st_[A-Za-z0-9_-]{20,200}$/.test(stToken)) throw new ConfigError('CMX_SCREENTINKER_TOKEN muss ein ScreenTinker-API-Token (st_…) sein.');
+  const screenTinker: ScreenTinkerConfig | null = stUrl ? { url: stUrl, token: stToken, publicUrl: publicLink(e.CMX_SCREENTINKER_PUBLIC_URL, 'CMX_SCREENTINKER_PUBLIC_URL', stUrl, env === 'production') } : null;
   const wordfenceUrl = (e.CMX_WORDFENCE_URL ?? 'https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner').trim();
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl)))
     throw new ConfigError('CMX_WORDFENCE_URL muss eine https-Adresse sein.');
@@ -268,6 +290,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     wordfenceUrl,
     monitoring,
     frigate,
+    screenTinker,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

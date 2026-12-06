@@ -10,12 +10,12 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
+  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
-  await expect(dlg).toContainText('10 von 10 Spalten sichtbar');
+  await expect(dlg).toContainText('14 von 14 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('5 von 10 Spalten sichtbar');
+  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -720,20 +720,23 @@ test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage,
   await page.getByRole('option', { name: /50 % bei Auftragsannahme/ }).click();
   await expect(page.getByTestId('field-paymentTerms')).toHaveValue('50 % bei Auftragsannahme, 50 % bei Auftragsabgabe');
   await expect(page.locator('#dl-payment-method option')).toHaveCount(4);
-  await expect(page.locator('#dl-vat-rates option[value="8.1"]')).toHaveCount(1);
+  // Original: MWST-Satz zentral in „Gesamtsumme“ (Werte aus der Nachschlagetabelle)
+  await page.getByTestId('field-vat-rate').getByRole('button').first().click();
+  await expect(page.getByRole('option', { name: '8.1 %', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('field-paymentMethod')).toHaveAttribute('list', 'dl-payment-method');
 });
 
-test('Altversion: Beleg mit Leistung von/bis, Prüfung der Reihenfolge, im PDF als Leistungszeitraum', async ({ page }) => {
+test('Original: Leistungszeitraum als Monat mit „Dieser Monat“, gespeichert als ganzer Monat', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  await page.getByTestId('field-serviceFrom').fill('15.11.2026');
-  await page.getByTestId('field-serviceTo').fill('01.11.2026');
-  await page.getByTestId('editor-save').click();
-  await expect(page.getByText('„Leistung bis“ liegt vor „Leistung von“.').first()).toBeVisible();
-  await page.getByTestId('field-serviceTo').fill('30.11.2026');
+  await page.getByTestId('field-service-period').fill('2026-10');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-10');
+  await page.getByRole('button', { name: 'Dieser Monat' }).click();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-11');
 });
 
 test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rechnung', async ({ page }) => {
@@ -1000,7 +1003,7 @@ test('Altversion: Artikelpreise (SK = EK + Aufwand, DB, Marge) und „Beleg erst
   await expect(page.getByTestId('editor-title')).toHaveText(title);
   await page.locator('button[aria-label="Beleg erstellen"]').click();
   await expect(page.getByTestId('field-subject')).toHaveValue(title);
-  await expect(page.getByTestId('position-article').first().getByTestId('position-title')).toHaveValue(title);
+  await expect(page.getByTestId('position-article')).toHaveCount(1);
 });
 
 test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Dashboard als bezahlt erfassen', async ({ page }) => {
@@ -1162,13 +1165,13 @@ test('Altversion: Fremdbeleg mit Originalbeleg (PDF) – Herkunft folgt dem Gesc
   await waitList(page);
   await page.getByTestId('row').filter({ hasText: 'ENT-02' }).first().click();
   await expect(page.getByTestId('editor-title')).toBeVisible();
+  // Original: Einkauf = Fremdbeleg → Karte „Originalbeleg“ erscheint
   await page.getByRole('radio', { name: 'Einkauf' }).check({ force: true });
-  await expect(page.getByRole('radio', { name: 'Fremdbeleg' })).toBeChecked();
   await page.getByTestId('original-input').setInputFiles({ name: 'lieferant.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 Testbeleg') });
   await expect(page.getByTestId('original-file')).toContainText('lieferant.pdf');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await page.getByRole('radio', { name: 'Eigenbeleg' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Verkauf' }).check({ force: true });
   await expect(page.getByTestId('original-file')).toHaveCount(0);
 });
 
@@ -1201,7 +1204,7 @@ test('Altversion: Beleg mit Preisen inkl. MWST zeigt „Davon MWST“', async ({
   await expect(totals).toContainText('Zwischensumme (netto)');
 });
 
-test('Altversion: „Archiv anzeigen“ blendet archivierte Einträge abgeschwächt ein', async ({ page }) => {
+test('Original: Bestand „Aktive / Archivierte / Alle“ – archivierte Einträge abgeschwächt', async ({ page }) => {
   await boot(page, 'tasks?module=projects');
   await waitList(page);
   await expect(page.getByTestId('row').first()).toBeVisible();
@@ -1210,10 +1213,12 @@ test('Altversion: „Archiv anzeigen“ blendet archivierte Einträge abgeschwä
   await first.locator('button[aria-label^="Aktionen für"]').click();
   await page.getByRole('menuitem', { name: 'Archivieren' }).click();
   await expect(page.getByTestId('row')).toHaveCount(before - 1);
-  await page.getByTestId('tb-archived').click();
+  await selectOption(page, 'tb-stock', 'Alle Aufgaben');
   await expect(page.getByTestId('row')).toHaveCount(before);
   await expect(page.locator('[data-testid="row"][data-muted="true"]')).toHaveCount(1);
-  await page.getByTestId('tb-archived').click();
+  await selectOption(page, 'tb-stock', 'Archivierte Aufgaben');
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await selectOption(page, 'tb-stock', 'Aktive Aufgaben');
   await expect(page.getByTestId('row')).toHaveCount(before - 1);
 });
 

@@ -11,8 +11,9 @@ export interface ColumnDef<T> {
   /** Standardbreite in px. */
   width?: number;
   render: (row: T) => ReactNode;
-  /** Filtertyp im Spaltenkopf; 'none' = kein Filter. */
-  filter?: 'text' | 'date' | 'none';
+  /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer). */
+  filter?: 'text' | 'date' | 'select' | 'none';
+  filterOptions?: { value: string; label: string }[];
   sortable?: boolean;
   /** Primärspalte (fett, immer sichtbar, nicht ausblendbar). */
   primary?: boolean;
@@ -184,6 +185,21 @@ export function DataTable<T>({
                         onChange={(v) => setFilter(def.key, v)}
                         data-testid={`filter-${def.key}`}
                       />
+                    ) : def.filter === 'select' ? (
+                      <select
+                        aria-label={`${def.label} filtern`}
+                        className="cmx-field mt-2 h-9 min-h-9"
+                        value={query.filters[def.key] ?? ''}
+                        onChange={(e) => setFilter(def.key, e.target.value)}
+                        data-testid={`filter-${def.key}`}
+                      >
+                        <option value="">Alle</option>
+                        {(def.filterOptions ?? []).map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
                     ) : def.filter !== 'none' ? (
                       <input
                         type="text"
