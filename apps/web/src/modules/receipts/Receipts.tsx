@@ -172,7 +172,7 @@ export function ReceiptsList() {
       defaultSort={{ field: 'number', direction: 'desc' }}
       onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
       onNew={() => navigate(href('receipts/new', mod))}
-      above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} /> : undefined}
+      above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} hide={dash.hide} /> : undefined}
       headerIcon={<DashboardMenu d={dash} />}
     />
   );

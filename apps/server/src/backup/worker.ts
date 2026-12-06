@@ -4,12 +4,12 @@
  * Online-Backup-Funktion, Dateiablage und RustDesk-Schlüssel als Kopia-Snapshots mit Lauf-Tag.
  * Geheimnisse nur über die Prozessumgebung (nie als Argument), Fehlertexte ohne Zugangsdaten.
  */
-import { backupSafeError, backupScheduleDue, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
+import { BACKUP_EXTRACT_MAX_BYTES, backupSafeError, backupScheduleDue, isBackupEntryName, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decField, type KeyRing } from '../auth/keys';
-import type { Db } from '../db/pool';
+import { withTx, type Db } from '../db/pool';
 import { enqueueBackupJob, loadBackupSettings, PASSWORD_AAD, SECRET_AAD, type SettingsRow } from '../routes/backup';
 
 export interface BackupEnv {
@@ -57,6 +57,34 @@ function run(cmd: string, args: string[], env: Record<string, string>, timeoutMs
   });
 }
 
+/** Wie run, aber stdout als Bytes mit Obergrenze (Dateiinhalt aus einem Snapshot) */
+function runBytes(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<{ code: number; stdout: Buffer; stderr: string; tooLarge: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: env.HOME ?? '/tmp', ...env }, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    let stderr = '';
+    child.stdout.on('data', (d: Buffer) => {
+      size += d.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        child.kill('SIGKILL');
+      } else chunks.push(d);
+    });
+    child.stderr.on('data', (d: Buffer) => (stderr = stderr.length < 100_000 ? stderr + d.toString('utf8') : stderr));
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ code: 127, stdout: Buffer.alloc(0), stderr: `${cmd}: ${(e as Error).message}`, tooLarge });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout: Buffer.concat(chunks), stderr, tooLarge });
+    });
+  });
+}
+
 class JobError extends Error {}
 
 /** Zugriff auf Kopia mit entschlüsselten Zugangsdaten (nur Umgebung) */
@@ -76,6 +104,7 @@ function kopia(env: BackupEnv, s: SettingsRow, keys: KeyRing) {
   };
   const secrets = [password, secret];
   const exec = async (args: string[], timeoutMs = 30 * 60_000) => run(env.kopiaBin, args, procEnv, timeoutMs);
+  const bytes = async (args: string[], maxBytes: number, timeoutMs = 10 * 60_000) => runBytes(env.kopiaBin, args, procEnv, timeoutMs, maxBytes);
   const must = async (args: string[], what: string, timeoutMs?: number) => {
     const r = await exec(args, timeoutMs);
     if (r.code !== 0) throw new JobError(`${what} fehlgeschlagen: ${backupSafeError(r.stderr || r.stdout, secrets) || `Code ${r.code}`}`);
@@ -89,7 +118,7 @@ function kopia(env: BackupEnv, s: SettingsRow, keys: KeyRing) {
     if (env.allowHttp) a.push('--disable-tls');
     return a;
   };
-  return { exec, must, storage, secrets, dir: k };
+  return { exec, must, bytes, storage, secrets, dir: k };
 }
 
 // Passwort nie im Repository-Config bzw. Schlüsselbund speichern – nur über die Umgebung (KOPIA_PASSWORD)
@@ -251,6 +280,8 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
     const last = (await db.query('SELECT created_at FROM backup_job WHERE scheduled ORDER BY created_at DESC LIMIT 1')).rows[0];
     if (backupScheduleDue(now, s.schedule_time, last ? new Date(last.created_at) : null)) await enqueueBackupJob(db, 'backup', null, true).catch(() => undefined);
   }
+  // G01: Auflistungen und Dateibereitstellungen sind kurz – vor langen Sicherungsaufträgen
+  if (await requestTick(env, db, keys)) return true;
   const job = (
     await db.query(
       `UPDATE backup_job SET state = 'running', started_at = now(), lease_until = now() + interval '8 hours'
@@ -265,6 +296,69 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
     const text = e instanceof JobError ? e.message : 'Interner Fehler im Sicherungsdienst.';
     if (!(e instanceof JobError)) env.log?.(`[backup] ${(e as Error).stack ?? e}`);
     await db.query("UPDATE backup_job SET state = 'failed', finished_at = now(), error = $2, lease_until = NULL WHERE id = $1", [job.id, text.slice(0, 1000)]);
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ G01 einzelne Dateien aus einer Sicherung */
+const OBJ_RE = /^[A-Za-z0-9]{1,128}$/;
+interface KopiaDirEntry {
+  name?: string;
+  type?: string;
+  size?: number;
+  mtime?: string;
+  obj?: string;
+}
+/** Einen Auftrag (Ordner auflisten bzw. Datei bereitstellen) abarbeiten; veraltete Inhalte nach einer Stunde löschen */
+export async function requestTick(env: BackupEnv, db: Db, keys: KeyRing): Promise<boolean> {
+  await db.query("UPDATE backup_request SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'running' AND lease_until < now()");
+  await db.query("DELETE FROM backup_request WHERE created_at < now() - interval '1 hour'");
+  const req = (
+    await db.query(
+      `UPDATE backup_request SET state = 'running', lease_until = now() + interval '15 minutes'
+       WHERE id = (SELECT id FROM backup_request WHERE state = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
+    )
+  ).rows[0];
+  if (!req) return false;
+  try {
+    const s = await loadBackupSettings(db);
+    const k = kopia(env, s, keys);
+    if ((await k.exec(['repository', 'status'])).code !== 0) throw new JobError('Das Repository ist nicht verbunden.');
+    let obj: string | undefined = req.object_id ?? undefined;
+    if (!obj) {
+      const snap = (await listCmxSnapshots(k)).find((x) => x.id === req.snapshot_id) as (KopiaSnap & { rootEntry?: { obj?: string } }) | undefined;
+      obj = snap?.rootEntry?.obj;
+      if (!obj) throw new JobError('Snapshot nicht mehr im Repository vorhanden.');
+    }
+    if (!OBJ_RE.test(obj)) throw new JobError('Ungültiger Eintrag.');
+    if (req.kind === 'browse') {
+      const r = await k.must(['show', obj], 'Ordner lesen', 5 * 60_000);
+      let dir: { stream?: string; entries?: KopiaDirEntry[] };
+      try {
+        dir = JSON.parse(r.stdout);
+      } catch {
+        throw new JobError('Ordner aus der Sicherung nicht lesbar.');
+      }
+      if (dir.stream !== 'kopia:directory') throw new JobError('Der Eintrag ist kein Ordner.');
+      const rows = (dir.entries ?? [])
+        .filter((e) => (e.type === 'd' || e.type === 'f') && typeof e.name === 'string' && isBackupEntryName(e.name) && typeof e.obj === 'string' && OBJ_RE.test(e.obj))
+        .sort((a, b) => (a.type === b.type ? a.name!.localeCompare(b.name!, 'de-CH') : a.type === 'd' ? -1 : 1))
+        .slice(0, 5000);
+      await withTx(db, async (tx) => {
+        for (const [i, e] of rows.entries())
+          await tx.query('INSERT INTO backup_request_entry (request_id, position, name, kind, size_bytes, modified_at, object_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [req.id, i, e.name, e.type === 'd' ? 'dir' : 'file', Math.max(0, Number(e.size ?? 0)), e.mtime && !Number.isNaN(Date.parse(e.mtime)) ? e.mtime : null, e.obj]);
+        await tx.query("UPDATE backup_request SET state = 'succeeded', finished_at = now(), lease_until = NULL, object_id = $2 WHERE id = $1", [req.id, obj]);
+      });
+    } else {
+      const r = await k.bytes(['show', obj], BACKUP_EXTRACT_MAX_BYTES);
+      if (r.tooLarge) throw new JobError(`Die Datei ist grösser als ${BACKUP_EXTRACT_MAX_BYTES / 1024 / 1024} MB – bitte vollständig wiederherstellen.`);
+      if (r.code !== 0) throw new JobError(`Datei lesen fehlgeschlagen: ${backupSafeError(r.stderr, k.secrets) || `Code ${r.code}`}`);
+      await db.query("UPDATE backup_request SET state = 'succeeded', finished_at = now(), lease_until = NULL, content = $2, size_bytes = $3 WHERE id = $1", [req.id, r.stdout, r.stdout.length]);
+    }
+  } catch (e) {
+    const text = e instanceof JobError ? e.message : 'Interner Fehler im Sicherungsdienst.';
+    if (!(e instanceof JobError)) env.log?.(`[backup] ${(e as Error).stack ?? e}`);
+    await db.query("UPDATE backup_request SET state = 'failed', finished_at = now(), lease_until = NULL, error = $2 WHERE id = $1", [req.id, text.slice(0, 1000)]);
   }
   return true;
 }

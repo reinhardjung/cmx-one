@@ -40,3 +40,4 @@ export * from './meetings';
 export * from './ai';
 export * from './work';
 export * from './dashboards';
+export * from './integrations';

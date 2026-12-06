@@ -161,3 +161,58 @@ describe.skipIf(!KOPIA)('Kopia-Sicherung – Sicherungsdienst mit echtem Kopia',
     expect(runs.map((r) => r.run)).toEqual([runB]);
   }, 120_000);
 });
+
+describe.skipIf(!KOPIA)('G01 einzelne Dateien aus einer Sicherung (echtes Kopia)', () => {
+  it('Ordner durchsuchen, Datei bereitstellen und herunterladen; nur eigene Aufträge, keine Pfade vom Browser', async () => {
+    const { s, c, api } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'cmx-kopia-g01-'));
+    const storage = join(dir, 'storage');
+    await mkdir(join(storage, 'objects', 'ab'), { recursive: true });
+    await writeFile(join(storage, 'objects', 'ab', 'datei.txt'), 'Inhalt der Ablage – äöü');
+    const env: BackupEnv = { kopiaBin: KOPIA!, stateDir: join(dir, 'state'), storageDir: storage, pocketIdDir: null, rustdeskDir: null, databaseUrl: 'postgres://unused', filesystemRepo: join(dir, 'repo'), dump: async (file) => writeFile(file, 'PGDMP-Testdump') };
+    await mkdir(env.filesystemRepo!, { recursive: true });
+    const keys = new KeyRing(s.config.instanceKey);
+    await api.backup.saveSettings({ ...settings, expectedVersion: 0 });
+    await api.backup.connect();
+    await backupTick(env, s.db, keys);
+    await api.backup.runNow();
+    await backupTick(env, s.db, keys);
+    const snap = (await api.backup.overview()).snapshots.find((x) => x.source === 'Dateiablage')!;
+    // Wurzel auflisten (Auftrag an den Sicherungsdienst)
+    let b = await api.backup.browse(snap.id);
+    expect(b.state).toBe('queued');
+    expect(await backupTick(env, s.db, keys)).toBe(true);
+    b = await api.backup.browseStatus(b.id);
+    expect(b).toMatchObject({ state: 'succeeded', path: [] });
+    expect(b.entries.map((e) => [e.name, e.kind])).toEqual([['objects', 'dir']]);
+    // Unterordner über Auftrag + Name
+    let sub = await api.backup.browse(snap.id, { requestId: b.id, name: 'objects' });
+    await backupTick(env, s.db, keys);
+    sub = await api.backup.browseStatus(sub.id);
+    expect(sub.path).toEqual(['objects']);
+    let ab = await api.backup.browse(snap.id, { requestId: sub.id, name: 'ab' });
+    await backupTick(env, s.db, keys);
+    ab = await api.backup.browseStatus(ab.id);
+    expect(ab.entries).toEqual([expect.objectContaining({ name: 'datei.txt', kind: 'file', sizeBytes: Buffer.byteLength('Inhalt der Ablage – äöü') })]);
+    // Datei bereitstellen und herunterladen (Inhalt identisch, protokolliert)
+    let x = await api.backup.extract(ab.id, 'datei.txt');
+    await backupTick(env, s.db, keys);
+    x = await api.backup.extractStatus(x.id);
+    expect(x.state).toBe('succeeded');
+    expect(await (await api.backup.download(x.id)).text()).toBe('Inhalt der Ablage – äöü');
+    const log = await api.audit('backup', x.id);
+    expect(log.map((l) => l.summary)).toEqual(expect.arrayContaining([expect.stringContaining('objects/ab/datei.txt“ aus Sicherung heruntergeladen')]));
+    // keine Pfade oder unbekannten Einträge; Ordner nicht herunterladbar, Datei nicht öffnen
+    await expect(api.backup.extract(ab.id, '../../etc/passwd')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.backup.extract(ab.id, 'fehlt.txt')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(api.backup.extract(sub.id, 'ab')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.backup.browse(snap.id, { requestId: ab.id, name: 'datei.txt' })).rejects.toMatchObject({ code: 'validation' });
+    // fremde Aufträge sind nicht sichtbar; Mitglieder ohne Recht
+    await s.db.query("UPDATE backup_request SET requested_by = (SELECT id FROM app_user WHERE id <> $1 LIMIT 1) WHERE id = $2", [(await api.auth.session())!.user.id, x.id]);
+    await expect(api.backup.download(x.id)).rejects.toMatchObject({ code: 'not_found' });
+    const m = new Client(s.url);
+    await m.login('member');
+    await expect(m.api().backup.browse(snap.id)).rejects.toMatchObject({ code: 'forbidden' });
+    void c;
+  });
+});

@@ -1,5 +1,5 @@
 import { contactListName, favoriteLinkIssue, receiptTotals, type Contact, type FavoriteLink, type Receipt, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
-import { Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { X, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -155,33 +155,32 @@ export interface LeadCard {
   render: (size: TileSize) => ReactNode;
 }
 
-function Card({ tileKey, title, icon: Icon, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
+function Card({ tileKey, title, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon?: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
+  // Originalstil (Dashboard-Panel): Titel ohne Symbol, × oben rechts; Grössenwahl der Altversion (Portal) bleibt erhalten
   return (
-    <section className={`cmx-card p-4 min-w-0 ${SPAN[size]}`} data-testid={`tile-${tileKey}`} data-size={size} aria-label={title}>
-      <header className="flex items-center gap-2 mb-2">
-        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] shrink-0" aria-hidden>
-          <Icon size={16} />
-        </span>
-        <h2 className="font-semibold truncate" title={hint}>
-          {title}
-        </h2>
-        <select className="ml-auto text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">
+    <section className={`cmx-card relative p-5 min-w-0 ${SPAN[size]}`} data-testid={`tile-${tileKey}`} data-size={size} aria-label={title}>
+      <header className="flex items-start gap-2 mb-3 pr-8">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold tracking-[-0.02em] truncate">{title}</h2>
+          {hint ? <p className="mt-1 text-xs text-[var(--muted)]">{hint}</p> : null}
+        </div>
+        <select className="text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">
           {(Object.keys(SIZE_LABEL) as TileSize[]).map((s) => (
             <option key={s} value={s}>
               {SIZE_LABEL[s]}
             </option>
           ))}
         </select>
-        <button type="button" onClick={onRemove} aria-label={`Kachel ${title} ausblenden`} className="size-7 rounded-full border border-[var(--border)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] shrink-0">
-          ×
-        </button>
       </header>
+      <button type="button" onClick={onRemove} aria-label={`Kachel ${title} ausblenden`} title="Kachel ausblenden" className="absolute top-1.5 right-1.5 size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)]">
+        <X size={14} aria-hidden />
+      </button>
       {children}
     </section>
   );
 }
 
-function Row({ title, detail, right, onOpen, danger }: { title: string; detail?: string; right?: string; onOpen: () => void; danger?: boolean }) {
+export function Row({ title, detail, right, onOpen, danger }: { title: string; detail?: string; right?: string; onOpen: () => void; danger?: boolean }) {
   return (
     <li className="py-1.5 flex items-center gap-2 text-sm min-w-0">
       <button type="button" className="font-medium truncate text-left hover:underline min-w-0 shrink-0 max-w-[60%]" onClick={onOpen}>
@@ -345,4 +344,4 @@ function UnreadMail({ limit }: { limit: number }) {
   );
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;
+export const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;

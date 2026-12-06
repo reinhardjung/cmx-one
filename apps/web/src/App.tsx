@@ -2,6 +2,7 @@ import type { CmxApi, LookupValue, Session, SystemSettings, UserPreferences, Use
 import { Button, ErrorState, FormatProvider, LogIn, ThemeProvider, ToastHost, SimulatedBadge, InlineSpinner } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { loadApi, ADAPTER_KIND } from './adapters';
+import { DashboardConfigProvider } from './app/dashboard-config';
 import { AppProvider, type AppCtx } from './app/context';
 import { errorMessage } from './app/hooks';
 import { Routes } from './Routes';
@@ -98,9 +99,11 @@ export function App() {
     <ThemeProvider initial={ctx.prefs.theme} onChange={(theme) => void updatePrefs({ theme })}>
       <FormatProvider datePattern={ctx.settings.dateFormat}>
         <AppProvider value={ctx}>
-          <Shell>
-            <Routes />
-          </Shell>
+          <DashboardConfigProvider>
+            <Shell>
+              <Routes />
+            </Shell>
+          </DashboardConfigProvider>
           <ToastHost />
         </AppProvider>
       </FormatProvider>

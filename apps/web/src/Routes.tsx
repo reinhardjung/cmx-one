@@ -17,7 +17,8 @@ import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
-import { NotSpecified } from './modules/placeholder/NotSpecified';
+import { VideoCameras, VideoLive, VideoRecordings } from './modules/integrations/Video';
+import { DisplaysPage } from './modules/integrations/Display';
 import { AppointmentEditor } from './modules/projects/Appointments';
 import { TimePage } from './modules/projects/TimeTracking';
 import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
@@ -70,10 +71,10 @@ const ROUTES: Record<string, RouteDef> = {
   trash: { render: () => <TrashPage /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },
   meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },
-  'nvr-live': { render: () => <NotSpecified pageKey="nvr-live" reason="Für Video beschreibt die Altdokumentation eine separate Frigate-Oberfläche. Ohne isolierte Installation, Testkameras und bestätigte Anforderungen wird keine Ansicht erfunden." /> },
-  'nvr-cameras': { render: () => <NotSpecified pageKey="nvr-cameras" /> },
-  'nvr-recordings': { render: () => <NotSpecified pageKey="nvr-recordings" /> },
-  displays: { render: () => <NotSpecified pageKey="displays" reason="Für Display wurden nur Runtime-/Builder-Dateien gefunden; eine Bedienoberfläche ist nicht belegt und wird nicht erfunden." /> },
+  'nvr-live': { render: () => <VideoLive /> },
+  'nvr-cameras': { render: () => <VideoCameras /> },
+  'nvr-recordings': { render: () => <VideoRecordings /> },
+  displays: { render: () => <DisplaysPage /> },
   ...(ADAPTER_KIND === 'mock' ? { catalog: { render: () => <Catalog /> } } : {}),
 };
 

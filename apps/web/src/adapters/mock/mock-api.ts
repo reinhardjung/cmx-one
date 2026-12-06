@@ -239,6 +239,17 @@ import {
   davCollectionUrl,
   syncInputIssues,
   type AddressBook,
+  simulatedServerMonitoring,
+  simulatedReachability,
+  simulatedCameras,
+  simulatedStill,
+  simulatedVideoEvents,
+  simulatedDisplays,
+  isDisplayCommand,
+  DISPLAY_COMMAND_TEXT,
+  BACKUP_EXTRACT_MAX_BYTES,
+  isBackupEntryName,
+  type BackupEntry,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
@@ -553,6 +564,25 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       audit('backup', id, 'create', `${kind === 'backup' ? 'Sicherung' : kind === 'connect' ? 'Repository verbinden' : 'Prüfung'} (simuliert)`);
       return structuredClone(b);
     });
+  };
+  // G01: simulierter Dateibaum je Snapshot-Quelle (Auflistung und Bereitstellung sofort fertig)
+  const MOCK_TREE: Record<string, Record<string, { kind: 'dir' | 'file'; size: number }>> = {
+    Datenbank: { 'cmx.dump': { kind: 'file', size: 12 * 1024 ** 2 } },
+    Dateiablage: { objects: { kind: 'dir', size: 0 }, 'objects/3f': { kind: 'dir', size: 0 }, 'objects/3f/3fa9c1e2.bin': { kind: 'file', size: 48_211 }, 'objects/a7': { kind: 'dir', size: 0 }, 'objects/a7/a71b0d44.bin': { kind: 'file', size: 1_204_331 }, 'LIESMICH.txt': { kind: 'file', size: 412 } },
+  };
+  const backupRequests = new Map<string, { kind: 'browse' | 'extract'; snapshotId: string; path: string[]; entries: BackupEntry[]; name: string; size: number | null; userId: string }>();
+  const mockListing = (source: string, path: string[]): BackupEntry[] => {
+    const tree = MOCK_TREE[source] ?? {};
+    const prefix = path.length ? `${path.join('/')}/` : '';
+    return Object.entries(tree)
+      .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/'))
+      .map(([k, v]) => ({ name: k.slice(prefix.length), kind: v.kind, sizeBytes: v.size, modifiedAt: '2026-11-25T02:30:00.000Z' }))
+      .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'de-CH') : a.kind === 'dir' ? -1 : 1));
+  };
+  const ownBackupRequest = (id: string, kind: 'browse' | 'extract') => {
+    const r = backupRequests.get(id);
+    if (!r || r.kind !== kind || r.userId !== user().id) throw new ApiError('not_found', 'Auftrag nicht gefunden oder abgelaufen.');
+    return r;
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
@@ -3868,7 +3898,125 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ];
       return { state: worstHealth(checks.map((c) => c.state)), checkedAt: now(), version: 'mock', uptimeSeconds: Math.round(performance.now() / 1000), checks };
     },
+    // G32: Überwachung (Beszel/Uptime Kuma) – simuliert aus den Stammdaten, nur lesend
+    monitoring: {
+      async server(id) {
+        await gate('servers.read', 'read');
+        const s = db.state.collections.servers.find((x) => x.id === id && !x.deletedAt);
+        if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
+        return simulatedServerMonitoring(s);
+      },
+      async instance(id) {
+        await gate('instances.read', 'read');
+        const i = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
+        if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+        return simulatedReachability(i);
+      },
+    },
+    // G04: Video (Frigate) – Testdaten, nur Administration, Zugriffe protokolliert
+    video: {
+      async config() {
+        await gate('settings.manage', 'read');
+        return { configured: false, simulated: true, frigateUrl: '' };
+      },
+      async cameras() {
+        await gate('settings.manage', 'read');
+        audit('video', 'cameras', 'export', 'Kameraübersicht abgerufen (simuliert)');
+        return simulatedCameras(new Date());
+      },
+      async snapshot(id) {
+        await gate('settings.manage', 'read');
+        const c = simulatedCameras(new Date()).find((x) => x.id === id);
+        if (!c) throw new ApiError('not_found', 'Kamera nicht gefunden.');
+        const at = new Date();
+        return { cameraId: id, at: at.toISOString(), image: simulatedStill(c.label, at, c.state === 'offline', c.id) };
+      },
+      async events(f = {}) {
+        await gate('settings.manage', 'read');
+        audit('video', 'events', 'export', 'Aufnahmen abgerufen (simuliert)');
+        return simulatedVideoEvents(new Date()).filter((e) => (!f.cameraId || e.cameraId === f.cameraId) && (!f.label || e.label === f.label));
+      },
+    },
+    // G08: Display (ScreenTinker) – Testdaten; offline → Benachrichtigung; Befehle nur Administration
+    displays: {
+      async config() {
+        await gate('settings.manage', 'read');
+        return { configured: false, simulated: true, screenTinkerUrl: '' };
+      },
+      async list() {
+        await gate('settings.manage', 'read');
+        const list = simulatedDisplays(new Date()).map((d) => ({ ...d, screenOn: db.state.displayState?.[d.id]?.screenOn ?? d.screenOn }));
+        db.transaction(() => {
+          const seen = (db.state.displayNotified ??= []);
+          for (const d of list.filter((x) => !x.online && !seen.includes(x.id))) {
+            seen.push(d.id);
+            db.state.notifications.unshift({ id: uuid(), at: now(), title: `Bildschirm offline: ${d.name}`, body: `${d.location} – zuletzt gesehen ${d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }) : 'nie'} (simuliert)`, read: false, href: '#/displays?module=display' });
+          }
+        });
+        return list;
+      },
+      async command(id, command) {
+        await gate('settings.manage', 'write');
+        if (!isDisplayCommand(command)) throw new ApiError('validation', 'Unbekannter Befehl.');
+        const d = simulatedDisplays(new Date()).find((x) => x.id === id);
+        if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
+        if (!d.online) throw new ApiError('conflict', `„${d.name}“ ist offline – der Befehl kann nicht zugestellt werden.`);
+        return db.transaction(() => {
+          const st = ((db.state.displayState ??= {})[id] ??= { screenOn: d.screenOn });
+          if (command !== 'reload') st.screenOn = command === 'screen_on';
+          audit('display', id, 'update', `${DISPLAY_COMMAND_TEXT[command]}: ${d.name} (simuliert)`);
+          return { ...d, screenOn: st.screenOn };
+        });
+      },
+    },
     backup: {
+      async browse(snapshotId, from) {
+        await gate('settings.manage', 'write');
+        let snap = mockBackup().snapshots.find((x) => x.id === snapshotId);
+        let path: string[] = [];
+        if (from) {
+          const parent = ownBackupRequest(from.requestId, 'browse');
+          const e = parent.entries.find((x) => x.name === from.name);
+          if (!e) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
+          if (e.kind !== 'dir') throw new ApiError('validation', 'Nur Ordner lassen sich öffnen.');
+          snap = mockBackup().snapshots.find((x) => x.id === parent.snapshotId);
+          path = [...parent.path, e.name];
+        }
+        if (!snap) throw new ApiError('not_found', 'Snapshot nicht gefunden.');
+        const id = uuid();
+        const entries = mockListing(snap.source, path);
+        backupRequests.set(id, { kind: 'browse', snapshotId: snap.id, path, entries, name: '', size: null, userId: user().id });
+        return { id, snapshotId: snap.id, path, state: 'succeeded', error: null, entries };
+      },
+      async browseStatus(id) {
+        await gate('settings.manage', 'read');
+        const r = ownBackupRequest(id, 'browse');
+        return { id, snapshotId: r.snapshotId, path: r.path, state: 'succeeded', error: null, entries: r.entries };
+      },
+      async extract(requestId, name) {
+        await gate('settings.manage', 'write');
+        const parent = ownBackupRequest(requestId, 'browse');
+        if (!isBackupEntryName(name)) throw new ApiError('validation', 'Ungültiger Eintrag.');
+        const e = parent.entries.find((x) => x.name === name);
+        if (!e) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
+        if (e.kind !== 'file') throw new ApiError('validation', 'Nur Dateien lassen sich herunterladen.');
+        if (e.sizeBytes > BACKUP_EXTRACT_MAX_BYTES) throw new ApiError('validation', 'Die Datei ist zu gross – bitte vollständig wiederherstellen.');
+        const id = uuid();
+        backupRequests.set(id, { kind: 'extract', snapshotId: parent.snapshotId, path: [...parent.path, name], entries: [], name, size: e.sizeBytes, userId: user().id });
+        audit('backup', id, 'export', `Datei „${[...parent.path, name].join('/')}“ aus Sicherung angefordert (simuliert)`);
+        return { id, name, state: 'succeeded', error: null, sizeBytes: e.sizeBytes };
+      },
+      async extractStatus(id) {
+        await gate('settings.manage', 'read');
+        const r = ownBackupRequest(id, 'extract');
+        return { id, name: r.name, state: 'succeeded', error: null, sizeBytes: r.size };
+      },
+      async download(id) {
+        await gate('settings.manage', 'read');
+        const r = ownBackupRequest(id, 'extract');
+        audit('backup', id, 'export', `Datei „${r.path.join('/')}“ aus Sicherung heruntergeladen (simuliert)`);
+        return new Blob([`Simulierter Inhalt von ${r.path.join('/')}`], { type: 'application/octet-stream' });
+      },
       async overview() {
         await gate('backup.read', 'read');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');

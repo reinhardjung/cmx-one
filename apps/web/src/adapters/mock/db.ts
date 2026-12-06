@@ -108,6 +108,9 @@ export interface DbState {
   fileTexts?: Record<string, { revision: number; status: import('@cmx/contracts').ProcessingStatus; content: string; attempts: number; error: string | null; updatedAt: string; forceOcr: boolean }>;
   /** 6.4 frühere Dateiversionen (Metadaten; Inhalt nur in der Sitzung) */
   fileRevisions?: Record<string, (Omit<import('@cmx/contracts').FileRevision, 'current'> & { replacedAt: string; replacedByName: string })[]>;
+  /** G08 Display (simuliert): Bildschirm ein/aus je Gerät, bereits gemeldete Offline-Zustände */
+  displayState?: Record<string, { screenOn: boolean }>;
+  displayNotified?: string[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */

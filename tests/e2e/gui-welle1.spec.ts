@@ -432,25 +432,37 @@ test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', as
   await expect(page.getByTestId('timeline-child').first()).toBeVisible();
 });
 
-test('Design 30.11.: Nachschlagetabellen – Suche links, „+ Neuer Wert“ als Zeile oben, Esc bricht ab', async ({ page }) => {
+test('Original: Nachschlagetabellen je Bereich – Reiter quer, Feld im Spaltenkopf filtert und legt an (Enter), Esc leert', async ({ page }) => {
   await boot(page, 'dashboard?module=start');
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
+  await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Kontakte' })).toBeVisible();
+  await dlg.getByTestId('lookup-group').selectOption('articles');
+  await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Artikel' })).toBeVisible();
   await dlg.getByTestId('lookup-type-article.unit').click();
-  await expect(dlg.getByRole('heading', { name: 'Einheiten' })).toBeVisible();
-  await dlg.getByTestId('lookup-search').fill('zzz');
-  await expect(dlg.getByTestId('lookup-values')).toContainText('Kein Wert passt zur Suche.');
-  await dlg.getByTestId('lookup-search').fill('');
-  await dlg.getByTestId('lookup-add').click();
-  await expect(dlg.getByTestId('lookup-new')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(dlg.getByTestId('lookup-new-row')).toHaveCount(0);
+  await expect(dlg.getByTestId('lookup-type-article.unit')).toHaveAttribute('aria-selected', 'true');
+  await dlg.getByTestId('lookup-new').fill('zzz');
+  await expect(dlg.getByTestId('lookup-empty')).toHaveText('Keine Nachschlagewerte gefunden.');
+  await expect(dlg.getByTestId('lookup-save-new')).toBeVisible();
+  await dlg.getByTestId('lookup-new').press('Escape');
+  await expect(dlg.getByTestId('lookup-new')).toHaveValue('');
   await expect(dlg).toBeVisible();
-  await dlg.getByTestId('lookup-add').click();
   await dlg.getByTestId('lookup-new').fill('Palette');
-  await page.keyboard.press('Enter');
-  await expect(dlg.getByTestId('lookup-values')).toContainText('Palette');
-  await expect(dlg.getByTestId('lookup-new-row')).toHaveCount(0);
+  await dlg.getByTestId('lookup-new').press('Enter');
+  await expect(dlg.getByRole('textbox', { name: 'Palette bearbeiten' })).toBeVisible();
+  await expect(dlg.getByTestId('lookup-new')).toHaveValue('');
+  // Bearbeiten direkt in der Zeile: Enter speichert, Esc verwirft
+  const box = dlg.getByRole('textbox', { name: 'Palette bearbeiten' });
+  await box.fill('Paletten');
+  await box.press('Escape');
+  await expect(box).toHaveValue('Palette');
+  await box.fill('Paletten');
+  await box.press('Enter');
+  await expect(dlg.getByRole('textbox', { name: 'Paletten bearbeiten' })).toBeVisible();
+  // Entfernen mit Rückfrage
+  await dlg.getByRole('button', { name: 'Paletten entfernen' }).click();
+  await page.getByTestId('lookup-confirm-ok').click();
+  await expect(dlg.getByRole('textbox', { name: 'Paletten bearbeiten' })).toHaveCount(0);
 });
 
 test('G45 Kontakt-Editor ohne Leerraum: Tätigkeiten direkt unter Kommunikation/Adressen, Seitenspalte daneben', async ({ page }) => {
@@ -581,9 +593,9 @@ test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neu
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
   await expect(dlg.getByTestId('lookup-type-contact.legalForm')).toHaveAttribute('aria-current', 'true');
-  await expect(dlg.getByRole('heading', { name: 'Gesellschaftsformen' })).toBeVisible();
-  // Der Dialoginhalt scrollt und schneidet ab: der Button muss ganz darin liegen
-  const clip = await dlg.getByTestId('lookup-add').evaluate((el) => {
+  await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Kontakte' })).toBeVisible();
+  // Der Dialoginhalt scrollt und schneidet ab: das Eingabefeld muss ganz darin liegen
+  const clip = await dlg.getByTestId('lookup-new').evaluate((el) => {
     let p = el.parentElement;
     while (p && getComputedStyle(p).overflowX === 'visible') p = p.parentElement;
     return { right: p!.getBoundingClientRect().right, btn: el.getBoundingClientRect().right };
@@ -593,7 +605,8 @@ test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neu
   // Anderes Eingabefeld fokussiert → Standardtabelle
   await page.getByTestId('addr-street').first().click();
   await page.getByTestId('open-lookups').click();
-  await expect(dlg.getByTestId('lookup-type-contact.category')).toHaveAttribute('aria-current', 'true');
+  // ohne Nachschlagefeld: erste Tabelle des Bereichs (alphabetisch)
+  await expect(dlg.getByTestId('lookup-type-contact.salutation')).toHaveAttribute('aria-current', 'true');
 });
 
 test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papierkorb)', async ({ page }) => {
@@ -630,37 +643,40 @@ test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der L
   // Kacheln einzeln über das Symbol links vom Modulnamen ein-/ausblenden (kein Schalter über der Tabelle)
   await expect(page.getByTestId('tb-dashboard')).toHaveCount(0);
   await expect(page.getByTestId('dashboard-menu')).toHaveCSS('cursor', 'pointer');
-  // Auswahl bleibt offen: Kontrollkästchen je Kachel, dazu Alle / Keine / Standard
+  // Original: Symbol öffnet „Dashboard konfigurieren“ für diesen Bereich (Baum Modul → Kacheln), jede Änderung sofort gespeichert
   await page.getByTestId('dashboard-menu').click();
   const panel = page.getByTestId('dashboard-menu-panel');
+  await expect(panel.getByRole('heading', { name: 'Dashboard konfigurieren' })).toBeVisible();
   await panel.getByText('Infrastruktur', { exact: true }).click();
   await expect(dash.getByTestId('dash-infra')).toHaveCount(0);
   await expect(dash.getByTestId('dash-events')).toBeVisible();
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('checkbox', { name: 'Infrastruktur' })).not.toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Belege' })).toBeChecked();
-  // übergeordnete Checkbox „Alle“: teilweise markiert → alle ein; nochmals → alle aus
-  await expect(panel.getByRole('checkbox', { name: 'Alle' })).not.toBeChecked();
-  await panel.getByText('Alle', { exact: true }).click();
+  // teilweise ausgeblendet → „Alle einblenden“; danach „Alle ausblenden“
+  await expect(panel.getByTestId('tiles-toggle-all')).toHaveText('Alle einblenden');
+  await panel.getByTestId('tiles-toggle-all').click();
   await expect(panel.getByRole('checkbox', { name: 'Infrastruktur' })).toBeChecked();
-  await panel.getByText('Alle', { exact: true }).click();
+  await expect(panel.getByTestId('tiles-toggle-all')).toHaveText('Alle ausblenden');
+  await panel.getByTestId('tiles-toggle-all').click();
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   for (const t of ['Kontakttermine', 'Belege', 'Infrastruktur']) await expect(panel.getByRole('checkbox', { name: t })).not.toBeChecked();
   await page.keyboard.press('Escape');
+  // gilt für das Benutzerkonto, bleibt nach dem Neuladen
   await page.reload();
   await waitList(page);
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   await page.getByTestId('dashboard-menu').click();
+  // eine Kachel einblenden blendet auch den übergeordneten Bereich ein
   await panel.getByText('Belege', { exact: true }).click();
   await expect(page.getByTestId('contact-dashboard').getByTestId('dash-receipts')).toBeVisible();
   await expect(page.getByTestId('contact-dashboard').getByTestId('dash-events')).toHaveCount(0);
   await panel.getByTestId('dashboard-menu-default').click();
   for (const id of ['dash-events', 'dash-receipts', 'dash-infra']) await expect(page.getByTestId('contact-dashboard').getByTestId(id)).toBeVisible();
-  await panel.getByText('Alle', { exact: true }).click();
-  await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
-  await panel.getByText('Alle', { exact: true }).click();
-  await expect(page.getByTestId('contact-dashboard').getByTestId('dash-infra')).toBeVisible();
   await page.keyboard.press('Escape');
+  // × an der Kachel blendet sie aus
+  await page.getByTestId('contact-dashboard').getByRole('button', { name: 'Kachel Infrastruktur ausblenden' }).click();
+  await expect(page.getByTestId('contact-dashboard').getByTestId('dash-infra')).toHaveCount(0);
 });
 
 test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
@@ -890,15 +906,15 @@ test('Altversion: Nachschlagewerte deaktivieren, verschieben, „verwendet in“
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
   await dlg.getByTestId('lookup-type-contact.category').click();
-  const rows = dlg.getByTestId('lookup-values').getByRole('listitem');
-  const kunde = rows.filter({ hasText: 'Kunde' }).first();
+  const rows = dlg.getByTestId('lookup-row');
+  const kunde = rows.filter({ has: page.getByRole('textbox', { name: 'Kunde bearbeiten' }) });
   await expect(kunde.getByTestId('lookup-usage')).toContainText('verwendet in');
   await expect(kunde.locator('button[aria-label*="wird verwendet"]')).toBeDisabled();
   await kunde.getByTestId('lookup-active').locator('label').first().click();
   await expect(kunde).toContainText('inaktiv');
-  const first = await rows.first().textContent();
+  const first = await rows.first().getByTestId('lookup-label').inputValue();
   await rows.nth(1).getByRole('button', { name: /nach oben/ }).click();
-  await expect(rows.first()).not.toHaveText(first ?? '');
+  await expect(rows.first().getByTestId('lookup-label')).not.toHaveValue(first);
 });
 
 test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtbar im Kontakt', async ({ page }) => {
@@ -906,13 +922,14 @@ test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtba
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
   await dlg.getByTestId('lookup-type-contact.level').click();
-  const row = dlg.getByTestId('lookup-values').getByRole('listitem').filter({ hasText: /^A/ }).first();
-  await expect(row.getByTestId('lookup-description-text')).toContainText('Schlüsselkunde');
-  await row.locator('button[aria-label="A umbenennen"]').click();
-  await dlg.getByTestId('lookup-description').fill('Top-Kunden mit monatlichem Kontakt');
-  await dlg.getByRole('button', { name: 'Übernehmen', exact: true }).first().click();
-  await expect(row.getByTestId('lookup-description-text')).toHaveText('Top-Kunden mit monatlichem Kontakt');
-  await page.keyboard.press('Escape');
+  const row = dlg.getByTestId('lookup-row').filter({ has: page.getByRole('textbox', { name: 'A bearbeiten', exact: true }) });
+  await expect(row.getByTestId('lookup-description')).toHaveValue(/Schlüsselkunde/);
+  await row.getByTestId('lookup-description').fill('Top-Kunden mit monatlichem Kontakt');
+  await row.getByTestId('lookup-save').click();
+  await expect(page.getByText('Nachschlagewert gespeichert').first()).toBeVisible();
+  await expect(row.getByTestId('lookup-description')).toHaveValue('Top-Kunden mit monatlichem Kontakt');
+  // Esc im Feld verwirft nur die Eingabe (Original); Dialog über „Schliessen“
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   // Seed: Atelier Nord hat Stufe A (Zeile über ihr Auswahlkästchen eindeutig)
   await page.getByTestId('row').filter({ has: page.getByRole('checkbox', { name: 'Atelier Nord auswählen' }) }).click();
   await expect(page.getByTestId('editor-title')).toBeVisible();
@@ -923,6 +940,7 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await boot(page, 'contacts?module=start');
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
+  await dlg.getByTestId('lookup-group').selectOption('receipts');
   await dlg.getByTestId('lookup-countries-receipts').click();
   const sel = dlg.getByTestId('country-selection');
   await expect(sel.getByRole('heading', { name: 'Länder – Belege' })).toBeVisible();
@@ -933,8 +951,10 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await expect(sel.getByTestId('country-row').filter({ hasText: 'Japan' })).toBeVisible();
   await expect(sel.getByTestId('country-currencies')).toContainText('JPY');
   // andere Fachbereiche bleiben unverändert
+  await dlg.getByTestId('lookup-group').selectOption('contacts');
   await dlg.getByTestId('lookup-countries-contacts').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
+  await dlg.getByTestId('lookup-group').selectOption('receipts');
   await dlg.getByTestId('lookup-countries-receipts').click();
   await dlg.locator('button[aria-label="Japan aus der Auswahl entfernen"]').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
@@ -1083,13 +1103,13 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   await panel.getByText('Jahrestage', { exact: true }).click();
   await expect(cards.getByTestId('tile-anniversaries')).toBeVisible();
   await panel.getByText('Serverstatus', { exact: true }).click();
-  await expect(cards.getByTestId('tile-serverStatus')).toHaveCount(0);
+  await expect(page.getByTestId('tile-serverStatus')).toHaveCount(0);
   await expect(panel).toBeVisible();
   await panel.getByTestId('dashboard-menu-default').click();
-  await expect(cards.getByTestId('tile-serverStatus')).toBeVisible();
+  await expect(page.getByTestId('tile-serverStatus')).toBeVisible();
   await page.keyboard.press('Escape');
-  // gleiche Kachelform für Serverstatus, Projekte im Blick und Dateien (Symbol, Grösse, ×)
-  for (const k of ['serverStatus', 'projectsOverview', 'recentFiles']) await expect(cards.getByTestId(`tile-${k}`).getByTestId('tile-size')).toBeVisible();
+  // Originalkarten (Serverstatus, Projekte im Blick) und Portalkarten mit × oben rechts
+  for (const t of ['Serverstatus', 'Projekte im Blick', 'Aktuelle Kontakte']) await expect(page.getByRole('button', { name: `Kachel ${t} ausblenden` })).toBeVisible();
   // Grösse bestimmt die Breite: klein < mittel < gross (= ganze Breite)
   await page.setViewportSize({ width: 1600, height: 1000 });
   const tile = cards.getByTestId('tile-recentContacts');
@@ -1272,15 +1292,19 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
 });
 
-test('Nachschlagetabellen: innerhalb jedes Moduls alphabetisch (inkl. Länder)', async ({ page }) => {
+test('Nachschlagetabellen: Reiter je Bereich alphabetisch (inkl. Länder)', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await page.getByTestId('open-lookups').click();
-  const nav = page.getByTestId('lookup-type');
+  const dlg = page.getByTestId('lookup-dialog');
+  const nav = dlg.getByTestId('lookup-type');
   await expect(nav).toContainText('Gesellschaftsformen');
-  const groups = await nav.evaluate((el) => [...el.children].map((g) => [...g.querySelectorAll('button span.flex-1')].map((s) => s.textContent ?? '')));
-  expect(groups.length).toBeGreaterThan(3);
-  for (const names of groups) expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
-  expect(groups[0]).toContain('Länder');
+  for (const g of ['contacts', 'articles', 'receipts']) {
+    await dlg.getByTestId('lookup-group').selectOption(g);
+    const names = (await nav.getByRole('tab').allTextContents()).map((t) => t.replace(/\d+$/, '').trim());
+    expect(names.length, g).toBeGreaterThan(2);
+    expect(names, g).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
+    expect(names, g).toContain('Länder');
+  }
 });
 
 test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-Spalte, Auswahl im Editor', async ({ page }) => {
@@ -1290,7 +1314,6 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   const dlg = page.getByTestId('lookup-dialog');
   await dlg.getByTestId('lookup-type-project.taskStatus').click();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(3);
-  await dlg.getByTestId('lookup-add').click();
   await dlg.getByTestId('lookup-new').fill('Review');
   await dlg.getByTestId('lookup-new-category').selectOption('in_progress');
   await dlg.getByTestId('lookup-new').press('Enter');

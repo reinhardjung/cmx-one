@@ -77,7 +77,7 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   // Abbrechen → verworfen, kein Eintrag in den Nachschlagetabellen
   await page.getByRole('button', { name: 'Abbrechen' }).click();
   await page.getByTestId('open-lookups').click();
-  await expect(page.getByTestId('lookup-values')).not.toContainText('Premium');
+  await expect(page.getByTestId('lookup-values').getByRole('textbox', { name: /^premium bearbeiten$/i })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Erneut und speichern → genau einmal vorhanden
   await field.getByRole('combobox').fill('premium ');
@@ -85,13 +85,13 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('open-lookups').click();
-  await expect(page.getByTestId('lookup-values').getByText('premium', { exact: true })).toHaveCount(1);
-  // Duplikat über die Verwaltung: sofort markiert und beim Anlegen abgewiesen
-  await page.getByTestId('lookup-add').click();
+  await expect(page.getByTestId('lookup-values').getByRole('textbox', { name: 'premium bearbeiten', exact: true })).toHaveCount(1);
+  // Duplikat über die Verwaltung (Original: Feld im Spaltenkopf): sofort markiert, Anlegen nicht möglich
   await page.getByTestId('lookup-new').fill('PREMIUM');
-  await expect(page.getByTestId('lookup-new-row')).toContainText('existiert bereits');
-  await page.getByTestId('lookup-new-row').getByLabel('Anlegen').click();
-  await expect(page.getByTestId('lookup-error')).toContainText('existiert bereits');
+  await expect(page.getByTestId('lookup-duplicate')).toContainText('existiert bereits');
+  await expect(page.getByTestId('lookup-save-new')).toHaveCount(0);
+  await page.getByTestId('lookup-new').press('Enter');
+  await expect(page.getByTestId('lookup-values').getByRole('textbox', { name: /^premium bearbeiten$/i })).toHaveCount(1);
 });
 
 test('J5 Datei: Drag-and-drop lädt sofort hoch und verknüpft; Fehler wird angezeigt', async ({ page }) => {

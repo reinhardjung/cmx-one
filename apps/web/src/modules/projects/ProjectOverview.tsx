@@ -165,8 +165,9 @@ export const projectOverview = (mod: string, reloadKey: unknown) => (d: Overview
   ...pick(d, 'recent'),
 ];
 export const taskOverview = (_mod: string, reloadKey: unknown) => (): OverviewTileDef[] => [
-  // G24: nur eine kompakte Kennzahlenleiste; „Anstehende Aufgaben“ gehört auf das Projekte-Dashboard
+  // Original CMX Projects: Kennzahlen und „Anstehende Aufgaben“ auch über Aufgaben, Kanban und Zeitleiste
   { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <TaskMetricLine reloadKey={reloadKey} /> },
+  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={_mod} /> },
 ];
 export const ticketOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
   { key: 'metrics', label: 'Kennzahlen', icon: BarChart3, render: () => <TicketMetrics reloadKey={reloadKey} /> },

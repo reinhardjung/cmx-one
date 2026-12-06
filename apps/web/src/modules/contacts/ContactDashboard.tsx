@@ -1,4 +1,5 @@
 import { contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
+import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -69,9 +70,7 @@ interface Data {
 
 /** Kontakt-Dashboard über der Kontaktliste – bezogen auf markierte, sonst gefilterte Kontakte (wie Altversion). */
 export const CONTACT_DASHBOARD_TILES = [{ key: 'events', label: 'Kontakttermine' }, { key: 'receipts', label: 'Belege' }, { key: 'infra', label: 'Infrastruktur' }];
-const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2', 'md:grid-cols-3'];
-export function ContactDashboard({ filters, selected, reloadKey, show = () => true }: { filters: Record<string, string>; selected: string[]; reloadKey: unknown; show?: (key: string) => boolean }) {
-  const visibleCount = CONTACT_DASHBOARD_TILES.filter((t) => show(t.key)).length;
+export function ContactDashboard({ filters, selected, reloadKey, show = () => true, hide }: { filters: Record<string, string>; selected: string[]; reloadKey: unknown; show?: (key: string) => boolean; hide?: (key: string) => void }) {
   const { api } = useApp();
   const fmt = useFormat();
   const [data, setData] = useState<Data | null>(null);
@@ -115,9 +114,9 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   const scopeText = selected.length ? `${selected.length} markierte Kontakte` : Object.keys(filters).length ? 'Gefilterte Kontakte' : 'Alle Kontakte';
 
   return (
-    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Kontakt-Dashboard" data-testid="contact-dashboard">
+    <OverviewStrip label="Kontakt-Dashboard" testId="contact-dashboard">
       {show('events') ? (
-      <Tile title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
+      <Tile onHide={hide ? () => hide('events') : undefined} title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
         {state('Kontakttermine werden geladen …', 'Keine Kontakttermine vorhanden.', events.length) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {events.map((e) => (
@@ -137,7 +136,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('receipts') ? (
-      <Tile title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
+      <Tile onHide={hide ? () => hide('receipts') : undefined} title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
         {state('Belege werden geladen …', 'Keine zugeordneten Belege vorhanden.', data?.receipts.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {data!.receipts.slice(0, 6).map((r) => {
@@ -163,7 +162,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('infra') ? (
-      <Tile title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
+      <Tile onHide={hide ? () => hide('infra') : undefined} title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
         {state('Infrastruktur wird geladen …', 'Keine zugeordnete Infrastruktur vorhanden.', (data?.servers.length ?? 0) + (data?.instances.length ?? 0)) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {[...data!.servers.map((s) => ({ id: s.id, kind: 'Server' as const, name: s.name, sub: s.hostname, contactId: s.contactId, path: `servers/${s.id}` })), ...data!.instances.map((s) => ({ id: s.id, kind: 'Instanz' as const, name: s.name, sub: s.domain, contactId: s.contactId, path: `instances/${s.id}` }))]
@@ -187,22 +186,15 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
         )}
       </Tile>
       ) : null}
-    </section>
+    </OverviewStrip>
   );
 }
 
-function Tile({ title, icon: Icon, hint, testId, children }: { title: string; icon: typeof CalendarDays; hint?: string; testId: string; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
   return (
-    <div className="cmx-card p-4 min-w-0" data-testid={testId}>
-      <div className="flex items-center gap-2 mb-2">
-        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
-          <Icon size={16} />
-        </span>
-        <h2 className="font-semibold">{title}</h2>
-        {hint ? <span className="ml-auto text-xs text-[var(--muted)]">{hint}</span> : null}
-      </div>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
       {children}
-    </div>
+    </StripColumn>
   );
 }
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;

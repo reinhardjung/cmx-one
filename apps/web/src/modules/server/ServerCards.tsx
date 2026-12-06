@@ -1,0 +1,251 @@
+/**
+ * G32 Server-/Instanz-Editor: Überwachung nur lesend (Beszel bzw. Uptime Kuma, bis Phase 6 simuliert), Instanzen auf
+ * dem Server, Zugangsdaten, Tickets und SSH-Schlüssel („nur zugeordnete“ + „Schlüssel zuordnen“).
+ */
+import { formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SshPublicKey, type Ticket } from '@cmx/contracts';
+import { Activity, Button, Cpu, HardDrive, IconButton, KeyRound, Layers, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
+import type { ReactNode } from 'react';
+import { useApp, useCan } from '../../app/context';
+import { useLoad } from '../../app/hooks';
+import { href, navigate } from '../../app/router';
+import { listAll } from '../projects/boards';
+import { HEALTH } from './Server';
+
+const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)]">{children}</p>;
+
+function Meter({ label, value, icon: Icon, testId }: { label: string; value: number | null; icon: LucideIcon; testId: string }) {
+  const v = value == null ? null : Math.max(0, Math.min(100, Math.round(value)));
+  const tone = v == null ? 'bg-[var(--muted)]' : v >= 90 ? 'bg-[var(--danger)]' : v >= 70 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]';
+  return (
+    <div title={v == null ? 'Keine aktuelle Messung' : `${v} %`}>
+      <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+        <span className="inline-flex items-center gap-1.5">
+          <Icon size={13} aria-hidden />
+          {label}
+        </span>
+        <strong className="text-sm text-[var(--foreground)] tabular-nums" data-testid={testId}>
+          {v == null ? '—' : `${v} %`}
+        </strong>
+      </div>
+      <div className="mt-1.5 h-1.5 rounded-full bg-[var(--default)] overflow-hidden" role={v == null ? undefined : 'meter'} aria-label={v == null ? undefined : label} aria-valuenow={v ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+        <span className={`block h-full rounded-full ${tone}`} style={{ width: `${v ?? 0}%` }} />
+      </div>
+    </div>
+  );
+}
+const Dl = ({ items }: { items: [string, ReactNode, string][] }) => (
+  <dl className="grid gap-3 sm:grid-cols-2 mt-4 text-sm">
+    {items.map(([k, v, id]) => (
+      <div key={k}>
+        <dt className="text-xs text-[var(--muted)]">{k}</dt>
+        <dd className="font-medium tabular-nums" data-testid={id}>
+          {v}
+        </dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/** Monitoring (Beszel) – nur lesend */
+export function MonitoringCard({ serverId, reloadKey }: { serverId: string; reloadKey?: unknown }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const { value, status } = useLoad(() => api.monitoring.server(serverId), [api, serverId, reloadKey]);
+  return (
+    <SectionCard title="Monitoring" icon={Activity} actions={value?.simulated !== false ? <SimulatedBadge>Simuliert · Beszel-Anbindung folgt</SimulatedBadge> : null}>
+      <div data-testid="server-monitoring">
+        {status === 'error' ? (
+          <Empty>Überwachung derzeit nicht verfügbar.</Empty>
+        ) : !value ? (
+          <Empty>Wird geladen …</Empty>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Meter label="CPU" value={value.cpuPercent} icon={Cpu} testId="mon-cpu" />
+              <Meter label="RAM" value={value.ramPercent} icon={MemoryStick} testId="mon-ram" />
+              <Meter label="Festplatte" value={value.diskPercent} icon={HardDrive} testId="mon-disk" />
+            </div>
+            <Dl
+              items={[
+                ['Laufzeit (Uptime)', formatUptime(value.uptimeSeconds), 'mon-uptime'],
+                ['Zuletzt gemeldet', value.reportedAt ? fmt.dateTime(value.reportedAt) : 'Noch keine Meldung', 'mon-reported'],
+              ]}
+            />
+            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Beszel · Werte werden automatisch übernommen und sind hier nicht änderbar.</p>
+          </>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+/** Erreichbarkeit (Uptime Kuma) – nur lesend */
+export function ReachabilityCard({ instanceId }: { instanceId: string }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const { value, status } = useLoad(() => api.monitoring.instance(instanceId), [api, instanceId]);
+  const tone = value?.state === 'up' ? 'success' : value?.state === 'down' ? 'danger' : 'neutral';
+  return (
+    <SectionCard title="Erreichbarkeit" icon={Activity} actions={value?.simulated !== false ? <SimulatedBadge>Simuliert · Uptime-Kuma-Anbindung folgt</SimulatedBadge> : null}>
+      <div data-testid="instance-reachability">
+        {status === 'error' ? (
+          <Empty>Erreichbarkeit derzeit nicht verfügbar.</Empty>
+        ) : !value ? (
+          <Empty>Wird geladen …</Empty>
+        ) : (
+          <>
+            <span data-testid="reach-state">
+              <StatusChip tone={tone} dot>
+                {REACHABILITY_TEXT[value.state]}
+              </StatusChip>
+            </span>
+            <Dl
+              items={[
+                ['Antwortzeit', value.responseMs != null ? `${value.responseMs} ms` : '—', 'reach-response'],
+                ['Verfügbarkeit 24 h', value.uptimePercent24h != null ? `${value.uptimePercent24h.toLocaleString('de-CH')} %` : '—', 'reach-uptime'],
+                ['Zuletzt geprüft', value.checkedAt ? fmt.dateTime(value.checkedAt) : 'Noch keine Prüfung', 'reach-checked'],
+              ]}
+            />
+            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Uptime Kuma · nur lesend.</p>
+          </>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+/** Instanzen auf diesem Server */
+export function ServerInstancesCard({ serverId, mod }: { serverId: string; mod: string }) {
+  const { api } = useApp();
+  const can = useCan();
+  const { value } = useLoad(async () => (can('instances.read') ? (await listAll<Instance>(api.instances, {})).filter((i) => i.serverId === serverId) : null), [api, serverId]);
+  if (value === null) return null;
+  return (
+    <SectionCard title="Instanzen" icon={Layers}>
+      <div data-testid="server-instances">
+        {!value ? (
+          <Empty>Wird geladen …</Empty>
+        ) : value.length ? (
+          <ul className="divide-y divide-[var(--separator)] text-sm">
+            {value.map((i) => (
+              <li key={i.id} className="flex items-center gap-2 py-1.5 min-w-0">
+                <a className="font-medium truncate hover:text-[var(--accent)] hover:underline" href={href(`instances/${i.id}`, mod)}>
+                  {i.name}
+                </a>
+                <span className="text-xs text-[var(--muted)] truncate">{i.domain}</span>
+                <span className="ml-auto shrink-0">
+                  <StatusChip tone={HEALTH[i.status].tone}>{HEALTH[i.status].label}</StatusChip>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Keine Instanzen auf diesem Server.</Empty>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+/** Zugangsdaten des Servers bzw. der Instanz (nur Titel und Benutzer; Passwort nur auf der Seite Zugangsdaten) */
+export function LinkedCredentialsCard({ serverId, instanceId, mod }: { serverId?: string; instanceId?: string; mod: string }) {
+  const { api } = useApp();
+  const can = useCan();
+  const { value } = useLoad(async () => (can('credentials.read') ? (await listAll<Credential>(api.credentials, {})).filter((c) => (serverId ? c.serverId === serverId : c.instanceId === instanceId)) : null), [api, serverId, instanceId]);
+  if (value === null) return null;
+  return (
+    <SectionCard title="Zugangsdaten" icon={KeyRound}>
+      <div data-testid="linked-credentials">
+        {!value ? (
+          <Empty>Wird geladen …</Empty>
+        ) : value.length ? (
+          <ul className="divide-y divide-[var(--separator)] text-sm">
+            {value.map((c) => (
+              <li key={c.id} className="py-1.5 flex items-center gap-2 min-w-0">
+                <span className="font-medium truncate">{c.title}</span>
+                <span className="text-xs text-[var(--muted)] truncate">{c.username}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Keine Zugangsdaten hinterlegt.</Empty>
+        )}
+        <Button size="sm" variant="ghost" className="mt-2" onPress={() => navigate(href('credentials', mod === 'start' ? 'server' : mod))}>
+          Zur Seite Zugangsdaten
+        </Button>
+      </div>
+    </SectionCard>
+  );
+}
+
+/** Tickets zu diesem Server (Feld „Server“ im Ticket) */
+export function ServerTicketsCard({ serverId }: { serverId: string }) {
+  const { api } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const { value } = useLoad(async () => (can('tickets.read') ? (await listAll<Ticket>(api.tickets, {})).filter((t) => t.serverId === serverId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : null), [api, serverId]);
+  if (value === null) return null;
+  return (
+    <SectionCard title="Tickets" icon={TicketIcon}>
+      <div data-testid="server-tickets">
+        {!value ? (
+          <Empty>Wird geladen …</Empty>
+        ) : value.length ? (
+          <ul className="divide-y divide-[var(--separator)] text-sm">
+            {value.slice(0, 8).map((t) => (
+              <li key={t.id} className="py-1.5 flex items-center gap-2 min-w-0">
+                <a className="font-medium truncate hover:text-[var(--accent)] hover:underline" href={href(`tickets/${t.id}`, 'tickets')}>
+                  {t.number ? `${t.number} · ` : ''}
+                  {t.subject}
+                </a>
+                <span className="ml-auto text-xs text-[var(--muted)] shrink-0">
+                  {TICKET_STATUS_TEXT[t.status]} · {fmt.date(t.createdAt.slice(0, 10))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Keine Tickets zu diesem Server.</Empty>
+        )}
+        <Button size="sm" variant="ghost" className="mt-2" onPress={() => navigate(href('tickets/new', 'tickets', { server: serverId }))} isDisabled={!can('tickets.write')}>
+          Ticket zu diesem Server anlegen
+        </Button>
+      </div>
+    </SectionCard>
+  );
+}
+
+/** SSH-Schlüssel: nur zugeordnete anzeigen, „Schlüssel zuordnen“ statt Häkchenliste */
+export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPublicKey[]; value: string[]; onChange: (ids: string[]) => void; disabled: boolean }) {
+  const assigned = value.map((id) => keys.find((k) => k.id === id)).filter((k): k is SshPublicKey => !!k);
+  const free = keys.filter((k) => !value.includes(k.id));
+  return (
+    <SectionCard title="SSH-Schlüssel" icon={KeyRound}>
+      <div data-testid="server-sshkeys">
+        {assigned.length ? (
+          <ul className="divide-y divide-[var(--separator)] text-sm mb-3">
+            {assigned.map((k) => (
+              <li key={k.id} className="py-1.5 flex items-center gap-2 min-w-0" data-testid="sshkey-assigned">
+                <span className="font-medium truncate">{k.name}</span>
+                <span className="text-xs text-[var(--muted)]">{k.keyType}</span>
+                <span className="ml-auto" />
+                {!disabled ? <IconButton icon={Trash2} label={`${k.name} entfernen`} size="sm" variant="ghost" onPress={() => onChange(value.filter((x) => x !== k.id))} tooltip={false} /> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-[var(--muted)] mb-3">Noch keine Schlüssel zugeordnet.</p>
+        )}
+        {!disabled ? (
+          free.length ? (
+            <SelectField label="Schlüssel zuordnen" value={null} onChange={(id) => id && onChange([...value, id])} options={free.map((k) => ({ value: k.id, label: `${k.name} (${k.keyType})` }))} data-testid="sshkey-assign" />
+          ) : keys.length ? (
+            <p className="text-xs text-[var(--muted)]">Alle vorhandenen Schlüssel sind zugeordnet.</p>
+          ) : (
+            <p className="text-xs text-[var(--muted)]">Noch keine öffentlichen Schlüssel hinterlegt (Seite SSH-Schlüssel).</p>
+          )
+        ) : null}
+      </div>
+    </SectionCard>
+  );
+}

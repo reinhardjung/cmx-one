@@ -539,6 +539,8 @@ export const tickets: Ticket[] = [
     priority: 'high',
     contactId: ORG.eigener,
     projectId: null,
+    // G32: betrifft den Server „Staging“
+    serverId: sid(7, 5),
     fileIds: [],
     responsibleUserId: USER_ADMIN,
     timeSpentMinutes: 0,
@@ -552,6 +554,7 @@ export const tickets: Ticket[] = [
     priority: 'normal',
     contactId: ORG.bergwerk,
     projectId: PROJ.portal,
+    serverId: null,
     fileIds: [],
     responsibleUserId: USER_KIM,
     timeSpentMinutes: 45,

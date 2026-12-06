@@ -7,8 +7,11 @@ import {
   type BackupOverview,
   type BackupRetention,
   type BackupSettings,
+  type BackupBrowse,
+  type BackupEntry,
+  type BackupSnapshot,
 } from '@cmx/contracts';
-import { Archive, Button, Checkbox, ErrorState, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
+import { Archive, Button, Checkbox, Dialog, Download, ErrorState, FolderOpen, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { ADAPTER_KIND } from '../../adapters';
 import { useApp, useCan } from '../../app/context';
@@ -27,8 +30,11 @@ export function BackupPage() {
   const can = useCan();
   const fmt = useFormat();
   const manage = can('backup.manage');
+  // G01: Dateien aus einer Sicherung nur für die Administration
+  const admin = can('settings.manage');
   const { value, setValue, status, error, reload } = useLoad<BackupOverview>(() => api.backup.overview(), [api]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [browse, setBrowse] = useState<BackupSnapshot | null>(null);
   // laufende Aufträge alle 5 s nachladen
   const active = value?.jobs?.some((j) => j.state === 'queued' || j.state === 'running');
   useEffect(() => {
@@ -110,6 +116,7 @@ export function BackupPage() {
                   <th>Quelle</th>
                   <th>Grösse</th>
                   <th>Status</th>
+                  {admin ? <th className="sr-only">Durchsuchen</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -120,11 +127,20 @@ export function BackupPage() {
                       <td>{s.source}</td>
                       <td>{s.status === 'ok' ? `${formatBytes(s.sizeBytes)}${s.files ? ` · ${s.files.toLocaleString('de-CH')} Dateien` : ''}` : '–'}</td>
                       <td>{s.status === 'ok' ? <StatusChip tone="success">Erfolgreich</StatusChip> : <StatusChip tone="danger">Fehlgeschlagen</StatusChip>}</td>
+                      {admin ? (
+                        <td className="text-right">
+                          {s.status === 'ok' ? (
+                            <Button size="sm" variant="ghost" onPress={() => setBrowse(s)} data-testid="backup-browse">
+                              Dateien
+                            </Button>
+                          ) : null}
+                        </td>
+                      ) : null}
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={4} className="text-[var(--muted)]">
+                    <td colSpan={admin ? 5 : 4} className="text-[var(--muted)]">
                       Noch keine Sicherungen.
                     </td>
                   </tr>
@@ -135,6 +151,7 @@ export function BackupPage() {
           <p className="text-xs text-[var(--muted)]" data-testid="backup-restore-hint">
             Wiederherstellung auf dem Server: <code>deploy/cmx.sh kopia-runs</code> listet die Läufe, <code>deploy/cmx.sh kopia-restore &lt;Lauf|latest&gt;</code> ersetzt Datenbank und Dateiablage (auch auf einem neu installierten Server nach dem Verbinden).
           </p>
+          {browse ? <BackupBrowser snapshot={browse} onClose={() => setBrowse(null)} /> : null}
           {manage ? <BackupSettingsCard onConnect={() => void act('connect', 'Repository verbinden')} onSaved={() => void api.backup.overview().then(setValue, () => undefined)} connecting={busy === 'connect'} activeJob={!!active} /> : null}
         </>
       ) : null}
@@ -241,5 +258,133 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
         </div>
       </div>
     </SectionCard>
+  );
+}
+
+/** Auftrag bis zum Ende nachladen (der Sicherungsdienst arbeitet Aufträge im Abstand weniger Sekunden ab) */
+async function until<T extends { state: string }>(first: T, next: () => Promise<T>, alive: () => boolean): Promise<T> {
+  let cur = first;
+  for (let i = 0; i < 300 && alive() && (cur.state === 'queued' || cur.state === 'running'); i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    cur = await next();
+  }
+  return cur;
+}
+
+/**
+ * G01: Dateien einer Sicherung durchsuchen und einzeln herunterladen (nur Administration, protokolliert).
+ * Grössere Dateien bzw. ganze Bestände: vollständige Wiederherstellung über cmx.sh.
+ */
+function BackupBrowser({ snapshot, onClose }: { snapshot: BackupSnapshot; onClose: () => void }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [stack, setStack] = useState<BackupBrowse[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [fetching, setFetching] = useState<string | null>(null);
+  const cur = stack[stack.length - 1];
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    api.backup
+      .browse(snapshot.id)
+      .then((b) => until(b, () => api.backup.browseStatus(b.id), () => alive))
+      .then(
+        (b) => alive && (b.state === 'succeeded' ? setStack([b]) : setError(b.error ?? 'Die Auflistung ist fehlgeschlagen.')),
+        (e) => alive && setError(errorMessage(e)),
+      )
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [api, snapshot.id]);
+  const open = async (e: BackupEntry) => {
+    if (!cur) return;
+    setLoading(true);
+    setError('');
+    try {
+      const first = await api.backup.browse(snapshot.id, { requestId: cur.id, name: e.name });
+      const b = await until(first, () => api.backup.browseStatus(first.id), () => true);
+      if (b.state === 'succeeded') setStack((s) => [...s, b]);
+      else setError(b.error ?? 'Die Auflistung ist fehlgeschlagen.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+  const download = async (e: BackupEntry) => {
+    if (!cur) return;
+    setFetching(e.name);
+    setError('');
+    try {
+      const first = await api.backup.extract(cur.id, e.name);
+      const x = await until(first, () => api.backup.extractStatus(first.id), () => true);
+      if (x.state !== 'succeeded') throw new Error(x.error ?? 'Die Datei konnte nicht bereitgestellt werden.');
+      const blob = await api.backup.download(x.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = e.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      notify.success('Datei heruntergeladen', e.name);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setFetching(null);
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} title="Dateien der Sicherung" size="lg" testId="backup-browser" footer={<Button onPress={onClose}>Schliessen</Button>}>
+      <p className="text-sm text-[var(--muted)] mb-3">
+        {snapshot.source} · {fmt.dateTime(snapshot.at)} · einzelne Dateien bis 50 MB herunterladen. Ganze Bestände: <code>deploy/cmx.sh kopia-restore</code>.
+      </p>
+      <nav aria-label="Pfad" className="flex flex-wrap items-center gap-1 text-sm mb-2" data-testid="backup-path">
+        <button type="button" className="text-[var(--accent)] hover:underline disabled:text-[var(--foreground)]" disabled={stack.length <= 1} onClick={() => setStack((s) => s.slice(0, 1))}>
+          {snapshot.source}
+        </button>
+        {cur?.path.map((p, i) => (
+          <span key={i} className="inline-flex items-center gap-1">
+            <span className="text-[var(--muted)]">/</span>
+            <button type="button" className="text-[var(--accent)] hover:underline disabled:text-[var(--foreground)]" disabled={i === cur.path.length - 1} onClick={() => setStack((s) => s.slice(0, i + 2))}>
+              {p}
+            </button>
+          </span>
+        ))}
+      </nav>
+      {error ? (
+        <p role="alert" className="text-sm text-[var(--danger)] mb-2" data-testid="backup-browser-error">
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="text-sm text-[var(--muted)]">Der Sicherungsdienst liest die Sicherung …</p>
+      ) : cur ? (
+        <ul className="rounded-xl border border-[var(--border)] divide-y divide-[var(--separator)]" data-testid="backup-entries">
+          {cur.entries.map((e) => (
+            <li key={e.name} className="flex items-center gap-2 px-3 py-2 text-sm min-w-0" data-testid="backup-entry">
+              {e.kind === 'dir' ? <FolderOpen size={16} className="text-[var(--accent)] shrink-0" aria-hidden /> : <FileText size={16} className="text-[var(--muted)] shrink-0" aria-hidden />}
+              {e.kind === 'dir' ? (
+                <button type="button" className="font-medium truncate text-left hover:text-[var(--accent)] hover:underline" onClick={() => void open(e)}>
+                  {e.name}
+                </button>
+              ) : (
+                <span className="truncate">{e.name}</span>
+              )}
+              <span className="ml-auto text-xs text-[var(--muted)] tabular-nums shrink-0">{e.kind === 'file' ? formatBytes(e.sizeBytes) : ''}</span>
+              {e.kind === 'file' ? (
+                <Button size="sm" variant="ghost" icon={Download} onPress={() => void download(e)} isPending={fetching === e.name} isDisabled={!!fetching} data-testid="backup-download">
+                  Herunterladen
+                </Button>
+              ) : null}
+            </li>
+          ))}
+          {!cur.entries.length ? <li className="px-3 py-3 text-sm text-[var(--muted)]">Ordner ist leer.</li> : null}
+        </ul>
+      ) : null}
+    </Dialog>
   );
 }

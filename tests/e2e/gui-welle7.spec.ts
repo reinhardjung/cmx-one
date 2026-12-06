@@ -1,0 +1,152 @@
+import { expect, test } from '@playwright/test';
+import { boot, mockOnly, selectOption, waitList } from './helpers';
+
+/** GUI-Welle 7: Oberflächen für Integrationen mit Testdaten (G32 Server/Instanzen, G04 Video, G08 Display). */
+const STAGING = '00000000-0007-4000-8000-000000000005';
+
+test('G32 Server-Editor: Monitoring nur lesend, Instanzen, Zugangsdaten, Tickets, SSH-Schlüssel zuordnen', async ({ page }) => {
+  await boot(page, `servers/${STAGING}?module=server`);
+  const ed = page.getByTestId('server-editor');
+  await expect(ed).toBeVisible();
+  const mon = ed.getByTestId('server-monitoring');
+  await expect(mon.getByTestId('mon-ram')).toHaveText('94 %');
+  await expect(mon.getByTestId('mon-disk')).toHaveText('92 %');
+  await expect(mon.getByTestId('mon-cpu')).toHaveText(/^\d+ %$/);
+  await expect(mon.getByTestId('mon-reported')).not.toHaveText('Noch keine Meldung');
+  await expect(mon).toContainText('Quelle: Beszel');
+  await expect(ed.getByText('Simuliert · Beszel-Anbindung folgt')).toBeVisible();
+  await expect(ed.getByLabel(/RAM-Auslastung/)).toHaveCount(0);
+  await expect(ed.getByTestId('server-instances')).toContainText('Website Staging');
+  await expect(ed.getByTestId('server-tickets')).toContainText('Zertifikat läuft ab');
+  await expect(ed.getByTestId('linked-credentials')).toBeVisible();
+  // SSH-Schlüssel: nur zugeordnete anzeigen, „Schlüssel zuordnen“ statt Häkchenliste
+  const keys = ed.getByTestId('server-sshkeys');
+  await expect(keys.getByTestId('sshkey-assigned')).toHaveCount(1);
+  await expect(keys.getByRole('checkbox')).toHaveCount(0);
+  await keys.getByRole('button', { name: 'Testschlüssel entfernen' }).click();
+  await expect(keys).toContainText('Noch keine Schlüssel zugeordnet.');
+  await selectOption(page, 'sshkey-assign', 'Testschlüssel (ssh-ed25519)');
+  await expect(keys.getByTestId('sshkey-assigned')).toHaveCount(1);
+  await keys.getByRole('button', { name: 'Testschlüssel entfernen' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('server-sshkeys')).toContainText('Noch keine Schlüssel zugeordnet.');
+});
+
+test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlüssel ohne Doppelung, Hinweis unter dem Titel', async ({ page }) => {
+  await boot(page, 'instances?module=server');
+  await waitList(page);
+  await page.getByTestId('row').filter({ hasText: 'Website Staging' }).getByRole('link').first().click();
+  const reach = page.getByTestId('instance-reachability');
+  await expect(reach.getByTestId('reach-state')).toHaveText('Nicht erreichbar');
+  await expect(reach).toContainText('Quelle: Uptime Kuma');
+  await expect(page.getByTestId('linked-credentials')).toBeVisible();
+  // Ticket: Feld „Server“
+  await page.goto('/#/tickets?module=tickets');
+  await waitList(page);
+  await page.getByRole('link', { name: 'Zertifikat läuft ab' }).click();
+  await expect(page.getByTestId('field-server')).toContainText('Staging');
+  // SSH-Schlüssel-Seite: Titel und keine doppelte Schlüsselliste
+  await page.goto('/#/keys?module=server');
+  await expect(page.getByRole('heading', { level: 1, name: 'SSH-Schlüssel' })).toBeVisible();
+  await expect(page.getByText('Meine Public SSH Keys')).toHaveCount(0);
+  // Zugangsdaten: Hinweis unter dem Titel wie überall
+  await page.goto('/#/credentials?module=server');
+  await expect(page.getByTestId('credentials-info')).toHaveCount(0);
+  await expect(page.getByText(/Jeder Passwortabruf wird protokolliert/)).toBeVisible();
+});
+
+test('G04 Video: Live-Standbilder erneuert, Kameras, Aufnahmen mit Filter; nur Administration', async ({ page }) => {
+  await boot(page, 'nvr-live?module=video');
+  await expect(page.getByText('Testdaten · Frigate-Anbindung folgt')).toBeVisible();
+  const tiles = page.getByTestId('video-tile');
+  await expect(tiles).toHaveCount(4);
+  const still = tiles.first().getByTestId('video-still');
+  await expect(still).toHaveAttribute('data-loads', '1');
+  await expect(still).toHaveAttribute('data-loads', '2', { timeout: 8000 });
+  await expect(tiles.filter({ hasText: 'Garten' })).toContainText('Offline');
+  // kein Videostrom durch CMX
+  await expect(page.locator('video')).toHaveCount(0);
+  await page.goto('/#/nvr-cameras?module=video');
+  const rows = page.getByTestId('camera-row');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: 'Lager' }).getByTestId('camera-detect')).toHaveText('aus');
+  await expect(rows.filter({ hasText: 'Eingang' })).toContainText('Person');
+  await page.goto('/#/nvr-recordings?module=video');
+  await expect(page.getByTestId('video-event')).toHaveCount(8);
+  await selectOption(page, 'video-filter-camera', 'Eingang');
+  await expect(page.getByTestId('video-event')).toHaveCount(3);
+  await selectOption(page, 'video-filter-label', 'Fahrzeug');
+  await expect(page.getByTestId('video-event')).toHaveCount(1);
+  await expect(page.getByTestId('video-event')).toContainText('In Frigate abspielen');
+});
+
+test('G04/G08 für Mitglieder gesperrt', async ({ page }) => {
+  await boot(page, 'nvr-live?module=video', { role: 'member' });
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+  await page.goto('/#/displays?module=display');
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+});
+
+test('G08 Display: Kennzahlen, offline meldet sich, Gerätedaten, Bildschirm ein/aus', async ({ page }) => {
+  await boot(page, 'displays?module=display');
+  await expect(page.getByText('Testdaten · ScreenTinker-Anbindung folgt')).toBeVisible();
+  await expect(page.getByTestId('disp-total')).toContainText('4');
+  await expect(page.getByTestId('disp-online')).toContainText('3');
+  await expect(page.getByTestId('disp-offline')).toContainText('1');
+  const rows = page.getByTestId('display-row');
+  await expect(rows.filter({ hasText: 'Lager' })).toContainText('Offline');
+  // Offline → Benachrichtigung
+  await page.getByTestId('open-notifications').click();
+  await expect(page.getByText('Bildschirm offline: Lager').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Detail mit Gerätedaten; Befehl Bildschirm ein
+  await rows.filter({ hasText: 'Sitzungszimmer' }).getByRole('button', { name: 'Sitzungszimmer' }).click();
+  const dlg = page.getByTestId('display-detail');
+  await expect(dlg.getByTestId('display-Temperatur')).toHaveText('44 °C');
+  await expect(dlg.getByTestId('display-Bildschirm')).toHaveText('ausgeschaltet');
+  await expect(dlg.getByTestId('display-open')).toBeDisabled();
+  await dlg.getByTestId('display-cmd-power').click();
+  await expect(page.getByText('Bildschirm ein: Sitzungszimmer').first()).toBeVisible();
+  await expect(dlg.getByTestId('display-Bildschirm')).toHaveText('eingeschaltet');
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(rows.filter({ hasText: 'Sitzungszimmer' }).getByTestId('display-power')).toHaveText('ein');
+  // offline: keine Befehle
+  await rows.filter({ hasText: 'Lager' }).getByRole('button', { name: 'Lager' }).click();
+  await expect(dlg.getByTestId('display-cmd-reload')).toBeDisabled();
+});
+
+test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen (nur Administration)', async ({ page }) => {
+  mockOnly(); // Testserver ohne Sicherungsdienst; der Ablauf mit echtem Kopia ist im Servertest abgedeckt
+  await boot(page, 'backup?module=backup');
+  const box = page.getByTestId('backup-settings');
+  await box.getByTestId('backup-endpoint').fill('https://s3.example.ch');
+  await box.getByTestId('backup-bucket').fill('cmx-backup');
+  await box.getByTestId('backup-access-key').fill('AKIATEST');
+  await box.getByTestId('backup-secret').fill('geheimer-s3-schluessel');
+  await box.getByTestId('backup-password').fill('repo-passwort-123');
+  await box.getByTestId('backup-password2').fill('repo-passwort-123');
+  await box.getByTestId('backup-settings-save').click();
+  await expect(page.getByText('Sicherungseinstellungen gespeichert').last()).toBeVisible();
+  await box.getByTestId('backup-connect').click();
+  await expect(page.getByTestId('backup-job').first()).toContainText('Erfolgreich');
+  await page.getByTestId('backup-run').click();
+  const table = page.getByRole('table', { name: 'Sicherungen' });
+  await expect(table).toContainText('Dateiablage');
+  await table.getByRole('row').filter({ hasText: 'Dateiablage' }).getByTestId('backup-browse').click();
+  const dlg = page.getByTestId('backup-browser');
+  const entries = dlg.getByTestId('backup-entry');
+  await expect(entries).toHaveCount(2);
+  await dlg.getByRole('button', { name: 'objects' }).click();
+  await dlg.getByRole('button', { name: '3f' }).click();
+  await expect(dlg.getByTestId('backup-path')).toContainText('objects/3f');
+  const download = page.waitForEvent('download');
+  await entries.filter({ hasText: '3fa9c1e2.bin' }).getByTestId('backup-download').click();
+  const d = await download;
+  expect(d.suggestedFilename()).toBe('3fa9c1e2.bin');
+  await expect(page.getByText('Datei heruntergeladen').last()).toBeVisible();
+  // zurück zur Wurzel über den Pfad
+  await dlg.getByTestId('backup-path').getByRole('button', { name: 'Dateiablage' }).click();
+  await expect(entries).toHaveCount(2);
+});

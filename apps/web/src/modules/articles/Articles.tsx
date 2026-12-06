@@ -87,7 +87,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
-      above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} />}
+      above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} />}
       headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
     />
   );

@@ -4,6 +4,8 @@ import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, 
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
+import type { BackupBrowse, BackupExtract } from './backup';
+import type { DisplayCommand, DisplayConfig, DisplayScreen, InstanceReachability, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -490,6 +492,24 @@ export interface CmxApi {
     /** Bildadresse einer Kartenkachel (Web-Mercator z/x/y) */
     tileUrl(z: number, x: number, y: number): string;
   };
+  /** G32 Überwachung (Beszel/Uptime Kuma, bis Phase 6 simuliert) – nur lesend */
+  monitoring: {
+    server(id: Id): Promise<ServerMonitoring>;
+    instance(id: Id): Promise<InstanceReachability>;
+  };
+  /** G04 Video (Frigate, bis Phase 6 Testdaten) – nur Administration, Zugriffe protokolliert; kein Videostrom durch CMX */
+  video: {
+    config(): Promise<VideoConfig>;
+    cameras(): Promise<VideoCamera[]>;
+    snapshot(cameraId: string): Promise<VideoSnapshot>;
+    events(filter?: { cameraId?: string; label?: string }): Promise<VideoEvent[]>;
+  };
+  /** G08 Display (ScreenTinker, bis Phase 6 Testdaten) – Befehle nur Administration */
+  displays: {
+    config(): Promise<DisplayConfig>;
+    list(): Promise<DisplayScreen[]>;
+    command(id: string, command: DisplayCommand): Promise<DisplayScreen>;
+  };
   backup: {
     overview(): Promise<BackupOverview>;
     /** Sicherung einplanen (der Sicherungsdienst führt sie aus) */
@@ -501,5 +521,12 @@ export interface CmxApi {
     connect(): Promise<BackupOverview>;
     /** Stichprobenprüfung der Snapshots */
     verify(): Promise<BackupOverview>;
+    /** G01: Snapshot bzw. Unterordner einer früheren Auflistung durchsuchen (Auftrag an den Sicherungsdienst) */
+    browse(snapshotId: string, from?: { requestId: Id; name: string }): Promise<BackupBrowse>;
+    browseStatus(requestId: Id): Promise<BackupBrowse>;
+    /** G01: Datei aus einer Auflistung bereitstellen lassen, danach herunterladen (nur Administration, protokolliert) */
+    extract(requestId: Id, name: string): Promise<BackupExtract>;
+    extractStatus(id: Id): Promise<BackupExtract>;
+    download(id: Id): Promise<Blob>;
   };
 }

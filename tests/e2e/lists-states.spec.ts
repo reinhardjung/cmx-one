@@ -104,15 +104,22 @@ test('R15: Datumsformat systemweit und Dashboard-Konfiguration', async ({ page }
   await page.getByTestId('date-format').getByRole('button').first().click();
   await page.getByRole('option', { name: /JJJJ-MM-TT/ }).click();
   await page.getByTestId('settings-save').click();
+  await page.getByRole('tab', { name: /^Dateien/ }).click();
   await expect(page.getByTestId('tile-recentFiles')).toContainText('2026-10-26');
+  // Original „Dashboards konfigurieren“: Baum aller Dashboards, jede Änderung sofort gespeichert
   await page.getByTestId('open-dashboard-config').click();
-  await page.getByTestId('tiles-toggle-all').click();
-  await page.getByTestId('dashboard-config-save').click();
+  const cfg = page.getByTestId('dashboard-config');
+  await expect(cfg.getByRole('heading', { name: 'Dashboards konfigurieren' })).toBeVisible();
+  await cfg.getByTestId('tiles-toggle-all').click();
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
-  await page.getByTestId('open-dashboard-config').click();
-  await page.getByTestId('cfg-module-server').getByText('Server').click();
-  await page.getByTestId('dashboard-config-save').click();
   await expect(page.getByTestId('rail-server')).toHaveCount(0);
+  await cfg.getByTestId('tiles-toggle-all').click();
+  await expect(page.getByTestId('rail-server')).toBeVisible();
+  // Modul abwählen blendet es auch in der Navigation aus (R15)
+  await cfg.getByTestId('cfg-module-server').click();
+  await expect(page.getByTestId('rail-server')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dash-tab-general')).toBeVisible();
 });
 
 test('Tastatur: Sprunglink und Bedienung ohne Maus', async ({ page }) => {
@@ -141,9 +148,11 @@ test('Mobile: Navigation per Schublade', async ({ page }) => {
   await expect(page).toHaveURL(/module=business/);
 });
 
-test('Platzhalter erfinden keine Funktion', async ({ page }) => {
+test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04/G08 statt Platzhalter)', async ({ page }) => {
   await boot(page, 'nvr-live?module=video');
-  await expect(page.getByTestId('not-specified')).toContainText('noch nicht spezifiziert');
+  await expect(page.getByTestId('page-nvr-live')).toContainText('Testdaten · Frigate-Anbindung folgt');
+  await page.goto('/#/displays?module=display');
+  await expect(page.getByTestId('page-displays')).toContainText('Testdaten · ScreenTinker-Anbindung folgt');
 });
 
 test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {
@@ -162,7 +171,7 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     ['inventory?module=business', 'Zuletzt geändert'],
     ['payments?module=business', 'Bestand'],
     ['vault?module=files', 'Tresorstatus'],
-    ['keys?module=server', 'Meine Public SSH Keys'],
+    ['keys?module=server', 'Bestand'],
     ['contacts?module=start', 'Kontakttermine'],
     ['articles?module=business', 'Meistverkaufte Artikel'],
     ['receipts?module=business', 'Offene Rechnungen'],

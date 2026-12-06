@@ -5,7 +5,7 @@ import { boot, waitList } from './helpers';
 const TASK_1 = '00000000-000d-4000-8000-000000000001';
 const PROJ_WEBSITE = '00000000-0006-4000-8000-000000000004';
 
-test('G24: Aufgaben (auch Kanban) und Kalender zeigen nur eine kompakte Kennzahlenleiste', async ({ page }) => {
+test('Original statt G24: Aufgaben (auch Kanban) mit Kennzahlen und „Anstehende Aufgaben“ in der Übersichtsleiste, Kalender mit Kennzahlen', async ({ page }) => {
   await boot(page, 'tasks?module=projects');
   await waitList(page);
   const line = page.getByTestId('overview-metrics').getByTestId('metric-line');
@@ -13,9 +13,7 @@ test('G24: Aufgaben (auch Kanban) und Kalender zeigen nur eine kompakte Kennzahl
   await expect(page.getByTestId('m-open')).toHaveText('2');
   await expect(page.getByTestId('m-progress')).toHaveText('1');
   await expect(page.getByTestId('m-time')).toHaveText('2 h 30 min');
-  await expect(page.getByRole('heading', { name: 'Anstehende Aufgaben' })).toHaveCount(0);
-  // eine Zeile (nicht höher als eine Kartenzeile)
-  expect((await line.boundingBox())!.height).toBeLessThan(60);
+  await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Anstehende Aufgaben' })).toBeVisible();
   await page.getByTestId('tb-view-kanban').click();
   await expect(page.getByTestId('kanban')).toBeVisible();
   await expect(line).toBeVisible();

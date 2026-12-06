@@ -1,4 +1,5 @@
 import { contactListName, positionTotal, type Article, type Contact, type Receipt } from '@cmx/contracts';
+import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { formatMoney, Package, TrendingUp, Users } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -54,9 +55,7 @@ export function articleSales(receipts: Receipt[]): ArticleSales {
 }
 
 export const ARTICLE_DASHBOARD_TILES = [{ key: 'top-articles', label: 'Meistverkaufte Artikel' }, { key: 'top-customers', label: 'Kunden mit dem höchsten Artikelumsatz' }];
-const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2'];
-export function ArticleDashboard({ reloadKey, show = () => true }: { reloadKey: unknown; show?: (key: string) => boolean }) {
-  const visibleCount = ARTICLE_DASHBOARD_TILES.filter((t) => show(t.key)).length;
+export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloadKey: unknown; show?: (key: string) => boolean; hide?: (key: string) => void }) {
   const { api } = useApp();
   const [data, setData] = useState<{ sales: ArticleSales; articles: Article[]; contacts: Contact[] } | null>(null);
   const [error, setError] = useState('');
@@ -80,9 +79,9 @@ export function ArticleDashboard({ reloadKey, show = () => true }: { reloadKey: 
   const state = (loading: string, empty: string, n: number) =>
     error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null;
   return (
-    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Artikel-Dashboard" data-testid="article-dashboard">
+    <OverviewStrip label="Artikel-Dashboard" testId="article-dashboard">
       {show('top-articles') ? (
-      <Tile title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
+      <Tile onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
         {state('Verkäufe werden geladen …', 'Noch keine abgeschlossenen Artikelverkäufe vorhanden.', data?.sales.top.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.top.map((t, i) => (
@@ -101,7 +100,7 @@ export function ArticleDashboard({ reloadKey, show = () => true }: { reloadKey: 
       </Tile>
       ) : null}
       {show('top-customers') ? (
-      <Tile title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
+      <Tile onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
         {state('Kundenumsätze werden geladen …', 'Noch keine Artikelumsätze mit zugeordneten Kunden vorhanden.', data?.sales.customers.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.customers.map((c, i) => (
@@ -117,22 +116,15 @@ export function ArticleDashboard({ reloadKey, show = () => true }: { reloadKey: 
         )}
       </Tile>
       ) : null}
-    </section>
+    </OverviewStrip>
   );
 }
 
-function Tile({ title, icon: Icon, hint, testId, children }: { title: string; icon: typeof Users; hint?: string; testId: string; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
   return (
-    <div className="cmx-card p-4 min-w-0" data-testid={testId}>
-      <div className="flex items-center gap-2 mb-2">
-        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
-          <Icon size={16} />
-        </span>
-        <h2 className="font-semibold">{title}</h2>
-        {hint ? <span className="ml-auto text-xs text-[var(--muted)]">{hint}</span> : null}
-      </div>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
       {children}
-    </div>
+    </StripColumn>
   );
 }
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;

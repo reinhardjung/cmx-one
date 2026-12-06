@@ -1,5 +1,9 @@
 import { isApiError, type ListQuery, type ListResult, type ResourceService } from '@cmx/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { tileLabel } from '../modules/dashboard/registry';
+import { useDashboardConfig } from './dashboard-config';
+import { moduleByKey } from './nav';
+import { useRoute } from './router';
 
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden';
 
@@ -98,65 +102,31 @@ export function useDraftBaseline<T>(draft: T) {
   return { dirty: base !== null && JSON.stringify(draft) !== base, mark };
 }
 
-/**
- * Ein-/Ausblenden eines Listen-Dashboards (Altversion „Dashboard anzeigen/ausblenden“), je Browser gemerkt.
- * Speicher kann fehlen (privates Fenster) – dann gilt die Vorgabe „eingeblendet“.
- */
 export interface DashboardTile {
   key: string;
   label: string;
 }
 /**
- * Dashboard-Kacheln eines Moduls ein-/ausblenden (Menü am Symbol links vom Modulnamen).
- * Gemerkt je Browser; frühere Einstellung „Dashboard ausgeblendet“ wird übernommen.
+ * Übersicht über einer Liste (Original: ModuleOverview): Kacheln des aktuellen Bereichs im Dashboard-Baum
+ * `<modul>:<bereich>:<kachel>`; ausblendbar per × und über den Dialog „Dashboard konfigurieren“, gespeichert je
+ * Benutzerkonto. `module` ist der Listenschlüssel (Ersatz, falls die Route keinen Bereich nennt).
  */
 export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
-  const storageKey = `cmx.${module}.dashboardHidden`;
-  const [hidden, setHidden] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) return JSON.parse(raw) as string[];
-      return localStorage.getItem(`cmx.${module}.dashboard`) === '0' ? tiles.map((t) => t.key) : [];
-    } catch {
-      return [];
-    }
-  });
-  const store = useCallback(
-    (next: string[] | null) => {
-      try {
-        if (next === null) {
-          localStorage.removeItem(storageKey);
-          localStorage.removeItem(`cmx.${module}.dashboard`);
-        } else localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        /* nur Komfort */
-      }
-    },
-    [storageKey, module],
-  );
-  const toggle = useCallback(
-    (key: string) =>
-      setHidden((h) => {
-        const next = h.includes(key) ? h.filter((x) => x !== key) : [...h, key];
-        store(next);
-        return next;
-      }),
-    [store],
-  );
-  /** Alle Kacheln ein- bzw. ausblenden */
-  const setAll = useCallback(
-    (on: boolean) => {
-      const next = on ? [] : tiles.map((t) => t.key);
-      store(next);
-      setHidden(next);
-    },
-    [store, tiles],
-  );
-  /** Standard: alle Kacheln des Moduls sichtbar, gespeicherte Auswahl verwerfen */
-  const reset = useCallback(() => {
-    store(null);
-    setHidden([]);
-  }, [store]);
-  const show = useCallback((key: string) => !hidden.includes(key), [hidden]);
-  return { tiles, show, toggle, setAll, reset, any: tiles.some((t) => !hidden.includes(t.key)) };
+  const cfg = useDashboardConfig();
+  const route = useRoute();
+  const mod = moduleByKey(route.params.get('module')).key;
+  const area = route.segments[0] ?? module;
+  const scope = `${mod}:${area}`;
+  const sig = JSON.stringify(tiles);
+  const { register } = cfg;
+  useEffect(() => {
+    register([{ id: scope, parentId: mod, label: tileLabel(area), kind: 'module' }, ...tiles.map((t) => ({ id: `${scope}:${t.key}`, parentId: scope, label: t.label, kind: 'tile' as const }))]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [register, scope, mod, area, sig]);
+  const show = useCallback((key: string) => cfg.visible(`${scope}:${key}`), [cfg, scope]);
+  const hide = useCallback((key: string) => void cfg.setVisible([`${scope}:${key}`], false), [cfg, scope]);
+  const toggle = useCallback((key: string) => void cfg.setVisible([`${scope}:${key}`], !cfg.visible(`${scope}:${key}`)), [cfg, scope]);
+  const setAll = useCallback((on: boolean) => void cfg.setVisible(tiles.map((t) => `${scope}:${t.key}`), on), [cfg, scope, tiles]);
+  const reset = useCallback(() => void cfg.restore([scope, ...tiles.map((t) => `${scope}:${t.key}`)]), [cfg, scope, tiles]);
+  return { scope, tiles, show, hide, toggle, setAll, reset, any: tiles.some((t) => show(t.key)) };
 }

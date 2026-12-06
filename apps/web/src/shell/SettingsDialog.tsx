@@ -10,9 +10,11 @@ import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { MapSettingsPanel } from './MapSettingsPanel';
-import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState } from '@cmx/core';
+import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
+import { MODULES, moduleByKey } from '../app/nav';
+import { useRoute } from '../app/router';
 import { errorMessage } from '../app/hooks';
 
 const DATE_FORMATS: { value: DateFormat; label: string }[] = [
@@ -23,7 +25,48 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
 
 export type SettingsTab = 'general' | 'addressBooks' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'wordpress' | 'mailbox';
 
+const TAB_LABEL: Record<SettingsTab, string> = {
+  general: 'Allgemein',
+  addressBooks: 'Adressbücher',
+  contacts: 'Zusatzfelder Kontakte',
+  articles: 'Artikel',
+  banks: 'Banken',
+  receipts: 'Belege',
+  tickets: 'Tickets',
+  sms: 'SMS und Alarmierung',
+  wordpress: 'WordPress',
+  mailbox: 'Postfach',
+};
+const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
+/** Original CMX One: „Einstellungen · Modul“ – je Modul die passenden Bereiche; Start (gemeinsamer Einstieg) enthält alle. */
+const MODULE_TABS: Record<string, SettingsTab[]> = {
+  start: ALL_TABS,
+  business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'sms'],
+  tickets: ['tickets'],
+  server: ['wordpress', 'sms'],
+  shop: ['wordpress'],
+};
+/** Beschreibung je Modul (Original: AreaPanels) */
+const MODULE_TEXT: Record<string, string> = {
+  start: 'Der gemeinsame Einstieg mit Deiner Übersicht über die CMX-Arbeitsbereiche.',
+  business: 'Der Bereich für Kontakte, Artikel und Belege sowie die verbundenen Dateien, Projekte, Server und Instanzen.',
+  projects: 'Dein Projektbereich mit Zuständigkeiten, Fortschritt und Terminen.',
+  tickets: 'Der eigene Arbeitsbereich für Tickets.',
+  files: 'Deine gemeinsame Bibliothek für Dateien, Bilder und Videos.',
+  server: 'Dein Bereich für Server, Instanzen und wiederverwendbare Snippets.',
+  meeting: 'Der Arbeitsbereich für Besprechungen.',
+  backup: 'Der Bereich für Sicherungen. Die Einrichtung der Sicherungswerkzeuge gehört zu diesem Arbeitsbereich.',
+  video: 'Dein Video-Arbeitsbereich.',
+  display: 'Der Display-Arbeitsbereich.',
+  shop: 'Dein Shop mit den zugehörigen Websites.',
+};
+
 export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
+  const route = useRoute();
+  const mod = moduleByKey(route.params.get('module'));
+  const [showAll, setShowAll] = useState(false);
+  const own = MODULE_TABS[mod.key] ?? [];
+  const visibleTabs = showAll ? ALL_TABS : ALL_TABS.filter((t) => own.includes(t) || t === initialTab);
   const { settings, updateSettings } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -34,8 +77,13 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   const [saving, setSaving] = useState(false);
   const manage = can('settings.manage');
   useEffect(() => {
-    if (open && initialTab) setTab(initialTab);
+    if (!open) return;
+    setShowAll(false);
+    const first = initialTab ?? ALL_TABS.find((t) => (MODULE_TABS[mod.key] ?? []).includes(t));
+    if (first) setTab(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTab]);
+  const active = visibleTabs.includes(tab) ? tab : visibleTabs[0];
   useEffect(() => {
     if (open) {
       setDateFormat(settings.dateFormat);
@@ -47,11 +95,11 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
     <Dialog
       open={open}
       onClose={onClose}
-      title="Einstellungen"
+      title={`Einstellungen · ${showAll ? MODULES[0]!.label : mod.label}`}
       size="cover"
       testId="settings-dialog"
       footer={
-        tab === 'general' ? (
+        active === 'general' ? (
           <>
             <Button onPress={onClose}>Schliessen</Button>
             <Button
@@ -80,25 +128,23 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         )
       }
     >
-      <Tabs
-        label="Einstellungsbereiche"
-        selected={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'general', label: 'Allgemein' },
-          { key: 'addressBooks', label: 'Adressbücher' },
-          { key: 'contacts', label: 'Zusatzfelder Kontakte' },
-          { key: 'articles', label: 'Artikel' },
-          { key: 'banks', label: 'Banken' },
-          { key: 'receipts', label: 'Belege' },
-          { key: 'tickets', label: 'Tickets' },
-          { key: 'sms', label: 'SMS und Alarmierung' },
-          { key: 'wordpress', label: 'WordPress' },
-          { key: 'mailbox', label: 'Postfach' },
-        ]}
-      />
+      <p className="text-[13px] text-[var(--muted)] mb-3" data-testid="settings-context">
+        {MODULE_TEXT[showAll ? 'start' : mod.key] ?? `Der Arbeitsbereich ${mod.label}.`}
+      </p>
+      {visibleTabs.length ? (
+        <Tabs label="Einstellungsbereiche" selected={active!} onChange={setTab} tabs={visibleTabs.map((k) => ({ key: k, label: TAB_LABEL[k] }))} />
+      ) : (
+        <div className="rounded-xl border border-dashed border-[var(--border)] p-8 text-center" data-testid="settings-placeholder">
+          <Settings size={24} strokeWidth={1.5} className="mx-auto text-[var(--muted)]" aria-hidden />
+          <h3 className="mt-3 font-semibold">Einstellungen für {mod.label} sind noch nicht festgelegt.</h3>
+          <p className="mt-1 text-sm text-[var(--muted)]">Welche Einstellungen Du hier benötigst, legen wir gemeinsam fest. Allgemeine Einstellungen findest Du unter Start.</p>
+          <Button className="mt-4" variant="outline" onPress={() => (setShowAll(true), setTab('general'))} data-testid="settings-show-all">
+            Einstellungen von Start öffnen
+          </Button>
+        </div>
+      )}
       <div className="mt-4">
-        {tab === 'general' ? (
+        {active === 'general' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField label="Datumsformat (systemweit)" value={dateFormat} onChange={(v) => v && setDateFormat(v)} options={DATE_FORMATS} required isDisabled={!manage} data-testid="date-format" />
             <TextField label="Standardwährung (ISO)" value={currency} onChange={setCurrency} maxLength={3} disabled={!manage} />
@@ -122,22 +168,22 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               <MapSettingsPanel manage={manage} />
             </div>
           </div>
-        ) : tab === 'mailbox' ? (
+        ) : active === 'mailbox' ? (
           <MailboxPanel />
-        ) : tab === 'addressBooks' ? (
+        ) : active === 'addressBooks' ? (
           <AddressBooksPanel />
-        ) : tab === 'banks' ? (
+        ) : active === 'banks' ? (
           <BankAccountsManager compact />
-        ) : tab === 'receipts' ? (
+        ) : active === 'receipts' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="receipts" manage={manage} />
             <ReceiptPrintEditor manage={manage} />
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
           </div>
-        ) : tab === 'wordpress' ? (
+        ) : active === 'wordpress' ? (
           manage ? <VulnSettingsPanel /> : <p className="text-sm text-[var(--muted)]">Nur für die Administration.</p>
-        ) : tab === 'sms' ? (
+        ) : active === 'sms' ? (
           manage ? (
             <div className="space-y-6">
               <SmsSettingsPanel />
@@ -148,15 +194,15 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           ) : (
             <ForbiddenState what="die SMS- und Alarm-Einstellungen" />
           )
-        ) : tab === 'tickets' ? (
+        ) : active === 'tickets' ? (
           manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />
-        ) : tab === 'articles' ? (
+        ) : active === 'articles' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="articles" manage={manage} />
             {manage ? <CustomFieldsEditor module="articles" key="articles" /> : <ForbiddenState what="die Verwaltung der Zusatzfelder" />}
           </div>
-        ) : manage ? (
-          <CustomFieldsEditor module={tab} key={tab} />
+        ) : !active ? null : manage ? (
+          <CustomFieldsEditor module="contacts" key="contacts" />
         ) : (
           <ForbiddenState what="die Verwaltung der Zusatzfelder" />
         )}

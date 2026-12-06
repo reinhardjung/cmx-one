@@ -1,4 +1,5 @@
 import { contactListName, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
+import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -38,9 +39,7 @@ export function markPaidInput(r: Receipt) {
 }
 
 export const RECEIPT_DASHBOARD_TILES = [{ key: 'recent', label: 'Zuletzt bearbeitete Belege' }, { key: 'unpaid', label: 'Offene Rechnungen' }];
-const COLS = ['', 'md:grid-cols-1', 'md:grid-cols-2'];
-export function ReceiptDashboard({ reloadKey, reload, show = () => true }: { reloadKey: unknown; reload: () => void; show?: (key: string) => boolean }) {
-  const visibleCount = RECEIPT_DASHBOARD_TILES.filter((t) => show(t.key)).length;
+export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }: { reloadKey: unknown; reload: () => void; show?: (key: string) => boolean; hide?: (key: string) => void }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -69,9 +68,9 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true }: { rel
   const open = (r: Receipt) => navigate(href(`receipts/${r.id}`, 'business'));
 
   return (
-    <section className={`grid gap-4 mb-4 ${COLS[visibleCount]}`} aria-label="Beleg-Dashboard" data-testid="receipt-dashboard">
+    <OverviewStrip label="Beleg-Dashboard" testId="receipt-dashboard">
       {show('recent') ? (
-      <Tile title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
+      <Tile onHide={hide ? () => hide('recent') : undefined} title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
         {state('Belege werden geladen …', 'Noch keine Belege vorhanden.', ov?.recent.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.recent.map((r) => (
@@ -88,7 +87,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true }: { rel
       </Tile>
       ) : null}
       {show('unpaid') ? (
-      <Tile title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
+      <Tile onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
         {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.unpaid.map((r) => (
@@ -133,22 +132,15 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true }: { rel
           }
         }}
       />
-    </section>
+    </OverviewStrip>
   );
 }
 
-function Tile({ title, icon: Icon, hint, testId, children }: { title: string; icon: typeof Clock; hint?: string; testId: string; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
   return (
-    <div className="cmx-card p-4 min-w-0" data-testid={testId}>
-      <div className="flex items-center gap-2 mb-2">
-        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
-          <Icon size={16} />
-        </span>
-        <h2 className="font-semibold">{title}</h2>
-        {hint ? <span className="ml-auto text-xs text-[var(--muted)]">{hint}</span> : null}
-      </div>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
       {children}
-    </div>
+    </StripColumn>
   );
 }
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-2">{children}</p>;

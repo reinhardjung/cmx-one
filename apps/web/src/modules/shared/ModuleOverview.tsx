@@ -1,5 +1,5 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
-import { Clock, Database, type LucideIcon, useFormat } from '@cmx/core';
+import { Clock, Database, type LucideIcon, useFormat, X } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useDashboardTiles, useLoad } from '../../app/hooks';
 import { DashboardMenu } from './DashboardMenu';
@@ -34,11 +34,11 @@ export function OverviewCard({ title, icon: Icon, hint, testId, children }: { ti
 /** G24: kompakte Kennzahlenleiste (eine Zeile) statt grosser Kacheln */
 export function MetricLine({ items }: { items: { label: string; value: ReactNode; testId?: string; tone?: 'danger' }[] }) {
   return (
-    <dl className="cmx-card px-4 py-2.5 flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm" data-testid="metric-line">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm" data-testid="metric-line">
       {items.map((m) => (
-        <div key={m.label} className="flex items-baseline gap-1.5 whitespace-nowrap">
-          <dt className="text-[var(--muted)]">{m.label}</dt>
-          <dd className={`font-semibold tabular-nums ${m.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={m.testId}>
+        <div key={m.label} className="flex flex-col">
+          <dt className="text-xs text-[var(--muted)]">{m.label}</dt>
+          <dd className={`text-xl font-semibold tabular-nums ${m.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={m.testId}>
             {m.value}
           </dd>
         </div>
@@ -48,36 +48,51 @@ export function MetricLine({ items }: { items: { label: string; value: ReactNode
 }
 
 /**
- * compact (G24): sichtbare Kacheln als schmale Zeilen ohne Kartenkopf (z. B. Kennzahlenleiste auf Aufgaben und
- * Kalender); ein-/ausblendbar bleibt alles über das Symbol links vom Modulnamen.
+ * Übersichtsleiste wie CMX One (ModuleOverview / Kontakt-Dashboard): eine Karte, darin die Kacheln als Spalten
+ * nebeneinander, jede mit Titel und × oben rechts.
  */
-export function useModuleOverview(module: string, tiles: OverviewTileDef[], opts: { compact?: boolean } = {}) {
+export function OverviewStrip({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
+  return (
+    <section className="cmx-card mb-4 p-4 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
+      {children}
+    </section>
+  );
+}
+export function StripColumn({ title, hint, testId, onHide, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; children: ReactNode }) {
+  return (
+    <div className="relative min-w-0 pr-10" data-testid={testId}>
+      <h2 className="text-base font-semibold mb-1">{title}</h2>
+      {hint ? <p className="text-xs text-[var(--muted)] mb-2">{hint}</p> : <div className="mb-2" />}
+      {children}
+      {onHide ? (
+        <button
+          type="button"
+          aria-label={`Kachel ${title} ausblenden`}
+          title="Kachel ausblenden"
+          onClick={onHide}
+          className="absolute top-0 right-0 size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
+        >
+          <X size={14} aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Übersicht über der Liste: sichtbare Kacheln in der Übersichtsleiste; Symbol links vom Modulnamen öffnet die Konfiguration. */
+export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opts: { compact?: boolean } = {}) {
   const d = useDashboardTiles(module, tiles.map((t) => ({ key: t.key, label: t.label })));
   const visible = tiles.filter((t) => d.show(t.key));
-  if (opts.compact)
-    return {
-      menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
-      view: visible.length ? (
-        <section className="mb-4 space-y-2" aria-label="Modulübersicht" data-testid="module-overview">
-          {visible.map((t) => (
-            <div key={t.key} data-testid={`overview-${t.key}`}>
-              <h2 className="sr-only">{t.label}</h2>
-              {t.render()}
-            </div>
-          ))}
-        </section>
-      ) : null,
-    };
   return {
     menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
     view: visible.length ? (
-      <section className="grid gap-4 mb-4 md:grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]" aria-label="Modulübersicht" data-testid="module-overview">
+      <OverviewStrip label="Modulübersicht" testId="module-overview">
         {visible.map((t) => (
-          <OverviewCard key={t.key} title={t.label} icon={t.icon} hint={t.hint} testId={`overview-${t.key}`}>
+          <StripColumn key={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
             {t.render()}
-          </OverviewCard>
+          </StripColumn>
         ))}
-      </section>
+      </OverviewStrip>
     ) : null,
   };
 }
@@ -89,7 +104,7 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm t
 export function CountTile<T>({ service, filters, reloadKey, unit = 'Einträge' }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; unit?: string }) {
   const { value } = useLoad(() => service.list({ page: 1, pageSize: 1, filters }), [service, JSON.stringify(filters ?? {}), reloadKey]);
   return (
-    <p className="text-3xl font-semibold tabular-nums" data-testid="overview-count-value">
+    <p className="text-2xl font-semibold tabular-nums" data-testid="overview-count-value">
       {value ? value.total : '…'} <span className="text-sm font-normal text-[var(--muted)]">{unit}</span>
     </p>
   );

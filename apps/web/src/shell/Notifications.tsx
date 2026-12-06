@@ -27,7 +27,7 @@ export function Notifications() {
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
       <Popover.Trigger>
-        <IconButton icon={Bell} label={unread ? `Benachrichtigungen (${unread} ungelesen)` : 'Benachrichtigungen'} badge={unread} onPress={() => setOpen(true)} data-testid="open-notifications" />
+        <IconButton icon={Bell} label={unread ? `Benachrichtigungen (${unread} ungelesen)` : 'Benachrichtigungen'} badge={unread} onPress={() => (setOpen(true), void load())} data-testid="open-notifications" />
       </Popover.Trigger>
       <Popover.Content placement="bottom end" className="w-[min(360px,92vw)]">
         <Popover.Dialog aria-label="Benachrichtigungen" className="p-0">

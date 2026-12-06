@@ -1,5 +1,5 @@
 import type { Credential, CredentialInput, Instance, Server } from '@cmx/contracts';
-import { Button, Checkbox, Copy, Dialog, Eye, EyeOff, FormGrid, IconButton, notify, NumberField, SelectField, ShieldCheck, TextArea, TextField, type ColumnDef } from '@cmx/core';
+import { Button, Checkbox, Copy, Dialog, Eye, EyeOff, FormGrid, IconButton, notify, NumberField, SelectField, TextArea, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
@@ -51,10 +51,6 @@ export function CredentialsPage() {
   ];
   return (
     <>
-      <div className="cmx-card p-4 mb-4 flex items-start gap-3 text-sm" data-testid="credentials-info">
-        <ShieldCheck size={18} className="mt-0.5 text-[var(--accent)]" aria-hidden />
-        <p className="text-[var(--muted)]">Zugangsdaten werden verschlüsselt gespeichert. Sichtbar für Besitzer, Administratoren und gezielt freigegebene Personen. Jeder Abruf eines Passworts wird protokolliert.</p>
-      </div>
       <ResourceListPage<Credential>
         listKey="credentials"
         pageKey="credentials"

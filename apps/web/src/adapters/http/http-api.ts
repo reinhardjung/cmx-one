@@ -439,6 +439,21 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       locate: (a) => call('GET', `/geo/locate?${new URLSearchParams({ street: a.street, houseNumber: a.houseNumber, postalCode: a.postalCode, city: a.city, countryCode: a.countryCode }).toString()}`),
       tileUrl: (z, x, y) => `${BASE}/geo/tiles/${z}/${x}/${y}`,
     },
+    monitoring: {
+      server: (id) => call('GET', `/monitoring/servers/${encodeURIComponent(id)}`),
+      instance: (id) => call('GET', `/monitoring/instances/${encodeURIComponent(id)}`),
+    },
+    video: {
+      config: () => call('GET', '/video/config'),
+      cameras: () => call('GET', '/video/cameras'),
+      snapshot: (id) => call('GET', `/video/cameras/${encodeURIComponent(id)}/snapshot`),
+      events: (f = {}) => call('GET', `/video/events?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`),
+    },
+    displays: {
+      config: () => call('GET', '/displays/config'),
+      list: () => call('GET', '/displays'),
+      command: (id, command) => call('POST', `/displays/${encodeURIComponent(id)}/command`, { command }),
+    },
     backup: {
       overview: () => call('GET', '/backup'),
       runNow: () => call('POST', '/backup/run'),
@@ -446,6 +461,20 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/backup/settings', input),
       connect: () => call('POST', '/backup/connect'),
       verify: () => call('POST', '/backup/verify'),
+      browse: (snapshotId, from) => call('POST', '/backup/browse', { snapshotId, from }),
+      browseStatus: (id) => call('GET', `/backup/browse/${encodeURIComponent(id)}`),
+      extract: (requestId, name) => call('POST', '/backup/extract', { requestId, name }),
+      extractStatus: (id) => call('GET', `/backup/extract/${encodeURIComponent(id)}`),
+      download: async (id) => {
+        let res: Response;
+        try {
+          res = await doFetch(`${BASE}/backup/extract/${encodeURIComponent(id)}/download`, { credentials: 'same-origin' });
+        } catch {
+          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+        }
+        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+        return res.blob();
+      },
     },
   };
 }

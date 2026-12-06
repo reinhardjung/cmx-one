@@ -6,7 +6,7 @@ import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
 import { MODULES, moduleByKey, PAGE_TEXT, type ModuleDef } from '../app/nav';
 import { href, navigate, useRoute } from '../app/router';
-import { DashboardConfigDialog } from './DashboardConfigDialog';
+import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
 import { GlobalSearch } from './GlobalSearch';
 import { HeaderWeather } from './HeaderWeather';
@@ -325,7 +325,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <GlobalSearch />
         </div>
         <div className="flex items-center gap-0.5 md:gap-1 shrink-0">
-          <IconButton icon={SlidersHorizontal} label="Dashboard und Module konfigurieren" onPress={() => setDialog('dashboard')} data-testid="open-dashboard-config" />
+          <IconButton icon={SlidersHorizontal} label="Dashboards konfigurieren" onPress={() => setDialog('dashboard')} data-testid="open-dashboard-config" />
           {ADAPTER_KIND === 'mock' ? (
             <button
               type="button"
@@ -395,7 +395,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} initialTab={settingsTab} />
       <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} initialType={lookupType} />
-      <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} />
+      <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} central testId="dashboard-config" />
       {ADAPTER_KIND === 'mock' ? <MockControlsDialog open={dialog === 'mock'} onClose={() => setDialog(null)} /> : null}
     </div>
   );

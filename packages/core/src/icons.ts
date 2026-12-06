@@ -4,6 +4,12 @@
  */
 export {
   Activity,
+  Wifi,
+  WifiOff,
+  CircleAlert,
+  Layers,
+  MemoryStick,
+  MessagesSquare,
   AlertTriangle,
   Archive,
   Paperclip,

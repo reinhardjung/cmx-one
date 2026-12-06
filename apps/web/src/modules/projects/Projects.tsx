@@ -1074,7 +1074,7 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
   const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
   // G28: Statuswechsel im gemeinsamen Verlauf (mit Antworten und internen Notizen)
@@ -1128,6 +1128,8 @@ export function TicketEditor({ id }: { id: string }) {
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
               <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+              {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
+              <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
               <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             </div>
           </SectionCard>
@@ -1219,4 +1221,13 @@ export function SupportOverview() {
       {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );
+}
+
+/** G32: Server eines Tickets (nur mit Leserecht auf Server) */
+function TicketServerField({ value, onChange, disabled }: { value: string | null; onChange: (v: string | null) => void; disabled: boolean }) {
+  const { api } = useApp();
+  const can = useCan();
+  const { value: servers } = useLoad(async () => (can('servers.read') ? (await api.servers.list({ page: 1, pageSize: 500 })).items : []), [api]);
+  if (!can('servers.read')) return null;
+  return <SelectField label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
 }

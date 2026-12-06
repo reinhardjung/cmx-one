@@ -1,13 +1,11 @@
 import { parsePublicSshKey, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   Button,
-  Checkbox,
   Copy,
   Dialog,
   EditorHeader,
   ErrorState,
   Eye,
-  KeyRound,
   FileDrop,
   ForbiddenState,
   FormGrid,
@@ -18,7 +16,6 @@ import {
   PageHeader,
   SectionCard,
   SelectField,
-  ServerCog,
   SimulatedBadge,
   StatusChip,
   TextArea,
@@ -30,10 +27,11 @@ import {
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
+import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, useContactOptions, UserField } from '../shared/fields';
-import { useModuleOverview } from '../shared/ModuleOverview';
+import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
+import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { AiCard } from '../shared/AiCard';
@@ -131,12 +129,10 @@ export function ServerEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
-          <SectionCard title="Monitoring" actions={<SimulatedBadge />}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <NumberField label="RAM-Auslastung (%)" value={d.ramUsagePercent} onChange={(v) => set({ ramUsagePercent: v })} disabled={ro} hint="Wird später automatisch aus der Überwachung übernommen." />
-              <NumberField label="Festplatten-Auslastung (%)" value={d.diskUsagePercent} onChange={(v) => set({ diskUsagePercent: v })} disabled={ro} />
-            </div>
-          </SectionCard>
+          {/* G32: Monitoring nur lesend (Beszel) */}
+          {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
+          {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
+          {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
           <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
             <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: „Per SSH öffnen“ oben.</p>
             <div className="flex flex-wrap gap-2">
@@ -149,14 +145,8 @@ export function ServerEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
         <div className="space-y-4">
-          <SectionCard title="SSH-Schlüssel" icon={ServerCog}>
-            {keys.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine öffentlichen Schlüssel hinterlegt.</p> : null}
-            <div className="flex flex-col gap-2">
-              {keys.map((k) => (
-                <Checkbox key={k.id} label={`${k.name} (${k.keyType})`} checked={d.sshKeyIds.includes(k.id)} onChange={(v) => set({ sshKeyIds: v ? [...d.sshKeyIds, k.id] : d.sshKeyIds.filter((x) => x !== k.id) })} isDisabled={ro} />
-              ))}
-            </div>
-          </SectionCard>
+          <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />
+          {ed.record ? <LinkedCredentialsCard serverId={ed.record.id} mod={mod} /> : null}
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
@@ -255,6 +245,8 @@ export function InstanceEditor({ id }: { id: string }) {
           <p className="mt-3 text-xs text-[var(--muted)]">Hinweis: Die mandantenfähige WordPress-Provisionierung wurde ausdrücklich zurückgenommen (R10) und ist nicht Bestandteil.</p>
         </SectionCard>
         <div className="space-y-4">
+          {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
+          {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
@@ -375,7 +367,6 @@ export function SshKeysPage() {
   const [k, setK] = useState(0);
   const [view, setView] = useState<SshPublicKey | null>(null);
   const [err, setErr] = useState('');
-  const { value } = useLoad(() => api.sshKeys.list({ page: 1, pageSize: 200 }), [api, k]);
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'keyType', label: 'Typ', width: 140, render: (s) => s.keyType },
@@ -400,32 +391,11 @@ export function SshKeysPage() {
       }
     }
   };
-  // Modulübersicht wie CMX One: „Meine Public SSH Keys“ als ein-/ausblendbare Kachel
-  const keysOverview = useModuleOverview('sshkeys', [
-    {
-      key: 'keys',
-      label: 'Meine Public SSH Keys',
-      icon: KeyRound,
-      render: () =>
-        value?.items.length ? (
-          <ul className="space-y-2 text-sm">
-            {value.items.slice(0, 6).map((s) => (
-              <li key={s.id}>
-                <button type="button" className="font-medium hover:text-[var(--accent)] hover:underline text-left" onClick={() => setView(s)}>
-                  {s.name}
-                </button>
-                <span className="block text-xs text-[var(--muted)]">{s.keyType}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-[var(--muted)]">Noch keine Schlüssel.</p>
-        ),
-    },
-  ]);
+  // G32: Schlüssel nicht doppelt – die Liste darunter zeigt sie; Übersicht nur mit dem Bestand
+  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: setView }).filter((t) => t.key === 'count'));
   return (
     <div data-testid="page-keys">
-      <PageHeader title="Sicherheit" subtitle="Deine Public SSH Keys hochladen und bei Deinen Servern auswählen." iconSlot={keysOverview.menu} />
+      <PageHeader title="SSH-Schlüssel" subtitle="Deine Public SSH Keys hochladen und bei Deinen Servern zuordnen." iconSlot={keysOverview.menu} />
       {keysOverview.view}
       <div className="cmx-card p-5 mb-4">
         <div className="max-w-md">

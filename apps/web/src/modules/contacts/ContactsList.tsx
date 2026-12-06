@@ -110,7 +110,7 @@ export function ContactsList() {
       onNew={() => navigate(href('contacts/new', mod))}
       above={(ctx) => (
         <>
-          {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} /> : null}
+          {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} /> : null}
         <div className="mb-3 -mt-2 flex flex-wrap items-center justify-between gap-2">
           <Tabs
             label="Kontaktart"

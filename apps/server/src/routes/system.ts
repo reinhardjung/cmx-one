@@ -346,8 +346,9 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         if (!['light', 'dark', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
         await tx.query('INSERT INTO user_preference (user_id, theme) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme', [uid, b.theme]);
       }
-      const keyList = (v: unknown) => {
-        if (!Array.isArray(v) || v.length > 200 || v.some((x) => typeof x !== 'string' || !KEY_RE.test(x))) throw new ApiError('validation', 'Ungültige Liste.');
+      // Kacheln: hierarchische Schlüssel des Dashboard-Baums (Original CMX One: ~280 feste Einträge plus Datensatz-Karten)
+      const keyList = (v: unknown, max = 200) => {
+        if (!Array.isArray(v) || v.length > max || v.some((x) => typeof x !== 'string' || !KEY_RE.test(x))) throw new ApiError('validation', 'Ungültige Liste.');
         return [...new Set(v as string[])];
       };
       if (b.hiddenModules !== undefined) {
@@ -356,7 +357,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const k of keys) await tx.query('INSERT INTO user_hidden_module (user_id, module_key) VALUES ($1, $2)', [uid, k]);
       }
       if (b.hiddenTiles !== undefined) {
-        const keys = keyList(b.hiddenTiles);
+        const keys = keyList(b.hiddenTiles, 2000);
         await tx.query('DELETE FROM user_hidden_tile WHERE user_id = $1', [uid]);
         for (const k of keys) await tx.query('INSERT INTO user_hidden_tile (user_id, tile_key) VALUES ($1, $2)', [uid, k]);
       }

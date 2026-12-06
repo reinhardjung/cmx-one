@@ -128,3 +128,36 @@ export function backupSafeError(text: string, secrets: string[] = []): string {
     .trim()
     .slice(0, 500);
 }
+
+/* ------------------------------------------------------------------------------- G01 einzelne Dateien aus einer Sicherung */
+/**
+ * Durchsuchen und Herunterladen (nur Administration) über Aufträge an den Sicherungsdienst. Der Browser nennt nie
+ * Pfade: er wählt Einträge aus einer zuvor vom Dienst gelieferten Auflistung (Auftrags-ID + Name).
+ */
+export type BackupRequestState = 'queued' | 'running' | 'succeeded' | 'failed';
+export interface BackupEntry {
+  name: string;
+  kind: 'dir' | 'file';
+  sizeBytes: number;
+  modifiedAt: IsoDateTime | null;
+}
+export interface BackupBrowse {
+  id: Id;
+  snapshotId: string;
+  /** Pfad als Namen ab der Wurzel des Snapshots (Anzeige) */
+  path: string[];
+  state: BackupRequestState;
+  error: string | null;
+  entries: BackupEntry[];
+}
+export interface BackupExtract {
+  id: Id;
+  name: string;
+  state: BackupRequestState;
+  error: string | null;
+  sizeBytes: number | null;
+}
+/** Höchstgrösse einer einzeln herunterladbaren Datei (grössere: vollständige Wiederherstellung über cmx.sh) */
+export const BACKUP_EXTRACT_MAX_BYTES = 50 * 1024 * 1024;
+/** Eintragsname aus einer Auflistung: keine Pfadtrenner, keine Steuerzeichen, nicht „.“/„..“ */
+export const isBackupEntryName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 255 && v !== '.' && v !== '..' && !/[/\\\u0000-\u001f]/.test(v);

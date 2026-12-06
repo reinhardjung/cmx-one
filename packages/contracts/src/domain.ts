@@ -796,6 +796,8 @@ export interface Ticket extends RecordMeta {
   priority: Priority;
   contactId: Id | null;
   projectId: Id | null;
+  /** G32: betroffener Server (Server-Editor zeigt seine Tickets) */
+  serverId?: Id | null;
   fileIds: Id[];
   responsibleUserId: Id | null;
   /** G26: Summe der Zeiteinträge (nur lesend) */

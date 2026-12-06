@@ -7,6 +7,10 @@ import {
   backupEndpoint,
   backupReady,
   backupSettingsIssues,
+  BACKUP_EXTRACT_MAX_BYTES,
+  isBackupEntryName,
+  type BackupBrowse,
+  type BackupExtract,
   type BackupJob,
   type BackupJobKind,
   type BackupOverview,
@@ -20,7 +24,7 @@ import { encField } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { requirePerm } from '../engine/repo';
 import { isRecord } from '../engine/values';
-import type { Router } from '../http/http';
+import { RawResponse, type Router } from '../http/http';
 
 export const SECRET_AAD = ['backup_settings', 'secret_key', '1'] as const;
 export const PASSWORD_AAD = ['backup_settings', 'repo_password', '1'] as const;
@@ -167,4 +171,91 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
   enqueue('backup', 'Sicherung');
   enqueue('connect', 'Repository verbinden/erstellen');
   enqueue('verify', 'Prüfung');
+
+  /* ---------------------------------------------------------------- G01 einzelne Dateien aus einer Sicherung */
+  // Nur Administration (settings.manage; Mitglieder haben backup.manage). Der Browser nennt nur Snapshot bzw. Auftrag + Eintragsname aus einer Auflistung.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const reqId = (v: unknown) => {
+    if (typeof v !== 'string' || !UUID.test(v)) throw new ApiError('not_found', 'Auftrag nicht gefunden.');
+    return v.toLowerCase();
+  };
+  /** eigener Auftrag (nur wer ihn angelegt hat, sieht Inhalte) */
+  const ownRequest = async (id: string, userId: string, kind: 'browse' | 'extract') => {
+    const row = (await db.query('SELECT * FROM backup_request WHERE id = $1 AND kind = $2 AND requested_by = $3', [id, kind, userId])).rows[0];
+    if (!row) throw new ApiError('not_found', 'Auftrag nicht gefunden oder abgelaufen.');
+    return row;
+  };
+  const browseDto = async (row: Record<string, unknown>): Promise<BackupBrowse> => ({
+    id: row.id as string,
+    snapshotId: row.snapshot_id as string,
+    path: (row.path as string[]) ?? [],
+    state: row.state as BackupBrowse['state'],
+    error: (row.error as string | null) ?? null,
+    entries:
+      row.state === 'succeeded'
+        ? (await db.query('SELECT name, kind, size_bytes, modified_at FROM backup_request_entry WHERE request_id = $1 ORDER BY position', [row.id])).rows.map((e) => ({ name: e.name, kind: e.kind, sizeBytes: Number(e.size_bytes), modifiedAt: e.modified_at ? new Date(e.modified_at).toISOString() : null }))
+        : [],
+  });
+  const extractDto = (row: Record<string, unknown>): BackupExtract => ({ id: row.id as string, name: (row.entry_name as string) ?? '', state: row.state as BackupExtract['state'], error: (row.error as string | null) ?? null, sizeBytes: row.size_bytes == null ? null : Number(row.size_bytes) });
+  /** Eintrag aus einer eigenen, erfolgreichen Auflistung */
+  const entryOf = async (b: Record<string, unknown>, userId: string) => {
+    const parent = await ownRequest(reqId(b.requestId), userId, 'browse');
+    if (parent.state !== 'succeeded') throw new ApiError('validation', 'Die Auflistung ist noch nicht fertig.');
+    if (!isBackupEntryName(b.name)) throw new ApiError('validation', 'Ungültiger Eintrag.');
+    const entry = (await db.query('SELECT * FROM backup_request_entry WHERE request_id = $1 AND name = $2', [parent.id, b.name])).rows[0];
+    if (!entry) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
+    return { parent, entry };
+  };
+
+  r.post('/api/v1/backup/browse', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet einen Snapshot.');
+    let snapshotId = typeof b.snapshotId === 'string' ? b.snapshotId : '';
+    let objectId: string | null = null;
+    let path: string[] = [];
+    if (isRecord(b.from)) {
+      const { parent, entry } = await entryOf(b.from, actor.user.id);
+      if (entry.kind !== 'dir') throw new ApiError('validation', 'Nur Ordner lassen sich öffnen.');
+      snapshotId = parent.snapshot_id;
+      objectId = entry.object_id;
+      path = [...(parent.path ?? []), entry.name];
+    }
+    if (!(await db.query('SELECT 1 FROM backup_snapshot WHERE id = $1', [snapshotId])).rowCount) throw new ApiError('not_found', 'Snapshot nicht gefunden.');
+    const id = randomUUID();
+    const row = (await db.query("INSERT INTO backup_request (id, kind, state, snapshot_id, object_id, path, requested_by) VALUES ($1, 'browse', 'queued', $2, $3, $4, $5) RETURNING *", [id, snapshotId, objectId, path, actor.user.id])).rows[0];
+    return browseDto(row);
+  });
+  r.get('/api/v1/backup/browse/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    return browseDto(await ownRequest(reqId(req.params.id), actor.user.id, 'browse'));
+  });
+  r.post('/api/v1/backup/extract', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet einen Eintrag.');
+    const { parent, entry } = await entryOf(b, actor.user.id);
+    if (entry.kind !== 'file') throw new ApiError('validation', 'Nur Dateien lassen sich herunterladen.');
+    if (Number(entry.size_bytes) > BACKUP_EXTRACT_MAX_BYTES) throw new ApiError('validation', `Die Datei ist grösser als ${BACKUP_EXTRACT_MAX_BYTES / 1024 / 1024} MB – bitte vollständig wiederherstellen (cmx.sh kopia-restore).`);
+    const id = randomUUID();
+    const row = (await db.query("INSERT INTO backup_request (id, kind, state, snapshot_id, parent_id, entry_name, object_id, path, requested_by) VALUES ($1, 'extract', 'queued', $2, $3, $4, $5, $6, $7) RETURNING *", [id, parent.snapshot_id, parent.id, entry.name, entry.object_id, [...(parent.path ?? []), entry.name], actor.user.id])).rows[0];
+    await audit(db, actor, 'backup', id, 'export', `Datei „${[...(parent.path ?? []), entry.name].join('/')}“ aus Sicherung ${parent.snapshot_id} angefordert`);
+    return extractDto(row);
+  });
+  r.get('/api/v1/backup/extract/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    return extractDto(await ownRequest(reqId(req.params.id), actor.user.id, 'extract'));
+  });
+  r.get('/api/v1/backup/extract/:id/download', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const row = await ownRequest(reqId(req.params.id), actor.user.id, 'extract');
+    if (row.state !== 'succeeded' || !row.content) throw new ApiError('validation', 'Die Datei ist noch nicht bereit.');
+    await audit(db, actor, 'backup', row.id, 'export', `Datei „${(row.path as string[]).join('/')}“ aus Sicherung heruntergeladen`);
+    return new RawResponse(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(row.entry_name)}`, 'Cache-Control': 'private, no-store', 'Content-Length': String(row.content.length), 'X-Content-Type-Options': 'nosniff' }, row.content);
+  });
 }
