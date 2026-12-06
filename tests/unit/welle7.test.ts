@@ -25,8 +25,8 @@ describe('Welle 7: simulierte Adapter (gleiche Werte in Mock, Server und Tests)'
     const now = new Date('2026-11-26T09:00:00Z');
     expect(simulatedVideoEvents(now)).toHaveLength(8);
     const cams = simulatedCameras(now);
-    expect(cams.find((c) => c.id === 'cam-lager')).toMatchObject({ detect: false, lastDetectionAt: null });
-    expect(cams.find((c) => c.id === 'cam-eingang')?.lastDetectionLabel).toBe('Person');
+    expect(cams.find((c) => c.id === 'lager')).toMatchObject({ detect: false, lastDetectionAt: null });
+    expect(cams.find((c) => c.id === 'eingang')?.lastDetectionLabel).toBe('Person');
     expect(simulatedDisplays(now).filter((d) => !d.online).map((d) => d.id)).toEqual(['scr-lager']);
     expect(frigateLink('', 'cameras/x')).toBe('');
     expect(frigateLink('https://nvr.example.ch/', '/cameras/x')).toBe('https://nvr.example.ch/cameras/x');

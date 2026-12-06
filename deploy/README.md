@@ -86,6 +86,22 @@ Weiterleitungen, Schreiben nur bedingt (If-Match). Konflikte entscheidet der Ben
 heisst „nimmt nicht mehr teil“. Serientermine und Einträge, die länger als 90 Tage zurückliegen, werden nicht
 übernommen; es werden keine Einladungen verschickt.
 
+## Video (Frigate)
+
+In `deploy/.env` eintragen, danach `deploy/cmx.sh up`:
+
+- `CMX_FRIGATE_URL`: entweder intern `http://frigate:5000` (ohne Anmeldung; nur wenn Frigate im selben Docker-Netz
+  läuft) oder die https-Adresse mit eingebauter Anmeldung (Port 8971) samt `CMX_FRIGATE_USER` und
+  `CMX_FRIGATE_PASSWORD(_FILE)` – in Frigate einen eigenen Benutzer mit Rolle „viewer“ anlegen.
+- `CMX_FRIGATE_PUBLIC_URL`: Adresse der Frigate-Oberfläche für „In Frigate öffnen“ (https). Leer: bei https-Anbindung
+  dieselbe Adresse, sonst keine Verweise.
+
+CMX liest nur: Kameraliste (`/api/config`), Zustand (`/api/stats`), Standbilder (`/api/<kamera>/latest.jpg`, alle
+5 Sekunden je sichtbarer Kamera) und die letzten 50 Ereignisse mit Vorschaubild. Kein Videostrom läuft durch CMX;
+Wiedergabe, Zonen, Erkennung und Aufbewahrung bleiben in Frigate. Nur die Administration sieht die Video-Seiten,
+Abrufe werden protokolliert. Kameranamen prüft CMX gegen die Frigate-Konfiguration, bevor sie in eine Adresse
+gelangen. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste („Frigate (Video)“).
+
 ## Überwachung (Beszel und Uptime Kuma)
 
 In `deploy/.env` die Ursprünge und Zugänge eintragen, danach `deploy/cmx.sh up`:

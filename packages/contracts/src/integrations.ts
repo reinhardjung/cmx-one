@@ -112,15 +112,16 @@ export function formatUptime(seconds: number | null): string {
 
 /* ------------------------------------------------------------------------------- G04 Video (Frigate) */
 export interface VideoConfig {
-  /** Frigate angebunden (Phase 6) */
+  /** Frigate angebunden (Phase 6, CMX_FRIGATE_URL) */
   configured: boolean;
-  /** Testdaten statt echter Kameras */
+  /** Testdaten statt echter Kameras (nur ausserhalb der Produktion ohne Anbindung) */
   simulated: boolean;
-  /** Basisadresse der Frigate-Oberfläche ('' = keine) – Wiedergabe und Einrichtung dort */
+  /** Basisadresse der Frigate-Oberfläche für den Browser ('' = keine) – Wiedergabe und Einrichtung dort */
   frigateUrl: string;
 }
 export type CameraState = 'online' | 'offline';
 export interface VideoCamera {
+  /** Frigate-Kameraname (gleichzeitig Kennung) */
   id: string;
   /** Frigate-Kameraname (für Verweise) */
   name: string;
@@ -130,7 +131,7 @@ export interface VideoCamera {
   lastDetectionAt: IsoDateTime | null;
   lastDetectionLabel: string | null;
 }
-export const VIDEO_EVENT_LABELS = ['Person', 'Fahrzeug', 'Tier'] as const;
+export const VIDEO_EVENT_LABELS = ['Person', 'Fahrzeug', 'Tier', 'Sonstiges'] as const;
 export type VideoEventLabel = (typeof VIDEO_EVENT_LABELS)[number];
 export interface VideoEvent {
   id: string;
@@ -147,6 +148,39 @@ export interface VideoSnapshot {
   /** Standbild als data:-Adresse */
   image: string;
 }
+/** Frigate-Objektklassen → Gruppen in CMX (alles andere: „Sonstiges“) */
+export const FRIGATE_LABEL_GROUPS: Record<Exclude<VideoEventLabel, 'Sonstiges'>, string[]> = {
+  Person: ['person', 'face'],
+  Fahrzeug: ['car', 'truck', 'bus', 'motorcycle', 'bicycle', 'boat', 'license_plate', 'van', 'vehicle'],
+  Tier: ['dog', 'cat', 'bird', 'horse', 'sheep', 'cow', 'bear', 'deer', 'fox', 'rabbit', 'raccoon', 'squirrel', 'animal'],
+};
+export function frigateLabelGroup(label: string): VideoEventLabel {
+  const l = label.toLowerCase();
+  for (const [g, list] of Object.entries(FRIGATE_LABEL_GROUPS)) if (list.includes(l)) return g as VideoEventLabel;
+  return 'Sonstiges';
+}
+/** Anzeigename einer Kamera aus dem Frigate-Namen (front_door → Front door) */
+export const frigateCameraLabel = (name: string) => {
+  const t = name.replace(/[_-]+/g, ' ').trim();
+  return t ? t[0]!.toUpperCase() + t.slice(1) : name;
+};
+/** Frigate-Kameranamen: Buchstaben, Ziffern, _ und - */
+export const FRIGATE_CAMERA_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Frigate-Ereigniskennungen, z. B. 1733480000.123456-ab12cd */
+export const FRIGATE_EVENT_RE = /^[A-Za-z0-9._-]{1,80}$/;
+/** Feste Fehlertexte der Frigate-Anbindung (nie Texte des fremden Dienstes) */
+export type FrigateError = 'denied' | 'unreachable' | 'timeout' | 'http_error' | 'invalid_response';
+export const FRIGATE_ERROR_TEXT: Record<FrigateError, string> = {
+  denied: 'Frigate hat die Anmeldung abgelehnt – Zugangsdaten prüfen.',
+  unreachable: 'Frigate ist nicht erreichbar.',
+  timeout: 'Frigate antwortet nicht (Zeitüberschreitung).',
+  http_error: 'Frigate meldet einen Fehler.',
+  invalid_response: 'Frigate liefert eine unerwartete Antwort (Version prüfen).',
+};
+/** Verweise in die Frigate-Oberfläche (0.14+): Live-Ansicht einer Kamera, Ereignis in „Explore“ */
+export const frigateCameraPath = (name: string) => `#${encodeURIComponent(name)}`;
+export const frigateEventPath = (id: string) => `explore?event_id=${encodeURIComponent(id)}`;
+
 /** Verweis in die Frigate-Oberfläche ('' ohne Adresse) */
 export const frigateLink = (base: string, path: string) => (base ? `${base.replace(/\/$/, '')}/${path.replace(/^\//, '')}` : '');
 
@@ -191,23 +225,23 @@ export function simulatedStill(label: string, at: Date, offline = false, seed = 
 }
 
 const CAMERAS: Omit<VideoCamera, 'lastDetectionAt' | 'lastDetectionLabel'>[] = [
-  { id: 'cam-eingang', name: 'eingang', label: 'Eingang', state: 'online', detect: true },
-  { id: 'cam-parkplatz', name: 'parkplatz', label: 'Parkplatz', state: 'online', detect: true },
-  { id: 'cam-lager', name: 'lager', label: 'Lager', state: 'online', detect: false },
-  { id: 'cam-garten', name: 'garten', label: 'Garten', state: 'offline', detect: true },
+  { id: 'eingang', name: 'eingang', label: 'Eingang', state: 'online', detect: true },
+  { id: 'parkplatz', name: 'parkplatz', label: 'Parkplatz', state: 'online', detect: true },
+  { id: 'lager', name: 'lager', label: 'Lager', state: 'online', detect: false },
+  { id: 'garten', name: 'garten', label: 'Garten', state: 'offline', detect: true },
 ];
 /** Testereignisse relativ zu `now` (die letzten 24 Stunden), neueste zuerst */
 export function simulatedVideoEvents(now: Date): VideoEvent[] {
   const out: VideoEvent[] = [];
   const plan: [string, VideoEventLabel, number, number][] = [
-    ['cam-eingang', 'Person', 12, 34],
-    ['cam-parkplatz', 'Fahrzeug', 47, 21],
-    ['cam-eingang', 'Person', 95, 58],
-    ['cam-garten', 'Tier', 180, 12],
-    ['cam-parkplatz', 'Person', 260, 40],
-    ['cam-eingang', 'Fahrzeug', 410, 18],
-    ['cam-parkplatz', 'Fahrzeug', 720, 26],
-    ['cam-garten', 'Person', 1100, 45],
+    ['eingang', 'Person', 12, 34],
+    ['parkplatz', 'Fahrzeug', 47, 21],
+    ['eingang', 'Person', 95, 58],
+    ['garten', 'Tier', 180, 12],
+    ['parkplatz', 'Person', 260, 40],
+    ['eingang', 'Fahrzeug', 410, 18],
+    ['parkplatz', 'Fahrzeug', 720, 26],
+    ['garten', 'Person', 1100, 45],
   ];
   for (const [i, [cam, label, minAgo, dur]] of plan.entries()) {
     const at = new Date(now.getTime() - minAgo * 60_000);

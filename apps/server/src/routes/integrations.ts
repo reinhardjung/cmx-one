@@ -1,8 +1,9 @@
 /**
  * Welle 7: Adapter für Integrationen (Anbindung Phase 6, ADR-07). Bis dahin:
  * - G32 Überwachung: Werte simuliert aus den Stammdaten (Beszel bzw. Uptime Kuma), nur lesend, mit Zeilenrecht.
- * - G04 Video und G08 Display: Testdaten nur ausserhalb der Produktion; in Produktion ehrlich „nicht angebunden“
- *   (leere Listen). Nur Administration; Video-Zugriffe und Display-Befehle werden protokolliert.
+ * - G04 Video: Frigate (Phase 6, CMX_FRIGATE_*), nur lesend; ohne Anbindung Testdaten nur ausserhalb der Produktion.
+ * - G08 Display: Testdaten nur ausserhalb der Produktion; in Produktion ehrlich „nicht angebunden“ (leere Listen).
+ * Nur Administration; Video-Zugriffe und Display-Befehle werden protokolliert.
  */
 import {
   ApiError,
@@ -24,7 +25,10 @@ import {
   type VideoCamera,
   type VideoConfig,
   type VideoEvent,
+  type VideoEventLabel,
   type VideoSnapshot,
+  FRIGATE_CAMERA_RE,
+  FRIGATE_ERROR_TEXT,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -33,6 +37,7 @@ import { getRecord, requirePerm } from '../engine/repo';
 import { instances, servers } from '../entities';
 import type { Router } from '../http/http';
 import { FRESH_SQL } from '../monitoring/poller';
+import { FrigateFailure, frigateClient } from '../video/frigate';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
@@ -78,20 +83,37 @@ export function registerIntegrationRoutes(r: Router, { db, config }: AppDeps): v
   });
 
   /* ------------------------------------------------------------------ G04 Video (Frigate) */
+  const fr = config.frigate ? frigateClient(config.frigate) : null;
+  const simVideo = simulate && !fr;
+  /** Frigate-Fehler → feste Meldung (nie Texte des fremden Dienstes) */
+  const live = async <T>(f: () => Promise<T>): Promise<T> => {
+    try {
+      return await f();
+    } catch (e) {
+      if (e instanceof FrigateFailure) throw new ApiError('unavailable', FRIGATE_ERROR_TEXT[e.code]);
+      throw e;
+    }
+  };
   r.get('/api/v1/video/config', async (req): Promise<VideoConfig> => {
     requirePerm(actorOf(req), 'settings.manage');
-    return { configured: false, simulated: simulate, frigateUrl: '' };
+    return { configured: !!fr, simulated: simVideo, frigateUrl: fr ? config.frigate!.publicUrl : '' };
   });
   r.get('/api/v1/video/cameras', async (req): Promise<VideoCamera[]> => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
-    await audit(db, actor, 'video', 'cameras', 'export', `Kameraübersicht abgerufen${simulate ? ' (simuliert)' : ''}`);
-    return simulate ? simulatedCameras(new Date()) : [];
+    await audit(db, actor, 'video', 'cameras', 'export', `Kameraübersicht abgerufen${simVideo ? ' (simuliert)' : ''}`);
+    if (fr) return live(() => fr.cameras());
+    return simVideo ? simulatedCameras(new Date()) : [];
   });
   r.get('/api/v1/video/cameras/:id/snapshot', async (req): Promise<VideoSnapshot> => {
     requirePerm(actorOf(req), 'settings.manage');
     const id = req.params.id ?? '';
-    const c = simulate && SLUG_RE.test(id) ? simulatedCameras(new Date()).find((x) => x.id === id) : undefined;
+    if (fr) {
+      const cam = await live(() => fr.camera(id));
+      if (!cam) throw new ApiError('not_found', 'Kamera nicht gefunden.');
+      return live(() => fr.snapshot(cam.name));
+    }
+    const c = simVideo && FRIGATE_CAMERA_RE.test(id) ? simulatedCameras(new Date()).find((x) => x.id === id) : undefined;
     if (!c) throw new ApiError('not_found', 'Kamera nicht gefunden.');
     const at = new Date();
     return { cameraId: c.id, at: at.toISOString(), image: simulatedStill(c.label, at, c.state === 'offline', c.id) };
@@ -101,9 +123,13 @@ export function registerIntegrationRoutes(r: Router, { db, config }: AppDeps): v
     requirePerm(actor, 'settings.manage');
     const cameraId = req.query.get('cameraId') ?? '';
     const label = req.query.get('label') ?? '';
-    if ((cameraId && !SLUG_RE.test(cameraId)) || (label && !(VIDEO_EVENT_LABELS as readonly string[]).includes(label))) throw new ApiError('validation', 'Ungültiger Filter.');
-    await audit(db, actor, 'video', 'events', 'export', `Aufnahmen abgerufen${simulate ? ' (simuliert)' : ''}`);
-    return simulate ? simulatedVideoEvents(new Date()).filter((e) => (!cameraId || e.cameraId === cameraId) && (!label || e.label === label)) : [];
+    if ((cameraId && !FRIGATE_CAMERA_RE.test(cameraId)) || (label && !(VIDEO_EVENT_LABELS as readonly string[]).includes(label))) throw new ApiError('validation', 'Ungültiger Filter.');
+    await audit(db, actor, 'video', 'events', 'export', `Aufnahmen abgerufen${simVideo ? ' (simuliert)' : ''}`);
+    if (fr) {
+      if (cameraId && !(await live(() => fr.camera(cameraId)))) throw new ApiError('validation', 'Ungültiger Filter.');
+      return live(() => fr.events({ camera: cameraId || undefined, group: (label || undefined) as VideoEventLabel | undefined }));
+    }
+    return simVideo ? simulatedVideoEvents(new Date()).filter((e) => (!cameraId || e.cameraId === cameraId) && (!label || e.label === label)) : [];
   });
 
   /* ------------------------------------------------------------------ G08 Display (ScreenTinker) */

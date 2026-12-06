@@ -38,10 +38,10 @@ describe('G04 Video', () => {
   it('nur Administration; Zugriffe protokolliert; Filter geprüft', async () => {
     const { api } = await setup();
     expect(await api.video.config()).toEqual({ configured: false, simulated: true, frigateUrl: '' });
-    expect((await api.video.cameras()).map((c) => c.id)).toEqual(['cam-eingang', 'cam-parkplatz', 'cam-lager', 'cam-garten']);
-    const snap = await api.video.snapshot('cam-eingang');
+    expect((await api.video.cameras()).map((c) => c.id)).toEqual(['eingang', 'parkplatz', 'lager', 'garten']);
+    const snap = await api.video.snapshot('eingang');
     expect(snap.image).toMatch(/^data:image\/svg\+xml;base64,/);
-    expect(await api.video.events({ cameraId: 'cam-eingang', label: 'Fahrzeug' })).toHaveLength(1);
+    expect(await api.video.events({ cameraId: 'eingang', label: 'Fahrzeug' })).toHaveLength(1);
     await expect(api.video.events({ label: '<script>' })).rejects.toMatchObject({ code: 'validation' });
     await expect(api.video.snapshot('../etc')).rejects.toMatchObject({ code: 'not_found' });
     const log = await api.audit('video', 'cameras');

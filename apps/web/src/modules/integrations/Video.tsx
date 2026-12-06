@@ -3,7 +3,7 @@
  * Live: Standbilder aller Kameras, alle 5 Sekunden erneuert; Kameras: Status und Erkennung; Aufnahmen: letzte
  * Ereignisse mit Vorschaubild. Kein Live-Video oder Clip-Streaming durch CMX. Nur Administration, Zugriffe protokolliert.
  */
-import { frigateLink, VIDEO_EVENT_LABELS, type VideoCamera, type VideoConfig, type VideoEvent } from '@cmx/contracts';
+import { frigateCameraPath, frigateEventPath, frigateLink, VIDEO_EVENT_LABELS, type VideoCamera, type VideoConfig, type VideoEvent } from '@cmx/contracts';
 import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -19,12 +19,17 @@ function VideoFrame({ pageKey, cfg, children }: { pageKey: string; cfg: VideoCon
       <PageHeader title={t.title} subtitle={t.subtitle} />
       {cfg?.simulated ? (
         <p className="-mt-3 mb-4">
-          <SimulatedBadge>Testdaten · Frigate-Anbindung folgt</SimulatedBadge>
+          <SimulatedBadge>Testdaten · Frigate nicht angebunden</SimulatedBadge>
         </p>
       ) : null}
       {cfg && !cfg.configured && !cfg.simulated ? (
         <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]" data-testid="video-not-connected">
-          Frigate ist noch nicht angebunden. Kameras, Standbilder und Aufnahmen erscheinen hier nach der Anbindung (Phase 6).
+          Frigate ist nicht angebunden. Kameras, Standbilder und Aufnahmen erscheinen hier, sobald die Installation Frigate einträgt (CMX_FRIGATE_URL).
+        </p>
+      ) : null}
+      {cfg?.configured ? (
+        <p className="-mt-3 mb-4 text-xs text-[var(--muted)]" data-testid="video-source">
+          Quelle: Frigate{cfg.frigateUrl ? '' : ' · keine Adresse für Verweise eingerichtet (CMX_FRIGATE_PUBLIC_URL)'}
         </p>
       ) : null}
       {children}
@@ -47,8 +52,8 @@ function FrigateButton({ base, path, label = 'In Frigate öffnen' }: { base: str
       {label} <ExternalLink size={12} aria-hidden />
     </a>
   ) : (
-    <span className="text-xs text-[var(--muted)]" title="Frigate ist noch nicht angebunden">
-      {label} (nach Anbindung)
+    <span className="text-xs text-[var(--muted)]" title="Keine Adresse der Frigate-Oberfläche eingerichtet">
+      {label} (keine Adresse)
     </span>
   );
 }
@@ -103,7 +108,7 @@ export function VideoLive() {
               {(data.value ?? []).map((c) => (
                 <article key={c.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-tile">
                   {cfg?.frigateUrl ? (
-                    <a href={frigateLink(cfg.frigateUrl, `cameras/${c.name}`)} target="_blank" rel="noopener noreferrer" aria-label={`${c.label} in Frigate öffnen`}>
+                    <a href={frigateLink(cfg.frigateUrl, frigateCameraPath(c.name))} target="_blank" rel="noopener noreferrer" aria-label={`${c.label} in Frigate öffnen`}>
                       <Still camera={c} />
                     </a>
                   ) : (
@@ -115,7 +120,7 @@ export function VideoLive() {
                       {c.state === 'online' ? 'Online' : 'Offline'}
                     </StatusChip>
                     <span className="ml-auto">
-                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={`cameras/${c.name}`} label="Frigate" />
+                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateCameraPath(c.name)} label="Frigate" />
                     </span>
                   </div>
                 </article>
@@ -168,7 +173,7 @@ export function VideoCameras() {
                     </td>
                     <td className="p-3 text-[var(--muted)]">{c.lastDetectionAt ? `${c.lastDetectionLabel} · ${fmt.dateTime(c.lastDetectionAt)}` : '—'}</td>
                     <td className="p-3 text-right">
-                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={`cameras/${c.name}`} />
+                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateCameraPath(c.name)} />
                     </td>
                   </tr>
                 ))}
@@ -213,7 +218,11 @@ export function VideoRecordings() {
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
             {(data.value ?? []).map((e: VideoEvent) => (
               <article key={e.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-event">
-                <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
+                {e.thumbnail ? (
+                  <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
+                ) : (
+                  <div className="w-full aspect-video grid place-items-center bg-[var(--default)] text-sm text-[var(--muted)]">Kein Vorschaubild</div>
+                )}
                 <div className="p-3 text-sm space-y-1">
                   <div className="flex items-center gap-2">
                     <strong>{e.label}</strong>
@@ -222,7 +231,7 @@ export function VideoRecordings() {
                   <div className="text-xs text-[var(--muted)]">
                     {fmt.dateTime(e.startedAt)} · {duration(e.durationSeconds)}
                   </div>
-                  <FrigateButton base={cfg?.frigateUrl ?? ''} path={`review?id=${encodeURIComponent(e.id)}`} label="In Frigate abspielen" />
+                  <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateEventPath(e.id)} label="In Frigate abspielen" />
                 </div>
               </article>
             ))}

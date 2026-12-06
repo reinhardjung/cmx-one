@@ -46,6 +46,17 @@ export interface ServerConfig {
   wordfenceUrl: string;
   /** Phase 6 Überwachung: Beszel (Server) und Uptime Kuma (Instanzen); null = nicht angebunden */
   monitoring: MonitoringConfig;
+  /** Phase 6 Video: Frigate (nur lesend); null = nicht angebunden */
+  frigate: FrigateConfig | null;
+}
+
+export interface FrigateConfig {
+  /** Ursprung für Abfragen des Servers, z. B. http://frigate:5000 (intern) oder https://frigate.example.ch:8971 */
+  url: string;
+  /** Adresse der Frigate-Oberfläche für den Browser ('' = keine Verweise) */
+  publicUrl: string;
+  /** Anmeldung bei Frigate mit eingebauter Authentifizierung (Port 8971); null = ohne Anmeldung (interner Port 5000) */
+  login: { user: string; password: string } | null;
 }
 
 export interface MonitoringConfig {
@@ -206,6 +217,26 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
   };
+  // Phase 6: Frigate (Video)
+  const frigateUrl = serviceOrigin(e.CMX_FRIGATE_URL, env === 'production');
+  if (frigateUrl === null) throw new ConfigError('CMX_FRIGATE_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://frigate:5000).');
+  const frigateUser = (e.CMX_FRIGATE_USER ?? '').trim();
+  const frigatePassword = secret(e, 'CMX_FRIGATE_PASSWORD') ?? '';
+  if (!!frigateUser !== !!frigatePassword) throw new ConfigError('Für die Anmeldung bei Frigate sind CMX_FRIGATE_USER und CMX_FRIGATE_PASSWORD(_FILE) gemeinsam erforderlich.');
+  const frigatePublicRaw = (e.CMX_FRIGATE_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
+  let frigatePublic = '';
+  if (frigatePublicRaw) {
+    let ok = false;
+    try {
+      const u = new URL(frigatePublicRaw);
+      ok = !u.username && !u.password && !u.search && !u.hash && (u.protocol === 'https:' || (env !== 'production' && u.protocol === 'http:'));
+      frigatePublic = ok ? `${u.origin}${u.pathname.replace(/\/+$/, '')}` : '';
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new ConfigError('CMX_FRIGATE_PUBLIC_URL muss eine https-Adresse ohne Zugangsdaten sein.');
+  } else if (frigateUrl && frigateUrl.startsWith('https://')) frigatePublic = frigateUrl;
+  const frigate: FrigateConfig | null = frigateUrl ? { url: frigateUrl, publicUrl: frigatePublic, login: frigateUser ? { user: frigateUser, password: frigatePassword } : null } : null;
   const wordfenceUrl = (e.CMX_WORDFENCE_URL ?? 'https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner').trim();
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl)))
     throw new ConfigError('CMX_WORDFENCE_URL muss eine https-Adresse sein.');
@@ -236,6 +267,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     kopia: e.CMX_KOPIA === '1',
     wordfenceUrl,
     monitoring,
+    frigate,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

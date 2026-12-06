@@ -59,7 +59,7 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
 
 test('G04 Video: Live-Standbilder erneuert, Kameras, Aufnahmen mit Filter; nur Administration', async ({ page }) => {
   await boot(page, 'nvr-live?module=video');
-  await expect(page.getByText('Testdaten · Frigate-Anbindung folgt')).toBeVisible();
+  await expect(page.getByText('Testdaten · Frigate nicht angebunden')).toBeVisible();
   const tiles = page.getByTestId('video-tile');
   await expect(tiles).toHaveCount(4);
   const still = tiles.first().getByTestId('video-still');

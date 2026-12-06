@@ -150,7 +150,7 @@ test('Mobile: Navigation per Schublade', async ({ page }) => {
 
 test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04/G08 statt Platzhalter)', async ({ page }) => {
   await boot(page, 'nvr-live?module=video');
-  await expect(page.getByTestId('page-nvr-live')).toContainText('Testdaten · Frigate-Anbindung folgt');
+  await expect(page.getByTestId('page-nvr-live')).toContainText('Testdaten · Frigate nicht angebunden');
   await page.goto('/#/displays?module=display');
   await expect(page.getByTestId('page-displays')).toContainText('Testdaten · ScreenTinker-Anbindung folgt');
 });
