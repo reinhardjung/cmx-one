@@ -7,6 +7,7 @@ import { VulnSettingsPanel } from '../modules/server/HostSecurity';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
+import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { MapSettingsPanel } from './MapSettingsPanel';
@@ -23,11 +24,12 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'wordpress' | 'mailbox';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'wordpress' | 'mailbox';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
   addressBooks: 'Adressbücher',
+  calendar: 'Kalender',
   contacts: 'Zusatzfelder Kontakte',
   articles: 'Artikel',
   banks: 'Banken',
@@ -42,6 +44,8 @@ const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
 const MODULE_TABS: Record<string, SettingsTab[]> = {
   start: ALL_TABS,
   business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'sms'],
+  projects: ['calendar'],
+  meeting: ['calendar'],
   tickets: ['tickets'],
   server: ['wordpress', 'sms'],
   shop: ['wordpress'],
@@ -172,6 +176,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <MailboxPanel />
         ) : active === 'addressBooks' ? (
           <AddressBooksPanel />
+        ) : active === 'calendar' ? (
+          <CalendarSyncPanel />
         ) : active === 'banks' ? (
           <BankAccountsManager compact />
         ) : active === 'receipts' ? (

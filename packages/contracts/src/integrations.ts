@@ -9,6 +9,10 @@ import type { Id, IsoDateTime } from './common';
 export interface ServerMonitoring {
   source: 'beszel';
   simulated: boolean;
+  /** Phase 6: Beszel in der Installation angebunden */
+  connected: boolean;
+  /** passender Beszel-Eintrag gefunden (Name, Hostname oder IP) */
+  matched: boolean;
   cpuPercent: number | null;
   ramPercent: number | null;
   diskPercent: number | null;
@@ -21,6 +25,10 @@ export const REACHABILITY_TEXT: Record<ReachabilityState, string> = { up: 'Errei
 export interface InstanceReachability {
   source: 'uptime-kuma';
   simulated: boolean;
+  /** Phase 6: Uptime Kuma in der Installation angebunden */
+  connected: boolean;
+  /** passender Monitor gefunden (Domain oder Name) */
+  matched: boolean;
   state: ReachabilityState;
   responseMs: number | null;
   uptimePercent24h: number | null;
@@ -37,11 +45,13 @@ export function stableRandom(seed: string, salt = ''): number {
 type HealthLike = 'active' | 'warning' | 'error' | 'unknown';
 /** Simulierte Beszel-Werte: RAM/Festplatte aus den Stammdaten, CPU und Laufzeit stabil aus der ID; ohne Messung (Status unbekannt) leer */
 export function simulatedServerMonitoring(s: { id: Id; status: HealthLike; ramUsagePercent: number | null; diskUsagePercent: number | null; updatedAt: IsoDateTime }): ServerMonitoring {
-  if (s.status === 'unknown') return { source: 'beszel', simulated: true, cpuPercent: null, ramPercent: null, diskPercent: null, uptimeSeconds: null, reportedAt: null };
+  if (s.status === 'unknown') return { source: 'beszel', simulated: true, connected: false, matched: true, cpuPercent: null, ramPercent: null, diskPercent: null, uptimeSeconds: null, reportedAt: null };
   const cpu = Math.round(5 + stableRandom(s.id, 'cpu') * (s.status === 'error' ? 90 : s.status === 'warning' ? 75 : 55));
   return {
     source: 'beszel',
     simulated: true,
+    connected: false,
+    matched: true,
     cpuPercent: Math.min(100, cpu),
     ramPercent: s.ramUsagePercent,
     diskPercent: s.diskUsagePercent,
@@ -51,17 +61,46 @@ export function simulatedServerMonitoring(s: { id: Id; status: HealthLike; ramUs
 }
 /** Simulierte Uptime-Kuma-Werte aus dem Status der Instanz */
 export function simulatedReachability(i: { id: Id; status: HealthLike; updatedAt: IsoDateTime }): InstanceReachability {
-  if (i.status === 'unknown') return { source: 'uptime-kuma', simulated: true, state: 'unknown', responseMs: null, uptimePercent24h: null, checkedAt: null };
+  if (i.status === 'unknown') return { source: 'uptime-kuma', simulated: true, connected: false, matched: true, state: 'unknown', responseMs: null, uptimePercent24h: null, checkedAt: null };
   const down = i.status === 'error';
   return {
     source: 'uptime-kuma',
     simulated: true,
+    connected: false,
+    matched: true,
     state: down ? 'down' : 'up',
     responseMs: down ? null : Math.round((i.status === 'warning' ? 900 : 80) + stableRandom(i.id, 'rt') * 400),
     uptimePercent24h: Math.round((down ? 70 + stableRandom(i.id, 'u') * 20 : i.status === 'warning' ? 97 + stableRandom(i.id, 'u') * 2 : 99.5 + stableRandom(i.id, 'u') * 0.5) * 100) / 100,
     checkedAt: i.updatedAt,
   };
 }
+/** Phase 6: Zustand der Überwachungsanbindungen (Konfiguration der Installation, letzte Abfrage) */
+export interface MonitoringSourceStatus {
+  configured: boolean;
+  /** Ziel ohne Zugangsdaten, z. B. https://beszel.example.ch */
+  endpoint: string;
+  lastRunAt: IsoDateTime | null;
+  lastOkAt: IsoDateTime | null;
+  /** feste Fehlercodes, nie Fremdtexte: denied, unreachable, timeout, http_error, invalid_response */
+  errorCode: string | null;
+  /** zugeordnete CMX-Einträge / Einträge im Dienst */
+  matched: number;
+  total: number;
+}
+export interface MonitoringStatus {
+  beszel: MonitoringSourceStatus;
+  uptimeKuma: MonitoringSourceStatus;
+  /** Testdaten statt Messwerten (nur ohne Anbindung und ausserhalb der Produktion) */
+  simulated: boolean;
+}
+export const MONITORING_ERROR_TEXT: Record<string, string> = {
+  denied: 'Anmeldung abgelehnt – Zugangsdaten prüfen',
+  unreachable: 'Dienst nicht erreichbar',
+  timeout: 'Zeitüberschreitung',
+  http_error: 'Fehlerhafte Antwort des Dienstes',
+  invalid_response: 'Antwort nicht lesbar',
+};
+
 /** Laufzeit lesbar: „12 Tage 3 h“ */
 export function formatUptime(seconds: number | null): string {
   if (seconds == null) return '—';

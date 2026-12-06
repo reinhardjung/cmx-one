@@ -18,6 +18,8 @@ import {
   type DisplayConfig,
   type DisplayScreen,
   type InstanceReachability,
+  type MonitoringSourceStatus,
+  type MonitoringStatus,
   type ServerMonitoring,
   type VideoCamera,
   type VideoConfig,
@@ -30,6 +32,7 @@ import { audit } from '../audit';
 import { getRecord, requirePerm } from '../engine/repo';
 import { instances, servers } from '../entities';
 import type { Router } from '../http/http';
+import { FRESH_SQL } from '../monitoring/poller';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
@@ -41,14 +44,37 @@ const uuid = (id: string | undefined, what: string) => {
 export function registerIntegrationRoutes(r: Router, { db, config }: AppDeps): void {
   const simulate = config.env !== 'production';
 
-  /* ------------------------------------------------------------------ G32 Überwachung */
+  /* ------------------------------------------------------------------ G32 Überwachung (Phase 6: Beszel, Uptime Kuma) */
+  const mon = config.monitoring;
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+  const n = (v: unknown) => (v == null ? null : Number(v));
   r.get('/api/v1/monitoring/servers/:id', async (req): Promise<ServerMonitoring> => {
     const s = await getRecord(db, servers as never, uuid(req.params.id, 'Server'), actorOf(req));
-    return simulatedServerMonitoring(s as never);
+    if (!mon.beszel) {
+      const sim = simulatedServerMonitoring(s as never);
+      return simulate ? sim : { ...sim, simulated: false, matched: false, cpuPercent: null, ramPercent: null, diskPercent: null, uptimeSeconds: null, reportedAt: null };
+    }
+    const row = (await db.query(`SELECT * FROM monitoring_server WHERE server_id = $1 AND ${FRESH_SQL}`, [(s as { id: string }).id])).rows[0];
+    return { source: 'beszel', simulated: false, connected: true, matched: !!row, cpuPercent: n(row?.cpu_percent), ramPercent: n(row?.ram_percent), diskPercent: n(row?.disk_percent), uptimeSeconds: n(row?.uptime_seconds), reportedAt: iso(row?.reported_at) };
   });
   r.get('/api/v1/monitoring/instances/:id', async (req): Promise<InstanceReachability> => {
     const i = await getRecord(db, instances as never, uuid(req.params.id, 'Instanz'), actorOf(req));
-    return simulatedReachability(i as never);
+    if (!mon.uptimeKuma) {
+      const sim = simulatedReachability(i as never);
+      return simulate ? sim : { ...sim, simulated: false, matched: false, state: 'unknown', responseMs: null, uptimePercent24h: null, checkedAt: null };
+    }
+    const row = (await db.query(`SELECT * FROM monitoring_instance WHERE instance_id = $1 AND ${FRESH_SQL}`, [(i as { id: string }).id])).rows[0];
+    return { source: 'uptime-kuma', simulated: false, connected: true, matched: !!row, state: row?.state ?? 'unknown', responseMs: n(row?.response_ms), uptimePercent24h: null, checkedAt: iso(row?.checked_at) };
+  });
+  r.get('/api/v1/monitoring/status', async (req): Promise<MonitoringStatus> => {
+    const actor = actorOf(req);
+    if (!['servers.read', 'instances.read'].some((p) => actor.user.permissions.includes(p as never))) requirePerm(actor, 'servers.read');
+    const rows = (await db.query('SELECT * FROM monitoring_source')).rows as Record<string, unknown>[];
+    const src = (key: 'beszel' | 'uptime-kuma', url: string | undefined): MonitoringSourceStatus => {
+      const r0 = rows.find((x) => x.source === key);
+      return { configured: !!url, endpoint: url ?? '', lastRunAt: iso(r0?.last_run_at), lastOkAt: iso(r0?.last_ok_at), errorCode: url ? ((r0?.error_code as string | null) ?? null) : null, matched: Number(r0?.matched ?? 0), total: Number(r0?.total ?? 0) };
+    };
+    return { beszel: src('beszel', mon.beszel?.url), uptimeKuma: src('uptime-kuma', mon.uptimeKuma?.url), simulated: simulate && (!mon.beszel || !mon.uptimeKuma) };
   });
 
   /* ------------------------------------------------------------------ G04 Video (Frigate) */

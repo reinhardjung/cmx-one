@@ -78,6 +78,10 @@ import {
   PLAYABLE_VIDEO,
   SSH_USER_RE,
   appointmentIssues,
+  eventInWindow,
+  eventSummary,
+  parseEventIcs,
+  zurichLocalOf,
   timeEntryIssues,
   type Appointment,
   type AppointmentInput,
@@ -917,6 +921,41 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
 };
 
 /* ================================================================== G25 Termine */
+/** Phase 6: Abgleichstatus mit dem eigenen Stalwart-Kalender – nur für den angemeldeten Benutzer, nur mit eingerichtetem Abgleich. */
+async function decorateAppointmentSync(tx: Queryable, recs: Appointment[], actor: Actor): Promise<void> {
+  if (!recs.length) return;
+  const on = (await tx.query('SELECT 1 FROM calendar_sync WHERE user_id = $1', [actor.user.id])).rowCount;
+  const rows = on
+    ? (
+        await tx.query(
+          'SELECT appointment_id::text AS id, state, etag, conflict_kind, conflict_ics, conflict_local, conflict_at, error, synced_at FROM appointment_sync WHERE user_id = $1 AND appointment_id = ANY($2::uuid[])',
+          [actor.user.id, recs.map((r) => r.id)],
+        )
+      ).rows
+    : [];
+  const by = new Map(rows.map((r) => [r.id as string, r]));
+  const summary = (ics: string | null) => {
+    const p = ics ? parseEventIcs(ics) : null;
+    return p?.ok ? eventSummary(p.event) : null;
+  };
+  const today = zurichLocalOf(Date.now()).date;
+  for (const a of recs) {
+    const r = by.get(a.id);
+    // ohne Abgleich, ohne Teilnahme oder (neu) ausserhalb des Zeitfensters: Feld entfällt
+    if (!on || (!r && (!a.userIds.includes(actor.user.id) || a.deletedAt || !eventInWindow(a, today)))) {
+      delete a.sync;
+      continue;
+    }
+    const pending = !r || r.etag === null || (r.synced_at && new Date(a.updatedAt) > new Date(r.synced_at));
+    a.sync = {
+      state: r?.state === 'conflict' || r?.state === 'failed' ? r.state : pending ? 'pending' : 'synced',
+      conflict: r?.state === 'conflict' ? { kind: r.conflict_kind, local: summary(r.conflict_local), remote: summary(r.conflict_ics), detectedAt: new Date(r.conflict_at).toISOString() } : null,
+      error: r?.error ?? null,
+      syncedAt: r?.synced_at ? new Date(r.synced_at).toISOString() : null,
+    };
+  }
+}
+
 export const appointments: EntityDef<Appointment, AppointmentInput> = {
   resource: 'appointments',
   entity: 'appointment',
@@ -953,6 +992,7 @@ export const appointments: EntityDef<Appointment, AppointmentInput> = {
   titleExpr: 't.title',
   title: (a) => a.title,
   href: (id) => `#/appointments/${id}?module=projects`,
+  decorate: (recs, { tx, actor }) => decorateAppointmentSync(tx, recs, actor),
   normalize: (a) => {
     // ganztägig: keine Uhrzeit speichern
     if (a && typeof a === 'object' && a.allDay === true) Object.assign(a, { startTime: '', endTime: '' });

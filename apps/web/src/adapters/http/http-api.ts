@@ -420,6 +420,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       get: (id) => call('GET', `/ai/analyses/${encodeURIComponent(id)}`),
       latest: async (task, targetId) => (await call<{ item: AiAnalysis | null }>('GET', `/ai/analyses/latest?task=${encodeURIComponent(task)}&targetId=${encodeURIComponent(targetId)}`)).item,
     },
+    calendarSync: {
+      get: () => call('GET', '/calendar-sync'),
+      save: (input) => call('PUT', '/calendar-sync', input),
+      test: () => call('POST', '/calendar-sync/test', {}),
+      run: () => call('POST', '/calendar-sync/run', {}),
+      resolveConflict: (appointmentId, resolution) => call('POST', `/appointments/${encodeURIComponent(appointmentId)}/sync-resolve`, { resolution }),
+    },
     addressBooks: {
       list: () => call('GET', '/address-books'),
       save: (id, input, expectedVersion) =>
@@ -442,6 +449,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     monitoring: {
       server: (id) => call('GET', `/monitoring/servers/${encodeURIComponent(id)}`),
       instance: (id) => call('GET', `/monitoring/instances/${encodeURIComponent(id)}`),
+      status: () => call('GET', '/monitoring/status'),
     },
     video: {
       config: () => call('GET', '/video/config'),

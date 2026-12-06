@@ -16,6 +16,7 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Anmeldung, Rechte, Sicherheit | Pocket ID (OIDC + PKCE, Back-Channel-Logout), Rollen, Freigaben je Eintrag, Tresor mit Ende-zu-Ende-Verschlüsselung |
 | E-Mail | Belegversand per SMTP (3.5), Ticket-E-Mail-Eingang IMAP/SMTP (5.7) |
 | Kontakte | Karte und Adresssuche (1.4/1.5), Adressbücher mit Stalwart-Abgleich über CardDAV (1.12), Videokonferenzen mit MiroTalk (1.13), KI-Auswertung mit Ollama/Qwen (1.14) |
+| Kalender | Termine mit Erinnerung und Videokonferenz (G25); persönlicher Abgleich mit dem eigenen Stalwart-Kalender über CalDAV (Einstellungen → Kalender, Konfliktentscheid im Termin) |
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
@@ -27,7 +28,7 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Oberfläche (GUI-Wellen) | Welle 1 (Fundament) und Welle 2 (Stammdaten: Kontakt-Editor ohne Leerflächen, allgemeine Kontaktdaten für Organisationen, Artikel mit MWST-Satz und Standardspalten, Inventar mit Status/Zustand, Kauf und Garantie, Ausgaben und Dateien im Editor) und Welle 3 (Belege: kompakte Positionstabelle, Nummern RE-JJMMTT-hhmmss, Liste mit Überfällig-Markierung, Zahlungsübersicht mit Zeitraum) und Welle 4 (Arbeit organisieren: Kennzahlenleiste, Termine im Kalender mit Erinnerung und Videokonferenz, Zeiterfassung mit Timer und Übernahme in Rechnungen, Projekt-Editor mit Karten, Ticketliste) und Welle 5 (gemeinsamer Ticketverlauf, Dateien mit Ordnerbaum, Kacheln und Vorschau-Seitenleiste, Papierkorb mit 90-Tage-Frist) und Welle 6 (Dashboards wie das Original CMX One 1.17 mit Reitern, Modul-Dashboards und Zusatzkacheln, „Dashboard konfigurieren“ als Baum je Benutzerkonto, Übersichtsleiste über allen Listen, Nachschlagetabellen und Einstellungen je Bereich wie im Original) und Welle 7 (Server-/Instanz-Editor mit Überwachung, Video und Display mit Testdaten, einzelne Dateien aus Sicherungen herunterladen) umgesetzt; offen: G54 und Phase 6, siehe `docs/GUI-AENDERUNGEN.md` |
 | Host-Sicherheit (7.4) | Sicherheitsstatus je Server (Caddy/Coraza, CrowdSec, Wazuh, Firewall, SSH, Updates), WAF und GeoBlocking je WordPress-Domain nach Freigabe (Caddy + Coraza/OWASP CRS, Rücknahme bei Ablehnung), Schwachstellen aus Wordfence Intelligence, Host-Reparatur gestoppter Container im 5-Minuten-Fenster; Zielserver-Bausatz `deploy/host-security` |
 
-Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
+Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12 Adressbücher, Kalender-Abgleich CalDAV), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
 
 ## Entwicklung
@@ -94,6 +95,8 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Grundlagen | `CMX_DATABASE_URL`, `CMX_PUBLIC_ORIGIN`, `CMX_PORT`, `CMX_STORAGE_DIR`, `CMX_MAX_UPLOAD_BYTES`, `CMX_TRUST_PROXY`, `CMX_INSTANCE_KEY(_FILE)` |
 | Pocket ID | `CMX_OIDC_ISSUER`, `CMX_OIDC_CLIENT_ID`, `CMX_OIDC_CLIENT_SECRET(_FILE)`, `CMX_OIDC_GROUP_ADMIN/MEMBER/READONLY` |
 | Videokonferenzen | `CMX_MEET_URL` (MiroTalk, nur https-Ursprung) |
+| Stalwart-Abgleich | Zugänge je Adressbuch bzw. je Benutzer in der Oberfläche (verschlüsselt); `CMX_CARDDAV_SYNC_SECONDS`, `CMX_CALDAV_SYNC_SECONDS` (Vorgabe 300), `CMX_CARDDAV_WORKER=0`/`CMX_CALDAV_WORKER=0` zum Abschalten |
+| Überwachung | `CMX_BESZEL_URL`, `CMX_BESZEL_EMAIL`, `CMX_BESZEL_PASSWORD(_FILE)`; `CMX_UPTIME_KUMA_URL`, `CMX_UPTIME_KUMA_API_KEY(_FILE)` |
 | KI | `CMX_OLLAMA=1`, `CMX_AI_URL`, `CMX_AI_MODEL`, `CMX_AI_MODEL_DIGEST` (Freigabe), optional `CMX_AI_TOKEN` |
 | Texterkennung | `CMX_OCR_LANGUAGES` (Vorgabe `deu+eng`), `CMX_OCR_TIMEOUT_SECONDS`, `CMX_OCR_WORKER=0` zum Abschalten |
 | Fernwartung | `CMX_RUSTDESK=1`, `CMX_RUSTDESK_HOST` (öffentlicher Hostname für die Clients), optional `CMX_RUSTDESK_BIND` |

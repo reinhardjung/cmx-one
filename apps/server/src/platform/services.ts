@@ -7,6 +7,7 @@ import type { PlatformServiceKey, PlatformServiceState } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
 import type { Queryable } from '../db/pool';
 import { tcpOpen } from '../routes/remote-support';
+import { fetchBeszel, fetchKuma } from '../monitoring/poller';
 
 export interface CheckResult {
   state: Exclude<PlatformServiceState, 'stale' | 'disabled' | 'not_configured'>;
@@ -174,5 +175,18 @@ export function installationServices(config: ServerConfig, db: Queryable): Servi
       },
     });
   }
+  // Phase 6: Überwachung – Prüfung mit derselben lesenden Abfrage wie der Poller (Anmeldung bzw. /metrics)
+  const fromSource = async (f: () => Promise<unknown[]>): Promise<CheckResult> => {
+    try {
+      const items = await f();
+      return { state: 'authorized', version: null, code: items.length ? 'ok' : 'empty' };
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? 'invalid_response';
+      return { state: code === 'denied' ? 'denied' : code === 'unreachable' ? 'unknown' : code === 'invalid_response' ? 'incompatible' : 'degraded', version: null, code };
+    }
+  };
+  const mon = config.monitoring;
+  if (mon.beszel) out.push({ key: 'beszel', name: 'Beszel (Server-Überwachung)', endpoint: mon.beszel.url, check: () => fromSource(() => fetchBeszel(mon.beszel!)) });
+  if (mon.uptimeKuma) out.push({ key: 'uptime-kuma', name: 'Uptime Kuma (Erreichbarkeit)', endpoint: mon.uptimeKuma.url, check: () => fromSource(() => fetchKuma(mon.uptimeKuma!)) });
   return out;
 }

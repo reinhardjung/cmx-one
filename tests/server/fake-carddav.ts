@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /**
- * Lokaler CardDAV-Ersatz für Tests (wie Stalwart: PROPFIND, addressbook-multiget, bedingtes PUT/DELETE, Basic-Auth).
+ * Lokaler CardDAV-/CalDAV-Ersatz für Tests (wie Stalwart: PROPFIND, addressbook-/calendar-multiget, bedingtes PUT/DELETE, Basic-Auth).
  * Keine externen Dienste. Inhalte lassen sich direkt verändern, um Änderungen „in Stalwart“ nachzustellen.
  */
 export interface FakeCardDav {
@@ -25,10 +25,12 @@ const read = (req: IncomingMessage) =>
     req.on('end', () => res(Buffer.concat(chunks).toString('utf8')));
   });
 
-export async function startFakeCardDav(user = 'anna@example.invalid', password = 'app-passwort'): Promise<FakeCardDav> {
-  // Pfad mit @ wie Stalwart (/dav/card/<konto>/default/); Antworten kodieren @ als %40
-  const base = `/dav/card/${user}/default/`;
-  const encBase = `/dav/card/${encodeURIComponent(user)}/default/`;
+export async function startFakeCardDav(user = 'anna@example.invalid', password = 'app-passwort', kind: 'card' | 'cal' = 'card'): Promise<FakeCardDav> {
+  // Pfad mit @ wie Stalwart (/dav/card/<konto>/default/ bzw. /dav/cal/…); Antworten kodieren @ als %40
+  const base = `/dav/${kind}/${user}/default/`;
+  const encBase = `/dav/${kind}/${encodeURIComponent(user)}/default/`;
+  const cal = kind === 'cal';
+  const dataProp = cal ? 'C:calendar-data' : 'A:address-data';
   let n = 0;
   const etag = () => `"e${++n}"`;
   const cards = new Map<string, { card: string; etag: string }>();
@@ -53,12 +55,12 @@ export async function startFakeCardDav(user = 'anna@example.invalid', password =
       return;
     }
     const ms = (inner: string) => {
-      res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }).end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:A="urn:ietf:params:xml:ns:carddav">${inner}</D:multistatus>`);
+      res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }).end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:A="urn:ietf:params:xml:ns:carddav" xmlns:C="urn:ietf:params:xml:ns:caldav">${inner}</D:multistatus>`);
     };
     const entry = (nm: string, props: string) => `<D:response><D:href>${encBase}${encodeURIComponent(nm)}</D:href><D:propstat><D:prop>${props}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
     if (req.method === 'PROPFIND') {
       if (!name) {
-        const self = `<D:response><D:href>${encBase}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/><A:addressbook/></D:resourcetype><D:displayname>Kontakte</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+        const self = `<D:response><D:href>${encBase}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/>${cal ? '<C:calendar/>' : '<A:addressbook/>'}</D:resourcetype><D:displayname>${cal ? 'Kalender' : 'Kontakte'}</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
         if (req.headers.depth === '0') return ms(self);
         return ms(self + [...cards].map(([nm, c]) => entry(nm, `<D:getetag>${xml(c.etag)}</D:getetag><D:resourcetype/>`)).join(''));
       }
@@ -73,7 +75,7 @@ export async function startFakeCardDav(user = 'anna@example.invalid', password =
           .map((nm) => {
             const c = cards.get(nm);
             return c
-              ? entry(nm, `<D:getetag>${xml(c.etag)}</D:getetag><A:address-data>${xml(c.card)}</A:address-data>`)
+              ? entry(nm, `<D:getetag>${xml(c.etag)}</D:getetag><${dataProp}>${xml(c.card)}</${dataProp}>`)
               : `<D:response><D:href>${encBase}${encodeURIComponent(nm)}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`;
           })
           .join(''),
@@ -84,7 +86,7 @@ export async function startFakeCardDav(user = 'anna@example.invalid', password =
       const im = req.headers['if-match'];
       const inm = req.headers['if-none-match'];
       if ((inm === '*' && cur) || (im && (!cur || cur.etag !== im))) return void res.writeHead(412).end();
-      if (!/^BEGIN:VCARD/m.test(body)) return void res.writeHead(415).end();
+      if (!(cal ? /^BEGIN:VCALENDAR/m : /^BEGIN:VCARD/m).test(body)) return void res.writeHead(415).end();
       const e = etag();
       cards.set(name, { card: body, etag: e });
       return void res.writeHead(cur ? 204 : 201, { ETag: e }).end();
@@ -122,3 +124,6 @@ export async function startFakeCardDav(user = 'anna@example.invalid', password =
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
 }
+
+/** Kalender (CalDAV) wie Stalwart unter /dav/cal/<konto>/default/ */
+export const startFakeCalDav = (user = 'anna@example.invalid', password = 'app-passwort') => startFakeCardDav(user, password, 'cal');

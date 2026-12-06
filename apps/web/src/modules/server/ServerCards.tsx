@@ -52,12 +52,16 @@ export function MonitoringCard({ serverId, reloadKey }: { serverId: string; relo
   const fmt = useFormat();
   const { value, status } = useLoad(() => api.monitoring.server(serverId), [api, serverId, reloadKey]);
   return (
-    <SectionCard title="Monitoring" icon={Activity} actions={value?.simulated !== false ? <SimulatedBadge>Simuliert · Beszel-Anbindung folgt</SimulatedBadge> : null}>
-      <div data-testid="server-monitoring">
+    <SectionCard title="Monitoring" icon={Activity} actions={value?.simulated ? <SimulatedBadge>Simuliert · Beszel-Anbindung folgt</SimulatedBadge> : null}>
+      <div data-testid="server-monitoring" data-state={!value ? 'loading' : value.simulated ? 'simulated' : !value.connected ? 'not-connected' : value.matched ? 'live' : 'unmatched'}>
         {status === 'error' ? (
           <Empty>Überwachung derzeit nicht verfügbar.</Empty>
         ) : !value ? (
           <Empty>Wird geladen …</Empty>
+        ) : !value.simulated && !value.connected ? (
+          <Empty>Beszel ist noch nicht angebunden. Die Administration richtet die Anbindung in der Installation ein (CMX_BESZEL_URL).</Empty>
+        ) : !value.matched ? (
+          <Empty>Kein aktueller Eintrag in Beszel. Name, Hostname oder IP-Adresse des Servers müssen mit dem System in Beszel übereinstimmen.</Empty>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -71,7 +75,7 @@ export function MonitoringCard({ serverId, reloadKey }: { serverId: string; relo
                 ['Zuletzt gemeldet', value.reportedAt ? fmt.dateTime(value.reportedAt) : 'Noch keine Meldung', 'mon-reported'],
               ]}
             />
-            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Beszel · Werte werden automatisch übernommen und sind hier nicht änderbar.</p>
+            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Beszel{value.simulated ? ' (simuliert)' : ''} · Werte werden automatisch übernommen und sind hier nicht änderbar.</p>
           </>
         )}
       </div>
@@ -86,12 +90,16 @@ export function ReachabilityCard({ instanceId }: { instanceId: string }) {
   const { value, status } = useLoad(() => api.monitoring.instance(instanceId), [api, instanceId]);
   const tone = value?.state === 'up' ? 'success' : value?.state === 'down' ? 'danger' : 'neutral';
   return (
-    <SectionCard title="Erreichbarkeit" icon={Activity} actions={value?.simulated !== false ? <SimulatedBadge>Simuliert · Uptime-Kuma-Anbindung folgt</SimulatedBadge> : null}>
-      <div data-testid="instance-reachability">
+    <SectionCard title="Erreichbarkeit" icon={Activity} actions={value?.simulated ? <SimulatedBadge>Simuliert · Uptime-Kuma-Anbindung folgt</SimulatedBadge> : null}>
+      <div data-testid="instance-reachability" data-state={!value ? 'loading' : value.simulated ? 'simulated' : !value.connected ? 'not-connected' : value.matched ? 'live' : 'unmatched'}>
         {status === 'error' ? (
           <Empty>Erreichbarkeit derzeit nicht verfügbar.</Empty>
         ) : !value ? (
           <Empty>Wird geladen …</Empty>
+        ) : !value.simulated && !value.connected ? (
+          <Empty>Uptime Kuma ist noch nicht angebunden. Die Administration richtet die Anbindung in der Installation ein (CMX_UPTIME_KUMA_URL).</Empty>
+        ) : !value.matched ? (
+          <Empty>Kein Monitor in Uptime Kuma gefunden. Die Domain der Instanz muss in der überwachten Adresse vorkommen oder der Monitor gleich heissen.</Empty>
         ) : (
           <>
             <span data-testid="reach-state">
@@ -106,7 +114,7 @@ export function ReachabilityCard({ instanceId }: { instanceId: string }) {
                 ['Zuletzt geprüft', value.checkedAt ? fmt.dateTime(value.checkedAt) : 'Noch keine Prüfung', 'reach-checked'],
               ]}
             />
-            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Uptime Kuma · nur lesend.</p>
+            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Uptime Kuma{value.simulated ? ' (simuliert)' : ''} · nur lesend.</p>
           </>
         )}
       </div>

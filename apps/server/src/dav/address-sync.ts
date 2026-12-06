@@ -56,7 +56,8 @@ interface Binding {
   conflict_kind: 'changed' | 'remote_deleted' | 'local_deleted' | null;
   conflict_etag: string | null;
   conflict_card: string | null;
-  synced_at: Date | null;
+  /** ISO-Text (Typparser timestamptz) */
+  synced_at: string | null;
 }
 
 /** Änderungen des Abgleichs laufen im Namen dessen, der ihn eingerichtet hat (Privat: der Eigentümer). */
@@ -226,7 +227,7 @@ async function syncBook(db: Db, dav: CardDavClient, bookId: string, runAs: strin
       }
       if (!localChanged && !remoteChanged) {
         // nur CMX-eigene Felder geändert (Kundennummer, Notizen …): gilt als abgeglichen
-        if (b.state !== 'synced' || !b.synced_at || new Date(c.updatedAt) > b.synced_at) await set(b, { state: 'synced', error: null, synced_at: new Date() });
+        if (b.state !== 'synced' || !b.synced_at || new Date(c.updatedAt) > new Date(b.synced_at)) await set(b, { state: 'synced', error: null, synced_at: new Date() });
         continue;
       }
       if (localChanged && !remoteChanged) {

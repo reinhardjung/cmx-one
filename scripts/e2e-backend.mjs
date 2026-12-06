@@ -27,6 +27,8 @@ const env = {
   // 1.12 Stalwart-Abgleich: lokaler CardDAV-Ersatz im Test (http), kein Hintergrundlauf neben „Jetzt abgleichen“
   CMX_DAV_ALLOW_HTTP: '1',
   CMX_CARDDAV_WORKER: '0',
+  // Phase 6 Kalender-Abgleich (CalDAV): ebenfalls nur über „Jetzt abgleichen“
+  CMX_CALDAV_WORKER: '0',
   // 1.13 MiroTalk: unerreichbare lokale Adresse (der eingebettete Raum lädt nie einen externen Dienst)
   CMX_MEET_URL: 'http://127.0.0.1:9',
   // 1.14 KI: unerreichbares lokales Ollama (kein Modell, kein externer Dienst) – zeigt den ehrlichen Fehlerweg

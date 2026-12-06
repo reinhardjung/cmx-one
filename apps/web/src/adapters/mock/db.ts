@@ -117,6 +117,8 @@ export interface DbState {
   aiAnalyses?: (import('@cmx/contracts').AiAnalysis & { userId: string })[];
   /** 1.12 Adressbücher (Mock): Abgleich mit Stalwart nur simuliert, ohne Passwort */
   addressBooks?: MockAddressBook[];
+  /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */
+  calendarSync?: Record<string, import('@cmx/contracts').CalendarSync>;
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];

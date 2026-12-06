@@ -36,6 +36,7 @@ export * from './dashboard-info';
 export * from './geo';
 export * from './wordpress';
 export * from './address-books';
+export * from './calendar-sync';
 export * from './meetings';
 export * from './ai';
 export * from './work';

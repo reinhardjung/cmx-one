@@ -3,6 +3,7 @@
  * Reine Typen und Regeln ohne Abhängigkeiten – gemeinsam für Server, Mock und Oberfläche.
  */
 import type { FieldError, Id, IsoDate, IsoDateTime, RecordMeta } from './common';
+import type { AppointmentSyncInfo } from './calendar-sync';
 import type { ReceiptPosition } from './domain';
 
 /* =========================================================================================
@@ -45,6 +46,8 @@ export interface Appointment extends RecordMeta {
   /** Videokonferenz (MiroTalk), aus dem Termin erzeugt */
   meetingId: Id | null;
   reminderMinutes: number | null;
+  /** Phase 6: Abgleich mit dem eigenen Stalwart-Kalender (nur lesend, nur für den angemeldeten Benutzer; fehlt ohne Abgleich) */
+  sync?: AppointmentSyncInfo | null;
 }
 export type AppointmentInput = Omit<Appointment, keyof RecordMeta>;
 
@@ -70,18 +73,30 @@ export function appointmentIssues(a: AppointmentInput): FieldError[] {
 export const appointmentStart = (a: Pick<AppointmentInput, 'allDay' | 'startDate' | 'startTime'>) => `${a.startDate}T${a.allDay ? '00:00' : a.startTime}`;
 export const appointmentEnd = (a: Pick<AppointmentInput, 'allDay' | 'endDate' | 'endTime'>) => `${a.endDate}T${a.allDay ? '23:59' : a.endTime}`;
 
-/** Lokale Zürcher Zeit (Datum + HH:mm) → ISO-Zeitpunkt (UTC), Sommer-/Winterzeit berücksichtigt. */
-export function zurichLocalToIso(date: IsoDate, time: string): IsoDateTime {
+/** Lokale Wanduhrzeit (Datum + HH:mm) einer Zeitzone → Millisekunden UTC, Sommer-/Winterzeit berücksichtigt. */
+export function zonedLocalToMs(date: IsoDate, time: string, timeZone: string): number {
   const [y, mo, d] = date.split('-').map(Number) as [number, number, number];
-  const [h, mi] = (time || '00:00').split(':').map(Number) as [number, number];
-  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  const [h, mi, s = 0] = (time || '00:00').split(':').map(Number) as [number, number, number?];
+  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const offsetAt = (t: number) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute)) - t;
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - Math.floor(t / 1000) * 1000;
   };
   let t = wall - offsetAt(wall);
   t = wall - offsetAt(t);
-  return new Date(t).toISOString();
+  return t;
+}
+
+/** Lokale Zürcher Zeit (Datum + HH:mm) → ISO-Zeitpunkt (UTC), Sommer-/Winterzeit berücksichtigt. */
+export const zurichLocalToIso = (date: IsoDate, time: string): IsoDateTime => new Date(zonedLocalToMs(date, time, 'Europe/Zurich')).toISOString();
+
+/** Zeitpunkt → lokale Zürcher Zeit (Datum, HH:mm) */
+export function zurichLocalOf(ms: number): { date: IsoDate; time: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+  );
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 
 /** Liegt der Termin (auch mehrtägig) an diesem Tag? */

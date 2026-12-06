@@ -167,6 +167,7 @@ describe('Adressbücher: Abgleich mit Stalwart (CardDAV)', () => {
     const beat = await api.contacts.get(ids.beat);
     await api.contacts.save({ id: beat.id, expectedVersion: beat.version, data: { ...strip(beat), customerNumber: 'K-2002' } });
     await api.addressBooks.runSync(bookId); // nur CMX-Feld geändert → nichts zu übertragen
+    expect((await api.contacts.get(ids.beat)).sync!.state).toBe('synced'); // und gilt danach als abgeglichen
     const card = dav.cards.get('remote-1.vcf')!.card.replace(/^(EMAIL[^\r\n]*)$/m, '$1\r\nTEL;TYPE=cell:+41 79 555 00 11');
     dav.put('remote-1.vcf', card);
     expect((await api.addressBooks.runSync(bookId)).sync!.last).toMatchObject({ pulled: 1, pushed: 0 });

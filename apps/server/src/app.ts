@@ -7,6 +7,7 @@ import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerAddressBookRoutes } from './routes/address-books';
+import { registerCalendarSyncRoutes } from './routes/calendar-sync';
 import { registerAuthRoutes } from './routes/auth';
 import { registerMeetingRoutes } from './routes/meetings';
 import { registerAiRoutes } from './routes/ai';
@@ -65,6 +66,7 @@ export function createApp(deps: AppDeps) {
   registerGeoRoutes(router, deps);
   registerWordPressRoutes(router, deps);
   registerAddressBookRoutes(router, deps);
+  registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);
   registerAiRoutes(router, deps);
   registerVaultRoutes(router, deps);

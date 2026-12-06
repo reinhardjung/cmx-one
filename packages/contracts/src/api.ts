@@ -4,8 +4,9 @@ import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, 
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
+import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
-import type { DisplayCommand, DisplayConfig, DisplayScreen, InstanceReachability, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { DisplayCommand, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
@@ -334,8 +335,21 @@ export interface CmxApi {
   };
   projects: ResourceService<Project, ProjectInput>;
   tasks: ResourceService<Task, TaskInput>;
-  /** G25 Termine im Kalender (lokal; CalDAV-Abgleich folgt als eigene Anbindung) */
+  /** G25 Termine im Kalender (lokal; Abgleich mit dem eigenen Stalwart-Kalender über calendarSync) */
   appointments: ResourceService<Appointment, AppointmentInput>;
+  /** Phase 6: persönlicher Abgleich der eigenen Termine mit Stalwart (CalDAV) */
+  calendarSync: {
+    /** eigener Abgleich oder null (nicht eingerichtet) */
+    get(): Promise<CalendarSync | null>;
+    /** einrichten, ändern oder (enabled=false, url='') entfernen */
+    save(input: CalendarSyncInput): Promise<CalendarSync | null>;
+    /** Verbindung und Zugriff auf den Kalender prüfen, ohne etwas zu verändern */
+    test(): Promise<{ ok: boolean; message: string }>;
+    /** sofort abgleichen statt auf den nächsten Durchlauf zu warten */
+    run(): Promise<CalendarSync | null>;
+    /** Konflikt bewusst entscheiden; null = Termin ist danach für dich nicht mehr vorhanden */
+    resolveConflict(appointmentId: Id, resolution: SyncResolution): Promise<Appointment | null>;
+  };
   /** G26 Zeiterfassung je Aufgabe, Ticket oder Projekt */
   timeEntries: ResourceService<TimeEntry, TimeEntryInput> & {
     /** Timer starten (Serverzeit); ein bereits laufender eigener Timer wird dabei gestoppt */
@@ -496,6 +510,8 @@ export interface CmxApi {
   monitoring: {
     server(id: Id): Promise<ServerMonitoring>;
     instance(id: Id): Promise<InstanceReachability>;
+    /** Phase 6: Anbindung Beszel/Uptime Kuma (Konfiguration der Installation, letzte Abfrage) */
+    status(): Promise<MonitoringStatus>;
   };
   /** G04 Video (Frigate, bis Phase 6 Testdaten) – nur Administration, Zugriffe protokolliert; kein Videostrom durch CMX */
   video: {

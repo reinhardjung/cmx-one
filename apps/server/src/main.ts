@@ -12,9 +12,11 @@ import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
 import { startTrashPurgeWorker } from './trash';
+import { startMonitoringWorker } from './monitoring/poller';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startAddressSyncWorker } from './dav/address-sync';
+import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
 
 /**
@@ -53,6 +55,8 @@ async function main(): Promise<void> {
   const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
   // 1.12 Adressbücher mit Stalwart abgleichen (CardDAV)
   const stopDav = config.env === 'test' || process.env.CMX_CARDDAV_WORKER === '0' ? () => undefined : startAddressSyncWorker(db, ring, (m) => console.log(m));
+  // Phase 6 (G25): Termine mit dem eigenen Stalwart-Kalender abgleichen (CalDAV)
+  const stopCal = config.env === 'test' || process.env.CMX_CALDAV_WORKER === '0' ? () => undefined : startCalendarSyncWorker(db, ring, (m) => console.log(m));
   // 6.4 Texterkennung (OCR) und Textextraktion für die Volltextsuche
   const stopText = config.env === 'test' || process.env.CMX_OCR_WORKER === '0' ? () => undefined : startTextWorker(db, config, (m) => console.log(m));
   // 7.2 Plattform-Worker: lesende Dienstprüfungen
@@ -66,9 +70,13 @@ async function main(): Promise<void> {
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
+  // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)
+  const stopMonitoring = config.env === 'test' ? () => undefined : startMonitoringWorker(db, config.monitoring, (m) => console.log(m));
   const stop = () => {
+    stopCal();
     stopReminders();
     stopTrash();
+    stopMonitoring();
     stopHost();
     stopVuln();
     stopWp();

@@ -1,4 +1,4 @@
-import { parsePublicSshKey, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   Button,
   Copy,
@@ -17,6 +17,7 @@ import {
   SectionCard,
   SelectField,
   SimulatedBadge,
+  useFormat,
   StatusChip,
   TextArea,
   TextField,
@@ -75,8 +76,35 @@ export function ServersList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(s) => navigate(href(`servers/${s.id}`, mod))}
       onNew={() => navigate(href('servers/new', mod))}
-      above={<p className="-mt-3 mb-3"><SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge></p>}
+      above={<MonitoringNote />}
     />
+  );
+}
+
+/** Herkunft der Auslastung in der Liste: Beszel (Stand, Fehler) bzw. Testdaten */
+function MonitoringNote() {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [st, setSt] = useState<MonitoringStatus | null>(null);
+  useEffect(() => {
+    api.monitoring.status().then(setSt, () => setSt(null));
+  }, [api]);
+  if (!st) return null;
+  const b = st.beszel;
+  return (
+    <p className="-mt-3 mb-3 text-xs text-[var(--muted)]" data-testid="monitoring-note">
+      {b.configured ? (
+        b.errorCode ? (
+          <span className="text-[var(--danger)]">Beszel: {MONITORING_ERROR_TEXT[b.errorCode] ?? b.errorCode}{b.lastOkAt ? ` · letzte Werte ${fmt.dateTime(b.lastOkAt)}` : ''}</span>
+        ) : (
+          `Auslastung aus Beszel · ${b.matched} von ${b.total} Systemen zugeordnet${b.lastOkAt ? ` · Stand ${fmt.dateTime(b.lastOkAt)}` : ''}`
+        )
+      ) : st.simulated ? (
+        <SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge>
+      ) : (
+        'Beszel ist noch nicht angebunden – Auslastung ohne Messwerte.'
+      )}
+    </p>
   );
 }
 

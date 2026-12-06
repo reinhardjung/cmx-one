@@ -44,6 +44,33 @@ export interface ServerConfig {
   kopia: boolean;
   /** 7.4 Wordfence-Intelligence-Feed (Scanner); http nur ausserhalb Produktion (Testersatz) */
   wordfenceUrl: string;
+  /** Phase 6 Überwachung: Beszel (Server) und Uptime Kuma (Instanzen); null = nicht angebunden */
+  monitoring: MonitoringConfig;
+}
+
+export interface MonitoringConfig {
+  /** Beszel-Hub (PocketBase-API) mit eigenem Benutzer (Rolle „readonly“ empfohlen) */
+  beszel: { url: string; email: string; password: string } | null;
+  /** Uptime Kuma: /metrics mit API-Schlüssel */
+  uptimeKuma: { url: string; apiKey: string } | null;
+}
+
+/**
+ * Ursprung eines Dienstes der Installation: https; http nur ausserhalb der Produktion oder für interne
+ * Dienstnamen ohne Punkt (Docker-Netz, z. B. http://beszel:8090). Ohne Pfad, Zugangsdaten oder Abfrage.
+ */
+export function serviceOrigin(raw: string | undefined, production: boolean): string | null {
+  const v = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!v) return '';
+  try {
+    const u = new URL(v);
+    if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) return null;
+    if (u.protocol === 'https:') return u.origin;
+    if (u.protocol === 'http:' && (!production || !u.hostname.includes('.'))) return u.origin;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export interface OcrConfig {
@@ -165,6 +192,20 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const smslyUrl = (e.CMX_SMSLY_URL ?? 'https://app.smsly.ch/api/v1').trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(smslyUrl)))
     throw new ConfigError('CMX_SMSLY_URL muss eine https-Adresse ohne Zugangsdaten sein.');
+  // Phase 6: Beszel / Uptime Kuma (alle drei bzw. beide Angaben nötig)
+  const beszelUrl = serviceOrigin(e.CMX_BESZEL_URL, env === 'production');
+  if (beszelUrl === null) throw new ConfigError('CMX_BESZEL_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://beszel:8090).');
+  const beszelEmail = (e.CMX_BESZEL_EMAIL ?? '').trim();
+  const beszelPassword = secret(e, 'CMX_BESZEL_PASSWORD') ?? '';
+  if (beszelUrl && (!beszelEmail || !beszelPassword)) throw new ConfigError('Für Beszel sind CMX_BESZEL_EMAIL und CMX_BESZEL_PASSWORD(_FILE) erforderlich.');
+  const kumaUrl = serviceOrigin(e.CMX_UPTIME_KUMA_URL, env === 'production');
+  if (kumaUrl === null) throw new ConfigError('CMX_UPTIME_KUMA_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://uptime-kuma:3001).');
+  const kumaKey = secret(e, 'CMX_UPTIME_KUMA_API_KEY') ?? '';
+  if (kumaUrl && !kumaKey) throw new ConfigError('Für Uptime Kuma ist CMX_UPTIME_KUMA_API_KEY(_FILE) erforderlich.');
+  const monitoring: MonitoringConfig = {
+    beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
+    uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
+  };
   const wordfenceUrl = (e.CMX_WORDFENCE_URL ?? 'https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner').trim();
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl)))
     throw new ConfigError('CMX_WORDFENCE_URL muss eine https-Adresse sein.');
@@ -194,6 +235,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     termix: loadTermixConfig(e),
     kopia: e.CMX_KOPIA === '1',
     wordfenceUrl,
+    monitoring,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

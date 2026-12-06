@@ -75,6 +75,33 @@ UDP/TCP-Ports `SFU_MIN_PORT`–`SFU_MAX_PORT` (Medien laufen nicht über den Pro
 persönlichen E-Mail-Versand der Benutzer (Einstellungen → Belege). Ohne `CMX_MEET_URL` lassen sich Konferenzen
 planen und Tätigkeiten erfassen; Raum und Einladungen sind dann deaktiviert.
 
+## Kalender-Abgleich mit Stalwart (CalDAV)
+
+Jeder Benutzer verbindet seinen eigenen Stalwart-Kalender unter Einstellungen → Kalender (CalDAV-Adresse der
+Sammlung, z. B. `https://mail.<domain>/dav/cal/<konto>/default/`, Benutzername und App-Passwort aus Stalwart). Das
+Passwort liegt verschlüsselt mit dem Instanzschlüssel; niemand sonst sieht die Einrichtung. Alle 5 Minuten
+(`CMX_CALDAV_SYNC_SECONDS`) oder über „Jetzt abgleichen“ gleicht CMX die Termine ab, an denen der Benutzer teilnimmt:
+Titel, Beginn/Ende (Zürcher Zeit, ganztägig), Ort und Beschreibung. Nur https mit gültigem Zertifikat, keine
+Weiterleitungen, Schreiben nur bedingt (If-Match). Konflikte entscheidet der Benutzer im Termin; im Kalender gelöscht
+heisst „nimmt nicht mehr teil“. Serientermine und Einträge, die länger als 90 Tage zurückliegen, werden nicht
+übernommen; es werden keine Einladungen verschickt.
+
+## Überwachung (Beszel und Uptime Kuma)
+
+In `deploy/.env` die Ursprünge und Zugänge eintragen, danach `deploy/cmx.sh up`:
+
+- **Beszel** (Server-Auslastung): `CMX_BESZEL_URL`, `CMX_BESZEL_EMAIL`, `CMX_BESZEL_PASSWORD(_FILE)`. Im Beszel-Hub
+  einen eigenen Benutzer mit Rolle „readonly“ anlegen und die zu überwachenden Systeme freigeben. CMX ordnet ein System
+  einem Server über Hostname, IP-Adresse oder Namen zu (ohne Gross-/Kleinschreibung).
+- **Uptime Kuma** (Erreichbarkeit der Instanzen): `CMX_UPTIME_KUMA_URL`, `CMX_UPTIME_KUMA_API_KEY(_FILE)` – API-Schlüssel
+  unter Einstellungen → API-Schlüssel. CMX liest nur `/metrics` und ordnet Monitore über die Domain der überwachten
+  Adresse oder den Namen zu.
+
+CMX fragt jede Minute ab, nur lesend, ohne Weiterleitungen, mit Zeitgrenze. CPU, RAM, Festplatte, Laufzeit und
+„zuletzt gemeldet“ erscheinen im Server-Editor, RAM und Festplatte zusätzlich in Liste und Dashboard; Fehler nur als
+feste Codes (z. B. „Anmeldung abgelehnt“). Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste. Ohne Anbindung
+zeigt die Produktion „noch nicht angebunden“, nie Testwerte.
+
 ## KI-Auswertung (Ollama + Qwen)
 
 Ausschliesslich selbst betrieben, keine externen KI-Dienste. Im Stack: `CMX_OLLAMA=1` in `deploy/.env`,

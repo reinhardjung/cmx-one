@@ -25,6 +25,7 @@ import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
+import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
 
 /** G25: Termin als eigene Seite (wie Aufgaben): Titel, Beginn/Ende, ganztägig, Ort, Teilnehmende, Verknüpfung, Videolink, Erinnerung. */
 
@@ -136,6 +137,7 @@ export function AppointmentEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
+      {ed.record ? <AppointmentSyncConflict appointment={ed.record} onResolved={(a) => (a ? ed.reload() : (notify.success('Termin entfernt', 'Du nimmst nicht mehr teil.'), back()))} /> : null}
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Termin" icon={CalendarDays}>
@@ -200,6 +202,7 @@ export function AppointmentEditor({ id }: { id: string }) {
               </div>
             )}
           </SectionCard>
+          {ed.record?.sync ? <AppointmentSyncState sync={ed.record.sync} /> : null}
           {ed.record ? <p className="text-xs text-[var(--muted)] px-1">Angelegt von {userName(ed.record.createdBy) || '–'}</p> : null}
         </div>
       </div>

@@ -3665,6 +3665,59 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return structuredClone(out);
       },
     },
+    calendarSync: {
+      async get() {
+        await gate('tasks.read', 'read');
+        return structuredClone(db.state.calendarSync?.[user().id] ?? null);
+      },
+      async save(input) {
+        await gate('tasks.write', 'write');
+        const all = (db.state.calendarSync ??= {});
+        const cur = all[user().id];
+        const errs = syncInputIssues(input, !!cur?.hasPassword, false, 'CalDAV-Adresse');
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (!input.enabled && !input.url.trim()) delete all[user().id];
+        else {
+          const url = davCollectionUrl(input.url);
+          const fresh = !cur || cur.url !== url;
+          all[user().id] = {
+            enabled: input.enabled,
+            url,
+            username: input.username.trim(),
+            hasPassword: input.password === undefined ? !!cur?.hasPassword : input.password !== '',
+            state: fresh ? 'never' : cur!.state,
+            lastRunAt: fresh ? null : cur!.lastRunAt,
+            lastSuccessAt: fresh ? null : cur!.lastSuccessAt,
+            error: null,
+            conflicts: 0,
+            failed: 0,
+            skipped: 0,
+            last: fresh ? null : cur!.last,
+          };
+        }
+        audit('calendar_sync', user().id, 'update', all[user().id] ? `Kalender-Abgleich ${input.enabled ? 'aktiviert' : 'gespeichert (inaktiv)'}` : 'Kalender-Abgleich entfernt');
+        db.persist();
+        return structuredClone(all[user().id] ?? null);
+      },
+      async test() {
+        await gate('tasks.write', 'write');
+        if (!db.state.calendarSync?.[user().id]) throw new ApiError('validation', 'Bitte zuerst CalDAV-Adresse und Zugangsdaten speichern.');
+        return { ok: true, message: 'Simulation: Verbindung in Ordnung (in der Frontend-Edition wird Stalwart nicht kontaktiert).' };
+      },
+      async run() {
+        await gate('tasks.write', 'write');
+        const s = db.state.calendarSync?.[user().id];
+        if (!s?.enabled) throw new ApiError('validation', 'Der Kalender-Abgleich ist nicht aktiv.');
+        const at = new Date().toISOString();
+        Object.assign(s, { state: 'ok', lastRunAt: at, lastSuccessAt: at, error: null, last: { at, pulled: 0, pushed: 0, deleted: 0, conflicts: 0, failed: 0, message: 'Simulation: keine Termine übertragen' } });
+        db.persist();
+        return structuredClone(s);
+      },
+      async resolveConflict() {
+        await gate('tasks.write', 'write');
+        throw new ApiError('not_found', 'Kein offener Konflikt für diesen Termin.');
+      },
+    },
     addressBooks: {
       async list() {
         await gate('contacts.read', 'read');
@@ -3911,6 +3964,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const i = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
         if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
         return simulatedReachability(i);
+      },
+      async status() {
+        await gate('servers.read', 'read');
+        const none = { configured: false, endpoint: '', lastRunAt: null, lastOkAt: null, errorCode: null, matched: 0, total: 0 };
+        return { beszel: none, uptimeKuma: none, simulated: true };
       },
     },
     // G04: Video (Frigate) – Testdaten, nur Administration, Zugriffe protokolliert

@@ -124,9 +124,9 @@ export function addressBookIssues(b: AddressBookInput): FieldError[] {
 }
 
 /** CardDAV-Adresse: nur https (http nur in isolierten Tests), ohne Zugangsdaten in der Adresse, Sammlung endet mit / */
-export function davUrlIssues(url: string, allowHttp = false): FieldError[] {
+export function davUrlIssues(url: string, allowHttp = false, label = 'CardDAV-Adresse'): FieldError[] {
   const v = (url ?? '').trim();
-  if (!v) return [{ field: 'url', message: 'CardDAV-Adresse ist erforderlich.' }];
+  if (!v) return [{ field: 'url', message: `${label} ist erforderlich.` }];
   let u: URL;
   try {
     u = new URL(v);
@@ -140,10 +140,10 @@ export function davUrlIssues(url: string, allowHttp = false): FieldError[] {
   return [];
 }
 
-export function syncInputIssues(s: AddressBookSyncInput, hasPassword: boolean, allowHttp = false): FieldError[] {
+export function syncInputIssues(s: AddressBookSyncInput, hasPassword: boolean, allowHttp = false, label?: string): FieldError[] {
   const errs: FieldError[] = [];
   if (!s.enabled && !s.url.trim()) return errs;
-  errs.push(...davUrlIssues(s.url, allowHttp));
+  errs.push(...davUrlIssues(s.url, allowHttp, label));
   if (!s.username.trim()) errs.push({ field: 'username', message: 'Benutzername ist erforderlich.' });
   else if (s.username.length > 200) errs.push({ field: 'username', message: 'Benutzername ist zu lang.' });
   const pw = s.password === undefined ? hasPassword : s.password !== '';
