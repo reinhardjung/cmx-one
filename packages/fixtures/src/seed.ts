@@ -313,7 +313,7 @@ export const articles: Article[] = [
 
 /* ---------------------------------------------------------------- Projekte */
 export const PROJ = { archiv: sid(6, 1), umzug: sid(6, 2), portal: sid(6, 3), website: sid(6, 4) };
-const project = (id: string, name: string, status: Project['status'], resp: string, progress: number, start: string, due: string, contactId: string): Project => ({
+const project = (id: string, name: string, status: Project['status'], resp: string, progress: number, start: string, due: string, contactId: string, extra: Partial<Pick<Project, 'priority' | 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>> = {}): Project => ({
   ...meta(id),
   name,
   description: '',
@@ -326,11 +326,16 @@ const project = (id: string, name: string, status: Project['status'], resp: stri
   groupId: lk$('project.group', contactId === ORG.eigener ? 'Intern' : 'Kundenprojekte'),
   responsibleUserId: resp,
   fileIds: [],
+  priority: 'normal',
+  estimateMinutes: 0,
+  participantIds: [],
+  responsibleGroups: [],
+  ...extra,
 });
 export const projects: Project[] = [
-  project(PROJ.archiv, 'Archiv aufräumen', 'planned', USER_ADMIN, 15, '2026-11-02', '2026-11-13', ORG.eigener),
+  project(PROJ.archiv, 'Archiv aufräumen', 'planned', USER_ADMIN, 15, '2026-11-02', '2026-11-13', ORG.eigener, { priority: 'low', estimateMinutes: 240 }),
   project(PROJ.umzug, 'Büro-Umzug', 'done', USER_ALEX, 100, '2026-10-01', '2026-11-17', ORG.buero),
-  project(PROJ.portal, 'Kundenportal', 'in_progress', USER_KIM, 43, '2026-10-12', '2026-11-09', ORG.bergwerk),
+  project(PROJ.portal, 'Kundenportal', 'in_progress', USER_KIM, 43, '2026-10-12', '2026-11-09', ORG.bergwerk, { priority: 'high', estimateMinutes: 2400, participantIds: [USER_ALEX], responsibleGroups: ['cmx-projekte'] }),
   project(PROJ.website, 'Website Atelier', 'in_progress', USER_ALEX, 72, '2026-10-05', '2026-11-05', ORG.atelier),
 ];
 
@@ -409,6 +414,8 @@ const server = (n: number, name: string, status: Server['status'], ram: number, 
   responsibleUserId: USER_ADMIN,
   sshPort: 22,
   sshUser: 'cmx',
+  provider: n === 6 ? 'Eigenes Rechenzentrum' : 'Hetzner',
+  tags: n === 5 ? ['staging'] : ['produktiv'],
 });
 export const servers: Server[] = [
   server(6, 'Archiv', 'active', 19, 63, ORG.eigener),
@@ -431,6 +438,8 @@ const inst = (n: number, name: string, status: Instance['status'], serverN: numb
   notes: '',
   responsibleUserId: USER_ADMIN,
   installPath: `/srv/projekt-${n}`,
+  url: `https://projekt-${n}.example.invalid`,
+  tags: [],
 });
 export const instances: Instance[] = [
   inst(7, 'Atelier Magazin', 'active', 1, 'WordPress'),
@@ -518,6 +527,9 @@ const task = (n: number, title: string, status: Task['status'], prio: Task['prio
   parentTaskId: null,
   isMilestone: false,
   dependsOnIds: [],
+  estimateMinutes: 0,
+  participantIds: [],
+  responsibleGroups: [],
 });
 export const tasks: Task[] = [
   task(1, 'Inhalte migrieren', 'open', 'normal', PROJ.website, '2026-11-20', '2026-11-30', USER_ADMIN),
@@ -528,6 +540,8 @@ export const tasks: Task[] = [
 // G26: erfasste Zeit = Summe der Zeiteinträge (siehe timeEntries)
 tasks[0]!.timeSpentMinutes = 90;
 tasks[1]!.timeSpentMinutes = 60;
+tasks[0]!.estimateMinutes = 240;
+tasks[1]!.estimateMinutes = 120;
 
 export const tickets: Ticket[] = [
   {
@@ -544,6 +558,7 @@ export const tickets: Ticket[] = [
     fileIds: [],
     responsibleUserId: USER_ADMIN,
     timeSpentMinutes: 0,
+    dueDate: '2026-12-15',
   },
   {
     ...meta(sid(14, 2)),
@@ -558,6 +573,7 @@ export const tickets: Ticket[] = [
     fileIds: [],
     responsibleUserId: USER_KIM,
     timeSpentMinutes: 45,
+    dueDate: null,
   },
 ];
 // Altversion: Ticketnummer T-000001 (Backend vergibt sie selbst; hier für die Frontend Edition)

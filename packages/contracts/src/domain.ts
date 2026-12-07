@@ -1,5 +1,8 @@
 import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 
+/** Felder, die nachträglich ergänzt wurden (Original 1.17.39, Migrationen 0065/0066): beim Speichern optional, damit ältere Aufrufer und Sicherungen gültig bleiben; gelesen immer vorhanden. */
+export type OptionalKeys<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
 /* =========================================================================================
  * Nachschlagewerte (R13)
  * ======================================================================================= */
@@ -443,6 +446,9 @@ export interface PaymentTransaction extends RecordMeta {
   camtImportId: Id | null;
   /** Altversion „Rückbuchung einer ursprünglichen Zahlung“: Verweis auf die zurückgebuchte Transaktion */
   reversalOfId: Id | null;
+  /** Original 1.17.39: Valutadatum und Verwendungszweck */
+  valueDate: IsoDate | null;
+  purpose: string;
 }
 
 /** Zustand einer Transaktion (Listenspalte, Reiter) – gleiche Texte in UI, Mock und Backend. */
@@ -459,7 +465,7 @@ export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reve
   if (!list.length) return 'open';
   return allocationSummary({ amount: t.amount, allocations: list }).remaining === 0 ? 'assigned' : 'partial';
 };
-export type PaymentTransactionInput = Omit<PaymentTransaction, keyof RecordMeta>;
+export type PaymentTransactionInput = OptionalKeys<Omit<PaymentTransaction, keyof RecordMeta>, 'valueDate' | 'purpose'>;
 
 /** Altversion „Importvorschau“: Ergebnis der Prüfung vor dem Import (nichts wird gebucht). */
 export interface CamtPreviewEntry {
@@ -735,8 +741,13 @@ export interface Project extends RecordMeta {
   groupId: Id | null;
   responsibleUserId: Id | null;
   fileIds: Id[];
+  /** Original 1.17.39: Priorität, geschätzte Arbeitszeit (Minuten), beteiligte Benutzer, zuständige Pocket-ID-Gruppen (nur Hinweis) */
+  priority: Priority;
+  estimateMinutes: number;
+  participantIds: Id[];
+  responsibleGroups: string[];
 }
-export type ProjectInput = Omit<Project, keyof RecordMeta>;
+export type ProjectInput = OptionalKeys<Omit<Project, keyof RecordMeta>, 'priority' | 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>;
 
 /** Altversion „Kommentare“ (CMX Projects): an Aufgaben, Tickets und Projekten; intern oder öffentlich. */
 export type CommentEntity = 'task' | 'ticket' | 'project';
@@ -778,8 +789,12 @@ export interface Task extends RecordMeta {
   isMilestone: boolean;
   /** Altversion „Erforderliche Aufgabe“ (Abhängigkeiten) */
   dependsOnIds: Id[];
+  /** Original 1.17.39: geschätzte Arbeitszeit (Minuten), beteiligte Benutzer, zuständige Pocket-ID-Gruppen (nur Hinweis) */
+  estimateMinutes: number;
+  participantIds: Id[];
+  responsibleGroups: string[];
 }
-export type TaskInput = Omit<Task, keyof RecordMeta>;
+export type TaskInput = OptionalKeys<Omit<Task, keyof RecordMeta>, 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>;
 
 export type TicketStatus = 'open' | 'in_progress' | 'waiting' | 'closed';
 
@@ -802,8 +817,10 @@ export interface Ticket extends RecordMeta {
   responsibleUserId: Id | null;
   /** G26: Summe der Zeiteinträge (nur lesend) */
   timeSpentMinutes: number;
+  /** Original 1.17.39: Fälligkeit */
+  dueDate: IsoDate | null;
 }
-export type TicketInput = Omit<Ticket, keyof RecordMeta>;
+export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta>, 'dueDate'>;
 
 /** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
 export interface TicketStatusChange {
@@ -880,8 +897,11 @@ export interface Server extends RecordMeta {
   /** 7.1 SSH-Verbindung (Termix): Port und Benutzer; Anmeldung und Schlüssel bleiben in Termix */
   sshPort: number;
   sshUser: string;
+  /** Original 1.17.39: Provider und Tags */
+  provider: string;
+  tags: string[];
 }
-export type ServerInput = Omit<Server, keyof RecordMeta>;
+export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags'>;
 
 export interface Instance extends RecordMeta {
   name: string;
@@ -895,8 +915,11 @@ export interface Instance extends RecordMeta {
   responsibleUserId: Id | null;
   /** 7.1 absoluter Installationspfad auf dem Server (Arbeitsverzeichnis für Instanz-Snippets) */
   installPath: string;
+  /** Original 1.17.39: URL und Tags */
+  url: string;
+  tags: string[];
 }
-export type InstanceInput = Omit<Instance, keyof RecordMeta>;
+export type InstanceInput = OptionalKeys<Omit<Instance, keyof RecordMeta>, 'url' | 'tags'>;
 
 export type SnippetScope = 'general' | 'server' | 'instance';
 

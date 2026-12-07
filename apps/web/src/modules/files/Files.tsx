@@ -68,7 +68,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
     {
       key: 'name',
       label: 'Name',
-      width: 260,
+      width: 300,
       primary: true,
       render: (f) => (
         <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(f)}>
@@ -77,14 +77,16 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         </span>
       ),
     },
-    { key: 'type', label: 'Dateityp', width: 100, render: (f) => ext(f.name) },
-    { key: 'size', label: 'Grösse', width: 100, filter: 'none', render: (f) => formatBytes(f.sizeBytes) },
-    { key: 'modifiedAt', label: 'Letzte Änderung', width: 160, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt) },
-    { key: 'uploadedAt', label: 'Hochgeladen', width: 160, filter: 'date', render: (f) => fmt.dateTime(f.uploadedAt) },
+    // Original CMX One 1.17.39 (apps/files App.tsx): Name, Dateityp (Endung in Grossbuchstaben), Grösse, Letzte Änderung, Hochgeladen; Tags über die Spaltenauswahl
+    { key: 'type', label: 'Dateityp', width: 150, render: (f) => <span className="text-[var(--muted)]">{ext(f.name)}</span> },
+    { key: 'size', label: 'Grösse', width: 160, filter: 'none', render: (f) => formatBytes(f.sizeBytes) },
+    { key: 'modifiedAt', label: 'Letzte Änderung', width: 220, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt) },
+    { key: 'uploadedAt', label: 'Hochgeladen', width: 180, filter: 'date', render: (f) => fmt.dateTime(f.uploadedAt) },
     {
       key: 'tags',
       label: 'Tags',
       width: 160,
+      defaultVisible: false,
       render: (f) => (
         <span className="flex flex-wrap gap-1">
           {f.tagIds.map((t) => (

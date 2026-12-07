@@ -18,6 +18,10 @@ export interface CamtEntry {
   reference: string;
   /** Eindeutige Bankreferenz für Duplikaterkennung (AcctSvcrRef, sonst EndToEndId) */
   externalRef: string;
+  /** Valutadatum (ValDt), falls angegeben */
+  valueDate: string | null;
+  /** Verwendungszweck: unstrukturierte Mitteilung bzw. Zusatzinformation */
+  purpose: string;
 }
 
 export class CamtParseError extends Error {}
@@ -116,6 +120,8 @@ export function parseCamt(xml: string): CamtEntry[] {
         const structured = kids(rmt, 'Strd').map((s) => txt(s, 'CdtrRefInf', 'Ref')).filter(Boolean);
         const unstructured = kids(rmt, 'Ustrd').map((u) => u.text.trim()).filter(Boolean);
         const reference = [...structured, ...unstructured].join(' ') || txt(tx, 'AddtlTxInf') || txt(ntry, 'AddtlNtryInf');
+        const purpose = unstructured.join(' ') || txt(tx, 'AddtlTxInf') || txt(ntry, 'AddtlNtryInf');
+        const valueDate = (txt(ntry, 'ValDt', 'Dt') || txt(ntry, 'ValDt', 'DtTm')).slice(0, 10);
         const txRef = txt(tx, 'Refs', 'AcctSvcrRef') || txt(tx, 'Refs', 'EndToEndId').replace(/^NOTPROVIDED$/, '');
         out.push({
           accountIban: iban,
@@ -125,6 +131,8 @@ export function parseCamt(xml: string): CamtEntry[] {
           counterparty: counterparty.slice(0, 200),
           reference: reference.slice(0, 500),
           externalRef: (txRef || (ntryRef ? `${ntryRef}${txs.length > 1 ? `#${i + 1}` : ''}` : '')).slice(0, 200),
+          valueDate: /^\d{4}-\d{2}-\d{2}$/.test(valueDate) ? valueDate : null,
+          purpose: purpose.slice(0, 500),
         });
       });
     }

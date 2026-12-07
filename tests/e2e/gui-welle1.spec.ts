@@ -75,8 +75,11 @@ test('G23 Projekte: Zeitleiste, Aufgaben mit „Nur meine“, überfällig marki
   // „Archiv aufräumen“ fällig am 13.11.2026, geplant → überfällig; „Büro-Umzug“ abgeschlossen → nicht überfällig
   await expect(page.getByRole('row', { name: /Archiv aufräumen/ }).getByTestId('due-overdue')).toBeVisible();
   await expect(page.getByRole('row', { name: /Büro-Umzug/ }).getByTestId('due-overdue')).toHaveCount(0);
+  // Fortschritt ist im Original keine Standardspalte → in der Kachelansicht prüfen
+  await page.getByTestId('tb-view-grid').click();
   const done = page.getByRole('meter', { name: 'Fortschritt Büro-Umzug' });
   await expect(done.locator('span').last()).not.toHaveCSS('color', 'rgb(220, 38, 38)');
+  await page.getByTestId('tb-view-list').click();
   await page.goto('/#/tasks?module=projects');
   await expect(page.getByRole('heading', { name: 'Aufgaben', exact: true })).toBeVisible();
   await page.getByTestId('filter-only-mine').click();
@@ -377,15 +380,16 @@ test('G40 Kontaktbild des Firmenkontakts (Kamera-Symbol) erscheint als Logo im B
   }).toPass({ timeout: 30_000 }); // Logo-Vorbereitung + PDF-Erzeugung kann unter Volllast länger dauern
 });
 
-test('Design 30.11.: Aufgaben wie Kontakte – Status-Tabs, Kanban und Zeitleiste als Ansicht, Editor als eigene Seite', async ({ page }) => {
+test('Design 30.11.: Aufgaben – Statusfilter im Spaltenkopf (Original), Kanban und Zeitleiste als Ansicht, Editor als eigene Seite', async ({ page }) => {
   await boot(page, 'tasks?module=projects');
   await waitList(page);
   // keine Kennzahlen/Filterzeile mehr über der Liste
   await expect(page.getByText('Erfasste Arbeitszeit')).toHaveCount(0);
-  await page.getByRole('tab', { name: /In Arbeit/ }).click();
+  await page.getByTestId('filter-status').selectOption('In Arbeit');
   await waitList(page);
   await expect(page.getByTestId('row')).toHaveCount(1);
-  await page.getByRole('tab', { name: /Alle/ }).click();
+  await page.getByTestId('filter-status').selectOption('');
+  await waitList(page);
   // Kanban: Ziehen per Tastatur (Alt+Pfeil) ändert den Status
   await page.getByTestId('tb-view-kanban').click();
   const open = page.getByTestId('kanban-col-open');
@@ -416,12 +420,21 @@ test('Design 30.11.: Aufgaben wie Kontakte – Status-Tabs, Kanban und Zeitleist
 test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', async ({ page }) => {
   await boot(page, 'projects?module=projects');
   await waitList(page);
-  // Status-Reiter mit Anzahl (Projektstatus wird über die Bezeichnung gefiltert)
-  await expect(page.getByRole('tab', { name: /Abgeschlossen/ })).toContainText('1');
-  await page.getByRole('tab', { name: /In Arbeit/ }).click();
+  // Original 1.17.39: Statusfilter im Spaltenkopf statt Reiter (Projektstatus wird über die Bezeichnung gefiltert)
+  await expect(page.getByRole('tab', { name: /Abgeschlossen/ })).toHaveCount(0);
+  await page.getByTestId('filter-status').selectOption('In Arbeit');
   await waitList(page);
   await expect(page.getByTestId('row')).toHaveCount(2);
-  await page.getByRole('tab', { name: /Alle/ }).click();
+  await page.getByTestId('filter-status').selectOption('');
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(4);
+  // Gruppe über der Tabelle, Titel mit Gruppe als Unterzeile
+  await expect(page.getByTestId('row').filter({ hasText: 'Kundenportal' })).toContainText('Kundenprojekte');
+  await selectOption(page, 'project-group-filter', 'Intern');
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await selectOption(page, 'project-group-filter', 'Alle Gruppen');
+  await waitList(page);
   await page.getByTestId('tb-view-kanban').click();
   await expect(page.getByTestId('kanban-col-done').getByTestId('kanban-card')).toContainText('Büro-Umzug');
   const src = page.getByTestId('kanban-col-planned').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' });
@@ -430,6 +443,69 @@ test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', as
   await page.getByTestId('tb-view-timeline').click();
   await expect(page.getByTestId('gantt-row')).toHaveCount(4);
   await expect(page.getByTestId('timeline-child').first()).toBeVisible();
+});
+
+test('Original 1.17.39: Projekt-Maske mit Priorität, geschätzter Arbeitszeit, Beteiligten und Pocket-ID-Gruppen', async ({ page }) => {
+  await boot(page, 'projects/00000000-0006-4000-8000-000000000003?module=projects');
+  await expect(page.getByTestId('project-editor')).toBeVisible();
+  await expect(page.getByTestId('field-name')).toHaveValue('Kundenportal');
+  await expect(page.getByTestId('field-priority')).toContainText('Hoch');
+  await expect(page.getByTestId('field-estimate')).toHaveValue('2400');
+  const box = page.getByTestId('project-participants');
+  await expect(box).toHaveAttribute('open', '');
+  await expect(box.getByRole('checkbox', { name: 'Alex Sommer' })).toBeChecked();
+  await expect(page.getByTestId('field-responsible-groups')).toHaveValue('cmx-projekte');
+  await selectOption(page, 'field-priority', 'Dringend');
+  await page.getByTestId('field-estimate').fill('600');
+  await page.getByTestId('field-responsible-groups').fill('cmx-projekte\ncmx-leitung\n');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('field-priority')).toContainText('Dringend');
+  await expect(page.getByTestId('field-estimate')).toHaveValue('600');
+  await expect(page.getByTestId('field-responsible-groups')).toHaveValue('cmx-projekte\ncmx-leitung');
+  // Liste: Priorität als Spalte mit Auswahlfilter
+  await page.goto('/#/projects?module=projects');
+  await waitList(page);
+  await page.getByTestId('filter-priority').selectOption('Dringend');
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row').first()).toContainText('Kundenportal');
+});
+
+test('Original 1.17.39: übrige Felder – Ticket-Fälligkeit, Aufgaben-Schätzung, Server-Provider/Tags, Instanz-URL, Transaktion mit Verwendungszweck', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await waitList(page);
+  await expect(page.getByRole('columnheader', { name: /^Fälligkeit/ })).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: 'Zertifikat läuft ab' })).toContainText('15.12.2026');
+  await page.goto('/#/tasks/00000000-000d-4000-8000-000000000001?module=projects');
+  await expect(page.getByTestId('field-estimate')).toHaveValue('240');
+  await expect(page.getByTestId('project-participants')).toBeVisible();
+  await page.goto('/#/servers?module=server');
+  await waitList(page);
+  for (const h of ['Provider', 'Tags']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) })).toBeVisible();
+  await page.getByTestId('filter-tags').fill('staging');
+  await waitList(page);
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row').first()).toContainText('Staging');
+  await page.getByTestId('row').first().getByRole('link', { name: 'Staging' }).click();
+  await expect(page.getByTestId('field-provider')).toHaveValue('Hetzner');
+  await page.getByTestId('field-tags').fill('staging, test');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/instances?module=server');
+  await waitList(page);
+  for (const h of ['WordPress', 'PHP-Version', 'Plugins', 'URL']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) })).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: 'Atelier Website' })).toContainText('https://projekt-1.example.invalid');
+  await page.goto('/#/payments?module=business&tab=transactions');
+  await waitList(page);
+  await page.getByTestId('page-add').click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Betrag').fill('80');
+  await dlg.getByLabel('Gegenpartei').fill('Zweck Muster');
+  await dlg.getByTestId('field-purpose').fill('Wartung Dezember');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('row', { name: /Zweck Muster/ })).toContainText('Wartung Dezember');
 });
 
 test('Original: Nachschlagetabellen je Bereich – Reiter quer, Feld im Spaltenkopf filtert und legt an (Enter), Esc leert', async ({ page }) => {
@@ -775,7 +851,9 @@ test('Altversion: Zahlung auf Belege verteilen, offener Rest, Beleg zeigt zugeor
   const row = page.getByRole('row', { name: /Sammelzahler/ });
   await expect(row).toContainText('Teilzuordnung');
   await expect(row).toContainText('234.65');
-  await page.getByRole('tab', { name: 'Teilzuordnung' }).click();
+  // Original 1.17.39: Zuordnungsstatus als Auswahlfilter im Spaltenkopf statt Reiter
+  await page.getByTestId('filter-state').selectOption('Teilzuordnung');
+  await waitList(page);
   await expect(page.getByRole('row', { name: /Sammelzahler/ })).toHaveCount(1);
   await page.goto('/#/receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
@@ -804,10 +882,12 @@ test('Altversion: Rechnung als bezahlt erfassen, Transaktionen nach Zustand, Rü
   await dlg.getByTestId('field-reversalOf').click();
   await page.getByRole('option', { name: /Kunde Muster/ }).click();
   await dlg.getByRole('button', { name: 'Speichern' }).click();
-  await page.getByRole('tab', { name: 'Rückbuchungen' }).click();
+  await page.getByTestId('filter-state').selectOption('Rückbuchung');
+  await waitList(page);
   await expect(page.getByRole('row', { name: /Rückbuchung Muster/ })).toContainText('Rückbuchung');
   await expect(page.getByRole('row', { name: /Kunde Muster/ })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Ungeklärt' }).click();
+  await page.getByTestId('filter-state').selectOption('Ungeklärt');
+  await waitList(page);
   await expect(page.getByRole('row', { name: /Kunde Muster/ })).toHaveCount(1);
 });
 
@@ -1327,7 +1407,7 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   // verwendete Status: Grundbedeutung gesperrt
   await expect(dlg.getByTestId('lookup-category').first()).toBeDisabled();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
-  await expect(page.getByRole('tab', { name: /Review/ })).toBeVisible();
+  await expect(page.getByTestId('filter-status').locator('option', { hasText: 'Review' })).toHaveCount(1);
   // Aufgabe auf „Review“ setzen
   await page.getByTestId('row').filter({ hasText: 'Inhalte migrieren' }).click();
   await selectOption(page, 'field-status', 'Review');
@@ -1335,12 +1415,13 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.goto('/#/tasks?module=projects');
   await waitList(page);
-  await page.getByRole('tab', { name: /Review/ }).click();
+  await page.getByTestId('filter-status').selectOption('Review');
   await waitList(page);
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText('Review');
+  await page.getByTestId('filter-status').selectOption('');
+  await waitList(page);
   await page.getByTestId('tb-view-kanban').click();
-  await page.getByRole('tab', { name: /Alle/ }).click();
   const col = page.getByTestId('kanban').getByRole('listitem').filter({ hasText: 'Review' }).first();
   await expect(col.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
 });
@@ -1676,13 +1757,13 @@ test('Entscheid 02.12.: Shop → Home zeigt alle WordPress-Websites mit Kennzahl
   await expect(page).toHaveURL(/#\/instances\//);
 });
 
-test('Entscheid 02.12.: Kontakt immer rechts und „Kontakt“ genannt; Uhr je Zeile wählbar; Einstellungen breit', async ({ page }) => {
+test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im Formular; Uhr je Zeile wählbar; Einstellungen breit', async ({ page }) => {
   await boot(page, 'instances/new?module=server');
-  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Kontakt', exact: true }) });
-  await expect(card.getByTestId('field-contact')).toBeVisible();
-  await expect(page.getByText('Kunde / Organisation')).toHaveCount(0);
-  const main = (await page.locator('section').filter({ has: page.getByRole('heading', { name: 'Instanz', exact: true }) }).boundingBox())!;
-  expect((await card.boundingBox())!.x).toBeGreaterThan(main.x + main.width - 1);
+  // Original 1.17.39 (apps/server Editor.tsx): Kunde / Organisation steht im Hauptformular, nicht als eigene Karte rechts
+  const main = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Instanz', exact: true }) });
+  await expect(main.getByTestId('field-contact')).toBeVisible();
+  await expect(main.getByText('Kunde / Organisation')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kontakt', exact: true })).toHaveCount(0);
   // Uhrzeit und Datum getrennt einstellbar; Standard oben nur die Uhrzeit (schmale Modulspalte)
   await expect(page.getByTestId('clock-time')).toHaveText(/^\d{2}:\d{2}$/);
   await expect(page.getByTestId('clock-date')).toContainText('Do.');

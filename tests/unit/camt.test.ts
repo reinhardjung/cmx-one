@@ -9,8 +9,9 @@ describe('CAMT-Parser (O7)', () => {
       { amount: 20, credit: false, date: '2026-11-21', ref: 'Gebühr <Konto>', party: 'Bank', acctSvcrRef: 'R2' },
     ]));
     expect(e).toEqual([
-      { accountIban: 'CH9300000000000000000', bookingDate: '2026-11-20', amount: 1234.5, currency: 'CHF', counterparty: 'Muster & Co', reference: '210000000003139471430009017', externalRef: 'R1' },
-      { accountIban: 'CH9300000000000000000', bookingDate: '2026-11-21', amount: -20, currency: 'CHF', counterparty: 'Bank', reference: 'Gebühr <Konto>', externalRef: 'R2' },
+      // Original 1.17.39: Valutadatum und Verwendungszweck (unstrukturierte Mitteilung) zusätzlich
+      { accountIban: 'CH9300000000000000000', bookingDate: '2026-11-20', amount: 1234.5, currency: 'CHF', counterparty: 'Muster & Co', reference: '210000000003139471430009017', externalRef: 'R1', valueDate: '2026-11-20', purpose: '' },
+      { accountIban: 'CH9300000000000000000', bookingDate: '2026-11-21', amount: -20, currency: 'CHF', counterparty: 'Bank', reference: 'Gebühr <Konto>', externalRef: 'R2', valueDate: '2026-11-21', purpose: 'Gebühr <Konto>' },
     ]);
   });
   it('weist DOCTYPE/ENTITY (XXE, Entity-Bomben) und kaputtes XML ab', () => {

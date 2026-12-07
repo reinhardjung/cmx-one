@@ -582,6 +582,64 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Original 1.17.39: Projektfelder Priorität, Schätzung, Beteiligte, Pocket-ID-Gruppen', () => {
+    const base = { description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: null, groupId: null, responsibleUserId: null, fileIds: [] };
+    it('speichert und liest die Felder; ohne Angabe Normal / 0 / leer; Leerzeilen entfallen', async () => {
+      const me = (await api.auth.session())!.user.id;
+      const p = await api.projects.save({ data: { ...base, name: 'Original-Felder', priority: 'urgent', estimateMinutes: 480, participantIds: [me], responsibleGroups: [' cmx-projekte ', '', 'cmx-leitung'] } as never });
+      expect(p).toMatchObject({ priority: 'urgent', estimateMinutes: 480, participantIds: [me], responsibleGroups: ['cmx-projekte', 'cmx-leitung'] });
+      const again = await api.projects.get(p.id);
+      expect(again).toMatchObject({ priority: 'urgent', estimateMinutes: 480, participantIds: [me], responsibleGroups: ['cmx-projekte', 'cmx-leitung'] });
+      const old = await api.projects.save({ data: { ...base, name: 'Ohne Originalfelder' } as never });
+      expect(old).toMatchObject({ priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] });
+      const hits = await api.projects.list({ page: 1, pageSize: 50, filters: { priority: 'Dringend' } });
+      expect(hits.items.map((x) => x.name)).toContain('Original-Felder');
+    });
+    it('geschätzte Arbeitszeit ausserhalb 0–10 000 000 Minuten wird feldgenau abgewiesen', async () => {
+      const err = await api.projects.save({ data: { ...base, name: 'Zu lang', estimateMinutes: -5 } as never }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).fieldErrors?.map((f) => f.field)).toContain('estimateMinutes');
+    });
+  });
+
+  describe('Original 1.17.39: übrige Felder (Migration 0066)', () => {
+    it('Aufgabe: Schätzung, Beteiligte, Pocket-ID-Gruppen; ohne Angabe 0 / leer', async () => {
+      const me = (await api.auth.session())!.user.id;
+      const base = { title: 'Original-Aufgabe', description: '', status: 'open', priority: 'normal', projectId: null, startDate: null, dueDate: null, progress: 0, responsibleUserId: null, timeSpentMinutes: 0, parentTaskId: null, isMilestone: false, dependsOnIds: [] };
+      const t = await api.tasks.save({ data: { ...base, estimateMinutes: 90, participantIds: [me], responsibleGroups: ['cmx-team', ' '] } as never });
+      expect(await api.tasks.get(t.id)).toMatchObject({ estimateMinutes: 90, participantIds: [me], responsibleGroups: ['cmx-team'] });
+      expect(await api.tasks.save({ data: base as never })).toMatchObject({ estimateMinutes: 0, participantIds: [], responsibleGroups: [] });
+      const err = await api.tasks.save({ data: { ...base, estimateMinutes: -1 } as never }).catch((e: unknown) => e);
+      expect((err as ApiError).fieldErrors?.map((f) => f.field)).toContain('estimateMinutes');
+    });
+    it('Ticket mit Fälligkeit (Filter), ohne Angabe leer', async () => {
+      const base = { subject: 'Original-Ticket', description: '', status: 'open', priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 0 };
+      const t = await api.tickets.save({ data: { ...base, dueDate: '2027-01-15' } as never });
+      expect((await api.tickets.get(t.id)).dueDate).toBe('2027-01-15');
+      expect((await api.tickets.save({ data: base as never })).dueDate).toBeNull();
+      const hits = await api.tickets.list({ page: 1, pageSize: 50, filters: { dueDate: '2027-01-15' } });
+      expect(hits.items.map((x) => x.subject)).toEqual(['Original-Ticket']);
+    });
+    it('Server mit Provider und Tags (Filter), Instanz mit URL und Tags; ungültige URL abgewiesen', async () => {
+      const server = await api.servers.save({ data: { name: 'Original-Server', status: 'active', hostname: '', ipAddress: '', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '', provider: 'Infomaniak', tags: ['kunde', ' ', 'zürich '] } as never });
+      expect(await api.servers.get(server.id)).toMatchObject({ provider: 'Infomaniak', tags: ['kunde', 'zürich'] });
+      expect((await api.servers.list({ page: 1, pageSize: 50, filters: { tags: 'zürich' } })).items.map((x) => x.name)).toEqual(['Original-Server']);
+      const inst = { name: 'Original-Instanz', status: 'active', serverId: server.id, domain: 'o.example.invalid', application: 'WordPress', appVersion: '6.8', contactId: null, notes: '', responsibleUserId: null, installPath: '' };
+      const i = await api.instances.save({ data: { ...inst, url: 'https://o.example.invalid', tags: ['shop'] } as never });
+      expect(await api.instances.get(i.id)).toMatchObject({ url: 'https://o.example.invalid', tags: ['shop'] });
+      expect(await api.instances.save({ data: inst as never })).toMatchObject({ url: '', tags: [] });
+      const err = await api.instances.save({ data: { ...inst, url: 'javascript:alert(1)' } as never }).catch((e: unknown) => e);
+      expect((err as ApiError).fieldErrors?.map((f) => f.field)).toContain('url');
+    });
+    it('Transaktion mit Valutadatum und Verwendungszweck (Suche)', async () => {
+      const base = { bankAccountId: null, bookingDate: '2026-12-01', amount: 50, currency: 'CHF', counterparty: 'Original Zahler', reference: '', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null };
+      const t = await api.transactions.save({ data: { ...base, valueDate: '2026-12-02', purpose: 'Rechnung Dezember Wartung' } as never });
+      expect(await api.transactions.get(t.id)).toMatchObject({ valueDate: '2026-12-02', purpose: 'Rechnung Dezember Wartung' });
+      expect((await api.transactions.list({ page: 1, pageSize: 50, search: 'Dezember Wartung' })).items.map((x) => x.id)).toContain(t.id);
+      expect(await api.transactions.save({ data: base as never })).toMatchObject({ valueDate: null, purpose: '' });
+    });
+  });
+
   describe('Konfigurierbare Status je Bereich (Altversion CMX Projects)', () => {
     const stripT = <T extends { id: string }>(t: T) => {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t as unknown as Record<string, unknown>;

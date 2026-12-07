@@ -47,7 +47,7 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
-import { ContactCard, ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
+import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -126,14 +126,15 @@ function Items({ registerNew }: { registerNew: RegisterNew }) {
   const contacts = useContactOptions();
   const fmt = useFormat();
   const columns: ColumnDef<InventoryItem>[] = [
-    { key: 'inventoryNumber', label: 'Inventarnummer', width: 140, primary: true, render: (i) => i.inventoryNumber },
-    { key: 'name', label: 'Bezeichnung', width: 210, render: (i) => i.name },
-    { key: 'category', label: 'Kategorie', width: 140, render: (i) => label(i.categoryId) },
-    { key: 'serialNumber', label: 'Seriennummer', width: 150, render: (i) => i.serialNumber },
+    // Original CMX One 1.17.39 (NativeInventoryWorkspace): Inventarnummer, Bezeichnung, Kategorie, Seriennummer, Status; übrige Spalten über die Spaltenauswahl
+    { key: 'inventoryNumber', label: 'Inventarnummer', width: 170, primary: true, render: (i) => i.inventoryNumber },
+    { key: 'name', label: 'Bezeichnung', width: 240, render: (i) => i.name },
+    { key: 'category', label: 'Kategorie', width: 170, render: (i) => label(i.categoryId) },
+    { key: 'serialNumber', label: 'Seriennummer', width: 190, render: (i) => i.serialNumber },
     // G20: Status (fest) und Zustand (pflegbar)
-    { key: 'partStatus', label: 'Status', width: 120, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
-    { key: 'condition', label: 'Zustand', width: 120, render: (i) => label(i.conditionId) },
-    { key: 'contact', label: 'Kontakt', width: 160, filter: 'none', render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
+    { key: 'partStatus', label: 'Status', width: 150, render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
+    { key: 'condition', label: 'Zustand', width: 130, defaultVisible: false, render: (i) => label(i.conditionId) },
+    { key: 'contact', label: 'Kontakt', width: 170, filter: 'none', defaultVisible: false, render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
     { key: 'warrantyUntil', label: 'Garantie bis', width: 140, filter: 'none', defaultVisible: false, render: (i) => { const w = warrantyState(i.warrantyUntil); return i.warrantyUntil ? <span className={w ? 'text-[var(--warning)]' : undefined} title={w === 'expired' ? 'Garantie abgelaufen' : w === 'soon' ? 'Garantie läuft bald ab' : undefined}>{fmt.date(i.warrantyUntil)}</span> : ''; } },
     { key: 'purchaseDate', label: 'Kaufdatum', width: 120, filter: 'none', defaultVisible: false, render: (i) => fmt.date(i.purchaseDate) },
     { key: 'supplier', label: 'Lieferant', width: 160, filter: 'none', sortable: false, defaultVisible: false, render: (i) => contacts.find((c) => c.value === i.supplierContactId)?.label ?? '' },
@@ -221,9 +222,9 @@ export function InventoryEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      {/* Original CMX One 1.17.39 (NativeInventoryWorkspace): Allgemein, darunter Beschreibung | Technische Daten | Zuordnung nebeneinander, dann Ausgaben */}
       <div className="space-y-4 min-w-0">
-        <SectionCard title="Stammdaten">
+        <SectionCard title="Allgemein">
           <FormGrid cols={3}>
             {/* Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Inventarnummer (G20) */}
             <TextField label="Bezeichnung" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="inv-name" />
@@ -250,21 +251,7 @@ export function InventoryEditor({ id }: { id: string }) {
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
         </SectionCard>
-        {/* G21: Kaufdaten, Lieferant und Garantie mit Hinweis vor Ablauf */}
-        <SectionCard title="Kauf und Garantie" icon={Receipt}>
-          <FormGrid cols={4}>
-            <DateField label="Kaufdatum" value={d.purchaseDate ?? ''} onChange={(v) => set({ purchaseDate: v || null })} disabled={ro} data-testid="inv-purchaseDate" />
-            <NumberField label="Kaufpreis" value={d.purchasePrice} onChange={(v) => set({ purchasePrice: v })} error={ed.fieldErrors.purchasePrice} disabled={ro} data-testid="inv-purchasePrice" />
-            <ContactField label="Lieferant" value={d.supplierContactId} onChange={(v) => set({ supplierContactId: v })} disabled={ro} testId="inv-supplier" />
-            <DateField label="Garantie bis" value={d.warrantyUntil ?? ''} onChange={(v) => set({ warrantyUntil: v || null })} error={ed.fieldErrors.warrantyUntil} disabled={ro} data-testid="inv-warranty" />
-          </FormGrid>
-          {warranty ? (
-            <p role="status" className={`mt-3 text-sm ${warranty === 'expired' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'}`} data-testid="inv-warranty-hint">
-              {warranty === 'expired' ? `Garantie am ${fmt.date(d.warrantyUntil)} abgelaufen.` : `Garantie läuft am ${fmt.date(d.warrantyUntil)} ab.`}
-            </p>
-          ) : null}
-        </SectionCard>
-        <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <div className="grid gap-4 lg:grid-cols-3 items-start">
           <SectionCard title="Beschreibung">
             <TextArea label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <div className="mt-3">
@@ -309,21 +296,34 @@ export function InventoryEditor({ id }: { id: string }) {
               {lf('Betriebssystem', 'inventory.os', 'osId')}
             </FormGrid>
           </SectionCard>
+          <SectionCard title="Zuordnung">
+            <div className="space-y-3">
+              {lf('Standort', 'inventory.location', 'locationId')}
+              <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
+              <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
+              <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            </div>
+          </SectionCard>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[1fr_360px] items-start">
+          {/* G21: Kaufdaten, Lieferant und Garantie mit Hinweis vor Ablauf */}
+          <SectionCard title="Kauf und Garantie" icon={Receipt}>
+            <FormGrid cols={2}>
+              <DateField label="Kaufdatum" value={d.purchaseDate ?? ''} onChange={(v) => set({ purchaseDate: v || null })} disabled={ro} data-testid="inv-purchaseDate" />
+              <NumberField label="Kaufpreis" value={d.purchasePrice} onChange={(v) => set({ purchasePrice: v })} error={ed.fieldErrors.purchasePrice} disabled={ro} data-testid="inv-purchasePrice" />
+              <ContactField label="Lieferant" value={d.supplierContactId} onChange={(v) => set({ supplierContactId: v })} disabled={ro} testId="inv-supplier" />
+              <DateField label="Garantie bis" value={d.warrantyUntil ?? ''} onChange={(v) => set({ warrantyUntil: v || null })} error={ed.fieldErrors.warrantyUntil} disabled={ro} data-testid="inv-warranty" />
+            </FormGrid>
+            {warranty ? (
+              <p role="status" className={`mt-3 text-sm ${warranty === 'expired' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'}`} data-testid="inv-warranty-hint">
+                {warranty === 'expired' ? `Garantie am ${fmt.date(d.warrantyUntil)} abgelaufen.` : `Garantie läuft am ${fmt.date(d.warrantyUntil)} ab.`}
+              </p>
+            ) : null}
+          </SectionCard>
+          {/* G21: Kaufbeleg, Fotos, Handbücher */}
+          <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
         </div>
         {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} onChanged={ed.reload} /> : null}
-      </div>
-      <div className="space-y-4">
-        <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
-        <SectionCard title="Zuordnung">
-          <div className="space-y-3">
-            {lf('Standort', 'inventory.location', 'locationId')}
-            <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-          </div>
-        </SectionCard>
-        {/* G21: Kaufbeleg, Fotos, Handbücher */}
-        <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
-      </div>
       </div>
     </div>
   );

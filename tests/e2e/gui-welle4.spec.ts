@@ -151,14 +151,20 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Workshop Rollen');
 });
 
-test('G29: Ticketliste mit Kontakt, Priorität, Verantwortlich, Erstellt und Zuletzt geändert; Zeit im Ticket', async ({ page }) => {
+test('Original statt G29: Ticketliste Titel (mit Nummer), Status, Verantwortlich, Priorität, Kontakt; Zeit im Ticket', async ({ page }) => {
   await boot(page, 'tickets?module=tickets');
   await waitList(page);
-  for (const h of ['Nummer', 'Betreff', 'Kontakt', 'Priorität', 'Status', 'Verantwortlich', 'Erstellt', 'Zuletzt geändert']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) }).first()).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: /^Beschreibung/ })).toHaveCount(0);
+  for (const h of ['Titel', 'Status', 'Verantwortlich', 'Priorität', 'Kontakt']) await expect(page.getByRole('columnheader', { name: new RegExp(`^${h}`) }).first()).toBeVisible();
+  for (const h of [/^Beschreibung/, /^Erstellt/, /^Nummer/]) await expect(page.getByRole('columnheader', { name: h })).toHaveCount(0);
   const row = page.getByTestId('row').filter({ hasText: 'Neues Postfach' });
   await expect(row).toContainText('Bergwerk Studio');
   await expect(row).toContainText('Kim Berger');
+  await expect(row).toContainText(/T-\d{6}/);
+  await page.getByTestId('filter-priority').selectOption('Dringend');
+  await waitList(page);
+  await expect(page.getByTestId('row').filter({ hasText: 'Neues Postfach' })).toHaveCount(0);
+  await page.getByTestId('filter-priority').selectOption('');
+  await waitList(page);
   await row.getByRole('link', { name: 'Neues Postfach' }).click();
   await expect(page.getByTestId('time-total')).toHaveText('Total 0 h 45 min');
   await expect(page.getByText('Erfasste Zeit (min)')).toHaveCount(0);

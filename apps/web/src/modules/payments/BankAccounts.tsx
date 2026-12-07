@@ -15,14 +15,14 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
   const [edit, setEdit] = useState<BankAccount | 'new' | null>(null);
   const [k, setK] = useState(0);
   const columns: ColumnDef<BankAccount>[] = [
-    { key: 'label', label: 'Bezeichnung', width: 180, primary: true, render: (b) => b.label },
-    { key: 'isDefault', label: 'Standard', width: 110, filter: 'none', render: (b) => (b.isDefault ? <StatusChip tone="accent">Standard</StatusChip> : '') },
-    { key: 'iban', label: 'IBAN', width: 250, render: (b) => <span className="font-mono text-xs">{groupIban(b.iban)}</span> },
-    { key: 'kind', label: 'Art', width: 110, filter: 'none', sortable: false, render: (b) => (isQrIban(b.iban) ? <StatusChip tone="success">QR-IBAN</StatusChip> : b.sepaEnabled && isSepaIban(b.iban) ? 'IBAN · SEPA' : 'IBAN') },
-    { key: 'currency', label: 'Währung', width: 90, render: (b) => b.currency },
+    // Original CMX One 1.17.39 (PaymentsWorkspace): Bezeichnung, Bankname, IBAN, Währung, Kontoinhaber, Aktiv; Standard und Art als Ergänzung
+    { key: 'label', label: 'Bezeichnung', width: 220, primary: true, render: (b) => <span className="inline-flex items-center gap-2">{b.label}{b.isDefault ? <StatusChip tone="accent">Standard</StatusChip> : null}</span> },
     { key: 'bankName', label: 'Bankname', width: 180, defaultVisible: !compact, render: (b) => b.bankName },
-    { key: 'holder', label: 'Kontoinhaber', width: 200, defaultVisible: !compact, render: (b) => b.holder },
-    { key: 'active', label: 'Aktiv', width: 90, filter: 'none', render: (b) => (b.active ? 'Ja' : 'Nein') },
+    { key: 'iban', label: 'IBAN', width: 260, render: (b) => <span className="font-mono text-xs">{groupIban(b.iban)}</span> },
+    { key: 'currency', label: 'Währung', width: 100, render: (b) => b.currency },
+    { key: 'holder', label: 'Kontoinhaber', width: 220, defaultVisible: !compact, render: (b) => b.holder },
+    { key: 'active', label: 'Aktiv', width: 110, filter: 'none', render: (b) => (b.active ? 'Ja' : 'Nein') },
+    { key: 'kind', label: 'Art', width: 120, filter: 'none', sortable: false, render: (b) => (isQrIban(b.iban) ? <StatusChip tone="success">QR-IBAN</StatusChip> : b.sepaEnabled && isSepaIban(b.iban) ? 'IBAN · SEPA' : 'IBAN') },
   ];
   return (
     <div data-testid="bank-accounts" className={cx('grid gap-4 items-start', edit && 'xl:grid-cols-[minmax(0,1fr)_400px]', edit && compact && 'lg:grid-cols-[minmax(0,1fr)_360px]')}>

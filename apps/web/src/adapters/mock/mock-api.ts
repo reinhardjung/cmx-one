@@ -118,6 +118,7 @@ import {
   PART_STATUS_TEXT,
   HEALTH_TEXT,
   PROJECT_STATUS_TEXT,
+  PRIORITY_TEXT,
   TASK_STATUS_TEXT,
   TICKET_STATUS_TEXT,
   SNIPPET_SCOPE_TEXT,
@@ -1123,7 +1124,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (s) => s.name,
     href: (s) => `#/servers/${s.id}?module=server`,
     searchKeys: ['name', 'hostname', 'ipAddress'],
-    text: (s, k, st) => (k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
+    // wie Backend (Migration 0066): Provider/Tags optional, Tags ohne Leere
+    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
+    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [] }),
+    text: (s, k, st) => (k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
     validate: (s) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       if (!Number.isInteger(s.sshPort) || s.sshPort < 1 || s.sshPort > 65535) e.push({ field: 'sshPort', message: 'Port 1–65535.' });
@@ -1138,11 +1142,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (s) => s.name,
     href: (s) => `#/instances/${s.id}?module=server`,
     searchKeys: ['name', 'domain'],
+    prepare: (s) => ({ url: s.url ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
+    decorate: (s) => ({ ...s, url: s.url ?? '', tags: s.tags ?? [] }),
     text: (s, k, st) =>
-      k === 'server' ? norm(st.collections.servers.find((x) => x.id === s.serverId)?.name) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : norm((s as unknown as AnyRecord)[k]),
+      k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'server' ? norm(st.collections.servers.find((x) => x.id === s.serverId)?.name) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : norm((s as unknown as AnyRecord)[k]),
     validate: (s) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
+      if (s.url && (s.url.length > 2048 || !/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(s.url))) e.push({ field: 'url', message: 'Adresse mit http:// oder https://.' });
       return e;
     },
   });
@@ -1217,7 +1224,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   const projects = resource<Project, ProjectInput>({
     access: (p, st) => accessOf(st, 'project', p),
-    prepare: (p, existing, st) => statusPrepare<Project['status']>('project.status')(p, existing, st),
+    prepare: (p, existing, st) => ({
+      ...statusPrepare<Project['status']>('project.status')(p, existing, st),
+      // wie Backend (normalize): Originalfelder optional, Pocket-ID-Gruppen ohne Leerzeilen
+      priority: p.priority || 'normal',
+      estimateMinutes: p.estimateMinutes ?? 0,
+      participantIds: p.participantIds ?? [],
+      responsibleGroups: (p.responsibleGroups ?? []).map((g) => g.trim()).filter(Boolean),
+    }),
     entity: 'project',
     coll: 'projects',
     module: 'projects',
@@ -1225,11 +1239,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (p) => `#/projects/${p.id}?module=projects`,
     searchKeys: ['name', 'description'],
     text: (p, k, st) =>
-      k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(statusLabel(st, p.statusId, PROJECT_STATUS_TEXT[p.status])) : k === 'progress' ? String(p.progress).padStart(3, '0') : norm((p as unknown as AnyRecord)[k]),
+      k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(statusLabel(st, p.statusId, PROJECT_STATUS_TEXT[p.status])) : k === 'progress' ? String(p.progress).padStart(3, '0') : k === 'priority' ? norm(PRIORITY_TEXT[p.priority ?? 'normal']) : norm((p as unknown as AnyRecord)[k]),
+    // ältere gespeicherte Testdaten ohne die Originalfelder (Priorität, Schätzung, Beteiligte, Pocket-ID-Gruppen)
+    decorate: (p) => ({ ...p, priority: p.priority ?? 'normal', estimateMinutes: p.estimateMinutes ?? 0, participantIds: p.participantIds ?? [], responsibleGroups: p.responsibleGroups ?? [] }),
     validate: (p) => {
       const e: FieldError[] = [];
       if (!p.name.trim()) e.push({ field: 'name', message: 'Name ist erforderlich.' });
       if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
+      if (p.estimateMinutes != null && (!Number.isInteger(p.estimateMinutes) || p.estimateMinutes < 0 || p.estimateMinutes > 10_000_000)) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
       return e;
     },
   });
@@ -1250,11 +1267,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             ? norm(st.collections.tasks.find((p) => p.id === t.parentTaskId)?.title)
             : k === 'status'
               ? norm(statusLabel(st, t.statusId, TASK_STATUS_TEXT[t.status]))
-              : norm((t as unknown as AnyRecord)[k]),
+              : k === 'priority'
+                ? norm(PRIORITY_TEXT[t.priority]) // wie Backend: Filter über die Bezeichnung
+                : norm((t as unknown as AnyRecord)[k]),
     // G26: erfasste Zeit = Summe der Zeiteinträge (nur lesend, gleiche Regel wie das Backend)
-    prepare: (t, existing, st) => ({ ...statusPrepare<Task['status']>('project.taskStatus')(t, existing, st), timeSpentMinutes: existing?.timeSpentMinutes ?? 0 }),
+    prepare: (t, existing, st) => ({
+      ...statusPrepare<Task['status']>('project.taskStatus')(t, existing, st),
+      timeSpentMinutes: existing?.timeSpentMinutes ?? 0,
+      // wie Backend (normalize, Migration 0066): Originalfelder optional
+      estimateMinutes: t.estimateMinutes ?? 0,
+      participantIds: t.participantIds ?? [],
+      responsibleGroups: (t.responsibleGroups ?? []).map((g) => g.trim()).filter(Boolean),
+    }),
+    decorate: (t) => ({ ...t, estimateMinutes: t.estimateMinutes ?? 0, participantIds: t.participantIds ?? [], responsibleGroups: t.responsibleGroups ?? [] }),
     validate: (t, existing, st) => {
       const e: FieldError[] = t.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }];
+      if (t.estimateMinutes != null && (!Number.isInteger(t.estimateMinutes) || t.estimateMinutes < 0 || t.estimateMinutes > 10_000_000)) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
       const id = existing?.id;
       const byId = new Map(st.collections.tasks.map((x) => [x.id, x]));
       if (t.parentTaskId && id) {
@@ -1304,12 +1332,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             ? norm(contactName(st, t.contactId))
             : k === 'responsible'
               ? norm(users.find((u) => u.id === t.responsibleUserId)?.displayName)
-              : norm((t as unknown as AnyRecord)[k]),
+              : k === 'priority'
+                ? norm(PRIORITY_TEXT[t.priority]) // wie Backend: Filter über die Bezeichnung
+                : norm((t as unknown as AnyRecord)[k]),
     validate: (t) => (t.subject.trim() ? [] : [{ field: 'subject', message: 'Betreff ist erforderlich.' }]),
     // Altversion: Ticketnummer T-000001 wird beim Anlegen vergeben und bleibt fest; G26: Zeit nur aus Zeiteinträgen
     prepare: (t, existing, st) => ({
       ...statusPrepare<Ticket['status']>('project.ticketStatus')(t, existing, st),
       timeSpentMinutes: existing?.timeSpentMinutes ?? 0,
+      dueDate: t.dueDate ?? null,
       number: existing ? (existing.number ?? null) : `T-${String(Math.max(0, ...st.collections.tickets.map((x) => Number(x.number?.slice(2) ?? 0))) + 1).padStart(6, '0')}`,
     }),
     // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
@@ -1569,7 +1600,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'payments',
     title: (t) => `${t.bookingDate} ${t.counterparty}`,
     href: () => `#/payments?module=business&tab=transactions`,
-    searchKeys: ['counterparty', 'reference'],
+    searchKeys: ['counterparty', 'reference', 'purpose'],
     text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : k === 'remaining' ? norm(allocationSummary(t).remaining) : norm((t as unknown as AnyRecord)[k])),
     validate: (t, existing, st) => {
       normalizeAllocations(t);
@@ -1584,8 +1615,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (t, existing) => {
       touchedReceipts = (existing?.allocations ?? []).map((a) => a.receiptId);
       normalizeAllocations(t);
-      return { allocations: t.allocations, receiptId: t.receiptId };
+      return { allocations: t.allocations, receiptId: t.receiptId, valueDate: t.valueDate ?? null, purpose: t.purpose ?? '' };
     },
+    decorate: (t) => ({ ...t, valueDate: t.valueDate ?? null, purpose: t.purpose ?? '' }),
     after: (rec, st) => {
       syncReceiptPayments(st, [...touchedReceipts, ...rec.allocations.map((a) => a.receiptId)]);
       touchedReceipts = [];
@@ -1858,7 +1890,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
               bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
-              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null,
+              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null, valueDate: e.valueDate, purpose: e.purpose,
             });
             imp.transactionCount++;
             if (hit) {

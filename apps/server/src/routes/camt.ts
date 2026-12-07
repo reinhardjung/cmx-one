@@ -109,9 +109,9 @@ export function registerCamtRoutes(r: Router, { db }: AppDeps): void {
         }
         const txId = randomUUID();
         await tx.query(
-          `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
-          [txId, accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id],
+          `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by, value_date, purpose)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13)`,
+          [txId, accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id, e.valueDate, e.purpose],
         );
         created++;
         if (hit) {

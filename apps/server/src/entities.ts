@@ -574,7 +574,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id')],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose')],
   children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
   listExpr: {
     state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
@@ -582,7 +582,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
     remaining: `(t.amount - coalesce((SELECT sum(a.amount) FROM payment_allocation a WHERE a.transaction_id = t.id), 0))::text`,
     bookingDate: 't.booking_date::text',
   },
-  searchKeys: ['counterparty', 'reference'],
+  searchKeys: ['counterparty', 'reference', 'purpose'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,
   href: () => '#/payments?module=business&tab=transactions',
@@ -818,14 +818,29 @@ export async function writeFileLinks(tx: import('./db/pool').Tx, fileId: string,
 }
 
 /* ================================================================== Projekte, Aufgaben, Tickets */
+/** Originalfelder Schätzung / Pocket-ID-Gruppen (Projekte, Aufgaben): optional, Gruppen ohne Leerzeilen. */
+function normalizeOriginalPlanning(x: Record<string, unknown>) {
+  if (x.estimateMinutes === undefined || x.estimateMinutes === null) x.estimateMinutes = 0;
+  if (Array.isArray(x.responsibleGroups)) x.responsibleGroups = x.responsibleGroups.map((g) => (typeof g === 'string' ? g.trim() : g)).filter((g) => g !== '');
+}
+/** Tags (Server, Instanzen): getrimmt, ohne Leere. */
+function normalizeTags(x: Record<string, unknown>) {
+  if (Array.isArray(x.tags)) x.tags = x.tags.map((g) => (typeof g === 'string' ? g.trim() : g)).filter((g) => g !== '');
+}
+const URL_RE = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
+
 export const projects: EntityDef<Project, ProjectInput> = {
   resource: 'projects',
   entity: 'project',
   module: 'projects',
   table: 'project',
-  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id')],
-  sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' }],
-  listExpr: { responsible: userNameOf('t.responsible_user_id'), customer: contactNameOf('t.contact_id'), status: statusLabelExpr(PROJECT_STATUS_TEXT), statusId: 't.status_id::text', progress: "lpad(t.progress::text, 3, '0')" },
+  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false)],
+  sets: [
+    { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' },
+    { f: 'participantIds', table: 'project_participant', fk: 'project_id', vc: 'user_id', t: 'uuid', position: 'position' },
+    { f: 'responsibleGroups', table: 'project_responsible_group', fk: 'project_id', vc: 'name', t: 'text', position: 'position' },
+  ],
+  listExpr: { priority: labelExpr('t.priority', PRIORITY_TEXT), responsible: userNameOf('t.responsible_user_id'), customer: contactNameOf('t.contact_id'), status: statusLabelExpr(PROJECT_STATUS_TEXT), statusId: 't.status_id::text', progress: "lpad(t.progress::text, 3, '0')" },
   searchKeys: ['name', 'description'],
   titleExpr: 't.name',
   title: (p) => p.name,
@@ -834,7 +849,15 @@ export const projects: EntityDef<Project, ProjectInput> = {
     const e = required(!!p.name.trim(), 'name', 'Name ist erforderlich.');
     if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
     if (p.progress < 0 || p.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
+    if (!Number.isInteger(p.estimateMinutes) || p.estimateMinutes! < 0 || p.estimateMinutes! > 10_000_000) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
     return e;
+  },
+  // Originalfelder (Migration 0065) sind für ältere Aufrufer und Sicherungen optional: Standard „Normal“ / 0 Minuten;
+  // Pocket-ID-Gruppen ohne Leerzeilen
+  normalize: (p) => {
+    const x = p as unknown as Record<string, unknown>;
+    if (x.priority === undefined || x.priority === null || x.priority === '') x.priority = 'normal';
+    normalizeOriginalPlanning(x);
   },
   prepare: (p, existing, { tx }) => statusColumns(tx, 'project.status', p, existing),
   rowAccess: grantAccess('project'),
@@ -846,8 +869,14 @@ export const tasks: EntityDef<Task, TaskInput> = {
   entity: 'task',
   module: 'tasks',
   table: 'task',
-  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone')],
-  sets: [{ f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' }],
+  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone'), int('estimateMinutes', 'estimate_minutes', false)],
+  sets: [
+    { f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' },
+    { f: 'participantIds', table: 'task_participant', fk: 'task_id', vc: 'user_id', t: 'uuid', position: 'position' },
+    { f: 'responsibleGroups', table: 'task_responsible_group', fk: 'task_id', vc: 'name', t: 'text', position: 'position' },
+  ],
+  // Originalfelder (Migration 0066) optional für ältere Aufrufer und Sicherungen
+  normalize: (t) => normalizeOriginalPlanning(t as unknown as Record<string, unknown>),
   // G26: erfasste Zeit = Summe der Zeiteinträge (vom Server gepflegt, siehe timeEntries)
   rowAccess: grantAccess('task'),
   decorate: (recs, { tx, actor }) => decorateAccess('task', recs, tx, actor),
@@ -870,6 +899,7 @@ export const tasks: EntityDef<Task, TaskInput> = {
   async validate(t, existing, { tx }) {
     const e = required(!!t.title.trim(), 'title', 'Titel ist erforderlich.');
     if (t.progress < 0 || t.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
+    if (!Number.isInteger(t.estimateMinutes) || t.estimateMinutes! < 0 || t.estimateMinutes! > 10_000_000) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
     const id = existing?.id ?? null;
     if (t.parentTaskId) {
       if (t.parentTaskId === id) e.push({ field: 'parentTaskId', message: 'Eine Aufgabe kann nicht ihre eigene Unteraufgabe sein.' });
@@ -901,7 +931,7 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   entity: 'ticket',
   module: 'tickets',
   table: 'ticket',
-  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('serverId', 'server_id'), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }],
+  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('serverId', 'server_id'), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, date('dueDate', 'due_date')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
   listExpr: { contact: contactNameOf('t.contact_id'), contactId: 't.contact_id::text', responsible: userNameOf('t.responsible_user_id'), responsibleUserId: 't.responsible_user_id::text', projectId: 't.project_id::text', serverId: 't.server_id::text', status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
   searchKeys: ['number', 'subject', 'description'],
@@ -1097,9 +1127,13 @@ export const servers: EntityDef<Server, ServerInput> = {
   entity: 'server',
   module: 'servers',
   table: 'server',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user')],
-  sets: [{ f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' }],
-  listExpr: { customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
+  sets: [
+    { f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' },
+    { f: 'tags', table: 'server_tag', fk: 'server_id', vc: 'tag', t: 'text', position: 'position' },
+  ],
+  normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
+  listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],
   titleExpr: 't.name',
   title: (s) => s.name,
@@ -1118,14 +1152,17 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   entity: 'instance',
   module: 'instances',
   table: 'instance',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path')],
-  listExpr: { server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
+  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path'), text('url', 'url')],
+  sets: [{ f: 'tags', table: 'instance_tag', fk: 'instance_id', vc: 'tag', t: 'text', position: 'position' }],
+  normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
+  listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM instance_tag x WHERE x.instance_id = t.id)`, server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
   searchKeys: ['name', 'domain'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/instances/${id}?module=server`,
   validate: (s) => {
     const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    if (s.url && (s.url.length > 2048 || !URL_RE.test(s.url))) e.push({ field: 'url', message: 'Adresse mit http:// oder https://.' });
     if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
     return e;
   },

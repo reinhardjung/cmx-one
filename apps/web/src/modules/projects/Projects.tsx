@@ -1,4 +1,4 @@
-import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type ListQuery, type ListResult, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
+import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
 import { BarChart3, DateField, Inbox,
   Checkbox,
   Diamond,
@@ -38,16 +38,15 @@ import { BarChart3, DateField, Inbox,
   GanttChart,
   ListChecks,
   SwitchField,
-  Tabs,
   type ColumnDef,
   type Tone,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
+import { useApp, useCan, useLookupLabel, useLookups, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactCard, ContactField, LookupField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
+import { ContactCard, ContactField, LookupField, ParticipantsBox, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard, type TimelineEvent } from '../shared/Comments';
@@ -126,7 +125,7 @@ function StatusBadge({ type, r }: { type: StatusLookupType; r: { status: string;
   return <StatusChip tone={s.tone}>{s.label}</StatusChip>;
 }
 
-/* ======================================================================= Gemeinsam: Status-Tabs, „Nur meine“ */
+/* ======================================================================= Gemeinsam: „Nur meine“ */
 
 /** „Nur meine“ als Schalter in der Werkzeugleiste (Designentscheid 30.11.2026, ersetzt die Filterzeile). */
 function OnlyMine({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
@@ -137,16 +136,6 @@ function OnlyMine({ value, onChange }: { value: boolean; onChange: (v: boolean) 
   );
 }
 
-/** Anzahl je Status für die Reiter (ein leichter Abruf je Status). */
-function useStatusCounts<K extends string>(svc: { list(q: ListQuery): Promise<ListResult<unknown>> }, keys: K[], base: Record<string, string>, reloadKey: unknown, filterOf: (k: K) => Record<string, string>) {
-  const { value } = useLoad(async () => {
-    const all = await svc.list({ page: 1, pageSize: 1, filters: base });
-    const per = await Promise.all(keys.map((k) => svc.list({ page: 1, pageSize: 1, filters: { ...base, ...filterOf(k) } })));
-    return { all: all.total, ...Object.fromEntries(keys.map((k, i) => [k, per[i]!.total])) } as Record<K | 'all', number>;
-  }, [svc, JSON.stringify(base), JSON.stringify(keys), reloadKey]);
-  return value;
-}
-
 const saveStatus = async <T extends RecordMeta & { status: string; progress: number }>(svc: { save(c: { id: string; expectedVersion: number; data: never }): Promise<unknown> }, r: T, next: { status: string; statusId: string | null }) => {
   const data = stripMeta(r) as unknown as Record<string, unknown>;
   await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, ...next, progress: next.status === 'done' ? 100 : r.progress } as never });
@@ -155,26 +144,49 @@ const saveStatus = async <T extends RecordMeta & { status: string; progress: num
 /* ======================================================================= Projekte */
 
 export function ProjectsList() {
-  const { api, session } = useApp();
+  const { api, session, users } = useApp();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
+  const lookupLabel = useLookupLabel();
+  const groups = useLookups('project.group');
   const contacts = useContactOptions();
-  const [tab, setTab] = useState<string>('all');
+  const fmt = useFormat();
+  const [group, setGroup] = useState('');
   const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
   const wf = useWorkflow('project.status');
-  const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
-  const counts = useStatusCounts(api.projects, wf.active.map((x) => x.id), base, k, wf.filter);
+  const base: Record<string, string> = { ...(mine ? { responsibleUserId: session.user.id } : {}), ...(group ? { groupId: group } : {}) };
   const open = (p: Project) => navigate(href(`projects/${p.id}`, mod));
+  // Original CMX One 1.17.39 (apps/projects Views.tsx): Titel mit Symbol und Gruppe, Status, Verantwortlich, Fälligkeit;
+  // Status- und Benutzerfilter im Spaltenkopf statt Reiter. Weitere Spalten (Fortschritt, Kunde, Start, Änderung) über die Spaltenauswahl.
   const columns: ColumnDef<Project>[] = [
-    { key: 'name', label: 'Name', width: 200, primary: true, render: (p) => p.name },
-    { key: 'status', label: 'Status', width: 140, render: (p) => <StatusBadge type="project.status" r={p} /> },
-    { key: 'responsible', label: 'Verantwortlich', width: 160, render: (p) => userName(p.responsibleUserId) },
-    { key: 'progress', label: 'Fortschritt', width: 140, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
+    {
+      key: 'name',
+      label: 'Titel',
+      width: 280,
+      primary: true,
+      render: (p) => (
+        <span className="inline-flex items-center gap-2.5 min-w-0">
+          <FolderKanban size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
+          <span className="min-w-0">
+            <span className="block font-semibold truncate">{p.name}</span>
+            {p.groupId ? <span className="block text-xs text-[var(--muted)] truncate">{lookupLabel(p.groupId)}</span> : null}
+          </span>
+        </span>
+      ),
+    },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (p) => <StatusBadge type="project.status" r={p} /> },
+    { key: 'responsible', label: 'Verantwortlich', width: 180, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (p) => userName(p.responsibleUserId) },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => <DueDate value={p.dueDate} done={p.status === 'done'} /> },
-    { key: 'customer', label: 'Kunde', width: 170, render: (p) => contacts.find((c) => c.value === p.contactId)?.label ?? '' },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (p) => <StatusChip tone={PRIORITY_TONE[p.priority ?? 'normal']}>{PRIORITY[p.priority ?? 'normal']}</StatusChip> },
+    { key: 'estimateMinutes', label: 'Geschätzte Arbeitszeit', width: 170, defaultVisible: false, filter: 'none', sortable: false, render: (p) => (p.estimateMinutes ? formatWorkMinutes(p.estimateMinutes) : '') },
+    { key: 'progress', label: 'Fortschritt', width: 140, defaultVisible: false, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
+    { key: 'customer', label: 'Kunde', width: 180, defaultVisible: false, render: (p) => contacts.find((c) => c.value === p.contactId)?.label ?? '' },
+    { key: 'startDate', label: 'Startdatum', width: 150, defaultVisible: false, filter: 'date', render: (p) => fmt.date(p.startDate) },
+    { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (p) => fmt.dateTime(p.updatedAt) },
+    { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (p) => fmt.dateTime(p.createdAt) },
   ];
   const views: ListExtraView[] = [
     {
@@ -199,28 +211,39 @@ export function ProjectsList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={open}
       onNew={() => navigate(href('projects/new', mod))}
-      baseFilters={{ ...base, ...(tab === 'all' ? {} : wf.filter(tab)) }}
-      reloadKey={`${tab}-${mine}-${k}`}
-      toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
-      views={views}
-      above={
-        <div className="mb-3 -mt-2">
-          <Tabs
-            label="Projektstatus"
-            selected={tab}
-            onChange={setTab}
-            tabs={[{ key: 'all', label: 'Alle', count: counts?.all }, ...wf.active.map((st) => ({ key: st.id, label: st.label, count: counts?.[st.id] }))]}
-          />
-        </div>
+      baseFilters={Object.keys(base).length ? base : undefined}
+      reloadKey={`${group}-${mine}-${k}`}
+      toolbarStart={
+        <>
+          {groups.length ? (
+            <SelectField
+              label="Gruppe"
+              value={group || 'all'}
+              onChange={(v) => setGroup(!v || v === 'all' ? '' : v)}
+              allowEmpty={false}
+              options={[{ value: 'all', label: 'Alle Gruppen' }, ...groups.map((g) => ({ value: g.id, label: g.label }))]}
+              className="w-full sm:w-56"
+              data-testid="project-group-filter"
+            />
+          ) : null}
+        </>
       }
+      stockLabel="Bestand"
+      toolbarEnd={<OnlyMine value={mine} onChange={setMine} />}
+      views={views}
       renderCard={(p) => (
         <span className="block min-w-0">
           <span className="flex items-center gap-2">
+            <FolderKanban size={20} className="shrink-0 text-[var(--accent)]" aria-hidden />
             <span className="font-semibold truncate flex-1">{p.name}</span>
-            <StatusBadge type="project.status" r={p} />
           </span>
-          <span className="block text-sm text-[var(--muted)] truncate">{contacts.find((c) => c.value === p.contactId)?.label ?? ''}</span>
-          <span className="block mt-2"><MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /></span>
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{p.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-2"><StatusBadge type="project.status" r={p} /></span>
+          <span className="mt-2 flex items-center justify-between gap-2 text-sm">
+            <DueDate value={p.dueDate} done={p.status === 'done'} />
+            <span className="text-[var(--muted)]">{p.progress} %</span>
+          </span>
+          <span className="block mt-1"><MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /></span>
         </span>
       )}
     />
@@ -314,7 +337,7 @@ export function ProjectEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'projects';
   const wf = useWorkflow('project.status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [] }));
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }));
   const ro = !can('projects.write') || rankOf(ed.record?.myAccess) < 3;
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -339,16 +362,21 @@ export function ProjectEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
+        {/* Original CMX One 1.17.39 (ObjectForm): Titel, Beschreibung, darunter Status, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
         <SectionCard title="Projekt" icon={FolderKanban}>
-          <FormGrid cols={3}>
-            <TextField label="Name" required className="sm:col-span-2" value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+          <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+          <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <FormGrid cols={3} className="mt-3">
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-            <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-            <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+            <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
+            <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
+            <DateField label="Enddatum / Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
+            <NumberField label="Geschätzte Arbeitszeit (Minuten)" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
             <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
           </FormGrid>
-          <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          {/* Original: aufklappbar „Beteiligte und Pocket-ID-Gruppen“ (Gruppen nur als Hinweis, Rechte über Freigaben) */}
+          <ParticipantsBox participantIds={d.participantIds} responsibleGroups={d.responsibleGroups} onChange={set} disabled={ro} error={ed.fieldErrors.responsibleGroups} />
         </SectionCard>
         {/* G29: Aufgaben, Tickets, Belege und Zeiteinträge des Projekts mit Summen, neben den Dateien */}
         {ed.record ? (
@@ -363,7 +391,7 @@ export function ProjectEditor({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
-            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
@@ -508,42 +536,47 @@ const EMPTY_FILTERS: TaskFilters = { user: '', project: '' };
 /* ======================================================================= Aufgaben */
 
 export function TasksPage() {
-  const { api, session } = useApp();
+  const { api, session, users } = useApp();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
   const userName = useUserName();
   const fmt = useFormat();
   const projects = useProjects();
-  const [tab, setTab] = useState<string>('all');
   const wf = useWorkflow('project.taskStatus');
   const [mine, setMine] = useState(false);
   const [k, setK] = useState(0);
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
-  const counts = useStatusCounts(api.tasks, wf.active.map((x) => x.id), base, k, wf.filter);
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
   const open = (t: Task) => navigate(href(`tasks/${t.id}`, mod));
+  // Original CMX One 1.17.39 (apps/projects Views.tsx): Titel mit Symbol und Projekt, Status, Verantwortlich, Fälligkeit, Priorität, Projekt;
+  // Filter im Spaltenkopf statt Status-Reiter
   const columns: ColumnDef<Task>[] = [
     {
       key: 'title',
       label: 'Titel',
-      width: 220,
+      width: 280,
       primary: true,
       render: (t) => (
-        <span>
-          {t.title}
-          <span className="block text-xs text-[var(--muted)] font-normal">{projectName(t.projectId)}</span>
+        <span className="inline-flex items-center gap-2.5 min-w-0">
+          {t.isMilestone ? <Diamond size={18} className="shrink-0 text-[var(--accent)]" aria-label="Meilenstein" /> : <ListChecks size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />}
+          <span className="min-w-0">
+            <span className="block font-semibold truncate">{t.title}</span>
+            {t.projectId ? <span className="block text-xs text-[var(--muted)] font-normal truncate">{projectName(t.projectId)}</span> : null}
+          </span>
         </span>
       ),
     },
-    { key: 'status', label: 'Status', width: 140, render: (t) => <StatusBadge type="project.taskStatus" r={t} /> },
-    { key: 'responsible', label: 'Verantwortlich', width: 160, render: (t) => userName(t.responsibleUserId) },
-    { key: 'dueDate', label: 'Fälligkeit', width: 140, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
-    { key: 'priority', label: 'Priorität', width: 120, render: (t) => PRIORITY[t.priority] },
-    { key: 'project', label: 'Projekt', width: 160, render: (t) => projectName(t.projectId) || '–' },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <StatusBadge type="project.taskStatus" r={t} /> },
+    { key: 'responsible', label: 'Verantwortlich', width: 170, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (t) => userName(t.responsibleUserId) },
+    { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
+    { key: 'project', label: 'Projekt', width: 180, filter: 'select', filterOptions: projects.map((x) => ({ value: x.name, label: x.name })), render: (t) => projectName(t.projectId) || '–' },
     // Altversion: Filter/Sortierung nach Erstellung und Änderung
-    { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
+    { key: 'progress', label: 'Fortschritt', width: 140, defaultVisible: false, filter: 'none', render: (t) => <MiniProgress kind="progress" value={t.progress} label={`Fortschritt ${t.title}`} /> },
+    { key: 'estimateMinutes', label: 'Geschätzte Arbeitszeit', width: 170, defaultVisible: false, filter: 'none', sortable: false, render: (t) => (t.estimateMinutes ? formatWorkMinutes(t.estimateMinutes) : '') },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
+    { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
   ];
   const views: ListExtraView[] = [
     {
@@ -568,33 +601,28 @@ export function TasksPage() {
       rowLabel={(t) => t.title}
       onOpen={open}
       onNew={() => navigate(href('tasks/new', mod))}
-      baseFilters={{ ...base, ...(tab === 'all' ? {} : wf.filter(tab)) }}
-      reloadKey={`${tab}-${mine}-${k}`}
-      toolbarStart={<OnlyMine value={mine} onChange={setMine} />}
+      baseFilters={Object.keys(base).length ? base : undefined}
+      reloadKey={`${mine}-${k}`}
+      stockLabel="Bestand"
+      toolbarEnd={<OnlyMine value={mine} onChange={setMine} />}
       views={views}
       defaultSort={{ field: 'dueDate', direction: 'asc' }}
-      above={
-        <div className="mb-3 -mt-2">
-          <Tabs
-            label="Aufgabenstatus"
-            selected={tab}
-            onChange={setTab}
-            tabs={[{ key: 'all', label: 'Alle', count: counts?.all }, ...wf.active.map((st) => ({ key: st.id, label: st.label, count: counts?.[st.id] }))]}
-          />
-        </div>
-      }
       renderCard={(t) => (
         <span className="block min-w-0">
           <span className="flex items-center gap-2">
+            <ListChecks size={20} className="shrink-0 text-[var(--accent)]" aria-hidden />
             <span className="font-semibold truncate flex-1">{t.title}</span>
-            <StatusBadge type="project.taskStatus" r={t} />
+            <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip>
           </span>
-          <span className="block text-sm text-[var(--muted)] truncate">{projectName(t.projectId)}</span>
-          <span className="flex items-center gap-2 text-xs mt-2">
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{t.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-2"><StatusBadge type="project.taskStatus" r={t} /></span>
+          <span className="mt-2 flex items-center gap-2 text-sm">
             <DueDate value={t.dueDate} done={t.status === 'done'} />
             <span className="flex-1" />
+            <span className="text-[var(--muted)]">{t.progress} %</span>
             <Initials name={userName(t.responsibleUserId)} />
           </span>
+          <span className="block mt-1"><MiniProgress kind="progress" value={t.progress} label={`Fortschritt ${t.title}`} /></span>
         </span>
       )}
     />
@@ -690,6 +718,9 @@ export function TaskEditor({ id }: { id: string }) {
     parentTaskId: p.get('parent'),
     isMilestone: false,
     dependsOnIds: [],
+    estimateMinutes: 0,
+    participantIds: [],
+    responsibleGroups: [],
   }));
   const projectList = useProjects();
   const [allTasks, setAllTasks] = useState<Task[]>([]);
@@ -731,15 +762,12 @@ export function TaskEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4">
+          {/* Original CMX One 1.17.39 (ObjectForm, Aufgabe): Titel, Beschreibung, darunter Übergeordnetes Projekt / Aufgabe, Status, Priorität, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
           <SectionCard title="Aufgabe" icon={ListChecks}>
-            <FormGrid cols={3}>
-              <TextField label="Titel" required className="sm:col-span-2 lg:col-span-3" value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+            <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
+            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <FormGrid cols={3} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
-              <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
-              <DateField label="Start" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-              <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
               <SelectField
                 label="Übergeordnete Aufgabe"
                 placeholder="Keine"
@@ -750,10 +778,17 @@ export function TaskEditor({ id }: { id: string }) {
                 isDisabled={ro}
                 data-testid="task-parent"
               />
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+              <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
+              <DateField label="Enddatum / Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+              <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
+              <NumberField label="Geschätzte Arbeitszeit (Minuten)" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
               <div className="sm:pt-7">
                 <Checkbox label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
               </div>
             </FormGrid>
+            <ParticipantsBox participantIds={d.participantIds} responsibleGroups={d.responsibleGroups} onChange={set} disabled={ro} error={ed.fieldErrors.responsibleGroups} />
           </SectionCard>
           {!ed.isNew ? (
             <SectionCard
@@ -780,14 +815,11 @@ export function TaskEditor({ id }: { id: string }) {
               )}
             </SectionCard>
           ) : null}
-          <SectionCard title="Beschreibung">
-            <TextArea label="Beschreibung" rows={6} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-          </SectionCard>
           {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
-            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           {/* Altversion „Erforderliche Aufgabe“ */}
           <SectionCard title="Abhängigkeiten" icon={GitBranch}>
@@ -1032,22 +1064,40 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
 /* ======================================================================= Tickets & Support */
 
 export function TicketsList() {
-  const { api } = useApp();
+  const { api, users } = useApp();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const userName = useUserName();
   const contacts = useContactOptions();
   const fmt = useFormat();
-  // G29: Nummer, Betreff, Kontakt, Priorität, Status, Verantwortlich, Erstellt, Zuletzt geändert; Beschreibung optional
+  const wf = useWorkflow('project.ticketStatus');
+  // Original CMX One 1.17.39 (apps/projects Views.tsx, Bereich Support): Titel mit Symbol und Ticketnummer, Status, Verantwortlich, Priorität –
+  // Filter im Spaltenkopf. Kontakt bleibt sichtbar (eigene Ergänzung, im Original Kontaktname im Ticket); Nummer, Erstellt, Zuletzt geändert,
+  // Beschreibung und Anhang über die Spaltenauswahl.
   const columns: ColumnDef<Ticket>[] = [
-    { key: 'number', label: 'Nummer', width: 100, render: (t) => t.number ?? '–' },
-    { key: 'subject', label: 'Betreff', width: 200, primary: true, render: (t) => t.subject },
-    { key: 'contact', label: 'Kontakt', width: 150, render: (t) => contacts.find((c) => c.value === t.contactId)?.label ?? '' },
-    { key: 'priority', label: 'Priorität', width: 100, render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
-    { key: 'status', label: 'Status', width: 130, render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
-    { key: 'responsible', label: 'Verantwortlich', width: 130, render: (t) => userName(t.responsibleUserId) },
-    { key: 'createdAt', label: 'Erstellt', width: 140, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
-    { key: 'updatedAt', label: 'Zuletzt geändert', width: 140, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
+    {
+      key: 'subject',
+      label: 'Titel',
+      width: 300,
+      primary: true,
+      render: (t) => (
+        <span className="inline-flex items-center gap-2.5 min-w-0">
+          <Headset size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
+          <span className="min-w-0">
+            <span className="block font-semibold truncate">{t.subject}</span>
+            {t.number ? <span className="block text-xs text-[var(--muted)] font-normal truncate">{t.number}</span> : null}
+          </span>
+        </span>
+      ),
+    },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
+    { key: 'responsible', label: 'Verantwortlich', width: 170, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (t) => userName(t.responsibleUserId) },
+    { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (t) => <DueDate value={t.dueDate ?? null} done={t.status === 'closed'} /> },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
+    { key: 'contact', label: 'Kontakt', width: 180, render: (t) => contacts.find((c) => c.value === t.contactId)?.label ?? '' },
+    { key: 'number', label: 'Nummer', width: 110, defaultVisible: false, render: (t) => t.number ?? '–' },
+    { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
+    { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
     { key: 'description', label: 'Beschreibung', width: 280, defaultVisible: false, render: (t) => <span className="line-clamp-1">{t.description}</span> },
     { key: 'attachments', label: 'Anhang', width: 100, defaultVisible: false, filter: 'none', render: (t) => (t.fileIds.length ? `${t.fileIds.length}` : '–') },
   ];
@@ -1064,6 +1114,22 @@ export function TicketsList() {
       rowLabel={(t) => t.subject}
       onOpen={(t) => navigate(href(`tickets/${t.id}`, mod))}
       onNew={() => navigate(href('tickets/new', mod))}
+      stockLabel="Bestand"
+      renderCard={(t) => (
+        <span className="block min-w-0">
+          <span className="flex items-center gap-2">
+            <Headset size={20} className="shrink-0 text-[var(--accent)]" aria-hidden />
+            <span className="font-semibold truncate flex-1">{t.subject}</span>
+            <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip>
+          </span>
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{t.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-2"><StatusBadge type="project.ticketStatus" r={t} /></span>
+          <span className="mt-2 flex items-center gap-2 text-sm text-[var(--muted)]">
+            <span className="truncate flex-1">{contacts.find((c) => c.value === t.contactId)?.label ?? ''}</span>
+            <span>{t.number ?? ''}</span>
+          </span>
+        </span>
+      )}
     />
   );
 }
@@ -1074,7 +1140,7 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0 }));
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }));
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
   const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
   // G28: Statuswechsel im gemeinsamen Verlauf (mit Antworten und internen Notizen)
@@ -1115,29 +1181,33 @@ export function TicketEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
+        {/* Original CMX One 1.17.39 (ObjectForm, Ticket): Betreff, darunter Status und Priorität, Beschreibung, Kontaktangaben */}
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
+          <FormGrid cols={3} className="mt-3">
+            <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+            <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+            <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
+          </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <FormGrid cols={3} className="mt-3">
+            <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
+            <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+            {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
+            <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
+          </FormGrid>
         </SectionCard>
         {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
         </div>
         <div className="space-y-4">
-          <SectionCard title="Status">
-            <div className="space-y-3">
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
-              <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
-              {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
-              <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
-              <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-            </div>
+          <RecordFiles title="Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
+          <SectionCard title="Zuständig">
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           {ticketMail.card}
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {timing ? <TicketTimingCard t={timing} /> : null}
-          <RecordFiles title="Anhänge" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
           {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
         </div>
       </div>

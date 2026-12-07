@@ -336,17 +336,27 @@ function Transactions() {
   const fmt = useFormat();
   const [edit, setEdit] = useState<PaymentTransaction | 'new' | null>(null);
   const [k, setK] = useState(0);
-  // Altversion: „Ungeklärte Transaktionen“, Zuordnungen, Rückbuchungen
-  const [state, setState] = useState<'all' | keyof typeof TRANSACTION_STATE_TEXT>('all');
+  // Bezeichnungen für Bankkonto und zugeordneten Beleg
+  const { value: refs } = useLoad(async () => {
+    const [accounts, receipts] = await Promise.all([api.bankAccounts.list({ page: 1, pageSize: 500 }), api.receipts.list({ page: 1, pageSize: 1000, includeArchived: true })]);
+    return { accounts: accounts.items, receipts: receipts.items };
+  }, [api, k]);
   const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
+  // Original CMX One 1.17.39 (business/payments PaymentsWorkspace): Buchungsdatum, Valutadatum, Zahlungspflichtiger / Empfänger, Verwendungszweck, Referenznummer, Betrag, Währung,
+  // Zugeordneter Beleg, Zuordnungsstatus (Auswahlfilter statt Reiter), Bankkonto; Rest (Altversion Teilzuordnung) bleibt
   const columns: ColumnDef<PaymentTransaction>[] = [
     { key: 'bookingDate', label: 'Buchungsdatum', width: 150, primary: true, render: (t) => fmt.date(t.bookingDate) },
-    { key: 'counterparty', label: 'Gegenpartei', width: 200, render: (t) => t.counterparty },
-    { key: 'reference', label: 'Referenz', width: 200, render: (t) => t.reference },
-    { key: 'amount', label: 'Betrag', width: 140, render: (t) => formatMoney(t.amount, t.currency) },
-    { key: 'state', label: 'Zustand', width: 150, render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
+    { key: 'valueDate', label: 'Valutadatum', width: 150, filter: 'date', render: (t) => fmt.date(t.valueDate) },
+    { key: 'counterparty', label: 'Zahlungspflichtiger / Empfänger', width: 230, render: (t) => t.counterparty },
+    { key: 'purpose', label: 'Verwendungszweck', width: 260, render: (t) => <span className="line-clamp-1">{t.purpose}</span> },
+    { key: 'reference', label: 'Referenznummer', width: 200, render: (t) => t.reference },
+    { key: 'amount', label: 'Betrag', width: 150, render: (t) => <span className="tabular-nums">{new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.amount)}</span> },
+    { key: 'currency', label: 'Währung', width: 100, render: (t) => t.currency },
+    { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, filter: 'none', sortable: false, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
+    { key: 'state', label: 'Zuordnungsstatus', width: 200, filter: 'select', filterOptions: (Object.keys(TRANSACTION_STATE_TEXT) as (keyof typeof TRANSACTION_STATE_TEXT)[]).map((x) => ({ value: TRANSACTION_STATE_TEXT[x], label: TRANSACTION_STATE_TEXT[x] })), render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
     // Altversion: offener Restbetrag einer Zahlung, die nur teilweise zugeordnet ist
     { key: 'remaining', label: 'Rest', width: 120, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
+    { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'none', sortable: false, render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },
   ];
   return (
     <>
@@ -362,25 +372,8 @@ function Transactions() {
         rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
         onOpen={(t) => setEdit(t)}
         onNew={() => setEdit('new')}
-        reloadKey={`${k}|${state}`}
-        baseFilters={state === 'all' ? undefined : { state: TRANSACTION_STATE_TEXT[state] }}
+        reloadKey={k}
         defaultSort={{ field: 'bookingDate', direction: 'desc' }}
-        above={
-          <div className="mb-3">
-            <Tabs
-              label="Zustand"
-              selected={state}
-              onChange={setState}
-              tabs={[
-                { key: 'all', label: 'Alle' },
-                { key: 'open', label: 'Ungeklärt' },
-                { key: 'partial', label: 'Teilzuordnung' },
-                { key: 'assigned', label: 'Zugeordnet' },
-                { key: 'reversal', label: 'Rückbuchungen' },
-              ]}
-            />
-          </div>
-        }
         emptyDescription="Transaktionen entstehen durch CAMT-Import (Integration offen) oder manuelle Erfassung."
       />
       <TransactionDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
@@ -390,7 +383,7 @@ function Transactions() {
 
 function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
   const { api, settings } = useApp();
-  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null });
+  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null, valueDate: null, purpose: '' });
   const [d, setD] = useState<PaymentTransactionInput>(empty);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [others, setOthers] = useState<PaymentTransaction[]>([]);
@@ -398,8 +391,8 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
   const load = (v: PaymentTransaction | 'new') => {
     let next = empty();
     if (v !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations, externalRef, camtImportId, reversalOfId } = v;
-      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations: allocations ?? [], externalRef, camtImportId, reversalOfId };
+      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations, externalRef, camtImportId, reversalOfId, valueDate, purpose } = v;
+      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations: allocations ?? [], externalRef, camtImportId, reversalOfId, valueDate: valueDate ?? null, purpose: purpose ?? '' };
     }
     setD(next);
     base.mark(next);
@@ -442,8 +435,10 @@ function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentT
       <FormGrid cols={2}>
         <DateField label="Buchungsdatum" value={d.bookingDate} onChange={(v) => setD({ ...d, bookingDate: v })} />
         <NumberField label="Betrag" value={d.amount} onChange={(v) => setD({ ...d, amount: v ?? 0 })} />
+        <DateField label="Valutadatum" value={d.valueDate ?? ''} onChange={(v) => setD({ ...d, valueDate: v || null })} data-testid="field-valueDate" />
         <TextField label="Gegenpartei" value={d.counterparty} onChange={(v) => setD({ ...d, counterparty: v })} />
         <TextField label="Referenz" value={d.reference} onChange={(v) => setD({ ...d, reference: v })} />
+        <TextField label="Verwendungszweck" className="sm:col-span-2" value={d.purpose ?? ''} onChange={(v) => setD({ ...d, purpose: v })} data-testid="field-purpose" />
         <Allocations className="sm:col-span-2" value={d} receipts={receipts} onChange={(allocations) => setD({ ...d, allocations, receiptId: allocations[0]?.receiptId ?? null })} />
         {d.amount < 0 || d.reversalOfId ? (
           <SelectField
