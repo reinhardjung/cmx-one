@@ -11,7 +11,7 @@ export async function activate(ctx) {
   // Bindung an den CMX-Connector (von deploy/cmx.sh termix-setup im privaten Plugin-Datenordner abgelegt)
   const binding = async () => JSON.parse(await readFile(join(await ctx.files.dataDir(), 'connector.json'), 'utf8'));
   createExecutions(ctx, binding, router);
-  createWordPress(ctx, binding, router);
+  createHostAccess(ctx, binding, router);
   // Rücksprung zu CMX One für das Frontend (keine Geheimnisse)
   router.get('/config', async (req, res) => {
     try {
@@ -212,10 +212,9 @@ export function createExecutions(ctx, binding, router) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// 7.3 CMX-Zugang und WordPress (abgeleitet von onboarding.mjs/wordpress.py der Altversion): nur der Connector ruft
-// auf; verbunden wird mit dem in Termix hinterlegten CMX-Schlüssel des Connectors. Der Host-Schlüssel muss dem in CMX
-// bestätigten SHA-256-Fingerabdruck entsprechen – nie stillschweigend angenommen. Befehle sind hier fest definiert;
-// CMX liefert nur geprüfte Parameter (Pfad, Slugs, Zeitstempel).
+// 7.3 CMX-Zugang (abgeleitet von onboarding.mjs der Altversion): nur der Connector ruft auf; verbunden wird mit dem in
+// Termix hinterlegten CMX-Schlüssel des Connectors. Der Host-Schlüssel muss dem in CMX bestätigten SHA-256-Fingerabdruck
+// entsprechen – nie stillschweigend angenommen. Befehle sind hier fest definiert; CMX liefert nur geprüfte Parameter.
 export const hostFingerprint = (hex) => 'SHA256:' + createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64').replace(/=+$/, '');
 
 /** Ersatz für den Rückfrage-Socket von Termix: entscheidet anhand des in CMX bestätigten Fingerabdrucks */
@@ -245,104 +244,8 @@ export function hostKeyGuard(expected) {
   return { ws, observed: () => observed };
 }
 
-const wpQuote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
-const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-const STAMP = /^\d{8}T\d{6}Z$/;
-const WP_ACTIONS = ['status', 'backup', 'restore', 'core.update', 'updates', 'checksums', 'plugin.install', 'plugin.activate', 'plugin.deactivate', 'plugin.update', 'theme.install', 'theme.activate', 'theme.update'];
-
-/** feste Shell-Abläufe je Aktion; Werte nur gequotet */
-export function wordpressScript(p) {
-  const path = wpQuote(p.path);
-  const head = [
-    'set -u',
-    'umask 077',
-    `cd ${path} || exit 125`,
-    'command -v wp >/dev/null 2>&1 || { echo "WP-CLI fehlt" >&2; exit 126; }',
-    // Plugins/Themes nicht laden: eine defekte Erweiterung verhindert so keine Verwaltung
-    `wp_() { wp --path=${path} --skip-plugins --skip-themes --no-color "$@"; }`,
-    `bk=$HOME/cmx-backups/${p.instance}`,
-  ];
-  const backup = (stamp) => [
-    `d="$bk/${stamp}"`,
-    'mkdir -p "$d" || exit 120',
-    'wp_ db export - | gzip > "$d/db.sql.gz" || exit 121',
-    `tar -C ${path} -czf "$d/wp-content.tar.gz" wp-content || exit 122`,
-    `printf 'CMX_BACKUP:%s\\n' ${wpQuote(stamp)}`,
-  ];
-  const sec = (name) => `printf '\\n@@CMX:%s\\n' ${wpQuote(name)}`;
-  switch (p.action) {
-    case 'status':
-      return [
-        ...head,
-        sec('version'), 'wp_ core version',
-        sec('core_updates'), 'wp_ core check-update --format=json',
-        sec('plugins'), 'wp_ plugin list --fields=name,title,status,version,update_version,auto_update --format=json',
-        sec('themes'), 'wp_ theme list --fields=name,title,status,version,update_version,auto_update --format=json',
-        sec('php'), "php -r 'echo PHP_VERSION;'",
-        sec('db'), "wp_ db query 'SELECT VERSION()' --skip-column-names 2>/dev/null",
-        sec('siteurl'), 'wp_ option get siteurl',
-        sec('wp_debug'), 'wp_ config get WP_DEBUG 2>/dev/null',
-        sec('wp_debug_display'), 'wp_ config get WP_DEBUG_DISPLAY 2>/dev/null',
-        sec('auto_core'), 'wp_ config get WP_AUTO_UPDATE_CORE 2>/dev/null',
-        sec('admins'), 'wp_ user list --role=administrator --format=count 2>/dev/null',
-        sec('disk'), `du -sk ${path} 2>/dev/null | cut -f1`,
-        sec('dbsize'), 'wp_ db size --size_format=b 2>/dev/null',
-        sec('backups'), 'ls -1 "$bk" 2>/dev/null',
-        sec('debuglog'), `tail -c 262144 ${wpQuote(p.path + '/wp-content/debug.log')} 2>/dev/null`,
-        sec('end'),
-      ].join('\n');
-    case 'backup':
-      return [...head, ...backup(p.backup_stamp)].join('\n');
-    case 'restore': {
-      const lines = [...head, `src="$bk/${p.stamp}"`, '[ -f "$src/db.sql.gz" ] && [ -f "$src/wp-content.tar.gz" ] || { echo "Sicherung fehlt" >&2; exit 123; }', ...backup(p.backup_stamp), 'set -e'];
-      if (p.scope !== 'files') lines.push('gunzip -c "$src/db.sql.gz" | wp_ db import -');
-      if (p.scope !== 'database')
-        lines.push(
-          `tmp=$(mktemp -d ${wpQuote(p.path + '/.cmx-restore.XXXXXX')})`,
-          'tar -C "$tmp" -xzf "$src/wp-content.tar.gz"',
-          `old=${wpQuote(p.path + '/.cmx-replaced-' + p.backup_stamp)}`,
-          `mv ${wpQuote(p.path + '/wp-content')} "$old"`,
-          `mv "$tmp/wp-content" ${wpQuote(p.path + '/wp-content')}`,
-          'rm -rf "$old" "$tmp"',
-        );
-      lines.push(`printf 'CMX_RESTORED:%s\\n' ${wpQuote(p.stamp)}`);
-      return lines.join('\n');
-    }
-    case 'checksums':
-      return [...head, 'rc=0', 'wp_ core verify-checksums || rc=1', 'for s in $(wp_ plugin list --field=name 2>/dev/null); do wp_ plugin verify-checksums "$s" --strict || echo "Nicht geprüft: $s"; done', 'exit $rc'].join('\n');
-    case 'core.update':
-      return [...head, ...backup(p.backup_stamp), 'set -e', 'wp_ core update', 'wp_ core update-db'].join('\n');
-    case 'updates': {
-      const steps = p.slugs.split(',').map((c) => (c === 'core' ? 'wp_ core update && wp_ core update-db' : `wp_ ${c.split(':')[0]} update ${wpQuote(c.split(':')[1])}`));
-      return [...head, ...backup(p.backup_stamp), 'set -e', ...steps].join('\n');
-    }
-    default: {
-      const [kind, op] = p.action.split('.');
-      // Installieren/Aktualisieren mit Sicherung davor; Aktivieren/Deaktivieren ohne
-      const pre = op === 'install' || op === 'update' ? backup(p.backup_stamp) : [];
-      return [...head, ...pre, 'set -e', `wp_ ${kind} ${op} ${wpQuote(p.slug)}`].join('\n');
-    }
-  }
-}
-
-export function validateWordPress(p) {
-  const bad = (reason = 'invalid_wordpress') => Object.assign(new Error(reason), { status: 422, reason });
-  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'instance', 'path', 'action', 'slug', 'slugs', 'stamp', 'scope', 'backup_stamp'].includes(k))) throw bad();
-  // fingerprint null: Termix hat den Host-Schlüssel bereits gespeichert (jede Rückfrage wird dann abgelehnt)
-  if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || '')) || !/^[a-f0-9]{32}$/.test(p.instance || '')) throw bad();
-  if (typeof p.path !== 'string' || !p.path.startsWith('/') || p.path.length > 2048 || /[\x00-\x1f\x7f]|(?:^|\/)\.\.(?:\/|$)/.test(p.path)) throw bad('invalid_path');
-  if (!WP_ACTIONS.includes(p.action)) throw bad('invalid_action');
-  if ((p.action.startsWith('plugin.') || p.action.startsWith('theme.')) && !SLUG.test(p.slug || '')) throw bad('invalid_slug');
-  if (p.action === 'updates') {
-    const list = String(p.slugs || '').split(',');
-    if (!list.length || list.length > 20 || new Set(list).size !== list.length || list.some((c) => c !== 'core' && !/^(plugin|theme):[a-z0-9][a-z0-9._-]{0,99}$/.test(c))) throw bad('invalid_updates');
-  }
-  if (p.action === 'restore' && (!STAMP.test(p.stamp || '') || !['all', 'files', 'database'].includes(p.scope))) throw bad('invalid_restore');
-  if (p.action !== 'status' && !STAMP.test(p.backup_stamp || '')) throw bad('invalid_backup_stamp');
-  return p;
-}
-
-export function createWordPress(ctx, binding, router) {
+const shQuote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
+export function createHostAccess(ctx, binding, router) {
   const busy = new Set();
   const failure = (status, reason) => Object.assign(new Error(reason), { status, reason });
   async function connector(req, run) {
@@ -354,8 +257,8 @@ export function createWordPress(ctx, binding, router) {
     promise.then(
       (out) => res.json(out),
       (error) => {
-        if (!error.status) ctx.log?.error?.('CMX-WordPress fehlgeschlagen: ' + String(error?.message || error).slice(0, 300));
-        res.status(error.status || 503).json({ reason: error.reason || 'wordpress_unavailable' });
+        if (!error.status) ctx.log?.error?.('CMX-Serverauftrag fehlgeschlagen: ' + String(error?.message || error).slice(0, 300));
+        res.status(error.status || 503).json({ reason: error.reason || 'host_unavailable' });
       },
     );
   // nur vom Connector angelegte Hosts mit hinterlegtem CMX-Schlüssel
@@ -368,7 +271,7 @@ export function createWordPress(ctx, binding, router) {
   async function run(host, command, expected, timeoutMs) {
     const guard = hostKeyGuard(expected);
     try {
-      const out = await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-wordpress', prompt: { hostKeySocket: guard.ws } });
+      const out = await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-host', prompt: { hostKeySocket: guard.ws } });
       return { out, observed: guard.observed() };
     } catch (error) {
       const observed = guard.observed();
@@ -415,26 +318,6 @@ export function createWordPress(ctx, binding, router) {
           const { out } = await run(host, hostScript(p), p.fingerprint, p.action === 'security_status' ? 90_000 : 180_000);
           await ctx.audit.record({ action: 'cmx_host_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code, domain: p.domain ?? null, container: p.container_id ?? null }), success: out.code === 0 });
           return { exit_code: out.code, timed_out: !!out.timedOut, stdout: String(out.stdout), stderr: String(out.stderr).slice(-16384) };
-        } finally {
-          busy.delete(key);
-        }
-      }),
-    ),
-  );
-
-  router.post('/wordpress/run', ctx.rbac.require('execute'), (req, res) =>
-    respond(
-      res,
-      connector(req, async (config) => {
-        const p = validateWordPress(req.body);
-        const key = p.host_id + ':' + p.path;
-        if (p.action !== 'status' && busy.has(key)) throw failure(409, 'wordpress_busy');
-        const host = await ownHost(p.host_id, config);
-        if (p.action !== 'status') busy.add(key);
-        try {
-          const { out } = await run(host, wordpressScript(p), p.fingerprint, p.action === 'status' ? 60_000 : 540_000);
-          await ctx.audit.record({ action: 'cmx_wordpress_' + p.action.replace('.', '_'), resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ instance: p.instance, exit_code: out.code, timed_out: !!out.timedOut }), success: out.code === 0 });
-          return { exit_code: out.code, timed_out: !!out.timedOut, truncated: !!out.truncated, stdout: String(out.stdout), stderr: String(out.stderr).slice(-16384) };
         } finally {
           busy.delete(key);
         }
@@ -510,7 +393,7 @@ export function wafSnippet(p) {
 }
 
 export function hostScript(p) {
-  const sec = (name) => `printf '\\n@@CMX:%s\\n' ${wpQuote(name)}`;
+  const sec = (name) => `printf '\\n@@CMX:%s\\n' ${shQuote(name)}`;
   switch (p.action) {
     case 'security_status':
       return [
@@ -550,11 +433,11 @@ export function hostScript(p) {
         sec('end'),
       ].join('\n');
     case 'container_start': {
-      const id = wpQuote(p.container_id);
+      const id = shQuote(p.container_id);
       return [
         'set -u',
         `cur=$(docker inspect --format '{{.Id}}|{{.Image}}|{{.State.Status}}' ${id} 2>/dev/null) || { echo "Container nicht gefunden" >&2; exit 142; }`,
-        `[ "\${cur%|*}" = ${wpQuote(p.container_id + '|' + p.image_id)} ] || { echo "Container oder Abbild hat sich geändert – nichts gestartet" >&2; exit 143; }`,
+        `[ "\${cur%|*}" = ${shQuote(p.container_id + '|' + p.image_id)} ] || { echo "Container oder Abbild hat sich geändert – nichts gestartet" >&2; exit 143; }`,
         'case "${cur##*|}" in exited|dead|created) ;; *) echo "Container läuft bereits oder ist nicht gestoppt" >&2; exit 144;; esac',
         `docker start ${id} >/dev/null || exit 145`,
         'sleep 5',
@@ -565,25 +448,25 @@ export function hostScript(p) {
     }
     case 'waf_apply': {
       const d = p.domain;
-      const f = wpQuote(`/etc/caddy/cmx/${d}.caddy`);
+      const f = shQuote(`/etc/caddy/cmx/${d}.caddy`);
       const content = Buffer.from(wafSnippet(p)).toString('base64');
       return [
         'set -u',
         'umask 022',
         '[ -d /etc/caddy/cmx ] && [ -w /etc/caddy/cmx ] || { echo "CMX-Layout /etc/caddy/cmx fehlt oder ist nicht beschreibbar" >&2; exit 130; }',
-        `cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | grep -qF ${wpQuote(`import /etc/caddy/cmx/${d}.caddy`)} || { echo ${wpQuote(`Snippet nicht eingebunden: in der Site ${d} „import /etc/caddy/cmx/${d}.caddy“ ergänzen`)} >&2; exit 131; }`,
+        `cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | grep -qF ${shQuote(`import /etc/caddy/cmx/${d}.caddy`)} || { echo ${shQuote(`Snippet nicht eingebunden: in der Site ${d} „import /etc/caddy/cmx/${d}.caddy“ ergänzen`)} >&2; exit 131; }`,
         // Caddy akzeptiert eine beschädigte GeoIP-Datenbank und sperrt dann jede Anfrage → vorher selbst prüfen
         p.geo_mode !== 'off' ? 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" || { echo "GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb fehlt oder ist beschädigt" >&2; exit 132; }' : ':',
         `f=${f}`,
         `tmp=$(mktemp /etc/caddy/cmx/.cmx-${d}.XXXXXX) || exit 133`,
-        `printf %s ${wpQuote(content)} | base64 -d > "$tmp" || exit 133`,
+        `printf %s ${shQuote(content)} | base64 -d > "$tmp" || exit 133`,
         'chmod 644 "$tmp"',
         'if [ -f "$f" ]; then cp -p "$f" "$f.cmx-prev"; else rm -f "$f.cmx-prev"; fi',
         'mv "$tmp" "$f"',
         'restore() { if [ -f "$f.cmx-prev" ]; then mv "$f.cmx-prev" "$f"; else rm -f "$f"; fi; }',
         // caddy reload prüft die Konfiguration vollständig; bei Fehler bleibt die laufende Konfiguration aktiv
         'if ! caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1; then restore; echo "Neue Konfiguration abgelehnt – vorherige wiederhergestellt" >&2; exit 134; fi',
-        `printf 'CMX_WAF_APPLIED:%s\\n' ${wpQuote(d)}`,
+        `printf 'CMX_WAF_APPLIED:%s\\n' ${shQuote(d)}`,
         'cat "$f"',
       ].join('\n');
     }

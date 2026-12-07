@@ -1,6 +1,6 @@
 # Zielserver für Host-Sicherheit (7.4)
 
-CMX One liest den Sicherheitsstatus über den CMX-Zugang nur lesend und wendet WAF/GeoBlocking je WordPress-Domain erst
+CMX One liest den Sicherheitsstatus über den CMX-Zugang nur lesend und wendet WAF/GeoBlocking je Instanz-Domain erst
 nach Freigabe an. Dafür braucht der Server ein festes Layout. Der Benutzer ist der SSH-Benutzer des Servers in CMX.
 
 ## 1. Caddy mit Coraza und GeoIP
@@ -12,7 +12,7 @@ Caddy mit den Modulen [coraza-caddy](https://github.com/corazawaf/coraza-caddy) 
 xcaddy build --with github.com/corazawaf/coraza-caddy/v2 --with github.com/porech/caddy-maxmind-geolocation
 ```
 
-Im Caddyfile (`/etc/caddy/Caddyfile`) global die Reihenfolge festlegen und je WordPress-Site das CMX-Snippet einbinden:
+Im Caddyfile (`/etc/caddy/Caddyfile`) global die Reihenfolge festlegen und je Site das CMX-Snippet einbinden:
 
 ```caddyfile
 {

@@ -62,4 +62,4 @@ if [ "${2:-}" = "--docker" ]; then
   usermod -a -G docker "$user"
   echo "WARNUNG: $user ist jetzt in der Gruppe docker (faktisch root) – nur für die Host-Reparatur."
 fi
-echo "Fertig. In jeder WordPress-Site des Caddyfiles „import /etc/caddy/cmx/<domain>.caddy“ ergänzen (siehe README.md)."
+echo "Fertig. In jeder Site des Caddyfiles „import /etc/caddy/cmx/<domain>.caddy“ ergänzen (siehe README.md)."

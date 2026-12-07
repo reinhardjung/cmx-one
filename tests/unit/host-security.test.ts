@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersion, hostIssues, parseCountries, versionAffected, wpPolicyIssues, DEFAULT_WP_POLICY, type HostSecurity } from '@cmx/contracts';
+import { hostIssues, parseCountries, sitePolicyIssues, DEFAULT_SITE_POLICY, type HostSecurity } from '@cmx/contracts';
 import { parseContainers, parseHostSecurity } from '../../apps/server/src/hostsec/parse';
 // @ts-expect-error – Plugin-Modul ohne Typen
 import { hostScript, validateHost, wafSnippet } from '../../deploy/termix-plugin/backend.mjs';
@@ -8,24 +8,16 @@ const base = { installation: 'x', host_id: 1, fingerprint: null };
 
 describe('7.4 Host-Sicherheit – Regeln', () => {
   it('Richtlinie: Länder, Schweiz bei „Nur erlauben“, Ausnahmen nur exakte Pfade', () => {
-    expect(wpPolicyIssues(DEFAULT_WP_POLICY)).toEqual([]);
-    expect(wpPolicyIssues({ ...DEFAULT_WP_POLICY, geoMode: 'allow', geoCountries: ['DE'] }).map((e) => e.field)).toEqual(['geoCountries']);
-    expect(wpPolicyIssues({ ...DEFAULT_WP_POLICY, geoMode: 'block', geoCountries: ['CN', 'cn'] }).map((e) => e.field)).toContain('geoCountries');
-    expect(wpPolicyIssues({ ...DEFAULT_WP_POLICY, anomalyThreshold: 2 }).map((e) => e.field)).toEqual(['anomalyThreshold']);
-    expect(wpPolicyIssues({ ...DEFAULT_WP_POLICY, exclusions: [{ ruleId: 942100, exactPath: '/wp-admin/*', reason: 'x' }] }).map((e) => e.field)).toEqual(['exclusions.0.exactPath']);
+    expect(sitePolicyIssues(DEFAULT_SITE_POLICY)).toEqual([]);
+    expect(sitePolicyIssues({ ...DEFAULT_SITE_POLICY, geoMode: 'allow', geoCountries: ['DE'] }).map((e) => e.field)).toEqual(['geoCountries']);
+    expect(sitePolicyIssues({ ...DEFAULT_SITE_POLICY, geoMode: 'block', geoCountries: ['CN', 'cn'] }).map((e) => e.field)).toContain('geoCountries');
+    expect(sitePolicyIssues({ ...DEFAULT_SITE_POLICY, anomalyThreshold: 2 }).map((e) => e.field)).toEqual(['anomalyThreshold']);
+    expect(sitePolicyIssues({ ...DEFAULT_SITE_POLICY, exclusions: [{ ruleId: 942100, exactPath: '/admin/*', reason: 'x' }] }).map((e) => e.field)).toEqual(['exclusions.0.exactPath']);
     expect(parseCountries('ch, de;at  CH')).toEqual(['CH', 'DE', 'AT']);
   });
 
-  it('Versionsbereiche wie Wordfence (offen, inklusiv/exklusiv)', () => {
-    expect(compareVersion('6.10', '6.9')).toBeGreaterThan(0);
-    expect(versionAffected('2.0.5', { from: '*', fromIncl: true, to: '2.0.5', toIncl: true })).toBe(true);
-    expect(versionAffected('2.0.5', { from: '*', fromIncl: true, to: '2.0.5', toIncl: false })).toBe(false);
-    expect(versionAffected('1.0', { from: '1.0', fromIncl: false, to: '*', toIncl: true })).toBe(false);
-    expect(versionAffected('', { from: '*', fromIncl: true, to: '*', toIncl: true })).toBe(false);
-  });
-
   it('Plugin: WAF-Snippet nur aus geprüften Werten, Validierung lehnt Fremdes ab', () => {
-    const p = validateHost({ ...base, action: 'waf_apply', domain: 'shop.example.ch', waf_mode: 'blocking', threshold: 7, geo_mode: 'block', countries: ['CN', 'RU'], exclusions: [{ rule_id: 941100, path: '/wp-json/x' }] });
+    const p = validateHost({ ...base, action: 'waf_apply', domain: 'shop.example.ch', waf_mode: 'blocking', threshold: 7, geo_mode: 'block', countries: ['CN', 'RU'], exclusions: [{ rule_id: 941100, path: '/api/x' }] });
     const s = wafSnippet(p) as string;
     expect(s).toContain('# cmx-geo: block:CN,RU');
     expect(s).toContain('@cmx_geo_blocked not maxmind_geolocation {');

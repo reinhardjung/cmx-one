@@ -1,35 +1,31 @@
 /**
  * 7.4 Host-Sicherheit wie Altversion: Sicherheitsstatus je Server, Host-Reparatur (gestoppten Container im
- * freigegebenen 5-Minuten-Fenster starten), WAF/GeoBlocking je WordPress-Domain (Sollwert versioniert, angewendet nur
- * nach Freigabe), Schwachstellen aus Wordfence Intelligence. Lesen: Server-/Instanz-Leserechte; Ändern: Administration.
+ * freigegebenen 5-Minuten-Fenster starten), WAF/GeoBlocking je Instanz-Domain (Sollwert versioniert, angewendet nur
+ * nach Freigabe). Lesen: Server-/Instanz-Leserechte; Ändern: Administration.
  */
 import {
   ApiError,
-  DEFAULT_WP_POLICY,
+  DEFAULT_SITE_POLICY,
   GEO_MODE_TEXT,
   SERVER_JOB_TEXT,
   WAF_MODE_TEXT,
-  WORDFENCE_NOTICE,
-  wpPolicyIssues,
+  sitePolicyIssues,
   type HostContainer,
   type HostIntent,
   type HostSecurity,
   type ServerJob,
-  type VulnSourceSettings,
-  type WpSecurityPolicy,
-  type WpSecurityState,
+  type SiteSecurityPolicy,
+  type SiteSecurityState,
 } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
-import { encField } from '../auth/keys';
 import { withTx, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
 import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { enqueueServerJob } from '../hostsec/jobs';
-import { findingsFor, refreshAdvisories, VULN_KEY_AAD } from '../hostsec/vuln';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -99,7 +95,7 @@ async function hostSecurity(q: Queryable, serverId: string): Promise<HostSecurit
   };
 }
 
-async function wpInstance(q: Queryable, id: string) {
+async function siteInstance(q: Queryable, id: string) {
   if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Instanz nicht gefunden.');
   const r = (
     await q.query(
@@ -107,14 +103,14 @@ async function wpInstance(q: Queryable, id: string) {
       [id],
     )
   ).rows[0];
-  if (!r || !/^\s*wordpress\b/i.test(r.application)) throw new ApiError('not_found', 'WordPress-Instanz nicht gefunden.');
+  if (!r) throw new ApiError('not_found', 'Instanz nicht gefunden.');
   return { ...r, domain: String(r.domain ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') } as { id: string; name: string; domain: string; server_id: string | null; access_verified_at: string | null };
 }
 
-async function policyOf(q: Queryable, instanceId: string): Promise<{ policy: WpSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }> {
-  const p = (await q.query('SELECT * FROM wp_security_policy WHERE instance_id = $1', [instanceId])).rows[0];
-  if (!p) return { policy: structuredClone(DEFAULT_WP_POLICY), version: 0, appliedVersion: null, appliedAt: null };
-  const ex = (await q.query('SELECT rule_id, exact_path, reason FROM wp_waf_exclusion WHERE instance_id = $1 ORDER BY position', [instanceId])).rows;
+async function policyOf(q: Queryable, instanceId: string): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }> {
+  const p = (await q.query('SELECT * FROM instance_security_policy WHERE instance_id = $1', [instanceId])).rows[0];
+  if (!p) return { policy: structuredClone(DEFAULT_SITE_POLICY), version: 0, appliedVersion: null, appliedAt: null };
+  const ex = (await q.query('SELECT rule_id, exact_path, reason FROM instance_waf_exclusion WHERE instance_id = $1 ORDER BY position', [instanceId])).rows;
   return {
     policy: { wafMode: p.waf_mode, anomalyThreshold: p.anomaly_threshold, geoMode: p.geo_mode, geoCountries: p.geo_countries ? String(p.geo_countries).split(',') : [], exclusions: ex.map((x) => ({ ruleId: x.rule_id, exactPath: x.exact_path, reason: x.reason })) },
     version: p.version,
@@ -123,12 +119,7 @@ async function policyOf(q: Queryable, instanceId: string): Promise<{ policy: WpS
   };
 }
 
-async function sourceStatus(q: Queryable): Promise<VulnSourceSettings> {
-  const s = (await q.query('SELECT * FROM vuln_source WHERE id = 1')).rows[0];
-  return { provider: 'wordfence', state: s.state, checkedAt: iso(s.checked_at), error: s.error, advisories: s.advisories, keyConfigured: !!s.api_key, version: s.version };
-}
-
-function describePolicy(domain: string, p: WpSecurityPolicy): string[] {
+function describePolicy(domain: string, p: SiteSecurityPolicy): string[] {
   return [
     `Datei /etc/caddy/cmx/${domain}.caddy schreiben (vorherige Fassung wird gesichert)`,
     `WAF (Coraza mit OWASP CRS): ${WAF_MODE_TEXT[p.wafMode]}${p.wafMode !== 'off' ? `, Anomalielimit ${p.anomalyThreshold}` : ''}`,
@@ -137,9 +128,9 @@ function describePolicy(domain: string, p: WpSecurityPolicy): string[] {
     'caddy reload – lehnt Caddy die Konfiguration ab, wird die vorherige Datei wiederhergestellt',
   ];
 }
-const policyHash = (instanceId: string, version: number, p: WpSecurityPolicy) => sha(JSON.stringify(['waf_apply', instanceId, version, p]));
+const policyHash = (instanceId: string, version: number, p: SiteSecurityPolicy) => sha(JSON.stringify(['waf_apply', instanceId, version, p]));
 
-export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): void {
+export function registerHostSecurityRoutes(r: Router, { db }: AppDeps): void {
   /* ------------------------------------------------------------ Sicherheitsstatus je Server */
   r.get('/api/v1/servers/:id/security', async (req) => {
     requirePerm(actorOf(req), 'servers.read');
@@ -243,57 +234,54 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     });
   });
 
-  /* ------------------------------------------------------------ WordPress: WAF/GeoBlocking und Schwachstellen */
-  r.get('/api/v1/wordpress/sites/:id/security', async (req): Promise<WpSecurityState> => {
+  /* ------------------------------------------------------------ WAF/GeoBlocking je Instanz-Domain */
+  r.get('/api/v1/instances/:id/security', async (req): Promise<SiteSecurityState> => {
     requirePerm(actorOf(req), 'instances.read');
-    const inst = await wpInstance(db, req.params.id!);
+    const inst = await siteInstance(db, req.params.id!);
     const p = await policyOf(db, inst.id);
     const observed = inst.server_id ? (await db.query('SELECT * FROM host_security_domain WHERE server_id = $1 AND domain = $2', [inst.server_id, inst.domain])).rows[0] : null;
-    const src = await sourceStatus(db);
     return {
       ...p,
       domain: inst.domain,
       observed: observed ? { domain: observed.domain, wafMode: observed.waf_mode, geo: observed.geo, imported: observed.imported } : null,
-      findings: await findingsFor(db, inst.id),
-      source: { provider: src.provider, state: src.state, checkedAt: src.checkedAt, error: src.error, advisories: src.advisories },
     };
   });
 
-  r.put('/api/v1/wordpress/sites/:id/security/policy', async (req) => {
+  r.put('/api/v1/instances/:id/security/policy', async (req) => {
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
     const b = await req.body();
     if (!isRecord(b) || !isRecord(b.policy)) throw new ApiError('validation', 'Erwartet { policy, expectedVersion }.');
     const raw = b.policy;
-    const policy: WpSecurityPolicy = {
-      wafMode: raw.wafMode as WpSecurityPolicy['wafMode'],
+    const policy: SiteSecurityPolicy = {
+      wafMode: raw.wafMode as SiteSecurityPolicy['wafMode'],
       anomalyThreshold: Number(raw.anomalyThreshold),
-      geoMode: raw.geoMode as WpSecurityPolicy['geoMode'],
+      geoMode: raw.geoMode as SiteSecurityPolicy['geoMode'],
       geoCountries: Array.isArray(raw.geoCountries) ? raw.geoCountries.map((c) => String(c).trim().toUpperCase()) : [],
       exclusions: Array.isArray(raw.exclusions) ? raw.exclusions.filter(isRecord).map((x) => ({ ruleId: Number(x.ruleId), exactPath: String(x.exactPath ?? '').trim(), reason: String(x.reason ?? '').trim() })) : [],
     };
-    const errs = wpPolicyIssues(policy);
+    const errs = sitePolicyIssues(policy);
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
     return withTx(db, async (tx) => {
-      const inst = await wpInstance(tx, req.params.id!);
-      const cur = (await tx.query('SELECT version FROM wp_security_policy WHERE instance_id = $1 FOR UPDATE', [inst.id])).rows[0];
+      const inst = await siteInstance(tx, req.params.id!);
+      const cur = (await tx.query('SELECT version FROM instance_security_policy WHERE instance_id = $1 FOR UPDATE', [inst.id])).rows[0];
       if ((cur?.version ?? 0) !== Number(b.expectedVersion)) throw new ApiError('conflict', 'Die Richtlinie wurde inzwischen geändert. Bitte neu laden.');
       await tx.query(
-        `INSERT INTO wp_security_policy (instance_id, waf_mode, anomaly_threshold, geo_mode, geo_countries, version, updated_by) VALUES ($1, $2, $3, $4, $5, 1, $6)
-         ON CONFLICT (instance_id) DO UPDATE SET waf_mode = $2, anomaly_threshold = $3, geo_mode = $4, geo_countries = $5, version = wp_security_policy.version + 1, updated_at = now(), updated_by = $6`,
+        `INSERT INTO instance_security_policy (instance_id, waf_mode, anomaly_threshold, geo_mode, geo_countries, version, updated_by) VALUES ($1, $2, $3, $4, $5, 1, $6)
+         ON CONFLICT (instance_id) DO UPDATE SET waf_mode = $2, anomaly_threshold = $3, geo_mode = $4, geo_countries = $5, version = instance_security_policy.version + 1, updated_at = now(), updated_by = $6`,
         [inst.id, policy.wafMode, policy.anomalyThreshold, policy.geoMode, policy.geoCountries.join(','), actor.user.id],
       );
-      await tx.query('DELETE FROM wp_waf_exclusion WHERE instance_id = $1', [inst.id]);
-      for (const [i, x] of policy.exclusions.entries()) await tx.query('INSERT INTO wp_waf_exclusion (instance_id, position, rule_id, exact_path, reason) VALUES ($1, $2, $3, $4, $5)', [inst.id, i, x.ruleId, x.exactPath, x.reason]);
+      await tx.query('DELETE FROM instance_waf_exclusion WHERE instance_id = $1', [inst.id]);
+      for (const [i, x] of policy.exclusions.entries()) await tx.query('INSERT INTO instance_waf_exclusion (instance_id, position, rule_id, exact_path, reason) VALUES ($1, $2, $3, $4, $5)', [inst.id, i, x.ruleId, x.exactPath, x.reason]);
       await audit(tx, actor, 'instance', inst.id, 'update', `Sicherheitsrichtlinie gespeichert: WAF ${WAF_MODE_TEXT[policy.wafMode]}, GeoBlocking ${GEO_MODE_TEXT[policy.geoMode]}${policy.geoCountries.length ? ` (${policy.geoCountries.join(', ')})` : ''}, ${policy.exclusions.length} Ausnahmen`);
       return policyOf(tx, inst.id);
     });
   });
 
-  r.post('/api/v1/wordpress/sites/:id/security/preview', async (req): Promise<HostIntent> => {
+  r.post('/api/v1/instances/:id/security/preview', async (req): Promise<HostIntent> => {
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
-    const inst = await wpInstance(db, req.params.id!);
+    const inst = await siteInstance(db, req.params.id!);
     if (!inst.server_id) throw new ApiError('validation', 'Der Instanz ist kein Server zugeordnet.');
     if (!DOMAIN.test(inst.domain)) throw new ApiError('validation', 'Die Instanz braucht eine vollständige Domain (z. B. shop.example.ch).');
     needAccess(inst);
@@ -302,7 +290,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     return { intentHash: policyHash(inst.id, p.version, p.policy).toString('hex'), effects: `Wendet die gespeicherte Richtlinie (Fassung ${p.version}) für ${inst.domain} auf dem Server an.`, steps: describePolicy(inst.domain, p.policy), window: null };
   });
 
-  r.post('/api/v1/wordpress/sites/:id/security/apply', async (req) => {
+  r.post('/api/v1/instances/:id/security/apply', async (req) => {
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
     const b = await req.body();
@@ -310,7 +298,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     return withTx(db, async (tx) => {
       const prev = (await tx.query(`${JOB_SELECT} WHERE j.actor_id = $1 AND j.request_key = $2`, [actor.user.id, b.requestKey])).rows[0];
       if (prev) return jobDto(prev);
-      const inst = await wpInstance(tx, req.params.id!);
+      const inst = await siteInstance(tx, req.params.id!);
       if (!inst.server_id || !DOMAIN.test(inst.domain)) throw new ApiError('validation', 'Server und vollständige Domain der Instanz sind erforderlich.');
       needAccess(inst);
       const p = await policyOf(tx, inst.id);
@@ -325,43 +313,5 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
       await audit(tx, actor, 'instance', inst.id, 'update', `WAF/GeoBlocking-Richtlinie (Fassung ${p.version}) für ${inst.domain} zur Anwendung freigegeben`);
       return jobDto((await tx.query(`${JOB_SELECT} WHERE j.id = $1`, [id])).rows[0]);
     });
-  });
-
-  /* ------------------------------------------------------------ Schwachstellendatenquelle (Einstellungen) */
-  r.get('/api/v1/settings/vulnerabilities', async (req) => {
-    requireAdmin(actorOf(req), 'settings.manage');
-    return { ...(await sourceStatus(db)), notice: WORDFENCE_NOTICE };
-  });
-
-  r.put('/api/v1/settings/vulnerabilities', async (req) => {
-    const actor = actorOf(req);
-    requireAdmin(actor, 'settings.manage');
-    const b = await req.body();
-    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet { apiKey, expectedVersion }.');
-    const key = typeof b.apiKey === 'string' ? b.apiKey.trim() : '';
-    if (key && !/^[A-Za-z0-9]{32,256}$/.test(key)) throw new ApiError('validation', 'Ungültiger Wordfence-Schlüssel.', [{ field: 'apiKey', message: 'Wordfence-API-Schlüssel (nur Buchstaben und Ziffern).' }]);
-    if (key && !req.keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
-    const cur = (await db.query('SELECT version FROM vuln_source WHERE id = 1')).rows[0];
-    if (cur.version !== Number(b.expectedVersion)) throw new ApiError('conflict', 'Die Einstellung wurde inzwischen geändert. Bitte neu laden.');
-    const remove = b.remove === true;
-    await db.query(
-      "UPDATE vuln_source SET api_key = $1, state = CASE WHEN $1::bytea IS NULL THEN 'not_configured' ELSE 'configured' END, checked_at = NULL, error = NULL, advisories = CASE WHEN $1::bytea IS NULL THEN 0 ELSE advisories END, version = version + 1 WHERE id = 1",
-      [remove ? null : key ? encField(req.keys.sharedKey(), ...VULN_KEY_AAD, key) : (await db.query('SELECT api_key FROM vuln_source WHERE id = 1')).rows[0].api_key],
-    );
-    if (remove) await db.query('DELETE FROM vuln_advisory');
-    await audit(db, actor, 'settings', '00000000-0000-0000-0000-000000000074', 'update', remove ? 'Wordfence-Schlüssel entfernt' : key ? 'Wordfence-Schlüssel gespeichert' : 'Schwachstellenquelle gespeichert');
-    return { ...(await sourceStatus(db)), notice: WORDFENCE_NOTICE };
-  });
-
-  r.post('/api/v1/settings/vulnerabilities/refresh', async (req) => {
-    const actor = actorOf(req);
-    requireAdmin(actor, 'settings.manage');
-    try {
-      await refreshAdvisories(db, config, req.keys);
-    } catch (e) {
-      throw new ApiError('unavailable', (e as Error).message);
-    }
-    await audit(db, actor, 'settings', '00000000-0000-0000-0000-000000000074', 'access', 'Schwachstellendaten abgerufen');
-    return { ...(await sourceStatus(db)), notice: WORDFENCE_NOTICE };
   });
 }

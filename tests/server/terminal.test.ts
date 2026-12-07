@@ -128,7 +128,7 @@ describe('7.1 Terminal (Termix)', () => {
   it('Instanz: läuft im Installationspfad mit Instanzvariablen', async () => {
     const { api, server, fake: f } = await setup();
     const dir = await realpath(await mkdtemp(join(tmpdir(), 'cmx-inst-')));
-    const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'WordPress', appVersion: '6.7', contactId: null, notes: '', responsibleUserId: null, installPath: dir } });
+    const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: '', responsibleUserId: null, installPath: dir } });
     const sn = await api.snippets.save({ data: { name: 'Pfad', scope: 'instance', targetId: inst.id, content: 'test "$(pwd -P)" = "$CMX_INSTANCE_PATH" && test -n "$CMX_INSTANCE_ID" || exit 9' } });
     expect((await api.terminal.snippets('instance', inst.id)).map((s) => s.name)).toContain('Pfad');
     const r = await api.terminal.execute('instance', inst.id, sn.id, sha(sn.content));

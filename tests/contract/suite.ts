@@ -624,7 +624,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       const server = await api.servers.save({ data: { name: 'Original-Server', status: 'active', hostname: '', ipAddress: '', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '', provider: 'Infomaniak', tags: ['kunde', ' ', 'zürich '] } as never });
       expect(await api.servers.get(server.id)).toMatchObject({ provider: 'Infomaniak', tags: ['kunde', 'zürich'] });
       expect((await api.servers.list({ page: 1, pageSize: 50, filters: { tags: 'zürich' } })).items.map((x) => x.name)).toEqual(['Original-Server']);
-      const inst = { name: 'Original-Instanz', status: 'active', serverId: server.id, domain: 'o.example.invalid', application: 'WordPress', appVersion: '6.8', contactId: null, notes: '', responsibleUserId: null, installPath: '' };
+      const inst = { name: 'Original-Instanz', status: 'active', serverId: server.id, domain: 'o.example.invalid', application: 'Astro', appVersion: '5.16', contactId: null, notes: '', responsibleUserId: null, installPath: '' };
       const i = await api.instances.save({ data: { ...inst, url: 'https://o.example.invalid', tags: ['shop'] } as never });
       expect(await api.instances.get(i.id)).toMatchObject({ url: 'https://o.example.invalid', tags: ['shop'] });
       expect(await api.instances.save({ data: inst as never })).toMatchObject({ url: '', tags: [] });

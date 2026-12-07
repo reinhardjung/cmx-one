@@ -180,11 +180,10 @@ hinterlegt und geprüft. Snippets laufen nur nach Freigabe in CMX (Inhalt per SH
 gültig) in der neu verbundenen Sitzung des angemeldeten Termix-Benutzers; Ergebnis und Exit-Code landen im Protokoll
 am Server bzw. an der Instanz. Instanz-Snippets starten im Installationspfad.
 
-WordPress (7.3): `termix-setup` legt zusätzlich den CMX-Schlüssel an (privater Teil nur in Termix, öffentlicher in
+CMX-Zugang (7.3): `termix-setup` legt zusätzlich den CMX-Schlüssel an (privater Teil nur in Termix, öffentlicher in
 `deploy/secrets/termix_ssh_key.pub`). Je Server im Editor unter „CMX-Zugang“ den angezeigten Befehl beim SSH-Benutzer
 ausführen (trägt den Schlüssel in `~/.ssh/authorized_keys` ein), dann „Zugang prüfen“ und den Fingerabdruck des
-Host-Schlüssels bestätigen. Auf dem Server braucht es WP-CLI (`wp`) und Schreibrechte des SSH-Benutzers auf die
-Installation; Sicherungen liegen unter `~/cmx-backups/<Instanz>/`.
+Host-Schlüssels bestätigen. Der Zugang ist Grundlage für Host-Sicherheit (7.4) und künftige Website-Deployments.
 
 Ohne Pocket ID im Stack: Client `cmx-termix` beim eigenen Identitätsanbieter anlegen (Redirect-URI
 `https://term.<domain>/users/oidc/callback`) und `CMX_TERMIX_OIDC_CLIENT_SECRET` setzen. Lokal mit OrbStack zusätzlich
@@ -202,9 +201,9 @@ Supportzugänge rufen `GET /api/v1/platform/support/status`, `POST /api/v1/platf
 ## Host-Sicherheit (7.4)
 
 Zielserver mit dem Bausatz [`deploy/host-security`](host-security/README.md) vorbereiten (Caddy mit Coraza und
-MaxMind-Geolocation, `import /etc/caddy/cmx/<domain>.caddy` je WordPress-Site, `sh setup-host.sh <ssh-benutzer>`).
-Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je Website unter Shop → Home → Sicherheit
-speichern und „Auf Server anwenden“. Wordfence-Schlüssel unter Einstellungen → WordPress.
+MaxMind-Geolocation, `import /etc/caddy/cmx/<domain>.caddy` je Site, `sh setup-host.sh <ssh-benutzer>`).
+Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je Instanz im Instanz-Editor unter
+„WAF und GeoBlocking“ speichern und „Auf Server anwenden“.
 
 ## Proxy-Modus
 

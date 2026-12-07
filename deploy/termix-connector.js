@@ -138,7 +138,7 @@ process.stdin.on('end', async () => {
     let created = false;
     if (!creds.length) {
       if (typeof config.ssh_private_key !== 'string' || !config.ssh_private_key.includes('PRIVATE KEY')) throw Error('CMX-Schlüssel fehlt');
-      creds = [await api('/credentials', 'POST', { name: NAME, description: 'Von deploy/cmx.sh termix-setup angelegt – nur für CMX One (WordPress, Prüfungen).', authType: 'key', username: 'cmx', key: config.ssh_private_key })];
+      creds = [await api('/credentials', 'POST', { name: NAME, description: 'Von deploy/cmx.sh termix-setup angelegt – nur für CMX One (Serveraufträge, Prüfungen).', authType: 'key', username: 'cmx', key: config.ssh_private_key })];
       created = true;
     }
     if (!Number.isSafeInteger(creds[0]?.id)) throw Error('CMX-Zugang ohne ID');

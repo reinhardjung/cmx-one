@@ -1,4 +1,4 @@
-import { MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey, type WpSiteStatus } from '@cmx/contracts';
+import { MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   Button,
   Copy,
@@ -38,8 +38,8 @@ import { useEditor } from '../shared/useEditor';
 import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton } from './Terminal';
 import { PlatformSection } from './Platform';
-import { CmxAccessCard } from './WordPressJobs';
-import { HostSecurityCard } from './HostSecurity';
+import { CmxAccessCard } from './CmxAccess';
+import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -204,21 +204,15 @@ export function InstancesList() {
   const mod = route.params.get('module') ?? 'server';
   const contacts = useContactOptions();
   const [servers, setServers] = useState<Server[]>([]);
-  // Messwerte der WordPress-Anbindung (nur lesend; ohne Messung „—“)
-  const [wp, setWp] = useState<Record<string, WpSiteStatus | null>>({});
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
-    api.wordpress.sites().then((sites) => setWp(Object.fromEntries(sites.map((x) => [x.instanceId, x.site]))), () => undefined);
   }, [api]);
   const columns: ColumnDef<Instance>[] = [
-    // Original CMX One 1.17.39 (apps/server Collection.tsx): Name, Server, Status, WordPress, PHP-Version, Plugins (Messwerte der WordPress-Anbindung),
-    // Instanztyp, Kunde / Organisation, Domain, URL, Tags, Installierte Version
+    // Original CMX One 1.17.39 (apps/server Collection.tsx): Name, Server, Status, Instanztyp, Kunde / Organisation, Domain, URL, Tags,
+    // Installierte Version (WordPress-Messwerte entfernt, Entscheid 07.12.2026)
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'server', label: 'Server', width: 160, render: (s) => servers.find((x) => x.id === s.serverId)?.name ?? '' },
     { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => <StatusChip tone={HEALTH[s.status].tone}>{HEALTH[s.status].label}</StatusChip> },
-    { key: 'wpVersion', label: 'WordPress', width: 130, filter: 'none', sortable: false, render: (s) => wp[s.id]?.wpVersion ?? '—' },
-    { key: 'phpVersion', label: 'PHP-Version', width: 130, filter: 'none', sortable: false, render: (s) => wp[s.id]?.phpVersion || '—' },
-    { key: 'plugins', label: 'Plugins', width: 110, filter: 'none', sortable: false, render: (s) => (wp[s.id] ? String(wp[s.id]!.plugins.length) : '—') },
     { key: 'application', label: 'Instanztyp', width: 150, render: (s) => s.application },
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (s) => contacts.find((c) => c.value === s.contactId)?.label ?? '–' },
     { key: 'domain', label: 'Domain', width: 220, render: (s) => s.domain },
@@ -280,22 +274,24 @@ export function InstanceEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
-        <SectionCard title="Instanz">
-          <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
-          <FormGrid cols={3} className="mt-3">
-            <SelectField label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
-            <TextField label="Instanztyp" value={d.application} onChange={(v) => set({ application: v })} disabled={ro} />
-            <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-            <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
-            <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
-            <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
-            <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
-            <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
-            <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
-          </FormGrid>
-          <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
-          <p className="mt-3 text-xs text-[var(--muted)]">Hinweis: Die mandantenfähige WordPress-Provisionierung wurde ausdrücklich zurückgenommen (R10) und ist nicht Bestandteil.</p>
-        </SectionCard>
+        <div className="space-y-4">
+          <SectionCard title="Instanz">
+            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+            <FormGrid cols={3} className="mt-3">
+              <SelectField label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
+              <TextField label="Instanztyp" value={d.application} onChange={(v) => set({ application: v })} disabled={ro} />
+              <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
+              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
+              <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
+              <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
+              <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
+              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
+              <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
+            </FormGrid>
+            <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
+          </SectionCard>
+          {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+        </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig">
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />

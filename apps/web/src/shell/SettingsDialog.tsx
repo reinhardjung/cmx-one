@@ -3,7 +3,6 @@ import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
 import { SmsSettingsPanel } from '../modules/contacts/Sms';
-import { VulnSettingsPanel } from '../modules/server/HostSecurity';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
@@ -24,7 +23,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'wordpress' | 'mailbox';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -36,7 +35,6 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   receipts: 'Belege',
   tickets: 'Tickets',
   sms: 'SMS und Alarmierung',
-  wordpress: 'WordPress',
   mailbox: 'Postfach',
 };
 const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
@@ -47,8 +45,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   projects: ['calendar'],
   meeting: ['calendar'],
   tickets: ['tickets'],
-  server: ['wordpress', 'sms'],
-  shop: ['wordpress'],
+  server: ['sms'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -187,8 +184,6 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
           </div>
-        ) : active === 'wordpress' ? (
-          manage ? <VulnSettingsPanel /> : <p className="text-sm text-[var(--muted)]">Nur für die Administration.</p>
         ) : active === 'sms' ? (
           manage ? (
             <div className="space-y-6">

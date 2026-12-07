@@ -433,7 +433,7 @@ const inst = (n: number, name: string, status: Instance['status'], serverN: numb
   serverId: sid(7, serverN),
   domain: `projekt-${n}.example.invalid`,
   application: app,
-  appVersion: '6.8',
+  appVersion: '5.16',
   contactId: null,
   notes: '',
   responsibleUserId: USER_ADMIN,
@@ -442,21 +442,21 @@ const inst = (n: number, name: string, status: Instance['status'], serverN: numb
   tags: [],
 });
 export const instances: Instance[] = [
-  inst(7, 'Atelier Magazin', 'active', 1, 'WordPress'),
-  inst(1, 'Atelier Website', 'active', 1, 'WordPress'),
-  inst(2, 'Bergwerk Shop', 'warning', 2, 'WordPress'),
+  inst(7, 'Atelier Magazin', 'active', 1, 'Astro'),
+  inst(1, 'Atelier Website', 'active', 1, 'Astro'),
+  inst(2, 'Bergwerk Shop', 'warning', 2, 'Astro'),
   inst(6, 'Bildarchiv', 'active', 6, 'Nextcloud'),
   inst(3, 'Büro Intranet', 'active', 3, 'Nextcloud'),
-  inst(8, 'Kundenbereich', 'active', 2, 'WordPress'),
-  inst(9, 'Projektseite', 'active', 3, 'WordPress'),
+  inst(8, 'Kundenbereich', 'active', 2, 'Astro'),
+  inst(9, 'Projektseite', 'active', 3, 'Astro'),
   inst(4, 'Team Wiki', 'active', 4, 'Wiki'),
-  inst(5, 'Website Staging', 'error', 5, 'WordPress'),
+  inst(5, 'Website Staging', 'error', 5, 'Astro'),
 ];
 
 export const snippets: Snippet[] = [
   { ...meta(sid(11, 1)), name: 'Dienststatus', scope: 'server', targetId: sid(7, 1), content: 'systemctl status nginx' },
   { ...meta(sid(11, 2)), name: 'Speicherplatz prüfen', scope: 'general', targetId: null, content: 'df -h' },
-  { ...meta(sid(11, 3)), name: 'WordPress Plugins auflisten', scope: 'instance', targetId: sid(10, 1), content: 'wp plugin list' },
+  { ...meta(sid(11, 3)), name: 'Build-Ausgabe auflisten', scope: 'instance', targetId: sid(10, 1), content: 'ls -la dist' },
 ];
 
 export const sshKeys: SshPublicKey[] = [

@@ -154,7 +154,6 @@ export const LIST_TILES: Record<string, [string, string][]> = {
   time: [],
   'remote-support': [],
   meetings: [],
-  wordpress: [],
   'nvr-live': [],
   'nvr-cameras': [],
   'nvr-recordings': [],

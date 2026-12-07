@@ -42,8 +42,6 @@ export interface ServerConfig {
   termix: TermixConfig | null;
   /** 8.6 Sicherungsdienst im Stack (CMX_KOPIA=1) – für die Dienstübersicht (7.2) */
   kopia: boolean;
-  /** 7.4 Wordfence-Intelligence-Feed (Scanner); http nur ausserhalb Produktion (Testersatz) */
-  wordfenceUrl: string;
   /** Phase 6 Überwachung: Beszel (Server) und Uptime Kuma (Instanzen); null = nicht angebunden */
   monitoring: MonitoringConfig;
   /** Phase 6 Video: Frigate (nur lesend); null = nicht angebunden */
@@ -259,9 +257,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (stUrl && !stToken) throw new ConfigError('Für ScreenTinker ist CMX_SCREENTINKER_TOKEN(_FILE) erforderlich (API-Token st_…).');
   if (stToken && !/^st_[A-Za-z0-9_-]{20,200}$/.test(stToken)) throw new ConfigError('CMX_SCREENTINKER_TOKEN muss ein ScreenTinker-API-Token (st_…) sein.');
   const screenTinker: ScreenTinkerConfig | null = stUrl ? { url: stUrl, token: stToken, publicUrl: publicLink(e.CMX_SCREENTINKER_PUBLIC_URL, 'CMX_SCREENTINKER_PUBLIC_URL', stUrl, env === 'production') } : null;
-  const wordfenceUrl = (e.CMX_WORDFENCE_URL ?? 'https://www.wordfence.com/api/intelligence/v2/vulnerabilities/scanner').trim();
-  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl) && !(env !== 'production' && /^http:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(wordfenceUrl)))
-    throw new ConfigError('CMX_WORDFENCE_URL muss eine https-Adresse sein.');
   const rdHost = (e.CMX_RUSTDESK_HOST ?? '').trim().toLowerCase();
   if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
   const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
@@ -287,7 +282,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     smslyUrl,
     termix: loadTermixConfig(e),
     kopia: e.CMX_KOPIA === '1',
-    wordfenceUrl,
     monitoring,
     frigate,
     screenTinker,

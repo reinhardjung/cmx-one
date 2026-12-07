@@ -93,9 +93,9 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   let params: Record<string, unknown> = {};
   if (job.action === 'container_start') params = { container_id: job.container_id, image_id: job.image_id, window_end: Math.floor(new Date(job.window_end).getTime() / 1000) };
   if (job.action === 'waf_apply') {
-    const p = (await db.query('SELECT i.domain, p.* FROM wp_security_policy p JOIN instance i ON i.id = p.instance_id WHERE p.instance_id = $1', [job.instance_id])).rows[0];
+    const p = (await db.query('SELECT i.domain, p.* FROM instance_security_policy p JOIN instance i ON i.id = p.instance_id WHERE p.instance_id = $1', [job.instance_id])).rows[0];
     if (!p || p.version !== job.policy_version) return fail('Die Richtlinie wurde inzwischen geändert. Bitte neu freigeben.');
-    const ex = (await db.query('SELECT rule_id, exact_path FROM wp_waf_exclusion WHERE instance_id = $1 ORDER BY position', [job.instance_id])).rows;
+    const ex = (await db.query('SELECT rule_id, exact_path FROM instance_waf_exclusion WHERE instance_id = $1 ORDER BY position', [job.instance_id])).rows;
     params = {
       domain: String(p.domain).trim().toLowerCase(),
       waf_mode: p.waf_mode,
@@ -161,7 +161,7 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
       } else {
         const ok = r.stdout.includes('CMX_WAF_APPLIED:');
         await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Anwendung nicht bestätigt.' });
-        if (ok) await tx.query('UPDATE wp_security_policy SET applied_version = $2, applied_at = now() WHERE instance_id = $1', [job.instance_id, job.policy_version]);
+        if (ok) await tx.query('UPDATE instance_security_policy SET applied_version = $2, applied_at = now() WHERE instance_id = $1', [job.instance_id, job.policy_version]);
       }
       // nach Änderungen den Sicherheitsstatus neu lesen
       if (job.action === 'waf_apply') await enqueueServerJob(tx, job.server_id, 'security_status');

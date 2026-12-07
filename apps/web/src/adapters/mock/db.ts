@@ -131,17 +131,14 @@ export interface DbState {
   backupSettings?: import('@cmx/contracts').BackupSettings;
   /** 7.1 Snippet-Ausführungen (simuliert, ohne Termix) */
   snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
-  /** 7.3 WordPress (simuliert): CMX-Zugang je Server, Aufträge und Sicherungen je Instanz */
-  wpAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
-  wpJobs?: (import('@cmx/contracts').WpJob & { actorId: string; requestKey: string | null })[];
-  wpBackups?: Record<string, import('@cmx/contracts').WpBackup[]>;
+  /** 7.3 CMX-Zugang je Server (simuliert) */
+  cmxAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
   /** 7.4 Host-Sicherheit (simuliert) */
   hostSec?: {
     checked: Record<string, string>;
     jobs: (import('@cmx/contracts').ServerJob & { requestKey: string | null })[];
     started: string[];
-    policies: Record<string, { policy: import('@cmx/contracts').WpSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
-    vuln: { keyConfigured: boolean; checkedAt: string | null; version: number };
+    policies: Record<string, { policy: import('@cmx/contracts').SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
   };
   /** 7.2 Plattformdienste (simuliert) */
   platform?: {

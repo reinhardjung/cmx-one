@@ -3,7 +3,14 @@
  * begrenzt; Fremdtexte (Coraza-Meldungen, CrowdSec-Szenarien) gekürzt und ohne Steuerzeichen.
  */
 import type { CorazaEvent, CrowdsecDecision, HostSecurityDomain } from '@cmx/contracts';
-import { sections } from '../wordpress/parse';
+
+/** Plugin-Ausgabe in Sektionen „@@CMX:<name>“ zerlegen */
+export function sections(stdout: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const parts = stdout.split(/\r?\n@@CMX:([a-z_]+)\r?\n/);
+  for (let i = 1; i + 1 < parts.length; i += 2) out.set(parts[i]!, parts[i + 1]!.trim());
+  return out;
+}
 
 export interface ParsedHostSecurity {
   caddy: string;

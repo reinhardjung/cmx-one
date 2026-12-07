@@ -1,8 +1,8 @@
 /**
- * 7.4 Host-Sicherheit wie Altversion (CMX Server: HostSecurity, WordPressSecurity, Host-Reparatur). Status je Server
- * nur lesend über den CMX-Zugang; WAF/GeoBlocking je WordPress-Domain im festen CMX-Layout `/etc/caddy/cmx/<domain>.caddy`
- * (Caddy mit Coraza/OWASP CRS und MaxMind-Geolocation), angewendet nur nach Freigabe; Schwachstellen aus Wordfence
- * Intelligence; Host-Reparatur (gestoppten Container starten) nach Freigabe im 5-Minuten-Fenster.
+ * 7.4 Host-Sicherheit wie Altversion (CMX Server: HostSecurity, Host-Reparatur). Status je Server nur lesend über den
+ * CMX-Zugang; WAF/GeoBlocking je Instanz-Domain im festen CMX-Layout `/etc/caddy/cmx/<domain>.caddy` (Caddy mit
+ * Coraza/OWASP CRS und MaxMind-Geolocation), angewendet nur nach Freigabe; Host-Reparatur (gestoppten Container starten)
+ * nach Freigabe im 5-Minuten-Fenster.
  */
 import type { Id, IsoDateTime } from './common';
 
@@ -114,7 +114,7 @@ export interface WafExclusion {
   reason: string;
 }
 
-export interface WpSecurityPolicy {
+export interface SiteSecurityPolicy {
   wafMode: WafMode;
   anomalyThreshold: number;
   geoMode: GeoMode;
@@ -123,23 +123,21 @@ export interface WpSecurityPolicy {
   exclusions: WafExclusion[];
 }
 
-export interface WpSecurityState {
-  policy: WpSecurityPolicy;
+export interface SiteSecurityState {
+  policy: SiteSecurityPolicy;
   version: number;
   appliedVersion: number | null;
   appliedAt: IsoDateTime | null;
   domain: string;
   /** auf dem Server gelesener Stand dieser Domain (aus dem Sicherheitsstatus) */
   observed: HostSecurityDomain | null;
-  findings: VulnFinding[];
-  source: VulnSourceStatus;
 }
 
-export const DEFAULT_WP_POLICY: WpSecurityPolicy = { wafMode: 'detection', anomalyThreshold: 5, geoMode: 'off', geoCountries: [], exclusions: [] };
+export const DEFAULT_SITE_POLICY: SiteSecurityPolicy = { wafMode: 'detection', anomalyThreshold: 5, geoMode: 'off', geoCountries: [], exclusions: [] };
 export const COUNTRY_RE = /^[A-Z]{2}$/;
 export const EXACT_PATH_RE = /^\/[A-Za-z0-9._~/%-]{0,255}$/;
 
-export function wpPolicyIssues(p: WpSecurityPolicy): { field: string; message: string }[] {
+export function sitePolicyIssues(p: SiteSecurityPolicy): { field: string; message: string }[] {
   const e: { field: string; message: string }[] = [];
   if (!['off', 'detection', 'blocking'].includes(p.wafMode)) e.push({ field: 'wafMode', message: 'WAF-Modus wählen.' });
   if (!Number.isInteger(p.anomalyThreshold) || p.anomalyThreshold < 5 || p.anomalyThreshold > 100) e.push({ field: 'anomalyThreshold', message: 'Anomalielimit 5–100.' });
@@ -150,7 +148,7 @@ export function wpPolicyIssues(p: WpSecurityPolicy): { field: string; message: s
   if (p.exclusions.length > 50) e.push({ field: 'exclusions', message: 'Höchstens 50 Ausnahmen.' });
   p.exclusions.forEach((x, i) => {
     if (!Number.isInteger(x.ruleId) || x.ruleId < 900000 || x.ruleId > 999999) e.push({ field: `exclusions.${i}.ruleId`, message: 'CRS-Regel 900000–999999.' });
-    if (!EXACT_PATH_RE.test(x.exactPath) || /[*?]/.test(x.exactPath)) e.push({ field: `exclusions.${i}.exactPath`, message: 'Genauer Pfad ohne Platzhalter, z. B. /wp-admin/post.php.' });
+    if (!EXACT_PATH_RE.test(x.exactPath) || /[*?]/.test(x.exactPath)) e.push({ field: `exclusions.${i}.exactPath`, message: 'Genauer Pfad ohne Platzhalter, z. B. /admin/login.' });
     if (!x.reason.trim() || x.reason.length > 500 || /[\u0000-\u001f\u007f]/.test(x.reason)) e.push({ field: `exclusions.${i}.reason`, message: 'Begründung (1–500 Zeichen) angeben.' });
   });
   return e;
@@ -158,55 +156,6 @@ export function wpPolicyIssues(p: WpSecurityPolicy): { field: string; message: s
 
 /** Ländercodes aus Freitext („ch, de at“) */
 export const parseCountries = (s: string) => [...new Set(s.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
-
-/* ---------------------------------------------------------------------------------- Schwachstellen */
-export interface VulnSourceStatus {
-  provider: 'wordfence';
-  state: 'not_configured' | 'configured' | 'fetching' | 'available' | 'unavailable';
-  checkedAt: IsoDateTime | null;
-  error: string | null;
-  advisories: number;
-}
-export interface VulnSourceSettings extends VulnSourceStatus {
-  keyConfigured: boolean;
-  version: number;
-}
-
-export interface VulnFinding {
-  advisoryId: string;
-  kind: 'core' | 'plugin' | 'theme';
-  slug: string;
-  detectedVersion: string;
-  title: string;
-  cve: string | null;
-  cvss: number | null;
-  fixVersions: string[];
-  referenceUrl: string;
-}
-
-/** Versionsvergleich numerisch je Abschnitt */
-export function compareVersion(a: string, b: string): number {
-  const pa = a.split(/[.+_-]/).map((x) => Number.parseInt(x, 10) || 0);
-  const pb = b.split(/[.+_-]/).map((x) => Number.parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
-  return 0;
-}
-
-/** Liegt die Version im betroffenen Bereich (Wordfence affected_versions)? „*“ = offen */
-export function versionAffected(v: string, r: { from: string; fromIncl: boolean; to: string; toIncl: boolean }): boolean {
-  if (!v) return false;
-  if (r.from !== '*') {
-    const c = compareVersion(v, r.from);
-    if (c < 0 || (c === 0 && !r.fromIncl)) return false;
-  }
-  if (r.to !== '*') {
-    const c = compareVersion(v, r.to);
-    if (c > 0 || (c === 0 && !r.toIncl)) return false;
-  }
-  return true;
-}
-
-export const WORDFENCE_NOTICE = 'Schwachstellendaten: Wordfence Intelligence, © Defiant Inc. Nutzung gemäss Wordfence Intelligence Terms and Conditions.';
 
 /* ---------------------------------------------------------------------------------- Serveraufträge */
 export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply';

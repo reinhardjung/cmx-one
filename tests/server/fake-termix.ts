@@ -50,7 +50,7 @@ export interface FakeTermix {
   /** 7.3: gespeicherter Host-Schlüssel je Host (hex) und Schlüssel, den der „Server“ vorzeigt */
   hostKeys: Map<number, string>;
   serverKey: { hex: string };
-  /** Umgebung für ctx.ssh.exec (z. B. PATH mit WP-CLI-Ersatz, HOME) */
+  /** Umgebung für ctx.ssh.exec (z. B. PATH, HOME) */
   execEnv: Record<string, string>;
   /** CMX-Schlüssel beim Server eingetragen? */
   authorized: { value: boolean };

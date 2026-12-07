@@ -1,7 +1,7 @@
 /**
  * 7.4 Host-Sicherheit wie Altversion: Sicherheitsstatus je Server (nur lesend), Host-Reparatur mit Freigabe im
- * 5-Minuten-Fenster, WAF/GeoBlocking je WordPress-Domain (Sollwert speichern, nach Freigabe anwenden), Schwachstellen
- * (Wordfence Intelligence). Ein aktiver Dienst allein belegt keine Blockierung.
+ * 5-Minuten-Fenster, WAF/GeoBlocking je Instanz-Domain (Sollwert speichern, nach Freigabe anwenden). Ein aktiver
+ * Dienst allein belegt keine Blockierung.
  */
 import {
   COMPONENT_STATE_TEXT,
@@ -10,14 +10,13 @@ import {
   parseCountries,
   SERVER_JOB_STATE_TEXT,
   WAF_MODE_TEXT,
-  WORDFENCE_NOTICE,
   type GeoMode,
   type HostIntent,
   type ServerJob,
   type ServerJobState,
   type WafExclusion,
   type WafMode,
-  type WpSecurityPolicy,
+  type SiteSecurityPolicy,
 } from '@cmx/contracts';
 import { AlertTriangle, Button, Dialog, FormGrid, IconButton, NumberField, notify, RefreshCw, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, useFormat, X, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
@@ -28,7 +27,7 @@ const JOB_TONE: Record<ServerJobState, Tone> = { queued: 'neutral', running: 'ac
 const STATE_TONE: Record<string, Tone> = { active: 'success', installed: 'success', connected: 'success', enabled: 'success', writable: 'success', no: 'success', inactive: 'warning', disconnected: 'warning', pending: 'warning', disabled: 'warning', readonly: 'warning', missing: 'warning', yes: 'warning', not_installed: 'neutral', unknown: 'neutral', no_permission: 'neutral', error: 'danger' };
 const state = (v: string) => <StatusChip tone={STATE_TONE[v] ?? 'neutral'}>{COMPONENT_STATE_TEXT[v] ?? v}</StatusChip>;
 
-function useAdmin(perm: 'servers.write' | 'instances.write' | 'settings.manage') {
+function useAdmin(perm: 'servers.write' | 'instances.write') {
   const { session } = useApp();
   const can = useCan();
   return session.user.role === 'admin' && can(perm);
@@ -291,14 +290,14 @@ export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty:
   );
 }
 
-/** WordPress-Detail: WAF/GeoBlocking-Richtlinie und Schwachstellen */
-export function WpSecurityTab({ instanceId }: { instanceId: string }) {
+/** WAF und GeoBlocking je Instanz-Domain (Caddy mit Coraza/OWASP CRS), angewendet nur nach Freigabe */
+export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceId: string; dirty: boolean }) {
   const { api } = useApp();
   const fmt = useFormat();
   const admin = useAdmin('instances.write');
   const [tick, setTick] = useState(0);
-  const data = useLoad(() => api.hostSecurity.wordpress(instanceId), [api, instanceId, tick]);
-  const [draft, setDraft] = useState<WpSecurityPolicy | null>(null);
+  const data = useLoad(() => api.hostSecurity.site(instanceId), [api, instanceId, tick]);
+  const [draft, setDraft] = useState<SiteSecurityPolicy | null>(null);
   const [countries, setCountries] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -310,7 +309,12 @@ export function WpSecurityTab({ instanceId }: { instanceId: string }) {
     }
   }, [data.value, draft]);
   const d = data.value;
-  if (!d || !draft) return <p className="text-sm text-[var(--muted)]">{data.status === 'error' ? data.error : 'Wird geladen …'}</p>;
+  if (!d || !draft)
+    return (
+      <SectionCard title="WAF und GeoBlocking" icon={ShieldCheck}>
+        <p className="text-sm text-[var(--muted)]">{data.status === 'error' ? data.error : 'Wird geladen …'}</p>
+      </SectionCard>
+    );
   const policy = { ...draft, geoCountries: parseCountries(countries) };
   const dirty = JSON.stringify(policy) !== JSON.stringify(d.policy);
   const save = async () => {
@@ -333,164 +337,74 @@ export function WpSecurityTab({ instanceId }: { instanceId: string }) {
   };
   const setEx = (i: number, x: Partial<WafExclusion>) => setDraft({ ...draft, exclusions: draft.exclusions.map((e, j) => (j === i ? { ...e, ...x } : e)) });
   return (
-    <div className="space-y-4 text-sm" data-testid="wp-security">
-      <div>
-        <h3 className="mb-1 font-semibold">WAF und GeoBlocking für {d.domain || '(keine Domain)'}</h3>
-        <p className="text-xs text-[var(--muted)]">
-          Gespeichert: Fassung {d.version || '–'} · Angewendet: {d.appliedVersion ? `Fassung ${d.appliedVersion}, ${fmt.dateTime(d.appliedAt!)}` : 'noch nie'}
-          {d.observed ? ` · Auf dem Server gelesen: WAF ${COMPONENT_STATE_TEXT[d.observed.wafMode] ?? d.observed.wafMode}, GeoBlocking ${d.observed.geo === 'off' ? 'aus' : d.observed.geo}${d.observed.imported ? '' : ', nicht eingebunden'}` : ''}
-        </p>
-      </div>
-      <FormGrid cols={2}>
-        <SelectField label="WAF-Modus" value={draft.wafMode} onChange={(v) => v && setDraft({ ...draft, wafMode: v as WafMode })} options={(Object.keys(WAF_MODE_TEXT) as WafMode[]).map((k) => ({ value: k, label: WAF_MODE_TEXT[k] }))} isDisabled={!admin} />
-        <NumberField label="Anomalielimit (OWASP CRS)" value={draft.anomalyThreshold} onChange={(v) => setDraft({ ...draft, anomalyThreshold: v ?? 5 })} error={errors.anomalyThreshold} disabled={!admin} hint="Vorgabe 5; höher = toleranter" />
-        <SelectField label="GeoBlocking" value={draft.geoMode} onChange={(v) => v && setDraft({ ...draft, geoMode: v as GeoMode })} options={(Object.keys(GEO_MODE_TEXT) as GeoMode[]).map((k) => ({ value: k, label: GEO_MODE_TEXT[k] }))} isDisabled={!admin} data-testid="wp-sec-geo" />
-        <TextField label="Länder (ISO-Codes)" value={countries} onChange={setCountries} error={errors.geoCountries} disabled={!admin || draft.geoMode === 'off'} placeholder="CH, DE, AT" data-testid="wp-sec-countries" />
-      </FormGrid>
-      <details open={draft.exclusions.length > 0}>
-        <summary className="cursor-pointer">Eng begrenzte WAF-Ausnahmen ({draft.exclusions.length})</summary>
-        <div className="mt-2 space-y-2">
-          {draft.exclusions.map((x, i) => (
-            <div key={i} className="grid grid-cols-[110px_1fr_1fr_auto] items-end gap-2">
-              <NumberField label="CRS-Regel" value={x.ruleId} onChange={(v) => setEx(i, { ruleId: v ?? 0 })} error={errors[`exclusions.${i}.ruleId`]} disabled={!admin} />
-              <TextField label="Genauer Pfad" value={x.exactPath} onChange={(v) => setEx(i, { exactPath: v })} error={errors[`exclusions.${i}.exactPath`]} placeholder="/wp-admin/post.php" disabled={!admin} />
-              <TextField label="Begründung" value={x.reason} onChange={(v) => setEx(i, { reason: v })} error={errors[`exclusions.${i}.reason`]} disabled={!admin} />
-              {admin ? <IconButton icon={X} label="Ausnahme entfernen" onPress={() => setDraft({ ...draft, exclusions: draft.exclusions.filter((_, j) => j !== i) })} /> : null}
-            </div>
-          ))}
-          {admin ? (
-            <Button size="sm" variant="ghost" isDisabled={draft.exclusions.length >= 50} onPress={() => setDraft({ ...draft, exclusions: [...draft.exclusions, { ruleId: 942100, exactPath: '', reason: '' }] })}>
-              Ausnahme hinzufügen
-            </Button>
-          ) : null}
-          <p className="text-xs text-[var(--muted)]">Nur eine einzelne CRS-Regel für einen genauen Pfad dieser Domain. Keine Platzhalter oder globalen Ausnahmen.</p>
+    <SectionCard title="WAF und GeoBlocking" icon={ShieldCheck}>
+      <div className="space-y-4 text-sm" data-testid="site-security">
+        <div>
+          <p className="mb-1 font-medium">{d.domain || '(keine Domain)'}</p>
+          <p className="text-xs text-[var(--muted)]">
+            Gespeichert: Fassung {d.version || '–'} · Angewendet: {d.appliedVersion ? `Fassung ${d.appliedVersion}, ${fmt.dateTime(d.appliedAt!)}` : 'noch nie'}
+            {d.observed ? ` · Auf dem Server gelesen: WAF ${COMPONENT_STATE_TEXT[d.observed.wafMode] ?? d.observed.wafMode}, GeoBlocking ${d.observed.geo === 'off' ? 'aus' : d.observed.geo}${d.observed.imported ? '' : ', nicht eingebunden'}` : ''}
+          </p>
         </div>
-      </details>
-      {admin ? (
-        <div className="flex flex-wrap gap-2">
-          <Button onPress={() => void save()} isPending={busy} isDisabled={!dirty} data-testid="wp-sec-save">
-            Richtlinie speichern
-          </Button>
-          <Button
-            variant="primary"
-            isDisabled={dirty || !d.version || d.appliedVersion === d.version}
-            onPress={() => void api.hostSecurity.previewPolicy(instanceId).then((i) => setIntent({ ...i, key: crypto.randomUUID() }), (e) => notify.error('Nicht möglich', errorMessage(e)))}
-            data-testid="wp-sec-apply"
-          >
-            Auf Server anwenden …
-          </Button>
-        </div>
-      ) : null}
-      <p className="text-xs text-[var(--muted)]">Die gespeicherte Richtlinie ist ein Sollwert. Angewendet wird sie erst nach Freigabe; lehnt Caddy die Konfiguration ab, bleibt die vorherige aktiv. Blockieren erst nach einer Testphase im Erkennungsmodus.</p>
-
-      <div className="border-t border-[var(--border)] pt-3">
-        <h3 className="mb-1 font-semibold">Schwachstellen</h3>
-        <p className="text-xs text-[var(--muted)]">
-          Wordfence Intelligence: {d.source.state === 'not_configured' ? 'nicht eingerichtet (Einstellungen → WordPress)' : d.source.state === 'available' ? `Stand ${d.source.checkedAt ? fmt.dateTime(d.source.checkedAt) : '–'}` : d.source.error ?? d.source.state}
-        </p>
-        {d.findings.length ? (
-          <ul className="mt-2 space-y-2" data-testid="wp-findings">
-            {d.findings.map((f) => (
-              <li key={`${f.advisoryId}:${f.slug}`} data-testid="wp-finding">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{f.title}</span>
-                  {f.cvss !== null ? <StatusChip tone={f.cvss >= 7 ? 'danger' : 'warning'}>CVSS {f.cvss}</StatusChip> : null}
-                </div>
-                <div className="text-xs text-[var(--muted)]">
-                  {f.slug} {f.detectedVersion}
-                  {f.cve ? ` · ${f.cve}` : ''}
-                  {f.fixVersions.length ? ` · behoben in ${f.fixVersions.join(', ')}` : ' · noch keine behobene Version'} ·{' '}
-                  <a href={f.referenceUrl} target="_blank" rel="noopener noreferrer" className="underline">
-                    Original-Hinweis
-                  </a>
-                </div>
-              </li>
+        <FormGrid cols={2}>
+          <SelectField label="WAF-Modus" value={draft.wafMode} onChange={(v) => v && setDraft({ ...draft, wafMode: v as WafMode })} options={(Object.keys(WAF_MODE_TEXT) as WafMode[]).map((k) => ({ value: k, label: WAF_MODE_TEXT[k] }))} isDisabled={!admin} />
+          <NumberField label="Anomalielimit (OWASP CRS)" value={draft.anomalyThreshold} onChange={(v) => setDraft({ ...draft, anomalyThreshold: v ?? 5 })} error={errors.anomalyThreshold} disabled={!admin} hint="Vorgabe 5; höher = toleranter" />
+          <SelectField label="GeoBlocking" value={draft.geoMode} onChange={(v) => v && setDraft({ ...draft, geoMode: v as GeoMode })} options={(Object.keys(GEO_MODE_TEXT) as GeoMode[]).map((k) => ({ value: k, label: GEO_MODE_TEXT[k] }))} isDisabled={!admin} data-testid="site-sec-geo" />
+          <TextField label="Länder (ISO-Codes)" value={countries} onChange={setCountries} error={errors.geoCountries} disabled={!admin || draft.geoMode === 'off'} placeholder="CH, DE, AT" data-testid="site-sec-countries" />
+        </FormGrid>
+        <details open={draft.exclusions.length > 0}>
+          <summary className="cursor-pointer">Eng begrenzte WAF-Ausnahmen ({draft.exclusions.length})</summary>
+          <div className="mt-2 space-y-2">
+            {draft.exclusions.map((x, i) => (
+              <div key={i} className="grid grid-cols-[110px_1fr_1fr_auto] items-end gap-2">
+                <NumberField label="CRS-Regel" value={x.ruleId} onChange={(v) => setEx(i, { ruleId: v ?? 0 })} error={errors[`exclusions.${i}.ruleId`]} disabled={!admin} />
+                <TextField label="Genauer Pfad" value={x.exactPath} onChange={(v) => setEx(i, { exactPath: v })} error={errors[`exclusions.${i}.exactPath`]} placeholder="/admin/login" disabled={!admin} />
+                <TextField label="Begründung" value={x.reason} onChange={(v) => setEx(i, { reason: v })} error={errors[`exclusions.${i}.reason`]} disabled={!admin} />
+                {admin ? <IconButton icon={X} label="Ausnahme entfernen" onPress={() => setDraft({ ...draft, exclusions: draft.exclusions.filter((_, j) => j !== i) })} /> : null}
+              </div>
             ))}
-          </ul>
-        ) : (
-          <p className="mt-1 text-xs text-[var(--muted)]">Keine Befunde im geladenen Datenstand. Das ist kein Nachweis von Schwachstellenfreiheit.</p>
-        )}
-        {d.source.state !== 'not_configured' ? <p className="mt-2 text-xs text-[var(--muted)]">{WORDFENCE_NOTICE}</p> : null}
-      </div>
-      <ApproveDialog
-        intent={intent}
-        title="Richtlinie auf dem Server anwenden?"
-        busy={busy}
-        onClose={() => setIntent(null)}
-        onConfirm={() => {
-          setBusy(true);
-          void api.hostSecurity
-            .applyPolicy(instanceId, intent!.intentHash, intent!.key)
-            .then(
-              () => (setIntent(null), notify.success('Anwendung eingeplant'), setTick((n) => n + 1)),
-              (e) => notify.error('Nicht eingeplant', errorMessage(e)),
-            )
-            .finally(() => setBusy(false));
-        }}
-      />
-    </div>
-  );
-}
-
-/** Einstellungen → WordPress: Wordfence-Schlüssel (global für alle Instanzen) */
-export function VulnSettingsPanel() {
-  const { api } = useApp();
-  const fmt = useFormat();
-  const [tick, setTick] = useState(0);
-  const s = useLoad(() => api.hostSecurity.vulnSettings(), [api, tick]);
-  const [key, setKey] = useState('');
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const v = s.value;
-  if (!v) return <p className="text-sm text-[var(--muted)]">{s.status === 'error' ? s.error : 'Wird geladen …'}</p>;
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    setBusy(true);
-    try {
-      await fn();
-      setKey('');
-      setErr('');
-      notify.success(ok);
-      setTick((n) => n + 1);
-    } catch (e) {
-      const fe = (e as { fieldErrors?: { field: string; message: string }[] }).fieldErrors ?? [];
-      setErr(fe[0]?.message ?? '');
-      if (!fe.length) notify.error('Nicht möglich', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-3 text-sm" data-testid="vuln-settings">
-      <h3 className="font-semibold">Schwachstellendaten (Wordfence Intelligence)</h3>
-      <p className="text-[var(--muted)]">Der API-Schlüssel gilt für alle WordPress-Instanzen dieser Installation. CMX lädt den Feed täglich und behält nur Hinweise zu installierten Plugins, Themes und WordPress selbst.</p>
-      <TextField
-        label="Wordfence-API-Schlüssel"
-        type="password"
-        value={key}
-        onChange={setKey}
-        error={err}
-        placeholder={v.keyConfigured ? 'Gespeichert – leer lassen, um ihn zu behalten' : ''}
-        data-testid="vuln-key"
-      />
-      <div className="flex flex-wrap gap-2">
-        <Button onPress={() => void run(() => api.hostSecurity.saveVulnSettings({ apiKey: key.trim(), expectedVersion: v.version }), 'Schlüssel gespeichert')} isDisabled={!key.trim()} isPending={busy} data-testid="vuln-save">
-          Speichern
-        </Button>
-        {v.keyConfigured ? (
-          <>
-            <Button variant="ghost" onPress={() => void run(() => api.hostSecurity.refreshVulns(), 'Schwachstellendaten abgerufen')} isDisabled={busy}>
-              Jetzt abrufen
+            {admin ? (
+              <Button size="sm" variant="ghost" isDisabled={draft.exclusions.length >= 50} onPress={() => setDraft({ ...draft, exclusions: [...draft.exclusions, { ruleId: 942100, exactPath: '', reason: '' }] })}>
+                Ausnahme hinzufügen
+              </Button>
+            ) : null}
+            <p className="text-xs text-[var(--muted)]">Nur eine einzelne CRS-Regel für einen genauen Pfad dieser Domain. Keine Platzhalter oder globalen Ausnahmen.</p>
+          </div>
+        </details>
+        {admin ? (
+          <div className="flex flex-wrap gap-2">
+            <Button onPress={() => void save()} isPending={busy} isDisabled={!dirty} data-testid="site-sec-save">
+              Richtlinie speichern
             </Button>
-            <Button variant="ghost" onPress={() => void run(() => api.hostSecurity.saveVulnSettings({ remove: true, expectedVersion: v.version }), 'Schlüssel entfernt')} isDisabled={busy}>
-              Schlüssel entfernen
+            <Button
+              variant="primary"
+              isDisabled={dirty || editorDirty || !d.version || d.appliedVersion === d.version}
+              onPress={() => void api.hostSecurity.previewPolicy(instanceId).then((i) => setIntent({ ...i, key: crypto.randomUUID() }), (e) => notify.error('Nicht möglich', errorMessage(e)))}
+              data-testid="site-sec-apply"
+            >
+              Auf Server anwenden …
             </Button>
-          </>
+          </div>
         ) : null}
+        <p className="text-xs text-[var(--muted)]">Die gespeicherte Richtlinie ist ein Sollwert. Angewendet wird sie erst nach Freigabe; lehnt Caddy die Konfiguration ab, bleibt die vorherige aktiv. Blockieren erst nach einer Testphase im Erkennungsmodus.</p>
+  
+        <ApproveDialog
+          intent={intent}
+          title="Richtlinie auf dem Server anwenden?"
+          busy={busy}
+          onClose={() => setIntent(null)}
+          onConfirm={() => {
+            setBusy(true);
+            void api.hostSecurity
+              .applyPolicy(instanceId, intent!.intentHash, intent!.key)
+              .then(
+                () => (setIntent(null), notify.success('Anwendung eingeplant'), setTick((n) => n + 1)),
+                (e) => notify.error('Nicht eingeplant', errorMessage(e)),
+              )
+              .finally(() => setBusy(false));
+          }}
+        />
       </div>
-      <p className="text-xs text-[var(--muted)]" data-testid="vuln-state">
-        Zustand: {v.state === 'not_configured' ? 'nicht eingerichtet' : v.state === 'available' ? `aktuell (${v.advisories} relevante Hinweise${v.checkedAt ? `, ${fmt.dateTime(v.checkedAt)}` : ''})` : v.state === 'unavailable' ? `nicht erreichbar – ${v.error ?? ''}` : v.state === 'fetching' ? 'wird geladen' : 'eingerichtet, noch nicht abgerufen'}
-      </p>
-      <p className="text-xs text-[var(--muted)]">{v.notice}</p>
-    </div>
+    </SectionCard>
   );
 }

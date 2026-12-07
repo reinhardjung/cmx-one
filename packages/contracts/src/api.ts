@@ -79,9 +79,8 @@ import type {
   Folder,
 } from './domain';
 import type { Session } from './identity';
-import type { WpSite } from './wordpress';
-import type { HostContainer, HostIntent, HostSecurity, ServerJob, VulnSourceSettings, WpSecurityPolicy, WpSecurityState } from './host-security';
-import type { ServerAccess, ServerAccessCheck, WpBackup, WpIntent, WpJob, WpJobInput } from './wordpress-jobs';
+import type { HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
+import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
@@ -138,20 +137,11 @@ export interface CmxApi {
      */
     merge(cmd: { keepId: Id; expectedVersion: number; removeId: Id; data: ContactInput; pendingLookups?: PendingLookup[] }): Promise<Contact>;
   };
-  /** Shop → Home: WordPress-Instanzen mit Kennzahlen (Messwerte folgen mit der WordPress-Anbindung) */
-  wordpress: {
-    sites(): Promise<WpSite[]>;
-    /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
-    access(serverId: Id): Promise<ServerAccess>;
+  /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
+  serverAccess: {
+    get(serverId: Id): Promise<ServerAccess>;
     /** ohne Fingerabdruck: liefert beim ersten Kontakt den Fingerabdruck zur Bestätigung */
-    verifyAccess(serverId: Id, fingerprint?: string): Promise<ServerAccessCheck>;
-    refresh(instanceId: Id): Promise<WpJob>;
-    preview(instanceId: Id, input: WpJobInput): Promise<WpIntent>;
-    run(instanceId: Id, input: WpJobInput, intentHash: string, requestKey: string): Promise<WpJob>;
-    jobs(instanceId: Id): Promise<WpJob[]>;
-    job(id: Id): Promise<WpJob>;
-    cancel(id: Id): Promise<WpJob>;
-    backups(instanceId: Id): Promise<WpBackup[]>;
+    verify(serverId: Id, fingerprint?: string): Promise<ServerAccessCheck>;
   };
   /** 1.13 / G30 Videokonferenzen (MiroTalk SFU): eigene Konferenzen des Benutzers */
   meetings: {
@@ -250,7 +240,7 @@ export interface CmxApi {
     incidents(): Promise<AlarmIncident[]>;
   };
   /** 7.1 Terminal (Termix) und Snippet-Ausführung */
-  /** 7.4 Host-Sicherheit: Status je Server, Host-Reparatur, WAF/GeoBlocking je WordPress-Domain, Schwachstellen */
+  /** 7.4 Host-Sicherheit: Status je Server, Host-Reparatur, WAF/GeoBlocking je Instanz-Domain */
   hostSecurity: {
     status(serverId: Id): Promise<HostSecurity>;
     refresh(serverId: Id): Promise<ServerJob>;
@@ -261,13 +251,10 @@ export interface CmxApi {
     refreshContainers(serverId: Id): Promise<ServerJob>;
     previewRepair(serverId: Id, containerId: string): Promise<HostIntent>;
     repair(serverId: Id, containerId: string, window: { start: string; end: string }, intentHash: string, requestKey: string): Promise<ServerJob>;
-    wordpress(instanceId: Id): Promise<WpSecurityState>;
-    savePolicy(instanceId: Id, policy: WpSecurityPolicy, expectedVersion: number): Promise<{ policy: WpSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
+    site(instanceId: Id): Promise<SiteSecurityState>;
+    savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
     previewPolicy(instanceId: Id): Promise<HostIntent>;
     applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
-    vulnSettings(): Promise<VulnSourceSettings & { notice: string }>;
-    saveVulnSettings(input: { apiKey?: string; remove?: boolean; expectedVersion: number }): Promise<VulnSourceSettings & { notice: string }>;
-    refreshVulns(): Promise<VulnSourceSettings & { notice: string }>;
   };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
   platform: {

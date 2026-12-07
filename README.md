@@ -26,9 +26,9 @@ Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment
 | Backup (8.6) | Kopia: verschlüsselte Sicherungen von Datenbank, Dateiablage, Pocket ID und RustDesk-Schlüssel auf eigenem S3, Zeitplan, Prüfung, Wiederherstellung mit `deploy/cmx.sh kopia-restore` |
 | Terminal (7.1) | Termix im Stack: Server werden ohne SSH-Geheimnisse eingetragen, „Per SSH öffnen“ (in CMX eingebettet oder in Termix), Snippets nur nach Freigabe des angezeigten Inhalts (SHA-256) in der echten SSH-Sitzung, Ergebnis mit Exit-Code im Protokoll |
 | Plattformdienste (7.2) | Sicherheit → Verbundene Dienste: Zustand der Dienste der Installation, lesende Prüfaufträge und Prüfabläufe über den Plattform-Worker, begrenzter Supportzugang (30 Minuten, nur lesend), Plattformnachweise mit CSV |
-| WordPress (7.3) | Shop → Home mit echten Messwerten per WP-CLI über Termix (CMX-Zugang je Server mit bestätigtem Host-Schlüssel), Updates, Plugins/Themes, Prüfsummen, Sicherung und Wiederherstellung – jede Änderung nach Freigabe, mit Sicherung davor |
+| CMX-Zugang (7.3) | Eigener CMX-Schlüssel je Server über Termix, Host-Schlüssel per SHA-256 bestätigt – Grundlage für Host-Sicherheit und künftige Website-Deployments. Die WordPress-Verwaltung wurde am 07.12.2026 entfernt (WordPress-Seiten werden ausserhalb von CMX One verwaltet); an ihre Stelle tritt das Modul „Websites“ für Astro-Sites |
 | Oberfläche (GUI-Wellen) | Welle 1 (Fundament) und Welle 2 (Stammdaten: Kontakt-Editor ohne Leerflächen, allgemeine Kontaktdaten für Organisationen, Artikel mit MWST-Satz und Standardspalten, Inventar mit Status/Zustand, Kauf und Garantie, Ausgaben und Dateien im Editor) und Welle 3 (Belege: kompakte Positionstabelle, Nummern RE-JJMMTT-hhmmss, Liste mit Überfällig-Markierung, Zahlungsübersicht mit Zeitraum) und Welle 4 (Arbeit organisieren: Kennzahlenleiste, Termine im Kalender mit Erinnerung und Videokonferenz, Zeiterfassung mit Timer und Übernahme in Rechnungen, Projekt-Editor mit Karten, Ticketliste) und Welle 5 (gemeinsamer Ticketverlauf, Dateien mit Ordnerbaum, Kacheln und Vorschau-Seitenleiste, Papierkorb mit 90-Tage-Frist) und Welle 6 (Dashboards wie das Original CMX One 1.17 mit Reitern, Modul-Dashboards und Zusatzkacheln, „Dashboard konfigurieren“ als Baum je Benutzerkonto, Übersichtsleiste über allen Listen, Nachschlagetabellen und Einstellungen je Bereich wie im Original) und Welle 7 (Server-/Instanz-Editor mit Überwachung, Video und Display mit Testdaten, einzelne Dateien aus Sicherungen herunterladen) umgesetzt; seit 06.12.2026 abends werden alle Listen und Masken wieder wie im Original CMX One 1.17.39 gestaltet (Belege, Artikel, Kontakte umgesetzt, übrige Module folgen), siehe `docs/GUI-AENDERUNGEN.md` |
-| Host-Sicherheit (7.4) | Sicherheitsstatus je Server (Caddy/Coraza, CrowdSec, Wazuh, Firewall, SSH, Updates), WAF und GeoBlocking je WordPress-Domain nach Freigabe (Caddy + Coraza/OWASP CRS, Rücknahme bei Ablehnung), Schwachstellen aus Wordfence Intelligence, Host-Reparatur gestoppter Container im 5-Minuten-Fenster; Zielserver-Bausatz `deploy/host-security` |
+| Host-Sicherheit (7.4) | Sicherheitsstatus je Server (Caddy/Coraza, CrowdSec, Wazuh, Firewall, SSH, Updates), WAF und GeoBlocking je Instanz-Domain nach Freigabe (Caddy + Coraza/OWASP CRS, Rücknahme bei Ablehnung), Host-Reparatur gestoppter Container im 5-Minuten-Fenster; Zielserver-Bausatz `deploy/host-security` |
 
 Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12 Adressbücher, Kalender-Abgleich CalDAV), Frigate (Video), ScreenTinker (Display), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
@@ -106,11 +106,11 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Fernwartung | `CMX_RUSTDESK=1`, `CMX_RUSTDESK_HOST` (öffentlicher Hostname für die Clients), optional `CMX_RUSTDESK_BIND` |
 | Backup | `CMX_KOPIA=1` (S3-Zugang und Repository-Passwort werden in der Anwendung unter Backup eingerichtet) |
 | Plattformdienste | keine eigenen Variablen (Dienste aus der übrigen Konfiguration), `CMX_PLATFORM_WORKER=0` schaltet den Plattform-Worker ab |
-| Schwachstellen | Wordfence-Schlüssel unter Einstellungen → WordPress; `CMX_WORDFENCE_URL` nur für Tests, `CMX_HOST_WORKER=0`/`CMX_VULN_WORKER=0` schalten die Worker ab |
+| Serveraufträge | `CMX_HOST_WORKER=0` schaltet den Worker für Host-Sicherheit ab |
 | Terminal | `CMX_TERMIX=1`, `CMX_TERMIX_HOST` (eigene Adresse), danach `deploy/cmx.sh termix-setup`; die App liest den Connector aus `CMX_TERMIX_CONFIG_FILE` |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,
-Adressbücher, Payrexx, SMSly (SMS) und WordPress werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
+Adressbücher, Payrexx und SMSly (SMS) werden in der Anwendung eingerichtet (Einstellungen), Zugangsdaten dort
 verschlüsselt mit dem Instanzschlüssel gespeichert.
 
 ## Verbindliche Unterlagen

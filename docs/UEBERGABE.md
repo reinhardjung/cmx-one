@@ -1,4 +1,4 @@
-# Übergabe – Stand 07.12.2026, 01:30
+# Übergabe – Stand 07.12.2026, 04:30
 
 Für die nächste Arbeitssitzung (Claude Code oder Claude Desktop, Projektordner `/Volumes/Daten/VPS/base`).
 Zuerst lesen: `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF-DONE.md`, dann dieses Dokument.
@@ -11,9 +11,13 @@ Zuerst lesen: `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF
   - Fertig (Teil 1): **Belege, Artikel, Kontakte** – Details in `docs/GUI-AENDERUNGEN.md` (Absatz „Entscheid 06.12.2026 (abends)“).
   - Teil 2: Projekte abgenommen (06.12.2026, inkl. Nachrüstung Priorität/Schätzung/Beteiligte/Pocket-ID-Gruppen, Migration 0065). Danach Auftrag „alle übrigen der Reihe nach, Bericht am Ende“: Aufgaben, Tickets, Dateien, Server, Instanzen, Inventar und Zahlungen umgesetzt (07.12.2026) – **Teil 2 fertig, Abnahme durch den Auftraggeber offen**.
 
-## 2. Nicht committet
+## 2. Stand im Git (07.12.2026, 04:30)
 
-Stand `d857a21` („Vor CLOUDE Desktop“) ist committet. Seither nicht committet: Original-UI Teil 2 (siehe `git status`), inkl. Migrationen `0065_project_original_fields.sql` und `0066_original_fields.sql` – der lokale Stack übernimmt sie beim nächsten `deploy/cmx.sh up` (vorher `deploy/cmx.sh backup`). Committen tut der Auftraggeber selbst mit `npm run release`.
+- `7e5fa09` Original-UI Teil 2 inkl. Migrationen 0065/0066 committet, Tag **`v0.1.4-mit-wordpress`** (letzter Stand mit WordPress-Verwaltung).
+- Danach: **WordPress-Verwaltung entfernt** (Entscheid 07.12.2026, Migration `0067_remove_wordpress.sql`, Details `docs/GUI-AENDERUNGEN.md`). Nicht gepusht, kein Release.
+- Geprüft in der Cloud-Arbeitskopie: Typprüfung (Root, Web, Server), `npm test` 266/266, `npm run test:server` 293 bestanden / 3 übersprungen (echtes PostgreSQL 16), `npm run check:contracts` OK. **Nicht geprüft:** E2E (kein Chrome in der Cloud-Sitzung) – auf dem Mac `npm run test:e2e` und `npm run test:e2e:backend` laufen lassen; geänderte Tests in `tests/e2e/gui-welle1.spec.ts` (Instanz-Spalten, CMX-Zugang, Host-Sicherheit mit „WAF und GeoBlocking“ im Instanz-Editor; Shop → Home-Test entfernt). Visuelle Referenz Dashboard kann sich ändern (Shop ohne „Home“).
+- Lokaler Stack: vor `deploy/cmx.sh up` mit neuer Version `deploy/cmx.sh backup`; Migrationen 0065–0067 laufen beim Start. Termix-Plugin neu einspielen (WP-CLI-Route entfernt).
+- Nächster Schritt danach: Modul „Websites“ für Astro (Teil B des Prompts, nach Forgejo und Werkstatt-VPS).
 
 ## 3. Offene Entscheide des Auftraggebers (vor dem Weiterarbeiten fragen bzw. Antwort abwarten)
 
