@@ -9,6 +9,7 @@
 | Dateien | Ordner, DMS, Upload, Tresor und Bezüge | R08; Rechte, Verschlüsselung und Dateilebenszyklus ergänzen |
 | Projekte/Tickets | Projekte, Aufgaben und Tickets | R09; Zustände und Workflows aus sicheren Quellen vervollständigen |
 | Server | Infrastruktur, Instanzen, Snippets, Monitoring | R10; Aktionsverträge und Sicherheitsgrenzen vervollständigen |
+| Websites | Astro-Websites aus Forgejo-Repos: Anlegen aus Vorlage, Build-Meldung der CI, Auslieferung über den CMX-Zugang, Zurücksetzen, Domains/Variablen/Geheimnisse | Entscheid 07.12.2026, `docs/WEBSITES-PLAN.md`; Live-Abnahme mit Forgejo und Werkstatt-VPS offen |
 | Inventar | Geräte, Komponenten, Übergaben und PDF | R11/R12; Statusübergänge und Regelkonflikte klären |
 | Globale Standards | Nachschlagewerte, Verantwortliche, Datumsformate, Export | R13–R15/R17/R18 |
 

@@ -81,6 +81,7 @@ import type {
 import type { Session } from './identity';
 import type { HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
+import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
@@ -142,6 +143,22 @@ export interface CmxApi {
     get(serverId: Id): Promise<ServerAccess>;
     /** ohne Fingerabdruck: liefert beim ersten Kontakt den Fingerabdruck zur Bestätigung */
     verify(serverId: Id, fingerprint?: string): Promise<ServerAccessCheck>;
+  };
+  /** Modul „Websites“: Astro-Websites aus Forgejo-Repos, ausgeliefert über den CMX-Zugang */
+  websites: {
+    list(): Promise<Website[]>;
+    get(instanceId: Id): Promise<Website>;
+    /** legt Instanz, Repo (aus der Vorlage), CI-Geheimnis und -Variable an */
+    create(input: WebsiteCreateInput, requestKey: string): Promise<Website>;
+    /** Repo erneut anlegen/einrichten, falls es beim Anlegen fehlschlug */
+    repairRepo(instanceId: Id): Promise<Website>;
+    settings(instanceId: Id): Promise<WebsiteSettings>;
+    saveSettings(instanceId: Id, input: WebsiteSettingsInput): Promise<WebsiteSettings>;
+    deploys(instanceId: Id): Promise<WebsiteDeploy[]>;
+    /** Vorschau zum Ausliefern eines gebauten Commits (erneut oder zurücksetzen) */
+    previewDeploy(instanceId: Id, commit: string): Promise<WebsiteIntent>;
+    deploy(instanceId: Id, commit: string, intentHash: string, requestKey: string): Promise<WebsiteDeploy>;
+    cancel(deployId: Id): Promise<WebsiteDeploy>;
   };
   /** 1.13 / G30 Videokonferenzen (MiroTalk SFU): eigene Konferenzen des Benutzers */
   meetings: {

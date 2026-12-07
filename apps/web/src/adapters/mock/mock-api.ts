@@ -3,6 +3,15 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  DEPLOY_TRIGGER_TEXT,
+  normalizeDomain,
+  siteSlug,
+  SITE_TYPE_TEXT,
+  WEBSITE_APPLICATION,
+  websiteCreateIssues,
+  websiteSettingsIssues,
+  type Website,
+  type WebsiteDeploy,
   DEFAULT_SITE_POLICY,
   sitePolicyIssues,
   type SiteSecurityPolicy,
@@ -433,6 +442,87 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   /* 7.3 CMX-Zugang je Server (simuliert) */
   const MOCK_CMX_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISimuliertSimuliertSimuliertSimuliert cmx-one@example.invalid';
   const MOCK_HOST_FP = 'SHA256:SimuliertSimuliertSimuliertSimuliertSimul00';
+
+  /* Modul „Websites“ (simuliert): Builds der CI und Auslieferungen; der „Worker“ liefert beim nächsten Abruf aus */
+  const fakeCommit = (seed: string) => Array.from({ length: 40 }, (_, i) => '0123456789abcdef'[(seed.charCodeAt(i % seed.length) * (i + 7)) % 16]).join('');
+  const siteState = (instanceId: string) => {
+    const all = (db.state.websites ??= {});
+    const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
+    if (!inst || inst.application !== WEBSITE_APPLICATION) return null;
+    if (!all[instanceId]) {
+      // Testdaten: Astro-Instanzen bekommen Repo, zwei Builds und – mit Server – die ältere Fassung live
+      const owner = siteSlug(contactName(db.state, inst.contactId) || '') || 'cmx-websites';
+      const b1 = fakeCommit(inst.id + 'a');
+      const b2 = fakeCommit(inst.id + 'b');
+      const t = Date.parse('2026-12-01T09:00:00Z');
+      all[instanceId] = {
+        siteType: 'static',
+        repoOwner: owner,
+        repoName: siteSlug(inst.name),
+        port: null,
+        domains: inst.domain ? [inst.domain] : [],
+        env: [],
+        secrets: [],
+        version: 1,
+        builds: [
+          { commit: b2, builtAt: new Date(t + 86_400_000).toISOString() },
+          { commit: b1, builtAt: new Date(t).toISOString() },
+        ],
+        deploys: inst.serverId
+          ? [{ id: uuid(), instanceId, commit: b1, trigger: 'build', state: 'succeeded', label: `${DEPLOY_TRIGGER_TEXT.build} · ${b1.slice(0, 8)}`, exitCode: 0, output: `CMX_SITE_LIVE:${b1}`, error: null, actorName: 'CI (Forgejo)', createdAt: new Date(t + 60_000).toISOString(), startedAt: new Date(t + 61_000).toISOString(), finishedAt: new Date(t + 75_000).toISOString(), actorId: null, requestKey: null }]
+          : [],
+      };
+    }
+    return all[instanceId]!;
+  };
+  const siteWork = () => {
+    for (const [instanceId, w] of Object.entries(db.state.websites ?? {})) {
+      for (const d of w.deploys.filter((x) => x.state === 'queued')) {
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId);
+        const ok = !!inst?.serverId && !!db.state.cmxAccess?.[inst.serverId];
+        Object.assign(d, ok ? { state: 'succeeded', exitCode: 0, startedAt: now(), finishedAt: now(), output: `CMX_SITE_LIVE:${d.commit} (simuliert)` } : { state: 'failed', startedAt: now(), finishedAt: now(), error: 'CMX-Zugang des Servers ist noch nicht geprüft.' });
+        if (inst) Object.assign(inst, ok ? { status: 'active', appVersion: d.commit.slice(0, 8) } : { status: 'error' });
+      }
+    }
+    db.persist();
+  };
+  const siteOut = (d: WebsiteDeploy & { actorId: string | null; requestKey: string | null }): WebsiteDeploy => {
+    const { actorId: _a, requestKey: _r, ...x } = d;
+    return structuredClone(x);
+  };
+  const siteDto = (instanceId: string): Website | null => {
+    const w = siteState(instanceId);
+    const inst = db.state.collections.instances.find((x) => x.id === instanceId)!;
+    if (!w) return null;
+    const live = w.deploys.find((d) => d.state === 'succeeded');
+    return {
+      instanceId,
+      name: inst.name,
+      status: inst.status,
+      siteType: w.siteType,
+      domains: [...w.domains],
+      serverId: inst.serverId,
+      serverName: db.state.collections.servers.find((x) => x.id === inst.serverId && !x.deletedAt)?.name ?? '',
+      contactId: inst.contactId,
+      repo: { owner: w.repoOwner, name: w.repoName, url: `https://git.example.invalid/${w.repoOwner}/${w.repoName}`, defaultBranch: 'main' },
+      repoError: null,
+      port: w.port,
+      builds: structuredClone(w.builds),
+      liveCommit: live?.commit ?? null,
+      liveAt: live?.finishedAt ?? null,
+      lastDeploy: w.deploys[0] ? siteOut(w.deploys[0]) : null,
+    };
+  };
+  const siteIntent = (instanceId: string, commit: string) => {
+    const w = siteState(instanceId);
+    const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
+    if (!w || !inst) throw new ApiError('not_found', 'Website nicht gefunden.');
+    if (!inst.serverId) throw new ApiError('validation', 'Der Website ist kein Server zugeordnet.');
+    if (!db.state.cmxAccess?.[inst.serverId]) throw new ApiError('validation', 'Zuerst am Server den CMX-Zugang prüfen.');
+    if (!w.builds.some((b) => b.commit === commit)) throw new ApiError('validation', 'Für diesen Commit liegt kein Build vor.');
+    if (!w.domains.length) throw new ApiError('validation', 'Die Website braucht mindestens eine Domain.');
+    return { w, inst, hash: sha256(JSON.stringify(['site_deploy', instanceId, commit, inst.serverId, w.domains, w.version, w.siteType])) };
+  };
 
   /* 7.4 Host-Sicherheit (simuliert): Status nach „Abrufen“, ein gestoppter Container, Richtlinien */
   const hsState = () => (db.state.hostSec ??= { checked: {}, jobs: [], started: [], policies: {} });
@@ -3758,6 +3848,119 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async resolveConflict() {
         await gate('contacts.write', 'write');
         throw new ApiError('not_found', 'Kein offener Konflikt für diesen Kontakt.');
+      },
+    },
+    websites: {
+      async list() {
+        await gate('instances.read', 'read');
+        siteWork();
+        return db.state.collections.instances
+          .filter((i) => !i.deletedAt && i.application === WEBSITE_APPLICATION)
+          .sort((a, b) => a.name.localeCompare(b.name, 'de-CH'))
+          .map((i) => siteDto(i.id)!)
+          .filter(Boolean);
+      },
+      async get(instanceId) {
+        await gate('instances.read', 'read');
+        siteWork();
+        const w = siteDto(instanceId);
+        if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
+        return w;
+      },
+      async create(input, requestKey) {
+        await hsAdmin('instances.write');
+        const domain = normalizeDomain(input.domain);
+        const errs = websiteCreateIssues({ ...input, domain });
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        void requestKey;
+        if (Object.values(db.state.websites ?? {}).some((w) => w.domains.includes(domain))) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
+        const inst = await instances.save({ data: { name: input.name.trim(), status: 'unknown', serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx-sites/${domain}/current` : '', url: `https://${domain}`, tags: [] } });
+        const used = new Set(Object.values(db.state.websites ?? {}).map((w) => w.port));
+        let port = 20000;
+        while (used.has(port)) port++;
+        (db.state.websites ??= {})[inst.id] = { siteType: input.siteType, repoOwner: siteSlug(contactName(db.state, input.contactId) || '') || 'cmx-websites', repoName: siteSlug(input.name), port: input.siteType === 'server' ? port : null, domains: [domain], env: [], secrets: [], version: 1, builds: [], deploys: [] };
+        audit('instance', inst.id, 'create', `Website angelegt (${SITE_TYPE_TEXT[input.siteType]}, simuliert)`);
+        db.persist();
+        return siteDto(inst.id)!;
+      },
+      async repairRepo(instanceId) {
+        await hsAdmin('instances.write');
+        return this.get(instanceId);
+      },
+      async settings(instanceId) {
+        await gate('instances.read', 'read');
+        const w = siteState(instanceId);
+        if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
+        return { domains: [...w.domains], env: structuredClone(w.env), secrets: structuredClone(w.secrets), version: w.version };
+      },
+      async saveSettings(instanceId, input) {
+        await hsAdmin('instances.write');
+        const w = siteState(instanceId);
+        if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
+        const clean = { ...input, domains: input.domains.map(normalizeDomain) };
+        const errs = websiteSettingsIssues(clean);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (w.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const taken = clean.domains.filter((d) => Object.entries(db.state.websites ?? {}).some(([id, x]) => id !== instanceId && x.domains.includes(d)));
+        if (taken.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domains', message: `Schon bei einer anderen Website: ${taken.join(', ')}` }]);
+        const known = new Map(w.secrets.map((s) => [s.name, s]));
+        for (const s of clean.secrets) if (s.value === undefined && !s.remove && !known.has(s.name)) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'secrets', message: `Geheimnis ${s.name} braucht einen Wert.` }]);
+        w.secrets = clean.secrets.filter((s) => !s.remove).map((s) => (s.value !== undefined ? { name: s.name, updatedAt: now() } : known.get(s.name)!)).sort((a, b) => a.name.localeCompare(b.name));
+        w.domains = clean.domains;
+        w.env = clean.env.map((x) => ({ name: x.name, value: x.value })).sort((a, b) => a.name.localeCompare(b.name));
+        w.version++;
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId)!;
+        Object.assign(inst, { domain: w.domains[0], url: `https://${w.domains[0]}` });
+        audit('instance', instanceId, 'update', 'Website-Einstellungen gespeichert (simuliert)');
+        db.persist();
+        return this.settings(instanceId);
+      },
+      async deploys(instanceId) {
+        await gate('instances.read', 'read');
+        siteWork();
+        return (siteState(instanceId)?.deploys ?? []).slice(0, 30).map(siteOut);
+      },
+      async previewDeploy(instanceId, commit) {
+        await hsAdmin('instances.write');
+        const { w, inst, hash } = siteIntent(instanceId, commit);
+        const server = db.state.collections.servers.find((x) => x.id === inst.serverId)?.name ?? '';
+        return {
+          intentHash: await hash,
+          effects: `Liefert „${inst.name}“ (${SITE_TYPE_TEXT[w.siteType]}) mit Commit ${commit.slice(0, 8)} auf ${server} aus (simuliert).`,
+          steps:
+            w.siteType === 'static'
+              ? [`Build ${commit.slice(0, 8)} aus der Forgejo-Registry laden`, `Nach /srv/cmx-sites/${w.domains[0]}/releases/… entpacken, „current“ umschalten`, `Caddy-Site für ${w.domains.join(', ')} schreiben, caddy reload mit Rücknahme`]
+              : [`Abbild ${commit.slice(0, 8)} laden (podman pull)`, `Dienst per Quadlet auf 127.0.0.1:${w.port} neu starten, Gesundheitsprüfung`, `Caddy-Site für ${w.domains.join(', ')} schreiben, caddy reload mit Rücknahme`],
+        };
+      },
+      async deploy(instanceId, commit, intentHash, requestKey) {
+        await hsAdmin('instances.write');
+        const w0 = siteState(instanceId);
+        const prev = w0?.deploys.find((d) => d.actorId === user().id && d.requestKey === requestKey);
+        if (prev) return siteOut(prev);
+        const { w, hash } = siteIntent(instanceId, commit);
+        if ((await hash) !== intentHash) throw new ApiError('conflict', 'Website, Server oder Einstellungen haben sich geändert. Bitte die Vorschau neu öffnen.');
+        if (w.deploys.some((d) => d.state === 'running')) throw new ApiError('conflict', 'Auf dieser Website läuft gerade eine Auslieferung.');
+        for (const d of w.deploys.filter((x) => x.state === 'queued')) Object.assign(d, { state: 'cancelled', finishedAt: now(), error: 'Durch eine neuere Auslieferung ersetzt.' });
+        const live = w.deploys.find((d) => d.state === 'succeeded');
+        const trigger = live && w.builds[0]?.commit !== commit ? 'rollback' : 'manual';
+        const d = { id: uuid(), instanceId, commit, trigger: trigger as WebsiteDeploy['trigger'], state: 'queued' as const, label: `${DEPLOY_TRIGGER_TEXT[trigger]} · ${commit.slice(0, 8)}`, exitCode: null, output: '', error: null, actorName: user().displayName, createdAt: now(), startedAt: null, finishedAt: null, actorId: user().id, requestKey };
+        w.deploys.unshift(d);
+        audit('instance', instanceId, 'update', `Auslieferung freigegeben: ${DEPLOY_TRIGGER_TEXT[trigger]} (${commit.slice(0, 8)}, simuliert)`);
+        db.persist();
+        return siteOut(d);
+      },
+      async cancel(deployId) {
+        await hsAdmin('instances.write');
+        for (const w of Object.values(db.state.websites ?? {})) {
+          const d = w.deploys.find((x) => x.id === deployId);
+          if (!d) continue;
+          if (d.state !== 'queued') throw new ApiError('conflict', 'Die Auslieferung läuft bereits oder ist abgeschlossen.');
+          Object.assign(d, { state: 'cancelled', finishedAt: now() });
+          db.persist();
+          return siteOut(d);
+        }
+        throw new ApiError('not_found', 'Auslieferung nicht gefunden.');
       },
     },
     serverAccess: {

@@ -159,6 +159,7 @@ export const LIST_TILES: Record<string, [string, string][]> = {
   'nvr-recordings': [],
   displays: [],
   backup: [],
+  websites: [],
 };
 export const listTilesOf = (area: string): [string, string][] => LIST_TILES[area] ?? COUNT_RECENT;
 

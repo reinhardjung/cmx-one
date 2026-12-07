@@ -19,6 +19,7 @@ export * from './backup';
 export * from './terminal';
 export * from './platform';
 export * from './server-access';
+export * from './websites';
 export * from './host-security';
 export * from './portability/zip';
 export * from './portability/tables';

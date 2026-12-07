@@ -17,7 +17,8 @@ Zuerst lesen: `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF
 - Danach: **WordPress-Verwaltung entfernt** (Entscheid 07.12.2026, Migration `0067_remove_wordpress.sql`, Details `docs/GUI-AENDERUNGEN.md`). Nicht gepusht, kein Release.
 - Geprüft in der Cloud-Arbeitskopie: Typprüfung (Root, Web, Server), `npm test` 266/266, `npm run test:server` 293 bestanden / 3 übersprungen (echtes PostgreSQL 16), `npm run check:contracts` OK. **Nicht geprüft:** E2E (kein Chrome in der Cloud-Sitzung) – auf dem Mac `npm run test:e2e` und `npm run test:e2e:backend` laufen lassen; geänderte Tests in `tests/e2e/gui-welle1.spec.ts` (Instanz-Spalten, CMX-Zugang, Host-Sicherheit mit „WAF und GeoBlocking“ im Instanz-Editor; Shop → Home-Test entfernt). Visuelle Referenz Dashboard kann sich ändern (Shop ohne „Home“).
 - Lokaler Stack: vor `deploy/cmx.sh up` mit neuer Version `deploy/cmx.sh backup`; Migrationen 0065–0067 laufen beim Start. Termix-Plugin neu einspielen (WP-CLI-Route entfernt).
-- Nächster Schritt danach: Modul „Websites“ für Astro (Teil B des Prompts, nach Forgejo und Werkstatt-VPS).
+- **Modul „Websites“ umgesetzt** (Migration 0068, `docs/WEBSITES-PLAN.md`): mit Forgejo-Ersatz getestet – Typprüfung, `npm test` 272/272, `npm run test:server` 298 bestanden / 3 übersprungen, `check:contracts` OK; neue E2E `tests/e2e/websites.spec.ts` noch nicht ausgeführt (kein Chrome in der Cloud).
+- Offen: E2E auf dem Mac; Forgejo (Prompt 1) und Werkstatt-VPS (Prompt 2) einrichten; Starter-Vorlage `cmx/astro-starter` mit dem Workflow aus `docs/WEBSITES-PLAN.md`; Live-Abnahme (Abschnitt 5 dort).
 
 ## 3. Offene Entscheide des Auftraggebers (vor dem Weiterarbeiten fragen bzw. Antwort abwarten)
 

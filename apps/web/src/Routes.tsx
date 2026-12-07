@@ -1,3 +1,4 @@
+import { WebsitesHome } from './modules/server/Websites';
 import type { ModuleKey } from '@cmx/contracts';
 import { ForbiddenState, PageHeader } from '@cmx/core';
 import type { ReactNode } from 'react';
@@ -62,6 +63,7 @@ const ROUTES: Record<string, RouteDef> = {
   'remote-support': { perm: 'tickets', render: () => <RemoteSupportPage /> },
   servers: { perm: 'servers', render: (id) => (id ? <ServerEditor id={id} key={id} /> : <ServersList />) },
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
+  websites: { perm: 'instances', render: () => <WebsitesHome /> },
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
   keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },

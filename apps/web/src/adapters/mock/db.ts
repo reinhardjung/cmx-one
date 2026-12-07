@@ -133,6 +133,22 @@ export interface DbState {
   snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
   /** 7.3 CMX-Zugang je Server (simuliert) */
   cmxAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
+  /** Modul „Websites“ (simuliert): je Instanz Repo, Domains, Variablen, Geheimnisse (ohne Werte), Builds, Auslieferungen */
+  websites?: Record<
+    string,
+    {
+      siteType: import('@cmx/contracts').SiteType;
+      repoOwner: string;
+      repoName: string;
+      port: number | null;
+      domains: string[];
+      env: import('@cmx/contracts').WebsiteEnvVar[];
+      secrets: import('@cmx/contracts').WebsiteSecretMeta[];
+      version: number;
+      builds: import('@cmx/contracts').WebsiteBuild[];
+      deploys: (import('@cmx/contracts').WebsiteDeploy & { actorId: string | null; requestKey: string | null })[];
+    }
+  >;
   /** 7.4 Host-Sicherheit (simuliert) */
   hostSec?: {
     checked: Record<string, string>;

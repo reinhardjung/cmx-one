@@ -388,6 +388,18 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       unread: (refresh) => call('GET', `/mailbox/unread${refresh ? '?refresh=1' : ''}`),
     },
     systemStatus: () => call('GET', '/system/status'),
+    websites: {
+      list: () => call('GET', '/websites'),
+      get: (id) => call('GET', `/websites/${encodeURIComponent(id)}`),
+      create: (input, requestKey) => call('POST', '/websites', { input, requestKey }),
+      repairRepo: (id) => call('POST', `/websites/${encodeURIComponent(id)}/repo`),
+      settings: (id) => call('GET', `/websites/${encodeURIComponent(id)}/settings`),
+      saveSettings: (id, input) => call('PUT', `/websites/${encodeURIComponent(id)}/settings`, input),
+      deploys: (id) => call('GET', `/websites/${encodeURIComponent(id)}/deploys`),
+      previewDeploy: (id, commit) => call('POST', `/websites/${encodeURIComponent(id)}/deploys/preview`, { commit }),
+      deploy: (id, commit, intentHash, requestKey) => call('POST', `/websites/${encodeURIComponent(id)}/deploys`, { commit, intentHash, requestKey }),
+      cancel: (id) => call('POST', `/website-deploys/${encodeURIComponent(id)}/cancel`),
+    },
     serverAccess: {
       get: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/cmx-access`),
       verify: (serverId, fingerprint) => call('POST', `/servers/${encodeURIComponent(serverId)}/cmx-access/verify`, fingerprint ? { fingerprint } : {}),

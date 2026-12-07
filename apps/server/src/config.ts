@@ -48,6 +48,8 @@ export interface ServerConfig {
   frigate: FrigateConfig | null;
   /** Phase 6 Display: ScreenTinker; null = nicht angebunden */
   screenTinker: ScreenTinkerConfig | null;
+  /** Modul „Websites“: Forgejo (Repos aus Vorlage, Registry); null = nicht angebunden */
+  forgejo: ForgejoConfig | null;
 }
 
 export interface ScreenTinkerConfig {
@@ -152,6 +154,17 @@ function secret(e: NodeJS.ProcessEnv, name: string): string | undefined {
 }
 
 export class ConfigError extends Error {}
+
+export interface ForgejoConfig {
+  /** Ursprung, z. B. https://git.cloudmeister.one */
+  url: string;
+  /** Token mit Rechten für Organisationen, Repos und Actions-Geheimnisse */
+  token: string;
+  /** Vorlage „owner/repo“ (Template-Repo) */
+  template: string;
+  /** nur lesendes Paket-Token (read:package) für die Hosting-Server */
+  deployToken: string;
+}
 
 function bool(v: string | undefined, def: boolean): boolean {
   if (v === undefined || v === '') return def;
@@ -261,6 +274,16 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
   const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
   if (!/^[a-z0-9.-]{1,253}$/i.test(rdInternal)) throw new ConfigError('CMX_RUSTDESK_INTERNAL muss ein Hostname sein.');
+  // Modul „Websites“: Forgejo
+  const fgUrl = serviceOrigin(e.CMX_FORGEJO_URL, env === 'production');
+  if (fgUrl === null) throw new ConfigError('CMX_FORGEJO_URL muss ein https-Ursprung sein, z. B. https://git.cloudmeister.one.');
+  const fgToken = (secret(e, 'CMX_FORGEJO_TOKEN') ?? '').trim();
+  const fgDeploy = (secret(e, 'CMX_FORGEJO_DEPLOY_TOKEN') ?? '').trim();
+  const fgTemplate = (e.CMX_FORGEJO_TEMPLATE ?? 'cmx/astro-starter').trim();
+  if (fgUrl && (!/^[A-Za-z0-9]{20,100}$/.test(fgToken) || !/^[A-Za-z0-9]{20,100}$/.test(fgDeploy)))
+    throw new ConfigError('Für Forgejo sind CMX_FORGEJO_TOKEN(_FILE) und CMX_FORGEJO_DEPLOY_TOKEN(_FILE) erforderlich (Zugriffstoken aus Forgejo).');
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(fgTemplate)) throw new ConfigError('CMX_FORGEJO_TEMPLATE muss „owner/repo“ sein.');
+  const forgejo: ForgejoConfig | null = fgUrl ? { url: fgUrl, token: fgToken, template: fgTemplate, deployToken: fgDeploy } : null;
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),
@@ -285,6 +308,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     monitoring,
     frigate,
     screenTinker,
+    forgejo,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

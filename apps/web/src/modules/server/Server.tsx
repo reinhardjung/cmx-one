@@ -1,4 +1,4 @@
-import { MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   Button,
   Copy,
@@ -39,6 +39,7 @@ import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton } from './Terminal';
 import { PlatformSection } from './Platform';
 import { CmxAccessCard } from './CmxAccess';
+import { WebsiteCards } from './Websites';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
@@ -290,6 +291,7 @@ export function InstanceEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
+          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>
         <div className="space-y-4">

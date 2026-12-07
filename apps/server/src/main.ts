@@ -1,5 +1,6 @@
 import { startPlatformWorker } from './platform/worker';
 import { startServerJobWorker } from './hostsec/jobs';
+import { startWebsiteDeployWorker } from './websites/deploy';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
   const stopPlatform = config.env === 'test' || process.env.CMX_PLATFORM_WORKER === '0' ? () => undefined : startPlatformWorker(db, config, (m) => console.log(m));
   // 7.4 Serveraufträge (Sicherheitsstatus, Host-Reparatur, WAF)
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
+  // Modul „Websites“: Auslieferungen über den CMX-Zugang
+  const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, ring, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
@@ -73,6 +76,7 @@ async function main(): Promise<void> {
     stopTrash();
     stopMonitoring();
     stopHost();
+    stopSites();
     stopPlatform();
     stopText();
     stopWorker();

@@ -20,6 +20,7 @@ import { registerTicketMailRoutes } from './mail/ticket-mail';
 import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerGeoRoutes } from './routes/geo';
 import { registerServerAccessRoutes } from './routes/server-access';
+import { registerWebsiteRoutes } from './routes/websites';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
@@ -65,6 +66,7 @@ export function createApp(deps: AppDeps) {
   registerDashboardInfoRoutes(router, deps);
   registerGeoRoutes(router, deps);
   registerServerAccessRoutes(router, deps);
+  registerWebsiteRoutes(router, deps);
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);

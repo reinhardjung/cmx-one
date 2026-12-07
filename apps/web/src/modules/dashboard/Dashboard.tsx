@@ -949,7 +949,7 @@ function TabbedDashboard({ mod, tabs, general }: { mod: ModuleDef; tabs: StartTa
 function AreaCards({ mod }: { mod: ModuleDef }) {
   const { api } = useApp();
   const can = useCan();
-  const areas = mod.items.map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard');
+  const areas = mod.items.map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard' && i.area !== 'websites');
   const svc: Record<string, [string, Svc<unknown>] | undefined> = {
     contacts: ['contacts', api.contacts],
     articles: ['articles', api.articles],
