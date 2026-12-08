@@ -1112,6 +1112,22 @@ test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Da
   await expect(dash.getByTestId('dash-recent-receipts')).toBeVisible();
 });
 
+test('Entscheid 07.12.2026: Artikel-Varianten wie Lieferanten – zu Beginn leer, jede Variante löschbar (auch die Standardvariante)', async ({ page }) => {
+  await boot(page, 'articles/new?module=business');
+  await expect(page.getByText('Keine Varianten.')).toBeVisible();
+  await expect(page.getByTestId('variant-card')).toHaveCount(0);
+  await page.getByLabel('Variante hinzufügen').first().click();
+  await page.getByLabel('Variante hinzufügen').first().click();
+  await expect(page.getByTestId('variant-card')).toHaveCount(2);
+  // Standardvariante entfernen: die verbleibende wird Standard, auch sie ist löschbar
+  await page.getByTestId('variant-card').first().getByLabel('Entfernen').last().click();
+  await expect(page.getByTestId('variant-card')).toHaveCount(1);
+  await expect(page.getByTestId('variant-card').first()).toContainText('Standard');
+  await page.getByTestId('variant-card').first().getByLabel('Entfernen').last().click();
+  await expect(page.getByTestId('variant-card')).toHaveCount(0);
+  await expect(page.getByText('Keine Varianten.')).toBeVisible();
+});
+
 test('Altversion: Einstellungen · Artikel – Standardwährung aus der Länderauswahl für neue Artikel', async ({ page }) => {
   await boot(page, 'articles?module=business');
   await page.getByTestId('open-settings').click();

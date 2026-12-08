@@ -136,7 +136,8 @@ export function ArticleEditor({ id }: { id: string }) {
     categoryIds: [],
     typeIds: [],
     brandId: null,
-    variants: [newVariant(true)],
+    // Entscheid 07.12.2026: wie Kommunikation/Adressen zu Beginn leer, jede Variante löschbar
+    variants: [],
     suppliers: [],
     fileIds: [],
     notes: [],
@@ -221,9 +222,18 @@ export function ArticleEditor({ id }: { id: string }) {
             <datalist id="dl-article-color">{lookupLabels('article.color').map((l) => <option key={l} value={l} />)}</datalist>
           </SectionCard>
           <SectionCard title="Varianten" onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
+            {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
             <div className="space-y-3">
               {d.variants.map((v) => (
-                <SubCard key={v.id} title={v.number || 'Variante'} icon={Package} isDefault={v.isDefault} onRemove={ro || d.variants.length === 1 ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id) })} testId="variant-card">
+                <SubCard
+                  key={v.id}
+                  title={v.number || 'Variante'}
+                  icon={Package}
+                  isDefault={v.isDefault}
+                  // jede Variante löschbar; fällt die Standardvariante weg, wird die erste verbleibende Standard
+                  onRemove={ro ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id).map((x, i, rest) => ({ ...x, isDefault: v.isDefault ? i === 0 : x.isDefault && rest.length > 0 })) })}
+                  testId="variant-card"
+                >
                   {/* Original CMX One (kompakte Varianten): Artikel-Nummer, Menge, Einheit, EK, Aufwand / VK, SK, DB, Marge, Status */}
                   <FormGrid cols={5}>
                     <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
@@ -275,7 +285,6 @@ export function ArticleEditor({ id }: { id: string }) {
               ))}
             </div>
           </SectionCard>
-          <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
           <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
             <div className="space-y-3">
               {d.notes.map((n) => {
@@ -296,7 +305,8 @@ export function ArticleEditor({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <SectionCard title="Stammdaten">
-            <div className="grid gap-3 sm:grid-cols-2 items-start">
+            {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz */}
+            <div className="space-y-3">
               <RadioGroup
                 label="Art"
                 value={d.kind}
@@ -307,7 +317,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   { value: 'service', label: 'Dienstleistung' },
                 ]}
               />
-              <div className="space-y-3">
+              <div className="grid gap-3 grid-cols-2 items-start">
                 <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} isDisabled={ro} />
                 {/* G13: Standard-MWST-Satz, in Belegpositionen übernommen und dort änderbar */}
                 <NumberField label="MWST-Satz %" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} list="dl-article-vat" placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} data-testid="field-article-vat" />
@@ -326,6 +336,8 @@ export function ArticleEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig">
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
+          <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
         </div>
       </div>
     </div>

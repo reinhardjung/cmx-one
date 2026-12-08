@@ -291,7 +291,9 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [pageTitle]);
 
   return (
-    <div className="h-dvh grid grid-rows-[64px_1fr] lg:grid-rows-[70px_1fr] lg:grid-cols-[72px_164px_1fr] bg-[var(--background)]">
+    // Entscheid 07.12.2026: Kopf- und Fusszeile bleiben immer am Rand sichtbar – nur der Inhalt rollt.
+    // relative + overflow-hidden: absolut positionierte Elemente im Inhalt (z. B. sr-only-Eingaben) verlängern nie die Seite.
+    <div className="relative h-dvh overflow-hidden grid grid-rows-[64px_1fr] lg:grid-rows-[70px_1fr] lg:grid-cols-[72px_164px_1fr] bg-[var(--background)]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:p-2 focus:bg-[var(--surface)] rounded">
         Zum Inhalt springen
       </a>
@@ -379,7 +381,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Inhalt + Footer */}
       <div className="min-h-0 min-w-0 flex flex-col col-span-full lg:col-span-1">
-        <main id="main" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto px-4 md:px-6 py-5 md:py-6 outline-none" data-testid="main">
+        <main id="main" tabIndex={-1} className="relative flex-1 min-h-0 overflow-y-auto px-4 md:px-6 py-5 md:py-6 outline-none" data-testid="main">
           {children}
         </main>
         <footer className="h-11 shrink-0 flex items-center justify-between gap-2 px-3 md:px-6 border-t border-[var(--border)] bg-[var(--cmx-chrome)]">

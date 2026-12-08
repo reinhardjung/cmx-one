@@ -40,7 +40,6 @@ import { DateField,
   NotebookPen,
   notify,
   NumberField,
-  Plus,
   SectionCard,
   SelectField,
   StickyNote,
@@ -59,6 +58,9 @@ import { DateField,
   ConfirmDialog,
   ChoiceMenu,
   MessageSquare,
+  Phone,
+  Globe,
+  Share2,
   X,
 } from '@cmx/core';
 import { useRef, useState } from 'react';
@@ -140,12 +142,13 @@ const newChannel = (type: ChannelType, channels: CommunicationChannel[]): Commun
   label: channelLabelLookup(type) === 'contact.channelPurpose' ? 'Geschäftlich' : '',
 });
 const CHANNEL_INPUT: Partial<Record<ChannelType, 'email' | 'url' | 'tel' | 'text'>> = { email: 'email', website: 'url', social: 'url', messenger: 'text', other: 'text' };
-const ADD_CHANNEL: { type: ChannelType; label: string }[] = [
-  { type: 'email', label: 'E-Mail' },
-  { type: 'phone', label: 'Telefon' },
-  { type: 'messenger', label: 'Messenger' },
-  { type: 'social', label: 'Soziales Netzwerk' },
-  { type: 'website', label: 'Webseite' },
+// Entscheid 07.12.2026: Kanäle nur als Symbole in einer Zeile (Beschriftung als Tooltip)
+const ADD_CHANNEL: { type: ChannelType; label: string; icon: typeof Mail }[] = [
+  { type: 'email', label: 'E-Mail', icon: Mail },
+  { type: 'phone', label: 'Telefon', icon: Phone },
+  { type: 'messenger', label: 'Messenger', icon: MessageSquare },
+  { type: 'social', label: 'Soziales Netzwerk', icon: Share2 },
+  { type: 'website', label: 'Webseite', icon: Globe },
 ];
 const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
   { value: 'business', label: 'Geschäftlich' },
@@ -253,11 +256,9 @@ export function ContactEditor({ id }: { id: string }) {
         );
       })}
       {!ro ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-nowrap items-center gap-1" data-testid="add-channel-row">
           {ADD_CHANNEL.map((a) => (
-            <Button key={a.type} size="sm" variant="ghost" icon={Plus} onPress={() => onChange([...channels, newChannel(a.type, channels)])} data-testid={`add-${a.type}`}>
-              {a.label}
-            </Button>
+            <IconButton key={a.type} icon={a.icon} size="sm" variant="ghost" label={`${a.label} hinzufügen`} onPress={() => onChange([...channels, newChannel(a.type, channels)])} data-testid={`add-${a.type}`} />
           ))}
         </div>
       ) : null}
@@ -475,17 +476,17 @@ export function ContactEditor({ id }: { id: string }) {
         <div className="grid gap-4 lg:grid-cols-2 items-start xl:col-span-2 min-w-0" data-testid="contact-primary">
         {/* Kommunikation */}
         <SectionCard title="Kommunikation" icon={Mail} onAdd={ro ? undefined : () => setPersons([...d.persons, newPerson(d.persons.length === 0)])} addLabel="Ansprechpartner hinzufügen">
-          {d.kind === 'organization' ? (
-            /* G11: allgemeine Kontaktdaten der Organisation (Haupttelefon, allgemeine E-Mail …) oberhalb der Ansprechpartner */
+          {d.kind === 'organization' && (d.channels ?? []).length > 0 ? (
+            /* G11: allgemeine Kontaktdaten der Organisation – Entscheid 07.12.2026: Kontaktdaten gehören zu den Ansprechpartnern,
+               „Allgemein“ erscheint nur noch für bereits erfasste Daten (lassen sich bearbeiten und entfernen) */
             <div className="mb-4" data-testid="org-channels">
               <h4 className="text-sm font-semibold mb-2 inline-flex items-center gap-1.5">
                 <Building2 size={15} aria-hidden /> Allgemein
               </h4>
-              {(d.channels ?? []).length === 0 ? <p className="text-sm text-[var(--muted)] mb-2">Noch keine allgemeinen Kontaktdaten (z. B. Haupttelefon, allgemeine E-Mail).</p> : null}
               {channelEditor(d.channels ?? [], (channels) => set({ channels }), (j) => err(`channels.${j}`), 'org-channel-list')}
             </div>
           ) : null}
-          {d.persons.length === 0 ? <p className="text-sm text-[var(--muted)]">{d.kind === 'organization' ? 'Keine Ansprechpartner mit eigenen Angaben. Mit „+“ hinzufügen.' : 'Noch keine Ansprechpartner. Mit „+“ hinzufügen.'}</p> : null}
+          {d.persons.length === 0 && !(d.kind === 'organization' && (d.channels ?? []).length > 0) ? <p className="text-sm text-[var(--muted)]">Noch keine Kontaktdaten.</p> : null}
           <div className="space-y-3">
             {d.persons.map((p, i) => {
               const up = (patch: Partial<ContactPerson>) => setPersons(d.persons.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
@@ -518,11 +519,11 @@ export function ContactEditor({ id }: { id: string }) {
           </div>
         </SectionCard>
 
-        {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
         {/* Adressen (R19: nicht im Kommunikationsmenü) */}
         <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, countryOptions[0]?.value)])} addLabel="Adresse hinzufügen">
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
-          <div className="grid gap-3 md:grid-cols-2">
+          {/* Entscheid 07.12.2026: Adressen neben der Kommunikation – Adresskarten untereinander */}
+          <div className="grid gap-3">
             {d.addresses.map((a, i) => {
               // 1.4: Kartenpunkt gilt nur für die ausgewählte Verzeichnisadresse – Änderung von Strasse/Nummer/PLZ/Ort/Land verwirft ihn
               const up = (patch: Partial<Address>) =>
@@ -583,6 +584,8 @@ export function ContactEditor({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
+          {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
+          {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
           <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">

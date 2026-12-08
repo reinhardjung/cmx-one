@@ -1,0 +1,106 @@
+# Testlabor (nur lokal auf dem Mac mit OrbStack, nie auf dem VPS): echte Gegenstellen für die Einzelabnahme der
+# Anbindungen. Aktiv über CMX_COMPOSE_EXTRA=lab/compose.lab.yaml in deploy/.env, eingerichtet mit deploy/lab/lab.sh.
+# Oberflächen über OrbStack mit https: kuma/beszel/mail/meet/frigate/display/s3.cmx.local.
+services:
+  # App vertraut im Labor der OrbStack-Zertifizierungsstelle (Prüfung von https://meet.cmx.local)
+  app:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/cmx/lab-ca.pem
+    volumes:
+      - ./secrets/orbstack-ca.pem:/run/cmx/lab-ca.pem:ro
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    volumes: [lab_kuma:/app/data]
+    labels: { dev.orbstack.domains: kuma.cmx.local, dev.orbstack.http-port: "3001" }
+    networks: [internal]
+
+  beszel:
+    image: henrygd/beszel:latest
+    restart: unless-stopped
+    environment:
+      USER_EMAIL: ${LAB_BESZEL_ADMIN_EMAIL:-admin@cmx.lab}
+      USER_PASSWORD: ${LAB_BESZEL_ADMIN_PASSWORD:?LAB_BESZEL_ADMIN_PASSWORD fehlt (deploy/lab/lab.sh)}
+    volumes: [lab_beszel:/beszel_data]
+    labels: { dev.orbstack.domains: beszel.cmx.local, dev.orbstack.http-port: "8090" }
+    networks: [internal]
+
+  beszel-agent:
+    image: henrygd/beszel-agent:latest
+    restart: unless-stopped
+    environment:
+      LISTEN: "45876"
+      KEY: ${LAB_BESZEL_AGENT_KEY:-}
+    networks: [internal]
+
+  stalwart:
+    image: stalwartlabs/stalwart:v0.13.4   # klassische Verwaltungs-API (/api/principal); 1.x braucht den Einrichtungsassistenten
+    restart: unless-stopped
+    volumes: [lab_stalwart:/opt/stalwart]
+    networks: [internal]
+
+  # https://mail.cmx.local → Stalwart (OrbStack-Zertifikat); CMX spricht CalDAV/CardDAV in Produktion nur über https
+  mail-proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", ":80", "--to", "stalwart:8080"]
+    labels: { dev.orbstack.domains: mail.cmx.local, dev.orbstack.http-port: "80" }
+    networks: [internal]
+
+  mirotalk:
+    image: mirotalk/sfu:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      ENVIRONMENT: production
+      SERVER_HOST_URL: https://meet.cmx.local
+      TRUST_PROXY: "true"
+      SFU_ANNOUNCED_IP: 127.0.0.1
+      SFU_MIN_PORT: "40000"
+      SFU_MAX_PORT: "40020"
+      SFU_NUM_WORKERS: "1"
+      JWT_SECRET: ${LAB_MEET_JWT_SECRET:?LAB_MEET_JWT_SECRET fehlt (deploy/lab/lab.sh)}
+    ports:
+      - "127.0.0.1:40000-40020:40000-40020/udp"
+      - "127.0.0.1:40000-40020:40000-40020/tcp"
+    labels: { dev.orbstack.domains: meet.cmx.local, dev.orbstack.http-port: "3010" }
+    networks: [internal]
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    restart: unless-stopped
+    shm_size: 256mb
+    volumes:
+      - ./lab/frigate/config.yml:/config/config.yml
+      - lab_frigate:/media/frigate
+    labels: { dev.orbstack.domains: frigate.cmx.local, dev.orbstack.http-port: "5000" }
+    networks: [internal]
+
+  screentinker:
+    image: ghcr.io/screentinker/screentinker:latest
+    restart: unless-stopped
+    environment:
+      SELF_HOSTED: "true"
+    volumes: [lab_screentinker:/app/data]
+    labels: { dev.orbstack.domains: display.cmx.local, dev.orbstack.http-port: "3001" }
+    networks: [internal]
+
+  s3:
+    # S3-Ersatz für Kopia (SeaweedFS; MinIO-Abbilder gibt es nicht mehr öffentlich)
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json"]
+    volumes:
+      - lab_s3:/data
+      - ./secrets/lab-s3.json:/etc/seaweedfs/s3.json:ro
+    labels: { dev.orbstack.domains: s3.cmx.local, dev.orbstack.http-port: "8333" }
+    networks: [internal]
+
+volumes:
+  lab_kuma:
+  lab_beszel:
+  lab_stalwart:
+  lab_frigate:
+  lab_screentinker:
+  lab_s3:

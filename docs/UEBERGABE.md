@@ -20,6 +20,14 @@ Zuerst lesen: `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF
 - **Modul „Websites“ umgesetzt** (Migration 0068, `docs/WEBSITES-PLAN.md`): mit Forgejo-Ersatz getestet – Typprüfung, `npm test` 272/272, `npm run test:server` 298 bestanden / 3 übersprungen, `check:contracts` OK; neue E2E `tests/e2e/websites.spec.ts` noch nicht ausgeführt (kein Chrome in der Cloud).
 - Offen: E2E auf dem Mac; Forgejo (Prompt 1) und Werkstatt-VPS (Prompt 2) einrichten; Starter-Vorlage `cmx/astro-starter` mit dem Workflow aus `docs/WEBSITES-PLAN.md`; Live-Abnahme (Abschnitt 5 dort).
 
+## 2a. Testlabor (08.12.2026, nur lokal)
+
+`deploy/lab/` (README dort): echte Gegenstellen neben dem lokalen Stack. Mit echten Diensten geprüft: Beszel (Server
+„Testlabor“ mit Messwerten), Uptime Kuma (Instanz zugeordnet, „erreichbar“), Frigate (Testkamera), MiroTalk (https),
+RustDesk, Kopia auf S3 (Repository angelegt, Sicherung mit 4 Snapshots, 85.8 MB), CalDAV und CardDAV mit Stalwart
+(Testtermin und Testkarte aus Stalwart übernommen), ScreenTinker (angemeldet, noch ohne Bildschirm). Offen für den VPS:
+E-Mail (SMTP/IMAP braucht ein echtes Zertifikat), Payrexx, SMSly, Websites mit Forgejo/Werkstatt-VPS, Back-Channel-Logout.
+
 ## 3. Offene Entscheide des Auftraggebers (vor dem Weiterarbeiten fragen bzw. Antwort abwarten)
 
 1. **12 visuelle Referenzbilder** (Beleg-Maske 8, Kontakt-Maske 4): **freigegeben am 06.12.2026** – Auftraggeber erneuert sie auf dem Mac mit `npx playwright test tests/e2e/visual.spec.ts -g "receipt-editor|contact-editor" --update-snapshots` – **auf dem Mac**, Bilder aus Linux-Chrome weichen überall ab.

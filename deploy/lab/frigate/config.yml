@@ -1,0 +1,27 @@
+# Testlabor: eine künstliche Kamera (Testbild über go2rtc), Erkennung auf der CPU, ohne MQTT.
+mqtt:
+  enabled: false
+go2rtc:
+  streams:
+    eingang: ffmpeg:virtual?video=testsrc&size=640x360#video=h264
+detectors:
+  cpu1:
+    type: cpu
+record:
+  enabled: true
+  continuous:
+    days: 1
+  motion:
+    days: 1
+cameras:
+  eingang:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/eingang
+          input_args: preset-rtsp-restream
+          roles: [detect, record]
+    detect:
+      width: 640
+      height: 360
+      fps: 5
+version: 0.18-0

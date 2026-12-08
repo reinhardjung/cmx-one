@@ -222,6 +222,8 @@ case "${1:-}" in
     curl -fsS "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" && echo || echo "Gesundheitsprüfung über Web fehlgeschlagen" >&2
     ;;
   logs) load_env; shift; compose logs -f --tail=200 "$@" ;;
+  # Durchreichen an docker compose mit allen aktiven Dateien (z. B. für deploy/lab/lab.sh)
+  compose) load_env; shift; compose "$@" ;;
   backup)
     load_env
     dir="${CMX_BACKUP_DIR:-./backups}"
