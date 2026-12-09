@@ -955,8 +955,11 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   // Unteraufgabe über „+“ anlegen
   await page.locator('[data-section="Unteraufgaben"]').getByRole('button', { name: 'Unteraufgabe hinzufügen' }).first().click();
-  await page.getByTestId('task-title').fill('Bilder übertragen');
+  // erst warten, bis das neue Formular fertig geladen ist – sonst setzt es den getippten Titel wieder zurück
+  await expect(page.getByRole('heading', { name: 'Neue Aufgabe', level: 1 })).toBeVisible();
   await expect(page.getByTestId('task-parent')).toContainText('Inhalte migrieren');
+  await page.getByTestId('task-title').fill('Bilder übertragen');
+  await expect(page.getByTestId('task-title')).toHaveValue('Bilder übertragen');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByRole('button', { name: 'Zurück zur Liste' }).first().click();
