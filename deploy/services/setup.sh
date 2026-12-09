@@ -139,11 +139,18 @@ if has beszel; then
     -d "{\"email\":\"$RO\",\"password\":\"$RP\",\"passwordConfirm\":\"$RP\",\"role\":\"readonly\",\"verified\":true}" | js 'd["id"]')
   KEY=$(ic -fsS "$B/api/beszel/getkey" -H "Authorization: $UT" | js 'd["key"]')
   if [[ -n "$KEY" ]]; then printf 'KEY="%s"\n' "$KEY" > secrets/beszel-agent.env; ./cmx.sh compose up -d --force-recreate beszel-agent >/dev/null; fi
-  N=$(ic -fsS "$B/api/collections/systems/records?filter=(name='$HOSTNAME_FQDN')" -H "Authorization: $ST" | js 'd["totalItems"]')
-  [[ "$N" == "0" ]] && ic -fsS -o /dev/null -X POST "$B/api/collections/systems/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"$HOSTNAME_FQDN\",\"host\":\"/beszel_socket/beszel.sock\",\"port\":\"45876\",\"users\":[\"$AID\",\"$RID\"]}"
+  # Name nach dem Schema „Domain · Typ“ (eigener Server = ONE); frühere Installationen hiessen wie der Hostname
+  SN="$BASE · ONE"; q() { python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+  N=$(ic -fsS "$B/api/collections/systems/records?filter=$(q "(name='$SN')")" -H "Authorization: $ST" | js 'd["totalItems"]')
+  OLD=$(ic -fsS "$B/api/collections/systems/records?filter=$(q "(name='$HOSTNAME_FQDN')")" -H "Authorization: $ST" | js '(d["items"] or [{"id":""}])[0]["id"]')
+  if [[ "$N" == "0" && -n "$OLD" ]]; then
+    ic -fsS -o /dev/null -X PATCH "$B/api/collections/systems/records/$OLD" -H "Authorization: $ST" -H 'Content-Type: application/json' -d "{\"name\":\"$SN\"}"
+  elif [[ "$N" == "0" ]]; then
+    ic -fsS -o /dev/null -X POST "$B/api/collections/systems/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
+      -d "{\"name\":\"$SN\",\"host\":\"/beszel_socket/beszel.sock\",\"port\":\"45876\",\"users\":[\"$AID\",\"$RID\"]}"
+  fi
   set_env CMX_BESZEL_URL http://beszel:8090; set_env CMX_BESZEL_EMAIL "$RO"; set_env CMX_BESZEL_PASSWORD_FILE /run/secrets/beszel_readonly_password
-  ok "Beszel: eigener Server $HOSTNAME_FQDN, Lesebenutzer $RO"
+  ok "Beszel: eigener Server $BASE · ONE ($HOSTNAME_FQDN), Lesebenutzer $RO"
 fi
 
 # ------------------------------------------------------------------ PatchMon: Dienst-Administrator, eigener Server per Agent
@@ -276,10 +283,13 @@ systemctl daemon-reload; systemctl enable --now cmx-services-export.timer >/dev/
 ok "Zusatzdienste: täglicher Export für die Sicherung (cmx-services-export.timer)"
 
 # ------------------------------------------------------------------ eigener Server in CMX (Zuordnung für Beszel)
+# Name wie in Beszel („Domain · Typ“), damit die Zuordnung über den Namen greift (Beszel kennt nur den Unix-Socket)
 ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "INSERT INTO server (id, name, status, hostname, notes)
-  SELECT gen_random_uuid(), '$HOSTNAME_FQDN', 'active', '$HOSTNAME_FQDN', 'CMX-One-Server dieser Installation'
-  WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL)" </dev/null
-ok "Eigener Server $HOSTNAME_FQDN in CMX"
+  SELECT gen_random_uuid(), '$BASE · ONE', 'active', '$HOSTNAME_FQDN', 'CMX-One-Server dieser Installation'
+  WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL);
+  UPDATE server SET name = '$BASE · ONE', updated_at = now(), version = version + 1
+  WHERE hostname = '$HOSTNAME_FQDN' AND name = '$HOSTNAME_FQDN' AND deleted_at IS NULL" </dev/null
+ok "Eigener Server $BASE · ONE ($HOSTNAME_FQDN) in CMX"
 
 # ------------------------------------------------------------------ Instanzschlüssel für den Betreiber verschlüsseln (age)
 # Nur mit dem privaten Schlüssel des Betreibers lesbar; kommt in jede Sicherung und als Anhang in die Betreiber-Mail.
