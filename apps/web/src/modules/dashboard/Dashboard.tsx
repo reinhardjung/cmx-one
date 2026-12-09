@@ -48,7 +48,6 @@ import {
   Plug,
   Receipt,
   Server as ServerIcon,
-  StatTile,
   Tabs,
   Ticket as TicketIcon,
   todayIso,
@@ -105,10 +104,15 @@ function NameLink({ children, onPress, label }: { children: ReactNode; onPress: 
 }
 
 /** Kennzahl (Original: Metric) */
-function Metric({ id, label, value, detail, icon, onPress }: { id: string; label: string; value: ReactNode; detail: string; icon: LucideIcon; onPress: () => void }) {
+function Metric({ id, label, value, detail, onPress }: { id: string; label: string; value: ReactNode; detail: string; icon?: LucideIcon; onPress: () => void }) {
   return (
     <DashTile id={`metric-${id}`} label={label} hideLabel={`Kachel ${label} ausblenden`}>
-      <StatTile testId={`tile-${id}`} value={value} label={label} hint={detail} icon={icon} onPress={onPress} />
+      {/* gleiche Kachel wie die Modul-Dashboards (ModuleDashboard): Titel, grosse Zahl, kurze Angabe */}
+      <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={`tile-${id}`}>
+        <strong className="text-sm font-semibold pr-6">{label}</strong>
+        <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
+        <small className="text-xs text-[var(--muted)]">{detail}</small>
+      </button>
     </DashTile>
   );
 }
@@ -285,7 +289,7 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
   const seg: Record<string, string> = { accent: 'bg-[var(--accent)] text-white', neutral: 'bg-[var(--border)] text-[var(--muted)]', success: 'bg-[var(--success)] text-white' };
   return (
     <>
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 mb-5" data-testid="dashboard-tiles">
+      <div className="grid gap-4 grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 mb-5" data-testid="dashboard-tiles">
         <Metric id="servers" label="Server" value={servers.length} detail={`${active(servers)} aktiv · ${servers.length - active(servers)} mit anderem Status`} icon={ServerIcon} onPress={() => go('servers', 'server')} />
         <Metric id="instances" label="Instanzen" value={instances.length} detail={`${active(instances)} aktiv · ${instances.length - active(instances)} mit anderem Status`} icon={Layers} onPress={() => go('instances', 'server')} />
         <Metric id="projects" label="Projekte" value={projects.length} detail={`${done} abgeschlossen · ${projects.length - done} offen`} icon={FolderKanban} onPress={() => go('projects', 'projects')} />
