@@ -42,6 +42,8 @@ services:
       CMX_FLEET_HOST: ${CMX_FLEET_HOST:-fleet.invalid}
     volumes:
       - ./services/fleet/site.caddy:/etc/caddy/sites/10-fleet.caddy:ro
+      # Sitzung des CMX-Administrators für die Anmeldung über die Schranke (/cmx-sso), täglich erneuert
+      - ./secrets/fleet_ui_token:/run/cmx/fleet_ui_token:ro
 volumes:
   fleet_db:
   fleet_redis:

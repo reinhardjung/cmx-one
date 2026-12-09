@@ -24,6 +24,36 @@ if [[ -z "$S" ]]; then
 fi
 (umask 077; printf '%s' "$S" > secrets/fleet_enroll_secret)
 echo "✓ FleetDM: Administrator $E, Enroll-Secret in secrets/fleet_enroll_secret"
+# Anmeldung über die Schranke: Sitzung des Administrators für /cmx-sso (site.caddy), täglich erneuert.
+# Gleiche Datei (Inode) überschreiben, damit Caddy den neuen Inhalt ohne Neustart sieht.
+cat > /usr/local/sbin/cmx-fleet-token <<SH
+#!/usr/bin/env bash
+cd "$PWD" || exit 1
+T=\$(docker run --rm -i --network cmx-one_internal curlimages/curl:8.11.1 -s -X POST "$I/api/v1/fleet/login" -H 'Content-Type: application/json' \\
+  -d "\$(python3 -c 'import json,sys;print(json.dumps({"email":sys.argv[1],"password":open(sys.argv[2]).read()}))' "$E" secrets/fleet_admin_password)" </dev/null \\
+  | python3 -c 'import json,sys;print(json.load(sys.stdin).get("token",""))' 2>/dev/null)
+[[ -n "\$T" ]] && printf '%s' "\$T" > secrets/fleet_ui_token
+SH
+chmod 700 /usr/local/sbin/cmx-fleet-token
+cat > /etc/systemd/system/cmx-fleet-token.service <<'UNIT'
+[Unit]
+Description=CMX One: Fleet-Sitzung für die Anmeldung über die Schranke erneuern
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cmx-fleet-token
+UNIT
+cat > /etc/systemd/system/cmx-fleet-token.timer <<'UNIT'
+[Unit]
+Description=CMX One: Fleet-Sitzung täglich erneuern
+[Timer]
+OnCalendar=*-*-* 04:20
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload; systemctl enable --now cmx-fleet-token.timer >/dev/null 2>&1
+/usr/local/sbin/cmx-fleet-token && [[ -s secrets/fleet_ui_token ]] && echo "✓ FleetDM: Anmeldung über die Schranke (cmx-fleet-token.timer)" || echo "✗ FleetDM: Sitzung für /cmx-sso nicht erzeugt"
 if systemctl is-active --quiet orbit; then echo "✓ FleetDM: Agent läuft schon"; exit 0; fi
 D=$(mktemp -d); chmod 755 "$D"
 docker run --rm -v "$D:/pkg" -w /pkg fleetdm/fleetctl:v4.89.0 package --type=deb --fleet-url="$H" --enroll-secret="$S" </dev/null >/dev/null 2>&1
