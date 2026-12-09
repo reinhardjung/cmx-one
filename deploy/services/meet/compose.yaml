@@ -15,6 +15,39 @@ services:
       SFU_MAX_PORT: "40100"
       SFU_NUM_WORKERS: "2"
       TZ: ${CMX_TZ:-Europe/Zurich}
+      # Oberfläche Deutsch, Startseite nur mit dem Raum-Formular (Rest per CSS in site.caddy, CMX-One-Look)
+      UI_LANGUAGE: de
+      UI_TRANSLATION_MODE: native
+      APP_NAME: CMX Meet
+      APP_TITLE: CMX Meet
+      APP_DESCRIPTION: Videokonferenzen von CMX One
+      JOIN_DESCRIPTION: Raumname wählen.<br />Wie wäre es mit diesem?
+      JOIN_BUTTON_LABEL: RAUM BETRETEN
+      CUSTOMIZE_BUTTON_LABEL: RAUM ANPASSEN
+      JOIN_LAST_LABEL: "Letzter Raum:"
+      SITE_TITLE: CMX Meet
+      SITE_ICON_PATH: /cmx/favicon.svg
+      NEW_ROOM_TITLE: Namen wählen.<br />Link teilen.<br />Besprechung starten.
+      NEW_ROOM_DESC: Jeder Raum hat seine eigene Adresse. Namen wählen und teilen.
+      META_DESCRIPTION: CMX Meet – Videokonferenzen von CMX One
+      OG_SITE_NAME: CMX Meet
+      OG_TITLE: CMX Meet
+      OG_DESCRIPTION: Videokonferenzen von CMX One
+      OG_URL: https://${CMX_MEET_HOST:-meet.invalid}
+      PWA_SHORT_NAME: CMX Meet
+      SHOW_TOP_SPONSORS: "false"
+      SHOW_LANDING_ABOUT: "false"
+      SHOW_FAQ: "false"
+      SHOW_FEATURES: "false"
+      SHOW_TEAMS: "false"
+      SHOW_TRY_EASIER: "false"
+      SHOW_POWERED_BY: "false"
+      SHOW_SPONSORS: "false"
+      SHOW_PAST_SPONSORS: "false"
+      SHOW_ADVERTISERS: "false"
+      SHOW_SUPPORT_US: "false"
+      SHOW_FOOTER: "false"
+      SHOW_VERSION: "false"
     ports:
       - "40000-40100:40000-40100/udp"
       - "40000-40100:40000-40100/tcp"
