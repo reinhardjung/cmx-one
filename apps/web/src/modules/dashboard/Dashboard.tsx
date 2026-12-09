@@ -58,7 +58,7 @@ import {
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
-import { DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
+import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
@@ -1017,7 +1017,7 @@ export function Dashboard() {
   const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['today'] : []), [mod.key]);
   return (
     <div data-testid="page-dashboard">
-      <PageHeader title="Dashboard" subtitle={description} iconSlot={<DashboardSettingsButton rootId={mod.key} />} />
+      <PageHeader title="Dashboard" subtitle={description} iconSlot={<DashboardSettingsButton rootId={mod.key} />} badge={<DashboardLockButton />} />
       <DashboardScope id={mod.key} label={mod.label} kind="dashboard">
         {hidden ? (
           <div className="cmx-card p-8 text-center text-sm text-[var(--muted)]" data-testid="dashboard-empty">

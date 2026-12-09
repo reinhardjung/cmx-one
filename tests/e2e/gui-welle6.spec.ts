@@ -88,3 +88,19 @@ test('Nachschlagetabellen und Einstellungen je Bereich (Original): Titel mit Ber
   await expect(set.getByRole('heading', { name: 'Einstellungen · Start' })).toBeVisible();
   await expect(set.getByRole('tab', { name: 'Postfach' })).toBeVisible();
 });
+
+test('Dashboard-Schloss: öffnen, Kacheln per Drag & Drop verschieben, Reihenfolge bleibt; schliessen fixiert', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  const lock = page.getByTestId('dashboard-lock');
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-dashboard-tile]').first()).toHaveAttribute('draggable', 'false');
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  const order = (id: string) => page.locator(`[data-dashboard-tile$="metric-${id}"]`).evaluate((el) => Number(getComputedStyle(el).order));
+  await page.locator('[data-dashboard-tile$="metric-tickets"]').dragTo(page.locator('[data-dashboard-tile$="metric-servers"]'), { targetPosition: { x: 5, y: 20 } });
+  expect(await order('tickets')).toBeLessThan(await order('servers'));
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  expect(await order('tickets')).toBeLessThan(await order('servers'));
+});

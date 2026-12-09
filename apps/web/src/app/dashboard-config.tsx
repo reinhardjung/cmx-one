@@ -4,8 +4,8 @@
  * blendet alles darunter aus. Speicherung: Rail-Module in `hiddenModules` (Navigation + Dashboard), alles übrige in
  * `hiddenTiles` (hierarchische Schlüssel).
  */
-import { Button, Dialog, LayoutDashboard, notify, X } from '@cmx/core';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Unlock, X } from '@cmx/core';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
 import { MODULES } from './nav';
 import { useApp } from './context';
@@ -25,7 +25,26 @@ export interface DashboardConfig {
   setVisible: (ids: string[], on: boolean) => Promise<void>;
   restore: (ids: string[]) => Promise<void>;
   busy: boolean;
+  /** Schloss offen: Kacheln per Drag & Drop verschieben */
+  editing: boolean;
+  setEditing: (on: boolean) => void;
+  /** Position einer Kachel innerhalb ihres Rasters (CSS order); undefined = Reihenfolge wie im Code */
+  order: (id: string) => number | undefined;
+  /** `dragId` vor bzw. nach `targetId` setzen (nur Kacheln desselben Rasters) */
+  move: (dragId: string, targetId: string, after: boolean) => void;
 }
+
+/** Reihenfolge der Kacheln: persönlich, in diesem Browser gespeichert (wie die Uhr) */
+const ORDER_KEY = 'cmx.dashboard.order';
+function loadOrder(): Record<string, number> {
+  try {
+    const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '{}') as unknown;
+    return o && typeof o === 'object' ? (o as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+const tileEl = (id: string) => [...document.querySelectorAll<HTMLElement>('[data-dashboard-tile]')].find((el) => el.dataset.dashboardTile === id);
 const Ctx = createContext<DashboardConfig | null>(null);
 const STATIC = staticEntries();
 
@@ -118,7 +137,37 @@ export function DashboardConfigProvider({ children }: { children: ReactNode }) {
     [],
   );
   const unregister = useCallback((ids: string[]) => setDynamic((old) => (old.some((o) => ids.includes(o.id)) ? old.filter((o) => !ids.includes(o.id)) : old)), []);
-  const value = useMemo<DashboardConfig>(() => ({ entries, register, unregister, visible, ownVisible: (id) => !hidden.has(id), setVisible, restore, busy }), [entries, register, unregister, visible, hidden, setVisible, restore, busy]);
+  const [editing, setEditing] = useState(false);
+  const [orders, setOrders] = useState<Record<string, number>>(loadOrder);
+  const order = useCallback((id: string) => orders[id], [orders]);
+  const move = useCallback((dragId: string, targetId: string, after: boolean) => {
+    const drag = tileEl(dragId);
+    const target = tileEl(targetId);
+    const parent = drag?.parentElement;
+    if (!drag || !target || dragId === targetId || !parent || target.parentElement !== parent) return;
+    // aktuelle sichtbare Reihenfolge des Rasters (CSS order, sonst DOM-Reihenfolge)
+    const ids = [...parent.children]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.dashboardTile)
+      .map((el, i) => ({ id: el.dataset.dashboardTile!, o: Number(getComputedStyle(el).order) || 0, i }))
+      .sort((x, y) => x.o - y.o || x.i - y.i)
+      .map((x) => x.id)
+      .filter((id) => id !== dragId);
+    ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, dragId);
+    setOrders((cur) => {
+      const next = { ...cur };
+      ids.forEach((id, i) => (next[id] = i + 1));
+      try {
+        localStorage.setItem(ORDER_KEY, JSON.stringify(next));
+      } catch {
+        /* nur Komfort */
+      }
+      return next;
+    });
+  }, []);
+  const value = useMemo<DashboardConfig>(
+    () => ({ entries, register, unregister, visible, ownVisible: (id) => !hidden.has(id), setVisible, restore, busy, editing, setEditing, order, move }),
+    [entries, register, unregister, visible, hidden, setVisible, restore, busy, editing, order, move],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -142,6 +191,40 @@ export function DashboardScope({ id, label, kind = 'module', children }: { id: s
   return <ScopeCtx.Provider value={id}>{children}</ScopeCtx.Provider>;
 }
 
+/** gerade gezogene Kachel (nur eine gleichzeitig) */
+let dragging: string | null = null;
+
+/**
+ * Schloss rechts neben dem Dashboard-Titel: zu (grau) = Kacheln fest; Maus darüber = schwarz und offen;
+ * Klick = offen bleiben (schwarz), Kacheln per Drag & Drop verschieben; nochmals Klick = zu.
+ */
+export function DashboardLockButton() {
+  const cfg = useDashboardConfig();
+  const { editing, setEditing } = cfg;
+  // beim Verlassen des Dashboards wieder abschliessen
+  useEffect(() => () => setEditing(false), [setEditing]);
+  return (
+    <button
+      type="button"
+      aria-pressed={editing}
+      aria-label={editing ? 'Kacheln fixieren (Schloss schliessen)' : 'Kacheln verschieben (Schloss öffnen)'}
+      title={editing ? 'Kacheln fixieren' : 'Kacheln verschieben'}
+      onClick={() => setEditing(!editing)}
+      className={cx('group grid place-items-center size-8 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)]', editing ? 'text-[var(--foreground)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]')}
+      data-testid="dashboard-lock"
+    >
+      {editing ? (
+        <Unlock size={18} aria-hidden />
+      ) : (
+        <>
+          <Lock size={18} aria-hidden className="group-hover:hidden" />
+          <Unlock size={18} aria-hidden className="hidden group-hover:block" />
+        </>
+      )}
+    </button>
+  );
+}
+
 /** Kachel mit × oben rechts (Original: DashboardTile). `transient` = Datensatz-Karte, meldet sich beim Verlassen ab. */
 export function DashTile({ id, label, children, className = '', transient = false, testId, hideLabel }: { id: string; label: string; children: ReactNode; className?: string; transient?: boolean; testId?: string; hideLabel?: string }) {
   const cfg = useDashboardConfig();
@@ -153,10 +236,53 @@ export function DashTile({ id, label, children, className = '', transient = fals
       if (transient) cfg.unregister([full]);
     };
   }, [cfg.register, cfg.unregister, full, scope, label, transient]);
+  const [over, setOver] = useState<'before' | 'after' | null>(null);
   if (!cfg.visible(full)) return null;
+  const edit = cfg.editing;
+  const side = (e: DragEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    // breite Kacheln nebeneinander: links/rechts; sonst oben/unten
+    return (r.width < window.innerWidth * 0.6 ? e.clientX - r.left > r.width / 2 : e.clientY - r.top > r.height / 2) ? 'after' : 'before';
+  };
   return (
-    <div className={`relative min-w-0 ${className}`} data-dashboard-tile={full} data-testid={testId}>
-      {children}
+    <div
+      className={cx(
+        'relative min-w-0',
+        className,
+        edit && 'cursor-grab active:cursor-grabbing rounded-[var(--radius-xl,16px)] outline-2 outline-dashed outline-offset-2 outline-[var(--border)] hover:outline-[var(--accent)]',
+        over === 'before' && 'shadow-[-4px_0_0_0_var(--accent)]',
+        over === 'after' && 'shadow-[4px_0_0_0_var(--accent)]',
+      )}
+      style={{ order: cfg.order(full) }}
+      data-dashboard-tile={full}
+      data-testid={testId}
+      draggable={edit}
+      onDragStart={(e) => {
+        if (!edit) return;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-cmx-tile', full);
+        dragging = full;
+      }}
+      onDragEnd={() => {
+        dragging = null;
+        setOver(null);
+      }}
+      onDragOver={(e) => {
+        if (!edit || !dragging || dragging === full || tileEl(dragging)?.parentElement !== e.currentTarget.parentElement) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setOver(side(e));
+      }}
+      onDragLeave={() => setOver(null)}
+      onDrop={(e) => {
+        if (!edit || !dragging) return;
+        e.preventDefault();
+        cfg.move(dragging, full, side(e) === 'after');
+        setOver(null);
+      }}
+    >
+      {/* beim Verschieben keine Klicks in die Kachel (Links, Knöpfe) */}
+      <div className={cx('h-full', edit && 'pointer-events-none select-none')}>{children}</div>
       <button
         type="button"
         aria-label={hideLabel ?? `Kachel ${label} ausblenden`}
