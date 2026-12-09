@@ -14,7 +14,12 @@
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
 			}
 		}
+		# Nach der Schranke meldet Caddy den Wazuh-Administrator per Basic-Kopf an (Passwort nur in secrets/wazuh/web.env);
+		# die Anmeldeseite des Dashboards wird übersprungen.
+		@login path /app/login
+		redir @login /app/wz-home 302
 		reverse_proxy https://wazuh.dashboard:5601 {
+			header_up Authorization "Basic {$CMX_WAZUH_BASIC}"
 			transport http {
 				tls_insecure_skip_verify
 			}

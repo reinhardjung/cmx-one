@@ -1,5 +1,16 @@
+# PatchMon ohne Schranke (die Agenten der Server brauchen /api/v1/hosts/*). Anmeldung über Pocket ID:
+# Caddy fügt in die HTML-Seite ein kleines Skript ein, das /login direkt zum Pocket-ID-Login weiterleitet
+# (Modul replace-response). Lokales Formular weiterhin über /login?local=1; nach einem Fehler (?error=) keine Weiterleitung.
 {$CMX_PATCHMON_HOST} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy patchmon:3000
+	route {
+		@page not path /api/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+		replace @page {
+			"</head>" `<script id="cmx-sso">(function(){var k="cmxSso",go=function(){if(location.pathname!=="/login"||/[?&](local|error)=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("/api/v1/auth/oidc/login")};["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()</script></head>`
+		}
+		reverse_proxy patchmon:3000 {
+			header_up Accept-Encoding identity
+		}
+	}
 }

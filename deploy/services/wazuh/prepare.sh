@@ -44,6 +44,7 @@ fi
 (umask 077
 printf 'INDEXER_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$AP" "$XP" > "$S/manager.env"
 printf 'INDEXER_PASSWORD=%s\nDASHBOARD_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$AP" "$KP" "$XP" > "$S/dashboard.env"
+printf 'CMX_WAZUH_BASIC=%s\n' "$(printf 'admin:%s' "$AP" | base64 | tr -d '\n')" > "$S/web.env"
 cat > "$S/wazuh.yml" <<YML
 hosts:
   - cmx:
