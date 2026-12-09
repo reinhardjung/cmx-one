@@ -110,6 +110,34 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
     }
   };
 
+  // „Verlassen“ im MiroTalk-Raum (eingebettet oder im eigenen Fenster): MiroTalk fragt per postMessage nach einer
+  // Weiterleitung. CMX bestätigt (sonst lädt MiroTalk /newroom), beendet die Konferenz und kehrt zum Ausgangspunkt zurück.
+  const finish = useRef({ end, done, ro });
+  finish.current = { end, done, ro };
+  const handled = useRef(false);
+  useEffect(() => {
+    if (!joinUrl) return;
+    let origin = '';
+    try {
+      origin = new URL(joinUrl).origin;
+    } catch {
+      return;
+    }
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== origin || !ev.source) return;
+      const d = ev.data as { type?: unknown; id?: unknown } | null;
+      if (!d || d.type !== 'mirotalk:redirect' || typeof d.id !== 'string' || d.id.length > 100) return;
+      (ev.source as Window).postMessage({ type: 'mirotalk:redirect-ack', id: d.id }, origin);
+      if (handled.current) return;
+      handled.current = true;
+      if (finish.current.ro) finish.current.done();
+      else void finish.current.end();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [joinUrl]);
+  const windowUrl = joinUrl ? `${joinUrl}${joinUrl.includes('?') ? '&' : '?'}mirotalk_widget=1` : '';
+
   return (
     <div data-testid="page-meeting-call">
       <PageHeader title="Videokonferenz" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
@@ -152,7 +180,8 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
                 </Button>
               ) : null}
               {joinUrl ? (
-                <a className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline self-center" href={joinUrl} target="_blank" rel="noopener noreferrer" data-testid="meeting-open-window">
+                // rel="opener": MiroTalk meldet das Verlassen an dieses Fenster (mirotalk_widget=1) und schliesst sich danach
+                <a className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline self-center" href={windowUrl} target="_blank" rel="opener" data-testid="meeting-open-window">
                   In neuem Fenster <ExternalLink size={14} aria-hidden />
                 </a>
               ) : null}

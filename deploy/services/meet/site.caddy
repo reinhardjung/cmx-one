@@ -7,6 +7,8 @@
 		root * /srv
 		file_server
 	}
+	# Nach dem Verlassen ohne CMX-Fenster (Gäste, alte Links): statt der MiroTalk-Seite „Neuer Raum“ das Raum-Formular
+	redir /newroom / 302
 	handle {
 		route {
 			@landing path / /index.html
