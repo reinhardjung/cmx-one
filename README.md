@@ -120,3 +120,19 @@ verschlüsselt mit dem Instanzschlüssel gespeichert.
 `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF-DONE.md`, `DEVELOPMENT-ROADMAP.md`; visuelle
 Referenzen `SCREENSHOT-INVENTORY.md` und `VISUAL-REFERENCE-GUIDE.md` (Kontakte sind die zentrale UI-Referenz).
 Statusbericht: [`docs/STATUS.md`](docs/STATUS.md).
+
+## Lizenz
+
+CMX One ist freie Software unter der **GNU Affero General Public License v3.0 oder später** (AGPL-3.0-or-later). Den vollständigen Text findest du in der Datei [LICENSE](LICENSE).
+
+Kurz gesagt:
+
+- Du darfst CMX One kostenlos nutzen, verändern und weitergeben, auch kommerziell.
+- Wenn du CMX One verändert über ein Netzwerk anbietest (zum Beispiel als gehosteten Dienst), musst du den veränderten Quellcode deinen Nutzerinnen und Nutzern ebenfalls unter der AGPL zur Verfügung stellen.
+- Die Software wird ohne jede Gewährleistung bereitgestellt.
+
+Die Namen „CMX One“ und „CLOUD Meister“ sind nicht Teil dieser Lizenz.
+
+Für andere Lizenzbedingungen (z. B. für Hoster oder OEM-Partner) melde dich bei hallo@cloudmeister.ch.
+
+Copyright © 2026 CLOUD Meister OÜ
