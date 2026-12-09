@@ -194,7 +194,7 @@ if has uptime; then
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
   add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"; add_t "ScreenTinker" "${CMX_DISPLAY_HOST:-}"
   for i in $(seq 1 60); do ic -fsS -o /dev/null http://uptime-kuma:3001/ 2>/dev/null && break; sleep 2; done
-  KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
+  KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e G="$BASE" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });
 const emit = (...a) => Promise.race([new Promise(r => s.emit(...a, r)), new Promise(r => setTimeout(() => r({ ok: false, msg: "timeout " + a[0] }), 15000))]);
 const fail = m => { console.error(m); process.exit(1); };
@@ -206,9 +206,18 @@ let list = null; s.on("monitorList", (l) => { list = l; });
 s.on("connect", async () => {
   await emit("setup", "admin", process.env.P);
   const l = await emit("login", { username: "admin", password: process.env.P, token: "" }); if (!l.ok) fail("login " + l.msg);
+  // Anmeldung macht die Schranke (cmx_gate, nur cmx_admin) – die eigene Anmeldung von Kuma abschalten
+  const g = await emit("getSettings"); if (g.ok && !g.data.disableAuth) { const r = await emit("setSettings", { ...g.data, disableAuth: true }, process.env.P); if (!r.ok) console.error("disableAuth: " + r.msg); }
   for (let i = 0; i < 50 && !list; i++) await new Promise(r => setTimeout(r, 200));
-  const have = new Set(Object.values(list || {}).map(m => m.name));
-  for (const t of process.env.T.split(";")) { const [n, u, c] = t.split("|"); if (!have.has(n)) { const a = await emit("add", http(n, u, c)); if (!a.ok) console.error("monitor " + n + ": " + a.msg); } }
+  // Alle Monitore des eigenen Servers liegen in einer Gruppe mit dem Namen der Domain (später je Kunde eine eigene Gruppe)
+  const mons = Object.values(list || {});
+  let gid = (mons.find(m => m.type === "group" && m.name === process.env.G) || {}).id;
+  if (!gid) { const a = await emit("add", { ...http(process.env.G, "", "200-299"), type: "group", url: null }); if (!a.ok) fail("gruppe " + a.msg); gid = a.monitorID; }
+  for (const t of process.env.T.split(";")) {
+    const [n, u, c] = t.split("|"); const m = mons.find(x => x.type !== "group" && x.name === n);
+    if (!m) { const a = await emit("add", { ...http(n, u, c), parent: gid }); if (!a.ok) console.error("monitor " + n + ": " + a.msg); }
+    else if (m.parent !== gid) { const e = await emit("editMonitor", { ...m, parent: gid }); if (!e.ok) console.error("gruppe " + n + ": " + e.msg); }
+  }
   if (process.env.NEEDKEY === "1") { const k = await emit("addAPIKey", { name: "cmx-one", expires: null, active: true }); if (!k.ok) fail("key " + k.msg); console.log(k.key); } else console.log("ok");
   process.exit(0);
 });

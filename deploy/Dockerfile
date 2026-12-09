@@ -65,6 +65,11 @@ ENV NODE_ENV=production TZ=Europe/Zurich
 ENTRYPOINT []
 CMD ["node", "dist/backup-worker.js"]
 
+# Caddy mit Modul replace-response (eigenes CSS in Beszel, services/beszel/site.caddy)
+FROM caddy:2-builder AS caddy
+RUN xcaddy build --with github.com/caddyserver/replace-response
+
 FROM ${CADDY_IMAGE} AS web
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /src/apps/web/dist /srv
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

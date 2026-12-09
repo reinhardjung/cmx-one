@@ -1,5 +1,5 @@
-# Uptime Kuma: Erreichbarkeit aller Dienste der Installation und der Kunden-Instanzen. Anmeldung über die
-# Schranke (cmx_gate); CMX liest intern /metrics mit API-Schlüssel (CMX_UPTIME_KUMA_*).
+# Uptime Kuma: Erreichbarkeit aller Dienste der Installation und der Kunden-Instanzen. Anmeldung nur über die
+# Schranke (cmx_gate), eigene Kuma-Anmeldung ist abgeschaltet (setup.sh); CMX liest intern /metrics mit API-Schlüssel.
 services:
   uptime-kuma:
     image: louislam/uptime-kuma:2.5.6

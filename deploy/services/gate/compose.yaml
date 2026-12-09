@@ -13,6 +13,8 @@ services:
       OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Pocket ID liefert email_verified=false, sonst bricht der Rückruf mit 500 ab; Zugang regelt ohnehin die Gruppe
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
       OAUTH2_PROXY_COOKIE_NAME: __Secure-cmx-gate
       OAUTH2_PROXY_COOKIE_DOMAINS: .${CMX_BASE_DOMAIN}
       OAUTH2_PROXY_WHITELIST_DOMAINS: .${CMX_BASE_DOMAIN}

@@ -1,4 +1,5 @@
 # Nach der Schranke (nur cmx_admin) meldet Caddy den Beszel-Administrator per vertrautem Kopf an.
+# Eigenes CSS (Spalte „System“ breit, übrige Spalten kompakt) fügt Caddy in die HTML-Seite ein (Modul replace-response).
 {$CMX_BESZEL_HOST} {
 	encode zstd gzip
 	header -Server
@@ -14,8 +15,16 @@
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
 			}
 		}
-		reverse_proxy beszel:8090 {
-			header_up X-CMX-Beszel-User {$CMX_ADMIN_EMAIL}
+		route {
+			@page not path /api/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+			replace @page {
+				"</head>" `<style id="cmx-beszel">table th:first-child,table td:first-child{width:24rem;min-width:24rem}table td:first-child *{white-space:nowrap}table th:not(:first-child),table td:not(:first-child){width:1%;white-space:nowrap}</style></head>`
+			}
+			reverse_proxy beszel:8090 {
+				header_up X-CMX-Beszel-User {$CMX_ADMIN_EMAIL}
+				# unkomprimiert vom Hub, damit replace den Text findet (komprimiert wird danach von encode)
+				header_up Accept-Encoding identity
+			}
 		}
 	}
 }
