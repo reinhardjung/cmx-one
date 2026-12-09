@@ -288,7 +288,11 @@ ok "Zusatzdienste: täglicher Export für die Sicherung (cmx-services-export.tim
   SELECT gen_random_uuid(), '$BASE · ONE', 'active', '$HOSTNAME_FQDN', 'CMX-One-Server dieser Installation'
   WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL);
   UPDATE server SET name = '$BASE · ONE', updated_at = now(), version = version + 1
-  WHERE hostname = '$HOSTNAME_FQDN' AND name = '$HOSTNAME_FQDN' AND deleted_at IS NULL" </dev/null
+  WHERE hostname = '$HOSTNAME_FQDN' AND name = '$HOSTNAME_FQDN' AND deleted_at IS NULL;
+  UPDATE server SET ssh_user = '${SUDO_USER:-root}', updated_at = now(), version = version + 1
+  WHERE hostname = '$HOSTNAME_FQDN' AND ssh_user = '' AND deleted_at IS NULL" </dev/null
+# SSH-Benutzer = wer das Setup per sudo startet; den CMX-Schlüssel trägt man bewusst über „Zugang prüfen“ in CMX ein,
+# danach steht der Server auch in Termix (Ordner <Domain>).
 ok "Eigener Server $BASE · ONE ($HOSTNAME_FQDN) in CMX"
 
 # ------------------------------------------------------------------ Instanzschlüssel für den Betreiber verschlüsseln (age)

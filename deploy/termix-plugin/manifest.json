@@ -1,8 +1,8 @@
 {
   "id": "cmx-one",
   "name": "CMX One",
-  "version": "2.2.1",
-  "description": "CMX One: Terminal, freigegebene Snippets und Host-Sicherheitsaufträge über den CMX-Zugang.",
+  "version": "2.3.0",
+  "description": "CMX One: Terminal, freigegebene Snippets, Host-Sicherheitsaufträge über den CMX-Zugang und das Theme „CMX Blau“.",
   "author": {
     "name": "CLOUD Meister"
   },
@@ -29,7 +29,8 @@
     "hosts:read",
     "credentials:use",
     "ssh:connect",
-    "network:serve"
+    "network:serve",
+    "ui:theme"
   ],
   "contributes": {
     "tabs": [
@@ -51,6 +52,19 @@
           "admin",
           "user"
         ]
+      }
+    ],
+    "themes": [
+      {
+        "id": "cmx-blau",
+        "label": "CMX Blau",
+        "mode": "dark",
+        "css": "themes/cmx-blau.css",
+        "swatch": {
+          "background": "#141b2d",
+          "panel": "#1b2438",
+          "text": "#eef1f6"
+        }
       }
     ]
   }

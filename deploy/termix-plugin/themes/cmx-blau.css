@@ -1,0 +1,41 @@
+/* CMX Blau: dunkles Navy mit dem Blau von CMX One (Farbwerte aus packages/core/src/styles.css, dunkle Darstellung). */
+:root.cmx-blau,
+.cmx-blau {
+  --accent-brand: oklch(0.68 0.17 252);
+  --background: oklch(0.2 0.03 262);
+  --foreground: oklch(0.95 0.005 255);
+  --card: oklch(0.245 0.032 262);
+  --card-foreground: oklch(0.95 0.005 255);
+  --popover: oklch(0.27 0.032 262);
+  --popover-foreground: oklch(0.95 0.005 255);
+  --primary: oklch(0.68 0.17 252);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.3 0.03 262);
+  --secondary-foreground: oklch(0.95 0.005 255);
+  --surface: oklch(0.225 0.032 262);
+  --surface-dim: oklch(0.19 0.03 262);
+  --muted: oklch(0.3 0.03 262);
+  --muted-foreground: oklch(0.72 0.025 258);
+  --accent: oklch(0.3 0.045 258);
+  --accent-foreground: oklch(0.95 0.005 255);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(0.34 0.035 262);
+  --input: oklch(0.36 0.035 262);
+  --ring: oklch(0.68 0.17 252);
+  --chart-1: oklch(0.68 0.17 252);
+  --chart-2: oklch(0.72 0.15 155);
+  --chart-3: oklch(0.78 0.14 75);
+  --chart-4: oklch(0.68 0.19 25);
+  --chart-5: oklch(0.72 0.025 258);
+  --sidebar: oklch(0.215 0.032 262);
+  --sidebar-foreground: oklch(0.95 0.005 255);
+  --sidebar-primary: oklch(0.68 0.17 252);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.3 0.045 258);
+  --sidebar-accent-foreground: oklch(0.95 0.005 255);
+  --sidebar-border: oklch(0.32 0.03 262);
+  --sidebar-ring: oklch(0.68 0.17 252);
+  --warning: oklch(0.78 0.14 75);
+  --terminal-bg: #111827;
+  --overlay: oklch(0.1 0.03 262 / 60%);
+}

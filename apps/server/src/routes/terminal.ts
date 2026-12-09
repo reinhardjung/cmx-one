@@ -52,10 +52,19 @@ async function targetOf(q: Queryable, kind: TerminalObject, id: string): Promise
 }
 
 /** Server in Termix anlegen bzw. abgleichen; liefert die Host-ID. Konflikte statt Überschreiben fremder Änderungen. */
+/** Termix-Ordner aus dem Servernamen „Domain · Typ“ (z. B. „cloudmeister.one · ONE“ → „cloudmeister.one“), sonst „CMX One“ */
+export function termixFolder(name: string): string {
+  const i = name.indexOf(' · ');
+  const domain = i > 0 ? name.slice(0, i).trim() : '';
+  return domain && domain.length <= 100 ? domain : 'CMX One';
+}
+
 export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): Promise<number> {
   const address = sshAddress({ hostname: server.hostname, ipAddress: server.ip_address ?? '' });
   if (!address || !server.ssh_user) throw new ApiError('validation', 'Für das Terminal Hostname bzw. IP-Adresse und SSH-Benutzer am Server ergänzen.');
   const payload = { name: server.name, ip: address, port: server.ssh_port, username: server.ssh_user, notes: termixMarker(cfg, server.id) };
+  // Ordner in Termix = Gruppe wie in Uptime Kuma, PatchMon und Wazuh: Domain aus dem Namensschema „Domain · Typ“
+  const folder = termixFolder(server.name);
   const origin = cfg.publicUrl.replace(/\/$/, '');
   const link = (await db.query('SELECT * FROM server_termix_link WHERE server_id = $1', [server.id])).rows[0];
   if (link && link.origin !== origin) throw new ApiError('conflict', 'Der Server gehört zu einer anderen Termix-Anbindung.');
@@ -69,17 +78,17 @@ export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): 
     if (matches.length > 1 || (link && (!matches.length || matches[0]!.id !== link.host_id))) throw new ApiError('conflict', 'Die Termix-Zuordnung wurde verändert. Bitte den Eintrag in Termix prüfen.');
     let host: TermixHost;
     if (!matches.length) {
-      host = await api<TermixHost>('POST', '/host/db/host', { ...payload, ...access, connectionType: 'ssh', enableSsh: true, shareSshAuth: false, statusCheckEnabled: false, folder: 'CMX One' });
+      host = await api<TermixHost>('POST', '/host/db/host', { ...payload, ...access, connectionType: 'ssh', enableSsh: true, shareSshAuth: false, statusCheckEnabled: false, folder });
     } else {
       host = matches[0]!;
       if (host.userId && host.userId !== cfg.userId) throw new ApiError('conflict', 'Der Termix-Eintrag gehört nicht zur CMX-Anbindung.');
-      if (!same(host, payload) || (cfg.credentialId && (host.authType !== 'key' || Number(host.credentialId) !== cfg.credentialId))) {
+      if (!same(host, payload) || host.folder !== folder || (cfg.credentialId && (host.authType !== 'key' || Number(host.credentialId) !== cfg.credentialId))) {
         // in Termix geänderte Verbindungsdaten nicht stillschweigend überschreiben
         if (link && !same(host, { name: link.name, ip: link.address, port: link.port, username: link.username, notes: payload.notes })) throw new ApiError('conflict', 'Die Verbindungsdaten wurden in Termix geändert. Bitte zuerst dort prüfen.');
         // Termix ersetzt beim PUT den ganzen Eintrag: übrige Einstellungen erhalten, nie SSH-Anmeldedaten senden
         const keep = ['connectionType', 'folder', 'tags', 'credentialId', 'overrideCredentialUsername', 'shareSshAuth', 'pin', 'jumpHosts', 'statusCheckEnabled', 'statusCheckInterval', 'sshOptions', 'enableSsh', 'enableFileManager', 'enableTunnel', 'authType'];
         const preserved = Object.fromEntries(Object.entries(host).filter(([k]) => keep.includes(k)));
-        host = await api<TermixHost>('PUT', `/host/db/host/${host.id}`, { ...preserved, ...payload, ...access });
+        host = await api<TermixHost>('PUT', `/host/db/host/${host.id}`, { ...preserved, ...payload, ...access, folder });
       }
     }
     if (!Number.isInteger(host?.id) || host.id < 1) throw new ApiError('unavailable', 'Termix hat keinen gültigen Server bestätigt.');

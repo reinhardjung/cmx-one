@@ -41,6 +41,8 @@ process.stdin.on('end', async () => {
       const p = (await api('/plugins')).filter((x) => x.id === 'cmx-one');
       if (p.length !== 1 || p[0].state !== 'active') throw Error('CMX-Plugin nach dem Neustart nicht aktiv: ' + String(p[0]?.lastError || p[0]?.state || 'fehlt').slice(0, 160));
       if (config.sso === true && (await api('/plugins')).find((x) => x.id === 'sso')?.state !== 'active') throw Error('SSO-Plugin nach dem Neustart nicht aktiv');
+      // Standard-Theme aller Benutzer: „CMX Blau“ aus dem CMX-Plugin (jeder kann es in den Einstellungen ändern)
+      try { await api('/user-preferences/look/defaults', 'PUT', { theme: 'cmx-blau' }); } catch { /* ältere Termix-Version ohne Themes */ }
       process.stdout.write(JSON.stringify({ active: true }));
       return;
     }
