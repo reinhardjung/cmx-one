@@ -73,9 +73,14 @@ describe('7.1 Terminal (Termix)', () => {
     expect(f.hosts).toHaveLength(1);
     // in CMX geändert → in Termix nachgeführt, übrige Termix-Einstellungen bleiben
     h.folder = 'Eigener Ordner';
-    await api.servers.save({ id: server.id, expectedVersion: server.version, data: { ...server, name: 'Web 1 neu', sshUser: 'root' } });
+    const s2 = await api.servers.save({ id: server.id, expectedVersion: server.version, data: { ...server, name: 'Web 1 neu', sshUser: 'root' } });
     await api.terminal.open('server', server.id);
+    // ohne Domain im Namen: in Termix gewählter Ordner bleibt
     expect(f.hosts[0]).toMatchObject({ name: 'Web 1 neu', username: 'root', folder: 'Eigener Ordner' });
+    // Namensschema „Domain · Typ“: Ordner = Domain (Gruppe wie in Kuma, PatchMon, Wazuh)
+    await api.servers.save({ id: server.id, expectedVersion: s2.version, data: { ...s2, name: 'kunde-a.ch · Web' } });
+    await api.terminal.open('server', server.id);
+    expect(f.hosts[0]).toMatchObject({ name: 'kunde-a.ch · Web', username: 'root', folder: 'kunde-a.ch' });
     // in Termix geändert → kein stilles Überschreiben
     f.hosts[0]!.ip = '10.9.9.9';
     await expect(api.terminal.open('server', server.id)).rejects.toMatchObject({ code: 'conflict' });
