@@ -1,6 +1,6 @@
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
-import { Button, Checkbox, RadioGroup, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
+import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
@@ -19,7 +19,6 @@ import { CmxLogo } from './Logo';
 
 declare const __CMX_VERSION__: string;
 
-const WD = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
 const MO = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 
 function useNow(intervalMs = 15000) {
@@ -31,25 +30,49 @@ function useNow(intervalMs = 15000) {
   return now;
 }
 
-/** Anzeige der Uhr oben links – je Zeile getrennt wählbar (persönlich, in diesem Browser gespeichert). */
-type ClockDateFormat = 'short' | 'numeric' | 'long' | 'iso';
+/**
+ * Anzeige der Uhr oben links (persönlich, in diesem Browser gespeichert). Drei feste Bereiche: Uhrzeit (Sekunden klein
+ * hochgestellt), Wetter, Datumszeile. Die Datumszeile setzt sich aus Bausteinen zusammen; was nicht in die Breite passt,
+ * wird abgeschnitten (…) und steht vollständig im Tooltip.
+ */
+type WdFmt = 'off' | 'short' | 'long';
+type MonFmt = 'off' | 'num' | 'short' | 'long';
+type YearFmt = 'off' | '2' | '4';
+type Sep = '.' | '-';
 interface ClockPrefs {
-  timeWeekday: boolean;
+  timeWeekday: WdFmt;
   seconds: boolean;
-  dateWeekday: boolean;
-  dateFormat: ClockDateFormat;
+  dateWeekday: WdFmt;
+  day: boolean;
+  month: MonFmt;
+  year: YearFmt;
+  sep: Sep;
   week: boolean;
 }
 // Modulspalte schmal (Entscheid 02.12.2026): oben nur die Uhrzeit, Wochentag steht in der Datumszeile
-const CLOCK_DEFAULT: ClockPrefs = { timeWeekday: false, seconds: false, dateWeekday: true, dateFormat: 'short', week: true };
+const CLOCK_DEFAULT: ClockPrefs = { timeWeekday: 'off', seconds: false, dateWeekday: 'short', day: true, month: 'short', year: '2', sep: '.', week: true };
 const CLOCK_KEY = 'cmx.clock';
 const MONTH_LONG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 
+/** frühere Einstellungen (dateFormat, Wochentag als Ja/Nein) übernehmen */
+function migrateClock(raw: Record<string, unknown>): Partial<ClockPrefs> {
+  const out: Record<string, unknown> = { ...raw };
+  const wd = (v: unknown, long: boolean): WdFmt => (v === true ? (long ? 'long' : 'short') : v === false ? 'off' : (v as WdFmt));
+  const old = raw.dateFormat;
+  if (typeof old === 'string') {
+    Object.assign(out, old === 'numeric' ? { month: 'num', year: '4', sep: '.' } : old === 'long' ? { month: 'long', year: '4' } : old === 'iso' ? { month: 'num', year: '4', sep: '-' } : {});
+    delete out.dateFormat;
+  }
+  if (typeof raw.timeWeekday === 'boolean') out.timeWeekday = wd(raw.timeWeekday, false);
+  if (typeof raw.dateWeekday === 'boolean') out.dateWeekday = wd(raw.dateWeekday, old === 'long');
+  return out as Partial<ClockPrefs>;
+}
+
 function useClockPrefs(): [ClockPrefs, (p: Partial<ClockPrefs>) => void] {
   const [prefs, setPrefs] = useState<ClockPrefs>(() => {
     try {
-      return { ...CLOCK_DEFAULT, ...(JSON.parse(localStorage.getItem(CLOCK_KEY) ?? '{}') as Partial<ClockPrefs>) };
+      return { ...CLOCK_DEFAULT, ...migrateClock(JSON.parse(localStorage.getItem(CLOCK_KEY) ?? '{}') as Record<string, unknown>) };
     } catch {
       return CLOCK_DEFAULT;
     }
@@ -68,17 +91,41 @@ function useClockPrefs(): [ClockPrefs, (p: Partial<ClockPrefs>) => void] {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-function clockDate(now: Date, f: ClockDateFormat, weekday: boolean): string {
-  const d =
-    f === 'numeric'
-      ? `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`
-      : f === 'long'
-        ? `${now.getDate()}. ${MONTH_LONG[now.getMonth()]} ${now.getFullYear()}`
-        : f === 'iso'
-          ? `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-          : `${pad(now.getDate())}.${MO[now.getMonth()]}.${String(now.getFullYear()).slice(2)}`;
-  if (!weekday) return d;
-  return f === 'long' ? `${WD_LONG[now.getDay()]}, ${d}` : `${WD[now.getDay()]} ${d}`;
+const weekdayText = (now: Date, f: WdFmt) => (f === 'long' ? WD_LONG[now.getDay()]! : f === 'short' ? WD_LONG[now.getDay()]!.slice(0, 2) : '');
+/** Datumszeile aus den Bausteinen, z. B. „Mi 09.Dez.26“, „Mittwoch 09-12-2026“, „9. Dezember 2026“ */
+function clockDate(now: Date, c: Pick<ClockPrefs, 'dateWeekday' | 'day' | 'month' | 'year' | 'sep'>): string {
+  const y = c.year === '4' ? String(now.getFullYear()) : c.year === '2' ? String(now.getFullYear()).slice(2) : '';
+  let d: string;
+  if (c.month === 'long') {
+    // ausgeschriebener Monat liest sich mit Leerzeichen: „9. Dezember 2026“
+    d = [c.day ? `${now.getDate()}.` : '', MONTH_LONG[now.getMonth()], y].filter(Boolean).join(' ');
+  } else {
+    const m = c.month === 'num' ? pad(now.getMonth() + 1) : c.month === 'short' ? MO[now.getMonth()]! : '';
+    d = [c.day ? pad(now.getDate()) : '', m, y].filter(Boolean).join(c.sep);
+  }
+  return [weekdayText(now, c.dateWeekday), d].filter(Boolean).join(' ');
+}
+
+function Choice<V extends string>({ label, value, onChange, options, testId }: { label: string; value: V; onChange: (v: V) => void; options: { value: V; label: string }[]; testId: string }) {
+  return (
+    <div className="flex items-center gap-2" role="radiogroup" aria-label={label} data-testid={testId}>
+      <span className="w-[86px] shrink-0 text-xs text-[var(--muted)]">{label}</span>
+      <div className="flex flex-wrap gap-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            onClick={() => onChange(o.value)}
+            className={cx('rounded-md border px-2 py-0.5 text-xs tabular-nums', o.value === value ? 'border-[var(--accent)] bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)]' : 'border-[var(--border)] hover:border-[var(--accent)]')}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ClockOptions({ label, testId, trigger, children }: { label: string; testId: string; trigger: ReactNode; children: ReactNode }) {
@@ -99,22 +146,29 @@ function ClockOptions({ label, testId, trigger, children }: { label: string; tes
 function ClockBlock() {
   const [c, set] = useClockPrefs();
   const now = useNow(c.seconds ? 1000 : 15000);
+  const wd = () => [
+    { value: 'off' as const, label: 'aus' },
+    { value: 'short' as const, label: weekdayText(now, 'short') },
+    { value: 'long' as const, label: weekdayText(now, 'long') },
+  ];
+  const dateLine = `${clockDate(now, c)}${c.week ? `  KW ${isoWeek(now)}` : ''}`;
   return (
     <div className="flex flex-col items-end justify-center leading-tight px-3 min-w-0 max-w-full overflow-hidden whitespace-nowrap" aria-label="Datum und Uhrzeit">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 max-w-full min-w-0">
         <ClockOptions
           label="Anzeige der Uhrzeit wählen"
           testId="clock-time"
           trigger={
-            <span className="text-lg font-semibold tabular-nums">
-              {c.timeWeekday ? `${WD[now.getDay()]} ` : ''}
+            <span className="text-lg font-semibold tabular-nums" aria-label={`${weekdayText(now, c.timeWeekday)} ${pad(now.getHours())}:${pad(now.getMinutes())}${c.seconds ? `:${pad(now.getSeconds())}` : ''}`.trim()}>
+              {c.timeWeekday !== 'off' ? `${weekdayText(now, c.timeWeekday)} ` : ''}
               {pad(now.getHours())}:{pad(now.getMinutes())}
-              {c.seconds ? `:${pad(now.getSeconds())}` : ''}
+              {/* Sekunden klein und hochgestellt: die Uhrzeit wird kaum breiter */}
+              {c.seconds ? <sup className="ml-px text-[11px] font-medium text-[var(--muted)] align-super" data-testid="clock-seconds">{pad(now.getSeconds())}</sup> : null}
             </span>
           }
         >
           <p className="text-xs font-semibold text-[var(--muted)]">Uhrzeit anzeigen mit</p>
-          <Checkbox label="Wochentag" checked={c.timeWeekday} onChange={(v) => set({ timeWeekday: v })} data-testid="clock-time-weekday" />
+          <Choice label="Wochentag" value={c.timeWeekday} onChange={(v) => set({ timeWeekday: v })} options={wd()} testId="clock-time-weekday" />
           <Checkbox label="Sekunden" checked={c.seconds} onChange={(v) => set({ seconds: v })} data-testid="clock-time-seconds" />
           <Button size="sm" variant="ghost" onPress={() => set({ timeWeekday: CLOCK_DEFAULT.timeWeekday, seconds: CLOCK_DEFAULT.seconds })}>
             Standard
@@ -122,28 +176,47 @@ function ClockBlock() {
         </ClockOptions>
         <HeaderWeather />
       </div>
-      <div className="text-xs text-[var(--muted)] mt-1">
+      <div className="text-xs text-[var(--muted)] mt-1 max-w-full min-w-0">
         <ClockOptions
           label="Anzeige des Datums wählen"
           testId="clock-date"
           trigger={
-            <span>
-              {clockDate(now, c.dateFormat, c.dateWeekday)}
-              {c.week ? <span className="ml-2">KW {isoWeek(now)}</span> : null}
+            // passt die Zeile nicht in die Breite, wird sie abgeschnitten (…); vollständig im Tooltip
+            <span className="block max-w-full overflow-hidden text-ellipsis whitespace-pre" title={dateLine}>
+              {dateLine}
             </span>
           }
         >
           <p className="text-xs font-semibold text-[var(--muted)]">Datum anzeigen</p>
-          <RadioGroup<ClockDateFormat>
-            label="Format"
-            orientation="vertical"
-            value={c.dateFormat}
-            onChange={(v) => set({ dateFormat: v })}
-            options={(['short', 'numeric', 'long', 'iso'] as const).map((f) => ({ value: f, label: clockDate(now, f, false) }))}
+          <Choice label="Wochentag" value={c.dateWeekday} onChange={(v) => set({ dateWeekday: v })} options={wd()} testId="clock-date-weekday" />
+          <Choice label="Tag" value={c.day ? 'on' : 'off'} onChange={(v) => set({ day: v === 'on' })} options={[{ value: 'off', label: 'aus' }, { value: 'on', label: pad(now.getDate()) }]} testId="clock-date-day" />
+          <Choice
+            label="Monat"
+            value={c.month}
+            onChange={(v) => set({ month: v })}
+            options={[
+              { value: 'off', label: 'aus' },
+              { value: 'num', label: pad(now.getMonth() + 1) },
+              { value: 'short', label: MO[now.getMonth()]! },
+              { value: 'long', label: MONTH_LONG[now.getMonth()]! },
+            ]}
+            testId="clock-date-month"
           />
-          <Checkbox label="Wochentag" checked={c.dateWeekday} onChange={(v) => set({ dateWeekday: v })} data-testid="clock-date-weekday" />
+          <Choice
+            label="Jahr"
+            value={c.year}
+            onChange={(v) => set({ year: v })}
+            options={[
+              { value: 'off', label: 'aus' },
+              { value: '2', label: String(now.getFullYear()).slice(2) },
+              { value: '4', label: String(now.getFullYear()) },
+            ]}
+            testId="clock-date-year"
+          />
+          <Choice label="Trennzeichen" value={c.sep} onChange={(v) => set({ sep: v })} options={[{ value: '.', label: '.' }, { value: '-', label: '-' }]} testId="clock-date-sep" />
           <Checkbox label="Kalenderwoche" checked={c.week} onChange={(v) => set({ week: v })} data-testid="clock-date-week" />
-          <Button size="sm" variant="ghost" onPress={() => set({ dateWeekday: CLOCK_DEFAULT.dateWeekday, dateFormat: CLOCK_DEFAULT.dateFormat, week: CLOCK_DEFAULT.week })}>
+          <p className="text-xs text-[var(--muted)] pt-1 border-t border-[var(--border)]">Vorschau: <span className="text-[var(--foreground)]">{dateLine}</span></p>
+          <Button size="sm" variant="ghost" onPress={() => set({ dateWeekday: CLOCK_DEFAULT.dateWeekday, day: CLOCK_DEFAULT.day, month: CLOCK_DEFAULT.month, year: CLOCK_DEFAULT.year, sep: CLOCK_DEFAULT.sep, week: CLOCK_DEFAULT.week })}>
             Standard
           </Button>
         </ClockOptions>

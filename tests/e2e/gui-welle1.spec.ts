@@ -1741,20 +1741,25 @@ test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im
   await expect(page.getByRole('heading', { name: 'Kontakt', exact: true })).toHaveCount(0);
   // Uhrzeit und Datum getrennt einstellbar; Standard oben nur die Uhrzeit (schmale Modulspalte)
   await expect(page.getByTestId('clock-time')).toHaveText(/^\d{2}:\d{2}$/);
-  await expect(page.getByTestId('clock-date')).toContainText('Do.');
+  await expect(page.getByTestId('clock-date')).toContainText('Do ');
   await page.getByTestId('clock-time').click();
   await page.getByTestId('clock-time-options').getByText('Sekunden').click();
-  await expect(page.getByTestId('clock-time')).toHaveText(/\d{2}:\d{2}:\d{2}/);
+  // Sekunden klein hochgestellt (Variante B)
+  await expect(page.getByTestId('clock-seconds')).toHaveText(/^\d{2}$/);
   await page.keyboard.press('Escape');
   await page.getByTestId('clock-date').click();
   await page.getByTestId('clock-date-options').getByText('Kalenderwoche').click();
   await expect(page.getByTestId('clock-date')).not.toContainText('KW');
-  await page.getByTestId('clock-date-options').getByText(/^\d{4}-\d{2}-\d{2}$/).click();
-  await expect(page.getByTestId('clock-date')).toHaveText(/\d{4}-\d{2}-\d{2}/);
+  // Bausteine: Monat als Zahl, Jahr vierstellig, Trennzeichen „-“, Wochentag ausgeschrieben
+  await page.getByTestId('clock-date-month').getByRole('radio').nth(1).click();
+  await page.getByTestId('clock-date-year').getByRole('radio').nth(2).click();
+  await page.getByTestId('clock-date-sep').getByRole('radio', { name: '-' }).click();
+  await page.getByTestId('clock-date-weekday').getByRole('radio').nth(2).click();
+  await expect(page.getByTestId('clock-date')).toHaveText(/^Donnerstag \d{2}-\d{2}-\d{4}$/);
   await page.keyboard.press('Escape');
   await page.reload();
-  await expect(page.getByTestId('clock-time')).toHaveText(/\d{2}:\d{2}:\d{2}/);
-  await expect(page.getByTestId('clock-date')).not.toContainText('KW');
+  await expect(page.getByTestId('clock-seconds')).toHaveText(/^\d{2}$/);
+  await expect(page.getByTestId('clock-date')).toHaveText(/^Donnerstag \d{2}-\d{2}-\d{4}$/);
   // Einstellungen nutzen die Breite
   await page.getByTestId('open-settings').click();
   const w = (await page.getByTestId('settings-dialog').boundingBox())!.width;
