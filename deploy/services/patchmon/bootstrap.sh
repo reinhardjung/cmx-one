@@ -58,3 +58,22 @@ if [[ ! -s /etc/patchmon/config.yml && ! -s /etc/patchmon/credentials.yml ]]; th
     && echo "✓ PatchMon: Agent auf $(hostname -f) installiert" || { echo "✗ PatchMon: Agent-Installation fehlgeschlagen:"; tail -5 /tmp/patchmon-install.log; }
   rm -f /tmp/patchmon-install.sh
 else echo "✓ PatchMon: Agent schon eingerichtet"; fi
+
+# Gruppe <Domain> (wie in Uptime Kuma): eigener Server gehört in die Host-Gruppe mit dem Namen der Basisdomain.
+# Kunden bekommen ihre Gruppe beim Anbinden über CMX One (Server-Modul).
+G="${CMX_BASE_DOMAIN}"
+GID=$(ic -s "$I/api/v1/host-groups" -H "Authorization: Bearer $TOK" | G="$G" js '[g["id"] for g in d if g.get("name")==__import__("os").environ["G"]][0]')
+if [[ -z "$GID" ]]; then
+  GID=$(ic -s -X POST "$I/api/v1/host-groups" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+        -d "{\"name\":\"$G\",\"description\":\"Eigener Server (CMX One)\",\"color\":\"#3B82F6\"}" | js 'd.get("id") or d.get("ID") or ""')
+  [[ -n "$GID" ]] && echo "✓ PatchMon: Gruppe $G angelegt" || echo "✗ PatchMon: Gruppe $G nicht angelegt"
+fi
+if [[ -n "$GID" && -s secrets/patchmon_host ]]; then
+  AID=$(sed -n 1p secrets/patchmon_host)
+  read -r HID HG < <(ic -s "$I/api/v1/hosts/admin/list?all=true" -H "Authorization: Bearer $TOK" | A="$AID" js '" ".join(next(([h["id"], ",".join(g["id"] for g in (h.get("host_group_memberships") or []))] for h in d.get("data",[]) if h.get("api_id")==__import__("os").environ["A"]), ["",""]))')
+  if [[ -n "$HID" && ",$HG," != *",$GID,"* ]]; then
+    ids=$(printf '%s' "${HG:+$HG,}$GID" | python3 -c 'import json,sys; print(json.dumps([x for x in sys.stdin.read().split(",") if x]))')
+    ic -sf -o /dev/null -X PUT "$I/api/v1/hosts/$HID/groups" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d "{\"groupIds\":$ids}" \
+      && echo "✓ PatchMon: eigener Server in Gruppe $G" || echo "✗ PatchMon: Gruppe $G nicht zugeordnet"
+  fi
+fi

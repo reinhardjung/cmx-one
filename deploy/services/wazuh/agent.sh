@@ -2,6 +2,22 @@
 # Wazuh-Agent auf dem eigenen Server (Paket aus dem offiziellen Repository, Version passend zum Manager, gehalten).
 set -uo pipefail
 V=4.14.11-1; S=secrets/wazuh
+# Gruppe <Domain> (wie in Uptime Kuma und PatchMon): eigener Agent in der Wazuh-Gruppe mit dem Namen der Basisdomain. Läuft am Ende (auch wenn der Agent schon lief).
+wz_group() {
+  G="$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env | tail -1)"; M=cmx-one-wazuh-manager-1
+  if [[ -n "$G" ]]; then
+    docker exec "$M" /var/ossec/bin/agent_groups -a -g "$G" -q >/dev/null 2>&1   # schon vorhanden = Fehler, egal
+    AGID=""; for i in $(seq 1 12); do
+      AGID=$(docker exec "$M" /var/ossec/bin/manage_agents -l 2>/dev/null | sed -n "s/^ *ID: \([0-9]*\), Name: $(hostname -f | sed 's/[.]/\\./g'),.*/\1/p" | head -1)
+      [[ -n "$AGID" ]] && break; sleep 5
+    done
+    if [[ -n "$AGID" ]]; then
+      docker exec "$M" /var/ossec/bin/agent_groups -a -i "$AGID" -g "$G" -q >/dev/null 2>&1   # schon drin = Fehler, egal
+      echo "✓ Wazuh: eigener Agent (ID $AGID) in Gruppe $G"
+    else echo "✗ Wazuh: eigener Agent nicht gefunden – Gruppe $G nicht zugeordnet"; fi
+  fi
+}
+trap wz_group EXIT
 if dpkg -s wazuh-agent >/dev/null 2>&1 && systemctl is-active --quiet wazuh-agent; then echo "✓ Wazuh: Agent läuft schon"; exit 0; fi
 # Reste einer früheren Installation (andere Version oder ohne Dateien) zuerst entfernen
 if dpkg -s wazuh-agent >/dev/null 2>&1; then
@@ -29,3 +45,4 @@ fi
 systemctl daemon-reload; systemctl enable --now wazuh-agent >/dev/null 2>&1
 sleep 15
 systemctl is-active --quiet wazuh-agent && echo "✓ Wazuh: Agent auf $(hostname -f) läuft" || echo "✗ Wazuh: Agent startet nicht (journalctl -u wazuh-agent)"
+
