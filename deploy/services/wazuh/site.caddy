@@ -1,0 +1,23 @@
+# Wazuh-Dashboard hinter der Schranke (nur cmx_admin). Das Dashboard spricht intern TLS mit eigener CA.
+{$CMX_WAZUH_HOST} {
+	encode zstd gzip
+	header -Server
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+	handle {
+		forward_auth gate:4180 {
+			uri /oauth2/auth
+			@unauth status 401
+			handle_response @unauth {
+				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+			}
+		}
+		reverse_proxy https://wazuh.dashboard:5601 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+}

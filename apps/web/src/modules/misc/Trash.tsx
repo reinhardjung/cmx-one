@@ -19,7 +19,9 @@ export function TrashPage() {
   const kinds = Array.from(new Set((value ?? []).map((t) => t.entity))).sort((a, b) => (LABEL[a] ?? a).localeCompare(LABEL[b] ?? b, 'de-CH'));
   const shown = (value ?? []).filter((t) => !kind || t.entity === kind);
   const today = todayIso();
-  const daysLeft = (t: TrashEntry) => Math.max(0, Math.round((Date.parse(t.purgeAt.slice(0, 10)) - Date.parse(today)) / 86_400_000));
+  // Löschtag in der Ortszeit (purgeAt ist UTC; .slice(0, 10) lieferte kurz nach Mitternacht den Vortag)
+  const purgeDay = (t: TrashEntry) => todayIso(new Date(t.purgeAt));
+  const daysLeft = (t: TrashEntry) => Math.max(0, Math.round((Date.parse(purgeDay(t)) - Date.parse(today)) / 86_400_000));
   const run = async (fn: () => Promise<void>, ok: string) => {
     try {
       await fn();
@@ -84,7 +86,7 @@ export function TrashPage() {
                     <td>{LABEL[t.entity] ?? t.entity}</td>
                     <td>{fmt.dateTime(t.deletedAt)}</td>
                     <td className="whitespace-nowrap" data-testid="trash-purge-at">
-                      {fmt.date(t.purgeAt.slice(0, 10))}{' '}
+                      {fmt.date(purgeDay(t))}{' '}
                       {daysLeft(t) <= 7 ? <StatusChip tone="warning">{daysLeft(t) === 0 ? 'heute' : daysLeft(t) === 1 ? 'in 1 Tag' : `in ${daysLeft(t)} Tagen`}</StatusChip> : null}
                     </td>
                     <td className="text-right whitespace-nowrap">

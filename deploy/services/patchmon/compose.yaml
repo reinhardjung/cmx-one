@@ -1,0 +1,53 @@
+# PatchMon: Updates und Patches der Server. Anmeldung direkt über Pocket ID (OIDC, Gruppe cmx_admin = Super-Admin).
+# Ohne Schranke, weil die Agenten der Server /api/v1/hosts/* erreichen müssen. Der eigene Server ist per Agent eingebunden.
+services:
+  patchmon:
+    image: ghcr.io/patchmon/patchmon-server:2.1.6
+    restart: unless-stopped
+    env_file: secrets/patchmon.env
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    depends_on:
+      patchmon-db: { condition: service_healthy }
+      patchmon-redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks: [internal, patchmon]
+  patchmon-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: secrets/patchmon-db.env
+    volumes: [patchmon_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "patchmon", "-d", "patchmon"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [patchmon]
+  patchmon-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    env_file: secrets/patchmon-redis.env
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes: [patchmon_redis:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [patchmon]
+  web:
+    environment:
+      CMX_PATCHMON_HOST: ${CMX_PATCHMON_HOST:-patch.invalid}
+    volumes:
+      - ./services/patchmon/site.caddy:/etc/caddy/sites/10-patchmon.caddy:ro
+volumes:
+  patchmon_db:
+  patchmon_redis:
+networks:
+  patchmon:
+    internal: true

@@ -4,6 +4,9 @@
  */
 export {
   Activity,
+  Cctv,
+  Laptop,
+  MonitorPlay,
   Wifi,
   WifiOff,
   CircleAlert,

@@ -1,0 +1,50 @@
+# FleetDM (Geräteverwaltung, osquery) unter fleet.<Domain>. Ohne Schranke, weil die Agenten (fleetd) die API brauchen;
+# Fleet meldet selbst an (Administrator mit der Admin-E-Mail, Passwort in secrets/fleet_admin_password).
+services:
+  fleet:
+    image: fleetdm/fleet:v4.89.0   # beim Einrichten Tag prüfen
+    restart: unless-stopped
+    command: sh -c "/usr/bin/fleet prepare db --no-prompt && exec /usr/bin/fleet serve"
+    env_file: secrets/fleet.env
+    environment:
+      FLEET_MYSQL_ADDRESS: fleet-db:3306
+      FLEET_MYSQL_DATABASE: fleet
+      FLEET_MYSQL_USERNAME: fleet
+      FLEET_REDIS_ADDRESS: fleet-redis:6379
+      FLEET_SERVER_TLS: "false"
+      FLEET_SERVER_ADDRESS: 0.0.0.0:8080
+      FLEET_LOGGING_JSON: "true"
+    depends_on:
+      fleet-db: { condition: service_healthy }
+      fleet-redis: { condition: service_started }
+    networks: [internal, fleet]
+  fleet-db:
+    image: mysql:8.4
+    restart: unless-stopped
+    env_file: secrets/fleet-db.env
+    environment:
+      MYSQL_DATABASE: fleet
+      MYSQL_USER: fleet
+    volumes: [fleet_db:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    networks: [fleet]
+  fleet-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes: [fleet_redis:/data]
+    networks: [fleet]
+  web:
+    environment:
+      CMX_FLEET_HOST: ${CMX_FLEET_HOST:-fleet.invalid}
+    volumes:
+      - ./services/fleet/site.caddy:/etc/caddy/sites/10-fleet.caddy:ro
+volumes:
+  fleet_db:
+  fleet_redis:
+networks:
+  fleet:
+    internal: true

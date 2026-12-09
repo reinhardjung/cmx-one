@@ -1,0 +1,3 @@
+{$CMX_UPTIME_HOST} {
+	import cmx_gate uptime-kuma:3001
+}

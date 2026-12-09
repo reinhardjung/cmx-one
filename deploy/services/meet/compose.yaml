@@ -1,0 +1,26 @@
+# MiroTalk SFU: Videokonferenzen unter meet.<Domain>. Öffentlich (Gäste treten per Link bei, CMX erzeugt die Räume).
+# WebRTC-Medien laufen direkt über die Ports 40000-40100 (UDP/TCP) mit der öffentlichen IP des Servers.
+services:
+  mirotalk:
+    image: mirotalk/sfu:latest
+    restart: unless-stopped
+    init: true
+    env_file: secrets/meet.env
+    environment:
+      ENVIRONMENT: production
+      SERVER_HOST_URL: https://${CMX_MEET_HOST:-meet.invalid}
+      TRUST_PROXY: "true"
+      SFU_ANNOUNCED_IP: ${CMX_PUBLIC_IP:-127.0.0.1}
+      SFU_MIN_PORT: "40000"
+      SFU_MAX_PORT: "40100"
+      SFU_NUM_WORKERS: "2"
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    ports:
+      - "40000-40100:40000-40100/udp"
+      - "40000-40100:40000-40100/tcp"
+    networks: [internal]
+  web:
+    environment:
+      CMX_MEET_HOST: ${CMX_MEET_HOST:-meet.invalid}
+    volumes:
+      - ./services/meet/site.caddy:/etc/caddy/sites/10-meet.caddy:ro

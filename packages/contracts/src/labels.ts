@@ -37,16 +37,23 @@ export const ENTITY_LABEL: Record<string, string> = {
 };
 
 /** Footer-Dienste (Entscheidung O8, 27.11.2026 bestätigt; Terminal/Termix ergänzt 02.12.2026). */
+/**
+ * Footer-Symbole: Dienste dieser Installation (deploy/services). Der Server meldet nur eingerichtete Dienste
+ * (CMX_*_HOST) mit Adresse und Erreichbarkeit; Reihenfolge = Reihenfolge im Footer.
+ */
 export const INTEGRATION_SERVICES = [
   { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptime Kuma' },
   { key: 'servers', label: 'Serverüberwachung', integration: 'Beszel' },
   { key: 'patch', label: 'Updates', integration: 'PatchMon' },
+  { key: 'security', label: 'Sicherheit', integration: 'Wazuh' },
+  { key: 'devices', label: 'Geräte', integration: 'FleetDM' },
   { key: 'terminal', label: 'Terminal', integration: 'Termix' },
-  { key: 'security', label: 'Sicherheit', integration: 'Wazuh / CrowdSec' },
-  { key: 'ai', label: 'KI-Assistent', integration: 'Ollama / Qwen (selbst betrieben)' },
-  { key: 'network', label: 'Netzwerk', integration: 'NetBird' },
-  { key: 'search', label: 'Suche & Statistik', integration: 'Meilisearch' },
+  { key: 'meet', label: 'Videokonferenz', integration: 'MiroTalk' },
+  { key: 'video', label: 'Videoüberwachung', integration: 'Frigate' },
+  { key: 'display', label: 'Digital Signage', integration: 'ScreenTinker' },
+  { key: 'mail', label: 'Mail & Kalender', integration: 'Stalwart' },
 ] as const;
+export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 
 export const PRIORITY_TEXT: Record<import('./domain').Priority, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
 

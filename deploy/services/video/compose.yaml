@@ -1,0 +1,24 @@
+# Frigate (Videoüberwachung) unter video.<Domain> hinter der Schranke (nur cmx_admin).
+# CMX liest intern über den Port 5000 (ohne Anmeldung, nur im internen Netz). Kameras fügt man in der Oberfläche hinzu.
+services:
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    volumes:
+      - frigate_config:/config
+      - frigate_media:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs: { size: 1000000000 }
+    networks: [internal]
+  web:
+    environment:
+      CMX_FRIGATE_HOST: ${CMX_FRIGATE_HOST:-video.invalid}
+    volumes:
+      - ./services/video/site.caddy:/etc/caddy/sites/10-video.caddy:ro
+volumes:
+  frigate_config:
+  frigate_media:

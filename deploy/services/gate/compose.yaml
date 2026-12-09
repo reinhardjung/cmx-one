@@ -1,0 +1,37 @@
+# Anmeldeschranke für alle Zusatzdienste: oauth2-proxy gegen Pocket ID, nur Gruppe cmx_admin.
+# Caddy fragt je Anfrage per forward_auth nach (Snippet cmx_gate in site.caddy); ein Cookie gilt für alle Subdomains.
+services:
+  gate:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+    restart: unless-stopped
+    env_file: secrets/gate.env
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${CMX_OIDC_ISSUER}
+      OAUTH2_PROXY_CLIENT_ID: cmx-apps
+      OAUTH2_PROXY_SCOPE: openid profile email groups
+      OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_COOKIE_NAME: __Secure-cmx-gate
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${CMX_BASE_DOMAIN}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${CMX_BASE_DOMAIN}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
+      OAUTH2_PROXY_COOKIE_REFRESH: 5m
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REQUEST_LOGGING: "false"
+    networks: [internal]
+  app:
+    # Zugänge der Installation für den Tresor der Administratoren (services/install-report.py notes)
+    secrets: [install_notes]
+  web:
+    volumes:
+      - ./services/gate/site.caddy:/etc/caddy/sites/00-gate.caddy:ro
+secrets:
+  install_notes: { file: ./secrets/install_notes.json }

@@ -1,5 +1,5 @@
 import { loadTermixConfig, type TermixConfig } from './termix/client';
-import { RUSTDESK_HOST_RE, AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin } from '@cmx/contracts';
+import { RUSTDESK_HOST_RE, AI_DIGEST_RE, AI_MODEL_RE, aiOrigin, meetOrigin, type IntegrationServiceKey } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -30,6 +30,10 @@ export interface ServerConfig {
   instanceKey: Buffer | null;
   /** 1.13 MiroTalk SFU: Ursprung der Installation (CMX_MEET_URL), '' = nicht eingerichtet */
   meetUrl: string;
+  /** Zugänge der Installation für den Tresor der Administratoren (CMX_INSTALL_NOTES_FILE), null = keine */
+  installNotesFile: string | null;
+  /** Footer-Symbole: öffentliche Ursprünge der eingerichteten Dienste (CMX_*_HOST aus deploy/services) */
+  serviceLinks: Partial<Record<IntegrationServiceKey, string>>;
   /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
   ai: AiServerConfig | null;
   /** 6.4 Texterkennung (Poppler/Tesseract im App-Abbild) */
@@ -218,6 +222,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     if (instanceKey.length !== 32) throw new ConfigError('CMX_INSTANCE_KEY muss 32 Byte (Base64) lang sein.');
   }
   if (env === 'production' && !instanceKey) throw new ConfigError('CMX_INSTANCE_KEY(_FILE) muss in Produktion gesetzt sein.');
+  const serviceLinks = loadServiceLinks(e);
   const meetUrl = meetOrigin(e.CMX_MEET_URL, env !== 'production');
   if (e.CMX_MEET_URL?.trim() && !meetUrl) throw new ConfigError('CMX_MEET_URL muss ein reiner https-Ursprung sein (z. B. https://meet.example.ch).');
   let ai: AiServerConfig | null = null;
@@ -300,6 +305,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     oidc,
     instanceKey,
     meetUrl,
+    serviceLinks,
+    installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     ai,
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,
@@ -311,4 +318,31 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     forgejo,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
+}
+
+/** Umgebungsvariable je Footer-Dienst (gesetzt von deploy/services/setup.sh) */
+export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
+  uptime: 'CMX_UPTIME_HOST',
+  servers: 'CMX_BESZEL_HOST',
+  patch: 'CMX_PATCHMON_HOST',
+  security: 'CMX_WAZUH_HOST',
+  devices: 'CMX_FLEET_HOST',
+  terminal: 'CMX_TERMIX_HOST',
+  meet: 'CMX_MEET_HOST',
+  video: 'CMX_FRIGATE_HOST',
+  display: 'CMX_DISPLAY_HOST',
+  mail: 'CMX_MAIL_HOST',
+};
+const SERVICE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/** Nur reine Hostnamen (kein Schema, Pfad, Port); Platzhalter *.invalid gelten als nicht eingerichtet. */
+export function loadServiceLinks(e: NodeJS.ProcessEnv): Partial<Record<IntegrationServiceKey, string>> {
+  const out: Partial<Record<IntegrationServiceKey, string>> = {};
+  for (const [key, name] of Object.entries(SERVICE_HOST_ENV) as [IntegrationServiceKey, string][]) {
+    const host = (e[name] ?? '').trim().toLowerCase();
+    if (!host || host.endsWith('.invalid')) continue;
+    if (!SERVICE_HOST_RE.test(host)) throw new ConfigError(`${name} muss ein reiner Hostname sein (z. B. uptime.example.ch).`);
+    out[key] = `https://${host}`;
+  }
+  return out;
 }

@@ -3,7 +3,8 @@
 #
 #   curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 #
-# Ablauf: System prüfen → Domains abfragen und DNS prüfen → Grundhärtung (Updates, automatische
+# Ablauf: System prüfen → Zugang absichern (eigener Benutzer mit SSH-Schlüssel, danach root und Passwort
+# gesperrt; zwei Durchgänge, siehe unten) → Domains abfragen und DNS prüfen → Grundhärtung (Updates, automatische
 # Sicherheitsupdates, Firewall, SSH nur mit Schlüssel falls vorhanden, Swap) → Docker → CMX One (fertige
 # Abbilder aus der GitLab-Registry) mit Pocket ID für die Anmeldung → tägliche Sicherung.
 # Erneut ausführbar: vorhandene Konfiguration und Secrets bleiben erhalten.
@@ -66,6 +67,132 @@ disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 (( mem_mb >= 3800 )) || warn "Nur ${mem_mb} MB RAM – empfohlen sind 4 GB. Es wird Swap angelegt."
 (( disk_gb >= 15 ))  || die "Zu wenig freier Speicher: ${disk_gb} GB (mindestens 15 GB)."
 ok "RAM ${mem_mb} MB, freier Speicher ${disk_gb} GB"
+
+# ---------------------------------------------------------------------------------------------------------
+# Zugang absichern (aus den Snippets 6069761 „CMX Info“ und 6069770 „CMX Bootstrap“). Zwei Durchgänge:
+#   1. Anmeldung wie geliefert (root/ubuntu mit Passwort): Hostname, Zeitzone, eigener Benutzer mit
+#      SSH-Schlüssel und sudo. Danach endet das Skript und nennt den Befehl für die neue Anmeldung.
+#   2. Neu per SSH-Schlüssel als dieser Benutzer: "sudo cmx-install" sperrt root-, Passwort- und fremde
+#      SSH-Anmeldungen und setzt die Installation fort. Bis dahin bleibt der bisherige Zugang offen.
+# Überspringen (automatisierte Bereitstellung): CMX_YES=1 oder CMX_SKIP_BOOTSTRAP=1.
+BOOT_STATE=/etc/cmx-bootstrap-user
+BOOT_SSHD=/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf
+if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]; then
+  [[ -r /dev/tty ]] || die "Interaktives Terminal nötig (Public Key per Copy & Paste)."
+  tty_read() { local __v="$1"; shift; IFS= read -r -p "$*" "$__v" </dev/tty || true; }
+  public_ip() {
+    local ip; ip="$(curl -4 -fsS --connect-timeout 3 --max-time 6 https://ifconfig.me 2>/dev/null || true)"
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+    echo "${ip:-SERVER-IP}"
+  }
+  valid_hostname() {
+    local h="$1" l; (( ${#h} <= 253 )) && [[ "$h" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ && "$h" != *..* ]] || return 1
+    IFS='.' read -r -a _labels <<< "$h"
+    for l in "${_labels[@]}"; do (( ${#l} <= 63 )) && [[ "$l" != -* && "$l" != *- ]] || return 1; done
+  }
+
+  if [[ ! -f "$BOOT_STATE" ]]; then
+    # ---- Durchgang 1: CMX Info (Snippet 6069761) ----
+    step "Zugang einrichten (1/2)"
+    ip="$(public_ip)"
+    printf '\nCMX Info\n========\n%s - %s\n\n' "$ip" "$(timedatectl show -p Timezone --value)"
+    cur_host="$(hostnamectl --static 2>/dev/null || hostname)"
+    tty_read new_host "Hostname [$cur_host]: "
+    new_host="${new_host:-$cur_host}"
+    valid_hostname "$new_host" || die "Ungültiger Hostname: $new_host"
+    tty_read tz_answer "Zeitzone ändern? [y=ZRH/N/Zeitzone] (aktuell $(timedatectl show -p Timezone --value)) "
+    case "$tz_answer" in
+      y|Y) tz="Europe/Zurich" ;;
+      ''|n|N) tz="$(timedatectl show -p Timezone --value)" ;;
+      *) timedatectl list-timezones | grep -Fx -- "$tz_answer" >/dev/null || die "Ungültige Zeitzone: $tz_answer"; tz="$tz_answer" ;;
+    esac
+    # ---- CMX Bootstrap (Snippet 6069770): Benutzer, Schlüssel, sudo ----
+    tty_read boot_user "Benutzername [cloudmeister]: "
+    boot_user="${boot_user:-cloudmeister}"
+    if [[ ! "$boot_user" =~ ^[a-z_][a-z0-9_-]*$ ]] || (( ${#boot_user} > 32 )) || [[ "$boot_user" == root ]]; then
+      die "Ungültiger Benutzername oder root ist nicht erlaubt."
+    fi
+    printf '\nÖffentlichen SSH-Key vollständig einfügen (eine Zeile, z. B. ssh-ed25519 AAAA… name):\n'
+    tty_read pub_key ""
+    [[ "$pub_key" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|rsa-sha2-512|ssh-rsa)[[:space:]]+[A-Za-z0-9+/]+={0,3}([[:space:]].*)?$ ]] \
+      || die "Ungültiges Public-Key-Format. Erwartet wird z. B. ssh-ed25519 AAAA... Kommentar."
+    printf '%s\n' "$pub_key" | ssh-keygen -l -f /dev/stdin >/dev/null 2>&1 || die "SSH-Key konnte nicht geprüft werden."
+    printf '\nBenutzer: %s\nHostname: %s\nZeitzone: %s\n' "$boot_user" "$new_host" "$tz"
+    confirm "Jetzt einrichten?" || die "Abgebrochen. Keine Änderungen vorgenommen."
+
+    id "$boot_user" >/dev/null 2>&1 || { useradd --create-home --shell /bin/bash --user-group "$boot_user"; ok "Benutzer $boot_user angelegt"; }
+    home_dir="$(getent passwd "$boot_user" | cut -d: -f6)"; grp="$(id -gn "$boot_user")"
+    [[ -n "$home_dir" && -d "$home_dir" ]] || die "Home-Verzeichnis von $boot_user fehlt."
+    install -d -m 700 -o "$boot_user" -g "$grp" "$home_dir/.ssh"
+    ak="$home_dir/.ssh/authorized_keys"
+    [[ -e "$ak" ]] || install -m 600 -o "$boot_user" -g "$grp" /dev/null "$ak"
+    [[ -f "$ak" && ! -L "$ak" ]] || die "authorized_keys ist keine reguläre Datei."
+    blob="$(awk '{print $2}' <<< "$pub_key")"
+    awk -v k="$blob" '$2 == k {f=1} END {exit !f}' "$ak" || printf '%s\n' "$pub_key" >> "$ak"
+    chown "$boot_user:$grp" "$home_dir/.ssh" "$ak"; chmod 700 "$home_dir/.ssh"; chmod 600 "$ak"
+    ok "SSH-Key eingetragen"
+    sud="$(mktemp /etc/sudoers.d/.cmx-XXXXXX)"
+    printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$boot_user" > "$sud"; chmod 440 "$sud"
+    visudo -cf "$sud" >/dev/null || { rm -f "$sud"; die "sudoers-Konfiguration ungültig."; }
+    mv -f "$sud" "/etc/sudoers.d/90-cmx-$boot_user"
+    ok "sudo ohne Passwort für $boot_user"
+    hostnamectl set-hostname "$new_host"; timedatectl set-timezone "$tz"
+    # Prompt des neuen Benutzers: Benutzer@Hostname IP Pfad (eigener Block, Rest der .bashrc bleibt)
+    brc="$home_dir/.bashrc"; touch "$brc"
+    sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d; /# CMX PROMPT/{N;d;}' "$brc"
+    printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$brc"
+    chown "$boot_user:$grp" "$brc"
+    printf '%s\n' "$boot_user" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
+    # Dieses Skript als Befehl ablegen, damit Durchgang 2 ohne neuen Download startet
+    src="${BASH_SOURCE[0]:-}"
+    if [[ -f "$src" && "$(readlink -f -- "$src")" != /usr/local/bin/cmx-install ]]; then install -m 755 -- "$src" /usr/local/bin/cmx-install
+    elif [[ ! -f "$src" ]]; then curl -fsSL "$GITLAB/$PROJECT/-/raw/main/install.sh" -o /usr/local/bin/cmx-install && chmod 755 /usr/local/bin/cmx-install; fi
+    keyfile="$(LC_ALL=C awk '{sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]*/, ""); $0=tolower($0); gsub(/[[:space:]]+/, "-"); gsub(/[^a-z0-9_-]/, ""); print}' <<< "$pub_key")"
+    echo
+    echo "${bold}Durchgang 1 fertig.${off} Diese Sitzung OFFEN LASSEN und auf dem Mac in einem NEUEN Terminal anmelden:"
+    echo "  ${green}ssh -i ~/.ssh/${keyfile:-id_ed25519} $boot_user@$ip${off}"
+    echo "Dort ausführen:  ${red}sudo cmx-install${off}"
+    echo "Erst dann werden root-, Passwort- und fremde SSH-Anmeldungen gesperrt; danach geht die Installation weiter."
+    exit 0
+  fi
+
+  # ---- Durchgang 2: SSH sperren (Snippet 6069770, --secure) ----
+  step "Zugang absichern (2/2)"
+  boot_user="$(cat "$BOOT_STATE")"
+  [[ "${SUDO_USER:-}" == "$boot_user" && "$boot_user" != root ]] \
+    || die "Bitte per SSH als $boot_user neu anmelden und dort »sudo cmx-install« ausführen."
+  # sudo entfernt SSH_CONNECTION: aus der Umgebung der aufrufenden Shell lesen
+  client_ip=""; pp=$PPID
+  for ((i=0; i<8 && pp>1; i++)); do
+    if [[ -r "/proc/$pp/environ" ]]; then
+      v="$(tr '\0' '\n' < "/proc/$pp/environ" | sed -n 's/^SSH_CONNECTION=//p' | head -n1)"
+      [[ -n "$v" ]] && { client_ip="${v%% *}"; break; }
+    fi
+    pp="$(awk '{print $4}' "/proc/$pp/stat" 2>/dev/null || echo 1)"
+  done
+  [[ -n "$client_ip" ]] || die "SSH-Sitzung nicht nachweisbar. Bitte direkt per SSH als $boot_user anmelden."
+  ok "SSH-Sitzung als $boot_user erkannt (von $client_ip)"
+  echo "ACHTUNG: root-SSH, Passwort-SSH und SSH für alle anderen Benutzer werden gesperrt."
+  confirm "Diese Sitzung wurde mit deinem SSH-Key geöffnet – jetzt absichern?" || die "Abgebrochen, nichts verändert."
+  mkdir -p /run/sshd /etc/ssh/sshd_config.d
+  sshd_bin="$(command -v sshd || echo /usr/sbin/sshd)"
+  "$sshd_bin" -t
+  printf '# CMX: SSH nur mit Schlüssel und nur für %s\nPermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAllowUsers %s\n' \
+    "$boot_user" "$boot_user" > "$BOOT_SSHD"
+  chmod 644 "$BOOT_SSHD"
+  "$sshd_bin" -t || { rm -f "$BOOT_SSHD"; die "SSH-Konfiguration ungültig, zurückgesetzt."; }
+  eff="$("$sshd_bin" -T -C "user=$boot_user,host=localhost,addr=$client_ip")"
+  for want in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'pubkeyauthentication yes' "allowusers $boot_user"; do
+    grep -Fxq "$want" <<< "$eff" || { rm -f "$BOOT_SSHD"; die "Wirksame SSH-Regel fehlt: $want – zurückgesetzt."; }
+  done
+  systemctl reload ssh.service 2>/dev/null || systemctl reload sshd 2>/dev/null \
+    || { rm -f "$BOOT_SSHD"; systemctl reload ssh.service 2>/dev/null || true; die "SSH-Reload fehlgeschlagen, zurückgesetzt."; }
+  ok "SSH: nur noch $boot_user mit Schlüssel"
+  for u in root ubuntu; do
+    if id "$u" >/dev/null 2>&1 && [[ "$u" != "$boot_user" ]]; then passwd -l "$u" >/dev/null && ok "Passwort von $u gesperrt"; fi
+  done
+  warn "Diese Sitzung offen lassen und in einem weiteren Terminal die Anmeldung als $boot_user nochmals testen."
+fi
 
 fresh=1; [[ -f "$DIR/deploy/.env" ]] && fresh=0
 if [[ $fresh -eq 1 ]]; then
@@ -237,8 +364,22 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_OIDC_ISSUER "https://$login"
   set_env .env CMX_OIDC_CLIENT_ID cmx-one
   set_env .env CMX_ORBSTACK 0
-  set_env .env CMX_OLLAMA 0
-  set_env .env CMX_TERMIX 0
+  # Kundenstandard: alle Dienste (deploy/services) unter <dienst>.<Basisdomain>, dazu Terminal und KI
+  base="${domain#*.}"; [[ "$base" == *.* ]] || base="$domain"
+  set_env .env CMX_BASE_DOMAIN "$base"
+  # Betreiber-Adresse (ausserhalb dieses Servers): erhält die Übersicht nach der Einrichtung, nie Passwörter
+  op="${CMX_OPERATOR_EMAIL:-}"
+  if [[ -z "$op" && "$YES" != "1" ]]; then ask "Betreiber-E-Mail für die Übersicht (bei einem anderen Anbieter, leer = keine)" ""; op="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; fi
+  [[ -z "$op" || "$op" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || { warn "Ungültige E-Mail – keine Übersicht"; op=""; }
+  set_env .env CMX_OPERATOR_EMAIL "$op"
+  # öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…), siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md
+  rec="${CMX_RECOVERY_RECIPIENTS:-}"
+  if [[ -z "$rec" && "$YES" != "1" ]]; then ask "Öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…, leer = Instanzschlüssel selbst sichern)" ""; rec="$REPLY"; fi
+  [[ -z "$rec" || "$rec" =~ ^(age1[0-9a-z]+[[:space:]]*)+$ ]] || { warn "Kein gültiger age-Schlüssel – wird nicht verwendet"; rec=""; }
+  set_env .env CMX_RECOVERY_RECIPIENTS "\"$rec\""
+  set_env .env CMX_OLLAMA 1
+  set_env .env CMX_TERMIX 1
+  set_env .env CMX_TERMIX_HOST "term.$base"
   chmod 600 .env
   ok "deploy/.env angelegt"
 fi
@@ -266,6 +407,16 @@ if [[ "$YES" != "1" ]]; then
   ok "Administrator ist in der Gruppe cmx_admin"
 else
   warn "Danach ausführen: $DIR/deploy/cmx.sh pocket-setup"
+fi
+
+# ---------------------------------------------------------------------------------------------------------
+step "Dienste einrichten (Überwachung, Updates, Sicherheit, Video, Signage, Mail)"
+b="$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env)"
+echo "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen (am einfachsten: ${bold}*.$b${off})."
+if [[ "$YES" != "1" ]] && confirm "DNS eingerichtet – Dienste jetzt installieren?"; then
+  services/setup.sh && ok "Dienste eingerichtet und in Uptime Kuma überwacht" || warn "Dienste unvollständig – später erneut: $DIR/deploy/services/setup.sh"
+else
+  warn "Danach ausführen: $DIR/deploy/services/setup.sh"
 fi
 
 # ---------------------------------------------------------------------------------------------------------

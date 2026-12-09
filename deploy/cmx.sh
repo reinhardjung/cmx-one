@@ -10,7 +10,9 @@
 #   backup            Datenbank (pg_dump) + Dateiablage sichern, alte Sicherungen nach CMX_BACKUP_KEEP_DAYS löschen
 #   restore <datei>   Sicherung zurückspielen (überschreibt Datenbank und Dateiablage, mit Rückfrage)
 #   pocket-setup      (CMX_POCKETID=1) Gruppen + OIDC-Client in Pocket ID anlegen/abgleichen, Client-Secret
-#                     speichern; leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen
+#                     speichern; Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen
+#   admin-sync        (CMX_POCKETID=1) nur Pocket-ID-Administratoren → Admin-Gruppe (nächtlich per systemd-Timer;
+#                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
 #   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
@@ -51,6 +53,11 @@ compose() {
     if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.kopia.pocketid.yaml); fi
     if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.kopia.rustdesk.yaml); fi
   fi
+  # Phase 7: Zusatzdienste der Installation (deploy/services/<name>), Liste in CMX_SERVICES, z. B. "gate uptime beszel"
+  local svc
+  for svc in ${CMX_SERVICES:-}; do
+    [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
+  done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
   if [[ -n "${CMX_PROXY_NETWORK:-}" ]]; then files+=(-f compose.proxy.yaml); fi
@@ -242,6 +249,11 @@ case "${1:-}" in
     # RustDesk: Serverschlüssel (id_ed25519) – ohne ihn müssten alle Clients den neuen öffentlichen Schlüssel erhalten
     if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then tar_volume_out "$(rustdesk_volume)" > "$tmp/rustdesk.tar"; fi
     version > "$tmp/VERSION"
+    # Instanzschlüssel nur verschlüsselt für den Betreiber (age), nie im Klartext in der Sicherung
+    [[ -s secrets/instance_key.age ]] && cp secrets/instance_key.age "$tmp/instance_key.age"
+    # Zusatzdienste (deploy/services): frischer Export, sonst der letzte vorhandene
+    if [[ -x services/export.sh && -n "${CMX_SERVICES:-}" ]]; then services/export.sh >/dev/null 2>&1 || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert" >&2; fi
+    [[ -d backups/services ]] && cp -a backups/services "$tmp/services"
     tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
     chmod 600 "$dir/cmx-$ts.tar.gz"
     find "$dir" -name 'cmx-*.tar.gz' -mtime "+${CMX_BACKUP_KEEP_DAYS:-14}" -delete
@@ -271,6 +283,8 @@ case "${1:-}" in
       tar_volume_in "$(rustdesk_volume)" < "$tmp/rustdesk.tar"
       compose start rustdesk-hbbs rustdesk-hbbr
     fi
+    # Zusatzdienste (deploy/services) aus dem mitgesicherten Export
+    if [[ -f "$tmp/services/SHA256SUMS" && -x services/export.sh ]]; then services/export.sh restore "$tmp/services"; fi
     compose start app
     echo "Wiederhergestellt aus $file"
     ;;
@@ -283,15 +297,19 @@ case "${1:-}" in
     load_env
     [[ "${CMX_KOPIA:-0}" == "1" ]] || { echo "Kopia ist aus: CMX_KOPIA=1 in deploy/.env setzen." >&2; exit 1; }
     which="${2:?Lauf-ID oder latest angeben (Liste: deploy/cmx.sh kopia-runs)}"
-    read -rp "Datenbank, Dateiablage$([[ "${CMX_POCKETID:-0}" == "1" ]] && echo ", Pocket ID")$([[ "${CMX_RUSTDESK:-0}" == "1" ]] && echo ", RustDesk-Schlüssel") werden aus Kopia-Lauf '$which' ersetzt. Fortfahren? (ja/nein) " ok
+    read -rp "Datenbank, Dateiablage$([[ "${CMX_POCKETID:-0}" == "1" ]] && echo ", Pocket ID")$([[ "${CMX_RUSTDESK:-0}" == "1" ]] && echo ", RustDesk-Schlüssel")$([[ -n "${CMX_SERVICES:-}" ]] && echo ", Zusatzdienste") werden aus Kopia-Lauf '$which' ersetzt. Fortfahren? (ja/nein) " ok
     [[ "$ok" == "ja" ]] || exit 1
     stopped=(app backup)
     if [[ "${CMX_POCKETID:-0}" == "1" ]]; then stopped+=(pocket-id); fi
     if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then stopped+=(rustdesk-hbbs rustdesk-hbbr); fi
     compose stop "${stopped[@]}"
     status=0
+    rm -rf backups/restore-services; mkdir -p backups/restore-services; chmod 700 backups/restore-services
     compose run --rm --no-deps -T backup-restore node dist/backup-worker.js restore "$which" || status=$?
     compose start "${stopped[@]}"
+    # Zusatzdienste (deploy/services) aus dem mitgesicherten Export einspielen
+    if [[ $status -eq 0 && -f backups/restore-services/SHA256SUMS ]]; then services/export.sh restore backups/restore-services || status=$?; fi
+    rm -rf backups/restore-services
     [[ $status -eq 0 ]] && echo "Wiederherstellung abgeschlossen." || { echo "Wiederherstellung fehlgeschlagen (Code $status)." >&2; exit $status; }
     ;;
   pocket-setup)
@@ -313,9 +331,24 @@ case "${1:-}" in
     printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
       --client-id "${CMX_OIDC_CLIENT_ID:?CMX_OIDC_CLIENT_ID fehlt}" \
       --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin},${CMX_OIDC_GROUP_MEMBER:-cmx_member},${CMX_OIDC_GROUP_READONLY:-cmx_readonly}" \
-      --create-groups --bootstrap-admins --branding ../assets/branding
+      --create-groups --bootstrap-admins --sync-admins --branding ../assets/branding
     chmod 600 secrets/oidc_client_secret
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
+    ;;
+  admin-sync)
+    load_env
+    [[ "${CMX_POCKETID:-0}" == "1" ]] || { echo "Nur mit Pocket ID im Stack (CMX_POCKETID=1)." >&2; exit 1; }
+    pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}"
+    key="$(openssl rand -hex 32)"
+    close_api() {
+      CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+      code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+      [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+    }
+    trap close_api EXIT
+    CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
+      --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --admins-only
     ;;
   termix-setup)
     load_env

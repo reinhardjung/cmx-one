@@ -3523,7 +3523,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
         const st = db.controls.servicesDown ? 'unavailable' : 'simulated';
-        return INTEGRATION_SERVICES.map((i) => ({ ...i, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle – Integration folgt in Phase 6' }));
+        return INTEGRATION_SERVICES.map((i) => ({ ...i, url: null, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle (Vorschau ohne Server)' }));
       },
     },
     /* 8.3 Wetter (Frontend Edition): Ort echt gespeichert, Vorhersage simuliert – keine Verbindung nach aussen */

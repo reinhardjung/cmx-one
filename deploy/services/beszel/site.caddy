@@ -1,0 +1,21 @@
+# Nach der Schranke (nur cmx_admin) meldet Caddy den Beszel-Administrator per vertrautem Kopf an.
+{$CMX_BESZEL_HOST} {
+	encode zstd gzip
+	header -Server
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+	handle {
+		forward_auth gate:4180 {
+			uri /oauth2/auth
+			@unauth status 401
+			handle_response @unauth {
+				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+			}
+		}
+		reverse_proxy beszel:8090 {
+			header_up X-CMX-Beszel-User {$CMX_ADMIN_EMAIL}
+		}
+	}
+}

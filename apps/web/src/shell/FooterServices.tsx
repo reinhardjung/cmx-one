@@ -1,17 +1,36 @@
 import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type SystemStatus } from '@cmx/contracts';
-import { Activity, Button, Download, Gauge, Hexagon, IconButton, Network, RefreshCw, Server, Shield, Terminal, TrendingUp, Dialog, SimulatedBadge, StatusChip, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 
-const ICONS: Record<string, LucideIcon> = { uptime: Activity, servers: Server, patch: Download, terminal: Terminal, security: Shield, ai: Hexagon, network: Network, search: TrendingUp };
+const ICONS: Record<string, LucideIcon> = {
+  uptime: Activity,
+  servers: Server,
+  patch: Download,
+  security: Shield,
+  devices: Laptop,
+  terminal: Terminal,
+  meet: Video,
+  video: Cctv,
+  display: MonitorPlay,
+  mail: Mail,
+};
+const SERVICE_DOT: Record<ExternalServiceStatus['state'], string> = { connected: 'bg-[var(--success)]', unavailable: 'bg-[var(--danger)]', simulated: 'bg-[var(--muted)]' };
+const SERVICE_TEXT: Record<ExternalServiceStatus['state'], string> = { connected: 'erreichbar', unavailable: 'nicht erreichbar', simulated: 'simuliert' };
 
-/** Footer-Symbole externer Dienste. Bis Phase 6 ausschliesslich simulierte Schnittstellen – klar gekennzeichnet. */
+/**
+ * Footer-Symbole der eingerichteten Dienste (deploy/services). Klick öffnet die Oberfläche des Dienstes in einem neuen Tab;
+ * der Punkt zeigt die Erreichbarkeit. Ohne Adresse (Vorschau ohne Server) zeigt ein Dialog die simulierte Schnittstelle.
+ */
 export function FooterServices() {
   const { api } = useApp();
   const [items, setItems] = useState<ExternalServiceStatus[]>([]);
   const [sel, setSel] = useState<ExternalServiceStatus | null>(null);
   useEffect(() => {
-    api.integrations.status().then(setItems, () => setItems([]));
+    const load = () => api.integrations.status().then(setItems, () => setItems([]));
+    void load();
+    const t = setInterval(() => !document.hidden && void load(), REFRESH_MS);
+    return () => clearInterval(t);
   }, [api]);
   return (
     <>
@@ -19,18 +38,23 @@ export function FooterServices() {
         <SystemStatusButton />
         {items.map((s) => {
           const Icon = ICONS[s.key] ?? Activity;
-          return <IconButton key={s.key} icon={Icon} label={`${s.label} (${s.integration})`} size="sm" onPress={() => setSel(s)} />;
+          const open = () => (s.url ? window.open(s.url, '_blank', 'noopener,noreferrer') : setSel(s));
+          return (
+            <span key={s.key} className="relative inline-flex" data-testid={`footer-service-${s.key}`} data-state={s.state}>
+              <IconButton icon={Icon} label={`${s.integration} – ${s.label} (${SERVICE_TEXT[s.state]})`} size="sm" onPress={open} />
+              <span className={`pointer-events-none absolute top-1 right-1 size-1.5 rounded-full ring-2 ring-[var(--cmx-chrome)] ${SERVICE_DOT[s.state]}`} aria-hidden />
+            </span>
+          );
         })}
       </div>
-      <Dialog open={!!sel} onClose={() => setSel(null)} title={sel?.label ?? ''} size="sm" testId="service-dialog">
+      <Dialog open={!!sel} onClose={() => setSel(null)} title={sel?.integration ?? ''} size="sm" testId="service-dialog">
         {sel ? (
           <div className="space-y-3 text-sm">
             <p>
-              Vorgesehene Integration: <strong>{sel.integration}</strong>
+              {sel.label}: <strong>{sel.integration}</strong>
             </p>
             {sel.state === 'unavailable' ? <StatusChip tone="danger">Nicht erreichbar</StatusChip> : <SimulatedBadge />}
             <p className="text-[var(--muted)]">{sel.detail}</p>
-            <p className="text-xs text-[var(--muted)]">Die konkrete Zuordnung dieses Symbols ist vorläufig (siehe docs/phase-0/00-analyse.md, offene Punkte).</p>
           </div>
         ) : null}
       </Dialog>

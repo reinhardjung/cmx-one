@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Daten der Zusatzdienste (deploy/services) für die Sicherung bereitstellen – als root aus deploy/:
+#   services/export.sh            → backups/services/ (atomar ersetzt), danach von cmx.sh backup und Kopia gesichert
+#   services/export.sh restore <verzeichnis>   → Dienste aus einem Export wiederherstellen (überschreibt deren Daten)
+# Datenbanken als Abzug (pg_dump/mysqldump), SQLite-/RocksDB-Daten bei kurz angehaltenem Dienst, Zugänge (secrets/)
+# nur verschlüsselt für den Betreiber (age, CMX_RECOVERY_RECIPIENTS). Nicht gesichert: Frigate-Aufnahmen,
+# Wazuh-Indexer-Ereignisse (gross, bauen sich neu auf). Siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ./.env
+P=cmx-one
+OUT=backups/services
+SERVICES=" ${CMX_SERVICES:-} "
+has() { [[ "$SERVICES" == *" $1 "* ]]; }
+running() { docker ps --format '{{.Names}}' | grep -qx "$P-$1-1"; }
+vol_tar() {  # vol_tar <volume> <datei> [ausschluss …]
+  local v="${P}_$1" f="$2" ex=(); shift 2
+  for x in "$@"; do ex+=(--exclude="$x"); done
+  docker volume inspect "$v" >/dev/null 2>&1 || { echo "  – Volume $v fehlt"; return 0; }
+  docker run --rm -v "$v:/v:ro" -v "$PWD/$TMP:/o" alpine:3.20 tar -C /v "${ex[@]}" -czf "/o/$f" . </dev/null
+}
+paused() {  # paused <container> <befehl …>: Dienst kurz anhalten (konsistente Dateien), immer wieder starten
+  local c="$1"; shift
+  if running "$c"; then docker stop -t 20 "$P-$c-1" >/dev/null; fi
+  local rc=0; "$@" || rc=$?
+  docker start "$P-$c-1" >/dev/null 2>&1 || true
+  return $rc
+}
+
+export_all() {
+  TMP="$OUT.neu"; rm -rf "$TMP"; mkdir -p "$TMP"; chmod 700 "$TMP"
+  local n=0
+  if has patchmon && running patchmon-db; then
+    docker exec "$P-patchmon-db-1" pg_dump -U patchmon -d patchmon --format=custom </dev/null > "$TMP/patchmon.dump"
+    [[ -s "$TMP/patchmon.dump" ]] || { echo "✗ PatchMon-Abzug leer"; exit 1; }
+    n=$((n+1))
+  fi
+  if has fleet && running fleet-db; then
+    docker exec "$P-fleet-db-1" sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers fleet' </dev/null 2>/dev/null | gzip > "$TMP/fleet.sql.gz"
+    [[ "$(gunzip -c "$TMP/fleet.sql.gz" | grep -c '^CREATE TABLE' || true)" -gt 0 ]] || { echo "✗ FleetDM-Abzug leer"; exit 1; }
+    n=$((n+1))
+  fi
+  if has mail; then paused stalwart vol_tar stalwart_data stalwart.tgz; n=$((n+1)); fi
+  if has uptime; then paused uptime-kuma vol_tar uptime_data uptime-kuma.tgz; n=$((n+1)); fi
+  if has beszel; then paused beszel vol_tar beszel_data beszel.tgz; n=$((n+1)); fi
+  if has display; then paused screentinker vol_tar screentinker_data screentinker.tgz; n=$((n+1)); fi
+  if has video; then vol_tar frigate_config frigate-config.tgz; n=$((n+1)); fi
+  if has wazuh; then
+    vol_tar wazuh_etc wazuh-etc.tgz; vol_tar wazuh_api_configuration wazuh-api.tgz; n=$((n+1))
+  fi
+  if [[ "${CMX_TERMIX:-0}" == "1" ]]; then paused termix vol_tar termix_data termix.tgz; n=$((n+1)); fi
+  # Zugänge und Zertifikate nur verschlüsselt für den Betreiber
+  if [[ -n "${CMX_RECOVERY_RECIPIENTS:-}" ]] && command -v age >/dev/null; then
+    args=(); for r in $CMX_RECOVERY_RECIPIENTS; do args+=(-r "$r"); done
+    tar -C . -czf - secrets .env | age "${args[@]}" > "$TMP/secrets.tgz.age"
+  fi
+  ( cd "$TMP" && sha256sum * > SHA256SUMS )
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$TMP/EXPORTED_AT"
+  rm -rf "$OUT.alt"; [[ -d "$OUT" ]] && mv "$OUT" "$OUT.alt"; mv "$TMP" "$OUT"; rm -rf "$OUT.alt"
+  echo "✓ Dienste exportiert: $n ($(du -sh "$OUT" | cut -f1)) → $OUT"
+}
+
+restore_all() {
+  local D="${1:?Verzeichnis mit dem Export angeben}"
+  ( cd "$D" && sha256sum -c --quiet SHA256SUMS ) || { echo "✗ Prüfsummen stimmen nicht – abgebrochen"; exit 1; }
+  vol_in() {  # vol_in <volume> <datei>
+    local v="${P}_$1"; [[ -f "$D/$2" ]] || return 0
+    docker volume create "$v" >/dev/null
+    docker run --rm -v "$v:/v" -v "$(cd "$D" && pwd):/i:ro" alpine:3.20 sh -c "find /v -mindepth 1 -delete && tar -C /v -xzf /i/$2" </dev/null
+    echo "  ✓ $1"
+  }
+  echo "Dienste werden angehalten und aus $D wiederhergestellt …"
+  for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
+  vol_in stalwart_data stalwart.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
+  vol_in screentinker_data screentinker.tgz; vol_in frigate_config frigate-config.tgz
+  vol_in wazuh_etc wazuh-etc.tgz; vol_in wazuh_api_configuration wazuh-api.tgz; vol_in termix_data termix.tgz
+  if [[ -f "$D/patchmon.dump" ]] && running patchmon-db; then
+    docker exec -i "$P-patchmon-db-1" pg_restore -U patchmon -d patchmon --clean --if-exists --no-owner < "$D/patchmon.dump" && echo "  ✓ patchmon"
+  fi
+  if [[ -f "$D/fleet.sql.gz" ]] && running fleet-db; then
+    gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null && echo "  ✓ fleet"
+  fi
+  for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
+  echo "Fertig. secrets.tgz.age (falls vorhanden) entschlüsselt der Betreiber auf dem Mac – siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md."
+}
+
+case "${1:-export}" in
+  export) export_all ;;
+  restore) shift; restore_all "$@" ;;
+  *) echo "export | restore <verzeichnis>" >&2; exit 2 ;;
+esac

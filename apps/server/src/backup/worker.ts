@@ -20,6 +20,8 @@ export interface BackupEnv {
   storageDir: string;
   pocketIdDir: string | null;
   rustdeskDir: string | null;
+  /** Export der Zusatzdienste (deploy/services/export.sh); null/fehlend = keiner */
+  servicesDir?: string | null;
   /** Datenbankverbindung für pg_dump/pg_restore */
   databaseUrl: string;
   /** Nur Tests: lokales Kopia-Dateisystem-Repository statt S3 */
@@ -238,6 +240,8 @@ async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): 
   }
   // 4. RustDesk-Serverschlüssel
   if (await exists(env.rustdeskDir)) sources.push({ source: 'rustdesk', path: env.rustdeskDir! });
+  // 5. Zusatzdienste: fertiger Export (Datenbank-Abzüge, Volumes, Zugänge verschlüsselt für den Betreiber)
+  if ((await exists(env.servicesDir ?? null)) && (await exists(join(env.servicesDir!, 'SHA256SUMS')))) sources.push({ source: 'services', path: env.servicesDir! });
 
   let size = 0;
   let files = 0;
@@ -364,7 +368,7 @@ export async function requestTick(env: BackupEnv, db: Db, keys: KeyRing): Promis
 }
 
 /* ------------------------------------------------------------------ Wiederherstellung (nur über deploy/cmx.sh) */
-export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | null }, db: Db, keys: KeyRing, which: string, log: (m: string) => void): Promise<void> {
+export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | null; servicesTarget?: string | null }, db: Db, keys: KeyRing, which: string, log: (m: string) => void): Promise<void> {
   const s = await loadBackupSettings(db);
   const k = kopia(env, s, keys);
   if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
@@ -416,7 +420,15 @@ export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | nu
     log('RustDesk-Schlüssel werden ersetzt …');
     await replace(join(target, 'rustdesk'), env.rustdeskDir!);
   }
-  const skipped = snaps.filter((x) => (x.source === 'pocket-id' && !hasPocket) || (x.source === 'rustdesk' && !hasRustdesk)).map((x) => x.source);
+  // Zusatzdienste: Export nur bereitstellen; eingespielt wird er auf dem Host (deploy/services/export.sh restore)
+  const hasServices = await exists(env.servicesTarget ?? null);
+  if (hasServices && snaps.some((x) => x.source === 'services')) {
+    log('Export der Zusatzdienste wird bereitgestellt …');
+    await replace(join(target, 'services'), env.servicesTarget!);
+  }
+  const skipped = snaps
+    .filter((x) => (x.source === 'pocket-id' && !hasPocket) || (x.source === 'rustdesk' && !hasRustdesk) || (x.source === 'services' && !hasServices))
+    .map((x) => x.source);
   if (skipped.length) log(`Nicht übernommen (auf diesem Server nicht eingerichtet): ${skipped.join(', ')}`);
   await rm(target, { recursive: true, force: true });
   // Katalog der wiederhergestellten Datenbank um die Snapshots ergänzen, die nach dem Dump entstanden

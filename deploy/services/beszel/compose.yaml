@@ -1,0 +1,44 @@
+# Beszel: Auslastung der Server. Hub mit Anmeldung über die Schranke (vertrauter Kopf von Caddy), Agent auf dem
+# eigenen Server (Host-Netz, nur Unix-Socket, Docker nur lesend). CMX liest mit dem Lesebenutzer (CMX_BESZEL_*).
+services:
+  beszel:
+    image: henrygd/beszel:0.21.1
+    restart: unless-stopped
+    env_file: secrets/beszel.env
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+      APP_URL: https://${CMX_BESZEL_HOST}
+      USER_CREATION: "false"
+      TRUSTED_AUTH_HEADER: X-CMX-Beszel-User
+      TRUSTED_PROXY_IPS: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    volumes:
+      - beszel_data:/beszel_data
+      - beszel_socket:/beszel_socket
+    networks: [internal]
+  beszel-agent:
+    image: henrygd/beszel-agent:0.21.1
+    restart: unless-stopped
+    network_mode: host
+    env_file: secrets/beszel-agent.env
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+      LISTEN: /beszel_socket/beszel.sock
+      DATA_DIR: /var/lib/beszel-agent
+    volumes:
+      - beszel_agent_data:/var/lib/beszel-agent
+      - beszel_socket:/beszel_socket
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  app:
+    secrets: [beszel_readonly_password]
+  web:
+    environment:
+      CMX_BESZEL_HOST: ${CMX_BESZEL_HOST:?CMX_BESZEL_HOST fehlt}
+      CMX_ADMIN_EMAIL: ${CMX_ADMIN_EMAIL:-}
+    volumes:
+      - ./services/beszel/site.caddy:/etc/caddy/sites/10-beszel.caddy:ro
+volumes:
+  beszel_data:
+  beszel_socket:
+  beszel_agent_data:
+secrets:
+  beszel_readonly_password: { file: ./secrets/beszel_readonly_password }

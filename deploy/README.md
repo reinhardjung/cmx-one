@@ -13,6 +13,14 @@ Server legen: App (z. B. `one.beispiel.ch`) und Anmeldung (z. B. `login.beispiel
 curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 ```
 
+**Zugang zuerst, in zwei Durchgängen:** Auf einem frischen Server (Anmeldung wie geliefert, root oder ubuntu mit
+Passwort) fragt `install.sh` zuerst Hostname und Zeitzone, legt einen eigenen Benutzer (Vorgabe `cloudmeister`) mit
+deinem öffentlichen SSH-Schlüssel und sudo an und endet mit dem Befehl für die neue Anmeldung. In einem **neuen**
+Terminal per Schlüssel als dieser Benutzer anmelden und `sudo cmx-install` ausführen: Erst dann werden root-,
+Passwort- und alle anderen SSH-Anmeldungen gesperrt (`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`),
+die Passwörter von root und ubuntu gesperrt, und die Installation läuft weiter. Die erste Sitzung bis zum Ende offen
+lassen. Überspringen für automatisierte Bereitstellung: `CMX_YES=1` oder `CMX_SKIP_BOOTSTRAP=1`.
+
 `install.sh` prüft System, Ports und DNS, härtet den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443,
 SSH nur mit Schlüssel falls einer hinterlegt ist, Swap bei wenig RAM), installiert Docker aus der offiziellen Quelle,
 holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX One im Release-Betrieb mit Pocket ID und
@@ -20,6 +28,31 @@ TLS durch Caddy. Danach führt es durch die Anlage des ersten Administrators (Pa
 richtet die tägliche Sicherung ein (`/etc/cron.d/cmx-one`) und zeigt den Instanzschlüssel zum Sichern an.
 Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Ohne Rückfragen:
 `CMX_DOMAIN=… CMX_LOGIN_DOMAIN=… CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`).
+
+## Zusatzdienste (deploy/services, Kundenstandard)
+
+Jede Installation bekommt dieselben Dienste unter `<dienst>.<Basisdomain>` (DNS am einfachsten als `*.<Basisdomain>`),
+der eigene Server ist jeweils eingebunden und alle Dienste werden in Uptime Kuma überwacht. `install.sh` richtet sie nach
+dem ersten Administrator ein; sonst als root aus `deploy/`: `services/setup.sh` (wiederholbar, Secrets nur unter
+`deploy/secrets/`, nie ausgegeben). Auswahl über `CMX_SERVICES` in `deploy/.env`.
+
+| Dienst | Adresse | Anmeldung | eigener Server |
+|---|---|---|---|
+| Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` | – |
+| Uptime Kuma | `uptime.` | Schranke | Monitore aller Dienste |
+| Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf | Agent (Socket) |
+| PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin) | Agent per Auto-Enrollment |
+| Wazuh 4.14 | `secure.` | Schranke, danach Wazuh-Login `admin` (`secrets/wazuh/admin_password`) | Agent (Paket, gehalten); Agenten-Registrierung mit Passwort, Ports 1514/1515 |
+| MiroTalk SFU | `meet.` | Einladungslink aus CMX | – (Medien 40000–40100 UDP/TCP) |
+| Frigate | `video.` | Schranke | – (Kameras in der Oberfläche) |
+| ScreenTinker | `display.` | eigenes Konto (Admin-E-Mail, `secrets/screentinker_admin_password`); Registrierung geschlossen | – |
+| Stalwart 0.13 | `mail.` | eigenes Konto (`secrets/stalwart_admin_password`) | – (Zertifikat von Caddy, Ports 25/465/587/993/4190); Basisdomain mit DKIM und erstes Postfach `<Admin>@<Basisdomain>` (+ postmaster@, abuse@) automatisch, DNS-Vorgaben in `secrets/mail-dns-<Domain>.txt` |
+| FleetDM 4.89 | `fleet.` | eigenes Konto (Admin-E-Mail, `secrets/fleet_admin_password`) | fleetd (Paket aus `fleetctl package`) |
+| RustDesk | `remote.` | folgt | – |
+
+Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
+Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,
+Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niemand.
 
 ## Erstinstallation (manuell, aus dem Quellcode)
 
@@ -279,6 +312,13 @@ Migrationen laufen beim Start vorwärts und idempotent. Rückweg: vorherigen Com
 bei Schemaänderungen die Sicherung von vorher mit `restore` zurückspielen.
 
 ## Sicherung
+
+**Zusatzdienste (deploy/services):** `services/export.sh` legt täglich um 01:45 (`cmx-services-export.timer`) einen
+Export nach `backups/services/` (Datenbank-Abzüge von PatchMon und FleetDM; Stalwart, Uptime Kuma, Beszel,
+ScreenTinker und Termix bei kurz angehaltenem Dienst; Frigate- und Wazuh-Konfiguration; `secrets/` und `.env` nur
+verschlüsselt für den Betreiber). Nicht enthalten: Frigate-Aufnahmen, Ereignisse des Wazuh-Indexers. `cmx.sh backup`
+und Kopia sichern diesen Export mit; `cmx.sh restore` und `cmx.sh kopia-restore` spielen ihn wieder ein
+(`services/export.sh restore <verzeichnis>`).
 
 `deploy/cmx.sh backup` schreibt `backups/cmx-<zeit>.tar.gz` (pg_dump + Dateiablage + Version) und löscht
 Sicherungen älter als `CMX_BACKUP_KEEP_DAYS`. Täglich per Cron, z. B.:

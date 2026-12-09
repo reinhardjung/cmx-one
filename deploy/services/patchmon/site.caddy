@@ -1,0 +1,5 @@
+{$CMX_PATCHMON_HOST} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy patchmon:3000
+}

@@ -1,0 +1,21 @@
+# Snippet für geschützte Zusatzdienste: import cmx_gate <ziel:port>
+# /oauth2/* geht an oauth2-proxy (Anmeldung, Rückruf), alles andere erst nach erfolgreicher Prüfung ans Ziel.
+(cmx_gate) {
+	encode zstd gzip
+	header -Server
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+	handle {
+		forward_auth gate:4180 {
+			uri /oauth2/auth
+			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Groups
+			@unauth status 401
+			handle_response @unauth {
+				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+			}
+		}
+		reverse_proxy {args[0]}
+	}
+}

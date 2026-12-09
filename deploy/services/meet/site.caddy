@@ -1,0 +1,6 @@
+# MiroTalk ohne Schranke: Teilnehmende kommen über den Einladungslink aus CMX.
+{$CMX_MEET_HOST} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy mirotalk:3010
+}

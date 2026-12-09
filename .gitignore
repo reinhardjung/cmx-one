@@ -16,3 +16,5 @@ deploy/secrets/
 deploy/backups/
 .vscode/
 dist-preview/
+__pycache__/
+*.pyc

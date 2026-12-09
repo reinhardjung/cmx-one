@@ -13,7 +13,6 @@ import {
   currenciesFor,
   type CountryModule,
   ENTITY_LABEL,
-  INTEGRATION_SERVICES,
   LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT,
   normalizeLookupLabel,
   type ContactInput,
@@ -49,6 +48,7 @@ import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
 import { purgeRecord } from '../trash';
+import { footerServices } from '../platform/footer-services';
 import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -723,10 +723,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     });
   });
 
-  /* ------------------------------------------------------------ Externe Dienste (Phase 6) – ehrlich als nicht angebunden */
+  /* ------------------------------------------------------------ Footer: eingerichtete Dienste mit Adresse und Erreichbarkeit */
   r.get('/api/v1/integrations/status', async (req): Promise<ExternalServiceStatus[]> => {
     actorOf(req);
-    return INTEGRATION_SERVICES.map((s) => ({ ...s, state: 'unavailable', detail: 'Adapter noch nicht angebunden (Phase 6).' }));
+    return footerServices(config);
   });
 
 }

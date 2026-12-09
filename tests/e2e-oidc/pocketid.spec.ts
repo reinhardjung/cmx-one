@@ -37,7 +37,8 @@ test('Anmeldung über Pocket ID, Rücksprung, Rolle aus Gruppe; Abmeldung beende
   await signInViaPocketId(page);
   await expect(page.getByTestId('page-contacts')).toBeVisible();
   await expect(page).toHaveURL(/#\/contacts\?module=start$/);
-  await expect(page.getByText('Ada Test').first()).toBeVisible();
+  // Name und Rolle nur noch als Tooltip am Avatar (Entscheid 04.12.2026)
+  await expect(page.getByTestId('user-card').getByLabel(/Ada Test/)).toBeVisible();
   const session = await page.request.get('/api/v1/session');
   expect((await session.json()).user).toMatchObject({ role: 'admin', email: 'ada@example.invalid' });
   // Cookies: Sitzung HttpOnly, kein Token im Browser-Speicher

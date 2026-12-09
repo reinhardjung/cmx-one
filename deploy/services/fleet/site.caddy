@@ -1,0 +1,6 @@
+# FleetDM ohne Schranke (Agenten und eigene Anmeldung von Fleet)
+{$CMX_FLEET_HOST} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy fleet:8080
+}

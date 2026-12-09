@@ -7,6 +7,8 @@
 Der API-Schlüssel kommt über stdin (nie als Argument). Das Client-Secret landet ausschliesslich in
 deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch aktives Secret wird nicht rotiert.
 --bootstrap-admins: ist die erste Gruppe (Admin) leer, werden die Pocket-ID-Administratoren hinzugefügt.
+--sync-admins: jeden Pocket-ID-Administrator in die erste Gruppe aufnehmen (auch wenn sie nicht leer ist; niemand wird entfernt).
+--admins-only: nur den Abgleich der Administratoren, ohne Client (für den nächtlichen Timer, deploy/cmx.sh admin-sync).
 Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
 """
@@ -80,9 +82,12 @@ def main():
     ap.add_argument('--groups', default='', help='Gruppen Admin,Mitarbeit,Nur-lesen (Komma-Liste), die sich anmelden dürfen')
     ap.add_argument('--create-groups', action='store_true', help='fehlende Gruppen anlegen')
     ap.add_argument('--bootstrap-admins', action='store_true', help='leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen')
+    ap.add_argument('--sync-admins', action='store_true', help='alle Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen')
+    ap.add_argument('--admins-only', action='store_true', help='nur Administratoren abgleichen, keinen Client anlegen/ändern')
     ap.add_argument('--branding', default='', help='Ordner mit cmx-logo.png und pocket-id/anmeldung.png: Logo und Anmeldebild hochladen')
     ap.add_argument('--callback', default='', help='Redirect-URI (Standard: <origin>/auth/callback)')
     ap.add_argument('--logout-callback', default='', help='Abmelde-Weiterleitung (Standard: <origin>/)')
+    ap.add_argument('--launch', default='', help='Start-Adresse für „Meine Apps“ (Standard: <origin>/)')
     ap.add_argument('--no-backchannel', action='store_true', help='kein Back-Channel-Logout (Client ohne diese Schnittstelle)')
     ap.add_argument('--secret-file', default='', help='Datei für das Client-Secret (Standard: deploy/secrets/oidc_client_secret)')
     a = ap.parse_args()
@@ -108,13 +113,18 @@ def main():
     missing = [g for g in wanted if g not in groups]
     if missing:
         raise SystemExit('Gruppen fehlen in Pocket ID: ' + ', '.join(missing) + ' (oder --create-groups)')
+    if a.admins_only:
+        if not wanted:
+            raise SystemExit('--admins-only braucht --groups (erste Gruppe = Admin).')
+        sync_admins(api, wanted[0], groups[wanted[0]])
+        return
 
     # Client
     payload = {
         'name': a.name,
-        'callbackURLs': [a.callback or origin + '/auth/callback'],
+        'callbackURLs': [c.strip() for c in a.callback.split(',') if c.strip()] or [origin + '/auth/callback'],
         'logoutCallbackURLs': [a.logout_callback or origin + '/'],
-        'launchURL': origin + '/',
+        'launchURL': a.launch or origin + '/',
         'isPublic': False, 'pkceEnabled': True, 'skipConsent': True,
         'isGroupRestricted': bool(wanted),
     }
@@ -153,8 +163,25 @@ def main():
                 api('PUT', f'/users/{u["id"]}/user-groups', {'userGroupIds': sorted(set(current) | {groups[wanted[0]]})})
                 print(f'{u["username"]} → {wanted[0]}')
 
+    if a.sync_admins and wanted:
+        sync_admins(api, wanted[0], groups[wanted[0]])
+
     if a.branding:
         upload_branding(api, a.branding)
+
+
+def sync_admins(api, name, gid):
+    """Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen. Fügt nur hinzu, entfernt nie."""
+    members = {u['id'] for u in (api('GET', '/user-groups/' + gid).get('users') or [])}
+    added = 0
+    for u in api.all('/users'):
+        if not u.get('isAdmin') or u['username'].startswith('static-api-user') or u['id'] in members:
+            continue
+        current = [g['id'] for g in (api('GET', '/users/' + u['id']).get('userGroups') or [])]
+        api('PUT', f'/users/{u["id"]}/user-groups', {'userGroupIds': sorted(set(current) | {gid})})
+        print(f'{u["username"]} → {name}')
+        added += 1
+    print(f'Administratoren abgeglichen ({added} neu in {name}).')
 
 
 def upload_branding(api, folder):

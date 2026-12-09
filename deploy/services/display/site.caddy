@@ -1,0 +1,9 @@
+# ScreenTinker ohne Schranke (Bildschirme und eigene Anmeldung von ScreenTinker).
+{$CMX_DISPLAY_HOST} {
+	encode zstd gzip
+	header -Server
+	# Registrierung von aussen gesperrt (zusätzlich zu DISABLE_REGISTRATION); CMX legt das Konto intern an
+	@register path /api/auth/register* /register*
+	respond @register "Registrierung geschlossen" 403
+	reverse_proxy screentinker:3001
+}

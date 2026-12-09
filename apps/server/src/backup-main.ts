@@ -28,6 +28,7 @@ async function main() {
     storageDir: e.CMX_BACKUP_STORAGE_DIR ?? '/data/storage',
     pocketIdDir: e.CMX_BACKUP_POCKETID_DIR ?? '/data/pocketid',
     rustdeskDir: e.CMX_BACKUP_RUSTDESK_DIR ?? '/data/rustdesk',
+    servicesDir: e.CMX_BACKUP_SERVICES_DIR ?? '/data/services',
     databaseUrl: config.databaseUrl,
     allowHttp: e.CMX_BACKUP_ALLOW_HTTP === '1',
     log: (m) => console.log(m),
@@ -42,7 +43,7 @@ async function main() {
   if (cmd === 'restore') {
     const which = process.argv[3] ?? '';
     if (!/^(latest|[0-9a-f-]{36})$/.test(which)) throw new Error('Lauf-ID oder „latest“ angeben.');
-    await restoreRun({ ...env, pocketIdTarget: e.CMX_BACKUP_POCKETID_DIR ?? '/data/pocketid' }, db, keys, which, (m) => console.log(m));
+    await restoreRun({ ...env, pocketIdTarget: e.CMX_BACKUP_POCKETID_DIR ?? '/data/pocketid', servicesTarget: e.CMX_BACKUP_SERVICES_RESTORE_DIR ?? '/data/services-restore' }, db, keys, which, (m) => console.log(m));
     await db.end();
     return;
   }

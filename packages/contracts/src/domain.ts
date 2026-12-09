@@ -1060,8 +1060,11 @@ export interface ExternalServiceStatus {
   key: string;
   label: string;
   integration: string;
+  /** connected = antwortet; unavailable = eingerichtet, aber nicht erreichbar; simulated = nur Vorschau-Adapter */
   state: 'simulated' | 'connected' | 'unavailable';
   detail: string;
+  /** Öffentliche Adresse der Oberfläche (https-Ursprung) oder null */
+  url: string | null;
 }
 
 export interface BackupSnapshot {

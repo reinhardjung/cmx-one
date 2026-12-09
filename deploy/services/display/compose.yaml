@@ -1,0 +1,20 @@
+# ScreenTinker (Digital Signage) unter display.<Domain>. Öffentlich, weil die Bildschirme den Server direkt erreichen.
+# Das erste Konto (Plattform-Administrator) legt services/setup.sh sofort an; CMX nutzt ein Token der Stufe „write“.
+services:
+  screentinker:
+    image: ghcr.io/screentinker/screentinker:latest
+    restart: unless-stopped
+    environment:
+      SELF_HOSTED: "true"
+      # Keine Selbstregistrierung; setup.sh öffnet sie nur kurz für das erste Konto (CMX_ST_REGISTRATION=open)
+      DISABLE_REGISTRATION: ${CMX_ST_DISABLE_REGISTRATION:-true}
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    volumes: [screentinker_data:/data]   # DATA_DIR=/data im Abbild (Datenbank, Uploads, Zertifikate)
+    networks: [internal]
+  web:
+    environment:
+      CMX_DISPLAY_HOST: ${CMX_DISPLAY_HOST:-display.invalid}
+    volumes:
+      - ./services/display/site.caddy:/etc/caddy/sites/10-display.caddy:ro
+volumes:
+  screentinker_data:

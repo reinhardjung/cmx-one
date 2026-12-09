@@ -1,0 +1,6 @@
+# Stalwart: Verwaltung, Webmail-Anbindung (JMAP), CalDAV/CardDAV; dazu Autoconfig/Autodiscover und MTA-STS der Basisdomain
+{$CMX_MAIL_HOST}, autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BASE_DOMAIN} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy stalwart:8080
+}

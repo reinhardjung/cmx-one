@@ -1,0 +1,24 @@
+# Stalwart (Mail, Kalender, Adressbuch) unter mail.<Domain>. Weboberfläche, JMAP, CalDAV/CardDAV über Caddy (ohne Schranke,
+# Stalwart meldet selbst an). SMTP/IMAP direkt; das Zertifikat für mail.<Domain> stammt von Caddy (nur lesend eingebunden).
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v0.13.4   # klassische Verwaltungs-API (/api/principal, /api/settings)
+    restart: unless-stopped
+    volumes:
+      - stalwart_data:/opt/stalwart
+      - caddy_data:/caddy:ro
+    ports:
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+      - "4190:4190"
+    networks: [internal]
+  web:
+    environment:
+      CMX_MAIL_HOST: ${CMX_MAIL_HOST:-mail.invalid}
+      CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
+    volumes:
+      - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
+volumes:
+  stalwart_data:

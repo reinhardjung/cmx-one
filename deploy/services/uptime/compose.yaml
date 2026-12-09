@@ -1,0 +1,22 @@
+# Uptime Kuma: Erreichbarkeit aller Dienste der Installation und der Kunden-Instanzen. Anmeldung über die
+# Schranke (cmx_gate); CMX liest intern /metrics mit API-Schlüssel (CMX_UPTIME_KUMA_*).
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.6
+    restart: unless-stopped
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+      UPTIME_KUMA_DB_TYPE: sqlite
+    volumes: [uptime_data:/app/data]
+    networks: [internal]
+  app:
+    secrets: [kuma_api_key]
+  web:
+    environment:
+      CMX_UPTIME_HOST: ${CMX_UPTIME_HOST:?CMX_UPTIME_HOST fehlt}
+    volumes:
+      - ./services/uptime/site.caddy:/etc/caddy/sites/10-uptime.caddy:ro
+volumes:
+  uptime_data:
+secrets:
+  kuma_api_key: { file: ./secrets/kuma_api_key }

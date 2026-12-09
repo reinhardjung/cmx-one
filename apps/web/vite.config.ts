@@ -1,6 +1,10 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { readFileSync } from 'node:fs';
+
+/** Eine Version für alles: die des Wurzelpakets (wie apps/server), nicht die des Arbeitsbereichs. */
+const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
 /**
  * Build-Modi
@@ -19,7 +23,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     define: {
       __CMX_ADAPTER__: JSON.stringify(adapter),
-      __CMX_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.1.0'),
+      __CMX_VERSION__: JSON.stringify(pkg.version),
     },
     server: {
       port: Number(process.env.CMX_WEB_PORT ?? 5173),
