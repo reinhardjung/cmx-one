@@ -38,17 +38,22 @@ dem ersten Administrator ein; sonst als root aus `deploy/`: `services/setup.sh` 
 
 | Dienst | Adresse | Anmeldung | eigener Server |
 |---|---|---|---|
-| Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` | – |
-| Uptime Kuma | `uptime.` | Schranke | Monitore aller Dienste |
-| Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf | Agent (Socket) |
-| PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin) | Agent per Auto-Enrollment |
-| Wazuh 4.14 | `secure.` | Schranke, danach Wazuh-Login `admin` (`secrets/wazuh/admin_password`) | Agent (Paket, gehalten); Agenten-Registrierung mit Passwort, Ports 1514/1515 |
-| MiroTalk SFU | `meet.` | Einladungslink aus CMX | – (Medien 40000–40100 UDP/TCP) |
+| Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` (E-Mail darf unverifiziert sein, Zugang regelt die Gruppe) | – |
+| Uptime Kuma | `uptime.` | Schranke (eigene Kuma-Anmeldung abgeschaltet) | Monitore aller Dienste in der Gruppe `<Basisdomain>` |
+| Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf; Spalte „System“ breit (CSS über Caddy) | Agent (Socket), Name `<Basisdomain> · ONE` |
+| PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin), `/login` leitet sofort weiter (`/login?local=1` = Formular) | Agent per Auto-Enrollment, Host-Gruppe `<Basisdomain>` |
+| Wazuh 4.14 | `secure.` | Schranke, danach automatisch als `admin` (Basic-Kopf aus `secrets/wazuh/web.env`) | Agent (Paket, gehalten), Agent-Gruppe `<Basisdomain>`; Agenten-Registrierung mit Passwort, Ports 1514/1515 |
+| MiroTalk SFU | `meet.` | Einladungslink aus CMX; Deutsch, Startseite nur Raum-Formular im CMX-Look; Verlassen beendet die Konferenz in CMX | – (Medien 40000–40100 UDP/TCP) |
 | Frigate | `video.` | Schranke | – (Kameras in der Oberfläche) |
 | ScreenTinker | `display.` | eigenes Konto (Admin-E-Mail, `secrets/screentinker_admin_password`); Registrierung geschlossen | – |
 | Stalwart 0.13 | `mail.` | eigenes Konto (`secrets/stalwart_admin_password`) | – (Zertifikat von Caddy, Ports 25/465/587/993/4190); Basisdomain mit DKIM und erstes Postfach `<Admin>@<Basisdomain>` (+ postmaster@, abuse@) automatisch, DNS-Vorgaben in `secrets/mail-dns-<Domain>.txt` |
-| FleetDM 4.89 | `fleet.` | eigenes Konto (Admin-E-Mail, `secrets/fleet_admin_password`) | fleetd (Paket aus `fleetctl package`) |
+| FleetDM 4.89 | `fleet.` | Schranke über `/cmx-sso` (Sitzung des Administrators, täglich erneuert: `cmx-fleet-token.timer`); Formular `/login?local=1` | fleetd (Paket aus `fleetctl package`) |
 | RustDesk | `remote.` | folgt | – |
+
+Gruppen: Server heissen überall `<Domain> · <Typ>` (eigener Server `<Basisdomain> · ONE`); die Domain ist die Gruppe in
+Uptime Kuma, PatchMon, Wazuh und der Ordner in Termix. Termix-Theme „CMX Blau“ (aus dem CMX-Plugin) ist Standard.
+Caddy enthält das Modul `replace-response` (Dockerfile), damit eigenes CSS und Anmelde-Skripte in Beszel, PatchMon,
+FleetDM und MiroTalk eingefügt werden.
 
 Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
 Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,

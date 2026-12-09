@@ -86,7 +86,9 @@ services:
         aliases: [wazuh.dashboard]
   web:
     # CMX_WAZUH_BASIC (admin:Passwort, Base64) für die automatische Anmeldung hinter der Schranke
-    env_file: secrets/wazuh/web.env
+    env_file:
+      - path: secrets/wazuh/web.env
+        required: false
     environment:
       CMX_WAZUH_HOST: ${CMX_WAZUH_HOST:-secure.invalid}
     volumes:
