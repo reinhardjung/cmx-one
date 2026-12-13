@@ -66,7 +66,7 @@ LOGO
 step() {
   local t="$*" i n=${#STEPS[@]} cur=0 bar=''
   for i in "${!STEPS[@]}"; do [[ "$t" == *"${STEPS[i]}"* ]] && { cur=$((i + 1)); break; }; done
-  echo "==> $t" >>"$LOG" 2>/dev/null || true
+  echo "==> $t" 2>/dev/null >>"$LOG" || true
   if [[ $FANCY != 1 ]]; then echo; echo "==> $t"; return; fi
   for ((i = 1; i <= n; i++)); do
     if ((i < cur)); then bar+="${green}●${off} "; elif ((i == cur)); then bar+="${yellow}◉${off} "; else bar+="${grey}·${off} "; fi
@@ -75,9 +75,9 @@ step() {
   printf '  %s %s%02d/%02d%s\n' "$bar" "$grey" "$cur" "$n" "$off"
   printf '  %s▍%s %s%s%s\n' "$violet" "$off" "$bold" "$t" "$off"
 }
-ok()   { echo "✓ $*" >>"$LOG" 2>/dev/null || true; echo "    ${green}●${off} $*"; }
-warn() { echo "! $*" >>"$LOG" 2>/dev/null || true; echo "    ${yellow}●${off} $*"; }
-die()  { cursor_on; echo "✗ $*" >>"$LOG" 2>/dev/null || true; echo "    ${red}✗ $*${off}" >&2; [[ -s "$LOG" ]] && echo "    ${grey}Protokoll: $LOG${off}" >&2; exit 1; }
+ok()   { echo "✓ $*" 2>/dev/null >>"$LOG" || true; echo "    ${green}●${off} $*"; }
+warn() { echo "! $*" 2>/dev/null >>"$LOG" || true; echo "    ${yellow}●${off} $*"; }
+die()  { cursor_on; echo "✗ $*" 2>/dev/null >>"$LOG" || true; echo "    ${red}✗ $*${off}" >&2; [[ -s "$LOG" ]] && echo "    ${grey}Protokoll: $LOG${off}" >&2; exit 1; }
 note() { echo "    ${grey}│${off} $*"; }
 
 # spin <beschriftung> <befehl …>: Befehl im Hintergrund, Ausgabe ins Protokoll; LED pulsiert, Spinner, Laufzeit und
@@ -212,6 +212,18 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
       warn "Das ist kein gültiger öffentlicher Schlüssel (er beginnt mit ssh-ed25519 …, nicht mit -----BEGIN). Bitte nochmals."
     done
   }
+  read_keyfile() {  # read_keyfile [vorgabe] → key_file ('' = Standard, sonst Pfad auf dem Rechner des Partners)
+    local def="${1:-}" v
+    while :; do
+      tty_read v "    ${cyan}?${off} Dateiname deines privaten Schlüssels auf deinem Rechner ${grey}[${def:-leer = Standard id_ed25519}]${off}: "
+      v="${v:-$def}"; v="${v%.pub}"
+      if [[ -z "$v" ]]; then key_file=''; return 0; fi
+      if [[ "$v" =~ ^[A-Za-z0-9._@~/+-]{1,200}$ ]]; then
+        [[ "$v" == */* ]] && key_file="$v" || key_file="~/.ssh/$v"; return 0
+      fi
+      warn "Nur den Dateinamen (z. B. cloudmeister) oder den Pfad (z. B. ~/.ssh/cloudmeister) angeben."
+    done
+  }
   add_key() {  # add_key <user> <schlüssel>
     local home_dir grp ak blob
     home_dir="$(getent passwd "$1" | cut -d: -f6)"; grp="$(id -gn "$1")"
@@ -246,6 +258,7 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
       die "Ungültiger Benutzername oder root ist nicht erlaubt."
     fi
     read_key
+    read_keyfile
     note "Benutzer ${bold}$boot_user${off} · Hostname ${bold}$new_host${off} · Zeitzone ${bold}$tz${off}"
     confirm "Jetzt einrichten?" || die "Abgebrochen. Keine Änderungen vorgenommen."
 
@@ -265,7 +278,7 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d; /# CMX PROMPT/{N;d;}' "$brc"
     printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$brc"
     chown "$boot_user:$grp" "$brc"
-    printf '%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
+    printf '%s\n%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" "$key_file" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
     # Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
     src="${BASH_SOURCE[0]:-}"
     if [[ -f "$src" && "$(readlink -f -- "$src")" != /usr/local/bin/cmx-install ]]; then install -m 755 -- "$src" /usr/local/bin/cmx-install
@@ -274,7 +287,7 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     step "Zugang absichern"
   fi
 
-  boot_user="$(sed -n 1p "$BOOT_STATE")"; boot_fp="$(sed -n 2p "$BOOT_STATE")"
+  boot_user="$(sed -n 1p "$BOOT_STATE")"; boot_fp="$(sed -n 2p "$BOOT_STATE")"; key_file="$(sed -n 3p "$BOOT_STATE")"
   ip="${ip:-$(public_ip)}"
 
   # Bereits per Schlüssel als dieser Benutzer hier (sudo cmx-install aus einer SSH-Sitzung)? Dann ist der Nachweis erbracht.
@@ -291,9 +304,18 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     # Nachweis: der Partner meldet sich in einem zweiten Terminal mit seinem Schlüssel an; erst dann wird gesperrt
     note "Jetzt prüfen wir, ob dein Schlüssel funktioniert – erst danach werden root und Passwörter gesperrt."
     note "Öffne auf deinem Rechner ein ${bold}zweites Terminal${off} und melde dich an:"
-    box "ssh $boot_user@$ip"
-    note "${grey}Liegt dein privater Schlüssel nicht unter ~/.ssh/id_ed25519 (bzw. im Schlüsselbund):${off}"
-    note "${grey}ssh -i ~/.ssh/<dateiname> $boot_user@$ip${off}"
+    show_login() {
+      local alias; alias="$(hostname -s 2>/dev/null || echo cmx)"
+      box "ssh ${key_file:+-i $key_file }$boot_user@$ip"
+      note "${grey}Dauerhaft bequemer – in ~/.ssh/config auf deinem Rechner eintragen, danach reicht »ssh $alias«:${off}"
+      note ""
+      note "  Host $alias"
+      note "    HostName $ip"
+      note "    User $boot_user"
+      if [[ -n "$key_file" ]]; then note "    IdentityFile $key_file"; note "    IdentitiesOnly yes"; fi
+      note ""
+    }
+    show_login
     note "Danach geht es hier von selbst weiter. ${grey}[n] anderen Schlüssel eingeben · [q] abbrechen${off}"
     t0=$(( $(date +%s) - 5 )); w0=$SECONDS; fr=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏); pulse=(214 220 226 220 214 208 202 208); i=0
     [[ $FANCY == 1 ]] && printf '\e[?25l'
@@ -310,9 +332,10 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
       case "$k" in
         n|N)
           cursor_on; printf '\r\e[2K'
-          read_key; add_key "$boot_user" "$pub_key"; boot_fp="$(key_fp "$pub_key")"
-          printf '%s\n%s\n' "$boot_user" "$boot_fp" > "$BOOT_STATE"
+          read_key; read_keyfile "$key_file"; add_key "$boot_user" "$pub_key"; boot_fp="$(key_fp "$pub_key")"
+          printf '%s\n%s\n%s\n' "$boot_user" "$boot_fp" "$key_file" > "$BOOT_STATE"
           ok "Neuer Schlüssel eingetragen – bitte im zweiten Terminal nochmals anmelden"
+          show_login
           [[ $FANCY == 1 ]] && printf '\e[?25l' ;;
         q|Q) cursor_on; echo; die "Abgebrochen – nichts gesperrt. Weiter mit »sudo cmx-install« oder dem Skript." ;;
       esac
