@@ -289,10 +289,11 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
 
   if ((proven == 0)); then
     # Nachweis: der Partner meldet sich in einem zweiten Terminal mit seinem Schlüssel an; erst dann wird gesperrt
-    keyfile="$(LC_ALL=C awk '{sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]*/, ""); $0=tolower($0); gsub(/[[:space:]]+/, "-"); gsub(/[^a-z0-9_-]/, ""); print}' <<< "${pub_key:-}")"
     note "Jetzt prüfen wir, ob dein Schlüssel funktioniert – erst danach werden root und Passwörter gesperrt."
     note "Öffne auf deinem Rechner ein ${bold}zweites Terminal${off} und melde dich an:"
-    box "ssh ${keyfile:+-i ~/.ssh/$keyfile }$boot_user@$ip"
+    box "ssh $boot_user@$ip"
+    note "${grey}Liegt dein privater Schlüssel nicht unter ~/.ssh/id_ed25519 (bzw. im Schlüsselbund):${off}"
+    note "${grey}ssh -i ~/.ssh/<dateiname> $boot_user@$ip${off}"
     note "Danach geht es hier von selbst weiter. ${grey}[n] anderen Schlüssel eingeben · [q] abbrechen${off}"
     t0=$(( $(date +%s) - 5 )); w0=$SECONDS; fr=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏); pulse=(214 220 226 220 214 208 202 208); i=0
     [[ $FANCY == 1 ]] && printf '\e[?25l'
