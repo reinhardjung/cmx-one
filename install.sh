@@ -29,23 +29,120 @@ DIR="${CMX_DIR:-/opt/cmx-one}"
 YES="${CMX_YES:-0}"
 
 # ---------------------------------------------------------------------------------------------------------
-bold=$'\e[1m'; green=$'\e[32m'; yellow=$'\e[33m'; red=$'\e[31m'; off=$'\e[0m'
-step() { echo; echo "${bold}==> $*${off}"; }
-ok()   { echo "${green}✓${off} $*"; }
-warn() { echo "${yellow}!${off} $*"; }
-die()  { echo "${red}✗ $*${off}" >&2; exit 1; }
+# Oberfläche: Logo, LED-Leiste der Schritte, Spinner mit Laufzeit und Live-Zeile aus dem Protokoll, Abschluss-Box.
+# Reines Bash mit 256 Farben (läuft in Terminal.app, iTerm, Windows Terminal). Ohne Terminal, mit NO_COLOR oder
+# CMX_PLAIN=1: schlichte Textausgabe. Alles, was Programme ausgeben, landet in $LOG.
+LOG=/var/log/cmx-install.log
+STEPS=("System prüfen" "Zugang" "Domains" "Grundhärtung" "Docker" "CMX One herunterladen" "Konfiguration" "Starten" "Administrator" "Dienste" "Instanzschlüssel")
+FANCY=0
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${CMX_PLAIN:-0}" != "1" && "${TERM:-dumb}" != "dumb" ]]; then FANCY=1; fi
+locale -a 2>/dev/null | grep -qix 'c.utf-\?8' && export LC_ALL=C.UTF-8
+if [[ $FANCY == 1 ]]; then
+  col() { printf '\e[38;5;%sm' "$1"; }
+  bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
+  green="$(col 42)"; yellow="$(col 214)"; red="$(col 203)"; cyan="$(col 45)"; violet="$(col 135)"; pink="$(col 205)"; grey="$(col 240)"
+else
+  bold=''; dim=''; off=''; green=''; yellow=''; red=''; cyan=''; violet=''; pink=''; grey=''
+fi
+cols() { local c; c="$(tput cols 2>/dev/null || echo 80)"; (( c > 40 )) || c=80; echo "$c"; }
+cursor_on() { [[ $FANCY == 1 ]] && printf '\e[?25h' || true; }
+trap cursor_on EXIT
+
+banner() {
+  if [[ $FANCY != 1 ]]; then echo "CMX One – Installation"; return; fi
+  local g=(51 45 39 99 135 171 205) i=0 l
+  echo
+  while IFS= read -r l; do printf '  %s%s%s\n' "$(col "${g[i]}")" "$l" "$off"; i=$((i + 1)); done <<'LOGO'
+ ██████ ███    ███ ██   ██      ██████  ███    ██ ███████
+██      ████  ████  ██ ██      ██    ██ ████   ██ ██
+██      ██ ████ ██   ███       ██    ██ ██ ██  ██ █████
+██      ██  ██  ██  ██ ██      ██    ██ ██  ██ ██ ██
+ ██████ ██      ██ ██   ██      ██████  ██   ████ ███████
+LOGO
+  printf '\n  %sServer-Installation%s %s· %s · %s%s\n' "$bold" "$off" "$grey" "$(hostname)" "$(date '+%d.%m.%Y %H:%M')" "$off"
+  printf '  %sProtokoll: %s%s\n' "$grey" "$LOG" "$off"
+}
+
+step() {
+  local t="$*" i n=${#STEPS[@]} cur=0 bar=''
+  for i in "${!STEPS[@]}"; do [[ "$t" == *"${STEPS[i]}"* ]] && { cur=$((i + 1)); break; }; done
+  echo "==> $t" >>"$LOG" 2>/dev/null || true
+  if [[ $FANCY != 1 ]]; then echo; echo "==> $t"; return; fi
+  for ((i = 1; i <= n; i++)); do
+    if ((i < cur)); then bar+="${green}●${off} "; elif ((i == cur)); then bar+="${yellow}◉${off} "; else bar+="${grey}·${off} "; fi
+  done
+  echo
+  printf '  %s %s%02d/%02d%s\n' "$bar" "$grey" "$cur" "$n" "$off"
+  printf '  %s▍%s %s%s%s\n' "$violet" "$off" "$bold" "$t" "$off"
+}
+ok()   { echo "✓ $*" >>"$LOG" 2>/dev/null || true; echo "    ${green}●${off} $*"; }
+warn() { echo "! $*" >>"$LOG" 2>/dev/null || true; echo "    ${yellow}●${off} $*"; }
+die()  { cursor_on; echo "✗ $*" >>"$LOG" 2>/dev/null || true; echo "    ${red}✗ $*${off}" >&2; [[ -s "$LOG" ]] && echo "    ${grey}Protokoll: $LOG${off}" >&2; exit 1; }
+note() { echo "    ${grey}│${off} $*"; }
+
+# spin <beschriftung> <befehl …>: Befehl im Hintergrund, Ausgabe ins Protokoll; LED pulsiert, Spinner, Laufzeit und
+# die letzte Protokollzeile laufen mit. Fehler: rote LED, letzte Protokollzeilen, Abbruch. Nur für Befehle ohne Eingabe.
+spin() {
+  local label="$1"; shift
+  local t0=$SECONDS rc=0 el mark
+  echo "--- $label" >>"$LOG"
+  mark=$(wc -l <"$LOG")
+  if [[ $FANCY != 1 ]]; then
+    echo "    … $label"
+    ("$@") >>"$LOG" 2>&1 </dev/null || rc=$?
+  else
+    ("$@") >>"$LOG" 2>&1 </dev/null &
+    local pid=$! i=0 last w
+    local fr=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) pulse=(214 220 226 220 214 208 202 208)
+    printf '\e[?25l'
+    while kill -0 "$pid" 2>/dev/null; do
+      el=$((SECONDS - t0))
+      w=$(( $(cols) - ${#label} - 22 ))
+      last=''
+      if ((w > 10)); then last="$(tail -n 1 "$LOG" 2>/dev/null | tr -cd '[:print:]' | sed 's/^[[:space:]]*//; /^--- /d' | cut -c1-"$w")"; fi
+      printf '\r\e[2K    \e[38;5;%sm●%s %s%s%s %s %s%02d:%02d%s  %s%s%s' "${pulse[i % 8]}" "$off" "$cyan" "${fr[i % 10]}" "$off" "$label" \
+        "$grey" $((el / 60)) $((el % 60)) "$off" "$dim" "$last" "$off"
+      i=$((i + 1)); sleep 0.1
+    done
+    wait "$pid" || rc=$?
+    printf '\r\e[2K'; cursor_on
+  fi
+  el=$((SECONDS - t0))
+  if ((rc != 0)) && [[ "${SPIN_SOFT:-0}" == "1" ]]; then
+    printf '    %s●%s %s %s(unvollständig, Fehler %s)%s\n' "$yellow" "$off" "$label" "$grey" "$rc" "$off"
+    return "$rc"
+  fi
+  if ((rc == 0)); then
+    printf '    %s●%s %s %s%02d:%02d%s\n' "$green" "$off" "$label" "$grey" $((el / 60)) $((el % 60)) "$off"
+  else
+    printf '    %s●%s %s%s%s %s(Fehler %s)%s\n' "$red" "$off" "$bold" "$label" "$off" "$grey" "$rc" "$off"
+    tail -n +$((mark + 1)) "$LOG" | tail -n 12 | sed "s/^/      ${grey}│${off} /"
+    die "$label fehlgeschlagen – Details im Protokoll $LOG"
+  fi
+}
+
+# Abschluss-Box mit gleich breiten Zeilen (Zeichen, nicht Bytes)
+box() {
+  local l w=0
+  for l in "$@"; do ((${#l} > w)) && w=${#l}; done
+  if [[ $FANCY != 1 ]]; then echo; printf '%s\n' "$@"; return; fi
+  echo
+  printf '  %s╭%s╮%s\n' "$violet" "$(printf '─%.0s' $(seq 1 $((w + 4))))" "$off"
+  for l in "$@"; do printf '  %s│%s  %s%*s  %s│%s\n' "$violet" "$off" "$l" $((w - ${#l})) '' "$violet" "$off"; done
+  printf '  %s╰%s╯%s\n' "$violet" "$(printf '─%.0s' $(seq 1 $((w + 4))))" "$off"
+}
 
 # Eingaben auch bei "curl … | bash" vom Terminal lesen
 ask() {  # ask <frage> <vorgabe> → Antwort in REPLY
   local q="$1" def="${2:-}"
   if [[ "$YES" == "1" ]]; then REPLY="$def"; return; fi
   [[ -r /dev/tty ]] || die "Keine Eingabe möglich – Hauptdomain über CMX_BASE_DOMAIN und CMX_YES=1 übergeben."
-  if [[ -n "$def" ]]; then read -rp "$q [$def]: " REPLY </dev/tty; REPLY="${REPLY:-$def}"
-  else read -rp "$q: " REPLY </dev/tty; fi
+  if [[ -n "$def" ]]; then read -rp "    ${cyan}?${off} $q ${grey}[$def]${off}: " REPLY </dev/tty; REPLY="${REPLY:-$def}"
+  else read -rp "    ${cyan}?${off} $q: " REPLY </dev/tty; fi
 }
 confirm() {  # confirm <frage> → 0 bei ja
   [[ "$YES" == "1" ]] && return 0
-  local a; read -rp "$1 (ja/nein): " a </dev/tty; [[ "$a" == "ja" || "$a" == "j" ]]
+  local a; read -rp "    ${cyan}?${off} ${1#    } ${grey}(ja/nein)${off}: " a </dev/tty; [[ "$a" == "ja" || "$a" == "j" ]]
 }
 valid_domain() { [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; }
 set_env() {  # set_env <datei> <schlüssel> <wert>
@@ -53,8 +150,11 @@ set_env() {  # set_env <datei> <schlüssel> <wert>
 }
 
 # ---------------------------------------------------------------------------------------------------------
+banner
 step "System prüfen"
 [[ $EUID -eq 0 ]] || die "Bitte als root ausführen: curl -fsSL $GITLAB/$PROJECT/-/raw/main/install.sh | sudo bash"
+umask_old="$(umask)"; umask 077; : >>"$LOG"; umask "$umask_old"
+echo "=== $(date -Is) install.sh" >>"$LOG"
 [[ -r /etc/os-release ]] || die "Unbekanntes Betriebssystem."
 . /etc/os-release
 case "${ID}:${VERSION_ID}" in
@@ -208,9 +308,8 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 # Frische VPS führen beim ersten Start oft selbst Updates aus: bis zu 10 Minuten auf die apt-Sperre warten
 apt() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
-apt update -qq
-apt install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron >/dev/null
-ok "Grundpakete installiert"
+base_pkgs() { apt update -qq; apt install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron; }
+spin "Grundpakete installieren" base_pkgs
 
 # ---------------------------------------------------------------------------------------------------------
 step "Domains"
@@ -263,14 +362,12 @@ ok "Automatische Sicherheitsupdates aktiv"
 # Ubuntu 24.04 startet SSH per Socket: /run/sshd fehlt dann, und "sshd -T/-t" bricht ohne es ab
 mkdir -p /run/sshd
 ssh_port="$({ sshd -T 2>/dev/null || true; } | awk '/^port / {print $2; exit}')"; ssh_port="${ssh_port:-22}"
-ufw default deny incoming >/dev/null
-ufw default allow outgoing >/dev/null
-ufw allow "$ssh_port/tcp" >/dev/null
-ufw allow 80/tcp >/dev/null
-ufw allow 443/tcp >/dev/null
-ufw allow 443/udp >/dev/null
-ufw --force enable >/dev/null
-ok "Firewall aktiv: SSH ($ssh_port), 80, 443"
+firewall() {
+  ufw default deny incoming; ufw default allow outgoing
+  ufw allow "$ssh_port/tcp"; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 443/udp
+  ufw --force enable
+}
+spin "Firewall: SSH ($ssh_port), 80, 443" firewall
 
 # SSH nur mit Schlüssel – aber nur, wenn ein Schlüssel hinterlegt ist (sonst sperrt man sich aus)
 keys=0
@@ -293,16 +390,17 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------
 step "Docker"
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+docker_setup() {
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
     > /etc/apt/sources.list.d/docker.list
   apt update -qq
-  apt install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
-  systemctl enable --now docker >/dev/null 2>&1
-fi
+  apt install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  systemctl enable --now docker
+}
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then spin "Docker installieren" docker_setup; fi
 ok "$(docker --version), Compose $(docker compose version --short)"
 
 # ---------------------------------------------------------------------------------------------------------
@@ -325,12 +423,16 @@ image_ready() {  # image_ready <abbild> – Manifest der Version in der Registry
     -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
     "https://${REGISTRY%%/*}/v2/$PROJECT/$1/manifests/$version"
 }
-for i in $(seq 1 45); do
-  if image_ready app && image_ready web; then break; fi
-  (( i == 45 )) && die "Abbilder für Version $version sind nicht in der Registry (Pipeline in GitLab prüfen)."
-  (( i == 1 )) && warn "Abbilder für $version werden noch gebaut – warte (höchstens 15 Minuten) …"
-  sleep 20
-done
+wait_images() {
+  local i
+  for i in $(seq 1 45); do
+    if image_ready app && image_ready web; then return 0; fi
+    (( i == 45 )) && { echo "Abbilder für Version $version sind nicht in der Registry (Pipeline in GitLab prüfen)."; return 1; }
+    echo "Abbilder für $version werden noch gebaut – warte ($i/45) …"
+    sleep 20
+  done
+}
+spin "Abbilder v$version in der Registry" wait_images
 
 fetch() {  # fetch <pfad im Repository> <ziel> – Ordner aus dem Archiv der Version holen
   local tmp; tmp="$(mktemp -d)"
@@ -343,10 +445,8 @@ fetch() {  # fetch <pfad im Repository> <ziel> – Ordner aus dem Archiv der Ver
   (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups -cf - .) | tar -xf - -C "$2"
   rm -rf "$tmp"
 }
-mkdir -p "$DIR"
-fetch deploy "$DIR/deploy"
-fetch assets/branding "$DIR/assets/branding"
-echo "$version" > "$DIR/VERSION"
+fetch_all() { mkdir -p "$DIR"; fetch deploy "$DIR/deploy"; fetch assets/branding "$DIR/assets/branding"; echo "$version" > "$DIR/VERSION"; }
+spin "CMX One v$version herunterladen" fetch_all
 chmod 700 "$DIR/deploy"
 ok "Version $version in $DIR"
 
@@ -385,13 +485,11 @@ if [[ $fresh -eq 1 ]]; then
   chmod 600 .env
   ok "deploy/.env angelegt"
 fi
-./cmx.sh init >/dev/null
-ok "Secrets in deploy/secrets/"
+spin "Secrets erzeugen (deploy/secrets/)" ./cmx.sh init
 
 step "Starten"
-./cmx.sh pocket-setup
-./cmx.sh up
-ok "CMX One läuft"
+spin "Pocket ID einrichten" ./cmx.sh pocket-setup
+spin "Container laden und starten" ./cmx.sh up
 
 cat > /etc/cron.d/cmx-one <<CRON
 # Tägliche Sicherung von CMX One (deploy/cmx.sh backup, aufbewahrt nach CMX_BACKUP_KEEP_DAYS)
@@ -401,12 +499,12 @@ ok "Tägliche Sicherung um 02:15 eingerichtet"
 
 # ---------------------------------------------------------------------------------------------------------
 step "Ersten Administrator anlegen"
-echo "1. Öffne ${bold}https://$login/setup${off} und lege dort den ersten Administrator mit einem Passkey an."
-echo "2. Komm danach hierher zurück."
+note "1. Öffne ${bold}${cyan}https://$login/setup${off} und lege den ersten Administrator mit einem Passkey an"
+note "   (Face ID, Touch ID oder Windows Hello)."
+note "2. Komm danach hierher zurück."
 if [[ "$YES" != "1" ]]; then
-  read -rp "Enter drücken, sobald der Administrator angelegt ist … " _ </dev/tty
-  ./cmx.sh pocket-setup
-  ok "Administrator ist in der Gruppe cmx_admin"
+  read -rp "    ${yellow}▸${off} Enter drücken, sobald der Administrator angelegt ist … " _ </dev/tty
+  spin "Administrator in die Gruppe cmx_admin übernehmen" ./cmx.sh pocket-setup
 else
   warn "Danach ausführen: $DIR/deploy/cmx.sh pocket-setup"
 fi
@@ -414,19 +512,21 @@ fi
 # ---------------------------------------------------------------------------------------------------------
 step "Dienste einrichten (Überwachung, Updates, Sicherheit, Video, Signage, Mail)"
 b="$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env)"
-echo "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen (am einfachsten: ${bold}*.$b${off})."
+note "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen (am einfachsten: ${bold}*.$b${off})."
 if [[ "$YES" != "1" ]] && confirm "DNS eingerichtet – Dienste jetzt installieren?"; then
-  services/setup.sh && ok "Dienste eingerichtet und in Uptime Kuma überwacht" || warn "Dienste unvollständig – später erneut: $DIR/deploy/services/setup.sh"
+  mark=$(wc -l <"$LOG")
+  if SPIN_SOFT=1 spin "Zusatzdienste einrichten (dauert einige Minuten)" services/setup.sh; then svc_ok=1; else svc_ok=0; fi
+  tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✓ //p' | while IFS= read -r l; do note "${green}✓${off} $l"; done
+  ((svc_ok)) && ok "Dienste eingerichtet und in Uptime Kuma überwacht" || warn "Dienste unvollständig – später erneut: $DIR/deploy/services/setup.sh"
 else
   warn "Danach ausführen: $DIR/deploy/services/setup.sh"
 fi
 
 # ---------------------------------------------------------------------------------------------------------
 step "Instanzschlüssel sichern – wichtig!"
-echo "Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer"
-echo "Sicherung. Kopiere ihn jetzt in deinen Passwort-Manager (nicht auf diesem Server aufbewahren):"
-echo
-echo "  ${bold}$(cat secrets/instance_key)${off}"
+note "Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer"
+note "Sicherung. Kopiere ihn jetzt in deinen Passwort-Manager (nicht auf diesem Server aufbewahren):"
+box "Instanzschlüssel   $(cat secrets/instance_key)"
 echo
 # bis zur ersten Bestätigung bei jedem Lauf nachfragen (auch wenn die Erstinstallation abgebrochen war)
 if [[ "$YES" != "1" && ! -f secrets/.instance_key_saved ]]; then
@@ -434,9 +534,14 @@ if [[ "$YES" != "1" && ! -f secrets/.instance_key_saved ]]; then
   touch secrets/.instance_key_saved
 fi
 
+box "●  CMX One ist bereit" "" \
+  "App          https://$domain" \
+  "Anmeldung    https://$login" \
+  "" \
+  "Status       $DIR/deploy/cmx.sh status" \
+  "Update       $DIR/deploy/cmx.sh update <version>" \
+  "Protokoll    $LOG"
 echo
-echo "${green}${bold}Fertig.${off} CMX One: ${bold}https://$domain${off}  ·  Anmeldung: https://$login"
-echo "Status: $DIR/deploy/cmx.sh status  ·  Update: $DIR/deploy/cmx.sh update <version>"
 }
 
 main "$@"
