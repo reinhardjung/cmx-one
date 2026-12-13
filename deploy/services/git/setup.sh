@@ -4,7 +4,7 @@
 # - Administrator cmx-admin (Passwort nur in secrets/forgejo_admin_password, kommt in die Installationsnotizen)
 # - Tokens für CMX (Organisationen/Repos/Actions), Hosting-Server (read:package) und CI-Upload (write:package)
 # - Vorlage cmx/astro-starter aus services/git/astro-starter (bei Änderungen neu hochgeladen)
-# - Runner (Dienst „gitrunner“) registrieren, falls eingeschaltet
+# - Runner (Dienst „gitrunner“) nur für die Organisation cmx-websites registrieren: Kunden-Repos bekommen keine Builds
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -48,13 +48,13 @@ if [[ " ${CMX_SERVICES:-} " == *" gitrunner "* ]]; then
   ./cmx.sh compose up -d gitrunner-dind >/dev/null
   ./cmx.sh compose run --rm --no-deps --user 0 --entrypoint sh gitrunner -c 'chown -R 1000:1000 /data' >/dev/null
   if ! ./cmx.sh compose run --rm --no-deps --entrypoint sh gitrunner -c 'test -s /data/.runner'; then
-    rt="$(fx actions generate-runner-token | tr -d '\r\n')"
+    rt="$(fx actions generate-runner-token --scope cmx-websites | tr -d '\r\n')"
     ./cmx.sh compose run --rm --no-deps --entrypoint forgejo-runner gitrunner register --no-interactive \
-      --instance "https://$CMX_GIT_HOST" --token "$rt" --name "cmx-$(hostname -s)" --labels "docker:docker://node:22-bookworm" --config /data/config.yaml >/dev/null
+      --instance "https://$CMX_GIT_HOST" --token "$rt" --name "cmx-websites-$(hostname -s)" --labels "docker:docker://node:22-bookworm" --config /data/config.yaml >/dev/null
     ok "Forgejo: Runner registriert"
   fi
   ./cmx.sh compose up -d gitrunner >/dev/null
   ok "Forgejo: Runner läuft"
 else
-  echo "– Kein Runner auf diesem Server (Dienst „gitrunner“ in CMX_SERVICES oder auf dem Werkstatt-VPS einrichten)"
+  echo "– Kein Runner (Dienst „gitrunner“ in CMX_SERVICES ergänzen, sonst baut keine Website)"
 fi

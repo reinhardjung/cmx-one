@@ -39,6 +39,8 @@ import { ensureOrg, ForgejoError, generateRepo, setActionsSecret, setActionsVari
 import type { ForgejoConfig } from '../config';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
+/** Organisation in Forgejo für alle Website-Repos (der Runner ist nur dort registriert) */
+export const WEBSITES_ORG = 'cmx-websites';
 const HOOK_WINDOW_S = 600;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest();
@@ -125,7 +127,7 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
     return;
   }
   try {
-    await ensureOrg(forgejo, w.repo_owner, w.contact_name || w.repo_owner);
+    await ensureOrg(forgejo, w.repo_owner, w.repo_owner === WEBSITES_ORG ? 'CMX Websites' : w.contact_name || w.repo_owner);
     const info = await generateRepo(forgejo, w.repo_owner, w.repo_name, `Website ${w.name} (CMX One)`);
     const secret = decField(keys.sharedKey(), 'website', 'hook_secret', instanceId, w.hook_secret);
     await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_SECRET', secret);
@@ -242,8 +244,9 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       if ((await tx.query('SELECT 1 FROM website_domain WHERE domain = $1', [input.domain])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
       const contact = input.contactId ? (await tx.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [input.contactId])).rows[0] : null;
       if (input.contactId && !contact) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'contactId', message: 'Kontakt nicht gefunden.' }]);
-      const owner = siteSlug(contact?.display_name ?? '') || 'cmx-websites';
-      const repo = siteSlug(input.name);
+      // Alle Website-Repos in einer Organisation: nur dort läuft der Runner (Kunden-Repos in Forgejo bekommen keinen)
+      const owner = WEBSITES_ORG;
+      const repo = [siteSlug(contact?.display_name ?? ''), siteSlug(input.name)].filter(Boolean).join('-').slice(0, 100);
       if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2', [owner, repo])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: `Repo ${owner}/${repo} gibt es schon – anderen Namen wählen.` }]);
       const data: InstanceInput = {
         name: input.name,

@@ -82,7 +82,7 @@ const hook = async (s: TestServer, repo: string, commit: string, secret: string,
 };
 
 describe('Modul „Websites“', () => {
-  it('Anlegen: Instanz, Repo aus der Vorlage in der Kunden-Organisation, CI-Geheimnis und -Variablen; Domain eindeutig', async () => {
+  it('Anlegen: Instanz, Repo aus der Vorlage in cmx-websites, CI-Geheimnis und -Variablen; Domain eindeutig', async () => {
     const { api, server, fg } = await setup();
     const w = await api.websites.create({ name: 'Bäckerei Müller', contactId: null, serverId: server.id, domain: 'https://www.baeckerei.ch/', siteType: 'static' }, 'key-00000001');
     expect(w).toMatchObject({ name: 'Bäckerei Müller', siteType: 'static', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'baeckerei-mueller', defaultBranch: 'main' } });
@@ -97,6 +97,13 @@ describe('Modul „Websites“', () => {
     const n = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000003');
     expect(n.port).toBe(20000);
     expect((await api.websites.list()).map((x) => x.name)).toEqual(['Bäckerei Müller', 'Shop']);
+    // mit Kunde: trotzdem in der Organisation cmx-websites (nur dort läuft der Runner), Kundenname im Repo-Namen
+    const kunde = (await api.contacts.list({ page: 1, pageSize: 1, filters: {} } as never)).items[0]!;
+    const wk = await api.websites.create({ name: 'Blog', contactId: kunde.id, serverId: server.id, domain: 'blog.example.ch', siteType: 'static' }, 'key-00000009');
+    expect(wk.repo?.owner).toBe('cmx-websites');
+    expect(wk.repo?.name).toMatch(/^[a-z0-9-]+-blog$/);
+    expect(fg.orgs.has('cmx-websites')).toBe(true);
+    expect([...fg.orgs]).toEqual(['cmx-websites']);
   });
 
   it('Forgejo-Fehler: Website bleibt, Repo-Fehler sichtbar, „Repo erneut einrichten“', async () => {

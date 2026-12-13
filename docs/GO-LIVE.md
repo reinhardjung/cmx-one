@@ -25,9 +25,12 @@ sudo services/setup.sh            # richtet u. a. Forgejo, Tokens, Vorlage cmx/a
 ```
 
 Prüfen: `https://git.cloudmeister.one` (Anmeldung `cmx-admin`, Passwort im CMX-Tresor), Repo `cmx/astro-starter`
-ist Vorlage, unter Site-Administration → Actions → Runner ist `cmx-…` online.
+ist Vorlage, unter Organisation `cmx-websites` → Einstellungen → Actions → Runner ist `cmx-websites-…` online.
 
-Runner lieber auf dem Werkstatt-VPS? Dort nur Dienst `gitrunner` und auf dem CMX-Server `gitrunner` weglassen.
+Entscheid 13.12.2026: kein Werkstatt-VPS. Der Runner läuft auf dem CMX-Server (Docker in Docker) und ist nur für die
+Organisation `cmx-websites` registriert, in der CMX alle Website-Repos anlegt. Eigene Repos von Kunden in Forgejo
+bekommen keine Builds. Wird die Last zu gross: `gitrunner` auf einem eigenen VPS starten und neu registrieren.
+Forgejo ist in der täglichen Sicherung (`services/export.sh`, Volume `forgejo_data`, kurz angehalten).
 
 ## 3. Hosting-Server für Kunden-Websites (hosttech)
 

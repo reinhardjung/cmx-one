@@ -10,6 +10,7 @@ ap.add_argument('--admin', required=True)
 ap.add_argument('--starter', required=True)
 ap.add_argument('--org', default='cmx')
 ap.add_argument('--repo', default='astro-starter')
+ap.add_argument('--sites-org', default='cmx-websites')
 a = ap.parse_args()
 token = open(a.token_file).read().strip()
 
@@ -32,6 +33,13 @@ if st == 404:
     st, out = call('POST', '/orgs', {'username': a.org, 'full_name': 'CMX One', 'visibility': 'private'})
     if st not in (200, 201):
         sys.exit(f'✗ Organisation {a.org}: {st} {out}')
+
+# Organisation für alle Website-Repos (Runner nur dort; Kunden-Repos ausserhalb bekommen keine Builds)
+st, _ = call('GET', f'/orgs/{a.sites_org}')
+if st == 404:
+    st, out = call('POST', '/orgs', {'username': a.sites_org, 'full_name': 'CMX Websites', 'visibility': 'private'})
+    if st not in (200, 201):
+        sys.exit(f'✗ Organisation {a.sites_org}: {st} {out}')
 
 st, repo = call('GET', f'/repos/{a.org}/{a.repo}')
 if st == 404:

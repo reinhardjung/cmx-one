@@ -119,6 +119,9 @@ jobs:
 
 Astro mit Server: Node-Adapter im Modus `standalone`, lauscht auf `HOST`/`PORT` (CMX setzt `0.0.0.0:4321`).
 
+**13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`), nicht mehr je Kunde,
+weil der Runner nur dort registriert ist; Forgejo dient zugleich Kunden für eigene Repos (ohne Builds). Kein Werkstatt-VPS.
+
 ### Live-Abnahme (offen)
 Ablauf mit Befehlen: `docs/GO-LIVE.md`. Forgejo, Tokens (inkl. `CMX_FORGEJO_PACKAGE_TOKEN`, das CMX je Repo als
 `CMX_PACKAGE_TOKEN` setzt) und die Vorlage richtet `services/git/setup.sh` ein; die Vorlage liegt in
