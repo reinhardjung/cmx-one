@@ -53,7 +53,9 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+# Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
+for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
 has wazuh && bash services/wazuh/prepare.sh </dev/null
 
@@ -294,6 +296,37 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload; systemctl enable --now cmx-services-export.timer >/dev/null 2>&1
 ok "Zusatzdienste: täglicher Export für die Sicherung (cmx-services-export.timer)"
+
+# ------------------------------------------------------------------ Alarmregeln: Schlüssel in CMX, PatchMon-Abfrage
+for src in wazuh patchmon; do
+  has "$src" || continue
+  h="$(tr -d '\n' < "secrets/${src}_cmx_alarm_key" | sha256sum | cut -c1-64)"
+  ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "INSERT INTO alarm_key (id, label, source, token_hash)
+    VALUES (gen_random_uuid(), '${src^} (Einrichtung)', '$src', decode('$h', 'hex')) ON CONFLICT (token_hash) DO NOTHING" </dev/null \
+    && ok "Alarmregeln: $src meldet an CMX" || echo "✗ Alarm-Schlüssel für $src nicht eingetragen"
+done
+if has patchmon; then
+  cat > /etc/systemd/system/cmx-patchmon-alarms.service <<UNIT
+[Unit]
+Description=CMX One: PatchMon-Zustand an den Alarm-Eingang (Alarmregeln P1-P3)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=$PWD/services/patchmon/alarms.sh
+UNIT
+  cat > /etc/systemd/system/cmx-patchmon-alarms.timer <<UNIT
+[Unit]
+Description=CMX One: PatchMon-Alarme stündlich
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload; systemctl enable --now cmx-patchmon-alarms.timer >/dev/null 2>&1
+  ok "Alarmregeln: PatchMon-Abfrage stündlich (cmx-patchmon-alarms.timer)"
+fi
 
 # ------------------------------------------------------------------ Forgejo (Modul „Websites“): Tokens, Vorlage, Runner
 if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nicht vollständig eingerichtet (services/git/setup.sh erneut ausführen)"; fi

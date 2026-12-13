@@ -24,7 +24,7 @@ describe('Alarmierung – Normalisierung', () => {
     expect(normalizeAlarm('uptime-kuma', { monitor: { id: 3, name: 'Shop' }, heartbeat: { status: 1, time: '2027-01-15 08:05:00' } }, NOW)).toMatchObject({ state: 'resolved', summary: 'Shop ist wieder erreichbar' });
     const b = normalizeAlarm('beszel', { title: 'CPU hoch auf web1', message: 'resolved?' }, NOW);
     expect(b).toMatchObject({ state: 'firing', incidentKey: `beszel:${stableKey('CPU hoch auf web1')}` });
-    expect(normalizeAlarm('wazuh', { id: '1.2', rule: { description: 'SSH brute force', level: 12 }, agent: { name: 'web1' } }, NOW)).toMatchObject({ incidentKey: 'alert:1.2', severity: 'critical', resource: 'web1' });
+    expect(normalizeAlarm('wazuh', { id: '1.2', rule: { description: 'SSH brute force', level: 12 }, agent: { name: 'web1' } }, NOW)).toMatchObject({ incidentKey: 'rule:0:web1', severity: 'critical', resource: 'web1', channels: ['email', 'sms'] });
     expect(normalizeAlarm('wazuh', { id: '1.3', rule: { level: 3 } }, NOW).severity).toBe('info');
     expect(normalizeAlarm('crowdsec', { uuid: 'u1', scenario: 'crowdsecurity/ssh-bf', source: { ip: '203.0.113.9' } }, NOW)).toMatchObject({ incidentKey: 'alert:u1', summary: 'crowdsecurity/ssh-bf (203.0.113.9)' });
     expect(() => normalizeAlarm('kopia', { title: 'x' }, NOW)).toThrow('kanonisches Ereignis');

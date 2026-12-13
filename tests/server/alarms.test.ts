@@ -126,4 +126,31 @@ describe('8.5 Alarmierung', () => {
     await ro.login('readonly');
     await expect(ro.api().alarms.settings()).rejects.toMatchObject({ code: 'forbidden' });
   });
+
+  it('Alarmregeln: Wazuh je Regel und Server ein Ticket, Stufe 10 nur E-Mail, Stufe 12 E-Mail und SMS; PatchMon ohne Benachrichtigung', async () => {
+    const { api, mails, sms, s } = await setup();
+    const { key: wKey } = await api.alarms.createKey('Wazuh', 'wazuh');
+    const { key: pKey } = await api.alarms.createKey('PatchMon', 'patchmon');
+    const post = (source: string, k: string, body: unknown) => fetch(`${s.url}/api/v1/monitoring/${source}`, { method: 'POST', headers: { Authorization: `Bearer ${k}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const alert = (id: string, level: number, agent = 'web1', ruleId = '5712') => ({ id, rule: { id: ruleId, level, description: 'sshd: Brute-Force-Versuch' }, agent: { name: agent }, full_log: `Versuch ${id}` });
+    const a = await post('wazuh', wKey, alert('1', 10));
+    const b = await post('wazuh', wKey, alert('2', 10));
+    const c = await post('wazuh', wKey, alert('3', 10, 'web2'));
+    expect(a.ticket_id).toBe(b.ticket_id);
+    expect(c.ticket_id).not.toBe(a.ticket_id);
+    expect(await api.tickets.get(a.ticket_id)).toMatchObject({ subject: '[System] sshd: Brute-Force-Versuch (web1)', priority: 'high' });
+    await flushAlarmDeliveries();
+    expect(mails).toHaveLength(2);
+    expect(sms.sent).toHaveLength(0);
+    const d = await post('wazuh', wKey, alert('4', 12, 'web1', '40112'));
+    await flushAlarmDeliveries();
+    expect(await api.tickets.get(d.ticket_id)).toMatchObject({ priority: 'urgent' });
+    expect(mails).toHaveLength(3);
+    expect(sms.sent).toHaveLength(1);
+    const p = await post('patchmon', pKey, { schema: 1, event_id: 'pm-1', incident_key: 'P2:7', resource: 'web1', summary: 'Neustart nötig (web1)', state: 'firing', severity: 'info', priority: 'low', channels: [] });
+    await flushAlarmDeliveries();
+    expect(await api.tickets.get(p.ticket_id)).toMatchObject({ priority: 'low' });
+    expect(mails).toHaveLength(3);
+    expect(sms.sent).toHaveLength(1);
+  });
 });

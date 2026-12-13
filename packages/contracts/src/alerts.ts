@@ -5,7 +5,9 @@
  */
 import type { Id, IsoDateTime } from './common';
 
-export type AlarmSource = 'system' | 'uptime-kuma' | 'beszel' | 'wazuh' | 'crowdsec' | 'kopia' | 'cmx-guard';
+import { defaultChannels, WAZUH_CMX_RULES, WAZUH_CRITICAL_LEVEL, WAZUH_MIN_LEVEL, type AlarmChannel, type TicketPriority } from './alert-rules';
+
+export type AlarmSource = 'system' | 'uptime-kuma' | 'beszel' | 'wazuh' | 'crowdsec' | 'kopia' | 'cmx-guard' | 'patchmon';
 export const ALARM_SOURCES: Record<AlarmSource, string> = {
   system: 'System (eigene Prüfungen)',
   'uptime-kuma': 'Uptime Kuma',
@@ -14,6 +16,7 @@ export const ALARM_SOURCES: Record<AlarmSource, string> = {
   crowdsec: 'CrowdSec',
   kopia: 'Kopia',
   'cmx-guard': 'CMX Guard',
+  patchmon: 'PatchMon',
 };
 export const isAlarmSource = (s: string): s is AlarmSource => s in ALARM_SOURCES;
 
@@ -32,6 +35,10 @@ export interface AlarmEvent {
   occurredAt: number;
   sequence: number;
   severity: AlarmSeverity;
+  /** Ticket-Priorität (ohne Angabe aus der Schwere) */
+  priority: TicketPriority;
+  /** Benachrichtigung (ohne Angabe: SMS nur bei dringend, sonst E-Mail; leer = keine) */
+  channels: AlarmChannel[];
 }
 
 export interface AlarmSettings {
@@ -110,7 +117,10 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
     const summary = str(o.summary, 200);
     if (!eventId || !incidentKey || !summary) throw new AlarmPayloadError('event_id, incident_key und summary sind erforderlich.');
     const occurred = num(o.occurred_at);
-    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: severity(o.severity) };
+    const sev = severity(o.severity);
+    const prio = o.priority === 'low' || o.priority === 'normal' || o.priority === 'high' || o.priority === 'urgent' ? o.priority : alarmPriority(sev);
+    const channels = Array.isArray(o.channels) ? (['email', 'sms'] as const).filter((c) => (o.channels as unknown[]).includes(c)) : defaultChannels(sev);
+    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: sev, priority: prio, channels };
   }
   if (source === 'uptime-kuma' && o.monitor && typeof o.monitor === 'object') {
     const m = o.monitor as Record<string, unknown>;
@@ -131,34 +141,48 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
       occurredAt,
       sequence: 0,
       severity: 'critical',
+      priority: 'urgent',
+      channels: defaultChannels('critical'),
     };
   }
   if (source === 'beszel' && typeof o.title === 'string') {
     const title = str(o.title, 200);
-    return { eventId: `beszel:${stableKey(`${title}|${str(o.message, 5000)}|${now}`)}`, incidentKey: `beszel:${stableKey(title)}`, resource: title, summary: title, message: str(o.message, 5000), state: 'firing', occurredAt: now, sequence: 0, severity: 'warning' };
+    return { eventId: `beszel:${stableKey(`${title}|${str(o.message, 5000)}|${now}`)}`, incidentKey: `beszel:${stableKey(title)}`, resource: title, summary: title, message: str(o.message, 5000), state: 'firing', occurredAt: now, sequence: 0, severity: 'warning', priority: 'high', channels: defaultChannels('warning') };
   }
   if (source === 'wazuh' && o.id !== undefined && o.rule && typeof o.rule === 'object') {
+    // Alarmregeln W1-W5 (alert-rules.ts): ein Vorfall je Regel und Server, Schwachstellen je Server und Tag,
+    // Agent getrennt je Server – sonst würde jede einzelne Meldung (z. B. bei Brute-Force) ein eigenes Ticket öffnen
     const rule = o.rule as Record<string, unknown>;
     const agent = (o.agent && typeof o.agent === 'object' ? o.agent : {}) as Record<string, unknown>;
     const level = num(rule.level) ?? 0;
+    const ruleId = str(rule.id, 20) || '0';
+    const agentName = str(agent.name, 150) || 'unbekannt';
+    const groups = Array.isArray(rule.groups) ? rule.groups.map(String) : [];
     const id = String(o.id).slice(0, 100);
+    const sev: AlarmSeverity = level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'info';
+    const day = new Date(now * 1000).toISOString().slice(0, 10);
+    const vuln = groups.includes('vulnerability-detector');
+    const incidentKey = vuln ? `vuln:${agentName}:${day}` : ruleId === String(WAZUH_CMX_RULES.agentDisconnected) ? `agent:${agentName}` : `rule:${ruleId}:${agentName}`;
+    const description = str(rule.description, 180) || 'Wazuh-Alarm';
     return {
       eventId: `wazuh:${id}`,
-      incidentKey: `alert:${id}`,
-      resource: str(agent.name, 150),
-      summary: str(rule.description, 200) || 'Wazuh-Alarm',
-      message: str(o.full_log, 5000),
+      incidentKey,
+      resource: agentName,
+      summary: vuln ? `Schwachstellen auf ${agentName}` : `${description} (${agentName})`.slice(0, 200),
+      message: [vuln ? description : '', str(o.full_log, 4500), `Wazuh-Regel ${ruleId}, Stufe ${level}`].filter(Boolean).join('\n\n'),
       state: 'firing',
       occurredAt: now,
       sequence: 0,
-      severity: level >= 12 ? 'critical' : level >= 7 ? 'warning' : 'info',
+      severity: sev,
+      priority: alarmPriority(sev),
+      channels: defaultChannels(sev),
     };
   }
   if (source === 'crowdsec' && (o.uuid !== undefined || o.id !== undefined)) {
     const id = String(o.uuid ?? o.id).slice(0, 100);
     const src = (o.source && typeof o.source === 'object' ? o.source : {}) as Record<string, unknown>;
     const scenario = str(o.scenario, 150) || 'CrowdSec-Entscheidung';
-    return { eventId: `crowdsec:${id}`, incidentKey: `alert:${id}`, resource: str(src.ip, 100), summary: `${scenario}${src.ip ? ` (${str(src.ip, 100)})` : ''}`, message: str(o.message, 5000), state: 'firing', occurredAt: now, sequence: 0, severity: 'warning' };
+    return { eventId: `crowdsec:${id}`, incidentKey: `alert:${id}`, resource: str(src.ip, 100), summary: `${scenario}${src.ip ? ` (${str(src.ip, 100)})` : ''}`, message: str(o.message, 5000), state: 'firing', occurredAt: now, sequence: 0, severity: 'warning', priority: 'high', channels: defaultChannels('warning') };
   }
   throw new AlarmPayloadError('Unbekanntes Format für diese Quelle (kanonisches Ereignis mit "schema": 1 verwenden).');
 }

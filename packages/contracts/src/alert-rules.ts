@@ -1,0 +1,173 @@
+/**
+ * Alarmregeln von CMX One – die EINE Quelle (Entscheid 13.12.2026).
+ *
+ * Aus diesem Katalog entstehen:
+ * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Ordner „CMX One“), bei jeder Änderung als neue Version
+ * - die Schwellen in Wazuh (deploy/services/wazuh/config/wazuh_cluster/local_rules.xml und die Integration in
+ *   wazuh_manager.conf) und in der PatchMon-Abfrage (deploy/services/patchmon/alarms.py)
+ * - die Ticket-Priorität und die Kanäle (E-Mail, SMS) im Alarm-Eingang von CMX
+ * Tests (tests/unit/alert-rules.test.ts) prüfen, dass Wazuh-Regeln, PatchMon-Schwellen und Katalog übereinstimmen.
+ * Regeln nie nur in Wazuh oder PatchMon ändern: immer hier, dann Release – das PDF folgt von selbst.
+ */
+import type { AlarmSeverity } from './alerts';
+
+export type AlarmChannel = 'email' | 'sms';
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface AlertRule {
+  /** stabile Kennung, z. B. W1 (Wazuh) oder P1 (PatchMon) */
+  id: string;
+  source: 'wazuh' | 'patchmon';
+  title: string;
+  /** wann die Regel greift, in Worten */
+  trigger: string;
+  /** technische Umsetzung (Wazuh-Regel-IDs, Felder, Schwellen) */
+  technical: string;
+  severity: AlarmSeverity;
+  /** null = kein Ticket (nur in der Quelle sichtbar) */
+  priority: TicketPriority | null;
+  channels: AlarmChannel[];
+  /** ein Ticket je … (Gruppierung wiederholter Meldungen) */
+  groupedBy: string;
+  /** erledigt sich das Ticket von selbst („Entstört“-Kommentar), sobald der Zustand behoben ist? */
+  autoResolves: boolean;
+}
+
+/** Wazuh: ab dieser Stufe schickt Wazuh Meldungen an CMX (Integration custom-cmx) */
+export const WAZUH_MIN_LEVEL = 10;
+/** Wazuh: ab dieser Stufe gilt eine Meldung als dringend */
+export const WAZUH_CRITICAL_LEVEL = 12;
+/** eigene Wazuh-Regeln (local_rules.xml) */
+export const WAZUH_CMX_RULES = { criticalFile: 100100, agentDisconnected: 100110, newUser: 100112 } as const;
+/** PatchMon: Sicherheitsupdates gelten nach so vielen Tagen als überfällig */
+export const PATCHMON_SECURITY_DAYS = 7;
+/** PatchMon: Agent gilt nach so vielen Stunden ohne Meldung als ausgefallen */
+export const PATCHMON_STALE_HOURS = 24;
+
+export const ALERT_RULES: readonly AlertRule[] = [
+  {
+    id: 'W1',
+    source: 'wazuh',
+    title: 'Schwerer Sicherheitsvorfall',
+    trigger: 'Rootkit- oder Malware-Fund, erfolgreiche Anmeldung nach vielen Fehlversuchen und alle anderen Wazuh-Meldungen ab Stufe 12.',
+    technical: `Wazuh-Stufe >= ${WAZUH_CRITICAL_LEVEL} (u. a. Regeln 510-519, 40112)`,
+    severity: 'critical',
+    priority: 'urgent',
+    channels: ['email', 'sms'],
+    groupedBy: 'Regel und Server',
+    autoResolves: false,
+  },
+  {
+    id: 'W2',
+    source: 'wazuh',
+    title: 'Änderung an sicherheitskritischer Datei',
+    trigger: 'Eine Datei unter /etc/ssh, /etc/sudoers, /etc/passwd oder /etc/shadow wurde geändert, angelegt oder gelöscht.',
+    technical: `Eigene Regel ${WAZUH_CMX_RULES.criticalFile} auf Dateiüberwachung (550, 553, 554), Stufe 12`,
+    severity: 'critical',
+    priority: 'urgent',
+    channels: ['email', 'sms'],
+    groupedBy: 'Regel und Server',
+    autoResolves: false,
+  },
+  {
+    id: 'W3',
+    source: 'wazuh',
+    title: 'Angriffe und Kontoänderungen',
+    trigger: 'Brute-Force auf SSH (viele Fehlversuche), neuer Benutzer auf einem Server und andere Meldungen der Stufen 10 und 11.',
+    technical: `Wazuh-Stufe ${WAZUH_MIN_LEVEL}-${WAZUH_CRITICAL_LEVEL - 1} (u. a. 5712, 5720; eigene Regel ${WAZUH_CMX_RULES.newUser} auf 5902)`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Regel und Server',
+    autoResolves: false,
+  },
+  {
+    id: 'W4',
+    source: 'wazuh',
+    title: 'Server meldet sich nicht',
+    trigger: 'Der Wazuh-Agent eines Servers ist seit mehr als 10 Minuten getrennt.',
+    technical: `Eigene Regel ${WAZUH_CMX_RULES.agentDisconnected} auf 504, Stufe 10 (agents_disconnection_time 10m)`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: false,
+  },
+  {
+    id: 'W5',
+    source: 'wazuh',
+    title: 'Kritische Schwachstelle',
+    trigger: 'Die Schwachstellenprüfung findet auf einem Server ein Paket mit kritischer oder hoher Schwachstelle (CVE).',
+    technical: `Wazuh-Gruppe vulnerability-detector ab Stufe ${WAZUH_MIN_LEVEL}`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server und Tag',
+    autoResolves: false,
+  },
+  {
+    id: 'W6',
+    source: 'wazuh',
+    title: 'Übrige Wazuh-Meldungen',
+    trigger: 'Alle Meldungen unter Stufe 10.',
+    technical: `Wazuh-Stufe < ${WAZUH_MIN_LEVEL}: nicht an CMX gesendet`,
+    severity: 'info',
+    priority: null,
+    channels: [],
+    groupedBy: '–',
+    autoResolves: false,
+  },
+  {
+    id: 'P1',
+    source: 'patchmon',
+    title: 'Sicherheitsupdates überfällig',
+    trigger: `Auf einem Server sind Sicherheitsupdates seit mehr als ${PATCHMON_SECURITY_DAYS} Tagen offen.`,
+    technical: `Stündliche Abfrage der Hosts; erster Fund je Server gespeichert, Alarm nach ${PATCHMON_SECURITY_DAYS} Tagen`,
+    severity: 'info',
+    priority: 'normal',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+  },
+  {
+    id: 'P2',
+    source: 'patchmon',
+    title: 'Neustart nötig',
+    trigger: 'Ein Server braucht einen Neustart, z. B. nach einem Kernel-Update.',
+    technical: 'Stündliche Abfrage der Hosts (Neustart-Kennzeichen)',
+    severity: 'info',
+    priority: 'low',
+    channels: [],
+    groupedBy: 'Server',
+    autoResolves: true,
+  },
+  {
+    id: 'P3',
+    source: 'patchmon',
+    title: 'PatchMon-Agent meldet sich nicht',
+    trigger: `Ein Server hat seit mehr als ${PATCHMON_STALE_HOURS} Stunden keine Daten an PatchMon geliefert.`,
+    technical: `Stündliche Abfrage der Hosts (letzte Meldung älter als ${PATCHMON_STALE_HOURS} Std.)`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+  },
+];
+
+/** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
+export const ALERT_PRINCIPLES: readonly string[] = [
+  'Jeder aktive Vorfall erzeugt genau ein Support-Ticket „[System] …“. Wiederholte Meldungen desselben Vorfalls kommen als interner Kommentar dazu (höchstens alle 15 Minuten).',
+  'E-Mail und SMS gehen je Vorfall und Zustand höchstens einmal an die Alarmempfänger aus Einstellungen → SMS und Alarmierung.',
+  'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
+  'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
+  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch.',
+];
+
+/** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
+export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-13', text: 'Erste Fassung: Wazuh an CMX angeschlossen (W1-W6), PatchMon-Abfrage (P1-P3), SMS nur bei dringenden Vorfällen.' },
+];
+
+/** Kanäle und Priorität eines Ereignisses ohne ausdrückliche Angabe: SMS nur bei dringend */
+export const defaultChannels = (s: AlarmSeverity): AlarmChannel[] => (s === 'critical' ? ['email', 'sms'] : ['email']);

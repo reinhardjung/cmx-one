@@ -1,0 +1,150 @@
+"""Alarmregeln P1–P3 (packages/contracts/src/alert-rules.ts) – PatchMon-Zustand an den Alarm-Eingang von CMX.
+
+Je Server drei Zustände, jeweils als kanonisches Ereignis (schema 1) mit firing/resolved:
+  P1 Sicherheitsupdates seit mehr als SECURITY_DAYS Tagen offen  → Ticket „normal“, E-Mail
+  P2 Neustart nötig                                             → Ticket „niedrig“, keine Benachrichtigung
+  P3 Agent meldet sich seit mehr als STALE_HOURS Stunden nicht   → Ticket „hoch“, E-Mail
+Ein Zustand wird nur bei einer Änderung gemeldet (state.json), „resolved“ schreibt „Entstört“ ins Ticket.
+Die Feldnamen der PatchMon-API werden tolerant gelesen; fehlt ein Feld, wird diese Regel für den Host übersprungen.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+SECURITY_DAYS = 7
+STALE_HOURS = 24
+
+PM = 'http://patchmon:3000'
+CMX = 'http://app:8080/api/v1/monitoring/patchmon'
+HOST = os.environ['PATCHMON_HOST']
+STATE = '/state/patchmon-alarms.json'
+NOW = dt.datetime.now(dt.timezone.utc)
+
+
+def req(method, url, body=None, headers=None):
+    h = {'Content-Type': 'application/json', **(headers or {})}
+    if url.startswith(PM):
+        h.update({'Host': HOST, 'Origin': f'https://{HOST}', 'X-Forwarded-Proto': 'https'})
+    r = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers=h)
+    with urllib.request.urlopen(r, timeout=30) as res:
+        raw = res.read()
+        return json.loads(raw) if raw else None
+
+
+def first(d, *keys):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k) is not None:
+            return d[k]
+    return None
+
+
+def when(v):
+    if not v:
+        return None
+    try:
+        return dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+
+
+def hosts(token):
+    auth = {'Authorization': f'Bearer {token}'}
+    merged = {}
+    for path in ('/api/v1/dashboard/hosts', '/api/v1/hosts/admin/list?all=true'):
+        try:
+            d = req('GET', PM + path, headers=auth)
+        except urllib.error.HTTPError:
+            continue
+        items = d if isinstance(d, list) else first(d, 'data', 'hosts') or []
+        for h in items:
+            hid = str(first(h, 'id', 'api_id') or '')
+            if hid:
+                merged.setdefault(hid, {}).update({k: v for k, v in h.items() if v is not None})
+    return list(merged.values())
+
+
+def main():
+    pw = open('/run/pm_password').read().strip()
+    key = open('/run/cmx_key').read().strip()
+    login = req('POST', PM + '/api/v1/auth/login', {'username': 'cmx-dienst', 'password': pw})
+    token = first(login, 'token', 'accessToken')
+    if not token:
+        print('✗ PatchMon: Anmeldung fehlgeschlagen', file=sys.stderr)
+        return 1
+    try:
+        state = json.load(open(STATE))
+    except (OSError, ValueError):
+        state = {}
+    seen_keys = set()
+    sent = 0
+    for h in hosts(token):
+        hid = str(first(h, 'id', 'api_id'))
+        name = str(first(h, 'friendly_name', 'friendlyName', 'hostname', 'name') or hid)
+        st = state.setdefault(hid, {})
+        conds = {}
+        # P1 – Sicherheitsupdates überfällig
+        sec = first(h, 'securityUpdatesCount', 'security_updates_count', 'securityUpdates', 'security_updates')
+        if isinstance(sec, list):
+            sec = len(sec)
+        if isinstance(sec, (int, float)):
+            if sec > 0:
+                st.setdefault('security_since', NOW.isoformat())
+            else:
+                st.pop('security_since', None)
+            since = when(st.get('security_since'))
+            conds['P1'] = bool(since and NOW - since > dt.timedelta(days=SECURITY_DAYS))
+            conds_txt_p1 = f'{int(sec)} Sicherheitsupdates offen seit {since:%d.%m.%Y}' if since else ''
+        # P2 – Neustart nötig
+        reboot = first(h, 'needs_reboot', 'needsReboot', 'reboot_required', 'rebootRequired')
+        if isinstance(reboot, bool):
+            conds['P2'] = reboot
+        # P3 – Agent meldet sich nicht
+        last = when(first(h, 'last_update', 'lastUpdate', 'last_seen', 'lastSeen', 'updated_at'))
+        if last:
+            conds['P3'] = NOW - last > dt.timedelta(hours=STALE_HOURS)
+        if not conds:
+            seen_keys.update(h.keys())
+        for rule, firing in conds.items():
+            if st.get(rule, False) == firing:
+                continue
+            spec = {
+                'P1': ('Sicherheitsupdates überfällig', 'info', 'normal', ['email'], conds_txt_p1 if rule == 'P1' else ''),
+                'P2': ('Neustart nötig', 'info', 'low', [], 'Neustart nach Updates erforderlich'),
+                'P3': ('PatchMon-Agent meldet sich nicht', 'warning', 'high', ['email'], f'Letzte Meldung {last:%d.%m.%Y %H:%M} UTC' if last else ''),
+            }[rule]
+            title, sev, prio, channels, msg = spec
+            ev = {
+                'schema': 1,
+                'event_id': 'patchmon:' + hashlib.sha256(f'{hid}:{rule}:{firing}:{NOW.isoformat()}'.encode()).hexdigest()[:32],
+                'incident_key': f'{rule}:{hid}',
+                'resource': name,
+                'summary': f'{title} ({name})' if firing else f'{title} behoben ({name})',
+                'message': msg,
+                'state': 'firing' if firing else 'resolved',
+                'occurred_at': int(NOW.timestamp()),
+                'severity': sev,
+                'priority': prio,
+                'channels': channels,
+            }
+            try:
+                req('POST', CMX, ev, {'Authorization': f'Bearer {key}'})
+                st[rule] = firing
+                sent += 1
+            except urllib.error.URLError as e:
+                print(f'✗ CMX: {rule} {name}: {e}', file=sys.stderr)
+    tmp = STATE + '.neu'
+    with open(tmp, 'w') as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+    if seen_keys:
+        print('PatchMon: keine bekannten Felder bei einigen Hosts, vorhandene Felder: ' + ', '.join(sorted(seen_keys)), file=sys.stderr)
+    print(f'✓ PatchMon-Alarme: {sent} Änderungen gemeldet')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

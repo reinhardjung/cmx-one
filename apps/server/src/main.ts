@@ -17,6 +17,7 @@ import { startGeoWorker } from './routes/geo';
 import { startAddressSyncWorker } from './dav/address-sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
+import { startSystemDocuments } from './pdf/system-docs';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -58,6 +59,8 @@ async function main(): Promise<void> {
   const stopCal = config.env === 'test' || process.env.CMX_CALDAV_WORKER === '0' ? () => undefined : startCalendarSyncWorker(db, ring, (m) => console.log(m));
   // 6.4 Texterkennung (OCR) und Textextraktion für die Volltextsuche
   const stopText = config.env === 'test' || process.env.CMX_OCR_WORKER === '0' ? () => undefined : startTextWorker(db, config, (m) => console.log(m));
+  // Systemdokumente im Modul Dateien (z. B. „Alarmregeln CMX One.pdf“): beim Start anlegen bzw. neue Version
+  if (config.env !== 'test') startSystemDocuments(db, config, (m) => console.log(m));
   // 7.2 Plattform-Worker: lesende Dienstprüfungen
   const stopPlatform = config.env === 'test' || process.env.CMX_PLATFORM_WORKER === '0' ? () => undefined : startPlatformWorker(db, config, (m) => console.log(m));
   // 7.4 Serveraufträge (Sicherheitsstatus, Host-Reparatur, WAF)

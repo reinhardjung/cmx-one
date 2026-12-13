@@ -56,6 +56,9 @@ dem ersten Administrator ein; sonst als root aus `deploy/`: `services/setup.sh` 
 | Forgejo 15 LTS (`git`) | `git.` | Pocket ID direkt (OIDC-Client `cmx-git`, ohne PKCE): `cmx_admin` = Forgejo-Admin, Kunden in Gruppe `cmx_git` (Konto entsteht beim ersten Anmelden); Notfall `cmx-admin` (`secrets/forgejo_admin_password`, im Tresor) | – (Kunden-Repos; Website-Repos von CMX in `cmx-websites`, Vorlage `cmx/astro-starter`, Registry; Tokens in `secrets/forgejo_*`; täglich gesichert) |
 | Forgejo-Runner (`gitrunner`) | – | nur für die Organisation `cmx-websites` registriert (Website-Repos aus CMX) | Docker in Docker, Builds nie mit Host-Socket; Kunden-Repos bekommen keine Builds |
 
+Alarmregeln: Wazuh meldet ab Stufe 10 über die Integration `custom-cmx` an CMX, PatchMon wird stündlich abgefragt
+(`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.
+
 Gruppen: Server heissen überall `<Domain> · <Typ>` (eigener Server `<Basisdomain> · ONE`); die Domain ist die Gruppe in
 Uptime Kuma, PatchMon, Wazuh und der Ordner in Termix. Termix-Theme „CMX Blau“ (aus dem CMX-Plugin) ist Standard.
 Caddy enthält das Modul `replace-response` (Dockerfile), damit eigenes CSS und Anmelde-Skripte in Beszel, PatchMon,

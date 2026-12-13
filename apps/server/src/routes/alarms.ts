@@ -6,7 +6,6 @@
  * Alarmempfänger per E-Mail (SMTP-Konto der Administration) und SMS (SMSly); je Vorfallzustand höchstens einmal.
  */
 import {
-  alarmPriority,
   ApiError,
   isAlarmSource,
   normalizeAlarm,
@@ -70,11 +69,13 @@ async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ c
 }
 
 /** An alle eingerichteten Alarmempfänger senden; je (Vorfall, Art, Zyklus, Kanal) höchstens einmal */
-async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyUrl'>, incidentId: string | null, kind: 'firing' | 'resolved' | 'test', cycle: number, subject: string, text: string, only?: 'email' | 'sms') {
+async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyUrl'>, incidentId: string | null, kind: 'firing' | 'resolved' | 'test', cycle: number, subject: string, text: string, only?: 'email' | 'sms', allowed?: readonly ('email' | 'sms')[]) {
   const s = await settingsRow(db);
   const out: Record<string, { state: AlarmDeliveryState; error: string | null }> = {};
   for (const channel of ['email', 'sms'] as const) {
     if (only && only !== channel) continue;
+    // Alarmregeln: Kanäle je Ereignis (SMS nur bei dringend, manche Regeln ohne Benachrichtigung)
+    if (allowed && !allowed.includes(channel)) continue;
     const recipient = channel === 'email' ? s.email : s.phone;
     if (!recipient) {
       out[channel] = { state: 'not_configured', error: channel === 'email' ? 'Kein E-Mail-Empfänger hinterlegt.' : 'Keine Mobilnummer hinterlegt.' };
@@ -153,7 +154,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     { public: true, noCsrf: true },
   );
 
-  type Notify = { kind: 'firing' | 'resolved'; incidentId: string; cycle: number; summary: string; ticketId: string | null; number: string | null };
+  type Notify = { kind: 'firing' | 'resolved'; incidentId: string; cycle: number; summary: string; ticketId: string | null; number: string | null; channels: ('email' | 'sms')[] };
   async function intake(source: AlarmSource, payload: unknown, keys: KeyRing) {
     let ev;
     try {
@@ -180,7 +181,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
         } else {
           const t = await newTicket(tx, ev, source);
           inc = (await tx.query("INSERT INTO alarm_incident (id, source, incident_key, summary, state, severity, ticket_id, last_occurred_at, last_sequence, events) VALUES ($1, $2, $3, $4, 'firing', $5, $6, $7, $8, 1) RETURNING *", [randomUUID(), source, ev.incidentKey, ev.summary, ev.severity, t.id, ev.occurredAt, ev.sequence])).rows[0];
-          notify = { kind: 'firing', incidentId: inc.id, cycle: 1, summary: ev.summary, ticketId: t.id, number: t.number };
+          notify = { kind: 'firing', incidentId: inc.id, cycle: 1, summary: ev.summary, ticketId: t.id, number: t.number, channels: ev.channels };
         }
       } else if (stale) {
         await tx.query('UPDATE alarm_incident SET events = events + 1 WHERE id = $1', [inc.id]);
@@ -190,7 +191,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
           // erneuter Ausfall nach Entstörung bzw. abgeschlossenem/gelöschtem Ticket → neues Ticket
           const t = await newTicket(tx, ev, source);
           inc = (await tx.query("UPDATE alarm_incident SET state = 'firing', summary = $2, severity = $3, ticket_id = $4, cycle = cycle + 1, last_occurred_at = $5, last_sequence = $6, last_event_at = now(), events = events + 1 WHERE id = $1 RETURNING *", [inc.id, ev.summary, ev.severity, t.id, ev.occurredAt, ev.sequence])).rows[0];
-          notify = { kind: 'firing', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: t.id, number: t.number };
+          notify = { kind: 'firing', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: t.id, number: t.number, channels: ev.channels };
         } else {
           // weiterer Alarm desselben aktiven Vorfalls: gleiches Ticket, Kommentar höchstens alle 15 Minuten
           const comment = !inc.last_comment_at || Date.now() - new Date(inc.last_comment_at).getTime() > 15 * 60_000;
@@ -201,7 +202,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
         // Entstörung: Zustand und Verlauf aktualisieren, Ticketstatus bleibt (Abschluss durch Menschen)
         if (inc.state === 'firing') {
           if (inc.ticket_id && !inc.t_deleted) await addComment(tx, inc.ticket_id, `[System] Entstört: ${ev.summary}${ev.message ? `\n\n${ev.message}` : ''}`);
-          notify = { kind: 'resolved', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: inc.ticket_id, number: inc.t_number ?? null };
+          notify = { kind: 'resolved', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: inc.ticket_id, number: inc.t_number ?? null, channels: ev.channels };
         }
         await tx.query("UPDATE alarm_incident SET state = 'resolved', last_occurred_at = $2, last_sequence = $3, last_event_at = now(), events = events + 1 WHERE id = $1", [inc.id, ev.occurredAt, ev.sequence]);
       }
@@ -210,11 +211,11 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
       const cur = (await tx.query('SELECT ticket_id FROM alarm_incident WHERE id = $1', [inc.id])).rows[0];
       return { out: { schema: 1, accepted: true, incident_id: inc.id, ticket_id: cur.ticket_id, stale: !!stale }, notify };
     });
-    if (res.notify) {
+    if (res.notify && res.notify.channels.length) {
       const n = res.notify;
       const link = n.ticketId ? `${config.publicOrigin}/#/tickets/${n.ticketId}?module=tickets` : config.publicOrigin;
       const label = n.kind === 'firing' ? 'Systemalarm' : 'Systemalarm behoben';
-      const p = deliver(db, keys, config, n.incidentId, n.kind, n.cycle, `CMX One: ${label} – ${n.summary}`.slice(0, 200), `${label}${n.number ? ` (Ticket ${n.number})` : ''}: ${n.summary}\nTicket ansehen: ${link}`)
+      const p = deliver(db, keys, config, n.incidentId, n.kind, n.cycle, `CMX One: ${label} – ${n.summary}`.slice(0, 200), `${label}${n.number ? ` (Ticket ${n.number})` : ''}: ${n.summary}\nTicket ansehen: ${link}`, undefined, n.channels)
         .then(() => undefined)
         .catch(() => undefined);
       pending.add(p);
@@ -321,7 +322,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     const id = randomUUID();
     const desc = `${ev.message || ev.summary}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
     const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, alarmPriority(ev.severity)])
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
     ).rows[0].number as string;
     await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
     return { id, number };

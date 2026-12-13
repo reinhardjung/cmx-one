@@ -1,0 +1,45 @@
+# Alarmregeln – Wazuh, PatchMon, Tickets, E-Mail und SMS
+
+Stand: 13.12.2026. Entscheid: Es gibt **eine** Quelle für alle Alarmregeln, den Regelkatalog
+`packages/contracts/src/alert-rules.ts`. Daraus entstehen das PDF „Alarmregeln CMX One“ im Modul Dateien, die
+Schwellen in Wazuh und PatchMon sowie Ticket-Priorität und Kanäle im Alarm-Eingang von CMX.
+
+## Wie es läuft
+
+| Quelle | Weg | Wann |
+|---|---|---|
+| Wazuh | Integration `custom-cmx` (`deploy/services/wazuh/integrations/`) schickt Meldungen ab Stufe 10 an `POST /api/v1/monitoring/wazuh` | sofort |
+| PatchMon | `deploy/services/patchmon/alarms.py` fragt die Hosts ab und meldet Zustandswechsel (firing/resolved) an `POST /api/v1/monitoring/patchmon` | stündlich (`cmx-patchmon-alarms.timer`) |
+| Uptime Kuma, Beszel | wie bisher (Webhook) | sofort |
+
+CMX macht daraus ein Ticket „[System] …“ je Vorfall (Wazuh: je Regel und Server, Schwachstellen je Server und Tag),
+Wiederholungen werden Kommentare. E-Mail und SMS gehen an die Empfänger aus Einstellungen → SMS und Alarmierung;
+**SMS nur bei dringenden Vorfällen**. Die Alarm-Schlüssel für Wazuh und PatchMon legt `services/setup.sh` an
+(`secrets/wazuh_cmx_alarm_key`, `secrets/patchmon_cmx_alarm_key`).
+
+## Das PDF
+
+Beim Start prüft CMX die Prüfsumme des Katalogs (`system_document`, Migration 0072). Fehlt das PDF oder haben sich die
+Regeln geändert, legt CMX „Alarmregeln CMX One.pdf“ in der Ablage **Dateien**, Ordner **CMX One**, an bzw. als neue
+Version derselben Datei ab (frühere Fassungen in den Dateiversionen). Eine Neuinstallation hat es also ab dem ersten
+Start. Gelöscht → beim nächsten Start neu angelegt. Erzeugt ohne Fremdbibliothek (`apps/server/src/pdf/`).
+
+## Regeln ändern – so geht's
+
+1. **Mit Claude besprechen**, was sich ändern soll (z. B. „Brute-Force soll auch eine SMS auslösen“).
+2. Claude ändert den **Katalog** und, wo nötig, die technische Umsetzung (`local_rules.xml`, Integration in
+   `wazuh_manager.conf`, `alarms.py`) und ergänzt das **Änderungsprotokoll** (`ALERT_RULES_CHANGELOG`).
+3. `tests/unit/alert-rules.test.ts` prüft, dass Katalog, Wazuh und PatchMon übereinstimmen – sonst schlägt der Test fehl.
+4. Release, auf den Servern `./cmx.sh update <version>` und `sudo services/setup.sh` (spielt Wazuh-Regeln neu ein).
+5. Beim Start legt CMX automatisch die **neue Version des PDFs** ab – auf jeder Installation.
+
+**Nicht** direkt in der Wazuh-Oberfläche oder in PatchMon ändern: Solche Regeln wirken zwar, stehen aber nicht im PDF,
+widersprechen womöglich dem Katalog und fehlen bei der nächsten Neuinstallation. Ausnahme für einen Notfall: dort
+ändern, danach sofort mit Claude in den Katalog übernehmen.
+
+## Offen / gegen echte Dienste prüfen
+
+- Wazuh 4.14: Kopieren der Integration über `/wazuh-config-mount/integrations` und die Python-Umgebung
+  `/var/ossec/framework/python/bin/python3` (Protokoll: `/var/ossec/logs/integrations.log`).
+- PatchMon 2.1: Feldnamen für Sicherheitsupdates, Neustart und letzte Meldung (das Skript liest mehrere Varianten und
+  meldet unbekannte Felder im Journal von `cmx-patchmon-alarms.service`).
