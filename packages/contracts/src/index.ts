@@ -15,6 +15,7 @@ export * from './document-text';
 export * from './sms';
 export * from './alerts';
 export * from './alert-rules';
+export * from './monitor';
 export * from './remote-support';
 export * from './backup';
 export * from './terminal';

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alarmregeln P1–P3: PatchMon-Zustand stündlich an den Alarm-Eingang von CMX (cmx-patchmon-alarms.timer).
+# Alarmregeln P1–P3 und Bereich Monitoring: PatchMon-Zustand alle 15 Minuten an den Alarm-Eingang von CMX (cmx-patchmon-alarms.timer).
 # Läuft in einem kurzlebigen Container im internen Netz (PatchMon und CMX sind nur dort erreichbar).
 set -euo pipefail
 cd "$(dirname "$0")/../.."

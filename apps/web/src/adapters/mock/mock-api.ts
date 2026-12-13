@@ -255,6 +255,7 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
+import { simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
 import { USER_ADMIN, users } from '@cmx/fixtures';
 
@@ -2549,6 +2550,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* KI-Zugang (simuliert): Schlüssel nur bei der Erstellung, MCP selbst nur mit Server */
+    monitor: {
+      async overview() {
+        await gate('servers.read', 'read');
+        return simulatedMonitorOverview();
+      },
+      async detail(key) {
+        await gate('servers.read', 'read');
+        return simulatedMonitorDetail(key);
+      },
+    },
     apiKeys: {
       async list() {
         await gate('files.read', 'read');

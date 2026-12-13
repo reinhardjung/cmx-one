@@ -1,3 +1,4 @@
+import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
 import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, PlatformRun, PlatformRunPreview, SupportGrant, SupportGrantCreated, SupportGrantInput } from './platform';
@@ -314,6 +315,11 @@ export interface CmxApi {
     list(): Promise<AppPassword[]>;
     create(label: string): Promise<{ item: AppPassword; password: string; username: string }>;
     revoke(id: Id): Promise<void>;
+  };
+  /** Bereich Monitoring: Übersicht aller eingebundenen Dienste und Detailansicht je Dienst */
+  monitor: {
+    overview(): Promise<MonitorOverview>;
+    detail(key: MonitorSourceKey): Promise<MonitorDetail>;
   };
   /** KI-Zugang (MCP): eigene API-Schlüssel (Schlüssel nur bei der Erstellung) */
   apiKeys: {

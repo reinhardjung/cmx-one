@@ -97,6 +97,14 @@ services:
       CMX_WAZUH_HOST: ${CMX_WAZUH_HOST:-secure.invalid}
     volumes:
       - ./services/wazuh/site.caddy:/etc/caddy/sites/10-wazuh.caddy:ro
+  # Bereich Monitoring: CMX liest Meldungen und Schwachstellen nur lesend aus dem Indexer (Benutzer cmx-reader)
+  app:
+    environment:
+      CMX_WAZUH_INDEXER_URL: https://wazuh.indexer:9200
+      CMX_WAZUH_INDEXER_USER: cmx-reader
+      CMX_WAZUH_INDEXER_PASSWORD_FILE: /run/secrets/wazuh_reader_password
+      CMX_WAZUH_INDEXER_CA_FILE: /run/secrets/wazuh_root_ca
+    secrets: [wazuh_reader_password, wazuh_root_ca]
 volumes:
   wazuh_api_configuration:
   wazuh_etc:
@@ -112,3 +120,6 @@ volumes:
   wazuh_indexer_data:
   wazuh_dashboard_config:
   wazuh_dashboard_custom:
+secrets:
+  wazuh_reader_password: { file: ./secrets/wazuh/cmx_reader_password }
+  wazuh_root_ca: { file: ./secrets/wazuh/certs/root-ca.pem }

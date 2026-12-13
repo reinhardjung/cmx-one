@@ -20,6 +20,7 @@ import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { VideoCameras, VideoLive, VideoRecordings } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
+import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
 import { AppointmentEditor } from './modules/projects/Appointments';
 import { TimePage } from './modules/projects/TimeTracking';
 import { CalendarPage, ProjectEditor, ProjectsList, SupportOverview, TaskEditor, TasksPage, TaskViewRedirect, TicketEditor, TicketsList } from './modules/projects/Projects';
@@ -75,6 +76,7 @@ const ROUTES: Record<string, RouteDef> = {
   'nvr-cameras': { render: () => <VideoCameras /> },
   'nvr-recordings': { render: () => <VideoRecordings /> },
   displays: { render: () => <DisplaysPage /> },
+  monitoring: { perm: 'servers', render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
   ...(ADAPTER_KIND === 'mock' ? { catalog: { render: () => <Catalog /> } } : {}),
 };
 

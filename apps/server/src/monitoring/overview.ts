@@ -1,0 +1,616 @@
+/**
+ * Bereich „Monitoring“ (13.12.2026): CMX-eigene Übersicht aller eingebundenen Dienste mit Ampel je Dienst und eigener
+ * Detailansicht – unabhängig von den Oberflächen der Dienste. Alles lesend, mit Zeitgrenze und kurzem Zwischenspeicher
+ * (30 s); Fehler einer Quelle betreffen nur deren Kachel.
+ *
+ * Quellen: Uptime Kuma (/metrics), Beszel (PocketBase-API), Wazuh (Indexer, Benutzer cmx-reader, nur lesen),
+ * PatchMon (Stand von services/patchmon/alarms.py in monitor_patch_host), Kopia (Sicherungsaufträge in CMX),
+ * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, ScreenTinker, …).
+ */
+import {
+  ALERT_RULES,
+  ApiError,
+  MONITOR_SOURCES,
+  PATCHMON_SECURITY_DAYS,
+  PATCHMON_STALE_HOURS,
+  WAZUH_CRITICAL_LEVEL,
+  WAZUH_MIN_LEVEL,
+  worstMonitorHealth,
+  type ExternalServiceStatus,
+  type IntegrationServiceKey,
+  type MonitorDetail,
+  type MonitorFact,
+  type MonitorHealth,
+  type MonitorOverview,
+  type MonitorRow,
+  type MonitorSourceKey,
+  type MonitorTable,
+  type MonitorTile,
+} from '@cmx/contracts';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import type { ServerConfig } from '../config';
+import { withTx, type Db } from '../db/pool';
+import { backupOverview } from '../routes/backup';
+import { footerServices } from '../platform/footer-services';
+import { fetchBeszel, fetchKuma, SourceFailure, type BeszelSystem, type KumaMonitor } from './poller';
+
+type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'>;
+type Built = { tile: MonitorTile; facts: MonitorFact[]; tables: MonitorTable[] };
+
+/** Testersatz */
+export const monitorHooks: { now?: () => number } = {};
+const now = () => (monitorHooks.now ?? Date.now)();
+const CACHE_MS = 30_000;
+const cache = new Map<string, { at: number; value: Built }>();
+export function resetMonitorCache(): void {
+  cache.clear();
+}
+
+const LINK_KEY: Partial<Record<MonitorSourceKey, IntegrationServiceKey>> = {
+  'uptime-kuma': 'uptime',
+  beszel: 'servers',
+  wazuh: 'security',
+  patchmon: 'patch',
+  fleet: 'devices',
+  frigate: 'video',
+  display: 'display',
+  mail: 'mail',
+  meet: 'meet',
+  terminal: 'terminal',
+};
+const ROUTE: Partial<Record<MonitorSourceKey, string>> = {
+  'uptime-kuma': 'instances?module=server',
+  beszel: 'servers?module=server',
+  backup: 'backup?module=backup',
+  alarms: 'tickets?module=tickets',
+  frigate: 'nvr-cameras?module=video',
+  display: 'displays?module=display',
+  meet: 'meetings?module=meeting',
+};
+const SOURCE_ERROR_TEXT: Record<string, string> = {
+  denied: 'Zugang abgelehnt – Zugangsdaten prüfen',
+  unreachable: 'Dienst nicht erreichbar',
+  timeout: 'Zeitüberschreitung',
+  http_error: 'Fehlerantwort des Dienstes',
+  invalid_response: 'Unerwartete Antwort',
+};
+const errText = (e: unknown) => (e instanceof SourceFailure ? SOURCE_ERROR_TEXT[e.code] : null) ?? 'Abfrage fehlgeschlagen';
+
+function base(key: MonitorSourceKey, cfg: Cfg): MonitorTile {
+  const s = MONITOR_SOURCES.find((x) => x.key === key)!;
+  const lk = LINK_KEY[key];
+  return { key, name: s.name, label: s.label, health: 'unknown', headline: '', facts: [], detail: false, route: ROUTE[key] ?? null, externalUrl: lk ? (cfg.serviceLinks[lk] ?? null) : null, checkedAt: new Date(now()).toISOString(), note: null };
+}
+const off = (t: MonitorTile, note: string): Built => ({ tile: { ...t, health: 'off', headline: 'Nicht eingerichtet', note }, facts: [], tables: [] });
+const failed = (t: MonitorTile, e: unknown): Built => ({ tile: { ...t, health: 'critical', headline: 'Keine Verbindung', note: errText(e), detail: true }, facts: [], tables: [] });
+const fmtPct = (v: number | null) => (v == null ? '—' : `${Math.round(v)} %`);
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmtShort = (iso: string) => new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+function duration(sec: number | null): string {
+  if (sec == null) return '—';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  return d ? `${d} T ${h} h` : `${h} h ${Math.floor((sec % 3600) / 60)} min`;
+}
+const loadHealth = (v: number | null): MonitorHealth => (v == null ? 'unknown' : v >= 90 ? 'critical' : v >= 80 ? 'warning' : 'ok');
+
+/* ------------------------------------------------------------------------------- Uptime Kuma */
+async function uptime(cfg: Cfg): Promise<Built> {
+  const t = base('uptime-kuma', cfg);
+  const c = cfg.monitoring.uptimeKuma;
+  if (!c) return off(t, 'Uptime Kuma ist nicht angebunden (CMX_UPTIME_KUMA_URL).');
+  let mons: KumaMonitor[];
+  try {
+    mons = await fetchKuma(c);
+  } catch (e) {
+    return failed(t, e);
+  }
+  const up = mons.filter((m) => m.state === 'up');
+  const down = mons.filter((m) => m.state === 'down');
+  const times = up.map((m) => m.responseMs).filter((x): x is number => x != null);
+  const avg = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null;
+  const slow = up.filter((m) => (m.responseMs ?? 0) > 2000).length;
+  const health: MonitorHealth = !mons.length ? 'unknown' : down.length ? 'critical' : slow || mons.length > up.length ? 'warning' : 'ok';
+  const facts: MonitorFact[] = [
+    { label: 'Online', value: String(up.length), health: 'ok' },
+    { label: 'Ausfall', value: String(down.length), health: down.length ? 'critical' : 'ok' },
+    { label: 'Ø Antwortzeit', value: avg == null ? '—' : `${avg} ms`, health: avg != null && avg > 2000 ? 'warning' : undefined },
+  ];
+  const order = { down: 0, unknown: 1, up: 2 } as const;
+  const rows: MonitorRow[] = [...mons]
+    .sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name, 'de'))
+    .map((m) => ({
+      health: m.state === 'down' ? 'critical' : m.state === 'unknown' ? 'warning' : (m.responseMs ?? 0) > 2000 ? 'warning' : 'ok',
+      cells: { name: m.name, target: m.url || m.hostname || '—', state: m.state === 'up' ? 'Online' : m.state === 'down' ? 'Ausfall' : 'Wartend / Wartung', ms: m.responseMs },
+    }));
+  return {
+    tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', facts, detail: true, note: mons.length ? null : 'Uptime Kuma meldet keine Monitore.' },
+    facts: [...facts, { label: 'Monitore', value: String(mons.length) }, { label: 'Langsam (> 2 s)', value: String(slow), health: slow ? 'warning' : undefined }],
+    tables: [
+      {
+        title: 'Monitore',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'target', label: 'Ziel' },
+          { key: 'state', label: 'Status' },
+          { key: 'ms', label: 'Antwort (ms)', align: 'right' },
+        ],
+        rows,
+        empty: 'Keine Monitore eingerichtet.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Beszel */
+async function beszel(cfg: Cfg): Promise<Built> {
+  const t = base('beszel', cfg);
+  const c = cfg.monitoring.beszel;
+  if (!c) return off(t, 'Beszel ist nicht angebunden (CMX_BESZEL_URL).');
+  let sys: BeszelSystem[];
+  try {
+    sys = await fetchBeszel(c);
+  } catch (e) {
+    return failed(t, e);
+  }
+  const up = sys.filter((s) => s.up);
+  const peak = (k: 'cpu' | 'ram' | 'disk') => up.reduce<number | null>((m, s) => (s[k] == null ? m : Math.max(m ?? 0, s[k]!)), null);
+  const hot = up.filter((s) => [s.ram, s.disk].some((v) => (v ?? 0) >= 90)).length;
+  const warm = up.filter((s) => [s.ram, s.disk, s.cpu].some((v) => (v ?? 0) >= 80)).length;
+  const health: MonitorHealth = !sys.length ? 'unknown' : sys.length > up.length || hot ? 'critical' : warm ? 'warning' : 'ok';
+  const facts: MonitorFact[] = [
+    { label: 'Max. CPU', value: fmtPct(peak('cpu')), health: loadHealth(peak('cpu')) },
+    { label: 'Max. RAM', value: fmtPct(peak('ram')), health: loadHealth(peak('ram')) },
+    { label: 'Max. Disk', value: fmtPct(peak('disk')), health: loadHealth(peak('disk')) },
+  ];
+  return {
+    tile: { ...t, health, headline: sys.length ? `${up.length} / ${sys.length} Server aktiv` : 'Keine Systeme', facts, detail: true, note: sys.length ? null : 'Beszel meldet keine Systeme.' },
+    facts: [{ label: 'Systeme', value: String(sys.length) }, { label: 'Offline', value: String(sys.length - up.length), health: sys.length > up.length ? 'critical' : 'ok' }, ...facts],
+    tables: [
+      {
+        title: 'Systeme',
+        columns: [
+          { key: 'name', label: 'System' },
+          { key: 'host', label: 'Host' },
+          { key: 'state', label: 'Status' },
+          { key: 'cpu', label: 'CPU', align: 'right' },
+          { key: 'ram', label: 'RAM', align: 'right' },
+          { key: 'disk', label: 'Disk', align: 'right' },
+          { key: 'uptime', label: 'Laufzeit', align: 'right' },
+        ],
+        rows: [...sys]
+          .sort((a, b) => Number(a.up) - Number(b.up) || Math.max(b.ram ?? 0, b.disk ?? 0) - Math.max(a.ram ?? 0, a.disk ?? 0))
+          .map((s) => ({
+            health: !s.up ? 'critical' : worstMonitorHealth([loadHealth(s.ram), loadHealth(s.disk), s.cpu != null && s.cpu >= 90 ? 'warning' : 'ok']),
+            cells: { name: s.name, host: s.host || '—', state: s.up ? 'Aktiv' : 'Offline', cpu: fmtPct(s.cpu), ram: fmtPct(s.ram), disk: fmtPct(s.disk), uptime: duration(s.uptime) },
+          })),
+        empty: 'Keine Systeme in Beszel.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Wazuh (Indexer) */
+const MAX_BYTES = 5 * 1024 * 1024;
+/** Testersatz für den Indexer */
+export const wazuhHooks: { search?: (index: string, body: unknown) => Promise<unknown> } = {};
+function search(c: NonNullable<ServerConfig['monitoring']['wazuh']>, index: string, body: unknown): Promise<unknown> {
+  if (wazuhHooks.search) return wazuhHooks.search(index, body);
+  return new Promise((resolve, reject) => {
+    const u = new URL(`/${index}/_search?ignore_unavailable=true`, c.url);
+    const data = JSON.stringify(body);
+    const opts = {
+      method: 'POST',
+      auth: `${c.user}:${c.password}`,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
+      timeout: 10_000,
+      ...(u.protocol === 'https:' && c.ca ? { ca: c.ca } : {}),
+    };
+    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(u, opts, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (b: Buffer) => {
+        size += b.length;
+        if (size > MAX_BYTES) req.destroy(new SourceFailure('invalid_response'));
+        else chunks.push(b);
+      });
+      res.on('end', () => {
+        const st = res.statusCode ?? 0;
+        if (st === 401 || st === 403) return reject(new SourceFailure('denied'));
+        if (st < 200 || st >= 300) return reject(new SourceFailure('http_error'));
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          reject(new SourceFailure('invalid_response'));
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy(new SourceFailure('timeout')));
+    req.on('error', (e) => reject(e instanceof SourceFailure ? e : new SourceFailure('unreachable')));
+    req.end(data);
+  });
+}
+type Bucket = { key: string | number; doc_count: number; [k: string]: unknown };
+const buckets = (r: unknown, path: string): Bucket[] => {
+  const agg = (r as { aggregations?: Record<string, { buckets?: unknown }> })?.aggregations?.[path]?.buckets;
+  return Array.isArray(agg) ? (agg as Bucket[]) : agg && typeof agg === 'object' ? Object.entries(agg as Record<string, Bucket>).map(([k, v]) => ({ ...v, key: k })) : [];
+};
+const hits = (r: unknown): Record<string, unknown>[] => {
+  const h = (r as { hits?: { hits?: { _source?: Record<string, unknown> }[] } })?.hits?.hits;
+  return Array.isArray(h) ? h.map((x) => x._source ?? {}) : [];
+};
+const pick = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), o);
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' ? String(v) : '');
+
+async function incidents(db: Db, source: string | null) {
+  return (
+    await db.query(
+      `SELECT i.source, i.summary, i.severity, i.last_event_at, i.created_at, t.number AS ticket FROM alarm_incident i LEFT JOIN ticket t ON t.id = i.ticket_id
+        WHERE i.state = 'firing' AND ($1::text IS NULL OR i.source = $1) ORDER BY CASE i.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, i.last_event_at DESC LIMIT 200`,
+      [source],
+    )
+  ).rows as { source: string; summary: string; severity: 'info' | 'warning' | 'critical'; last_event_at: Date; created_at: Date; ticket: string | null }[];
+}
+const SEV_TEXT = { critical: 'Kritisch', warning: 'Warnung', info: 'Info' } as const;
+const SEV_HEALTH = { critical: 'critical', warning: 'warning', info: 'ok' } as const;
+const incidentTable = (title: string, rows: Awaited<ReturnType<typeof incidents>>, withSource = false): MonitorTable => ({
+  title,
+  columns: [
+    { key: 'summary', label: 'Vorfall' },
+    ...(withSource ? [{ key: 'source', label: 'Quelle' }] : []),
+    { key: 'severity', label: 'Schwere' },
+    { key: 'since', label: 'Seit' },
+    { key: 'ticket', label: 'Ticket' },
+  ],
+  rows: rows.map((i) => ({ health: SEV_HEALTH[i.severity], cells: { summary: i.summary, source: i.source, severity: SEV_TEXT[i.severity], since: fmtDate(new Date(i.created_at).toISOString()), ticket: i.ticket ?? '—' } })),
+  empty: 'Keine offenen Vorfälle.',
+});
+
+async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
+  const t = base('wazuh', cfg);
+  const c = cfg.monitoring.wazuh;
+  const open = await incidents(db, 'wazuh');
+  const openFacts: MonitorFact = { label: 'Offene Vorfälle', value: String(open.length), health: open.some((i) => i.severity === 'critical') ? 'critical' : open.length ? 'warning' : 'ok' };
+  if (!c) {
+    if (!cfg.serviceLinks.security && !open.length) return off(t, 'Wazuh ist nicht angebunden (CMX_WAZUH_INDEXER_URL).');
+    return {
+      tile: { ...t, health: open.length ? openFacts.health! : 'unknown', headline: open.length ? `${open.length} offene Vorfälle` : 'Nur Alarme', facts: [openFacts], detail: true, note: 'Indexer nicht angebunden – nur Alarme aus den Regeln W1–W6.' },
+      facts: [openFacts],
+      tables: [incidentTable('Offene Vorfälle aus Wazuh', open)],
+    };
+  }
+  const range = { range: { timestamp: { gte: 'now-24h' } } };
+  let alerts: unknown;
+  let latest: unknown;
+  try {
+    [alerts, latest] = await Promise.all([
+      search(c, 'wazuh-alerts-*', {
+        size: 0,
+        track_total_hits: true,
+        query: range,
+        aggs: {
+          levels: { range: { field: 'rule.level', ranges: [{ key: 'niedrig', to: 7 }, { key: 'mittel', from: 7, to: WAZUH_MIN_LEVEL }, { key: 'hoch', from: WAZUH_MIN_LEVEL, to: WAZUH_CRITICAL_LEVEL }, { key: 'kritisch', from: WAZUH_CRITICAL_LEVEL }] } },
+          rules: { terms: { field: 'rule.id', size: 10 }, aggs: { d: { top_hits: { size: 1, _source: ['rule.description', 'rule.level'] } } } },
+          agents: { terms: { field: 'agent.name', size: 50 }, aggs: { max: { max: { field: 'rule.level' } } } },
+        },
+      }),
+      search(c, 'wazuh-alerts-*', { size: 15, sort: [{ timestamp: 'desc' }], query: { bool: { filter: [range, { range: { 'rule.level': { gte: WAZUH_MIN_LEVEL } } }] } }, _source: ['timestamp', 'rule.level', 'rule.description', 'rule.id', 'agent.name'] }),
+    ]);
+  } catch (e) {
+    const b = failed(t, e);
+    return { ...b, facts: [openFacts], tables: [incidentTable('Offene Vorfälle aus Wazuh', open)] };
+  }
+  // Schwachstellen (Wazuh 4.8+) und Agentenstatus sind optional – fehlende Indizes ergeben leere Tabellen
+  const [vulns, mon] = await Promise.all([
+    search(c, 'wazuh-states-vulnerabilities-*', { size: 0, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } }, agents: { terms: { field: 'agent.name', size: 30 }, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } } } } } }).catch(() => null),
+    search(c, 'wazuh-monitoring-*', { size: 0, query: { range: { timestamp: { gte: 'now-2h' } } }, aggs: { agents: { terms: { field: 'name', size: 200 }, aggs: { last: { top_hits: { size: 1, sort: [{ timestamp: 'desc' }], _source: ['status', 'ip', 'os.name', 'os.version', 'version', 'lastKeepAlive'] } } } } } }).catch(() => null),
+  ]);
+  const lv = Object.fromEntries(buckets(alerts, 'levels').map((b) => [String(b.key), b.doc_count])) as Record<string, number>;
+  const total = Number(pick(alerts, 'hits.total.value') ?? 0);
+  const crit = lv.kritisch ?? 0;
+  const high = lv.hoch ?? 0;
+  const vsev = Object.fromEntries(buckets(vulns, 'sev').map((b) => [String(b.key).toLowerCase(), b.doc_count])) as Record<string, number>;
+  const agentRows = buckets(mon, 'agents').map((b) => {
+    const src = hits((b as { last?: unknown }).last ?? null)[0] ?? (pick(b, 'last.hits.hits.0._source') as Record<string, unknown>) ?? {};
+    return { name: String(b.key), status: str(src.status, 40), ip: str(src.ip, 60), os: [str(pick(src, 'os.name'), 60), str(pick(src, 'os.version'), 40)].filter(Boolean).join(' '), version: str(src.version, 40), last: str(src.lastKeepAlive, 40) };
+  });
+  const activeAgents = agentRows.filter((a) => a.status === 'active').length;
+  const disconnected = agentRows.filter((a) => a.status && a.status !== 'active' && a.status !== 'never_connected').length;
+  const health = worstMonitorHealth([crit || open.some((i) => i.severity === 'critical') ? 'critical' : 'ok', high || open.length || disconnected ? 'warning' : 'ok', (vsev.critical ?? 0) > 0 ? 'warning' : 'ok']);
+  const facts: MonitorFact[] = [
+    { label: `Kritisch (≥ ${WAZUH_CRITICAL_LEVEL})`, value: String(crit), health: crit ? 'critical' : 'ok' },
+    { label: `Hoch (${WAZUH_MIN_LEVEL}–${WAZUH_CRITICAL_LEVEL - 1})`, value: String(high), health: high ? 'warning' : 'ok' },
+    agentRows.length ? { label: 'Agents aktiv', value: `${activeAgents} / ${agentRows.length}`, health: disconnected ? 'warning' : 'ok' } : openFacts,
+  ];
+  const ruleRows: MonitorRow[] = buckets(alerts, 'rules').map((b) => {
+    const s = (pick(b, 'd.hits.hits.0._source') ?? {}) as Record<string, unknown>;
+    const level = Number(pick(s, 'rule.level') ?? 0);
+    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'ok', cells: { id: String(b.key), description: str(pick(s, 'rule.description'), 200) || '—', level, count: b.doc_count } };
+  });
+  const latestRows: MonitorRow[] = hits(latest).map((h) => {
+    const level = Number(pick(h, 'rule.level') ?? 0);
+    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : 'warning', cells: { at: fmtDate(str(h.timestamp, 40) || null), agent: str(pick(h, 'agent.name'), 120) || '—', level, description: str(pick(h, 'rule.description'), 200) || '—' } };
+  });
+  const tables: MonitorTable[] = [
+    {
+      title: 'Neueste wichtige Meldungen (24 h)',
+      columns: [
+        { key: 'at', label: 'Zeit' },
+        { key: 'agent', label: 'Agent' },
+        { key: 'level', label: 'Stufe', align: 'right' },
+        { key: 'description', label: 'Meldung' },
+      ],
+      rows: latestRows,
+      empty: `Keine Meldungen ab Stufe ${WAZUH_MIN_LEVEL} in den letzten 24 Stunden.`,
+    },
+    incidentTable('Offene Vorfälle (Alarmregeln W1–W6)', open),
+    {
+      title: 'Häufigste Regeln (24 h)',
+      columns: [
+        { key: 'id', label: 'Regel' },
+        { key: 'description', label: 'Beschreibung' },
+        { key: 'level', label: 'Stufe', align: 'right' },
+        { key: 'count', label: 'Anzahl', align: 'right' },
+      ],
+      rows: ruleRows,
+      empty: 'Keine Meldungen in den letzten 24 Stunden.',
+    },
+    {
+      title: 'Agents',
+      columns: [
+        { key: 'name', label: 'Agent' },
+        { key: 'status', label: 'Status' },
+        { key: 'ip', label: 'IP' },
+        { key: 'os', label: 'System' },
+        { key: 'version', label: 'Version' },
+        { key: 'alerts', label: 'Meldungen 24 h', align: 'right' },
+      ],
+      rows: (agentRows.length ? agentRows : buckets(alerts, 'agents').map((b) => ({ name: String(b.key), status: '', ip: '', os: '', version: '', last: '' }))).map((a) => {
+        const count = buckets(alerts, 'agents').find((b) => String(b.key) === a.name)?.doc_count ?? 0;
+        const status = a.status === 'active' ? 'Aktiv' : a.status === 'disconnected' ? 'Getrennt' : a.status === 'never_connected' ? 'Nie verbunden' : a.status || '—';
+        return { health: a.status && a.status !== 'active' ? 'warning' : 'ok', cells: { name: a.name, status, ip: a.ip || '—', os: a.os || '—', version: a.version || '—', alerts: count } };
+      }),
+      empty: 'Keine Agents gemeldet.',
+    },
+  ];
+  if (vulns) {
+    tables.push({
+      title: 'Schwachstellen je Agent',
+      columns: [
+        { key: 'agent', label: 'Agent' },
+        { key: 'critical', label: 'Kritisch', align: 'right' },
+        { key: 'high', label: 'Hoch', align: 'right' },
+        { key: 'medium', label: 'Mittel', align: 'right' },
+        { key: 'low', label: 'Niedrig', align: 'right' },
+      ],
+      rows: buckets(vulns, 'agents').map((b) => {
+        const s = Object.fromEntries(buckets({ aggregations: { sev: (b as { sev?: unknown }).sev } }, 'sev').map((x) => [String(x.key).toLowerCase(), x.doc_count])) as Record<string, number>;
+        return { health: s.critical ? 'critical' : s.high ? 'warning' : 'ok', cells: { agent: String(b.key), critical: s.critical ?? 0, high: s.high ?? 0, medium: s.medium ?? 0, low: s.low ?? 0 } };
+      }),
+      empty: 'Keine Schwachstellen gemeldet.',
+    });
+  }
+  return {
+    tile: { ...t, health, headline: crit ? `${crit} kritische Meldungen (24 h)` : high ? `${high} wichtige Meldungen (24 h)` : 'Keine wichtigen Meldungen', facts, detail: true },
+    facts: [
+      { label: 'Meldungen 24 h', value: String(total) },
+      ...facts.slice(0, 2),
+      { label: `Mittel (7–${WAZUH_MIN_LEVEL - 1})`, value: String(lv.mittel ?? 0) },
+      openFacts,
+      ...(agentRows.length ? [facts[2]!] : []),
+      ...(vulns ? [{ label: 'Schwachstellen kritisch', value: String(vsev.critical ?? 0), health: (vsev.critical ?? 0) ? ('warning' as const) : ('ok' as const) }, { label: 'Schwachstellen hoch', value: String(vsev.high ?? 0) }] : []),
+    ],
+    tables,
+  };
+}
+
+/* ------------------------------------------------------------------------------- PatchMon */
+export async function storePatchHosts(db: Db, payload: unknown): Promise<{ schema: 1; accepted: true; hosts: number }> {
+  const list = (payload as { hosts?: unknown })?.hosts;
+  if (!Array.isArray(list) || list.length > 500) throw new ApiError('validation', 'PatchMon-Übersicht: hosts fehlt oder hat mehr als 500 Einträge.');
+  const iso = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+  const int = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e6 ? v : null);
+  const clean = list.flatMap((h) => {
+    const o = h as Record<string, unknown>;
+    const id = typeof o.id === 'string' ? o.id.slice(0, 80) : '';
+    const name = typeof o.name === 'string' && o.name.trim() ? o.name.slice(0, 120) : id;
+    return id ? [[id, name, typeof o.os === 'string' ? o.os.slice(0, 120) : '', int(o.updates), int(o.security), typeof o.reboot === 'boolean' ? o.reboot : null, iso(o.last_seen), iso(o.security_since)] as const] : [];
+  });
+  await withTx(db, async (tx) => {
+    await tx.query('DELETE FROM monitor_patch_host');
+    for (const r of clean) await tx.query('INSERT INTO monitor_patch_host (host_id, name, os, updates, security, reboot, last_seen, security_since) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (host_id) DO NOTHING', [...r]);
+  });
+  cache.delete('patchmon');
+  return { schema: 1, accepted: true, hosts: clean.length };
+}
+
+async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
+  const t = base('patchmon', cfg);
+  const rows = (await db.query('SELECT * FROM monitor_patch_host ORDER BY name')).rows as { host_id: string; name: string; os: string; updates: number | null; security: number | null; reboot: boolean | null; last_seen: Date | null; security_since: Date | null; reported_at: Date }[];
+  if (!rows.length && !cfg.serviceLinks.patch) return off(t, 'PatchMon ist nicht eingerichtet.');
+  if (!rows.length) return { tile: { ...t, health: 'unknown', headline: 'Noch keine Daten', note: 'Der Stand kommt alle 15 Minuten von cmx-patchmon-alarms.timer.', detail: true }, facts: [], tables: [] };
+  const n = now();
+  const stale = (r: (typeof rows)[number]) => !!r.last_seen && n - new Date(r.last_seen).getTime() > PATCHMON_STALE_HOURS * 3600_000;
+  const overdue = (r: (typeof rows)[number]) => !!r.security && !!r.security_since && n - new Date(r.security_since).getTime() > PATCHMON_SECURITY_DAYS * 86400_000;
+  const reported = Math.max(...rows.map((r) => new Date(r.reported_at).getTime()));
+  const old = n - reported > 2 * 3600_000;
+  const sec = rows.reduce((a, r) => a + (r.security ?? 0), 0);
+  const upd = rows.reduce((a, r) => a + (r.updates ?? 0), 0);
+  const reboot = rows.filter((r) => r.reboot).length;
+  const health: MonitorHealth = old ? 'unknown' : rows.some(stale) ? 'critical' : rows.some(overdue) || sec ? 'warning' : 'ok';
+  const facts: MonitorFact[] = [
+    { label: 'Sicherheitsupdates', value: String(sec), health: rows.some(overdue) ? 'critical' : sec ? 'warning' : 'ok' },
+    { label: 'Updates gesamt', value: String(upd) },
+    { label: 'Neustart nötig', value: String(reboot), health: reboot ? 'warning' : 'ok' },
+  ];
+  return {
+    tile: { ...t, health, headline: `${rows.length - rows.filter(stale).length} / ${rows.length} Hosts melden sich`, facts, detail: true, checkedAt: new Date(reported).toISOString(), note: old ? `Letzter Stand vom ${fmtDate(new Date(reported).toISOString())} – Abfrage prüfen.` : null },
+    facts: [{ label: 'Hosts', value: String(rows.length) }, ...facts, { label: `Überfällig (> ${PATCHMON_SECURITY_DAYS} Tage)`, value: String(rows.filter(overdue).length), health: rows.some(overdue) ? 'critical' : 'ok' }, { label: `Stumm (> ${PATCHMON_STALE_HOURS} h)`, value: String(rows.filter(stale).length), health: rows.some(stale) ? 'critical' : 'ok' }],
+    tables: [
+      {
+        title: 'Hosts',
+        columns: [
+          { key: 'name', label: 'Host' },
+          { key: 'os', label: 'System' },
+          { key: 'updates', label: 'Updates', align: 'right' },
+          { key: 'security', label: 'Sicherheit', align: 'right' },
+          { key: 'since', label: 'Offen seit' },
+          { key: 'reboot', label: 'Neustart' },
+          { key: 'seen', label: 'Letzte Meldung' },
+        ],
+        rows: [...rows]
+          .sort((a, b) => Number(stale(b)) - Number(stale(a)) || Number(overdue(b)) - Number(overdue(a)) || (b.security ?? 0) - (a.security ?? 0))
+          .map((r) => ({
+            health: stale(r) || overdue(r) ? 'critical' : r.security || r.reboot ? 'warning' : 'ok',
+            cells: { name: r.name, os: r.os || '—', updates: r.updates, security: r.security, since: r.security ? fmtDate(r.security_since ? new Date(r.security_since).toISOString() : null) : '—', reboot: r.reboot == null ? '—' : r.reboot ? 'Ja' : 'Nein', seen: fmtDate(r.last_seen ? new Date(r.last_seen).toISOString() : null) },
+          })),
+        empty: 'Keine Hosts.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Backup (Kopia) */
+async function backup(db: Db, cfg: Cfg): Promise<Built> {
+  const t = base('backup', cfg);
+  const o = await backupOverview(db);
+  if (!o.configured) return off(t, 'Kein Sicherungsspeicher verbunden (Backup → Einstellungen).');
+  const age = o.lastRunAt ? (now() - Date.parse(o.lastRunAt)) / 3600_000 : null;
+  const jobs = o.jobs ?? [];
+  const lastJob = jobs.find((j) => j.kind === 'backup' && (j.state === 'succeeded' || j.state === 'failed'));
+  const workerAge = o.workerSeenAt ? (now() - Date.parse(o.workerSeenAt)) / 60_000 : null;
+  const health: MonitorHealth = lastJob?.state === 'failed' || age == null || age > 50 ? 'critical' : age > 26 || workerAge == null || workerAge > 15 ? 'warning' : 'ok';
+  const sizeOf = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+  const facts: MonitorFact[] = [
+    { label: 'Letzte Sicherung', value: o.lastRunAt ? fmtShort(o.lastRunAt) : 'nie', health: age == null || age > 50 ? 'critical' : age > 26 ? 'warning' : 'ok' },
+    { label: 'Zeitplan', value: (o.schedule ?? '—').replace(/^täglich (\S+) Uhr$/, 'täglich $1'), health: o.schedule === 'aus' ? 'warning' : undefined },
+    { label: 'Snapshots', value: String(o.snapshots.length) },
+  ];
+  return {
+    tile: { ...t, health, headline: lastJob?.state === 'failed' ? 'Letzte Sicherung fehlgeschlagen' : age == null ? 'Noch keine Sicherung' : age < 1 ? 'Gesichert vor < 1 h' : `Gesichert vor ${Math.round(age)} h`, facts, detail: true },
+    facts: [...facts, { label: 'Speicher', value: o.repository || '—' }, { label: 'Sicherungsdienst', value: workerAge == null ? 'meldet sich nicht' : workerAge > 15 ? `seit ${Math.round(workerAge)} min still` : 'aktiv', health: workerAge == null || workerAge > 15 ? 'warning' : 'ok' }],
+    tables: [
+      {
+        title: 'Letzte Aufträge',
+        columns: [
+          { key: 'at', label: 'Zeit' },
+          { key: 'kind', label: 'Art' },
+          { key: 'state', label: 'Status' },
+          { key: 'info', label: 'Hinweis' },
+        ],
+        rows: jobs.slice(0, 15).map((j) => ({
+          health: j.state === 'failed' ? 'critical' : j.state === 'succeeded' ? 'ok' : 'warning',
+          cells: { at: fmtDate(j.finishedAt ?? j.startedAt ?? j.createdAt), kind: j.kind === 'backup' ? (j.scheduled ? 'Sicherung (Zeitplan)' : 'Sicherung') : j.kind, state: { queued: 'Geplant', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }[j.state as string] ?? j.state, info: j.error || j.message || '' },
+        })),
+        empty: 'Noch keine Aufträge.',
+      },
+      {
+        title: 'Snapshots',
+        columns: [
+          { key: 'at', label: 'Zeit' },
+          { key: 'source', label: 'Quelle' },
+          { key: 'size', label: 'Grösse', align: 'right' },
+          { key: 'files', label: 'Dateien', align: 'right' },
+        ],
+        rows: o.snapshots.slice(0, 30).map((s) => ({ cells: { at: fmtDate(s.at), source: s.source, size: sizeOf(s.sizeBytes), files: s.files ?? null } })),
+        empty: 'Keine Snapshots.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- CMX-Alarme */
+async function alarms(db: Db, cfg: Cfg): Promise<Built> {
+  const t = base('alarms', cfg);
+  const open = await incidents(db, null);
+  const recent = (await db.query("SELECT count(*)::int AS n FROM alarm_incident WHERE created_at > now() - interval '7 days'")).rows[0]?.n ?? 0;
+  const crit = open.filter((i) => i.severity === 'critical').length;
+  const warn = open.filter((i) => i.severity === 'warning').length;
+  const health: MonitorHealth = crit ? 'critical' : warn ? 'warning' : 'ok';
+  const facts: MonitorFact[] = [
+    { label: 'Kritisch', value: String(crit), health: crit ? 'critical' : 'ok' },
+    { label: 'Warnung', value: String(warn), health: warn ? 'warning' : 'ok' },
+    { label: 'Neu (7 Tage)', value: String(recent) },
+  ];
+  const bySource = new Map<string, number>();
+  for (const i of open) bySource.set(i.source, (bySource.get(i.source) ?? 0) + 1);
+  return {
+    tile: { ...t, health, headline: open.length ? `${open.length} offene Vorfälle` : 'Keine offenen Vorfälle', facts, detail: true },
+    facts: [...facts, { label: 'Regeln im Katalog', value: String(ALERT_RULES.length) }],
+    tables: [
+      incidentTable('Offene Vorfälle', open, true),
+      {
+        title: 'Offen je Quelle',
+        columns: [
+          { key: 'source', label: 'Quelle' },
+          { key: 'count', label: 'Offen', align: 'right' },
+        ],
+        rows: [...bySource].map(([source, count]) => ({ cells: { source, count } })),
+        empty: 'Alles ruhig.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- übrige Dienste: Erreichbarkeit */
+async function reach(key: MonitorSourceKey, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const t = base(key, cfg);
+  const s = status.find((x) => x.key === LINK_KEY[key]);
+  if (!s) return off(t, `${t.name} ist in dieser Installation nicht eingerichtet.`);
+  const ok = s.state === 'connected';
+  return {
+    tile: { ...t, health: ok ? 'ok' : 'critical', headline: ok ? 'Erreichbar' : 'Nicht erreichbar', facts: s.url ? [{ label: 'Adresse', value: new URL(s.url).host }] : [], detail: false },
+    facts: [],
+    tables: [],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Zusammenstellung */
+async function build(key: MonitorSourceKey, db: Db, cfg: Cfg, status: () => Promise<ExternalServiceStatus[]>): Promise<Built> {
+  const hit = cache.get(key);
+  if (hit && now() - hit.at < CACHE_MS) return hit.value;
+  let value: Built;
+  try {
+    switch (key) {
+      case 'uptime-kuma':
+        value = await uptime(cfg);
+        break;
+      case 'beszel':
+        value = await beszel(cfg);
+        break;
+      case 'wazuh':
+        value = await wazuh(db, cfg);
+        break;
+      case 'patchmon':
+        value = await patchmon(db, cfg);
+        break;
+      case 'backup':
+        value = await backup(db, cfg);
+        break;
+      case 'alarms':
+        value = await alarms(db, cfg);
+        break;
+      default:
+        value = await reach(key, cfg, await status());
+    }
+  } catch (e) {
+    value = failed(base(key, cfg), e);
+  }
+  cache.set(key, { at: now(), value });
+  return value;
+}
+
+export async function monitorOverview(db: Db, cfg: Cfg): Promise<MonitorOverview> {
+  let st: Promise<ExternalServiceStatus[]> | null = null;
+  const status = () => (st ??= footerServices(cfg));
+  const all = await Promise.all(MONITOR_SOURCES.map((s) => build(s.key, db, cfg, status)));
+  const tiles = all.map((b) => b.tile);
+  return { health: worstMonitorHealth(tiles.map((t) => t.health)), tiles, checkedAt: new Date(now()).toISOString(), simulated: false };
+}
+
+export async function monitorDetail(db: Db, cfg: Cfg, key: MonitorSourceKey): Promise<MonitorDetail> {
+  let st: Promise<ExternalServiceStatus[]> | null = null;
+  const b = await build(key, db, cfg, () => (st ??= footerServices(cfg)));
+  return { tile: b.tile, facts: b.facts, tables: b.tables };
+}

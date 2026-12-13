@@ -46,3 +46,7 @@ Stand: 08.12.2026. Produktiv auf dem eigenen VPS (one.cloudmeister.one, Release-
 | niedrig | Wazuh-Dashboard: nach der Schranke zusätzlich Wazuh-Anmeldung `admin` | doppelte Anmeldung, kein SSO |
 | erledigt 13.12.2026 | MiroTalk (Digest), Frigate 0.18.3, ScreenTinker 3.2.6 fest; überschreibbar mit `CMX_MEET_IMAGE`, `CMX_FRIGATE_IMAGE`, `CMX_DISPLAY_IMAGE` | Updates nur noch bewusst |
 | niedrig | Admin-Abgleich startet Pocket ID nachts (03:40) kurz neu; Stalwart liest das Caddy-Zertifikat beim wöchentlichen Neustart | wenige Sekunden ohne Anmeldung bzw. Mail-Verbindungen |
+
+## Bereich Monitoring (13.12.2026)
+
+Leitstand aller eingebundenen Dienste unter Shop mit CMX-eigener Detailansicht je Dienst (Uptime Kuma, Beszel, Wazuh, PatchMon, Kopia, Alarme, Erreichbarkeit der übrigen Dienste). Details: `docs/MONITORING.md`.

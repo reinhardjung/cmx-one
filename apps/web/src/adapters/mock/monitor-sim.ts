@@ -1,0 +1,168 @@
+/** Frontend Edition: Testdaten für den Bereich Monitoring (keine Verbindung zu den Diensten). */
+import { MONITOR_SOURCES, worstMonitorHealth, type MonitorDetail, type MonitorFact, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
+
+const at = () => new Date().toISOString();
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+type Sim = { health: MonitorHealth; headline: string; facts: MonitorFact[]; detail: boolean; route?: string; extra?: MonitorFact[]; tables?: MonitorTable[]; note?: string };
+
+const SIM: Record<MonitorSourceKey, Sim> = {
+  'uptime-kuma': {
+    health: 'warning',
+    headline: '23 / 24 online',
+    route: 'instances?module=server',
+    detail: true,
+    facts: [
+      { label: 'Online', value: '23', health: 'ok' },
+      { label: 'Ausfall', value: '0', health: 'ok' },
+      { label: 'Ø Antwortzeit', value: '184 ms' },
+    ],
+    extra: [{ label: 'Langsam (> 2 s)', value: '1', health: 'warning' }],
+    tables: [
+      {
+        title: 'Monitore',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'target', label: 'Ziel' },
+          { key: 'state', label: 'Status' },
+          { key: 'ms', label: 'Antwort (ms)', align: 'right' },
+        ],
+        rows: [
+          { health: 'warning', cells: { name: 'shop.sohn-ag.ch', target: 'https://shop.sohn-ag.ch', state: 'Online', ms: 2410 } },
+          { health: 'ok', cells: { name: 'one.cloudmeister.one', target: 'https://one.cloudmeister.one', state: 'Online', ms: 96 } },
+          { health: 'ok', cells: { name: 'apfelfreund.ch', target: 'https://apfelfreund.ch', state: 'Online', ms: 142 } },
+          { health: 'ok', cells: { name: 'login.cloudmeister.one', target: 'https://login.cloudmeister.one', state: 'Online', ms: 71 } },
+        ],
+        empty: '',
+      },
+    ],
+  },
+  beszel: {
+    health: 'warning',
+    headline: '6 / 6 Server aktiv',
+    route: 'servers?module=server',
+    detail: true,
+    facts: [
+      { label: 'Max. CPU', value: '41 %', health: 'ok' },
+      { label: 'Max. RAM', value: '72 %', health: 'ok' },
+      { label: 'Max. Disk', value: '84 %', health: 'warning' },
+    ],
+    tables: [
+      {
+        title: 'Systeme',
+        columns: [
+          { key: 'name', label: 'System' },
+          { key: 'host', label: 'Host' },
+          { key: 'state', label: 'Status' },
+          { key: 'cpu', label: 'CPU', align: 'right' },
+          { key: 'ram', label: 'RAM', align: 'right' },
+          { key: 'disk', label: 'Disk', align: 'right' },
+          { key: 'uptime', label: 'Laufzeit', align: 'right' },
+        ],
+        rows: [
+          { health: 'warning', cells: { name: 'web-02', host: '185.12.4.22', state: 'Aktiv', cpu: '12 %', ram: '58 %', disk: '84 %', uptime: '41 T 3 h' } },
+          { health: 'ok', cells: { name: 'cmx-one', host: '185.12.4.10', state: 'Aktiv', cpu: '41 %', ram: '72 %', disk: '48 %', uptime: '12 T 7 h' } },
+          { health: 'ok', cells: { name: 'web-01', host: '185.12.4.21', state: 'Aktiv', cpu: '8 %', ram: '44 %', disk: '39 %', uptime: '41 T 3 h' } },
+        ],
+        empty: '',
+      },
+    ],
+  },
+  wazuh: {
+    health: 'warning',
+    headline: '3 wichtige Meldungen (24 h)',
+    detail: true,
+    facts: [
+      { label: 'Kritisch (≥ 12)', value: '0', health: 'ok' },
+      { label: 'Hoch (10–11)', value: '3', health: 'warning' },
+      { label: 'Agents aktiv', value: '6 / 6', health: 'ok' },
+    ],
+    extra: [{ label: 'Schwachstellen kritisch', value: '2', health: 'warning' }],
+    tables: [
+      {
+        title: 'Neueste wichtige Meldungen (24 h)',
+        columns: [
+          { key: 'at', label: 'Zeit' },
+          { key: 'agent', label: 'Agent' },
+          { key: 'level', label: 'Stufe', align: 'right' },
+          { key: 'description', label: 'Meldung' },
+        ],
+        rows: [
+          { health: 'warning', cells: { at: ago(2), agent: 'web-02', level: 10, description: 'sshd: brute force trying to get access to the system.' } },
+          { health: 'warning', cells: { at: ago(9), agent: 'cmx-one', level: 10, description: 'Multiple authentication failures.' } },
+        ],
+        empty: '',
+      },
+    ],
+  },
+  patchmon: {
+    health: 'warning',
+    headline: '6 / 6 Hosts melden sich',
+    detail: true,
+    facts: [
+      { label: 'Sicherheitsupdates', value: '4', health: 'warning' },
+      { label: 'Updates gesamt', value: '27' },
+      { label: 'Neustart nötig', value: '1', health: 'warning' },
+    ],
+    tables: [
+      {
+        title: 'Hosts',
+        columns: [
+          { key: 'name', label: 'Host' },
+          { key: 'os', label: 'System' },
+          { key: 'updates', label: 'Updates', align: 'right' },
+          { key: 'security', label: 'Sicherheit', align: 'right' },
+          { key: 'reboot', label: 'Neustart' },
+        ],
+        rows: [
+          { health: 'warning', cells: { name: 'web-02', os: 'Ubuntu 24.04', updates: 14, security: 4, reboot: 'Ja' } },
+          { health: 'ok', cells: { name: 'cmx-one', os: 'Ubuntu 24.04', updates: 3, security: 0, reboot: 'Nein' } },
+        ],
+        empty: '',
+      },
+    ],
+  },
+  backup: {
+    health: 'ok',
+    headline: 'Gesichert vor 7 h',
+    route: 'backup?module=backup',
+    detail: true,
+    facts: [
+      { label: 'Letzte Sicherung', value: ago(7).replace(/\.\d{4},/, ''), health: 'ok' },
+      { label: 'Zeitplan', value: 'täglich 02:00' },
+      { label: 'Snapshots', value: '42' },
+    ],
+  },
+  alarms: {
+    health: 'warning',
+    headline: '2 offene Vorfälle',
+    route: 'tickets?module=tickets',
+    detail: true,
+    facts: [
+      { label: 'Kritisch', value: '0', health: 'ok' },
+      { label: 'Warnung', value: '2', health: 'warning' },
+      { label: 'Neu (7 Tage)', value: '5' },
+    ],
+  },
+  fleet: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'devices.cloudmeister.one' }] },
+  frigate: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'nvr-cameras?module=video', facts: [{ label: 'Adresse', value: 'video.cloudmeister.one' }] },
+  display: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'displays?module=display', facts: [{ label: 'Adresse', value: 'display.cloudmeister.one' }] },
+  mail: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'mail.cloudmeister.one' }] },
+  meet: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'meetings?module=meeting', facts: [{ label: 'Adresse', value: 'meet.cloudmeister.one' }] },
+  terminal: { health: 'off', headline: 'Nicht eingerichtet', detail: false, facts: [], note: 'Termix ist in dieser Installation nicht eingerichtet.' },
+};
+
+function tile(key: MonitorSourceKey): MonitorTile {
+  const s = MONITOR_SOURCES.find((x) => x.key === key)!;
+  const d = SIM[key];
+  return { key, name: s.name, label: s.label, health: d.health, headline: d.headline, facts: d.facts, detail: d.detail, route: d.route ?? null, externalUrl: null, checkedAt: at(), note: d.note ?? null };
+}
+
+export function simulatedMonitorOverview(): MonitorOverview {
+  const tiles = MONITOR_SOURCES.map((s) => tile(s.key));
+  return { health: worstMonitorHealth(tiles.map((t) => t.health)), tiles, checkedAt: at(), simulated: true };
+}
+
+export function simulatedMonitorDetail(key: MonitorSourceKey): MonitorDetail {
+  const d = SIM[key];
+  return { tile: tile(key), facts: [...d.facts, ...(d.extra ?? [])], tables: d.tables ?? [] };
+}

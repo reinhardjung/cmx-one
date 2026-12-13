@@ -81,6 +81,7 @@ def main():
         state = {}
     seen_keys = set()
     sent = 0
+    snapshot = []
     for h in hosts(token):
         hid = str(first(h, 'id', 'api_id'))
         name = str(first(h, 'friendly_name', 'friendlyName', 'hostname', 'name') or hid)
@@ -106,6 +107,18 @@ def main():
         last = when(first(h, 'last_update', 'lastUpdate', 'last_seen', 'lastSeen', 'updated_at'))
         if last:
             conds['P3'] = NOW - last > dt.timedelta(hours=STALE_HOURS)
+        upd = first(h, 'updatesCount', 'updates_count', 'outdatedPackagesCount', 'outdated_packages_count', 'updates')
+        if isinstance(upd, list):
+            upd = len(upd)
+        os_name = ' '.join(str(x) for x in (first(h, 'os_type', 'osType'), first(h, 'os_version', 'osVersion')) if x)
+        snapshot.append({
+            'id': hid[:80], 'name': name[:120], 'os': os_name[:120],
+            'updates': int(upd) if isinstance(upd, (int, float)) else None,
+            'security': int(sec) if isinstance(sec, (int, float)) else None,
+            'reboot': reboot if isinstance(reboot, bool) else None,
+            'last_seen': last.isoformat() if last else None,
+            'security_since': st.get('security_since'),
+        })
         if not conds:
             seen_keys.update(h.keys())
         for rule, firing in conds.items():
@@ -136,6 +149,11 @@ def main():
                 sent += 1
             except urllib.error.URLError as e:
                 print(f'✗ CMX: {rule} {name}: {e}', file=sys.stderr)
+    # Bereich Monitoring: aktueller Stand aller Hosts für die CMX-eigene Detailansicht
+    try:
+        req('POST', CMX, {'schema': 1, 'kind': 'patchmon-hosts', 'hosts': snapshot[:500]}, {'Authorization': f'Bearer {key}'})
+    except urllib.error.URLError as e:
+        print(f'✗ CMX: Host-Übersicht: {e}', file=sys.stderr)
     tmp = STATE + '.neu'
     with open(tmp, 'w') as f:
         json.dump(state, f)

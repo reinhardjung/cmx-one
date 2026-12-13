@@ -26,6 +26,7 @@ import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
 import { registerSmsRoutes } from './routes/sms';
 import { registerAlarmRoutes } from './routes/alarms';
+import { registerMonitorRoutes } from './routes/monitor';
 import { registerRemoteSupportRoutes } from './routes/remote-support';
 import { registerIntegrationRoutes } from './routes/integrations';
 import { registerBackupRoutes } from './routes/backup';
@@ -80,6 +81,7 @@ export function createApp(deps: AppDeps) {
   registerApiKeyRoutes(router, deps);
   registerSmsRoutes(router, deps);
   registerAlarmRoutes(router, deps);
+  registerMonitorRoutes(router, deps);
   registerRemoteSupportRoutes(router, deps);
   registerIntegrationRoutes(router, deps);
   registerBackupRoutes(router, deps);

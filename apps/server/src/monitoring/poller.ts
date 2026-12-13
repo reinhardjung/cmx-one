@@ -10,7 +10,7 @@ import type { MonitoringConfig } from '../config';
 import type { Db } from '../db/pool';
 
 export type SourceError = 'denied' | 'unreachable' | 'timeout' | 'http_error' | 'invalid_response';
-class SourceFailure extends Error {
+export class SourceFailure extends Error {
   constructor(readonly code: SourceError) {
     super(code);
   }

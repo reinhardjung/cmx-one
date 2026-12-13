@@ -31,6 +31,7 @@ import { RawResponse, type Router } from '../http/http';
 import { notifyAdmins } from '../mail/ticket-inbound';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import { sendSms, smsConfigured } from './sms';
+import { storePatchHosts } from '../monitoring/overview';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest();
 const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
@@ -145,6 +146,8 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
       }
       await db.query("UPDATE alarm_key SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [key.id]);
       const body = await req.body();
+      // Bereich Monitoring: Stand aller PatchMon-Hosts (kein Alarmereignis)
+      if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-hosts') return storePatchHosts(db, body);
       const items = Array.isArray(body) ? body : [body];
       if (Array.isArray(body) && (source !== 'crowdsec' || body.length > 100)) throw new ApiError('validation', 'Ein Alarmstapel ist nur für CrowdSec (höchstens 100) zulässig.');
       const results = [];

@@ -1,0 +1,95 @@
+/**
+ * Bereich „Monitoring“ (13.12.2026): CMX-eigene Übersicht über alle eingebundenen Dienste – unabhängig von deren
+ * Oberflächen. Jede Quelle liefert eine Kachel (Ampel, Kernzahl, bis zu drei Kennwerte) und eine Detailansicht aus
+ * Kennwerten und Tabellen. Daten holt der CMX-Server lesend bei den Diensten (kurz zwischengespeichert).
+ */
+export type MonitorHealth = 'ok' | 'warning' | 'critical' | 'unknown' | 'off';
+
+export const MONITOR_SOURCES = [
+  { key: 'uptime-kuma', name: 'Uptime Kuma', label: 'Verfügbarkeit' },
+  { key: 'beszel', name: 'Beszel', label: 'Server-Ressourcen' },
+  { key: 'wazuh', name: 'Wazuh', label: 'Sicherheit' },
+  { key: 'patchmon', name: 'PatchMon', label: 'Updates' },
+  { key: 'backup', name: 'Kopia', label: 'Sicherung' },
+  { key: 'alarms', name: 'CMX Alarme', label: 'Offene Vorfälle' },
+  { key: 'fleet', name: 'FleetDM', label: 'Geräte' },
+  { key: 'frigate', name: 'Frigate', label: 'Videoüberwachung' },
+  { key: 'display', name: 'ScreenTinker', label: 'Digital Signage' },
+  { key: 'mail', name: 'Stalwart', label: 'Mail & Kalender' },
+  { key: 'meet', name: 'MiroTalk', label: 'Videokonferenz' },
+  { key: 'terminal', name: 'Termix', label: 'Terminal' },
+] as const;
+export type MonitorSourceKey = (typeof MONITOR_SOURCES)[number]['key'];
+export const isMonitorSource = (k: string): k is MonitorSourceKey => MONITOR_SOURCES.some((s) => s.key === k);
+
+export interface MonitorFact {
+  label: string;
+  value: string;
+  health?: MonitorHealth;
+}
+
+export interface MonitorTile {
+  key: MonitorSourceKey;
+  name: string;
+  label: string;
+  health: MonitorHealth;
+  /** Kernaussage, z. B. „12 / 12 online“ */
+  headline: string;
+  facts: MonitorFact[];
+  /** CMX-eigene Detailansicht vorhanden */
+  detail: boolean;
+  /** weiterführende CMX-Seite (Route ohne '#/'), sonst null */
+  route: string | null;
+  /** Adresse des Dienstes (Original-Oberfläche), sonst null */
+  externalUrl: string | null;
+  checkedAt: string;
+  /** Grund, falls Daten fehlen (z. B. „nicht angebunden“) */
+  note: string | null;
+}
+
+export interface MonitorOverview {
+  health: MonitorHealth;
+  tiles: MonitorTile[];
+  checkedAt: string;
+  /** Testdaten (Frontend Edition) */
+  simulated: boolean;
+}
+
+export interface MonitorColumn {
+  key: string;
+  label: string;
+  align?: 'left' | 'right';
+}
+export interface MonitorRow {
+  cells: Record<string, string | number | null>;
+  health?: MonitorHealth;
+}
+export interface MonitorTable {
+  title: string;
+  columns: MonitorColumn[];
+  rows: MonitorRow[];
+  empty: string;
+}
+
+export interface MonitorDetail {
+  tile: MonitorTile;
+  facts: MonitorFact[];
+  tables: MonitorTable[];
+}
+
+/** schlechteste Ampel gewinnt; „unknown“/„off“ zählen nicht gegen „ok“ */
+const RANK: Record<MonitorHealth, number> = { off: 0, unknown: 1, ok: 2, warning: 3, critical: 4 };
+export function worstMonitorHealth(list: MonitorHealth[]): MonitorHealth {
+  const real = list.filter((h) => h !== 'off');
+  if (!real.length) return 'off';
+  const w = real.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok' as MonitorHealth);
+  return w === 'unknown' && real.some((h) => h === 'ok') ? 'ok' : w;
+}
+
+export const MONITOR_HEALTH_TEXT: Record<MonitorHealth, string> = {
+  ok: 'Im grünen Bereich',
+  warning: 'Beobachten',
+  critical: 'Handeln',
+  unknown: 'Keine Daten',
+  off: 'Nicht eingerichtet',
+};

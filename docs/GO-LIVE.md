@@ -42,6 +42,11 @@ Alarmregeln prüfen (`docs/ALARMREGELN.md`):
   Container `wazuh-manager` ansehen.
 - PatchMon: `systemctl start cmx-patchmon-alarms.service && journalctl -u cmx-patchmon-alarms -n 20`.
 
+Monitoring prüfen (`docs/MONITORING.md`):
+- CMX → Monitoring: alle eingerichteten Dienste haben eine Kachel; Klick auf Beszel, Uptime Kuma, Wazuh, PatchMon zeigt Tabellen.
+- Wazuh-Kachel „Keine Verbindung“: `./cmx.sh compose logs app | grep -i wazuh`; Lesebenutzer erneut übernehmen mit
+  `touch secrets/wazuh/reload_users && ./services/setup.sh`.
+
 ## 3. Hosting-Server für Kunden-Websites (hosttech)
 
 ```bash

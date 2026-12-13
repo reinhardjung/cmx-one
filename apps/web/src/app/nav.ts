@@ -1,5 +1,6 @@
 import type { ModuleKey } from '@cmx/contracts';
 import {
+  Activity,
   Archive,
   Boxes,
   Briefcase,
@@ -152,6 +153,8 @@ export const MODULES: ModuleDef[] = [
   },
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [{ key: 'websites', label: 'Websites', icon: Globe, path: 'websites', perm: 'instances' }, dash, contacts, articles, servers, instances] },
+  // Bereich Monitoring (13.12.2026): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
+  { key: 'monitoring', label: 'Monitoring', heading: 'Monitoring', icon: Activity, group: 2, items: [{ key: 'monitoring', label: 'Übersicht', icon: Activity, path: 'monitoring', perm: 'servers' }, servers, instances] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
@@ -194,6 +197,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'nvr-live': { title: 'Live', subtitle: 'Standbilder aller Kameras, laufend erneuert. Wiedergabe und Einrichtung in Frigate.' },
   'nvr-cameras': { title: 'Kameras', subtitle: 'Status und Erkennung Deiner Kameras.' },
   'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Letzte Ereignisse mit Vorschaubild – Wiedergabe in Frigate.' },
+  monitoring: { title: 'Monitoring', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
   displays: { title: 'Displays', subtitle: 'Deine Bildschirme auf einen Blick – Inhalte und Zeitpläne in ScreenTinker.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
   'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },

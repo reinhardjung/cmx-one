@@ -179,6 +179,15 @@ if has mail; then bash services/mail/bootstrap.sh </dev/null || true; fi
 
 # ------------------------------------------------------------------ Wazuh: Agent auf dem eigenen Server
 if has wazuh; then bash services/wazuh/agent.sh </dev/null || true; fi
+# Wazuh: neue Indexer-Benutzer (cmx-reader für den Bereich Monitoring) in die laufende Sicherheitskonfiguration übernehmen
+if has wazuh && [[ -e secrets/wazuh/reload_users ]]; then
+  C=/usr/share/wazuh-indexer/config/certs
+  if ./cmx.sh compose exec -T wazuh-indexer bash -c "JAVA_HOME=/usr/share/wazuh-indexer/jdk /usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh \
+      -f /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml -t internalusers -icl -nhnv \
+      -cacert $C/root-ca.pem -cert $C/admin.pem -key $C/admin-key.pem" </dev/null >/dev/null 2>&1; then
+    rm -f secrets/wazuh/reload_users; ok "Wazuh: Lesebenutzer cmx-reader für das Monitoring eingerichtet"
+  else echo "✗ Wazuh: Indexer-Benutzer nicht übernommen (wird beim nächsten Lauf wiederholt)"; fi
+fi
 
 # ------------------------------------------------------------------ ScreenTinker: erstes Konto sofort belegen, Token für CMX
 if has display && ! grep -q '^CMX_SCREENTINKER_TOKEN=st_' .env; then
@@ -316,16 +325,16 @@ ExecStart=$PWD/services/patchmon/alarms.sh
 UNIT
   cat > /etc/systemd/system/cmx-patchmon-alarms.timer <<UNIT
 [Unit]
-Description=CMX One: PatchMon-Alarme stündlich
+Description=CMX One: PatchMon-Alarme und Monitoring alle 15 Minuten
 [Timer]
-OnCalendar=hourly
-RandomizedDelaySec=300
+OnCalendar=*:0/15
+RandomizedDelaySec=60
 Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
   systemctl daemon-reload; systemctl enable --now cmx-patchmon-alarms.timer >/dev/null 2>&1
-  ok "Alarmregeln: PatchMon-Abfrage stündlich (cmx-patchmon-alarms.timer)"
+  ok "Alarmregeln/Monitoring: PatchMon-Abfrage alle 15 Minuten (cmx-patchmon-alarms.timer)"
 fi
 
 # ------------------------------------------------------------------ Forgejo (Modul „Websites“): Tokens, Vorlage, Runner

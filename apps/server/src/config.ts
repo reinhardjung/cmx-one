@@ -79,6 +79,8 @@ export interface MonitoringConfig {
   beszel: { url: string; email: string; password: string } | null;
   /** Uptime Kuma: /metrics mit API-Schlüssel */
   uptimeKuma: { url: string; apiKey: string } | null;
+  /** Bereich Monitoring: Wazuh-Indexer (OpenSearch) nur lesend, Benutzer cmx-reader; ca = PEM der Wazuh-Stammzertifizierung */
+  wazuh?: { url: string; user: string; password: string; ca: string | null } | null;
 }
 
 /**
@@ -258,9 +260,16 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (kumaUrl === null) throw new ConfigError('CMX_UPTIME_KUMA_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://uptime-kuma:3001).');
   const kumaKey = secret(e, 'CMX_UPTIME_KUMA_API_KEY') ?? '';
   if (kumaUrl && !kumaKey) throw new ConfigError('Für Uptime Kuma ist CMX_UPTIME_KUMA_API_KEY(_FILE) erforderlich.');
+  const wazuhUrl = serviceOrigin(e.CMX_WAZUH_INDEXER_URL, env === 'production');
+  if (wazuhUrl === null) throw new ConfigError('CMX_WAZUH_INDEXER_URL muss ein https-Ursprung sein, z. B. https://wazuh.indexer:9200.');
+  const wazuhUser = (e.CMX_WAZUH_INDEXER_USER ?? '').trim();
+  const wazuhPassword = secret(e, 'CMX_WAZUH_INDEXER_PASSWORD') ?? '';
+  if (wazuhUrl && (!wazuhUser || !wazuhPassword)) throw new ConfigError('Für Wazuh sind CMX_WAZUH_INDEXER_USER und CMX_WAZUH_INDEXER_PASSWORD(_FILE) erforderlich.');
+  const wazuhCaFile = (e.CMX_WAZUH_INDEXER_CA_FILE ?? '').trim();
   const monitoring: MonitoringConfig = {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
+    wazuh: wazuhUrl ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null } : null,
   };
   // Phase 6: Frigate (Video)
   const frigateUrl = serviceOrigin(e.CMX_FRIGATE_URL, env === 'production');

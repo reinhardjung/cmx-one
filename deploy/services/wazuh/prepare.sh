@@ -5,7 +5,7 @@ set -euo pipefail
 S=secrets/wazuh; mkdir -p "$S/certs"; chmod 700 "$S"
 # Passwortregeln von Wazuh: Gross-/Kleinbuchstaben, Ziffer, Sonderzeichen
 pw() { [[ -s "$S/$1" ]] || (umask 077; printf 'Cmx%s.Wz9-' "$(openssl rand -hex 18)" > "$S/$1"); }
-pw admin_password; pw kibanaserver_password; pw api_password
+pw admin_password; pw kibanaserver_password; pw api_password; pw cmx_reader_password
 [[ -s "$S/authd.pass" ]] || (umask 077; printf '%s' "$(openssl rand -hex 24)" > "$S/authd.pass")
 chmod 644 "$S/authd.pass"   # nur im Container lesbar gemacht; secrets/wazuh selbst bleibt 700
 AP="$(cat $S/admin_password)"; KP="$(cat $S/kibanaserver_password)"; XP="$(cat $S/api_password)"
@@ -40,6 +40,15 @@ YML
 )
   chmod 644 "$S/internal_users.yml"
 fi
+# Bereich Monitoring: Lesebenutzer für CMX (nur lesen, Rolle readall) – bei bestehenden Installationen nachtragen;
+# services/setup.sh überträgt die Benutzer danach in den laufenden Indexer (Marke reload_users)
+if ! grep -q '^cmx-reader:' "$S/internal_users.yml"; then
+  HR="$(printf '%s\n' "$(cat $S/cmx_reader_password)" | docker run --rm -i caddy:2-alpine caddy hash-password 2>/dev/null | tail -1)"
+  [[ "$HR" == \$2* ]] || { echo "✗ Wazuh: Hash für cmx-reader nicht erzeugt"; exit 1; }
+  printf 'cmx-reader:\n  hash: "%s"\n  reserved: false\n  backend_roles:\n  - "readall"\n  description: "CMX One Monitoring (nur lesen)"\n' "$HR" >> "$S/internal_users.yml"
+  : > "$S/reload_users"
+fi
+chmod 644 "$S/cmx_reader_password"
 
 (umask 077
 printf 'INDEXER_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$AP" "$XP" > "$S/manager.env"
