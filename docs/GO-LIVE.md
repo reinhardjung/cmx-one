@@ -24,7 +24,9 @@ cd /opt/cmx-one/deploy            # bzw. Installationsordner
 sudo services/setup.sh            # richtet u. a. Forgejo, Tokens, Vorlage cmx/astro-starter und Runner ein
 ```
 
-Prüfen: `https://git.cloudmeister.one` (Anmeldung `cmx-admin`, Passwort im CMX-Tresor), Repo `cmx/astro-starter`
+Prüfen: `https://git.cloudmeister.one` → „Mit pocketid anmelden“ (als Mitglied von `cmx_admin` wirst du Forgejo-Admin;
+`cmx-admin` mit Passwort aus dem CMX-Tresor bleibt als Notfallzugang). Kunden: in Pocket ID anlegen und in die Gruppe
+`cmx_git` aufnehmen, beim ersten Anmelden entsteht ihr Forgejo-Konto. Repo `cmx/astro-starter`
 ist Vorlage, unter Organisation `cmx-websites` → Einstellungen → Actions → Runner ist `cmx-websites-…` online.
 
 Entscheid 13.12.2026: kein Werkstatt-VPS. Der Runner läuft auf dem CMX-Server (Docker in Docker) und ist nur für die

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Forgejo für das Modul „Websites“ einrichten (wiederholbar). Aufruf als root aus deploy/: services/git/setup.sh
 # (läuft auch automatisch aus services/setup.sh, wenn „git“ in CMX_SERVICES steht).
-# - Administrator cmx-admin (Passwort nur in secrets/forgejo_admin_password, kommt in die Installationsnotizen)
+# - Administrator cmx-admin (Notfallzugang; Passwort nur in secrets/forgejo_admin_password, kommt in die Installationsnotizen)
+# - Anmeldung über Pocket ID: cmx_admin wird Forgejo-Admin, Kunden kommen in die Gruppe cmx_git
 # - Tokens für CMX (Organisationen/Repos/Actions), Hosting-Server (read:package) und CI-Upload (write:package)
 # - Vorlage cmx/astro-starter aus services/git/astro-starter (bei Änderungen neu hochgeladen)
 # - Runner (Dienst „gitrunner“) nur für die Organisation cmx-websites registrieren: Kunden-Repos bekommen keine Builds
@@ -16,7 +17,7 @@ rnd() { openssl rand -hex "${1:-24}"; }
 
 set_env CMX_GIT_HOST "${CMX_GIT_HOST:-git.$BASE}"
 . ./.env
-for f in forgejo_token forgejo_deploy_token forgejo_package_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret; do [[ -e secrets/$f ]] || : > secrets/$f; done
 
 ./cmx.sh compose up -d --wait forgejo >/dev/null
 fx() { ./cmx.sh compose exec -T -u git forgejo forgejo "$@"; }
@@ -39,6 +40,20 @@ token() { # <Zweck> <Rechte> <Datei>
 token cmx-one "write:organization,write:repository,write:user,read:package" forgejo_token
 token cmx-hosting "read:package" forgejo_deploy_token
 token cmx-ci "write:package" forgejo_package_token
+
+# Anmeldung über Pocket ID (Client cmx-git aus services/setup.sh): cmx_admin → Forgejo-Admin, cmx_git → Kunden
+if [[ -s secrets/forgejo_oidc_secret && -n "${CMX_OIDC_ISSUER:-}" ]]; then
+  oid="$(fx admin auth list 2>/dev/null | awk '$2 == "pocketid" {print $1}')"
+  oargs=(--name pocketid --provider openidConnect --key cmx-git --secret "$(cat secrets/forgejo_oidc_secret)"
+    --auto-discover-url "${CMX_OIDC_ISSUER%/}/.well-known/openid-configuration"
+    --scopes openid --scopes email --scopes profile --scopes groups
+    --group-claim-name groups --admin-group "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --skip-local-2fa)
+  if [[ -n "$oid" ]]; then fx admin auth update-oauth --id "$oid" "${oargs[@]}" >/dev/null
+  else fx admin auth add-oauth "${oargs[@]}" >/dev/null; fi
+  ok "Forgejo: Anmeldung über Pocket ID (Gruppen ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}, cmx_git)"
+else
+  echo "– Forgejo: Pocket-ID-Anmeldung fehlt (services/setup.sh mit Dienst „git“ ausführen)"
+fi
 
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(./cmx.sh compose ps -q forgejo)" | awk '{print $1}')"
 python3 services/git/forgejo-setup.py --api "http://$ip:3000/api/v1" --token-file secrets/forgejo_token --admin "$ADMIN" --starter services/git/astro-starter

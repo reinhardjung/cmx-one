@@ -47,7 +47,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in forgejo_token forgejo_deploy_token forgejo_package_token fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
 has wazuh && bash services/wazuh/prepare.sh </dev/null
 
@@ -64,6 +64,12 @@ printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https:
 if has patchmon; then
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://patch.$BASE" --client-id cmx-patchmon --name PatchMon \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://patch.$BASE/api/v1/auth/oidc/callback" --no-backchannel --secret-file secrets/patchmon_oidc_secret
+fi
+if has git; then
+  # Forgejo: Anmeldung über Pocket ID für Administratoren (cmx_admin → Forgejo-Admin) und Kunden (cmx_git)
+  printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://git.$BASE" --client-id cmx-git --name "Forgejo (Git)" \
+    --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin},cmx_git" --create-groups --friendly "cmx_git=Git (Forgejo)" \
+    --callback "https://git.$BASE/user/oauth2/pocketid/callback" --launch "https://git.$BASE/" --no-backchannel --no-pkce --secret-file secrets/forgejo_oidc_secret
 fi
 ADMIN_EMAIL="$(curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
 [[ -n "$ADMIN_EMAIL" ]] || { echo "✗ Kein Pocket-ID-Administrator mit E-Mail gefunden"; exit 1; }

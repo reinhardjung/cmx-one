@@ -89,6 +89,8 @@ def main():
     ap.add_argument('--logout-callback', default='', help='Abmelde-Weiterleitung (Standard: <origin>/)')
     ap.add_argument('--launch', default='', help='Start-Adresse für „Meine Apps“ (Standard: <origin>/)')
     ap.add_argument('--no-backchannel', action='store_true', help='kein Back-Channel-Logout (Client ohne diese Schnittstelle)')
+    ap.add_argument('--no-pkce', action='store_true', help='PKCE nicht verlangen (vertraulicher Client, dessen Anmeldung kein PKCE sendet, z. B. Forgejo)')
+    ap.add_argument('--friendly', default='', help='Anzeigenamen neuer Gruppen „name=Text;name=Text“ (sonst nach Position Admin/Mitarbeit/Nur lesen)')
     ap.add_argument('--secret-file', default='', help='Datei für das Client-Secret (Standard: deploy/secrets/oidc_client_secret)')
     a = ap.parse_args()
     global SECRET
@@ -108,7 +110,8 @@ def main():
     groups = {g['name']: g['id'] for g in api.all('/user-groups')}
     for name, role in zip(wanted, ('admin', 'member', 'readonly')):
         if name not in groups and a.create_groups:
-            groups[name] = api('POST', '/user-groups', {'name': name, 'friendlyName': FRIENDLY[role]})['id']
+            own = dict(x.split('=', 1) for x in a.friendly.split(';') if '=' in x)
+            groups[name] = api('POST', '/user-groups', {'name': name, 'friendlyName': own.get(name, FRIENDLY[role])})['id']
             print(f'Gruppe {name} angelegt.')
     missing = [g for g in wanted if g not in groups]
     if missing:
@@ -125,7 +128,7 @@ def main():
         'callbackURLs': [c.strip() for c in a.callback.split(',') if c.strip()] or [origin + '/auth/callback'],
         'logoutCallbackURLs': [a.logout_callback or origin + '/'],
         'launchURL': a.launch or origin + '/',
-        'isPublic': False, 'pkceEnabled': True, 'skipConsent': True,
+        'isPublic': False, 'pkceEnabled': not a.no_pkce, 'skipConsent': True,
         'isGroupRestricted': bool(wanted),
     }
     if not a.no_backchannel:
