@@ -1,0 +1,17 @@
+# Forgejo-Runner: Jobs „runs-on: docker“ in node:22, Build-Container im Docker-in-Docker (kein Host-Socket)
+log:
+  level: info
+runner:
+  file: /data/.runner
+  capacity: 2
+  timeout: 30m
+  labels:
+    - "docker:docker://node:22-bookworm"
+cache:
+  enabled: true
+  dir: /data/.cache
+container:
+  network: ""
+  privileged: false
+  docker_host: tcp://gitrunner-dind:2375
+  force_pull: false

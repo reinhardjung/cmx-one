@@ -35,6 +35,8 @@ import type {
   FileInput,
   FileRecord,
   AppPassword,
+  ApiKey,
+  ApiKeyScope,
   FileProcessing,
   FileRevision,
   Instance,
@@ -311,6 +313,12 @@ export interface CmxApi {
   appPasswords: {
     list(): Promise<AppPassword[]>;
     create(label: string): Promise<{ item: AppPassword; password: string; username: string }>;
+    revoke(id: Id): Promise<void>;
+  };
+  /** KI-Zugang (MCP): eigene API-Schlüssel (Schlüssel nur bei der Erstellung) */
+  apiKeys: {
+    list(): Promise<ApiKey[]>;
+    create(input: { label: string; scope: ApiKeyScope; expiresInDays: number | null }): Promise<{ item: ApiKey; token: string }>;
     revoke(id: Id): Promise<void>;
   };
   /** Persönlicher Tresor (Notizen + Dateien). ownerId nur für Admins (Lesezugriff, protokolliert). */

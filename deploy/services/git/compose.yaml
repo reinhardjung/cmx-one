@@ -1,0 +1,54 @@
+# Forgejo (Git-Server) für das Modul „Websites“: ein Repo je Website, Vorlage cmx/astro-starter, Actions (CI) und
+# Paket-Registry für die Builds. Eigene Anmeldung (Git braucht Tokens, CI und Hosting-Server rufen direkt auf),
+# Registrierung gesperrt, alles privat. Einrichtung, Tokens und Vorlage: services/git/setup.sh (aus services/setup.sh).
+services:
+  forgejo:
+    image: ${CMX_FORGEJO_IMAGE:-data.forgejo.org/forgejo/forgejo:15}
+    restart: unless-stopped
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__server__DOMAIN: ${CMX_GIT_HOST:?CMX_GIT_HOST fehlt}
+      FORGEJO__server__ROOT_URL: https://${CMX_GIT_HOST}/
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__server__LFS_START_SERVER: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__service__DEFAULT_KEEP_EMAIL_PRIVATE: "true"
+      FORGEJO__repository__DEFAULT_PRIVATE: private
+      FORGEJO__repository__DEFAULT_BRANCH: main
+      FORGEJO__actions__ENABLED: "true"
+      FORGEJO__actions__DEFAULT_ACTIONS_URL: https://data.forgejo.org
+      FORGEJO__packages__ENABLED: "true"
+      FORGEJO__mailer__ENABLED: "false"
+      FORGEJO__log__LEVEL: Warn
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    volumes: [forgejo_data:/data]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+  app:
+    environment:
+      CMX_FORGEJO_URL: https://${CMX_GIT_HOST}
+      CMX_FORGEJO_TOKEN_FILE: /run/secrets/forgejo_token
+      CMX_FORGEJO_DEPLOY_TOKEN_FILE: /run/secrets/forgejo_deploy_token
+      CMX_FORGEJO_PACKAGE_TOKEN_FILE: /run/secrets/forgejo_package_token
+    secrets: [forgejo_token, forgejo_deploy_token, forgejo_package_token]
+  web:
+    environment:
+      CMX_GIT_HOST: ${CMX_GIT_HOST}
+    volumes:
+      - ./services/git/site.caddy:/etc/caddy/sites/20-git.caddy:ro
+volumes:
+  forgejo_data:
+secrets:
+  forgejo_token: { file: ./secrets/forgejo_token }
+  forgejo_deploy_token: { file: ./secrets/forgejo_deploy_token }
+  forgejo_package_token: { file: ./secrets/forgejo_package_token }

@@ -1,0 +1,29 @@
+---
+import Base from '../layouts/Base.astro';
+import start from '../content/start.json';
+---
+<Base title={start.title} description={start.lead}>
+  <main class="relative isolate overflow-hidden">
+    <div aria-hidden="true" class="pointer-events-none absolute -top-40 -right-32 size-[42rem] rounded-full bg-[radial-gradient(circle_at_30%_30%,var(--color-pop),transparent_60%)] opacity-70 blur-3xl"></div>
+    <div aria-hidden="true" class="pointer-events-none absolute bottom-[-18rem] -left-40 size-[36rem] rounded-full bg-[radial-gradient(circle,var(--color-volt),transparent_65%)] opacity-40 blur-3xl"></div>
+
+    <section class="mx-auto grid min-h-dvh max-w-6xl content-center gap-10 px-6 py-24 md:grid-cols-12">
+      <p class="md:col-span-12 font-mono text-xs uppercase tracking-[0.35em] text-[var(--color-volt)]">{start.kicker}</p>
+      <h1 class="md:col-span-10 font-[family-name:var(--font-display)] text-6xl leading-[0.9] font-semibold tracking-tight md:text-8xl">
+        {start.title}
+      </h1>
+      <p class="md:col-span-6 md:col-start-6 text-lg leading-relaxed text-[color-mix(in_oklab,var(--color-paper)_75%,transparent)]">{start.lead}</p>
+      <div class="md:col-span-12 flex flex-wrap items-center gap-4">
+        <a href={start.ctaHref} class="group inline-flex items-center gap-3 rounded-full bg-[var(--color-paper)] px-6 py-3 font-medium text-[var(--color-ink)] transition hover:bg-[var(--color-volt)]">
+          {start.cta}
+          <span class="transition group-hover:translate-x-1" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
+    <footer id="kontakt" class="mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-4 border-t border-white/10 px-6 py-10 text-sm">
+      <a class="font-[family-name:var(--font-display)] text-3xl md:text-5xl hover:text-[var(--color-pop)]" href={`mailto:${start.email}`}>{start.email}</a>
+      <span class="text-white/40">© {new Date().getFullYear()}</span>
+    </footer>
+  </main>
+</Base>

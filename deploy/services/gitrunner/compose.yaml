@@ -1,0 +1,28 @@
+# Forgejo-Runner für die Builds der Websites (npm ci && astro build, Upload in die Registry). Docker in Docker,
+# damit Build-Container nie den Docker-Socket des Hosts sehen. Kann auch auf einem eigenen Werkstatt-VPS laufen:
+# dort nur diesen Dienst, CMX_GIT_HOST auf den Forgejo der Installation und das Runner-Token setzen.
+services:
+  gitrunner-dind:
+    image: docker:29-dind
+    restart: unless-stopped
+    privileged: true
+    command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    volumes: [gitrunner_docker:/var/lib/docker]
+    networks: [runner]
+  gitrunner:
+    image: ${CMX_FORGEJO_RUNNER_IMAGE:-data.forgejo.org/forgejo/runner:13}
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on: [gitrunner-dind]
+    environment:
+      DOCKER_HOST: tcp://gitrunner-dind:2375
+    volumes:
+      - gitrunner_data:/data
+      - ./services/gitrunner/config.yaml:/data/config.yaml:ro
+    command: ["/bin/sh", "-c", "test -s /data/.runner && exec forgejo-runner daemon --config /data/config.yaml || { echo 'Runner nicht registriert: services/git/setup.sh ausführen'; sleep 300; }"]
+    networks: [runner]
+volumes:
+  gitrunner_data:
+  gitrunner_docker:
+networks:
+  runner:

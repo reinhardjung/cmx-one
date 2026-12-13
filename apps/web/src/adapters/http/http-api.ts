@@ -267,6 +267,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       create: (label) => call('POST', '/me/app-passwords', { label }),
       revoke: (id) => call('DELETE', `/me/app-passwords/${encodeURIComponent(id)}`),
     },
+    apiKeys: {
+      list: () => call('GET', '/me/api-keys'),
+      create: (input) => call('POST', '/me/api-keys', input),
+      revoke: (id) => call('DELETE', `/me/api-keys/${encodeURIComponent(id)}`),
+    },
     vault: {
       list: (ownerId) => call('GET', `/vault/items${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
       getNote: (id) => call('GET', `/vault/notes/${encodeURIComponent(id)}`),

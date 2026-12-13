@@ -120,6 +120,9 @@ jobs:
 Astro mit Server: Node-Adapter im Modus `standalone`, lauscht auf `HOST`/`PORT` (CMX setzt `0.0.0.0:4321`).
 
 ### Live-Abnahme (offen)
+Ablauf mit Befehlen: `docs/GO-LIVE.md`. Forgejo, Tokens (inkl. `CMX_FORGEJO_PACKAGE_TOKEN`, das CMX je Repo als
+`CMX_PACKAGE_TOKEN` setzt) und die Vorlage richtet `services/git/setup.sh` ein; die Vorlage liegt in
+`deploy/services/git/astro-starter`.
 1. Forgejo mit Vorlage `cmx/astro-starter` (inkl. Workflow oben), Tokens in `deploy/.env`.
 2. Hosting-Server mit `setup-host.sh`, Caddyfile mit `import /etc/caddy/cmx/sites/*.caddy`, CMX-Zugang geprüft.
 3. Neue Website anlegen → Push → Build-Meldung → Auslieferung → Zurücksetzen → Website mit Server und Geheimnis.

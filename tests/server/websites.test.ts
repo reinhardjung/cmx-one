@@ -15,7 +15,7 @@ import { Client, startServer, type TestServer } from './helpers';
  */
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
-const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', deployToken: 'D'.repeat(40) };
+const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
 const C1 = 'a'.repeat(40);
 const C2 = 'b'.repeat(40);
 let fake: FakeTermix | null = null;
@@ -88,6 +88,7 @@ describe('Modul „Websites“', () => {
     expect(w).toMatchObject({ name: 'Bäckerei Müller', siteType: 'static', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'baeckerei-mueller', defaultBranch: 'main' } });
     expect(fg.repos.has('cmx-websites/baeckerei-mueller')).toBe(true);
     expect(fg.secrets.get('cmx-websites/baeckerei-mueller:CMX_HOOK_SECRET')).toMatch(/^[a-f0-9]{64}$/);
+    expect(fg.secrets.get('cmx-websites/baeckerei-mueller:CMX_PACKAGE_TOKEN')).toBe('P'.repeat(40));
     expect(fg.vars.get('cmx-websites/baeckerei-mueller:CMX_HOOK_URL')).toMatch(/\/api\/v1\/websites\/hooks\/build$/);
     const inst = await api.instances.get(w.instanceId);
     expect(inst).toMatchObject({ application: 'Astro', domain: 'www.baeckerei.ch', url: 'https://www.baeckerei.ch' });
@@ -199,5 +200,35 @@ describe('Modul „Websites“', () => {
     expect(d).toMatchObject({ state: 'failed', exitCode: 156 });
     expect(d.error).toContain('Gesundheitsprüfung');
     expect((await api.instances.get(w.instanceId)).status).toBe('error');
+  });
+
+  it('KI-Zugang (MCP): Website anlegen, Vorschau, Auslieferung nur mit Recht „deploy“ und Intent-Hash', async () => {
+    const { s, c, server, f, fg, ring } = await setup();
+    const key = async (scope: string) => ((await (await c.req('POST', '/api/v1/me/api-keys', { label: scope, scope, expiresInDays: null })).json()) as { token: string }).token;
+    const mcp = async (token: string, name: string, args: Record<string, unknown>) => {
+      const r = await fetch(`${s.url}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      const res = (await r.json()).result as { isError?: boolean; content: { text: string }[] };
+      return { isError: res.isError === true, text: res.content[0]!.text, data: res.isError ? null : JSON.parse(res.content[0]!.text) };
+    };
+    const write = await key('write');
+    const deploy = await key('deploy');
+    const w = await mcp(write, 'create_website', { name: 'Galerie', domain: 'galerie.example.ch', siteType: 'static', serverId: server.id });
+    expect(w.isError).toBe(false);
+    expect(w.data).toMatchObject({ name: 'Galerie', serverName: 'Web 1', repo: { owner: 'cmx-websites', name: 'galerie' } });
+    expect((await mcp(write, 'list_websites', {})).data.map((x: { name: string }) => x.name)).toContain('Galerie');
+    const secret = fg.secrets.get('cmx-websites/galerie:CMX_HOOK_SECRET')!;
+    f.execHandler.fn = (cmd) => ({ stdout: `CMX_SITE_LIVE:${/rel='([a-f0-9]{40})'/.exec(cmd)?.[1]}\n`, code: 0 });
+    await hook(s, 'cmx-websites/galerie', C1, secret);
+    await websiteDeployTick(s.db, s.config, ring);
+    await hook(s, 'cmx-websites/galerie', C2, secret);
+    await websiteDeployTick(s.db, s.config, ring);
+    const pv = await mcp(write, 'preview_website_deploy', { id: w.data.instanceId, commit: C1 });
+    expect(pv.data.intentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect((await mcp(write, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: pv.data.intentHash })).text).toContain('nur das Recht');
+    expect((await mcp(deploy, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: 'f'.repeat(64) })).isError).toBe(true);
+    const d = await mcp(deploy, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: pv.data.intentHash });
+    expect(d.data).toMatchObject({ trigger: 'rollback', state: 'queued' });
+    await websiteDeployTick(s.db, s.config, ring);
+    expect((await mcp(write, 'get_website', { id: w.data.instanceId })).data.website.liveCommit).toBe(C1);
   });
 });

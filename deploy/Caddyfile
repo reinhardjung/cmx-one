@@ -21,7 +21,8 @@
 		-Server
 	}
 
-	@api path /api/* /auth/*
+	# KI-Zugang (MCP, Anmeldung mit API-Schlüssel) wie die API an die App
+	@api path /api/* /auth/* /mcp
 	handle @api {
 		reverse_proxy app:8080
 	}
@@ -36,7 +37,7 @@
 
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
-	@shell not path /assets/* /api/* /auth/* /dav /dav/*
+	@shell not path /assets/* /api/* /auth/* /mcp /dav /dav/*
 	header @shell Cache-Control "no-cache"
 
 	handle {

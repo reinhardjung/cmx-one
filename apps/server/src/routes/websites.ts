@@ -131,6 +131,7 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
     await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_SECRET', secret);
     await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_URL', `${publicOrigin}/api/v1/websites/hooks/build`);
     await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_SITE_TYPE', w.site_type);
+    if (forgejo.packageToken) await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_PACKAGE_TOKEN', forgejo.packageToken);
     await q.query('UPDATE website SET default_branch = $2, repo_error = NULL WHERE instance_id = $1', [instanceId, info.defaultBranch]);
   } catch (e) {
     await setError(e instanceof ForgejoError ? e.message : `Forgejo: ${(e as Error).message}`);

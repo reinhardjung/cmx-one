@@ -49,6 +49,8 @@ dem ersten Administrator ein; sonst als root aus `deploy/`: `services/setup.sh` 
 | Stalwart 0.13 | `mail.` | eigenes Konto (`secrets/stalwart_admin_password`) | – (Zertifikat von Caddy, Ports 25/465/587/993/4190); Basisdomain mit DKIM und erstes Postfach `<Admin>@<Basisdomain>` (+ postmaster@, abuse@) automatisch, DNS-Vorgaben in `secrets/mail-dns-<Domain>.txt` |
 | FleetDM 4.89 | `fleet.` | Schranke über `/cmx-sso` (Sitzung des Administrators, täglich erneuert: `cmx-fleet-token.timer`); Formular `/login?local=1` | fleetd (Paket aus `fleetctl package`) |
 | RustDesk | `remote.` | folgt | – |
+| Forgejo 15 LTS (`git`) | `git.` | eigenes Konto `cmx-admin` (`secrets/forgejo_admin_password`, im Tresor); Registrierung gesperrt, alles privat | – (Repos der Websites, Vorlage `cmx/astro-starter`, Registry; Tokens für CMX in `secrets/forgejo_*`) |
+| Forgejo-Runner (`gitrunner`) | – | registriert sich bei `git.` | Docker in Docker, Builds nie mit Host-Socket; auch allein auf einem Werkstatt-VPS möglich |
 
 Gruppen: Server heissen überall `<Domain> · <Typ>` (eigener Server `<Basisdomain> · ONE`); die Domain ist die Gruppe in
 Uptime Kuma, PatchMon, Wazuh und der Ordner in Termix. Termix-Theme „CMX Blau“ (aus dem CMX-Plugin) ist Standard.

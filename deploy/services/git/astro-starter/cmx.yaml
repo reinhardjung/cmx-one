@@ -1,0 +1,7 @@
+# Manifest für CMX One. Massgebend sind derzeit Art und Domains in CMX; dieses Manifest dokumentiert die Website.
+type: static        # static | server – muss zur Art in CMX passen
+domains:
+  - www.example.ch
+database: false
+env:
+  - SITE_URL

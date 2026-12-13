@@ -104,6 +104,7 @@ export interface DbState {
   alarms?: { settings: import('@cmx/contracts').AlarmSettings; keys: import('@cmx/contracts').AlarmKey[]; lastTest?: Record<string, number> };
   /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
   appPasswords?: (import('@cmx/contracts').AppPassword & { userId: string })[];
+  apiKeys?: (import('@cmx/contracts').ApiKey & { userId: string })[];
   /** 6.4 erkannter Text je Datei (simuliert) */
   fileTexts?: Record<string, { revision: number; status: import('@cmx/contracts').ProcessingStatus; content: string; attempts: number; error: string | null; updatedAt: string; forceOcr: boolean }>;
   /** 6.4 frühere Dateiversionen (Metadaten; Inhalt nur in der Sitzung) */

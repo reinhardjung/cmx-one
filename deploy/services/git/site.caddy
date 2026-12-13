@@ -1,0 +1,13 @@
+# Forgejo: eigene Anmeldung (Git über HTTPS mit Token, CI-Paketupload, Hosting-Server laden Builds)
+{$CMX_GIT_HOST} {
+	encode zstd gzip
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	request_body {
+		max_size 512MB
+	}
+	reverse_proxy forgejo:3000
+}

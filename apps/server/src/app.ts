@@ -36,6 +36,8 @@ import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
 import { registerWorkRoutes } from './routes/work';
+import { registerApiKeyRoutes } from './mcp/api-keys';
+import { createMcpHandler } from './mcp/mcp';
 
 export interface AppDeps {
   db: Db;
@@ -75,6 +77,7 @@ export function createApp(deps: AppDeps) {
   registerWorkRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
+  registerApiKeyRoutes(router, deps);
   registerSmsRoutes(router, deps);
   registerAlarmRoutes(router, deps);
   registerRemoteSupportRoutes(router, deps);
@@ -86,6 +89,8 @@ export function createApp(deps: AppDeps) {
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
   const dav = createDavHandler({ db, config, log });
+  // KI-Zugang: MCP mit eigenem API-Schlüssel (Bearer), ruft intern dieselben Routen auf
+  const mcp = createMcpHandler({ db, config, router, keys, log });
 
   return async function handle(raw: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
@@ -94,6 +99,10 @@ export function createApp(deps: AppDeps) {
       if (url.pathname === '/dav' || url.pathname.startsWith('/dav/')) {
         const fwdDav = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
         return await dav(raw, res, url, (config.trustProxy && fwdDav ? fwdDav : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null);
+      }
+      if (url.pathname === '/mcp') {
+        const fwdMcp = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
+        return await mcp(raw, res, (config.trustProxy && fwdMcp ? fwdMcp : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null);
       }
       const m = router.match(method, url.pathname);
       if (m === null) throw new ApiError('not_found', 'Unbekannte Adresse.');

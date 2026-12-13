@@ -36,6 +36,7 @@ if has video; then
   set_env CMX_FRIGATE_HOST "video.$BASE"; set_env CMX_FRIGATE_URL http://frigate:5000; set_env CMX_FRIGATE_PUBLIC_URL "https://video.$BASE"
 fi
 has display && set_env CMX_DISPLAY_HOST "display.$BASE"
+has git && set_env CMX_GIT_HOST "git.$BASE"
 has mail && set_env CMX_MAIL_HOST "mail.$BASE"
 if has fleet; then
   set_env CMX_FLEET_HOST "fleet.$BASE"
@@ -46,7 +47,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in forgejo_token forgejo_deploy_token forgejo_package_token fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
 has wazuh && bash services/wazuh/prepare.sh </dev/null
 
@@ -281,6 +282,9 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload; systemctl enable --now cmx-services-export.timer >/dev/null 2>&1
 ok "Zusatzdienste: täglicher Export für die Sicherung (cmx-services-export.timer)"
+
+# ------------------------------------------------------------------ Forgejo (Modul „Websites“): Tokens, Vorlage, Runner
+if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nicht vollständig eingerichtet (services/git/setup.sh erneut ausführen)"; fi
 
 # ------------------------------------------------------------------ eigener Server in CMX (Zuordnung für Beszel)
 # Name wie in Beszel („Domain · Typ“), damit die Zuordnung über den Namen greift (Beszel kennt nur den Unix-Socket)

@@ -251,6 +251,7 @@ import {
   BACKUP_EXTRACT_MAX_BYTES,
   isBackupEntryName,
   type BackupEntry,
+  API_KEY_SCOPES,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
@@ -2544,6 +2545,43 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (i < 0) throw new ApiError('not_found', 'Anwendungspasswort nicht gefunden.');
         const [p] = list.splice(i, 1);
         audit('app_password', id, 'delete', `Anwendungspasswort „${p!.label}“ widerrufen`);
+        db.persist();
+      },
+    },
+    /* KI-Zugang (simuliert): Schlüssel nur bei der Erstellung, MCP selbst nur mit Server */
+    apiKeys: {
+      async list() {
+        await gate('files.read', 'read');
+        return structuredClone((db.state.apiKeys ?? []).filter((k) => k.userId === user().id).map(({ userId: _u, ...k }) => k)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      async create(input) {
+        await gate('files.read', 'write');
+        const clean = input.label.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+        const errs = [];
+        if (!clean || clean.length > 80) errs.push({ field: 'label', message: 'Bezeichnung (1–80 Zeichen) ist erforderlich.' });
+        if (!API_KEY_SCOPES.includes(input.scope)) errs.push({ field: 'scope', message: 'Bitte Rechte wählen.' });
+        if (input.expiresInDays !== null && (!Number.isInteger(input.expiresInDays) || input.expiresInDays < 1 || input.expiresInDays > 730)) errs.push({ field: 'expiresInDays', message: 'Gültigkeit 1–730 Tage oder unbegrenzt.' });
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (input.scope !== 'read' && user().role !== 'admin') throw new ApiError('forbidden', 'Schlüssel mit Schreibrechten kann nur die Administration erstellen.');
+        const mine = (db.state.apiKeys ?? []).filter((k) => k.userId === user().id);
+        if (mine.length >= 10) throw new ApiError('conflict', 'Höchstens 10 API-Schlüssel je Benutzer. Bitte einen nicht mehr benötigten widerrufen.');
+        const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+        const pick = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => alphabet[b % alphabet.length]).join('');
+        const p = pick(6);
+        const token = `cmx_${p}_${pick(40)}`;
+        const item = { id: uuid(), label: clean, scope: input.scope, prefix: `cmx_${p}`, expiresAt: input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString() : null, createdAt: now(), lastUsedAt: null };
+        (db.state.apiKeys ??= []).push({ ...item, userId: user().id });
+        audit('api_key', item.id, 'create', `API-Schlüssel „${clean}“ (${input.scope}) erstellt`);
+        db.persist();
+        return { item, token };
+      },
+      async revoke(id) {
+        await gate('files.read', 'write');
+        const list = db.state.apiKeys ?? [];
+        const i = list.findIndex((k) => k.id === id && k.userId === user().id);
+        if (i < 0) throw new ApiError('not_found', 'API-Schlüssel nicht gefunden.');
+        const [k] = list.splice(i, 1);
+        audit('api_key', id, 'delete', `API-Schlüssel „${k!.label}“ widerrufen`);
         db.persist();
       },
     },

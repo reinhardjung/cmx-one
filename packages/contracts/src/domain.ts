@@ -608,6 +608,26 @@ export interface AppPassword {
   lastUsedAt: IsoDateTime | null;
 }
 
+/** KI-Zugang (MCP): Rechte eines API-Schlüssels – read ⊂ write ⊂ deploy */
+export const API_KEY_SCOPES = ['read', 'write', 'deploy'] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+export const API_KEY_SCOPE_TEXT: Record<ApiKeyScope, string> = {
+  read: 'Nur lesen',
+  write: 'Lesen und anlegen (Belege nur als Entwurf)',
+  deploy: 'Lesen, anlegen und Websites ausliefern',
+};
+/** KI-Zugang (MCP): persönlicher API-Schlüssel; der Schlüssel selbst wird nur einmal angezeigt */
+export interface ApiKey {
+  id: Id;
+  label: string;
+  scope: ApiKeyScope;
+  /** sichtbarer Anfang, z. B. „cmx_k7mqa2“ */
+  prefix: string;
+  expiresAt: IsoDateTime | null;
+  createdAt: IsoDateTime;
+  lastUsedAt: IsoDateTime | null;
+}
+
 /** 6.4 WebDAV: Ablagen als Ordner unter /dav/ (Name in der Adresse wie in der Navigation) */
 export const DAV_FOLDERS: readonly (readonly [FileArea, string])[] = [
   ['files', 'Dateien'],

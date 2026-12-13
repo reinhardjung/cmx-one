@@ -168,6 +168,8 @@ export interface ForgejoConfig {
   template: string;
   /** nur lesendes Paket-Token (read:package) für die Hosting-Server */
   deployToken: string;
+  /** Paket-Token zum Hochladen der Builds (write:package); CMX setzt es je Repo als Actions-Geheimnis CMX_PACKAGE_TOKEN ('' = selbst setzen) */
+  packageToken: string;
 }
 
 function bool(v: string | undefined, def: boolean): boolean {
@@ -285,10 +287,12 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const fgToken = (secret(e, 'CMX_FORGEJO_TOKEN') ?? '').trim();
   const fgDeploy = (secret(e, 'CMX_FORGEJO_DEPLOY_TOKEN') ?? '').trim();
   const fgTemplate = (e.CMX_FORGEJO_TEMPLATE ?? 'cmx/astro-starter').trim();
+  const fgPackage = (secret(e, 'CMX_FORGEJO_PACKAGE_TOKEN') ?? '').trim();
+  if (fgPackage && !/^[A-Za-z0-9]{20,100}$/.test(fgPackage)) throw new ConfigError('CMX_FORGEJO_PACKAGE_TOKEN muss ein Zugriffstoken aus Forgejo sein.');
   if (fgUrl && (!/^[A-Za-z0-9]{20,100}$/.test(fgToken) || !/^[A-Za-z0-9]{20,100}$/.test(fgDeploy)))
     throw new ConfigError('Für Forgejo sind CMX_FORGEJO_TOKEN(_FILE) und CMX_FORGEJO_DEPLOY_TOKEN(_FILE) erforderlich (Zugriffstoken aus Forgejo).');
   if (!/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(fgTemplate)) throw new ConfigError('CMX_FORGEJO_TEMPLATE muss „owner/repo“ sein.');
-  const forgejo: ForgejoConfig | null = fgUrl ? { url: fgUrl, token: fgToken, template: fgTemplate, deployToken: fgDeploy } : null;
+  const forgejo: ForgejoConfig | null = fgUrl ? { url: fgUrl, token: fgToken, template: fgTemplate, deployToken: fgDeploy, packageToken: fgPackage } : null;
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),

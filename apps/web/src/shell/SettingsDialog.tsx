@@ -1,4 +1,5 @@
 import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
+import { ApiKeysPanel } from './ApiKeysPanel';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
@@ -23,7 +24,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'ai';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -36,6 +37,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   tickets: 'Tickets',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
+  ai: 'KI-Zugang',
 };
 const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
 /** Original CMX One: „Einstellungen · Modul“ – je Modul die passenden Bereiche; Start (gemeinsamer Einstieg) enthält alle. */
@@ -45,7 +47,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   projects: ['calendar'],
   meeting: ['calendar'],
   tickets: ['tickets'],
-  server: ['sms'],
+  server: ['sms', 'ai'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -169,6 +171,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               <MapSettingsPanel manage={manage} />
             </div>
           </div>
+        ) : active === 'ai' ? (
+          <ApiKeysPanel />
         ) : active === 'mailbox' ? (
           <MailboxPanel />
         ) : active === 'addressBooks' ? (

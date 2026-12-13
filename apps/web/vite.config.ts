@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: Number(process.env.CMX_WEB_PORT ?? 5173),
       strictPort: true,
-      proxy: adapter === 'http' ? { '/api': { target: api }, '/auth': { target: api }, '/dav': { target: api } } : undefined,
+      proxy: adapter === 'http' ? { '/api': { target: api }, '/auth': { target: api }, '/dav': { target: api }, '/mcp': { target: api } } : undefined,
     },
     build: { sourcemap: mode !== 'production', chunkSizeWarningLimit: 1500 },
   };
