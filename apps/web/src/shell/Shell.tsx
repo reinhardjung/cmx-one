@@ -267,13 +267,15 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
   const pct = settings.storageQuotaBytes ? (settings.storageUsedBytes / settings.storageQuotaBytes) * 100 : 0;
   const roleText = { admin: 'Admin', member: 'Mitarbeitende', readonly: 'Nur lesen' }[session.user.role];
   const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`));
+  // Unterseite mit eigenem Navigationspunkt (z. B. monitoring/beszel) markiert genau diesen, sonst zählt die erste Pfadebene
+  const current = items.some((i) => i.path === activePath) ? activePath : activePath.split('/')[0];
   return (
     <div className="flex flex-col h-full">
       <nav aria-label={`${mod.heading} Navigation`} className="flex-1 overflow-y-auto px-3 py-4 cmx-scrollbar-thin">
         <div className="px-3 mb-3 text-[10px] font-semibold tracking-[0.2em] uppercase text-[var(--muted)]">{mod.heading}</div>
         <ul className="space-y-1">
           {items.map((i) => {
-            const active = activePath === i.path;
+            const active = current === i.path;
             return (
               <li key={i.key}>
                 <a
@@ -343,6 +345,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { resolved, toggle } = useTheme();
   const mod = moduleByKey(route.params.get('module'));
   const page = route.segments[0] ?? 'dashboard';
+  const fullPath = route.segments.slice(0, 2).join('/') || 'dashboard';
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
@@ -356,7 +359,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   // Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld
   const [lookupType, setLookupType] = useState<LookupType | undefined>();
-  const pageTitle = PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
+  const pageTitle = (fullPath !== page ? mod.items.find((i) => i.path === fullPath)?.label : undefined) ?? PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 
   useEffect(() => {
@@ -430,7 +433,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Rail current={mod} onPick={closeDrawer} />
       </aside>
       <aside className="hidden lg:block bg-[var(--cmx-chrome)] border-r border-[var(--border)] min-h-0">
-        <ModuleNav mod={mod} activePath={page} onPick={closeDrawer} />
+        <ModuleNav mod={mod} activePath={fullPath} onPick={closeDrawer} />
       </aside>
 
       {/* Mobile-Schublade */}
@@ -446,7 +449,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Rail current={mod} onPick={closeDrawer} />
             </div>
             <div className="min-h-0">
-              <ModuleNav mod={mod} activePath={page} onPick={closeDrawer} />
+              <ModuleNav mod={mod} activePath={fullPath} onPick={closeDrawer} />
             </div>
           </div>
         </div>

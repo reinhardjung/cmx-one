@@ -1,6 +1,9 @@
 import type { ModuleKey } from '@cmx/contracts';
 import {
   Activity,
+  RefreshCw,
+  ShieldCheck,
+  Siren,
   Archive,
   Boxes,
   Briefcase,
@@ -154,7 +157,22 @@ export const MODULES: ModuleDef[] = [
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [{ key: 'websites', label: 'Websites', icon: Globe, path: 'websites', perm: 'instances' }, dash, contacts, articles, servers, instances] },
   // Bereich Monitoring (13.12.2026): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
-  { key: 'monitoring', label: 'Monitoring', heading: 'Monitoring', icon: Activity, group: 2, items: [{ key: 'monitoring', label: 'Übersicht', icon: Activity, path: 'monitoring', perm: 'servers' }, servers, instances] },
+  {
+    key: 'monitoring',
+    label: 'Monitoring',
+    heading: 'Monitoring',
+    icon: Activity,
+    group: 2,
+    items: [
+      { key: 'monitoring', label: 'Übersicht', icon: LayoutDashboard, path: 'monitoring', perm: 'servers' },
+      { key: 'mon-uptime', label: 'Uptime Kuma', icon: Globe, path: 'monitoring/uptime-kuma', perm: 'servers' },
+      { key: 'mon-beszel', label: 'Beszel', icon: Server, path: 'monitoring/beszel', perm: 'servers' },
+      { key: 'mon-wazuh', label: 'Wazuh', icon: ShieldCheck, path: 'monitoring/wazuh', perm: 'servers' },
+      { key: 'mon-patchmon', label: 'PatchMon', icon: RefreshCw, path: 'monitoring/patchmon', perm: 'servers' },
+      { key: 'mon-backup', label: 'Kopia', icon: Archive, path: 'monitoring/backup', perm: 'servers' },
+      { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers' },
+    ],
+  },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
