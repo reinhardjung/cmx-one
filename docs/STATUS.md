@@ -43,5 +43,5 @@ Stand: 08.12.2026. Produktiv auf dem eigenen VPS (one.cloudmeister.one, Release-
 | mittel | Contabo-Rolle „S3 Read and Write“ erlaubt dem Backup-Benutzer, eigene Buckets anzulegen; Isolation zwischen Kunden erst mit zweitem Kunden-Bucket geprüft | gestohlener Kundenschlüssel kann Speicher auf Betreiberkosten belegen |
 | mittel | Wiederherstellung der Zusatzdienste nur auf Vollständigkeit geprüft, noch keine Probe auf einem Testserver | Fehler beim Zurückspielen fallen erst im Ernstfall auf |
 | niedrig | Wazuh-Dashboard: nach der Schranke zusätzlich Wazuh-Anmeldung `admin` | doppelte Anmeldung, kein SSO |
-| niedrig | MiroTalk, Frigate, ScreenTinker auf `latest`/`stable` statt fester Versionen | Updates kommen ungeprüft mit dem nächsten Pull |
+| erledigt 13.12.2026 | MiroTalk (Digest), Frigate 0.18.3, ScreenTinker 3.2.6 fest; überschreibbar mit `CMX_MEET_IMAGE`, `CMX_FRIGATE_IMAGE`, `CMX_DISPLAY_IMAGE` | Updates nur noch bewusst |
 | niedrig | Admin-Abgleich startet Pocket ID nachts (03:40) kurz neu; Stalwart liest das Caddy-Zertifikat beim wöchentlichen Neustart | wenige Sekunden ohne Anmeldung bzw. Mail-Verbindungen |

@@ -2,7 +2,9 @@
 # WebRTC-Medien laufen direkt über die Ports 40000-40100 (UDP/TCP) mit der öffentlichen IP des Servers.
 services:
   mirotalk:
-    image: mirotalk/sfu:latest
+    # Feste Version (13.12.2026): MiroTalk veröffentlicht nur „latest“, daher per Digest (amd64). Neuer Stand: Digest
+    # aus hub.docker.com/r/mirotalk/sfu/tags übernehmen oder CMX_MEET_IMAGE in deploy/.env setzen.
+    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:59e7c46ed397a7001490ed94193fc1078db46eb88ef022c6ba4a5ac223503bdb}
     restart: unless-stopped
     init: true
     env_file: secrets/meet.env

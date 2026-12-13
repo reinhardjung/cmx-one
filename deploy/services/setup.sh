@@ -28,6 +28,12 @@ set_env CMX_BESZEL_HOST "beszel.$BASE"
 has patchmon && set_env CMX_PATCHMON_HOST "patch.$BASE"
 has wazuh && set_env CMX_WAZUH_HOST "secure.$BASE"
 if has meet; then
+  # MiroTalk gibt es nur als „latest“: eine laufende Installation behält ihr aktuelles Abbild (per Digest), statt auf
+  # den Standard-Digest in services/meet/compose.yaml zurückzufallen
+  if ! grep -q '^CMX_MEET_IMAGE=' .env && docker ps --format '{{.Names}}' | grep -qx cmx-one-mirotalk-1; then
+    cur="$(docker inspect --format '{{index .RepoDigests 0}}' "$(docker inspect --format '{{.Image}}' cmx-one-mirotalk-1)" 2>/dev/null || true)"
+    [[ "$cur" == mirotalk/sfu@sha256:* ]] && set_env CMX_MEET_IMAGE "$cur"
+  fi
   set_env CMX_MEET_HOST "meet.$BASE"; set_env CMX_MEET_URL "https://meet.$BASE"
   grep -q '^CMX_PUBLIC_IP=' .env || set_env CMX_PUBLIC_IP "$(curl -4 -fsS --max-time 10 https://api.ipify.org || hostname -I | awk '{print $1}')"
   [[ -s secrets/meet.env ]] || (umask 077; printf 'JWT_SECRET=%s\n' "$(rnd 32)" > secrets/meet.env)

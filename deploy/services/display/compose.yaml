@@ -2,7 +2,8 @@
 # Das erste Konto (Plattform-Administrator) legt services/setup.sh sofort an; CMX nutzt ein Token der Stufe „write“.
 services:
   screentinker:
-    image: ghcr.io/screentinker/screentinker:latest
+    # Feste Version (13.12.2026). Neuer Stand: CMX_DISPLAY_IMAGE in deploy/.env oder hier anheben.
+    image: ${CMX_DISPLAY_IMAGE:-ghcr.io/screentinker/screentinker:3.2.6}
     restart: unless-stopped
     environment:
       SELF_HOSTED: "true"
