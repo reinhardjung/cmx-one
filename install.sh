@@ -10,7 +10,8 @@
 # Erneut ausführbar: vorhandene Konfiguration und Secrets bleiben erhalten.
 #
 # Ohne Rückfragen (z. B. automatisierte Bereitstellung):
-#   CMX_DOMAIN=one.example.ch CMX_LOGIN_DOMAIN=login.example.ch CMX_YES=1 bash install.sh
+#   CMX_BASE_DOMAIN=example.ch CMX_YES=1 bash install.sh
+# Adressen sind fest: one.<Hauptdomain> (App), login.<Hauptdomain> (Anmeldung), <dienst>.<Hauptdomain> (Zusatzdienste).
 # Weitere Variablen: CMX_VERSION=1.2.0 (sonst neueste), CMX_DIR=/opt/cmx-one, CMX_SKIP_DNS_CHECK=1
 set -euo pipefail
 
@@ -38,7 +39,7 @@ die()  { echo "${red}✗ $*${off}" >&2; exit 1; }
 ask() {  # ask <frage> <vorgabe> → Antwort in REPLY
   local q="$1" def="${2:-}"
   if [[ "$YES" == "1" ]]; then REPLY="$def"; return; fi
-  [[ -r /dev/tty ]] || die "Keine Eingabe möglich – Werte über CMX_DOMAIN/CMX_LOGIN_DOMAIN und CMX_YES=1 übergeben."
+  [[ -r /dev/tty ]] || die "Keine Eingabe möglich – Hauptdomain über CMX_BASE_DOMAIN und CMX_YES=1 übergeben."
   if [[ -n "$def" ]]; then read -rp "$q [$def]: " REPLY </dev/tty; REPLY="${REPLY:-$def}"
   else read -rp "$q: " REPLY </dev/tty; fi
 }
@@ -214,22 +215,24 @@ ok "Grundpakete installiert"
 # ---------------------------------------------------------------------------------------------------------
 step "Domains"
 if [[ $fresh -eq 1 ]]; then
-  echo "CMX One braucht zwei Adressen, die beide auf diesen Server zeigen (DNS A-Eintrag):"
-  echo "  • die App, z. B. one.beispiel.ch"
-  echo "  • die Anmeldung (Pocket ID), z. B. login.beispiel.ch"
-  domain="${CMX_DOMAIN:-}"
-  while ! valid_domain "${domain:-}"; do
-    ask "Adresse der App" ""; domain="$(echo "$REPLY" | tr 'A-Z' 'a-z')"
-    valid_domain "$domain" || { [[ "$YES" == "1" ]] && die "CMX_DOMAIN ungültig: $domain"; warn "Ungültige Domain."; }
+  # Fest vorgegeben (Entscheid 13.12.2026): nur die Hauptdomain ist wählbar, alles andere hängt daran
+  echo "CMX One läuft unter der Hauptdomain des Kunden bzw. Partners, z. B. beispiel.ch:"
+  echo "  • one.beispiel.ch    – die App"
+  echo "  • login.beispiel.ch  – die Anmeldung (Pocket ID)"
+  echo "  • <dienst>.beispiel.ch – Zusatzdienste (git., mail., uptime. …)"
+  echo "Am einfachsten im DNS: *.beispiel.ch als A-Eintrag auf diesen Server."
+  base="${CMX_BASE_DOMAIN:-}"
+  if [[ -z "$base" && -n "${CMX_DOMAIN:-}" ]]; then  # alte Aufrufe: CMX_DOMAIN=one.beispiel.ch
+    base="${CMX_DOMAIN#*.}"; warn "CMX_DOMAIN ist veraltet – verwende CMX_BASE_DOMAIN=$base (App: one.$base)."
+  fi
+  base="$(echo "${base:-}" | tr 'A-Z' 'a-z')"; base="${base#one.}"
+  while ! valid_domain "${base:-}"; do
+    ask "Hauptdomain" ""; base="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; base="${base#one.}"
+    valid_domain "$base" || { [[ "$YES" == "1" ]] && die "CMX_BASE_DOMAIN ungültig: $base"; warn "Ungültige Domain."; }
   done
-  parent="${domain#*.}"; [[ "$parent" == *.* ]] || parent="$domain"
-  login="${CMX_LOGIN_DOMAIN:-}"
-  while ! valid_domain "${login:-}" || [[ "$login" == "$domain" ]]; do
-    ask "Adresse der Anmeldung" "login.$parent"; login="$(echo "$REPLY" | tr 'A-Z' 'a-z')"
-    if ! valid_domain "$login" || [[ "$login" == "$domain" ]]; then
-      [[ "$YES" == "1" ]] && die "CMX_LOGIN_DOMAIN ungültig."; warn "Ungültig oder gleich wie die App-Adresse."
-    fi
-  done
+  domain="one.$base"
+  login="login.$base"
+  ok "App: $domain, Anmeldung: $login"
 else
   domain="$(sed -n 's/^CMX_PUBLIC_HOST=//p' "$DIR/deploy/.env")"
   login="$(sed -n 's/^CMX_LOGIN_HOST=//p' "$DIR/deploy/.env")"
@@ -365,7 +368,6 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_OIDC_CLIENT_ID cmx-one
   set_env .env CMX_ORBSTACK 0
   # Kundenstandard: alle Dienste (deploy/services) unter <dienst>.<Basisdomain>, dazu Terminal und KI
-  base="${domain#*.}"; [[ "$base" == *.* ]] || base="$domain"
   set_env .env CMX_BASE_DOMAIN "$base"
   # Betreiber-Adresse (ausserhalb dieses Servers): erhält die Übersicht nach der Einrichtung, nie Passwörter
   op="${CMX_OPERATOR_EMAIL:-}"

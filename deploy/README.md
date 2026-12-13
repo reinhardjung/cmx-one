@@ -27,7 +27,9 @@ holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX One im R
 TLS durch Caddy. Danach führt es durch die Anlage des ersten Administrators (Passkey unter `https://login…/setup`),
 richtet die tägliche Sicherung ein (`/etc/cron.d/cmx-one`) und zeigt den Instanzschlüssel zum Sichern an.
 Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Ohne Rückfragen:
-`CMX_DOMAIN=… CMX_LOGIN_DOMAIN=… CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`).
+`CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`). Die Adressen sind fest:
+`one.<Hauptdomain>` (App), `login.<Hauptdomain>` (Anmeldung), `<dienst>.<Hauptdomain>` (Zusatzdienste); DNS am einfachsten
+`*.<Hauptdomain>` auf den Server.
 
 ## Zusatzdienste (deploy/services, Kundenstandard)
 
