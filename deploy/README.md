@@ -13,13 +13,15 @@ Server legen: App (z. B. `one.beispiel.ch`) und Anmeldung (z. B. `login.beispiel
 curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 ```
 
-**Zugang zuerst, in zwei Durchgängen:** Auf einem frischen Server (Anmeldung wie geliefert, root oder ubuntu mit
-Passwort) fragt `install.sh` zuerst Hostname und Zeitzone, legt einen eigenen Benutzer (Vorgabe `cloudmeister`) mit
-deinem öffentlichen SSH-Schlüssel und sudo an und endet mit dem Befehl für die neue Anmeldung. In einem **neuen**
-Terminal per Schlüssel als dieser Benutzer anmelden und `sudo cmx-install` ausführen: Erst dann werden root-,
-Passwort- und alle anderen SSH-Anmeldungen gesperrt (`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`),
-die Passwörter von root und ubuntu gesperrt, und die Installation läuft weiter. Die erste Sitzung bis zum Ende offen
-lassen. Überspringen für automatisierte Bereitstellung: `CMX_YES=1` oder `CMX_SKIP_BOOTSTRAP=1`.
+**Zugang zuerst, in einem Durchlauf:** Auf einem frischen Server (Anmeldung wie geliefert, root oder ubuntu mit
+Passwort) fragt `install.sh` Hostname, Zeitzone (`y` = Zürich), Benutzername (Vorgabe `cloudmeister`) und den
+öffentlichen SSH-Schlüssel und legt den Benutzer mit sudo an. Dann zeigt es den Anmeldebefehl: in einem **zweiten**
+Terminal per Schlüssel anmelden. Das Skript erkennt die Anmeldung im SSH-Protokoll (Fingerabdruck des eingegebenen
+Schlüssels) und sperrt erst dann root-, Passwort- und alle anderen SSH-Anmeldungen
+(`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`) sowie die Passwörter von root und ubuntu; danach läuft
+die Installation im ersten Fenster weiter. Klappt die Anmeldung nicht, wird nichts gesperrt (`n` = anderen Schlüssel
+eingeben, `q` = abbrechen, nach 15 Minuten Abbruch); erneut starten mit `sudo cmx-install` oder dem Skript.
+Überspringen für automatisierte Bereitstellung: `CMX_YES=1` oder `CMX_SKIP_BOOTSTRAP=1`.
 
 `install.sh` prüft System, Ports und DNS, härtet den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443,
 SSH nur mit Schlüssel falls einer hinterlegt ist, Swap bei wenig RAM), installiert Docker aus der offiziellen Quelle,

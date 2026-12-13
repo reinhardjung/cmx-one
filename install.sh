@@ -3,8 +3,8 @@
 #
 #   curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 #
-# Ablauf: System prüfen → Zugang absichern (eigener Benutzer mit SSH-Schlüssel, danach root und Passwort
-# gesperrt; zwei Durchgänge, siehe unten) → Domains abfragen und DNS prüfen → Grundhärtung (Updates, automatische
+# Ablauf: System prüfen → Zugang absichern (eigener Benutzer mit SSH-Schlüssel; root und Passwort werden erst
+# gesperrt, wenn die Anmeldung mit dem Schlüssel nachweislich klappt, siehe unten) → Domains abfragen und DNS prüfen → Grundhärtung (Updates, automatische
 # Sicherheitsupdates, Firewall, SSH nur mit Schlüssel falls vorhanden, Swap) → Docker → CMX One (fertige
 # Abbilder aus der GitLab-Registry) mit Pocket ID für die Anmeldung → tägliche Sicherung.
 # Erneut ausführbar: vorhandene Konfiguration und Secrets bleiben erhalten.
@@ -170,11 +170,12 @@ disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 ok "RAM ${mem_mb} MB, freier Speicher ${disk_gb} GB"
 
 # ---------------------------------------------------------------------------------------------------------
-# Zugang absichern (aus den Snippets 6069761 „CMX Info“ und 6069770 „CMX Bootstrap“). Zwei Durchgänge:
-#   1. Anmeldung wie geliefert (root/ubuntu mit Passwort): Hostname, Zeitzone, eigener Benutzer mit
-#      SSH-Schlüssel und sudo. Danach endet das Skript und nennt den Befehl für die neue Anmeldung.
-#   2. Neu per SSH-Schlüssel als dieser Benutzer: "sudo cmx-install" sperrt root-, Passwort- und fremde
-#      SSH-Anmeldungen und setzt die Installation fort. Bis dahin bleibt der bisherige Zugang offen.
+# Zugang absichern, in EINEM Durchlauf (Entscheid 13.12.2026):
+#   Anmeldung wie geliefert (root mit Passwort): Hostname, Zeitzone, eigener Benutzer mit SSH-Schlüssel und sudo.
+#   Dann meldet sich der Partner in einem zweiten Terminal mit seinem Schlüssel an; das Skript erkennt die Anmeldung
+#   im SSH-Protokoll (passender Fingerabdruck) und sperrt erst dann root-, Passwort- und fremde SSH-Anmeldungen.
+#   Klappt die Anmeldung nicht, wird nichts gesperrt (anderer Schlüssel mit [n], Abbruch mit [q], 15 Minuten).
+#   Erneuter Aufruf (sudo cmx-install oder das Skript) setzt dort fort.
 # Überspringen (automatisierte Bereitstellung): CMX_YES=1 oder CMX_SKIP_BOOTSTRAP=1.
 BOOT_STATE=/etc/cmx-bootstrap-user
 BOOT_SSHD=/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf
@@ -192,89 +193,136 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     for l in "${_labels[@]}"; do (( ${#l} <= 63 )) && [[ "$l" != -* && "$l" != *- ]] || return 1; done
   }
 
+  # Prüfen, ob sich der neue Benutzer seit <t0> mit genau diesem Schlüssel per SSH angemeldet hat (OpenSSH protokolliert
+  # „Accepted publickey for <user> from … ssh2: ED25519 SHA256:…“; sshd-session ab OpenSSH 9.8)
+  key_login_seen() {  # key_login_seen <user> <fingerabdruck|leer> <t0>
+    local lines
+    lines="$( { journalctl --since "@$3" -o cat _COMM=sshd + _COMM=sshd-session 2>/dev/null; [[ -r /var/log/auth.log ]] && tail -n 400 /var/log/auth.log; } \
+      | grep -F "Accepted publickey for $1 from" || true)"
+    [[ -n "$lines" ]] || return 1
+    [[ -z "$2" ]] || grep -qF "$2" <<< "$lines"
+  }
+  key_fp() { printf '%s\n' "$1" | ssh-keygen -l -f /dev/stdin 2>/dev/null | awk '{print $2}'; }
+  read_key() {  # read_key → pub_key (geprüft)
+    while :; do
+      note "Öffentlichen SSH-Schlüssel vollständig einfügen (eine Zeile, z. B. ssh-ed25519 AAAA… name):"
+      tty_read pub_key "    ${cyan}›${off} "
+      if [[ "$pub_key" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|rsa-sha2-512|ssh-rsa)[[:space:]]+[A-Za-z0-9+/]+={0,3}([[:space:]].*)?$ ]] \
+        && [[ -n "$(key_fp "$pub_key")" ]]; then return 0; fi
+      warn "Das ist kein gültiger öffentlicher Schlüssel (er beginnt mit ssh-ed25519 …, nicht mit -----BEGIN). Bitte nochmals."
+    done
+  }
+  add_key() {  # add_key <user> <schlüssel>
+    local home_dir grp ak blob
+    home_dir="$(getent passwd "$1" | cut -d: -f6)"; grp="$(id -gn "$1")"
+    [[ -n "$home_dir" && -d "$home_dir" ]] || die "Home-Verzeichnis von $1 fehlt."
+    install -d -m 700 -o "$1" -g "$grp" "$home_dir/.ssh"
+    ak="$home_dir/.ssh/authorized_keys"
+    [[ -e "$ak" ]] || install -m 600 -o "$1" -g "$grp" /dev/null "$ak"
+    [[ -f "$ak" && ! -L "$ak" ]] || die "authorized_keys ist keine reguläre Datei."
+    blob="$(awk '{print $2}' <<< "$2")"
+    awk -v k="$blob" '$2 == k {f=1} END {exit !f}' "$ak" || printf '%s\n' "$2" >> "$ak"
+    chown "$1:$grp" "$home_dir/.ssh" "$ak"; chmod 700 "$home_dir/.ssh"; chmod 600 "$ak"
+  }
+
   if [[ ! -f "$BOOT_STATE" ]]; then
-    # ---- Durchgang 1: CMX Info (Snippet 6069761) ----
-    step "Zugang einrichten (1/2)"
+    # ---- Zugang einrichten: Hostname, Zeitzone, eigener Benutzer mit SSH-Schlüssel und sudo ----
+    step "Zugang einrichten und absichern"
     ip="$(public_ip)"
-    printf '\nCMX Info\n========\n%s - %s\n\n' "$ip" "$(timedatectl show -p Timezone --value)"
+    note "Server ${bold}$ip${off} · Zeitzone $(timedatectl show -p Timezone --value)"
     cur_host="$(hostnamectl --static 2>/dev/null || hostname)"
-    tty_read new_host "Hostname [$cur_host]: "
+    tty_read new_host "    ${cyan}?${off} Hostname ${grey}[$cur_host]${off}: "
     new_host="${new_host:-$cur_host}"
     valid_hostname "$new_host" || die "Ungültiger Hostname: $new_host"
-    tty_read tz_answer "Zeitzone ändern? [y=ZRH/N/Zeitzone] (aktuell $(timedatectl show -p Timezone --value)) "
+    tty_read tz_answer "    ${cyan}?${off} Zeitzone ${grey}[y = Zürich / Enter = $(timedatectl show -p Timezone --value) / Name]${off}: "
     case "$tz_answer" in
       y|Y) tz="Europe/Zurich" ;;
       ''|n|N) tz="$(timedatectl show -p Timezone --value)" ;;
       *) timedatectl list-timezones | grep -Fx -- "$tz_answer" >/dev/null || die "Ungültige Zeitzone: $tz_answer"; tz="$tz_answer" ;;
     esac
-    # ---- CMX Bootstrap (Snippet 6069770): Benutzer, Schlüssel, sudo ----
-    tty_read boot_user "Benutzername [cloudmeister]: "
+    tty_read boot_user "    ${cyan}?${off} Benutzername ${grey}[cloudmeister]${off}: "
     boot_user="${boot_user:-cloudmeister}"
     if [[ ! "$boot_user" =~ ^[a-z_][a-z0-9_-]*$ ]] || (( ${#boot_user} > 32 )) || [[ "$boot_user" == root ]]; then
       die "Ungültiger Benutzername oder root ist nicht erlaubt."
     fi
-    printf '\nÖffentlichen SSH-Key vollständig einfügen (eine Zeile, z. B. ssh-ed25519 AAAA… name):\n'
-    tty_read pub_key ""
-    [[ "$pub_key" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|rsa-sha2-512|ssh-rsa)[[:space:]]+[A-Za-z0-9+/]+={0,3}([[:space:]].*)?$ ]] \
-      || die "Ungültiges Public-Key-Format. Erwartet wird z. B. ssh-ed25519 AAAA... Kommentar."
-    printf '%s\n' "$pub_key" | ssh-keygen -l -f /dev/stdin >/dev/null 2>&1 || die "SSH-Key konnte nicht geprüft werden."
-    printf '\nBenutzer: %s\nHostname: %s\nZeitzone: %s\n' "$boot_user" "$new_host" "$tz"
+    read_key
+    note "Benutzer ${bold}$boot_user${off} · Hostname ${bold}$new_host${off} · Zeitzone ${bold}$tz${off}"
     confirm "Jetzt einrichten?" || die "Abgebrochen. Keine Änderungen vorgenommen."
 
     id "$boot_user" >/dev/null 2>&1 || { useradd --create-home --shell /bin/bash --user-group "$boot_user"; ok "Benutzer $boot_user angelegt"; }
-    home_dir="$(getent passwd "$boot_user" | cut -d: -f6)"; grp="$(id -gn "$boot_user")"
-    [[ -n "$home_dir" && -d "$home_dir" ]] || die "Home-Verzeichnis von $boot_user fehlt."
-    install -d -m 700 -o "$boot_user" -g "$grp" "$home_dir/.ssh"
-    ak="$home_dir/.ssh/authorized_keys"
-    [[ -e "$ak" ]] || install -m 600 -o "$boot_user" -g "$grp" /dev/null "$ak"
-    [[ -f "$ak" && ! -L "$ak" ]] || die "authorized_keys ist keine reguläre Datei."
-    blob="$(awk '{print $2}' <<< "$pub_key")"
-    awk -v k="$blob" '$2 == k {f=1} END {exit !f}' "$ak" || printf '%s\n' "$pub_key" >> "$ak"
-    chown "$boot_user:$grp" "$home_dir/.ssh" "$ak"; chmod 700 "$home_dir/.ssh"; chmod 600 "$ak"
-    ok "SSH-Key eingetragen"
+    add_key "$boot_user" "$pub_key"
+    ok "SSH-Schlüssel eingetragen"
     sud="$(mktemp /etc/sudoers.d/.cmx-XXXXXX)"
     printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$boot_user" > "$sud"; chmod 440 "$sud"
     visudo -cf "$sud" >/dev/null || { rm -f "$sud"; die "sudoers-Konfiguration ungültig."; }
     mv -f "$sud" "/etc/sudoers.d/90-cmx-$boot_user"
     ok "sudo ohne Passwort für $boot_user"
     hostnamectl set-hostname "$new_host"; timedatectl set-timezone "$tz"
+    ok "Hostname $new_host, Zeitzone $tz"
+    home_dir="$(getent passwd "$boot_user" | cut -d: -f6)"; grp="$(id -gn "$boot_user")"
     # Prompt des neuen Benutzers: Benutzer@Hostname IP Pfad (eigener Block, Rest der .bashrc bleibt)
     brc="$home_dir/.bashrc"; touch "$brc"
     sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d; /# CMX PROMPT/{N;d;}' "$brc"
     printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$brc"
     chown "$boot_user:$grp" "$brc"
-    printf '%s\n' "$boot_user" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
-    # Dieses Skript als Befehl ablegen, damit Durchgang 2 ohne neuen Download startet
+    printf '%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
+    # Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
     src="${BASH_SOURCE[0]:-}"
     if [[ -f "$src" && "$(readlink -f -- "$src")" != /usr/local/bin/cmx-install ]]; then install -m 755 -- "$src" /usr/local/bin/cmx-install
     elif [[ ! -f "$src" ]]; then curl -fsSL "$GITLAB/$PROJECT/-/raw/main/install.sh" -o /usr/local/bin/cmx-install && chmod 755 /usr/local/bin/cmx-install; fi
-    keyfile="$(LC_ALL=C awk '{sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]*/, ""); $0=tolower($0); gsub(/[[:space:]]+/, "-"); gsub(/[^a-z0-9_-]/, ""); print}' <<< "$pub_key")"
-    echo
-    echo "${bold}Durchgang 1 fertig.${off} Diese Sitzung OFFEN LASSEN und auf dem Mac in einem NEUEN Terminal anmelden:"
-    echo "  ${green}ssh -i ~/.ssh/${keyfile:-id_ed25519} $boot_user@$ip${off}"
-    echo "Dort ausführen:  ${red}sudo cmx-install${off}"
-    echo "Erst dann werden root-, Passwort- und fremde SSH-Anmeldungen gesperrt; danach geht die Installation weiter."
-    exit 0
+  else
+    step "Zugang absichern"
   fi
 
-  # ---- Durchgang 2: SSH sperren (Snippet 6069770, --secure) ----
-  step "Zugang absichern (2/2)"
-  boot_user="$(cat "$BOOT_STATE")"
-  [[ "${SUDO_USER:-}" == "$boot_user" && "$boot_user" != root ]] \
-    || die "Bitte per SSH als $boot_user neu anmelden und dort »sudo cmx-install« ausführen."
-  # sudo entfernt SSH_CONNECTION: aus der Umgebung der aufrufenden Shell lesen
-  client_ip=""; pp=$PPID
-  for ((i=0; i<8 && pp>1; i++)); do
-    if [[ -r "/proc/$pp/environ" ]]; then
-      v="$(tr '\0' '\n' < "/proc/$pp/environ" | sed -n 's/^SSH_CONNECTION=//p' | head -n1)"
-      [[ -n "$v" ]] && { client_ip="${v%% *}"; break; }
-    fi
-    pp="$(awk '{print $4}' "/proc/$pp/stat" 2>/dev/null || echo 1)"
-  done
-  [[ -n "$client_ip" ]] || die "SSH-Sitzung nicht nachweisbar. Bitte direkt per SSH als $boot_user anmelden."
-  ok "SSH-Sitzung als $boot_user erkannt (von $client_ip)"
-  echo "ACHTUNG: root-SSH, Passwort-SSH und SSH für alle anderen Benutzer werden gesperrt."
-  confirm "Diese Sitzung wurde mit deinem SSH-Key geöffnet – jetzt absichern?" || die "Abgebrochen, nichts verändert."
+  boot_user="$(sed -n 1p "$BOOT_STATE")"; boot_fp="$(sed -n 2p "$BOOT_STATE")"
+  ip="${ip:-$(public_ip)}"
+
+  # Bereits per Schlüssel als dieser Benutzer hier (sudo cmx-install aus einer SSH-Sitzung)? Dann ist der Nachweis erbracht.
+  proven=0
+  if [[ "${SUDO_USER:-}" == "$boot_user" ]]; then
+    pp=$PPID
+    for ((i=0; i<8 && pp>1; i++)); do
+      if [[ -r "/proc/$pp/environ" ]] && tr '\0' '\n' < "/proc/$pp/environ" | grep -q '^SSH_CONNECTION='; then proven=1; break; fi
+      pp="$(awk '{print $4}' "/proc/$pp/stat" 2>/dev/null || echo 1)"
+    done
+  fi
+
+  if ((proven == 0)); then
+    # Nachweis: der Partner meldet sich in einem zweiten Terminal mit seinem Schlüssel an; erst dann wird gesperrt
+    keyfile="$(LC_ALL=C awk '{sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]*/, ""); $0=tolower($0); gsub(/[[:space:]]+/, "-"); gsub(/[^a-z0-9_-]/, ""); print}' <<< "${pub_key:-}")"
+    note "Jetzt prüfen wir, ob dein Schlüssel funktioniert – erst danach werden root und Passwörter gesperrt."
+    note "Öffne auf deinem Rechner ein ${bold}zweites Terminal${off} und melde dich an:"
+    box "ssh ${keyfile:+-i ~/.ssh/$keyfile }$boot_user@$ip"
+    note "Danach geht es hier von selbst weiter. ${grey}[n] anderen Schlüssel eingeben · [q] abbrechen${off}"
+    t0=$(( $(date +%s) - 5 )); w0=$SECONDS; fr=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏); pulse=(214 220 226 220 214 208 202 208); i=0
+    [[ $FANCY == 1 ]] && printf '\e[?25l'
+    while ! key_login_seen "$boot_user" "$boot_fp" "$t0"; do
+      el=$((SECONDS - w0))
+      if ((el > 900)); then
+        cursor_on; echo
+        die "Nach 15 Minuten keine Anmeldung mit dem Schlüssel – nichts gesperrt. Schlüssel prüfen und »sudo cmx-install« oder das Skript erneut starten."
+      fi
+      if [[ $FANCY == 1 ]]; then
+        printf '\r\e[2K    \e[38;5;%sm●%s %s%s%s Warte auf die Anmeldung als %s %s%02d:%02d%s' "${pulse[i % 8]}" "$off" "$cyan" "${fr[i % 10]}" "$off" "$boot_user" "$grey" $((el / 60)) $((el % 60)) "$off"
+      fi
+      k=''; IFS= read -rsn1 -t 0.25 k </dev/tty || true; i=$((i + 1))
+      case "$k" in
+        n|N)
+          cursor_on; printf '\r\e[2K'
+          read_key; add_key "$boot_user" "$pub_key"; boot_fp="$(key_fp "$pub_key")"
+          printf '%s\n%s\n' "$boot_user" "$boot_fp" > "$BOOT_STATE"
+          ok "Neuer Schlüssel eingetragen – bitte im zweiten Terminal nochmals anmelden"
+          [[ $FANCY == 1 ]] && printf '\e[?25l' ;;
+        q|Q) cursor_on; echo; die "Abgebrochen – nichts gesperrt. Weiter mit »sudo cmx-install« oder dem Skript." ;;
+      esac
+    done
+    cursor_on; [[ $FANCY == 1 ]] && printf '\r\e[2K'
+    ok "Anmeldung als $boot_user mit deinem Schlüssel erkannt"
+  else
+    ok "Diese Sitzung läuft bereits als $boot_user per SSH-Schlüssel"
+  fi
+
+  # ---- Absichern: SSH nur noch für diesen Benutzer mit Schlüssel, Passwörter von root/ubuntu gesperrt ----
   mkdir -p /run/sshd /etc/ssh/sshd_config.d
   sshd_bin="$(command -v sshd || echo /usr/sbin/sshd)"
   "$sshd_bin" -t
@@ -282,17 +330,17 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     "$boot_user" "$boot_user" > "$BOOT_SSHD"
   chmod 644 "$BOOT_SSHD"
   "$sshd_bin" -t || { rm -f "$BOOT_SSHD"; die "SSH-Konfiguration ungültig, zurückgesetzt."; }
-  eff="$("$sshd_bin" -T -C "user=$boot_user,host=localhost,addr=$client_ip")"
+  eff="$("$sshd_bin" -T -C "user=$boot_user,host=localhost,addr=127.0.0.1")"
   for want in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'pubkeyauthentication yes' "allowusers $boot_user"; do
     grep -Fxq "$want" <<< "$eff" || { rm -f "$BOOT_SSHD"; die "Wirksame SSH-Regel fehlt: $want – zurückgesetzt."; }
   done
   systemctl reload ssh.service 2>/dev/null || systemctl reload sshd 2>/dev/null \
     || { rm -f "$BOOT_SSHD"; systemctl reload ssh.service 2>/dev/null || true; die "SSH-Reload fehlgeschlagen, zurückgesetzt."; }
-  ok "SSH: nur noch $boot_user mit Schlüssel"
+  ok "SSH: nur noch $boot_user mit Schlüssel (root und Passwörter gesperrt)"
   for u in root ubuntu; do
     if id "$u" >/dev/null 2>&1 && [[ "$u" != "$boot_user" ]]; then passwd -l "$u" >/dev/null && ok "Passwort von $u gesperrt"; fi
   done
-  warn "Diese Sitzung offen lassen und in einem weiteren Terminal die Anmeldung als $boot_user nochmals testen."
+  note "Bestehende Sitzungen bleiben offen – die Installation läuft hier weiter."
 fi
 
 fresh=1; [[ -f "$DIR/deploy/.env" ]] && fresh=0
