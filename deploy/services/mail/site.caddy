@@ -1,6 +1,7 @@
 # Stalwart: Verwaltung, Webmail-Anbindung (JMAP), CalDAV/CardDAV; dazu Autoconfig/Autodiscover und MTA-STS der Basisdomain.
 # Entscheid 14.12.2026: die Verwaltungsoberfläche steht hinter der Schranke (Pocket ID, nur cmx_admin). Offen bleiben nur die
-# Wege, die Mail-Apps brauchen (JMAP, CalDAV/CardDAV, .well-known, OAuth-Anmeldung der Apps, Autoconfig/Autodiscover).
+# Wege, die Mail-Apps und das Webmail (Bulwark, JMAP direkt aus dem Browser) brauchen (JMAP, CalDAV/CardDAV, .well-known,
+# OAuth-Anmeldung der Apps, Autoconfig/Autodiscover).
 {$CMX_MAIL_HOST} {
 	encode zstd gzip
 	header -Server
@@ -30,9 +31,12 @@ autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BA
 	reverse_proxy stalwart:8080
 }
 
-# Webmail (Roundcube): eigene Anmeldung mit Postfach und Passwort, daher ohne Schranke
+# Webmail (Bulwark): eigene Anmeldung mit Postfach und Passwort, daher ohne Schranke. Push kommt als Server-Sent
+# Events, daher ohne Pufferung weiterreichen.
 {$CMX_WEBMAIL_HOST} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy webmail:80
+	reverse_proxy webmail:3000 {
+		flush_interval -1
+	}
 }

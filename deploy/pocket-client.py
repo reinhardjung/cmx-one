@@ -9,6 +9,8 @@ deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch akt
 --bootstrap-admins: ist die erste Gruppe (Admin) leer, werden die Pocket-ID-Administratoren hinzugefügt.
 --sync-admins: jeden Pocket-ID-Administrator in die erste Gruppe aufnehmen (auch wenn sie nicht leer ist; niemand wird entfernt).
 --admins-only: nur den Abgleich der Administratoren, ohne Client (für den nächtlichen Timer, deploy/cmx.sh admin-sync).
+--verify-admin-emails: E-Mail der Mitglieder der Admin-Gruppe als bestätigt markieren. Pocket ID meldet sonst
+  email_verified=false, und Dienste wie ScreenTinker lehnen die Anmeldung ab (sso_error=email_unverified).
 Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
 """
@@ -84,6 +86,7 @@ def main():
     ap.add_argument('--bootstrap-admins', action='store_true', help='leere Admin-Gruppe mit den Pocket-ID-Administratoren füllen')
     ap.add_argument('--sync-admins', action='store_true', help='alle Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen')
     ap.add_argument('--admins-only', action='store_true', help='nur Administratoren abgleichen, keinen Client anlegen/ändern')
+    ap.add_argument('--verify-admin-emails', action='store_true', help='E-Mail der Admin-Gruppe in Pocket ID als bestätigt markieren')
     ap.add_argument('--branding', default='', help='Ordner mit cmx-logo.png und pocket-id/anmeldung.png: Logo und Anmeldebild hochladen')
     ap.add_argument('--callback', default='', help='Redirect-URI (Standard: <origin>/auth/callback)')
     ap.add_argument('--logout-callback', default='', help='Abmelde-Weiterleitung (Standard: <origin>/)')
@@ -120,6 +123,8 @@ def main():
         if not wanted:
             raise SystemExit('--admins-only braucht --groups (erste Gruppe = Admin).')
         sync_admins(api, wanted[0], groups[wanted[0]])
+        if a.verify_admin_emails:
+            verify_emails(api, wanted[0], groups[wanted[0]])
         return
 
     # Client
@@ -169,6 +174,9 @@ def main():
     if a.sync_admins and wanted:
         sync_admins(api, wanted[0], groups[wanted[0]])
 
+    if a.verify_admin_emails and wanted:
+        verify_emails(api, wanted[0], groups[wanted[0]])
+
     if a.branding:
         upload_branding(api, a.branding)
 
@@ -185,6 +193,23 @@ def sync_admins(api, name, gid):
         print(f'{u["username"]} → {name}')
         added += 1
     print(f'Administratoren abgeglichen ({added} neu in {name}).')
+
+
+def verify_emails(api, name, gid):
+    """E-Mail der Mitglieder der Admin-Gruppe als bestätigt markieren (nur wer eine E-Mail hat; ändert sonst nichts)."""
+    done = 0
+    for m in (api('GET', '/user-groups/' + gid).get('users') or []):
+        u = api('GET', '/users/' + m['id'])
+        if u.get('emailVerified') or not u.get('email') or u['username'].startswith('static-api-user'):
+            continue
+        body = {k: u.get(k) for k in ('username', 'email', 'firstName', 'displayName', 'isAdmin', 'locale', 'disabled')}
+        body['lastName'] = u.get('lastName') or ''
+        body['firstName'] = body['firstName'] or ''
+        body['displayName'] = body['displayName'] or ''
+        body['emailVerified'] = True
+        api('PUT', '/users/' + u['id'], body)
+        done += 1
+    print(f'E-Mail bestätigt: {done} Mitglied(er) von {name}.')
 
 
 def upload_branding(api, folder):

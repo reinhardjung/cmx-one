@@ -37,10 +37,12 @@ def notes(e):
     add('wazuh', 'Wazuh-Dashboard', e.get('CMX_WAZUH_HOST'), ['Benutzer: admin', 'Vorher Anmeldung über Pocket ID (Schranke).'], secret('wazuh/admin_password'))
     add('fleet', 'FleetDM', e.get('CMX_FLEET_HOST'), [f'Benutzer: {admin}'], secret('fleet_admin_password'))
     add('screentinker', 'ScreenTinker', e.get('CMX_DISPLAY_HOST'), [f'Benutzer: {admin}'], secret('screentinker_admin_password'))
-    add('stalwart-admin', 'Stalwart (Mailserver-Verwaltung)', e.get('CMX_MAIL_HOST'), ['Benutzer: admin', 'Nur für die Verwaltung, kein Postfach.'], secret('stalwart_admin_password'))
+    add('stalwart-admin', 'Stalwart (Mailserver-Verwaltung)', e.get('CMX_MAIL_HOST'), [f"Benutzer: {secret('stalwart_admin_user') or 'admin'}", 'Nur für die Verwaltung, vorher Anmeldung über Pocket ID (Schranke).'], secret('stalwart_admin_password'))
     if user:
-        add('mailbox', f'Postfach {user}@{base}', e.get('CMX_MAIL_HOST'),
-            [f'Benutzer: {user}', 'IMAP 993 (SSL), SMTP 587 (STARTTLS) oder 465 (SSL)', f'Auch postmaster@{base} und abuse@{base}.'], secret(f'stalwart_mail_{user}_password'))
+        add('mailbox', f'Postfach {user}@{base}', e.get('CMX_WEBMAIL_HOST') or e.get('CMX_MAIL_HOST'),
+            [f'Benutzer: {user}@{base}', f"Webmail (Bulwark) oben, Mail-Apps: Server {e.get('CMX_MAIL_HOST', '')}, IMAP 993 (SSL), SMTP 587 (STARTTLS) oder 465 (SSL)",
+             f'Auch postmaster@{base} und abuse@{base}.'], secret(f'stalwart_mail_{user}_password'))
+    add('bulwark-admin', 'Webmail-Verwaltung (Bulwark)', (e.get('CMX_WEBMAIL_HOST') or '') + '/admin' if e.get('CMX_WEBMAIL_HOST') else '', ['Nur Einstellungen des Webmails, kein Postfach.'], secret('bulwark_admin_password'))
     add('uptime-kuma', 'Uptime Kuma (Notfallzugang)', e.get('CMX_UPTIME_HOST'), ['Benutzer: admin', 'Normalerweise über Pocket ID (Schranke).'], secret('kuma_admin_password'))
     add('beszel', 'Beszel (Notfallzugang)', e.get('CMX_BESZEL_HOST'), [f'Benutzer: {admin}', 'Normalerweise über Pocket ID (Schranke).'], secret('beszel_admin_password'))
     add('forgejo', 'Forgejo (Git für Websites)', e.get('CMX_GIT_HOST'), ['Benutzer: cmx-admin', 'Repos der Kunden-Websites, Vorlage cmx/astro-starter.'], secret('forgejo_admin_password'))
@@ -84,7 +86,7 @@ def mail(e):
     hosts = [('CMX One', e.get('CMX_PUBLIC_ORIGIN', '')), ('Anmeldung (Pocket ID)', e.get('CMX_OIDC_ISSUER', ''))]
     for label, k in [('Uptime Kuma', 'CMX_UPTIME_HOST'), ('Beszel', 'CMX_BESZEL_HOST'), ('PatchMon', 'CMX_PATCHMON_HOST'), ('Wazuh', 'CMX_WAZUH_HOST'),
                      ('FleetDM', 'CMX_FLEET_HOST'), ('Terminal (Termix)', 'CMX_TERMIX_HOST'), ('MiroTalk', 'CMX_MEET_HOST'), ('Frigate', 'CMX_FRIGATE_HOST'),
-                     ('ScreenTinker', 'CMX_DISPLAY_HOST'), ('Mail (Stalwart)', 'CMX_MAIL_HOST')]:
+                     ('ScreenTinker', 'CMX_DISPLAY_HOST'), ('Mail (Stalwart)', 'CMX_MAIL_HOST'), ('Webmail (Bulwark)', 'CMX_WEBMAIL_HOST')]:
         if e.get(k):
             hosts.append((label, f'https://{e[k]}'))
     admin = e.get('CMX_ADMIN_EMAIL', '')
@@ -95,7 +97,7 @@ def mail(e):
     lines += ['', 'ANMELDUNG',
               f'  Alle Dienste: über Pocket ID mit Passkey ({admin}, Gruppe cmx_admin).',
               '  Wazuh, FleetDM, ScreenTinker und das Postfach haben zusätzlich eigene Zugänge.',
-              f'  Postfach: {user}@{base} (auch postmaster@ und abuse@), Benutzer {user}.' if user else '',
+              f'  Postfach: {user}@{base} (auch postmaster@ und abuse@), Anmeldung mit der vollen Adresse.' if user else '',
               '', 'PASSWÖRTER',
               '  Stehen nicht in dieser Mail. Sie liegen verschlüsselt im CMX-Tresor jedes Administrators',
               '  (CMX → Tresor, Einträge „Wazuh-Dashboard“, „FleetDM“, „Postfach …“ usw.).',
@@ -123,7 +125,7 @@ def mail(e):
         m.add_attachment(ka.read_bytes(), maintype='application', subtype='octet-stream', filename='instance_key.age')
     with smtplib.SMTP(host, 587, timeout=30) as s:
         s.starttls(context=ssl.create_default_context())
-        s.login('cmx', pw)
+        s.login(f'cmx@{base}', pw)
         s.send_message(m)
     print(f'✓ Übersicht an {to} versendet (ohne Passwörter)')
 

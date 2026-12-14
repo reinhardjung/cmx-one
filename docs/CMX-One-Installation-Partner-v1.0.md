@@ -204,7 +204,7 @@ Stalwart ist der Mailserver von CMX One. Die Mails lassen sich auf zwei Wegen ab
 
 #### Webmail im Browser
 
-`https://webmail.beispiel.ch` öffnen und mit der vollen E-Mail-Adresse und dem Passwort des Postfachs anmelden. Das Webmail (Roundcube) wird bei der Installation automatisch eingerichtet, es ist nichts weiter zu tun. In CMX One führt das Symbol **Webmail** unten in der Fusszeile direkt dorthin.
+`https://webmail.beispiel.ch` öffnen und mit der vollen E-Mail-Adresse und dem Passwort des Postfachs anmelden. Das Webmail (Bulwark: Mail, Kalender, Kontakte und Dateien) wird bei der Installation automatisch eingerichtet, es ist nichts weiter zu tun. In CMX One führt das Symbol **Webmail** unten in der Fusszeile direkt dorthin.
 
 #### Mail-App auf Computer und Handy
 

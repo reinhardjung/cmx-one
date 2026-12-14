@@ -3,6 +3,10 @@
 # Idempotent; Vorhandenes bleibt unverändert. Aufruf aus deploy/ durch services/setup.sh.
 set -euo pipefail
 S=secrets/wazuh; mkdir -p "$S/certs"; chmod 700 "$S"
+# Indexer (OpenSearch) bricht ohne vm.max_map_count >= 262144 beim Start ab (Debian 12: 65530) – dauerhaft setzen
+if [[ "$(sysctl -n vm.max_map_count 2>/dev/null || echo 0)" -lt 262144 ]]; then
+  echo 'vm.max_map_count=262144' > /etc/sysctl.d/60-cmx-wazuh.conf; sysctl -q -w vm.max_map_count=262144 || true
+fi
 # Passwortregeln von Wazuh: Gross-/Kleinbuchstaben, Ziffer, Sonderzeichen
 pw() { [[ -s "$S/$1" ]] || (umask 077; printf 'Cmx%s.Wz9-' "$(openssl rand -hex 18)" > "$S/$1"); }
 pw admin_password; pw kibanaserver_password; pw api_password; pw cmx_reader_password

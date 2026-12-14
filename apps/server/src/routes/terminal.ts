@@ -75,8 +75,12 @@ export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): 
   const origin = cfg.publicUrl.replace(/\/$/, '');
   const link = (await db.query('SELECT * FROM server_termix_link WHERE server_id = $1', [server.id])).rows[0];
   if (link && link.origin !== origin) throw new ApiError('conflict', 'Der Server gehört zu einer anderen Termix-Anbindung.');
-  // 7.3 CMX-Zugang: Eintrag nutzt den CMX-Schlüssel des Connectors (nur für dessen Aufträge; Freigaben verbinden mit eigenem Zugang)
-  const access = cfg.credentialId ? { authType: 'key', credentialId: cfg.credentialId, overrideCredentialUsername: true } : { authType: 'none' };
+  // 7.3 CMX-Zugang: Eintrag nutzt den CMX-Schlüssel des Connectors. Entscheid 14.12.2026: die Freigabe an die
+  // Termix-Administratoren (Gruppe cmx_admin über Pocket ID) gibt diesen Zugang mit (shareSshAuth), sonst steht der
+  // Server zwar in Termix, lässt sich aber ohne eigenen Schlüssel nicht verbinden. Der private Schlüssel bleibt in Termix.
+  const access = cfg.credentialId
+    ? { authType: 'key', credentialId: cfg.credentialId, overrideCredentialUsername: true, shareSshAuth: true }
+    : { authType: 'none', shareSshAuth: false };
   const same = (h: Partial<TermixHost>, p: typeof payload) => h.name === p.name && h.ip === p.ip && Number(h.port) === p.port && h.username === p.username;
   const hostId = await withTermix(cfg, async (api) => {
     // nach einem abgebrochenen Anlegen über das unveränderliche Kennzeichen wiederfinden
@@ -85,11 +89,11 @@ export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): 
     if (matches.length > 1 || (link && (!matches.length || matches[0]!.id !== link.host_id))) throw new ApiError('conflict', 'Die Termix-Zuordnung wurde verändert. Bitte den Eintrag in Termix prüfen.');
     let host: TermixHost;
     if (!matches.length) {
-      host = await api<TermixHost>('POST', '/host/db/host', { ...payload, ...access, connectionType: 'ssh', enableSsh: true, shareSshAuth: false, statusCheckEnabled: false, folder });
+      host = await api<TermixHost>('POST', '/host/db/host', { ...payload, connectionType: 'ssh', enableSsh: true, statusCheckEnabled: false, folder, ...access });
     } else {
       host = matches[0]!;
       if (host.userId && host.userId !== cfg.userId) throw new ApiError('conflict', 'Der Termix-Eintrag gehört nicht zur CMX-Anbindung.');
-      if (!same(host, payload) || (domain && host.folder !== domain) || (cfg.credentialId && (host.authType !== 'key' || Number(host.credentialId) !== cfg.credentialId))) {
+      if (!same(host, payload) || (domain && host.folder !== domain) || !!host.shareSshAuth !== access.shareSshAuth || (cfg.credentialId && (host.authType !== 'key' || Number(host.credentialId) !== cfg.credentialId))) {
         // in Termix geänderte Verbindungsdaten nicht stillschweigend überschreiben
         if (link && !same(host, { name: link.name, ip: link.address, port: link.port, username: link.username, notes: payload.notes })) throw new ApiError('conflict', 'Die Verbindungsdaten wurden in Termix geändert. Bitte zuerst dort prüfen.');
         // Termix ersetzt beim PUT den ganzen Eintrag: übrige Einstellungen erhalten, nie SSH-Anmeldedaten senden
@@ -259,15 +263,16 @@ export function startTermixAutoSync(db: Db, cfg: TermixConfig | null, log: (m: s
     try {
       const rows = (
         await db.query(
-          `SELECT s.id, s.name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user FROM server s
-            WHERE s.deleted_at IS NULL AND s.ssh_user <> '' AND (s.hostname <> '' OR s.ip_address IS NOT NULL)
-              AND NOT EXISTS (SELECT 1 FROM server_termix_link l WHERE l.server_id = s.id)`,
+          `SELECT s.id, s.name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user,
+                  EXISTS (SELECT 1 FROM server_termix_link l WHERE l.server_id = s.id) AS linked FROM server s
+            WHERE s.deleted_at IS NULL AND s.ssh_user <> '' AND (s.hostname <> '' OR s.ip_address IS NOT NULL)`,
         )
-      ).rows as ServerRow[];
+      ).rows as (ServerRow & { linked: boolean })[];
+      // auch bereits eingetragene Server abgleichen (z. B. Freigabe des CMX-Zugangs nachholen); ohne Änderung kein Schreiben
       for (const s of rows) {
         try {
           await syncServer(db, cfg, s);
-          log(`[termix] ${s.name} in Termix eingetragen`);
+          if (!s.linked) log(`[termix] ${s.name} in Termix eingetragen`);
         } catch (e) {
           log(`[termix] ${s.name} nicht eingetragen: ${(e as Error).message}`);
         }

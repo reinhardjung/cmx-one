@@ -21,6 +21,7 @@ try:
 except Exception:
     print('')"; }
 ok() { echo "✓ $*"; }
+FAILED=""
 
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
@@ -56,7 +57,12 @@ if has video; then
 fi
 has display && set_env CMX_DISPLAY_HOST "display.$BASE"
 has git && set_env CMX_GIT_HOST "git.$BASE"
-has mail && { set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"; }
+if has mail; then
+  set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"
+  # Webmail (Bulwark): Sitzungsschlüssel und Passwort der Bulwark-Verwaltung (/admin), einmalig
+  [[ -s secrets/bulwark_admin_password ]] || (umask 077; rnd 24 > secrets/bulwark_admin_password)
+  [[ -s secrets/bulwark.env ]] || (umask 077; printf 'SESSION_SECRET=%s\nADMIN_PASSWORD=%s\n' "$(rnd 32)" "$(cat secrets/bulwark_admin_password)" > secrets/bulwark.env)
+fi
 if has fleet; then
   set_env CMX_FLEET_HOST "fleet.$BASE"
   [[ -s secrets/fleet-db.env ]] || (umask 077; FP="$(rnd 24)"; printf 'MYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\n' "$FP" "$(rnd 24)" > secrets/fleet-db.env
@@ -70,7 +76,7 @@ for f in display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_tok
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
-has wazuh && bash services/wazuh/prepare.sh </dev/null
+if has wazuh; then bash services/wazuh/prepare.sh </dev/null || { echo "✗ Wazuh: Vorbereitung fehlgeschlagen"; FAILED+=" wazuh"; }; fi
 
 # ------------------------------------------------------------------ Pocket ID: Client der Schranke, Admin-E-Mail
 pid="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}"
@@ -78,7 +84,8 @@ key="$(rnd 32)"
 close_api() { CMX_POCKETID_STATIC_API_KEY= ./cmx.sh compose up -d --wait pocket-id >/dev/null 2>&1 || true; }
 trap close_api EXIT
 CMX_POCKETID_STATIC_API_KEY="$key" ./cmx.sh compose up -d --wait pocket-id >/dev/null
-cbs=""; for h in uptime beszel patch secure fleet video; do cbs+="https://$h.$BASE/oauth2/callback,"; done
+# alle Adressen hinter der Schranke (cmx_gate): uptime, beszel, secure (Wazuh), fleet (/cmx-sso), video (Frigate), mail (Stalwart)
+cbs=""; for h in uptime beszel patch secure fleet video mail; do cbs+="https://$h.$BASE/oauth2/callback,"; done
 printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" --client-id cmx-apps \
   --name "CMX Dienste" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "$cbs" --logout-callback "${CMX_PUBLIC_ORIGIN}/" \
   --launch "${CMX_PUBLIC_ORIGIN}/" --no-backchannel --secret-file secrets/gate_client_secret
@@ -103,6 +110,10 @@ fi
 ADMIN_EMAIL="$(curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
 [[ -n "$ADMIN_EMAIL" ]] || { echo "✗ Kein Pocket-ID-Administrator mit E-Mail gefunden"; exit 1; }
 set_env CMX_ADMIN_EMAIL "$ADMIN_EMAIL"
+# Pocket ID meldet email_verified=false, solange niemand die Adresse bestätigt hat; ScreenTinker lehnt die Anmeldung
+# dann ab. Die Administratoren (Gruppe cmx_admin) legt der Betreiber selbst an – ihre Adressen gelten als bestätigt.
+printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" \
+  --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --admins-only --verify-admin-emails || echo "✗ Pocket ID: E-Mail der Administratoren nicht bestätigt"
 close_api; trap - EXIT
 ok "Pocket ID: Client cmx-apps, Administrator-E-Mail übernommen"
 
@@ -159,34 +170,16 @@ PM
 fi
 
 echo "== Dienste starten"
-./cmx.sh up >/dev/null
-ok "Dienste gestartet: $SERVICES"
+if ./cmx.sh up >/dev/null; then ok "Dienste gestartet: $SERVICES"
+else
+  echo "✗ Nicht alle Dienste gestartet – die übrigen werden trotzdem eingerichtet. Prüfen: ./cmx.sh status / ./cmx.sh logs <dienst>"
+  FAILED+=" start"
+fi
 
 # ------------------------------------------------------------------ Beszel: Lesebenutzer, Agent, eigener Server
 if has beszel; then
-  B=http://beszel:8090; AP="$(cat secrets/beszel_admin_password)"; RP="$(cat secrets/beszel_readonly_password)"
-  for i in $(seq 1 60); do ic -fsS -o /dev/null "$B/api/health" 2>/dev/null && break; sleep 2; done
-  ST=$(ic -fsS -X POST "$B/api/collections/_superusers/auth-with-password" -H 'Content-Type: application/json' -d "{\"identity\":\"$ADMIN_EMAIL\",\"password\":\"$AP\"}" | js 'd["token"]')
-  U=$(ic -fsS -X POST "$B/api/collections/users/auth-with-password" -H 'Content-Type: application/json' -d "{\"identity\":\"$ADMIN_EMAIL\",\"password\":\"$AP\"}")
-  AID=$(echo "$U" | js 'd["record"]["id"]'); UT=$(echo "$U" | js 'd["token"]')
-  RO="cmx-readonly@$BASE"
-  RID=$(ic -fsS "$B/api/collections/users/records?filter=(email='$RO')" -H "Authorization: $ST" | js '(d["items"] or [{"id":""}])[0]["id"]')
-  [[ -n "$RID" ]] || RID=$(ic -fsS -X POST "$B/api/collections/users/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$RO\",\"password\":\"$RP\",\"passwordConfirm\":\"$RP\",\"role\":\"readonly\",\"verified\":true}" | js 'd["id"]')
-  KEY=$(ic -fsS "$B/api/beszel/getkey" -H "Authorization: $UT" | js 'd["key"]')
-  if [[ -n "$KEY" ]]; then printf 'KEY="%s"\n' "$KEY" > secrets/beszel-agent.env; ./cmx.sh compose up -d --force-recreate beszel-agent >/dev/null; fi
-  # Name nach dem Schema „Domain · Typ“ (eigener Server = ONE); frühere Installationen hiessen wie der Hostname
-  SN="$BASE · ONE"; q() { python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
-  N=$(ic -fsS "$B/api/collections/systems/records?filter=$(q "(name='$SN')")" -H "Authorization: $ST" | js 'd["totalItems"]')
-  OLD=$(ic -fsS "$B/api/collections/systems/records?filter=$(q "(name='$HOSTNAME_FQDN')")" -H "Authorization: $ST" | js '(d["items"] or [{"id":""}])[0]["id"]')
-  if [[ "$N" == "0" && -n "$OLD" ]]; then
-    ic -fsS -o /dev/null -X PATCH "$B/api/collections/systems/records/$OLD" -H "Authorization: $ST" -H 'Content-Type: application/json' -d "{\"name\":\"$SN\"}"
-  elif [[ "$N" == "0" ]]; then
-    ic -fsS -o /dev/null -X POST "$B/api/collections/systems/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
-      -d "{\"name\":\"$SN\",\"host\":\"/beszel_socket/beszel.sock\",\"port\":\"45876\",\"users\":[\"$AID\",\"$RID\"]}"
-  fi
-  set_env CMX_BESZEL_URL http://beszel:8090; set_env CMX_BESZEL_EMAIL "$RO"; set_env CMX_BESZEL_PASSWORD_FILE /run/secrets/beszel_readonly_password
-  ok "Beszel: eigener Server $BASE · ONE ($HOSTNAME_FQDN), Lesebenutzer $RO"
+  BASE="$BASE" ADMIN_EMAIL="$ADMIN_EMAIL" HOSTNAME_FQDN="$HOSTNAME_FQDN" bash services/beszel/setup.sh </dev/null \
+    || { echo "✗ Beszel nicht vollständig eingerichtet (services/setup.sh erneut ausführen)"; FAILED+=" beszel"; }
 fi
 
 # ------------------------------------------------------------------ PatchMon: Dienst-Administrator, eigener Server per Agent
@@ -196,7 +189,7 @@ if has patchmon; then bash services/patchmon/bootstrap.sh </dev/null || true; fi
 if has fleet; then bash services/fleet/bootstrap.sh </dev/null || true; fi
 
 # ------------------------------------------------------------------ Stalwart: Zertifikat und Hostname
-if has mail; then bash services/mail/bootstrap.sh </dev/null || true; fi
+if has mail; then bash services/mail/bootstrap.sh </dev/null || { echo "✗ Mail nicht vollständig eingerichtet (services/mail/bootstrap.sh erneut ausführen)"; FAILED+=" mail"; }; fi
 
 # ------------------------------------------------------------------ Wazuh: Agent auf dem eigenen Server
 if has wazuh; then bash services/wazuh/agent.sh </dev/null || true; fi
@@ -226,9 +219,24 @@ if has display && ! grep -q '^CMX_SCREENTINKER_TOKEN=st_' .env; then
 fi
 # Registrierung immer geschlossen (auch nach einem früheren Lauf mit offener Registrierung)
 if has display; then ./cmx.sh compose up -d screentinker >/dev/null 2>&1; ok "ScreenTinker: Registrierung geschlossen"; fi
+# ScreenTinker übernimmt ein Konto mit Passwort nie per SSO (sso_error=account_exists_local). Das Administratorkonto
+# braucht kein Passwort (CMX arbeitet mit dem Token), daher Passwort entfernen: „Mit CMX One anmelden“ übernimmt es dann.
+if has display && [[ -s secrets/display_oidc_secret ]]; then
+  for i in $(seq 1 30); do ic -fsS -o /dev/null http://screentinker:3001/ 2>/dev/null && break; sleep 2; done
+  n=$(./cmx.sh compose exec -T -e E="$ADMIN_EMAIL" screentinker node -e '
+const path = require("path"); const { Database } = require("/app/server/db/sqlite-driver");
+const db = new Database(process.env.DB_PATH || path.join(process.env.DATA_DIR || "/data", "db", "remote_display.db"));
+const r = db.prepare("UPDATE users SET password_hash = NULL WHERE lower(email) = lower(?) AND auth_provider = ? AND password_hash IS NOT NULL").run(process.env.E, "local");
+console.log(r.changes);' </dev/null 2>/dev/null | tail -1 || true)
+  if [[ "$n" =~ ^[0-9]+$ ]]; then ok "ScreenTinker: Anmeldung über Pocket ID für $ADMIN_EMAIL"
+  else echo "✗ ScreenTinker: Konto nicht für Pocket ID freigegeben"; FAILED+=" display"; fi
+fi
 
 # ------------------------------------------------------------------ Termix (Terminal) und Ollama (KI), falls aktiv
-if [[ "${CMX_TERMIX:-0}" == "1" && ! -s secrets/termix.json ]]; then ./cmx.sh termix-setup </dev/null >/dev/null && ok "Termix eingerichtet (Anmeldung über Pocket ID)"; fi
+if [[ "${CMX_TERMIX:-0}" == "1" ]] && { [[ ! -s secrets/termix.json ]] || { [[ "${CMX_POCKETID:-0}" == "1" ]] && ! grep -q '^OIDC_CLIENT_SECRET=.' secrets/termix.env 2>/dev/null; }; }; then
+  if ./cmx.sh termix-setup </dev/null; then ok "Termix eingerichtet (Anmeldung über Pocket ID)"
+  else echo "✗ Termix nicht eingerichtet (erneut: ./cmx.sh termix-setup)"; FAILED+=" termix"; fi
+fi
 if [[ "${CMX_OLLAMA:-0}" == "1" && -z "${CMX_AI_MODEL_DIGEST:-}" ]]; then
   m="${CMX_AI_MODEL:-qwen2.5:1.5b}"
   d="$(./cmx.sh ai-model "$m" </dev/null 2>/dev/null | sed -n 's/^  CMX_AI_MODEL_DIGEST=//p')"
@@ -244,7 +252,7 @@ if has uptime; then
   add_t "Uptime Kuma" "${CMX_UPTIME_HOST:-}"; add_t "Beszel" "${CMX_BESZEL_HOST:-}"
   [[ "${CMX_TERMIX:-0}" == "1" ]] && add_t "Termix" "${CMX_TERMIX_HOST:-}"
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
-  add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"; add_t "ScreenTinker" "${CMX_DISPLAY_HOST:-}"
+  add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"; add_t "ScreenTinker" "${CMX_DISPLAY_HOST:-}"
   for i in $(seq 1 60); do ic -fsS -o /dev/null http://uptime-kuma:3001/ 2>/dev/null && break; sleep 2; done
   KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e G="$BASE" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });
@@ -369,6 +377,15 @@ if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nich
 
 # ------------------------------------------------------------------ eigener Server in CMX (Zuordnung für Beszel)
 # Name wie in Beszel („Domain · Typ“), damit die Zuordnung über den Namen greift (Beszel kennt nur den Unix-Socket)
+# SSH-Adresse: der Hostname nur, wenn er im DNS auf diesen Server zeigt (sonst landet Termix auf einem anderen Rechner,
+# z. B. bei Hostname = Hauptdomain mit Website anderswo, oder gar nicht); sonst one.<Domain> (zeigt immer hierher)
+PUB_IP="${CMX_PUBLIC_IP:-$(curl -4 -fsS --max-time 10 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')}"
+OWN_ADDR="$HOSTNAME_FQDN"
+[[ "$(getent ahostsv4 "$HOSTNAME_FQDN" | awk 'NR==1{print $1}')" == "$PUB_IP" ]] || OWN_ADDR="${CMX_PUBLIC_HOST:-one.$BASE}"
+./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "UPDATE server SET hostname = '$OWN_ADDR', updated_at = now(), version = version + 1
+  WHERE hostname = '$HOSTNAME_FQDN' AND '$OWN_ADDR' <> '$HOSTNAME_FQDN' AND deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$OWN_ADDR' AND deleted_at IS NULL);" </dev/null
+HOSTNAME_FQDN="$OWN_ADDR"
 ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "INSERT INTO server (id, name, status, hostname, notes)
   SELECT gen_random_uuid(), '$BASE · ONE', 'active', '$HOSTNAME_FQDN', 'CMX-One-Server dieser Installation'
   WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL);
@@ -415,6 +432,10 @@ fi
 python3 services/install-report.py notes
 set_env CMX_INSTALL_NOTES_FILE /run/secrets/install_notes
 
-./cmx.sh up >/dev/null
-ok "Fertig – App mit den Anbindungen neu gestartet"
+if ./cmx.sh up >/dev/null; then ok "Fertig – App mit den Anbindungen neu gestartet"
+else echo "✗ Neustart nicht vollständig – ./cmx.sh status prüfen"; FAILED+=" neustart"; fi
 python3 services/install-report.py mail || echo "✗ Übersicht an den Betreiber nicht versendet"
+if [[ -n "${FAILED// /}" ]]; then
+  echo "✗ Unvollständig:${FAILED} – Hinweise oben, danach services/setup.sh erneut ausführen (wiederholbar)"
+  exit 1
+fi

@@ -35,7 +35,7 @@ describe('7.3 CMX-Zugang (Termix)', () => {
     const ok = await api.serverAccess.verify(server.id, fp(f.serverKey.hex));
     expect(ok.state).toBe('verified');
     expect(ok.state === 'verified' && ok.access).toMatchObject({ fingerprint: fp(f.serverKey.hex) });
-    expect(f.hosts[0]).toMatchObject({ authType: 'key', credentialId: 5, overrideCredentialUsername: true, shareSshAuth: false });
+    expect(f.hosts[0]).toMatchObject({ authType: 'key', credentialId: 5, overrideCredentialUsername: true, shareSshAuth: true });
     // Schlüssel beim Server entfernt → verständliche Meldung
     f.authorized.value = false;
     await expect(api.serverAccess.verify(server.id)).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('deploy') });

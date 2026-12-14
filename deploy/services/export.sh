@@ -40,7 +40,7 @@ export_all() {
     [[ "$(gunzip -c "$TMP/fleet.sql.gz" | grep -c '^CREATE TABLE' || true)" -gt 0 ]] || { echo "✗ FleetDM-Abzug leer"; exit 1; }
     n=$((n+1))
   fi
-  if has mail; then paused stalwart vol_tar stalwart_data stalwart.tgz; n=$((n+1)); fi
+  if has mail; then paused stalwart vol_tar stalwart_store stalwart.tgz; vol_tar stalwart_etc stalwart-etc.tgz; vol_tar bulwark_data bulwark.tgz; n=$((n+1)); fi
   if has uptime; then paused uptime-kuma vol_tar uptime_data uptime-kuma.tgz; n=$((n+1)); fi
   # Forgejo (SQLite, Repos, Pakete): kurz angehalten für einen konsistenten Stand; Runner-Cache wird nicht gesichert
   if has git; then paused forgejo vol_tar forgejo_data forgejo.tgz; n=$((n+1)); fi
@@ -73,7 +73,7 @@ restore_all() {
   }
   echo "Dienste werden angehalten und aus $D wiederhergestellt …"
   for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix forgejo; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
-  vol_in stalwart_data stalwart.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
+  vol_in stalwart_store stalwart.tgz; vol_in stalwart_etc stalwart-etc.tgz; vol_in bulwark_data bulwark.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
   vol_in screentinker_data screentinker.tgz; vol_in frigate_config frigate-config.tgz
   vol_in wazuh_etc wazuh-etc.tgz; vol_in wazuh_api_configuration wazuh-api.tgz; vol_in termix_data termix.tgz
   vol_in forgejo_data forgejo.tgz

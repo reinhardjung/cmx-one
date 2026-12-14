@@ -1,38 +1,58 @@
-# Stalwart (Mail, Kalender, Adressbuch) unter mail.<Domain>. Weboberfläche, JMAP, CalDAV/CardDAV über Caddy (ohne Schranke,
-# Stalwart meldet selbst an). SMTP/IMAP direkt; das Zertifikat für mail.<Domain> stammt von Caddy (nur lesend eingebunden).
+# Mail (Entscheid 14.12.2026): Stalwart 1.x (Mail, Kalender, Adressbuch, Dateien) unter mail.<Domain> und Bulwark als
+# Webmail unter webmail.<Domain>. Bulwark braucht Stalwart ab 0.16.6, daher der Umstieg von Stalwart 0.13.
+# Stalwart 1.x kennt keine Konfigurationsdatei mehr: services/mail/stalwart.py richtet alles über JMAP ein
+# (Bootstrap, Domain, Postfächer, Zertifikat von Caddy) und übernimmt Postfächer aus dem alten Volume stalwart_data.
 services:
   stalwart:
-    image: stalwartlabs/stalwart:v0.13.4   # klassische Verwaltungs-API (/api/principal, /api/settings)
+    # Feste Version. Vor einem Update die Release-Notes lesen (Stalwart migriert zwischen Hauptversionen nicht selbst).
+    image: ${CMX_STALWART_IMAGE:-stalwartlabs/stalwart:v1.2.4}
     restart: unless-stopped
+    init: true
+    # STALWART_RECOVERY_ADMIN nur während der Ersteinrichtung (stalwart.py setup), danach leer
+    env_file:
+      - path: secrets/stalwart.env
+        required: false
     volumes:
-      - stalwart_data:/opt/stalwart
-      - caddy_data:/caddy:ro
+      - stalwart_etc:/etc/stalwart
+      - stalwart_store:/var/lib/stalwart
     ports:
       - "25:25"
       - "465:465"
       - "587:587"
       - "993:993"
       - "4190:4190"
+      # Verwaltung nur vom Server selbst (stalwart.py); von aussen über Caddy (mail.<Domain>)
+      - "127.0.0.1:${CMX_STALWART_LOCAL_PORT:-18080}:8080"
     networks: [internal]
-  # Webmail (Entscheid 14.12.2026): Roundcube unter webmail.<Domain>, Anmeldung mit Postfach und Passwort.
-  # Bulwark braucht Stalwart ab 0.16.6 (neue Verwaltungs-API) und passt erst nach dem Stalwart-Umstieg.
+  # Webmail: Bulwark (Mail, Kalender, Kontakte, Dateien über JMAP). Anmeldung mit Postfach und Passwort.
+  # Der Browser spricht JMAP direkt mit mail.<Domain> (CORS in Stalwart erlaubt, siehe stalwart.py).
   webmail:
-    image: roundcube/roundcubemail:1.7.7-apache
+    image: ${CMX_WEBMAIL_IMAGE:-ghcr.io/bulwarkmail/webmail:1.22.2}
     restart: unless-stopped
     depends_on: [stalwart]
+    env_file:
+      - path: secrets/bulwark.env
+        required: false
     environment:
-      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://stalwart
-      ROUNDCUBEMAIL_DEFAULT_PORT: "993"
-      ROUNDCUBEMAIL_SMTP_SERVER: ssl://stalwart
-      ROUNDCUBEMAIL_SMTP_PORT: "465"
-      ROUNDCUBEMAIL_DB_TYPE: sqlite
-      ROUNDCUBEMAIL_SKIN: elastic
-      ROUNDCUBEMAIL_PLUGINS: archive,zipdownload,managesieve,markasjunk
-      ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
-      ROUNDCUBEMAIL_ASPELL_DICTS: de,en
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      JMAP_SERVER_URL: https://${CMX_MAIL_HOST:-mail.invalid}
+      APP_NAME: CMX Webmail
+      COOKIE_SECURE: "true"
+      TRUSTED_PROXY_DEPTH: "1"
+      # keine Telemetrie, keine Update-Abfragen, keine Inhalte Dritter
+      BULWARK_TELEMETRY: "off"
+      BULWARK_UPDATE_CHECK: "off"
+      NO_THIRD_PARTY_TRAFFIC: "true"
+      TZ: ${CMX_TZ:-Europe/Zurich}
     volumes:
-      - roundcube_db:/var/roundcube/db
-      - ./services/mail/webmail.php:/var/roundcube/config/cmx.php:ro
+      - bulwark_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks: [internal]
   web:
     environment:
@@ -42,5 +62,7 @@ services:
     volumes:
       - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
 volumes:
-  stalwart_data:
-  roundcube_db:
+  stalwart_etc:
+  stalwart_store:
+  bulwark_data:
+# Das Volume stalwart_data von Stalwart 0.13 (bis 14.12.2026) bleibt nach der Übernahme als Sicherung bestehen.
