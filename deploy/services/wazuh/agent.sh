@@ -35,9 +35,16 @@ if dpkg -s wazuh-agent >/dev/null 2>&1; then
 fi
 for i in $(seq 1 90); do (exec 3<>/dev/tcp/127.0.0.1/1515) 2>/dev/null && break; sleep 4; done
 if ! dpkg -s wazuh-agent >/dev/null 2>&1; then
-  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --dearmor --yes -o /usr/share/keyrings/wazuh.gpg
-  grep -rqs packages.wazuh.com /etc/apt/sources.list.d/ || echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
-  apt-get update -qq >/dev/null
+  # Schlüssel immer frisch holen (Wazuh hat ihn gewechselt) und die Quelle immer mit genau diesem Schlüssel eintragen;
+  # ein älterer Eintrag ohne bzw. mit anderem signed-by liess apt die Signatur nicht prüfen (NO_PUBKEY)
+  # wie die offizielle Wazuh-Anleitung: Schlüssel in einen eigenen Schlüsselbund importieren (nicht nur dearmor)
+  rm -f /usr/share/keyrings/wazuh.gpg
+  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1 \
+    || { echo "✗ Wazuh: Signaturschlüssel nicht ladbar"; exit 0; }
+  chmod 644 /usr/share/keyrings/wazuh.gpg
+  grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
+  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
+  apt-get update -qq >/dev/null 2>&1 || { echo "✗ Wazuh: Paketquelle nicht lesbar (apt-get update)"; exit 0; }
   WAZUH_MANAGER=127.0.0.1 WAZUH_REGISTRATION_PASSWORD="$(cat $S/authd.pass)" WAZUH_AGENT_NAME="$(hostname -f)" \
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "wazuh-agent=$V" >/dev/null || { echo "✗ Wazuh: Agent-Paket nicht installiert"; exit 0; }
   apt-mark hold wazuh-agent >/dev/null

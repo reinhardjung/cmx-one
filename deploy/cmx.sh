@@ -267,11 +267,11 @@ case "${1:-}" in
     echo; echo "Dienste eingerichtet"
     if [[ -z "${CMX_SERVICES:-}" ]]; then fail "Zusatzdienste noch nie eingerichtet"; hint "cd $PWD && sudo services/setup.sh"; fi
     chk() { if [[ -s "secrets/$2" ]]; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }
-    [[ "${CMX_TERMIX:-0}" == "1" ]] && chk "Termix mit Anmeldung über Pocket ID" termix.json "cd $PWD && services/setup.sh"
-    [[ " ${CMX_SERVICES:-} " == *" git "* ]] && { chk "Forgejo (Websites/Repos)" forgejo_token "cd $PWD && services/setup.sh"; chk "Forgejo-Auslieferung" forgejo_deploy_token "cd $PWD && services/git/setup.sh"; }
-    [[ " ${CMX_SERVICES:-} " == *" uptime "* ]] && chk "Uptime Kuma" kuma_api_key "cd $PWD && services/setup.sh"
-    [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && services/setup.sh"
-    [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && services/setup.sh"
+    [[ "${CMX_TERMIX:-0}" == "1" ]] && chk "Termix mit Anmeldung über Pocket ID" termix.json "cd $PWD && sudo services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" git "* ]] && { chk "Forgejo (Websites/Repos)" forgejo_token "cd $PWD && sudo services/setup.sh"; chk "Forgejo-Auslieferung" forgejo_deploy_token "cd $PWD && sudo services/git/setup.sh"; }
+    [[ " ${CMX_SERVICES:-} " == *" uptime "* ]] && chk "Uptime Kuma" kuma_api_key "cd $PWD && sudo services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && sudo services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && sudo services/setup.sh"
     if [[ " ${CMX_SERVICES:-} " == *" meet "* ]]; then [[ -n "${CMX_MEET_URL:-}" ]] && pass "MiroTalk ($CMX_MEET_URL)" || { fail "MiroTalk-Adresse fehlt"; hint "cd $PWD && sudo services/setup.sh"; }; fi
     [[ -s secrets/oidc_client_secret ]] && pass "Pocket ID (Anmeldung CMX One)" || { fail "Pocket ID nicht eingerichtet"; hint "sudo $PWD/cmx.sh pocket-setup"; }
     echo

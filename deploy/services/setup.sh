@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git}"
 HOSTNAME_FQDN="$(hostname -f)"
 NET="cmx-one_internal"
 rnd() { openssl rand -hex "${1:-24}"; }
@@ -22,6 +22,8 @@ except Exception:
     print('')"; }
 ok() { echo "✓ $*"; }
 
+# Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
+[[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
 set_env CMX_SERVICES "\"$SERVICES\""
 set_env CMX_UPTIME_HOST "uptime.$BASE"
 set_env CMX_BESZEL_HOST "beszel.$BASE"
@@ -235,8 +237,14 @@ const http = (name, url, code) => ({ type: "http", name, url, method: "GET", int
   kafkaProducerAllowAutoTopicCreation: false, httpBodyEncoding: "json", conditions: [] });
 let list = null; s.on("monitorList", (l) => { list = l; });
 s.on("connect", async () => {
-  await emit("setup", "admin", process.env.P);
-  const l = await emit("login", { username: "admin", password: process.env.P, token: "" }); if (!l.ok) fail("login " + l.msg);
+  // Kuma 2.x initialisiert die Datenbank beim ersten Start im Hintergrund: Einrichtung und Anmeldung bis zu 2 Min. wiederholen
+  let l = { ok: false, msg: "" };
+  for (let i = 0; i < 40 && !l.ok; i++) {
+    await emit("setup", "admin", process.env.P);
+    l = await emit("login", { username: "admin", password: process.env.P, token: "" });
+    if (!l.ok) await new Promise(r => setTimeout(r, 3000));
+  }
+  if (!l.ok) fail("login " + l.msg);
   // Anmeldung macht die Schranke (cmx_gate, nur cmx_admin) – die eigene Anmeldung von Kuma abschalten
   const g = await emit("getSettings"); if (g.ok && !g.data.disableAuth) { const r = await emit("setSettings", { ...g.data, disableAuth: true }, process.env.P); if (!r.ok) console.error("disableAuth: " + r.msg); }
   for (let i = 0; i < 50 && !list; i++) await new Promise(r => setTimeout(r, 200));
@@ -252,7 +260,7 @@ s.on("connect", async () => {
   if (process.env.NEEDKEY === "1") { const k = await emit("addAPIKey", { name: "cmx-one", expires: null, active: true }); if (!k.ok) fail("key " + k.msg); console.log(k.key); } else console.log("ok");
   process.exit(0);
 });
-setTimeout(() => fail("timeout"), 120000);' </dev/null | tail -1 || true)
+setTimeout(() => fail("timeout"), 300000);' </dev/null | tail -1 || true)
   if [[ "$KK" == uk* ]]; then printf '%s' "$KK" > secrets/kuma_api_key; set_env CMX_UPTIME_KUMA_URL http://uptime-kuma:3001; set_env CMX_UPTIME_KUMA_API_KEY_FILE /run/secrets/kuma_api_key; fi
   [[ "$KK" == uk* || "$KK" == ok ]] && ok "Uptime Kuma: Monitore abgeglichen" || echo "✗ Uptime Kuma nicht eingerichtet"
 fi
