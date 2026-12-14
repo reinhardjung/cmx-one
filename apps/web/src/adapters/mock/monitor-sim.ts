@@ -3,12 +3,13 @@ import { MONITOR_SOURCES, worstMonitorHealth, type MonitorDetail, type MonitorFa
 
 const at = () => new Date().toISOString();
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-type Sim = { health: MonitorHealth; headline: string; facts: MonitorFact[]; detail: boolean; route?: string; extra?: MonitorFact[]; tables?: MonitorTable[]; note?: string };
+type Sim = { health: MonitorHealth; headline: string; figure?: string; caption?: string; facts: MonitorFact[]; detail: boolean; route?: string; extra?: MonitorFact[]; tables?: MonitorTable[]; note?: string };
 
 const SIM: Record<MonitorSourceKey, Sim> = {
   'uptime-kuma': {
     health: 'warning',
     headline: '23 / 24 online',
+    figure: '23 / 24', caption: 'online · 0 Ausfall',
     route: 'instances?module=server',
     detail: true,
     facts: [
@@ -39,6 +40,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   beszel: {
     health: 'warning',
     headline: '6 / 6 Server aktiv',
+    figure: '6 / 6', caption: 'Server aktiv · Disk max. 84 %',
     route: 'servers?module=server',
     detail: true,
     facts: [
@@ -70,6 +72,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   wazuh: {
     health: 'warning',
     headline: '3 wichtige Meldungen (24 h)',
+    figure: '3', caption: 'wichtige Meldungen (24 h) · 0 kritisch',
     detail: true,
     facts: [
       { label: 'Kritisch (≥ 12)', value: '0', health: 'ok' },
@@ -97,6 +100,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   patchmon: {
     health: 'warning',
     headline: '6 / 6 Hosts melden sich',
+    figure: '4', caption: 'Sicherheitsupdates offen · 6 Hosts',
     detail: true,
     facts: [
       { label: 'Sicherheitsupdates', value: '4', health: 'warning' },
@@ -124,6 +128,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   backup: {
     health: 'ok',
     headline: 'Gesichert vor 7 h',
+    figure: '7 h', caption: 'seit der letzten Sicherung',
     route: 'backup?module=backup',
     detail: true,
     facts: [
@@ -135,6 +140,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   alarms: {
     health: 'warning',
     headline: '2 offene Vorfälle',
+    figure: '2', caption: 'offene Vorfälle · 0 kritisch',
     route: 'tickets?module=tickets',
     detail: true,
     facts: [
@@ -154,7 +160,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
 function tile(key: MonitorSourceKey): MonitorTile {
   const s = MONITOR_SOURCES.find((x) => x.key === key)!;
   const d = SIM[key];
-  return { key, name: s.name, label: s.label, health: d.health, headline: d.headline, facts: d.facts, detail: d.detail, route: d.route ?? null, externalUrl: null, checkedAt: at(), note: d.note ?? null };
+  return { key, name: s.name, label: s.label, health: d.health, headline: d.headline, figure: d.figure ?? '—', caption: d.caption ?? d.headline, facts: d.facts, detail: d.detail, route: d.route ?? null, externalUrl: null, checkedAt: at(), note: d.note ?? null };
 }
 
 export function simulatedMonitorOverview(): MonitorOverview {

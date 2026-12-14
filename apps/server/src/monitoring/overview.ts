@@ -80,10 +80,10 @@ const errText = (e: unknown) => (e instanceof SourceFailure ? SOURCE_ERROR_TEXT[
 function base(key: MonitorSourceKey, cfg: Cfg): MonitorTile {
   const s = MONITOR_SOURCES.find((x) => x.key === key)!;
   const lk = LINK_KEY[key];
-  return { key, name: s.name, label: s.label, health: 'unknown', headline: '', facts: [], detail: false, route: ROUTE[key] ?? null, externalUrl: lk ? (cfg.serviceLinks[lk] ?? null) : null, checkedAt: new Date(now()).toISOString(), note: null };
+  return { key, name: s.name, label: s.label, health: 'unknown', headline: '', figure: '—', caption: '', facts: [], detail: false, route: ROUTE[key] ?? null, externalUrl: lk ? (cfg.serviceLinks[lk] ?? null) : null, checkedAt: new Date(now()).toISOString(), note: null };
 }
-const off = (t: MonitorTile, note: string): Built => ({ tile: { ...t, health: 'off', headline: 'Nicht eingerichtet', note }, facts: [], tables: [] });
-const failed = (t: MonitorTile, e: unknown): Built => ({ tile: { ...t, health: 'critical', headline: 'Keine Verbindung', note: errText(e), detail: true }, facts: [], tables: [] });
+const off = (t: MonitorTile, note: string): Built => ({ tile: { ...t, health: 'off', headline: 'Nicht eingerichtet', caption: 'Nicht eingerichtet', note }, facts: [], tables: [] });
+const failed = (t: MonitorTile, e: unknown): Built => ({ tile: { ...t, health: 'critical', headline: 'Keine Verbindung', caption: 'Keine Verbindung', note: errText(e), detail: true }, facts: [], tables: [] });
 const fmtPct = (v: number | null) => (v == null ? '—' : `${Math.round(v)} %`);
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const fmtShort = (iso: string) => new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -125,7 +125,7 @@ async function uptime(cfg: Cfg): Promise<Built> {
       cells: { name: m.name, target: m.url || m.hostname || '—', state: m.state === 'up' ? 'Online' : m.state === 'down' ? 'Ausfall' : 'Wartend / Wartung', ms: m.responseMs },
     }));
   return {
-    tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', facts, detail: true, note: mons.length ? null : 'Uptime Kuma meldet keine Monitore.' },
+    tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', figure: `${up.length} / ${mons.length}`, caption: `online · ${down.length} Ausfall`, facts, detail: true, note: mons.length ? null : 'Uptime Kuma meldet keine Monitore.' },
     facts: [...facts, { label: 'Monitore', value: String(mons.length) }, { label: 'Langsam (> 2 s)', value: String(slow), health: slow ? 'warning' : undefined }],
     tables: [
       {
@@ -165,7 +165,7 @@ async function beszel(cfg: Cfg): Promise<Built> {
     { label: 'Max. Disk', value: fmtPct(peak('disk')), health: loadHealth(peak('disk')) },
   ];
   return {
-    tile: { ...t, health, headline: sys.length ? `${up.length} / ${sys.length} Server aktiv` : 'Keine Systeme', facts, detail: true, note: sys.length ? null : 'Beszel meldet keine Systeme.' },
+    tile: { ...t, health, headline: sys.length ? `${up.length} / ${sys.length} Server aktiv` : 'Keine Systeme', figure: `${up.length} / ${sys.length}`, caption: `Server aktiv · Disk max. ${fmtPct(peak('disk'))}`, facts, detail: true, note: sys.length ? null : 'Beszel meldet keine Systeme.' },
     facts: [{ label: 'Systeme', value: String(sys.length) }, { label: 'Offline', value: String(sys.length - up.length), health: sys.length > up.length ? 'critical' : 'ok' }, ...facts],
     tables: [
       {
@@ -275,7 +275,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
   if (!c) {
     if (!cfg.serviceLinks.security && !open.length) return off(t, 'Wazuh ist nicht angebunden (CMX_WAZUH_INDEXER_URL).');
     return {
-      tile: { ...t, health: open.length ? openFacts.health! : 'unknown', headline: open.length ? `${open.length} offene Vorfälle` : 'Nur Alarme', facts: [openFacts], detail: true, note: 'Indexer nicht angebunden – nur Alarme aus den Regeln W1–W6.' },
+      tile: { ...t, health: open.length ? openFacts.health! : 'unknown', headline: open.length ? `${open.length} offene Vorfälle` : 'Nur Alarme', figure: String(open.length), caption: 'offene Vorfälle', facts: [openFacts], detail: true, note: 'Indexer nicht angebunden – nur Alarme aus den Regeln W1–W6.' },
       facts: [openFacts],
       tables: [incidentTable('Offene Vorfälle aus Wazuh', open)],
     };
@@ -392,7 +392,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
     });
   }
   return {
-    tile: { ...t, health, headline: crit ? `${crit} kritische Meldungen (24 h)` : high ? `${high} wichtige Meldungen (24 h)` : 'Keine wichtigen Meldungen', facts, detail: true },
+    tile: { ...t, health, headline: crit ? `${crit} kritische Meldungen (24 h)` : high ? `${high} wichtige Meldungen (24 h)` : 'Keine wichtigen Meldungen', figure: String(crit + high), caption: `wichtige Meldungen (24 h) · ${crit} kritisch`, facts, detail: true },
     facts: [
       { label: 'Meldungen 24 h', value: String(total) },
       ...facts.slice(0, 2),
@@ -429,7 +429,7 @@ async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
   const t = base('patchmon', cfg);
   const rows = (await db.query('SELECT * FROM monitor_patch_host ORDER BY name')).rows as { host_id: string; name: string; os: string; updates: number | null; security: number | null; reboot: boolean | null; last_seen: Date | null; security_since: Date | null; reported_at: Date }[];
   if (!rows.length && !cfg.serviceLinks.patch) return off(t, 'PatchMon ist nicht eingerichtet.');
-  if (!rows.length) return { tile: { ...t, health: 'unknown', headline: 'Noch keine Daten', note: 'Der Stand kommt alle 15 Minuten von cmx-patchmon-alarms.timer.', detail: true }, facts: [], tables: [] };
+  if (!rows.length) return { tile: { ...t, health: 'unknown', headline: 'Noch keine Daten', caption: 'Noch keine Daten', note: 'Der Stand kommt alle 15 Minuten von cmx-patchmon-alarms.timer.', detail: true }, facts: [], tables: [] };
   const n = now();
   const stale = (r: (typeof rows)[number]) => !!r.last_seen && n - new Date(r.last_seen).getTime() > PATCHMON_STALE_HOURS * 3600_000;
   const overdue = (r: (typeof rows)[number]) => !!r.security && !!r.security_since && n - new Date(r.security_since).getTime() > PATCHMON_SECURITY_DAYS * 86400_000;
@@ -445,7 +445,7 @@ async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
     { label: 'Neustart nötig', value: String(reboot), health: reboot ? 'warning' : 'ok' },
   ];
   return {
-    tile: { ...t, health, headline: `${rows.length - rows.filter(stale).length} / ${rows.length} Hosts melden sich`, facts, detail: true, checkedAt: new Date(reported).toISOString(), note: old ? `Letzter Stand vom ${fmtDate(new Date(reported).toISOString())} – Abfrage prüfen.` : null },
+    tile: { ...t, health, headline: `${rows.length - rows.filter(stale).length} / ${rows.length} Hosts melden sich`, figure: String(sec), caption: `Sicherheitsupdates offen · ${rows.length} Hosts`, facts, detail: true, checkedAt: new Date(reported).toISOString(), note: old ? `Letzter Stand vom ${fmtDate(new Date(reported).toISOString())} – Abfrage prüfen.` : null },
     facts: [{ label: 'Hosts', value: String(rows.length) }, ...facts, { label: `Überfällig (> ${PATCHMON_SECURITY_DAYS} Tage)`, value: String(rows.filter(overdue).length), health: rows.some(overdue) ? 'critical' : 'ok' }, { label: `Stumm (> ${PATCHMON_STALE_HOURS} h)`, value: String(rows.filter(stale).length), health: rows.some(stale) ? 'critical' : 'ok' }],
     tables: [
       {
@@ -488,7 +488,7 @@ async function backup(db: Db, cfg: Cfg): Promise<Built> {
     { label: 'Snapshots', value: String(o.snapshots.length) },
   ];
   return {
-    tile: { ...t, health, headline: lastJob?.state === 'failed' ? 'Letzte Sicherung fehlgeschlagen' : age == null ? 'Noch keine Sicherung' : age < 1 ? 'Gesichert vor < 1 h' : `Gesichert vor ${Math.round(age)} h`, facts, detail: true },
+    tile: { ...t, health, headline: lastJob?.state === 'failed' ? 'Letzte Sicherung fehlgeschlagen' : age == null ? 'Noch keine Sicherung' : age < 1 ? 'Gesichert vor < 1 h' : `Gesichert vor ${Math.round(age)} h`, figure: age == null ? '—' : age < 1 ? '< 1 h' : `${Math.round(age)} h`, caption: lastJob?.state === 'failed' ? 'letzte Sicherung fehlgeschlagen' : 'seit der letzten Sicherung', facts, detail: true },
     facts: [...facts, { label: 'Speicher', value: o.repository || '—' }, { label: 'Sicherungsdienst', value: workerAge == null ? 'meldet sich nicht' : workerAge > 15 ? `seit ${Math.round(workerAge)} min still` : 'aktiv', health: workerAge == null || workerAge > 15 ? 'warning' : 'ok' }],
     tables: [
       {
@@ -536,7 +536,7 @@ async function alarms(db: Db, cfg: Cfg): Promise<Built> {
   const bySource = new Map<string, number>();
   for (const i of open) bySource.set(i.source, (bySource.get(i.source) ?? 0) + 1);
   return {
-    tile: { ...t, health, headline: open.length ? `${open.length} offene Vorfälle` : 'Keine offenen Vorfälle', facts, detail: true },
+    tile: { ...t, health, headline: open.length ? `${open.length} offene Vorfälle` : 'Keine offenen Vorfälle', figure: String(open.length), caption: `offene Vorfälle · ${crit} kritisch`, facts, detail: true },
     facts: [...facts, { label: 'Regeln im Katalog', value: String(ALERT_RULES.length) }],
     tables: [
       incidentTable('Offene Vorfälle', open, true),
@@ -560,7 +560,7 @@ async function reach(key: MonitorSourceKey, cfg: Cfg, status: ExternalServiceSta
   if (!s) return off(t, `${t.name} ist in dieser Installation nicht eingerichtet.`);
   const ok = s.state === 'connected';
   return {
-    tile: { ...t, health: ok ? 'ok' : 'critical', headline: ok ? 'Erreichbar' : 'Nicht erreichbar', facts: s.url ? [{ label: 'Adresse', value: new URL(s.url).host }] : [], detail: false },
+    tile: { ...t, health: ok ? 'ok' : 'critical', headline: ok ? 'Erreichbar' : 'Nicht erreichbar', caption: ok ? 'Erreichbar' : 'Nicht erreichbar', facts: s.url ? [{ label: 'Adresse', value: new URL(s.url).host }] : [], detail: false },
     facts: [],
     tables: [],
   };

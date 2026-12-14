@@ -35,6 +35,9 @@ export interface MonitorTile {
   health: MonitorHealth;
   /** Kernaussage, z. B. „12 / 12 online“ */
   headline: string;
+  /** grosse Zahl der Kachel (wie die Dashboard-Kennzahlen), z. B. „12 / 12“, und kurze Angabe darunter */
+  figure: string;
+  caption: string;
   facts: MonitorFact[];
   /** CMX-eigene Detailansicht vorhanden */
   detail: boolean;

@@ -73,16 +73,16 @@ type Svc<T> = { list(q: ListQuery): Promise<ListResult<T>> };
 
 /* ------------------------------------------------------------------------------- Bausteine */
 const tone = (s: HealthStatus | string) => (s === 'active' || s === 'done' ? 'success' : s === 'warning' ? 'warning' : s === 'error' ? 'danger' : 'neutral');
-const TONE_CLS: Record<string, string> = {
+export const TONE_CLS: Record<string, string> = {
   success: 'text-[var(--success)] bg-[color-mix(in_srgb,var(--success)_8%,var(--surface))]',
   warning: 'text-[var(--warning)] bg-[color-mix(in_srgb,var(--warning)_8%,var(--surface))]',
   danger: 'text-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_8%,var(--surface))]',
   neutral: 'text-[var(--muted)] bg-[var(--background)]',
   accent: 'text-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]',
 };
-const DOT: Record<string, string> = { success: 'bg-[var(--success)]', warning: 'bg-[var(--warning)]', danger: 'bg-[var(--danger)]', neutral: 'bg-[var(--muted)]', accent: 'bg-[var(--accent)]' };
+export const DOT: Record<string, string> = { success: 'bg-[var(--success)]', warning: 'bg-[var(--warning)]', danger: 'bg-[var(--danger)]', neutral: 'bg-[var(--muted)]', accent: 'bg-[var(--accent)]' };
 
-function Badge({ label, t }: { label: string; t: string }) {
+export function Badge({ label, t }: { label: string; t: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-md px-[7px] py-1 text-[10px] font-medium whitespace-nowrap ${TONE_CLS[t]}`} data-testid="dash-badge">
       <span className={`size-[7px] rounded-full ${DOT[t]}`} aria-hidden />
@@ -90,12 +90,12 @@ function Badge({ label, t }: { label: string; t: string }) {
     </span>
   );
 }
-const IconBox = ({ icon: Icon, size = 19 }: { icon: LucideIcon; size?: number }) => (
+export const IconBox = ({ icon: Icon, size = 19 }: { icon: LucideIcon; size?: number }) => (
   <span className="inline-flex size-[35px] shrink-0 items-center justify-center rounded-[9px] text-[var(--accent)] bg-[var(--cmx-icon-tile)]" aria-hidden>
     <Icon size={size} />
   </span>
 );
-function NameLink({ children, onPress, label }: { children: ReactNode; onPress: () => void; label?: string }) {
+export function NameLink({ children, onPress, label }: { children: ReactNode; onPress: () => void; label?: string }) {
   return (
     <button type="button" aria-label={label} className="text-left max-w-full hover:text-[var(--accent)] hover:underline underline-offset-[3px]" onClick={onPress}>
       {children}
@@ -103,22 +103,34 @@ function NameLink({ children, onPress, label }: { children: ReactNode; onPress: 
   );
 }
 
-/** Kennzahl (Original: Metric) */
-function Metric({ id, label, value, detail, onPress }: { id: string; label: string; value: ReactNode; detail: string; icon?: LucideIcon; onPress: () => void }) {
+/** Kennzahl (Original: Metric); ohne onPress als reine Anzeige, footer für eine Statusmarke */
+export function Metric({ id, label, value, detail, onPress, footer, testId }: { id: string; label: string; value: ReactNode; detail: string; icon?: LucideIcon; onPress?: () => void; footer?: ReactNode; testId?: string }) {
+  const body = (
+    <>
+      <strong className="text-sm font-semibold pr-6">{label}</strong>
+      <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
+      <small className="text-xs text-[var(--muted)]">{detail}</small>
+      {footer ? <span className="mt-auto pt-1">{footer}</span> : null}
+    </>
+  );
   return (
     <DashTile id={`metric-${id}`} label={label} hideLabel={`Kachel ${label} ausblenden`}>
       {/* gleiche Kachel wie die Modul-Dashboards (ModuleDashboard): Titel, grosse Zahl, kurze Angabe */}
-      <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={`tile-${id}`}>
-        <strong className="text-sm font-semibold pr-6">{label}</strong>
-        <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
-        <small className="text-xs text-[var(--muted)]">{detail}</small>
-      </button>
+      {onPress ? (
+        <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={testId ?? `tile-${id}`}>
+          {body}
+        </button>
+      ) : (
+        <div className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5" data-testid={testId ?? `tile-${id}`}>
+          {body}
+        </div>
+      )}
     </DashTile>
   );
 }
 
 /** Karte mit Titel und Beschreibung (Original: Panel) */
-function Panel({ id, title, description, onTitlePress, children, className = '', testId }: { id: string; title: string; description?: string; onTitlePress?: () => void; children: ReactNode; className?: string; testId?: string }) {
+export function Panel({ id, title, description, onTitlePress, children, className = '', testId }: { id: string; title: string; description?: string; onTitlePress?: () => void; children: ReactNode; className?: string; testId?: string }) {
   return (
     <DashTile id={`panel-${id}`} label={title} className={className}>
       <section className="cmx-card p-5 min-w-0 h-full" aria-label={title} data-testid={testId ?? `panel-${id}`}>
@@ -131,7 +143,7 @@ function Panel({ id, title, description, onTitlePress, children, className = '',
     </DashTile>
   );
 }
-const EmptyBox = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-[var(--border)] p-6 text-center text-sm text-[var(--muted)]">{children}</div>;
+export const EmptyBox = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-[var(--border)] p-6 text-center text-sm text-[var(--muted)]">{children}</div>;
 
 function Resource({ label, value, icon: Icon, progress = false }: { label: string; value: number | null | undefined; icon: LucideIcon; progress?: boolean }) {
   const v = value == null ? null : Math.max(0, Math.min(100, Math.round(value)));
