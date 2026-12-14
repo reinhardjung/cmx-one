@@ -11,7 +11,7 @@ import {
   type BackupEntry,
   type BackupSnapshot,
 } from '@cmx/contracts';
-import { Archive, Button, Checkbox, Dialog, Download, ErrorState, FolderOpen, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
+import { Archive, Button, Checkbox, Dialog, Download, ErrorState, FolderOpen, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatTile, StatusChip, TextField, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { ADAPTER_KIND } from '../../adapters';
 import { useApp, useCan } from '../../app/context';
@@ -61,23 +61,24 @@ export function BackupPage() {
       {status === 'error' ? <ErrorState title="Sicherungsdienst nicht erreichbar" message={`${error} Bestehende Sicherungen sind davon nicht betroffen.`} onRetry={reload} /> : null}
       {status === 'ready' && value ? (
         <>
-          <div className="cmx-card p-5 flex flex-wrap items-start justify-between gap-4" data-testid="backup-summary">
-            <div className="space-y-1 text-sm">
-              <div className="text-[var(--muted)]">Repository</div>
-              <div className="font-semibold">{value.repository || 'Noch nicht eingerichtet'}</div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <StatusChip tone={value.configured ? 'success' : 'warning'}>{value.configured ? 'Verbunden' : 'Nicht verbunden'}</StatusChip>
-                <StatusChip tone={workerOk ? 'success' : 'danger'} dot>
-                  {workerOk ? 'Sicherungsdienst läuft' : 'Sicherungsdienst nicht aktiv'}
-                </StatusChip>
-              </div>
-              <div className="text-[var(--muted)] pt-1">
-                Letzte Sicherung: {value.lastRunAt ? fmt.dateTime(value.lastRunAt) : 'noch keine'} · Zeitplan: {value.schedule ?? 'aus'}
-              </div>
-              {!workerOk ? <p className="text-xs text-[var(--muted)]">Der Sicherungsdienst wird mit CMX_KOPIA=1 in deploy/.env gestartet (Betriebsanleitung).</p> : null}
+          {/* einheitlich mit den Dashboards (14.12.2026): Kennzahl-Kacheln, Aktionen darunter */}
+          <div data-testid="backup-summary">
+            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
+              <StatTile label="Speicher" value={<StatusChip tone={value.configured ? 'success' : 'warning'}>{value.configured ? 'Verbunden' : 'Nicht verbunden'}</StatusChip>} hint={value.repository || 'Noch nicht eingerichtet'} />
+              <StatTile
+                label="Sicherungsdienst"
+                value={
+                  <StatusChip tone={workerOk ? 'success' : 'danger'} dot>
+                    {workerOk ? 'Sicherungsdienst läuft' : 'Sicherungsdienst nicht aktiv'}
+                  </StatusChip>
+                }
+                hint={!workerOk ? 'Der Sicherungsdienst wird mit CMX_KOPIA=1 in deploy/.env gestartet (Betriebsanleitung).' : 'meldet sich regelmässig'}
+              />
+              <StatTile label="Letzte Sicherung" value={value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'noch keine'} hint={`${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}`} />
+              <StatTile label="Snapshots" value={value.snapshots.length} hint="gespeicherte Stände" />
             </div>
             {manage ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 mt-4">
                 <Button variant="primary" icon={RefreshCw} isPending={busy === 'run'} isDisabled={!value.configured || !!active} onPress={() => void act('run', 'Sicherung')} data-testid="backup-run">
                   Jetzt sichern
                 </Button>

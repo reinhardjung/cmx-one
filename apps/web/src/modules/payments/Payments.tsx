@@ -89,15 +89,15 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
   const unassignedAmount = (t: PaymentTransaction) => allocationSummary(t).remaining;
   const oldestOpen = [...open].sort((a, b) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate)).slice(0, 8);
   const tile = (title: string, scope: string, count: number, amount: string, link: string, go: () => void, testId: string, tone?: 'danger') => (
-    <div className="cmx-card p-5 flex flex-col" data-testid={testId}>
+    <div className="cmx-card min-h-[145px] p-5 flex flex-col gap-2.5" data-testid={testId}>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-semibold">{title}</h2>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <span className="text-xs text-[var(--muted)] whitespace-nowrap">{scope}</span>
       </div>
-      <div className={`mt-2 text-2xl font-semibold tabular-nums ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
+      <div className={`text-[32px] leading-[1.1] font-semibold tabular-nums ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
         {count}
       </div>
-      <div className="text-sm text-[var(--muted)] tabular-nums" data-testid={`${testId}-amount`}>
+      <div className="text-xs text-[var(--muted)] tabular-nums" data-testid={`${testId}-amount`}>
         {amount}
       </div>
       <Button variant="outline" size="sm" className="mt-3 self-start" onPress={go} data-testid={`${testId}-link`}>

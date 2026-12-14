@@ -8,7 +8,6 @@ import { BarChart3, DateField, Inbox,
   Trash2,
   Button,
   CalendarDays,
-  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -27,7 +26,6 @@ import { BarChart3, DateField, Inbox,
   PageHeader,
   SectionCard,
   SelectField,
-  StatTile,
   StatusChip,
   TextArea,
   TextField,
@@ -57,7 +55,7 @@ import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
 import { TimeEntriesCard } from './TimeTracking';
-import { useModuleOverview } from '../shared/ModuleOverview';
+import { MetricLine, useModuleOverview } from '../shared/ModuleOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
 const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
@@ -1271,12 +1269,15 @@ export function SupportOverview() {
       label: 'Kennzahlen',
       icon: BarChart3,
       render: () => (
-        <div className="grid gap-3 grid-cols-2">
-          <StatTile value={all.length} label="Tickets gesamt" icon={Headset} />
-          <StatTile value={open.length} label="Offene Tickets" icon={Headset} />
-          <StatTile value={all.length - open.length} label="Abgeschlossen" icon={CheckCheck} />
-          <StatTile value={formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0))} label="Erfasste Arbeitszeit" icon={Clock} />
-        </div>
+        // gleiche Kennzahlenleiste wie „Kennzahlen“ bei den Projekten (einheitlich, 14.12.2026)
+        <MetricLine
+          items={[
+            { label: 'Tickets gesamt', value: all.length },
+            { label: 'Offene Tickets', value: open.length },
+            { label: 'Abgeschlossen', value: all.length - open.length },
+            { label: 'Erfasste Arbeitszeit', value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) },
+          ]}
+        />
       ),
     },
     { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },

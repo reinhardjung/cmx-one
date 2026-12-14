@@ -227,12 +227,14 @@ export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 |
   return <div className={cx('grid gap-x-3 gap-y-3', map[cols], className)}>{children}</div>;
 }
 
-/** Kennzahlkachel (Dashboard, Aufgaben, Support). */
+/**
+ * Kennzahlkachel – einheitlich mit den Dashboard-Kacheln (Entscheid 14.12.2026): Titel oben, grosse Zahl, kurze Angabe.
+ * `icon` bleibt aus Kompatibilität erhalten, wird aber nicht mehr gezeigt (die Dashboard-Kacheln haben kein Symbol).
+ */
 export function StatTile({
   value,
   label,
   hint,
-  icon: Icon,
   onRemove,
   onPress,
   testId,
@@ -247,31 +249,28 @@ export function StatTile({
 }) {
   const body = (
     <>
-      {Icon ? (
-        <span className="size-9 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] mb-3" aria-hidden>
-          <Icon size={18} />
-        </span>
-      ) : null}
-      <div className="text-3xl font-semibold tabular-nums">{value}</div>
-      <div className="mt-2 font-semibold text-sm">{label}</div>
-      {hint ? <div className="mt-1 text-xs text-[var(--muted)]">{hint}</div> : null}
+      <strong className="text-sm font-semibold pr-6">{label}</strong>
+      <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
+      {hint ? <small className="text-xs text-[var(--muted)]">{hint}</small> : null}
     </>
   );
+  const cls = 'cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left';
   return (
-    <div className="cmx-card relative p-5 min-w-0" data-testid={testId}>
+    <div className="relative min-w-0" data-testid={testId}>
       {onPress ? (
-        <button type="button" onClick={onPress} className="text-left w-full rounded-lg focus-visible:outline-2" aria-label={`${label} öffnen`}>
+        <button type="button" onClick={onPress} className={cx(cls, 'hover:border-[var(--accent)] hover:bg-[var(--default)]')} aria-label={`${label} öffnen`}>
           {body}
         </button>
       ) : (
-        body
+        <div className={cls}>{body}</div>
       )}
       {onRemove ? (
         <button
           type="button"
           onClick={onRemove}
           aria-label={`Kachel ${label} ausblenden`}
-          className="absolute top-3 right-3 size-7 rounded-full border border-[var(--border)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)]"
+          title="Kachel ausblenden"
+          className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
         >
           ×
         </button>

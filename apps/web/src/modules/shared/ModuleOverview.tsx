@@ -16,18 +16,16 @@ export interface OverviewTileDef {
   render: () => ReactNode;
 }
 
-export function OverviewCard({ title, icon: Icon, hint, testId, children }: { title: string; icon: LucideIcon; hint?: string; testId?: string; children: ReactNode }) {
+/** Karte wie die Dashboard-Karten (Panel): Titel, Beschreibung, Inhalt – ohne eigenes Symbol (einheitlich, 14.12.2026) */
+export function OverviewCard({ title, hint, testId, children }: { title: string; icon?: LucideIcon; hint?: string; testId?: string; children: ReactNode }) {
   return (
-    <div className="cmx-card p-4 min-w-0" data-testid={testId}>
-      <div className="flex items-center gap-2 mb-2">
-        <span className="size-8 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
-          <Icon size={16} />
-        </span>
-        <h2 className="font-semibold">{title}</h2>
-        {hint ? <span className="ml-auto text-xs text-[var(--muted)]">{hint}</span> : null}
-      </div>
+    <section className="cmx-card p-5 min-w-0" aria-label={title} data-testid={testId}>
+      <header className="mb-[18px] pr-8">
+        <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
+        {hint ? <p className="mt-[7px] text-xs text-[var(--muted)] leading-normal">{hint}</p> : null}
+      </header>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -48,29 +46,33 @@ export function MetricLine({ items }: { items: { label: string; value: ReactNode
 }
 
 /**
- * Übersichtsleiste wie CMX One (ModuleOverview / Kontakt-Dashboard): eine Karte, darin die Kacheln als Spalten
- * nebeneinander, jede mit Titel und × oben rechts.
+ * Übersicht über den Listen – einheitlich mit den Dashboards (Entscheid 14.12.2026): jede Kachel ist eine eigene
+ * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster.
  */
 export function OverviewStrip({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   return (
-    <section className="cmx-card mb-4 p-4 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
+    <section className="mb-5 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
       {children}
     </section>
   );
 }
 export function StripColumn({ title, hint, testId, onHide, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; children: ReactNode }) {
   return (
-    <div className="relative min-w-0 pr-10" data-testid={testId}>
-      <h2 className="text-base font-semibold mb-1">{title}</h2>
-      {hint ? <p className="text-xs text-[var(--muted)] mb-2">{hint}</p> : <div className="mb-2" />}
-      {children}
+    <div className="relative min-w-0" data-testid={testId}>
+      <section className="cmx-card p-5 min-w-0 h-full" aria-label={title}>
+        <header className="mb-[18px] pr-8">
+          <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
+          {hint ? <p className="mt-[7px] text-xs text-[var(--muted)] leading-normal">{hint}</p> : null}
+        </header>
+        {children}
+      </section>
       {onHide ? (
         <button
           type="button"
           aria-label={`Kachel ${title} ausblenden`}
           title="Kachel ausblenden"
           onClick={onHide}
-          className="absolute top-0 right-0 size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
+          className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
         >
           <X size={14} aria-hidden />
         </button>
@@ -104,7 +106,7 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm t
 export function CountTile<T>({ service, filters, reloadKey, unit = 'Einträge' }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; unit?: string }) {
   const { value } = useLoad(() => service.list({ page: 1, pageSize: 1, filters }), [service, JSON.stringify(filters ?? {}), reloadKey]);
   return (
-    <p className="text-2xl font-semibold tabular-nums" data-testid="overview-count-value">
+    <p className="text-[32px] leading-[1.1] font-semibold tabular-nums" data-testid="overview-count-value">
       {value ? value.total : '…'} <span className="text-sm font-normal text-[var(--muted)]">{unit}</span>
     </p>
   );
