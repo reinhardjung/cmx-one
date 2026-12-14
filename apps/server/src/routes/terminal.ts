@@ -247,3 +247,41 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     return (await db.query(`${SELECT} WHERE e.object_type = $1 AND e.object_id = $2 ORDER BY e.created_at DESC LIMIT 20`, [kind, id])).rows.map(dto);
   });
 }
+
+/**
+ * Entscheid 14.12.2026: Server erscheinen ohne Klick in Termix. Beim Start und danach stündlich werden alle Server mit
+ * SSH-Benutzer, die noch keinen Termix-Eintrag haben, abgeglichen (gleich wie nach dem Speichern bzw. „Zugang prüfen“).
+ * Fehler je Server werden nur protokolliert; der nächste Lauf versucht es erneut.
+ */
+export function startTermixAutoSync(db: Db, cfg: TermixConfig | null, log: (m: string) => void, everyMs = 3600_000): () => void {
+  if (!cfg) return () => undefined;
+  const tick = async () => {
+    try {
+      const rows = (
+        await db.query(
+          `SELECT s.id, s.name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user FROM server s
+            WHERE s.deleted_at IS NULL AND s.ssh_user <> '' AND (s.hostname <> '' OR s.ip_address IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM server_termix_link l WHERE l.server_id = s.id)`,
+        )
+      ).rows as ServerRow[];
+      for (const s of rows) {
+        try {
+          await syncServer(db, cfg, s);
+          log(`[termix] ${s.name} in Termix eingetragen`);
+        } catch (e) {
+          log(`[termix] ${s.name} nicht eingetragen: ${(e as Error).message}`);
+        }
+      }
+    } catch (e) {
+      log(`[termix] Abgleich fehlgeschlagen: ${(e as Error).message}`);
+    }
+  };
+  const first = setTimeout(() => void tick(), 30_000);
+  first.unref();
+  const t = setInterval(() => void tick(), everyMs);
+  t.unref();
+  return () => {
+    clearTimeout(first);
+    clearInterval(t);
+  };
+}

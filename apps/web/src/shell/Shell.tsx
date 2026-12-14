@@ -164,7 +164,7 @@ function ClockBlock() {
               {c.timeWeekday !== 'off' ? `${weekdayText(now, c.timeWeekday)} ` : ''}
               {pad(now.getHours())}:{pad(now.getMinutes())}
               {/* Sekunden klein und hochgestellt: die Uhrzeit wird kaum breiter */}
-              {c.seconds ? <sup className="ml-px text-[11px] font-medium text-[var(--muted)] align-super" data-testid="clock-seconds">{pad(now.getSeconds())}</sup> : null}
+              {c.seconds ? <sup className="ml-px text-[11px] font-medium text-[var(--muted)] align-super relative top-[2px]" data-testid="clock-seconds">{pad(now.getSeconds())}</sup> : null}
             </span>
           }
         >

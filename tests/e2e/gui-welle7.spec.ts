@@ -49,7 +49,7 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
   await expect(page.getByTestId('field-server')).toContainText('Staging');
   // SSH-Schlüssel-Seite: Titel und keine doppelte Schlüsselliste
   await page.goto('/#/keys?module=server');
-  await expect(page.getByRole('heading', { level: 1, name: 'SSH-Schlüssel' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'SSH-Keys' })).toBeVisible();
   await expect(page.getByText('Meine Public SSH Keys')).toHaveCount(0);
   // Zugangsdaten: Hinweis unter dem Titel wie überall
   await page.goto('/#/credentials?module=server');

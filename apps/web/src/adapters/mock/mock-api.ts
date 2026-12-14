@@ -34,7 +34,6 @@ import {
   SMS_NUMBER_RE,
   smsSendIssues,
   smsSettingsIssues,
-  textSnippet,
   htmlText,
   officeText,
   readZip,
@@ -3299,11 +3298,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) {
           if (r.deletedAt || !e.may(r, 'read')) continue;
           if (e.searchKeys.some((k) => e.text(r, k).includes(s))) {
-            // 6.4 wie Backend: Treffer im erkannten Text einer Datei mit Ausschnitt
-            const t = e.entity === 'file' ? db.state.fileTexts?.[r.id] : undefined;
-            const content = t && t.revision === (r as unknown as FileRecord).revision ? t.content : '';
-            const snippet = content && !norm(e.title(r)).includes(s) && norm(content).includes(s) ? textSnippet(content, q.trim(), 120) : '';
-            hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: snippet ? `${ENTITY_LABEL[e.entity] ?? e.entity} · ${snippet}` : (ENTITY_LABEL[e.entity] ?? e.entity), href: e.href(r) });
+            // wie Backend: nur Titel und Art des Treffers, kein Textausschnitt
+            hits.push({ entity: e.entity as SearchHit['entity'], id: r.id, title: e.title(r), subtitle: ENTITY_LABEL[e.entity] ?? e.entity, href: e.href(r) });
             if (hits.length >= 30) return hits;
           }
         }

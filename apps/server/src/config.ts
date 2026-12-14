@@ -348,6 +348,7 @@ export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
   video: 'CMX_FRIGATE_HOST',
   display: 'CMX_DISPLAY_HOST',
   mail: 'CMX_MAIL_HOST',
+  webmail: 'CMX_WEBMAIL_HOST',
 };
 const SERVICE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 

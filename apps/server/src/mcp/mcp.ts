@@ -27,7 +27,7 @@ const SERVER_VERSION = '1.0.0';
 /** Lesbare Datensatzarten (Ressourcenname der API) */
 export const MCP_READ = ['contacts', 'articles', 'receipts', 'projects', 'tasks', 'tickets', 'appointments', 'time-entries', 'servers', 'instances', 'inventory'] as const;
 /** Anlegen/Ändern mit Schlüssel „write“ */
-export const MCP_WRITE = ['contacts', 'receipts', 'projects', 'tasks', 'tickets', 'appointments', 'time-entries', 'instances'] as const;
+export const MCP_WRITE = ['contacts', 'articles', 'receipts', 'projects', 'tasks', 'tickets', 'appointments', 'time-entries', 'instances'] as const;
 const RANK: Record<ApiKeyScope, number> = { read: 0, write: 1, deploy: 2 };
 const RECEIPT_STATUS_OK = new Set(['draft', 'review']);
 

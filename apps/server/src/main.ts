@@ -14,6 +14,7 @@ import { startTrashPurgeWorker } from './trash';
 import { startMonitoringWorker } from './monitoring/poller';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
+import { startTermixAutoSync } from './routes/terminal';
 import { startAddressSyncWorker } from './dav/address-sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
@@ -66,6 +67,8 @@ async function main(): Promise<void> {
   // 7.4 Serveraufträge (Sicherheitsstatus, Host-Reparatur, WAF)
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
+  // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)
+  const stopTermix = config.env === 'test' ? () => undefined : startTermixAutoSync(db, config.termix, (m) => console.log(m));
   const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, ring, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
@@ -80,6 +83,7 @@ async function main(): Promise<void> {
     stopMonitoring();
     stopHost();
     stopSites();
+    stopTermix();
     stopPlatform();
     stopText();
     stopWorker();

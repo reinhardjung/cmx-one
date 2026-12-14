@@ -143,9 +143,9 @@ export function MonitorDashboard() {
           <LoadingState rows={6} />
         ) : (
           <>
-            {/* Kennzahl(en), Gesamtlage und Aufmerksamkeit nebeneinander in einer Zeile */}
-            <div className="grid gap-5 mb-5 lg:grid-cols-[minmax(200px,0.8fr)_minmax(0,1.4fr)_minmax(0,1.2fr)]">
-            <div className="grid gap-4 content-start" data-testid="monitor-tiles">
+            {/* Kennzahlen nebeneinander in einer Zeile (feste Kachelbreite – auch eine einzelne Kachel wird nie seitenbreit),
+                darunter Gesamtlage und Aufmerksamkeit nebeneinander */}
+            <div className="grid gap-4 mb-5 grid-cols-[repeat(auto-fill,minmax(200px,1fr))]" data-testid="monitor-tiles">
               {main.map((t) => (
                 <Metric
                   key={t.key}
@@ -159,6 +159,7 @@ export function MonitorDashboard() {
                 />
               ))}
             </div>
+            <div className="grid gap-5 mb-5 lg:grid-cols-2">
               <Panel id="health" title="Gesamtlage" description={`${active.length} eingerichtete Dienste · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
                 <HealthChart tiles={active} />
               </Panel>

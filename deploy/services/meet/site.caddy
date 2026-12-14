@@ -1,5 +1,6 @@
 # MiroTalk ohne Schranke: Teilnehmende kommen über den Einladungslink aus CMX.
-# Startseite: nur das Raum-Formular im CMX-One-Look (CSS per replace-response), Logo und Favicon aus dem CMX-Frontend (/srv).
+# Startseite: eigene Seite mit dem Raum-Formular im CMX-One-Look, Logo aus dem CMX-Frontend (/srv).
+# Hell/Dunkel folgt der Einstellung des Geräts (prefers-color-scheme), wie CMX One mit „Wie System“.
 {$CMX_MEET_HOST} {
 	encode zstd gzip
 	header -Server
@@ -9,38 +10,17 @@
 	}
 	# Nach dem Verlassen ohne CMX-Fenster (Gäste, alte Links): statt der MiroTalk-Seite „Neuer Raum“ das Raum-Formular
 	redir /newroom / 302
+	# Eigene Startseite (deploy/services/meet/landing.html): Raum-Formular im CMX-One-Look, Hell/Dunkel nach Gerät.
+	# Unabhängig vom Aufbau der MiroTalk-Seite, die sich mit jeder Version ändern kann.
+	@landing path / /index.html
+	handle @landing {
+		root * /etc/caddy/meet
+		rewrite * /landing.html
+		header Cache-Control "no-cache"
+		file_server
+	}
 	handle {
 		route {
-			@landing path / /index.html
-			replace @landing {
-				"</head>" `<style id="cmx-meet">
-body.landing-page{background:oklch(0.965 0.012 245)!important;color:oklch(0.21 0.03 260)!important;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif!important}
-.landing-page .site-header,.landing-page .hero,.landing-page main>section:not(.cta),.landing-page main>section.cta~section,.landing-page footer,.landing-page .site-footer,#snow-container,.skip-link,.schedule-meeting-btn,.landing-page .is-boxed-bg{display:none!important}
-.landing-page .body-wrap{background:transparent!important;min-height:100vh;display:block!important;box-shadow:none!important}
-.landing-page main{min-height:100vh;display:flex!important;flex-direction:column;justify-content:center;padding:32px 0!important;box-sizing:border-box}
-.landing-page .cta{margin:0!important;padding:0!important}
-.landing-page .cta .container{max-width:720px!important;padding:0 16px!important;box-sizing:border-box}
-.landing-page .cta .container::before{content:"";display:block;height:64px;margin:0 auto 28px;background:url(/cmx/cmx-logo.png) center/contain no-repeat}
-.landing-page .cta-inner{display:block!important;background:oklch(1 0 0)!important;border:1px solid oklch(0.91 0.014 245)!important;border-radius:18px!important;box-shadow:0 18px 50px -20px oklch(0.45 0.12 255 / .35)!important;padding:44px 48px!important;text-align:left}
-.landing-page .cta-inner::before,.landing-page .cta-inner::after{display:none!important}
-.landing-page .cta-inner>*,.landing-page .cta-inner form{width:100%!important;max-width:none!important;flex:none!important}
-.landing-page #joinDescription{color:oklch(0.21 0.03 260)!important;font-size:1.5rem!important;line-height:1.3!important;margin:0 0 24px!important;font-weight:650!important}
-.landing-page .mb-24{margin-bottom:16px!important}
-.landing-page .form-group-desktop{display:flex!important;gap:12px;flex-wrap:nowrap;width:100%}
-.landing-page .room-input-wrapper{flex:1 1 auto;min-width:0;display:flex}
-.landing-page .form-input{flex:1 1 auto;min-width:0;height:52px;background:oklch(1 0 0)!important;color:oklch(0.21 0.03 260)!important;border:1px solid oklch(0.9 0.015 245)!important;border-radius:10px!important}
-.landing-page .form-input:focus{border-color:oklch(0.62 0.2 255)!important;box-shadow:0 0 0 3px oklch(0.62 0.2 255 / .18)!important}
-.landing-page #joinRoomButton,.landing-page #customizeRoomButton,.landing-page #genRoomButton{display:inline-flex!important;align-items:center;justify-content:center;line-height:1!important;height:52px!important;padding-top:0!important;padding-bottom:0!important}
-.landing-page #joinRoomButton{flex:0 0 auto;margin:0!important;padding-left:28px!important;padding-right:28px!important}
-.landing-page #customizeRoomButton{width:100%!important}
-.landing-page .button-primary{background:oklch(0.62 0.2 255)!important;color:oklch(0.99 0 0)!important;border:0!important;box-shadow:none!important;animation:none!important;border-radius:10px!important}
-.landing-page .button-primary:hover{background:oklch(0.56 0.2 255)!important}
-.landing-page .button-secondary{background:oklch(0.955 0.01 245)!important;color:oklch(0.21 0.03 260)!important;border:1px solid oklch(0.9 0.015 245)!important;border-radius:10px!important}
-.landing-page .last-room{display:flex!important;gap:8px;align-items:baseline;flex-wrap:wrap;justify-content:flex-start!important;text-align:left!important;margin-top:20px;color:oklch(0.52 0.03 255)!important}
-.landing-page #joinLastLabel{white-space:nowrap;color:oklch(0.52 0.03 255)!important}
-.landing-page #lastRoom{color:oklch(0.55 0.2 255)!important;word-break:break-all}
-</style></head>`
-			}
 			reverse_proxy mirotalk:3010 {
 				header_up Accept-Encoding identity
 			}

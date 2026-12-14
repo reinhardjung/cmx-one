@@ -28,7 +28,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   device: 'Gerät',
   handover: 'Übergabe',
   snippet: 'Snippet',
-  sshkey: 'SSH-Schlüssel',
+  sshkey: 'SSH-Key',
   bankaccount: 'Bankkonto',
   transaction: 'Buchung',
   credential: 'Zugangsdaten',
@@ -52,6 +52,7 @@ export const INTEGRATION_SERVICES = [
   { key: 'video', label: 'Videoüberwachung', integration: 'Frigate' },
   { key: 'display', label: 'Digital Signage', integration: 'ScreenTinker' },
   { key: 'mail', label: 'Mail & Kalender', integration: 'Stalwart' },
+  { key: 'webmail', label: 'Webmail', integration: 'Roundcube' },
 ] as const;
 export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 

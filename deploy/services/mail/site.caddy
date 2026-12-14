@@ -1,6 +1,38 @@
-# Stalwart: Verwaltung, Webmail-Anbindung (JMAP), CalDAV/CardDAV; dazu Autoconfig/Autodiscover und MTA-STS der Basisdomain
-{$CMX_MAIL_HOST}, autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BASE_DOMAIN} {
+# Stalwart: Verwaltung, Webmail-Anbindung (JMAP), CalDAV/CardDAV; dazu Autoconfig/Autodiscover und MTA-STS der Basisdomain.
+# Entscheid 14.12.2026: die Verwaltungsoberfläche steht hinter der Schranke (Pocket ID, nur cmx_admin). Offen bleiben nur die
+# Wege, die Mail-Apps brauchen (JMAP, CalDAV/CardDAV, .well-known, OAuth-Anmeldung der Apps, Autoconfig/Autodiscover).
+{$CMX_MAIL_HOST} {
+	encode zstd gzip
+	header -Server
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+	@clients path /jmap /jmap/* /dav /dav/* /.well-known/* /auth/* /autodiscover/* /Autodiscover/* /mail/config-v1.1.xml /api/oauth/*
+	handle @clients {
+		reverse_proxy stalwart:8080
+	}
+	handle {
+		forward_auth gate:4180 {
+			uri /oauth2/auth
+			@unauth status 401
+			handle_response @unauth {
+				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+			}
+		}
+		reverse_proxy stalwart:8080
+	}
+}
+
+autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BASE_DOMAIN} {
 	encode zstd gzip
 	header -Server
 	reverse_proxy stalwart:8080
+}
+
+# Webmail (Roundcube): eigene Anmeldung mit Postfach und Passwort, daher ohne Schranke
+{$CMX_WEBMAIL_HOST} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy webmail:80
 }

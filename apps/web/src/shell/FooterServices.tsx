@@ -1,5 +1,5 @@
 import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type SystemStatus } from '@cmx/contracts';
-import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Inbox, Laptop, Mail, MonitorPlay, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 
@@ -14,6 +14,7 @@ const ICONS: Record<string, LucideIcon> = {
   video: Cctv,
   display: MonitorPlay,
   mail: Mail,
+  webmail: Inbox,
 };
 const SERVICE_DOT: Record<ExternalServiceStatus['state'], string> = { connected: 'bg-[var(--success)]', unavailable: 'bg-[var(--danger)]', simulated: 'bg-[var(--muted)]' };
 const SERVICE_TEXT: Record<ExternalServiceStatus['state'], string> = { connected: 'erreichbar', unavailable: 'nicht erreichbar', simulated: 'simuliert' };

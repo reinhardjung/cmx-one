@@ -5,5 +5,7 @@
 	# Registrierung von aussen gesperrt (zusätzlich zu DISABLE_REGISTRATION); CMX legt das Konto intern an
 	@register path /api/auth/register* /register*
 	respond @register "Registrierung geschlossen" 403
+	# keine Werbe-Startseite: direkt in die Verwaltung (zusätzlich zu DISABLE_HOMEPAGE)
+	redir / /app 302
 	reverse_proxy screentinker:3001
 }

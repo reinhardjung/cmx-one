@@ -72,9 +72,9 @@ describe('6.4 Texterkennung und Volltextsuche', () => {
     expect(await hits('Sitzung Vorstand')).toEqual(['Protokoll.odt']);
     expect(await hits('Folie eins\nFolie zwei')).toEqual(['Folien.pptx']); // Folien in Reihenfolge
     expect(await hits('Folie zwei')).toEqual(['Folien.pptx']);
-    // globale Suche: Treffer im Text mit Ausschnitt
+    // globale Suche: Treffer im Text, angezeigt nur mit Titel und Art (kein Ausschnitt)
     const g = await api.search('Kündigungsfrist');
-    expect(g.find((h) => h.title === 'Vertrag.docx')?.subtitle).toMatch(/^Datei · .*Kündigungsfrist drei Monate & Kaution/);
+    expect(g.find((h) => h.title === 'Vertrag.docx')?.subtitle).toBe('Datei');
   });
 
   it('PDF: vorhandener Text, fehlende Seiten per OCR, „Texterkennung erzwingen“, Grenzen und Fehler', async () => {

@@ -3,7 +3,7 @@
  * dem Server, Zugangsdaten, Tickets und SSH-Schlüssel („nur zugeordnete“ + „Schlüssel zuordnen“).
  */
 import { formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SshPublicKey, type Ticket } from '@cmx/contracts';
-import { Activity, Button, Cpu, HardDrive, IconButton, KeyRound, Layers, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, Button, Cpu, HardDrive, IconButton, KeyRound, Layers, LockKeyhole, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
@@ -162,7 +162,7 @@ export function LinkedCredentialsCard({ serverId, instanceId, mod }: { serverId?
   const { value } = useLoad(async () => (can('credentials.read') ? (await listAll<Credential>(api.credentials, {})).filter((c) => (serverId ? c.serverId === serverId : c.instanceId === instanceId)) : null), [api, serverId, instanceId]);
   if (value === null) return null;
   return (
-    <SectionCard title="Zugangsdaten" icon={KeyRound}>
+    <SectionCard title="Zugangsdaten" icon={LockKeyhole}>
       <div data-testid="linked-credentials">
         {!value ? (
           <Empty>Wird geladen …</Empty>
@@ -228,7 +228,7 @@ export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPubl
   const assigned = value.map((id) => keys.find((k) => k.id === id)).filter((k): k is SshPublicKey => !!k);
   const free = keys.filter((k) => !value.includes(k.id));
   return (
-    <SectionCard title="SSH-Schlüssel" icon={KeyRound}>
+    <SectionCard title="SSH-Keys" icon={KeyRound}>
       <div data-testid="server-sshkeys">
         {assigned.length ? (
           <ul className="divide-y divide-[var(--separator)] text-sm mb-3">
@@ -250,7 +250,7 @@ export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPubl
           ) : keys.length ? (
             <p className="text-xs text-[var(--muted)]">Alle vorhandenen Schlüssel sind zugeordnet.</p>
           ) : (
-            <p className="text-xs text-[var(--muted)]">Noch keine öffentlichen Schlüssel hinterlegt (Seite SSH-Schlüssel).</p>
+            <p className="text-xs text-[var(--muted)]">Noch keine öffentlichen Schlüssel hinterlegt (Seite SSH-Keys).</p>
           )
         ) : null}
       </div>

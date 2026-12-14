@@ -25,6 +25,17 @@ ok() { echo "✓ $*"; }
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
 set_env CMX_SERVICES "\"$SERVICES\""
+# Sicherungsdienst (Kopia) gehört zum Standard; S3-Zugang und Repository-Passwort trägt man in CMX unter Backup ein
+if ! grep -q '^CMX_KOPIA=' .env; then set_env CMX_KOPIA 1; fi
+# Fernwartung (RustDesk-Server) gehört zum Standard (Entscheid 14.12.2026); abschalten nur mit CMX_RUSTDESK=0 in deploy/.env
+if ! grep -q '^CMX_RUSTDESK=' .env; then set_env CMX_RUSTDESK 1; fi
+if grep -q '^CMX_RUSTDESK=1' .env; then
+  grep -q '^CMX_RUSTDESK_HOST=.' .env || set_env CMX_RUSTDESK_HOST "remote.$BASE"
+  # RustDesk braucht eigene Ports (ID/Rendezvous 21115–21116, Relay 21117)
+  if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
+    ufw allow 21115:21117/tcp >/dev/null && ufw allow 21116/udp >/dev/null && ok "Fernwartung: Ports 21115–21117 in der Firewall geöffnet"
+  fi
+fi
 set_env CMX_UPTIME_HOST "uptime.$BASE"
 set_env CMX_BESZEL_HOST "beszel.$BASE"
 has patchmon && set_env CMX_PATCHMON_HOST "patch.$BASE"
@@ -45,7 +56,7 @@ if has video; then
 fi
 has display && set_env CMX_DISPLAY_HOST "display.$BASE"
 has git && set_env CMX_GIT_HOST "git.$BASE"
-has mail && set_env CMX_MAIL_HOST "mail.$BASE"
+has mail && { set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"; }
 if has fleet; then
   set_env CMX_FLEET_HOST "fleet.$BASE"
   [[ -s secrets/fleet-db.env ]] || (umask 077; FP="$(rnd 24)"; printf 'MYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\n' "$FP" "$(rnd 24)" > secrets/fleet-db.env
@@ -55,7 +66,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
@@ -74,6 +85,14 @@ printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https:
 if has patchmon; then
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://patch.$BASE" --client-id cmx-patchmon --name PatchMon \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://patch.$BASE/api/v1/auth/oidc/callback" --no-backchannel --secret-file secrets/patchmon_oidc_secret
+fi
+if has display; then
+  # ScreenTinker: Anmeldung über Pocket ID (Knopf „Mit CMX One anmelden“), nur cmx_admin; Konto wird über die E-Mail verknüpft
+  printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://display.$BASE" --client-id cmx-display --name "ScreenTinker" \
+    --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://display.$BASE/api/auth/oidc/pocketid/callback" --launch "https://display.$BASE/app" \
+    --no-backchannel --secret-file secrets/display_oidc_secret
+  (umask 077; printf 'OIDC_PROVIDERS=pocketid\nOIDC_POCKETID_ISSUER=https://login.%s\nOIDC_POCKETID_CLIENT_ID=cmx-display\nOIDC_POCKETID_CLIENT_SECRET=%s\nOIDC_POCKETID_NAME=Mit CMX One anmelden\nOIDC_POCKETID_ASSUME_EMAIL_VERIFIED=true\n' \
+    "$BASE" "$(cat secrets/display_oidc_secret)" > secrets/display-oidc.env)
 fi
 if has git; then
   # Forgejo: Anmeldung über Pocket ID für Administratoren (cmx_admin → Forgejo-Admin) und Kunden (cmx_git)
@@ -357,9 +376,23 @@ if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nich
   WHERE hostname = '$HOSTNAME_FQDN' AND name = '$HOSTNAME_FQDN' AND deleted_at IS NULL;
   UPDATE server SET ssh_user = '${SUDO_USER:-root}', updated_at = now(), version = version + 1
   WHERE hostname = '$HOSTNAME_FQDN' AND ssh_user = '' AND deleted_at IS NULL" </dev/null
-# SSH-Benutzer = wer das Setup per sudo startet; den CMX-Schlüssel trägt man bewusst über „Zugang prüfen“ in CMX ein,
-# danach steht der Server auch in Termix (Ordner <Domain>).
 ok "Eigener Server $BASE · ONE ($HOSTNAME_FQDN) in CMX"
+# Entscheid 14.12.2026: der eigene Server bekommt den CMX-Zugang automatisch – CMX-Schlüssel beim SSH-Benutzer der
+# Installation eintragen (root ist gesperrt) und den Host-Schlüssel bestätigen (er stammt von diesem Server selbst).
+# CMX trägt den Server danach automatisch in Termix ein (Ordner <Domain>), ohne Klick.
+own_user="$(sed -n 1p /etc/cmx-bootstrap-user 2>/dev/null)"; own_user="${own_user:-${SUDO_USER:-}}"
+if [[ -n "$own_user" && "$own_user" != root && -s secrets/termix_ssh_key.pub ]] && id "$own_user" >/dev/null 2>&1; then
+  own_home="$(getent passwd "$own_user" | cut -d: -f6)"; own_key="$(cut -d' ' -f1,2 secrets/termix_ssh_key.pub)"
+  install -d -m 700 -o "$own_user" -g "$(id -gn "$own_user")" "$own_home/.ssh"
+  touch "$own_home/.ssh/authorized_keys"; chown "$own_user:$(id -gn "$own_user")" "$own_home/.ssh/authorized_keys"; chmod 600 "$own_home/.ssh/authorized_keys"
+  grep -qF "$own_key" "$own_home/.ssh/authorized_keys" || echo "$(cat secrets/termix_ssh_key.pub)" >> "$own_home/.ssh/authorized_keys"
+  own_fp="$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | awk '{print $2}')"
+  ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "UPDATE server SET ssh_user = '$own_user',
+    access_fingerprint = COALESCE(access_fingerprint, NULLIF('$own_fp', '')),
+    access_verified_at = CASE WHEN '$own_fp' <> '' THEN COALESCE(access_verified_at, now()) ELSE access_verified_at END, updated_at = now(), version = version + 1
+    WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL" </dev/null \
+    && ok "Eigener Server: CMX-Zugang für $own_user eingerichtet (erscheint automatisch in Termix)"
+fi
 
 # ------------------------------------------------------------------ Instanzschlüssel für den Betreiber verschlüsseln (age)
 # Nur mit dem privaten Schlüssel des Betreibers lesbar; kommt in jede Sicherung und als Anhang in die Betreiber-Mail.

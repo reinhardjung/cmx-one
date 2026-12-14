@@ -272,3 +272,19 @@
     }
   }
 }
+
+/* Entscheid 14.12.2026: alles Klickbare zeigt beim Darüberfahren die Hand (Tailwind 4 setzt bei Buttons sonst den Pfeil) */
+@layer base {
+  button:not(:disabled):not([aria-disabled='true']),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  summary,
+  label[for],
+  select:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled) {
+    cursor: pointer;
+  }
+}

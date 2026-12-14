@@ -18,7 +18,7 @@
 13. **Tastatur in Formularen:** Enter in einem Feld speichert, Shift+Enter in einem Textbereich speichert (nicht in Dialogen und offenen Auswahllisten).
 14. **Listen in Karten:** Trennlinien nur zwischen Einträgen – der letzte Eintrag (bzw. die unterste Zeile je Spalte) hat keine Linie.
 15. **Kontakte:** keine Adressbuch-Auswahl und kein Dubletten-Knopf über der Liste.
-16. **Monitoring:** Kennzahlen, „Gesamtlage“ und „Benötigt Aufmerksamkeit“ in einer Zeile.
+16. **Monitoring:** Kennzahl-Kacheln nebeneinander in einer Zeile mit fester Kachelbreite (nie gestapelt, eine einzelne Kachel nie seitenbreit), darunter „Gesamtlage“ und „Benötigt Aufmerksamkeit“ nebeneinander.
 17. **Nachschlagetabellen- und Einstellungen-Dialog** in halber Breite (`Dialog size="half"`, max. 880 px).
 19. **Wetter neben der Uhr** ist persönlich ausschaltbar – in der Wettervorhersage selbst („Wetter neben der Uhr anzeigen“), nicht in den Uhr-Optionen. Ausgeschaltet bleibt nur ein kleines Symbol zum Wiedereinschalten.
 18. **Neue Bereiche** im bestehenden Dashboard-Design (gleiche Kacheln, Karten, Elemente) – kein eigener Look pro Bereich.
@@ -29,5 +29,9 @@
 23. **Snippets ausführen** über eine eigene Spalte „Ausführen“ in der Snippet-Liste (Ziel-Server/-Instanz wählen, Freigabe, Ausführung über Termix) – nicht versteckt im Zeilenmenü.
 24. **Instanztyp** ist eine Auswahl aus der Nachschlagetabelle „Instanztypen“ (Standard: WordPress, Astro), änderbar unter Nachschlagetabellen → Server.
 25. **Websites sind Instanzen vom Typ „Astro“** – kein eigener Menüpunkt „Websites“. Neue Website: Instanz anlegen, Typ „Astro“ wählen, Art wählen → beim Speichern wird auch das Repo in Forgejo angelegt. Repo, Auslieferungen und Einstellungen stehen im Instanz-Editor.
+26. **Mauszeiger:** Alles Klickbare (Knöpfe, Symbole wie das Schloss, Reiter, Menüeinträge, Auswahlfelder) zeigt beim Darüberfahren die Hand – zentral in `packages/core/src/styles.css`.
+27. **Fernwartung (RustDesk-Server)** ist Standard jeder Installation (remote.<Domain>, Ports 21115–21117 offen) – nicht mehr „nicht eingerichtet“.
+28. **Anmeldung an Zusatzdiensten:** Jeder Dienst ist entweder hinter der Schranke (Pocket ID, nur cmx_admin, eigene Anmeldung aus) oder per OIDC an Pocket ID angebunden. Stalwart: Verwaltung hinter der Schranke, Mail-Wege (JMAP, DAV, .well-known, Autoconfig) offen. ScreenTinker: „Mit CMX One anmelden“ (OIDC), keine Werbe-Startseite (`/` → `/app`).
+29. **Hell/Dunkel bei Zusatzdiensten** folgt der Einstellung des Geräts (prefers-color-scheme), wo der Dienst das zulässt.
 
 Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werden. Vor jeder UI-Änderung prüfen, dass keine davon verletzt wird.

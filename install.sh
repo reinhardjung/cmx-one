@@ -165,10 +165,19 @@ esac
 [[ "$(dpkg --print-architecture)" == "amd64" ]] || die "Nur amd64 (x86_64) wird unterstützt."
 mem_mb=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 ))
 disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
-(( mem_mb >= 1800 )) || die "Zu wenig Arbeitsspeicher: ${mem_mb} MB (mindestens 2 GB)."
-(( mem_mb >= 3800 )) || warn "Nur ${mem_mb} MB RAM – empfohlen sind 4 GB. Es wird Swap angelegt."
-(( disk_gb >= 15 ))  || die "Zu wenig freier Speicher: ${disk_gb} GB (mindestens 15 GB)."
-ok "RAM ${mem_mb} MB, freier Speicher ${disk_gb} GB"
+# Anforderungen (Entscheid 14.12.2026, mit allen Zusatzdiensten): mindestens 6 vCPU, 16 GB RAM, 150 GB;
+# empfohlen 8 vCPU, 32 GB RAM, 250 GB. Abbruch unter 8 GB RAM oder 60 GB frei, darunter nur Warnung.
+(( mem_mb >= 7500 ))  || die "Zu wenig Arbeitsspeicher: ${mem_mb} MB (mindestens 8 GB, empfohlen 32 GB)."
+(( mem_mb >= 15000 )) || warn "Nur ${mem_mb} MB RAM – mit allen Zusatzdiensten sind mindestens 16 GB nötig, empfohlen 32 GB."
+(( disk_gb >= 60 ))   || die "Zu wenig freier Speicher: ${disk_gb} GB (mindestens 60 GB, empfohlen 250 GB)."
+(( disk_gb >= 130 ))  || warn "Nur ${disk_gb} GB frei – mit allen Zusatzdiensten sind mindestens 150 GB nötig, empfohlen 250 GB."
+cpus=$(nproc 2>/dev/null || echo 1)
+(( cpus >= 6 )) || warn "Nur ${cpus} CPU-Kerne – mit allen Zusatzdiensten sind mindestens 6 nötig, empfohlen 8."
+# Tausendertrennung mit Punkt (48174 → 48.174), jeweils mit Mindestwert zum Vergleich
+thou() { printf '%s' "$1" | sed -e ':a' -e 's/\([0-9]\)\([0-9]\{3\}\)\($\|\.\)/\1.\2\3/;ta'; }
+ok "CPU $(thou "$cpus") $( (( cpus == 1 )) && echo Kern || echo Kerne) ${grey}· mindestens 6, empfohlen 8${off}"
+ok "RAM $(thou "$mem_mb") MB ${grey}· mindestens 16 GB, empfohlen 32 GB${off}"
+ok "Freier Speicher $(thou "$disk_gb") GB ${grey}· mindestens 150 GB, empfohlen 250 GB${off}"
 
 # ---------------------------------------------------------------------------------------------------------
 # Zugang absichern, in EINEM Durchlauf (Entscheid 13.12.2026):
@@ -447,6 +456,7 @@ ssh_port="$({ sshd -T 2>/dev/null || true; } | awk '/^port / {print $2; exit}')"
 firewall() {
   ufw default deny incoming; ufw default allow outgoing
   ufw allow "$ssh_port/tcp"; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 443/udp
+  ufw allow 21115:21117/tcp; ufw allow 21116/udp  # Fernwartung (RustDesk)
   ufw --force enable
 }
 spin "Firewall: SSH ($ssh_port), 80, 443" firewall
@@ -464,10 +474,10 @@ else
   warn "Kein SSH-Schlüssel hinterlegt – Passwort-Anmeldung bleibt aktiv. Empfehlung: Schlüssel hinterlegen und Skript erneut starten."
 fi
 
-if [[ -z "$(swapon --show --noheadings)" ]] && (( mem_mb < 3800 )) && [[ ! -e /swapfile ]]; then
-  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+if [[ -z "$(swapon --show --noheadings)" ]] && (( mem_mb < 15000 )) && [[ ! -e /swapfile ]]; then
+  fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
-  ok "2 GB Swap angelegt"
+  ok "4 GB Swap angelegt"
 fi
 
 # ---------------------------------------------------------------------------------------------------------
@@ -565,6 +575,9 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_OLLAMA 1
   set_env .env CMX_TERMIX 1
   set_env .env CMX_TERMIX_HOST "term.$base"
+  set_env .env CMX_RUSTDESK 1
+  set_env .env CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
+  set_env .env CMX_RUSTDESK_HOST "remote.$base"
   chmod 600 .env
   ok "deploy/.env angelegt"
 fi

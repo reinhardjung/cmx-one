@@ -14,11 +14,33 @@ services:
       - "993:993"
       - "4190:4190"
     networks: [internal]
+  # Webmail (Entscheid 14.12.2026): Roundcube unter webmail.<Domain>, Anmeldung mit Postfach und Passwort.
+  # Bulwark braucht Stalwart ab 0.16.6 (neue Verwaltungs-API) und passt erst nach dem Stalwart-Umstieg.
+  webmail:
+    image: roundcube/roundcubemail:1.7.7-apache
+    restart: unless-stopped
+    depends_on: [stalwart]
+    environment:
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://stalwart
+      ROUNDCUBEMAIL_DEFAULT_PORT: "993"
+      ROUNDCUBEMAIL_SMTP_SERVER: ssl://stalwart
+      ROUNDCUBEMAIL_SMTP_PORT: "465"
+      ROUNDCUBEMAIL_DB_TYPE: sqlite
+      ROUNDCUBEMAIL_SKIN: elastic
+      ROUNDCUBEMAIL_PLUGINS: archive,zipdownload,managesieve,markasjunk
+      ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
+      ROUNDCUBEMAIL_ASPELL_DICTS: de,en
+    volumes:
+      - roundcube_db:/var/roundcube/db
+      - ./services/mail/webmail.php:/var/roundcube/config/cmx.php:ro
+    networks: [internal]
   web:
     environment:
       CMX_MAIL_HOST: ${CMX_MAIL_HOST:-mail.invalid}
+      CMX_WEBMAIL_HOST: ${CMX_WEBMAIL_HOST:-webmail.invalid}
       CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
     volumes:
       - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
 volumes:
   stalwart_data:
+  roundcube_db:

@@ -252,7 +252,7 @@ case "${1:-}" in
     echo; echo "DNS und HTTPS"
     hosts="one login"
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|mail|git) hosts+=" $sv";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git) hosts+=" $sv";; mail) hosts+=" mail webmail";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0
     for h in $hosts; do
       a="$(getent ahostsv4 "$h.$base" | awk 'NR==1{print $1}')"

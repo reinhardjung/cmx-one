@@ -32,7 +32,7 @@ function ArgsView({ json }: { json: string | null }) {
 
 const TONE = { pending: 'warning', approved: 'success', rejected: 'neutral', failed: 'danger' } as const;
 
-function MessageView({ m, busy, onApprove, onReject }: { m: AssistantMessage; busy: boolean; onApprove: () => void; onReject: () => void }) {
+export function MessageView({ m, busy, onApprove, onReject }: { m: AssistantMessage; busy: boolean; onApprove: () => void; onReject: () => void }) {
   const fmt = useFormat();
   if (m.role === 'user')
     return (

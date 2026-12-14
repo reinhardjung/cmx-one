@@ -323,7 +323,10 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
   async function newTicket(tx: Tx, ev: ReturnType<typeof normalizeAlarm>, source: AlarmSource) {
     const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
     const id = randomUUID();
-    const desc = `${ev.message || ev.summary}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
+    // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
+    const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
+    const eventLink = (svc && config.serviceLinks[svc]) || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
+    const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
     const number = (
       await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
     ).rows[0].number as string;

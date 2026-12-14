@@ -1188,6 +1188,21 @@ export function TicketEditor({ id }: { id: string }) {
             <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
+          {(() => {
+            const links = [...new Set(d.description.match(/https?:\/\/[^\s<>"]+/g) ?? [])].slice(0, 5);
+            return links.length ? (
+              <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="ticket-links">
+                {links.map((u) => (
+                  <li key={u} className="min-w-0">
+                    <a href={u} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline break-all">
+                      {/Ereignis öffnen:\s*$/m.test(d.description.slice(0, d.description.indexOf(u))) ? 'Ereignis öffnen ↗' : `${u.replace(/^https?:\/\//, '').slice(0, 60)} ↗`}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null;
+          })()}
           <FormGrid cols={3} className="mt-3">
             <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
             <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
