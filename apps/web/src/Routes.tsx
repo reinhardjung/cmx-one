@@ -1,4 +1,3 @@
-import { WebsitesHome } from './modules/server/Websites';
 import type { ModuleKey } from '@cmx/contracts';
 import { ForbiddenState, PageHeader } from '@cmx/core';
 import type { ReactNode } from 'react';
@@ -9,6 +8,7 @@ import { ArticleEditor, ArticlesList } from './modules/articles/Articles';
 import { Catalog } from './modules/catalog/Catalog';
 import { ContactEditor } from './modules/contacts/ContactEditor';
 import { ContactsList } from './modules/contacts/ContactsList';
+import { AssistantPage } from './modules/assistant/Assistant';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
 import { CredentialsPage } from './modules/server/Credentials';
@@ -64,11 +64,13 @@ const ROUTES: Record<string, RouteDef> = {
   'remote-support': { perm: 'tickets', render: () => <RemoteSupportPage /> },
   servers: { perm: 'servers', render: (id) => (id ? <ServerEditor id={id} key={id} /> : <ServersList />) },
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
-  websites: { perm: 'instances', render: () => <WebsitesHome /> },
+  // Websites sind Instanzen vom Typ „Astro“ (Entscheid 14.12.2026) – alte Links landen in der Instanzenliste
+  websites: { perm: 'instances', render: () => <InstancesList /> },
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
   keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
   backup: { perm: 'backup', render: () => <BackupPage /> },
+  assistant: { render: () => <AssistantPage /> },
   trash: { render: () => <TrashPage /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },
   meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },

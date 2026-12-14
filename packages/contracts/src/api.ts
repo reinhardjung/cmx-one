@@ -88,6 +88,7 @@ import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, Website
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
+import type { AssistantChat, AssistantChatSummary } from './assistant';
 
 /**
  * Generischer Ressourcenvertrag. REST-Abbildung (Phase 4):
@@ -188,6 +189,15 @@ export interface CmxApi {
     get(id: Id): Promise<AiAnalysis>;
     /** letzte eigene Auswertung zu diesem Datensatz */
     latest(task: AiTask, targetId: Id): Promise<AiAnalysis | null>;
+  };
+  /** KI-Assistent: Gespräche mit der lokalen Qwen-KI; Änderungen nur nach Freigabe (nur eigene Gespräche) */
+  assistant: {
+    list(): Promise<AssistantChatSummary[]>;
+    get(id: Id): Promise<AssistantChat>;
+    /** Nachricht senden (ohne chatId: neues Gespräch); die KI arbeitet im Hintergrund (state 'running') */
+    send(text: string, chatId?: Id | null): Promise<AssistantChat>;
+    approve(chatId: Id, messageId: Id): Promise<AssistantChat>;
+    reject(chatId: Id, messageId: Id): Promise<AssistantChat>;
   };
   /** 1.12 Adressbücher (Global/Team/Privat) und Abgleich mit Stalwart (CardDAV) */
   addressBooks: {

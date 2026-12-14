@@ -431,6 +431,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       get: (id) => call('GET', `/ai/analyses/${encodeURIComponent(id)}`),
       latest: async (task, targetId) => (await call<{ item: AiAnalysis | null }>('GET', `/ai/analyses/latest?task=${encodeURIComponent(task)}&targetId=${encodeURIComponent(targetId)}`)).item,
     },
+    assistant: {
+      list: () => call('GET', '/ai/chats'),
+      get: (id) => call('GET', `/ai/chats/${encodeURIComponent(id)}`),
+      send: (text, chatId) => call('POST', '/ai/chats', { text, chatId: chatId ?? null }),
+      approve: (chatId, messageId) => call('POST', `/ai/chats/${encodeURIComponent(chatId)}/actions/${encodeURIComponent(messageId)}/approve`, {}),
+      reject: (chatId, messageId) => call('POST', `/ai/chats/${encodeURIComponent(chatId)}/actions/${encodeURIComponent(messageId)}/reject`, {}),
+    },
     calendarSync: {
       get: () => call('GET', '/calendar-sync'),
       save: (input) => call('PUT', '/calendar-sync', input),

@@ -6,6 +6,7 @@
 #   update <version>  (Release-Betrieb) Sicherung, neue Version laden und starten; bei Fehler zurück
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
+#   doctor            Installation prüfen (DNS, HTTPS, Container, Dienste) mit konkreten Hinweisen, ändert nichts
 #   logs [dienst]     Protokolle folgen
 #   backup            Datenbank (pg_dump) + Dateiablage sichern, alte Sicherungen nach CMX_BACKUP_KEEP_DAYS löschen
 #   restore <datei>   Sicherung zurückspielen (überschreibt Datenbank und Dateiablage, mit Rückfrage)
@@ -229,6 +230,48 @@ case "${1:-}" in
     curl -fsS "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" && echo || echo "Gesundheitsprüfung über Web fehlgeschlagen" >&2
     ;;
   logs) load_env; shift; compose logs -f --tail=200 "$@" ;;
+  # Prüft eine Installation von aussen nach innen: DNS, HTTPS, Container, Einrichtung der Dienste. Ändert nichts.
+  doctor)
+    load_env
+    g=$'\e[32m'; r=$'\e[31m'; y=$'\e[33m'; o=$'\e[0m'; [[ -t 1 ]] || { g=''; r=''; y=''; o=''; }
+    bad=0
+    pass() { echo "  ${g}✓${o} $*"; }
+    fail() { echo "  ${r}✗${o} $*"; bad=$((bad + 1)); }
+    hint() { echo "      ${y}→${o} $*"; }
+    base="${CMX_BASE_DOMAIN:-}"
+    [[ -n "$base" ]] || { echo "CMX_BASE_DOMAIN fehlt in deploy/.env" >&2; exit 1; }
+    ip="$(curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+    echo "CMX One $(version) · $base · Server $ip"
+    echo; echo "Anwendung"
+    if curl -fsS -o /dev/null "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health"; then pass "Gesundheitsprüfung"; else fail "Gesundheitsprüfung"; hint "deploy/cmx.sh logs app"; fi
+    stopped="$(compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1" ("$2")"}')"
+    if [[ -z "$stopped" ]]; then pass "Alle Container laufen"; else fail "Container nicht aktiv: $(echo "$stopped" | tr '\n' ' ')"; hint "deploy/cmx.sh up"; fi
+    echo; echo "DNS und HTTPS"
+    hosts="one login"
+    [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|mail|git) hosts+=" $sv";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    dns_missing=0
+    for h in $hosts; do
+      a="$(getent ahostsv4 "$h.$base" | awk 'NR==1{print $1}')"
+      if [[ "$a" != "$ip" ]]; then fail "$h.$base zeigt ${a:-nirgends hin} (erwartet $ip)"; dns_missing=1; continue; fi
+      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$h.$base/" || true)"
+      if [[ "$code" =~ ^(2|3|401|403) ]]; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; fi
+    done
+    ((dns_missing)) && hint "Beim Domain-Anbieter eintragen: *.$base → A → $ip"
+    echo; echo "Dienste eingerichtet"
+    if [[ -z "${CMX_SERVICES:-}" ]]; then fail "Zusatzdienste noch nie eingerichtet"; hint "cd $PWD && services/setup.sh"; fi
+    chk() { if [[ -s "secrets/$2" ]]; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }
+    [[ "${CMX_TERMIX:-0}" == "1" ]] && chk "Termix mit Anmeldung über Pocket ID" termix.json "cd $PWD && services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" git "* ]] && { chk "Forgejo (Websites/Repos)" forgejo_token "cd $PWD && services/setup.sh"; chk "Forgejo-Auslieferung" forgejo_deploy_token "cd $PWD && services/git/setup.sh"; }
+    [[ " ${CMX_SERVICES:-} " == *" uptime "* ]] && chk "Uptime Kuma" kuma_api_key "cd $PWD && services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && services/setup.sh"
+    if [[ " ${CMX_SERVICES:-} " == *" meet "* ]]; then [[ -n "${CMX_MEET_URL:-}" ]] && pass "MiroTalk ($CMX_MEET_URL)" || { fail "MiroTalk-Adresse fehlt"; hint "cd $PWD && services/setup.sh"; }; fi
+    [[ -s secrets/oidc_client_secret ]] && pass "Pocket ID (Anmeldung CMX One)" || { fail "Pocket ID nicht eingerichtet"; hint "deploy/cmx.sh pocket-setup"; }
+    echo
+    if ((bad)); then echo "${r}$bad Punkt(e) offen.${o} Die Hinweise mit → der Reihe nach abarbeiten, dann erneut: deploy/cmx.sh doctor"; exit 1; fi
+    echo "${g}Alles in Ordnung.${o}"
+    ;;
   # Durchreichen an docker compose mit allen aktiven Dateien (z. B. für deploy/lab/lab.sh)
   compose) load_env; shift; compose "$@" ;;
   backup)
@@ -483,7 +526,7 @@ PY
     echo "  CMX_AI_MODEL_DIGEST=$digest"
     ;;
   *)
-    sed -n '2,20p' "$0"
+    sed -n '2,21p' "$0"
     exit 1
     ;;
 esac

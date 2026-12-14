@@ -19,7 +19,15 @@
 14. **Listen in Karten:** Trennlinien nur zwischen Einträgen – der letzte Eintrag (bzw. die unterste Zeile je Spalte) hat keine Linie.
 15. **Kontakte:** keine Adressbuch-Auswahl und kein Dubletten-Knopf über der Liste.
 16. **Monitoring:** Kennzahlen, „Gesamtlage“ und „Benötigt Aufmerksamkeit“ in einer Zeile.
-17. **Nachschlagetabellen-Dialog** in halber Breite (`Dialog size="half"`).
+17. **Nachschlagetabellen- und Einstellungen-Dialog** in halber Breite (`Dialog size="half"`, max. 880 px).
+19. **Wetter neben der Uhr** ist persönlich ausschaltbar – in der Wettervorhersage selbst („Wetter neben der Uhr anzeigen“), nicht in den Uhr-Optionen. Ausgeschaltet bleibt nur ein kleines Symbol zum Wiedereinschalten.
 18. **Neue Bereiche** im bestehenden Dashboard-Design (gleiche Kacheln, Karten, Elemente) – kein eigener Look pro Bereich.
+
+20. **Keine eigenen Ablageflächen/Upload-Karten.** Wo Dateien angenommen werden (Dateien, SSH-Schlüssel …), ist die ganze Seite bzw. Liste Drag-&-Drop-Ziel; „+“ öffnet die Dateiauswahl.
+21. **Keine Zusatzlisten unter Tabellen** (z. B. „Verbundene Dienste“, „Deine Aufträge“, „Prüfabläufe“, „Begrenzter Supportzugang“ auf der SSH-Schlüssel-Seite entfernt). Zustände von Diensten gehören ins Monitoring.
+22. **Monitoring-Navigation** listet alle eingebundenen Dienste (Uptime Kuma, Beszel, Wazuh, PatchMon, Kopia, FleetDM, Frigate, ScreenTinker, Stalwart, MiroTalk, Termix, Alarme).
+23. **Snippets ausführen** über eine eigene Spalte „Ausführen“ in der Snippet-Liste (Ziel-Server/-Instanz wählen, Freigabe, Ausführung über Termix) – nicht versteckt im Zeilenmenü.
+24. **Instanztyp** ist eine Auswahl aus der Nachschlagetabelle „Instanztypen“ (Standard: WordPress, Astro), änderbar unter Nachschlagetabellen → Server.
+25. **Websites sind Instanzen vom Typ „Astro“** – kein eigener Menüpunkt „Websites“. Neue Website: Instanz anlegen, Typ „Astro“ wählen, Art wählen → beim Speichern wird auch das Repo in Forgejo angelegt. Repo, Auslieferungen und Einstellungen stehen im Instanz-Editor.
 
 Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werden. Vor jeder UI-Änderung prüfen, dass keine davon verletzt wird.

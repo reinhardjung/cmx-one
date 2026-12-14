@@ -37,7 +37,30 @@ interface Session {
   execution: SnippetExecution | null;
 }
 
-export function SshButton({ kind, id, name, iconOnly = false, isDisabled = false, onExecuted }: { kind: TerminalObject; id: string; name: string; iconOnly?: boolean; isDisabled?: boolean; onExecuted?: () => void }) {
+export function SshButton({
+  kind,
+  id,
+  name,
+  iconOnly = false,
+  isDisabled = false,
+  onExecuted,
+  autoRun,
+  hideTrigger = false,
+  onDone,
+}: {
+  kind: TerminalObject;
+  id: string;
+  name: string;
+  iconOnly?: boolean;
+  isDisabled?: boolean;
+  onExecuted?: () => void;
+  /** direkt mit der Freigabe dieses Snippets beginnen (z. B. „Ausführen“ in der Snippet-Liste) */
+  autoRun?: Snippet;
+  /** nur die Dialoge, ohne eigenen Knopf */
+  hideTrigger?: boolean;
+  /** alle Dialoge geschlossen (nur mit autoRun) */
+  onDone?: () => void;
+}) {
   const { api } = useApp();
   const fmt = useFormat();
   const allowed = useTerminalAllowed();
@@ -50,6 +73,20 @@ export function SshButton({ kind, id, name, iconOnly = false, isDisabled = false
   const frame = useRef<HTMLIFrameElement>(null);
   const simulated = !!status.value?.simulated;
   const executionId = session?.execution?.id ?? null;
+
+  // autoRun: Freigabe sofort zeigen; sind danach alle Dialoge zu, melden wir „fertig“
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoRun || started.current) return;
+    started.current = true;
+    void sha256Hex(autoRun.content).then((sha) => setApprove({ snippet: autoRun, mode: 'cmx', sha }));
+  }, [autoRun]);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (approve || session) shown.current = true;
+    if (autoRun && shown.current && !approve && !session && !busy) onDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [approve, session, busy]);
 
   // Ergebnis abfragen, bis es feststeht (Termix meldet über das CMX-Plugin)
   useEffect(() => {
@@ -140,7 +177,7 @@ export function SshButton({ kind, id, name, iconOnly = false, isDisabled = false
   const x = session?.execution ?? null;
   return (
     <>
-      {isDisabled || busy ? (
+      {hideTrigger ? null : isDisabled || busy ? (
         <Button icon={Terminal} isDisabled aria-label={`${name} per SSH öffnen`}>
           {iconOnly ? null : 'Per SSH öffnen'}
         </Button>

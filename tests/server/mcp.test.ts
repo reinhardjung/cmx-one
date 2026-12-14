@@ -5,7 +5,7 @@ import { Client, startServer, type TestServer } from './helpers';
 
 /** KI-Zugang: API-Schlüssel und MCP-Schnittstelle /mcp */
 async function setup(scope: 'read' | 'write' | 'deploy' = 'write') {
-  const srv = await startServer();
+  const srv = await startServer({ mcpExternal: true });
   const c = new Client(srv.url);
   await c.login('admin');
   const r = await c.req('POST', '/api/v1/me/api-keys', { label: 'Claude Test', scope, expiresInDays: 30 });
@@ -42,6 +42,14 @@ describe('KI-Zugang (MCP)', () => {
     expect(JSON.stringify(list)).not.toContain(token);
     const row = (await srv.db.query('SELECT token_hash FROM api_key')).rows[0];
     expect(Buffer.from(row.token_hash).toString('utf8')).not.toContain(token);
+  });
+
+  it('Externer Zugang ist standardmässig aus (Hauptclient ist die lokale KI)', async () => {
+    const { srv, token } = await setup('read');
+    srv.config.mcpExternal = false;
+    expect((await rpc(srv, token, 'initialize')).status).toBe(404);
+    srv.config.mcpExternal = true;
+    expect((await rpc(srv, token, 'initialize')).status).toBe(200);
   });
 
   it('Schreibschlüssel nur für die Administration', async () => {

@@ -4,7 +4,34 @@ Stand: 13.12.2026. Entscheid: CMX One bleibt die Wahrheit (Kunden, Server, Websi
 Statt alles über die Oberfläche zu klicken, sagt man z. B. in Claude: „Schreib Kunde Sohn eine Rechnung über die
 Betreuung Dezember“ oder „Leg für XY eine neue Astro-Website an – auf welchem Server ist noch Platz?“.
 
-## Wie es funktioniert
+## Hauptclient: der eingebaute KI-Assistent (Entscheid 14.12.2026)
+
+Die KI von CMX One ist die **lokale KI der Installation** (Ollama mit freigegebenem Qwen-Modell), nicht Claude,
+ChatGPT oder ein anderer Cloud-Dienst. Sie ist als **KI-Assistent** (Menü „KI“) direkt eingebaut:
+
+- Sie nutzt **dieselben Werkzeuge** wie die MCP-Schnittstelle unten (`TOOLS` in `apps/server/src/mcp/mcp.ts`), immer
+  mit den Rechten des angemeldeten Benutzers.
+- **Lesen** (suchen, Datensätze, Websites, Vorschau einer Auslieferung) führt CMX direkt aus.
+- **Ändern** (anlegen, ändern, ausliefern) wird nur als **Vorschlag** gespeichert und erst nach „Freigeben“ ausgeführt –
+  mit den Rechten des Freigebenden zum Zeitpunkt der Freigabe, protokolliert (`ai_chat` im Protokoll).
+- Texte aus Tickets, E-Mails und Notizen gelten für die KI als nicht vertrauenswürdige Daten.
+- Installationsweit läuft eine Inferenz zugleich (gemeinsame Warteschlange mit der KI-Auswertung 1.14).
+- Modell: Werkzeugaufrufe brauchen ein ausreichend grosses Modell. `qwen2.5:1.5b` reicht für Zusammenfassungen,
+  für den Assistenten wird mindestens `qwen2.5:7b` empfohlen (ca. 8 GB RAM frei), besser `qwen2.5:14b`.
+
+| Teil | Wo |
+|---|---|
+| Schleife, Freigaben, Routen `/api/v1/ai/chats…` | `apps/server/src/ai/assistant.ts` |
+| Werkzeugaufrufe zu Ollama | `ollamaToolChat` in `apps/server/src/ai/ollama.ts` |
+| Gemeinsame Warteschlange | `apps/server/src/ai/queue.ts` |
+| Tabellen `ai_chat`, `ai_chat_message` | `apps/server/migrations/0074_ai_assistant.sql` |
+| Oberfläche | `apps/web/src/modules/assistant/Assistant.tsx` |
+| Tests | `tests/server/assistant.test.ts` |
+
+**Externer Zugang (MCP) ist standardmässig aus.** Wer trotzdem ein fremdes MCP-Programm anbinden will, setzt
+`CMX_MCP_EXTERNAL=1`; ohne diesen Schalter antwortet `/mcp` mit 404.
+
+## Wie es funktioniert (externer Zugang, optional)
 
 - **Endpunkt:** `POST https://<cmx>/mcp` (Model Context Protocol, Streamable HTTP, nur JSON, kein SSE).
 - **Anmeldung:** persönlicher API-Schlüssel (`Authorization: Bearer cmx_…`), erstellt unter
@@ -54,4 +81,5 @@ Claude Code: `claude mcp add --transport http cmx-one https://one.cloudmeister.o
 
 - OAuth für MCP (dann auch als „Connector“ direkt in claude.ai ohne lokalen `mcp-remote`).
 - Weitere Werkzeuge: Zeiten erfassen aus Terminen, Server bei hosttech bestellen (sobald deren API angebunden ist),
-  Monitoring/Alarme abfragen, lokale KI (Ollama) als zweiter Client.
+  Monitoring/Alarme abfragen.
+- Routine mit der lokalen KI: neue Alarm-Tickets automatisch einschätzen und vorsortieren, Wochenbericht.

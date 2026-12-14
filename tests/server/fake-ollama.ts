@@ -10,6 +10,8 @@ export interface FakeOllama {
   model: string;
   digest: string;
   answer: (body: Record<string, unknown>) => string;
+  /** KI-Assistent: Werkzeugaufrufe je Anfrage (leer = nur Text aus `answer`) */
+  toolCalls: (body: Record<string, unknown>) => { name: string; arguments: Record<string, unknown> }[];
   /** Status für /api/chat (z. B. 500) */
   chatStatus: number;
   delayMs: number;
@@ -34,6 +36,7 @@ export async function startFakeOllama(model = 'qwen2.5:1.5b', digest = 'a'.repea
     delayMs: 0,
     requests: [],
     tags: [{ name: model, model, digest }],
+    toolCalls: () => [],
     answer: () => JSON.stringify({ summary: 'Zusammenfassung', category: 'request', priority: 'normal', possible_cause: 'Ursache', recommendation: 'Empfehlung', source_ids: ['s1'] }),
     close: async () => undefined,
   };
@@ -48,7 +51,7 @@ export async function startFakeOllama(model = 'qwen2.5:1.5b', digest = 'a'.repea
       fake.requests.push(body);
       if (fake.delayMs) await new Promise((r) => setTimeout(r, fake.delayMs));
       if (fake.chatStatus !== 200) return send(fake.chatStatus, { error: 'kaputt' });
-      return send(200, { model: body.model, created_at: new Date().toISOString(), message: { role: 'assistant', content: fake.answer(body) }, done: true });
+      return send(200, { model: body.model, created_at: new Date().toISOString(), message: { role: 'assistant', content: fake.answer(body), ...(body.tools ? { tool_calls: fake.toolCalls(body).map((f) => ({ function: f })) } : {}) }, done: true });
     }
     send(404, { error: 'not found' });
   });

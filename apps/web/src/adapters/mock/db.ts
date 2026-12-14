@@ -116,6 +116,8 @@ export interface DbState {
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */
   aiAnalyses?: (import('@cmx/contracts').AiAnalysis & { userId: string })[];
+  /** KI-Assistent (simuliert) */
+  assistantChats?: (import('@cmx/contracts').AssistantChat & { userId: string })[];
   /** 1.12 Adressbücher (Mock): Abgleich mit Stalwart nur simuliert, ohne Passwort */
   addressBooks?: MockAddressBook[];
   /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */

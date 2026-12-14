@@ -9,7 +9,7 @@
  * - deploy: zusätzlich Website-Auslieferung nach Vorschau (Intent-Hash wie in der Oberfläche)
  * Nie erreichbar: Löschen, Tresor, Zugangsdaten, SSH-Schlüssel, Bank/Zahlungen, Terminal, Snippet-Ausführung.
  */
-import { ApiError, type ApiKeyScope } from '@cmx/contracts';
+import { ApiError, type ApiKeyScope, type SessionUser } from '@cmx/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { KeyRing } from '../auth/keys';
@@ -45,7 +45,7 @@ const RESOURCE_TEXT: Record<string, string> = {
   inventory: 'Inventar',
 };
 
-interface Tool {
+export interface Tool {
   name: string;
   title: string;
   description: string;
@@ -55,9 +55,10 @@ interface Tool {
   run: (args: Record<string, unknown>, ctx: Ctx) => Promise<unknown>;
 }
 
-interface Ctx {
+export interface Ctx {
   call: (method: string, path: string, opts?: { query?: Record<string, string>; body?: unknown; ifMatch?: number }) => Promise<unknown>;
-  auth: ApiKeyAuth;
+  /** null = KI-Assistent in CMX One (Sitzung des Benutzers) */
+  auth: ApiKeyAuth | null;
 }
 
 const str = (v: unknown, name: string, max = 200): string => {
@@ -265,7 +266,7 @@ export const TOOLS: Tool[] = [
   },
 ];
 
-const INSTRUCTIONS =
+export const INSTRUCTIONS =
   'CMX One ist die Verwaltung von Cloudmeister: Kontakte (Kunden), Belege (Offerten, Rechnungen mit Schweizer QR-Rechnung), Projekte, Tickets, Zeiterfassung, Server, Instanzen und Astro-Websites. ' +
   'Vor dem Anlegen die Felder mit describe_resource prüfen und Kunden/Server mit list_records suchen statt IDs zu raten. ' +
   'Rechnungen nur als Entwurf anlegen; Nummer, Bankverbindung und QR-Teil ergänzt CMX, versendet wird in CMX One. ' +
@@ -293,6 +294,36 @@ async function readBody(raw: IncomingMessage, max: number): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/**
+ * Interner Aufruf einer API-Route mit einem Benutzer (ohne Cookies/CSRF, gleiche Rechteprüfung wie die Oberfläche).
+ * Genutzt vom KI-Zugang (MCP) und vom KI-Assistenten.
+ */
+export function internalCall(router: Router, keys: KeyRing, user: SessionUser, ip: string | null): Ctx['call'] {
+  return async (method, path, opts = {}) => {
+    const m = router.match(method, path);
+    if (!m || m === 'method' || m.route.opts.public) throw new ApiError('not_found', 'Unbekannte Adresse.');
+    const raw = { headers: opts.ifMatch !== undefined ? { 'if-match': String(opts.ifMatch) } : {}, socket: {} } as unknown as IncomingMessage;
+    const req: Req = {
+      raw,
+      method,
+      path,
+      query: new URLSearchParams(opts.query ?? {}),
+      params: m.params,
+      cookies: {},
+      ip,
+      user,
+      sessionId: null,
+      sessionKind: null,
+      sessionExpiresAt: null,
+      body: async () => structuredClone(opts.body),
+      keys,
+    };
+    const out = await m.route.handler(req);
+    if (out instanceof RawResponse) throw new ApiError('validation', 'Diese Antwort ist über den KI-Zugang nicht verfügbar.');
+    return out;
+  };
+}
+
 export interface McpDeps {
   db: Db;
   config: ServerConfig;
@@ -302,32 +333,7 @@ export interface McpDeps {
 }
 
 export function createMcpHandler({ db, config, router, keys, log }: McpDeps) {
-  /** Interner Aufruf einer API-Route mit dem Benutzer des Schlüssels (ohne Cookies/CSRF, gleiche Rechteprüfung) */
-  const makeCall =
-    (auth: ApiKeyAuth, ip: string | null): Ctx['call'] =>
-    async (method, path, opts = {}) => {
-      const m = router.match(method, path);
-      if (!m || m === 'method' || m.route.opts.public) throw new ApiError('not_found', 'Unbekannte Adresse.');
-      const raw = { headers: opts.ifMatch !== undefined ? { 'if-match': String(opts.ifMatch) } : {}, socket: {} } as unknown as IncomingMessage;
-      const req: Req = {
-        raw,
-        method,
-        path,
-        query: new URLSearchParams(opts.query ?? {}),
-        params: m.params,
-        cookies: {},
-        ip,
-        user: auth.user,
-        sessionId: null,
-        sessionKind: null,
-        sessionExpiresAt: null,
-        body: async () => structuredClone(opts.body),
-        keys,
-      };
-      const out = await m.route.handler(req);
-      if (out instanceof RawResponse) throw new ApiError('validation', 'Diese Antwort ist über den KI-Zugang nicht verfügbar.');
-      return out;
-    };
+  const makeCall = (auth: ApiKeyAuth, ip: string | null): Ctx['call'] => internalCall(router, keys, auth.user, ip);
 
   async function dispatch(msg: Json, auth: ApiKeyAuth, ip: string | null): Promise<Json | null> {
     const id = msg.id;

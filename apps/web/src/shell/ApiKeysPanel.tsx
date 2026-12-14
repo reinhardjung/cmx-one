@@ -65,8 +65,8 @@ export function ApiKeysPanel() {
   return (
     <div className="space-y-4" data-testid="api-keys">
       <p className="text-sm text-[var(--muted)]">
-        Mit dem KI-Zugang steuerst du CMX One per Sprache, z. B. aus Claude: „Schreib Kunde Sohn eine Rechnung über die Betreuung Dezember“ oder „Leg eine neue Astro-Website für XY an“. Die KI arbeitet mit deinen Rechten. Löschen, Tresor, Zugangsdaten, Bank und Terminal
-        sind gesperrt, Rechnungen entstehen nur als Entwurf und Auslieferungen brauchen deine Freigabe.
+        Die KI von CMX One ist der eingebaute KI-Assistent (lokales Qwen, Menü „KI“). Dieser Schlüssel ist nur für externe MCP-Programme gedacht und wirkt erst, wenn die Installation den externen Zugang einschaltet (CMX_MCP_EXTERNAL=1). Die KI
+        arbeitet mit deinen Rechten. Löschen, Tresor, Zugangsdaten, Bank und Terminal sind gesperrt, Rechnungen entstehen nur als Entwurf und Auslieferungen brauchen deine Freigabe.
       </p>
       {ADAPTER_KIND === 'mock' ? (
         <p className="text-sm rounded-lg border border-[var(--border)] px-3 py-2" data-testid="api-keys-simulated">
@@ -78,7 +78,7 @@ export function ApiKeysPanel() {
         <div className="rounded-xl border border-[var(--accent)] p-3 space-y-3" data-testid="api-key-created">
           <CopyRow label="API-Schlüssel" value={created} testId="api-key-token" />
           <CopyRow label="Eintrag für die Claude-App (claude_desktop_config.json)" value={mcpClientConfig(url, created)} testId="api-key-config" />
-          <p className="text-xs text-[var(--muted)]">Der Schlüssel wird nur einmal angezeigt. In der Claude-App unter Einstellungen → Entwickler → Konfiguration bearbeiten einfügen und die App neu starten.</p>
+          <p className="text-xs text-[var(--muted)]">Der Schlüssel wird nur einmal angezeigt. Im MCP-Programm (z. B. als Header „Authorization: Bearer …“) eintragen.</p>
         </div>
       ) : null}
       <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] items-end">

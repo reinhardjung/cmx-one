@@ -11,6 +11,7 @@ import { registerCalendarSyncRoutes } from './routes/calendar-sync';
 import { registerAuthRoutes } from './routes/auth';
 import { registerMeetingRoutes } from './routes/meetings';
 import { registerAiRoutes } from './routes/ai';
+import { registerAssistantRoutes } from './ai/assistant';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerGrantRoutes } from './routes/grants';
@@ -74,6 +75,8 @@ export function createApp(deps: AppDeps) {
   registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);
   registerAiRoutes(router, deps);
+  // KI-Assistent: Qwen als Hauptclient (ruft intern dieselben Routen auf wie die Oberfläche)
+  registerAssistantRoutes(router, { ...deps, log });
   registerVaultRoutes(router, deps);
   registerWorkRoutes(router, deps);
   registerSystemRoutes(router, deps);
@@ -102,7 +105,8 @@ export function createApp(deps: AppDeps) {
         const fwdDav = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
         return await dav(raw, res, url, (config.trustProxy && fwdDav ? fwdDav : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null);
       }
-      if (url.pathname === '/mcp') {
+      // externer KI-Zugang (MCP) nur, wenn die Installation ihn ausdrücklich einschaltet (CMX_MCP_EXTERNAL=1)
+      if (url.pathname === '/mcp' && config.mcpExternal) {
         const fwdMcp = String(raw.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();
         return await mcp(raw, res, (config.trustProxy && fwdMcp ? fwdMcp : raw.socket.remoteAddress ?? null)?.replace(/^::ffff:/, '') ?? null);
       }

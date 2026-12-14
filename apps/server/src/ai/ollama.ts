@@ -1,6 +1,7 @@
 /**
  * 1.14 Einziger Modelltransport zu Ollama (wie Altversion platform_assistant.Ollama): nur /api/tags und /api/chat,
- * keine Downloads, keine Werkzeuge, keine Weiterleitungen, begrenzte Anfrage-/Antwortgrössen und Zeitbudget.
+ * keine Downloads, keine Weiterleitungen, begrenzte Anfrage-/Antwortgrössen und Zeitbudget. Werkzeuge nur für den
+ * KI-Assistenten (ollamaToolChat): CMX führt sie selbst aus, das Modell schlägt sie nur vor.
  * Vor jeder Auswertung wird geprüft, dass das freigegebene Modell mit dem freigegebenen Digest vorhanden ist.
  */
 import { AI_ANSWER_SCHEMA } from '@cmx/contracts';
@@ -11,11 +12,11 @@ const MAX_RESPONSE = 256 * 1024;
 
 export class AiError extends Error {}
 
-async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: unknown, deadline: number): Promise<Record<string, unknown>> {
+async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: unknown, deadline: number, maxRequest = MAX_REQUEST): Promise<Record<string, unknown>> {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
   const payload = body === undefined ? undefined : JSON.stringify(body);
-  if (payload && Buffer.byteLength(payload) > MAX_REQUEST) throw new AiError('Die Quellen sind zu umfangreich für die KI.');
+  if (payload && Buffer.byteLength(payload) > maxRequest) throw new AiError('Die Quellen sind zu umfangreich für die KI.');
   const headers: Record<string, string> = { accept: 'application/json' };
   if (payload) headers['content-type'] = 'application/json';
   if (cfg.token && cfg.url.startsWith('https://')) headers.authorization = `Bearer ${cfg.token}`;
@@ -76,4 +77,46 @@ export async function ollamaChat(cfg: AiServerConfig, messages: { role: string; 
   const msg = r.message as { content?: unknown } | undefined;
   if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
   return msg.content;
+}
+
+/* ------------------------------------------------------------------ KI-Assistent */
+
+const MAX_TOOL_REQUEST = 192 * 1024;
+
+export interface OllamaToolDef {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+export interface OllamaToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+export interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  tool_calls?: { function: { name: string; arguments: Record<string, unknown> } }[];
+  tool_name?: string;
+}
+
+/** Chat mit Werkzeugen (ohne Streaming): liefert Text und vorgeschlagene Werkzeugaufrufe (höchstens fünf). */
+export async function ollamaToolChat(cfg: AiServerConfig, messages: OllamaChatMessage[], tools: OllamaToolDef[], deadline: number): Promise<{ content: string; calls: OllamaToolCall[] }> {
+  const r = await call(cfg, '/api/chat', { model: cfg.model, messages, tools, stream: false, options: { temperature: 0.1, num_ctx: 16384 }, keep_alive: '10m' }, deadline, MAX_TOOL_REQUEST);
+  const msg = r.message as { content?: unknown; tool_calls?: unknown } | undefined;
+  if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
+  const calls: OllamaToolCall[] = [];
+  if (Array.isArray(msg.tool_calls))
+    for (const c of msg.tool_calls.slice(0, 5)) {
+      const fn = (c as { function?: { name?: unknown; arguments?: unknown } })?.function;
+      if (!fn || typeof fn.name !== 'string') continue;
+      let args: unknown = fn.arguments;
+      if (typeof args === 'string') {
+        try {
+          args = JSON.parse(args);
+        } catch {
+          args = {};
+        }
+      }
+      calls.push({ name: fn.name.slice(0, 80), arguments: args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {} });
+    }
+  return { content: msg.content.trim(), calls };
 }

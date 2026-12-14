@@ -211,6 +211,7 @@ describe('Modul „Websites“', () => {
 
   it('KI-Zugang (MCP): Website anlegen, Vorschau, Auslieferung nur mit Recht „deploy“ und Intent-Hash', async () => {
     const { s, c, server, f, fg, ring } = await setup();
+    s.config.mcpExternal = true;
     const key = async (scope: string) => ((await (await c.req('POST', '/api/v1/me/api-keys', { label: scope, scope, expiresInDays: null })).json()) as { token: string }).token;
     const mcp = async (token: string, name: string, args: Record<string, unknown>) => {
       const r = await fetch(`${s.url}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });

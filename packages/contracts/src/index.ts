@@ -38,6 +38,7 @@ export * from './ticket-mail';
 export * from './dashboard-info';
 export * from './geo';
 export * from './address-books';
+export * from './assistant';
 export * from './calendar-sync';
 export * from './meetings';
 export * from './ai';

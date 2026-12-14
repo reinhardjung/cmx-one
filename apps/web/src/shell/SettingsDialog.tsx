@@ -99,7 +99,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
       open={open}
       onClose={onClose}
       title={`Einstellungen · ${showAll ? MODULES[0]!.label : mod.label}`}
-      size="cover"
+      size="half"
       testId="settings-dialog"
       footer={
         active === 'general' ? (

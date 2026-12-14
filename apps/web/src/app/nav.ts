@@ -1,6 +1,9 @@
 import type { ModuleKey } from '@cmx/contracts';
 import {
   Activity,
+  Cctv,
+  Laptop,
+  Terminal,
   RefreshCw,
   ShieldCheck,
   Siren,
@@ -30,6 +33,7 @@ import {
   Server,
   ServerCog,
   ShoppingCart,
+  Sparkles,
   Ticket,
   Users,
   Video,
@@ -73,6 +77,8 @@ const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, 
 
 export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
+  // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
+  { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
   { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files] },
   {
     key: 'projects',
@@ -155,7 +161,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
-  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [{ key: 'websites', label: 'Websites', icon: Globe, path: 'websites', perm: 'instances' }, dash, contacts, articles, servers, instances] },
+  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, contacts, articles, servers, instances] },
   // Bereich Monitoring (13.12.2026): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
   {
     key: 'monitoring',
@@ -170,6 +176,12 @@ export const MODULES: ModuleDef[] = [
       { key: 'mon-wazuh', label: 'Wazuh', icon: ShieldCheck, path: 'monitoring/wazuh', perm: 'servers' },
       { key: 'mon-patchmon', label: 'PatchMon', icon: RefreshCw, path: 'monitoring/patchmon', perm: 'servers' },
       { key: 'mon-backup', label: 'Kopia', icon: Archive, path: 'monitoring/backup', perm: 'servers' },
+      { key: 'mon-fleet', label: 'FleetDM', icon: Laptop, path: 'monitoring/fleet', perm: 'servers' },
+      { key: 'mon-frigate', label: 'Frigate', icon: Cctv, path: 'monitoring/frigate', perm: 'servers' },
+      { key: 'mon-display', label: 'ScreenTinker', icon: Monitor, path: 'monitoring/display', perm: 'servers' },
+      { key: 'mon-mail', label: 'Stalwart', icon: Mail, path: 'monitoring/mail', perm: 'servers' },
+      { key: 'mon-meet', label: 'MiroTalk', icon: Video, path: 'monitoring/meet', perm: 'servers' },
+      { key: 'mon-terminal', label: 'Termix', icon: Terminal, path: 'monitoring/terminal', perm: 'servers' },
       { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers' },
     ],
   },
@@ -217,6 +229,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Letzte Ereignisse mit Vorschaubild – Wiedergabe in Frigate.' },
   monitoring: { title: 'Monitoring', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
   displays: { title: 'Displays', subtitle: 'Deine Bildschirme auf einen Blick – Inhalte und Zeitpläne in ScreenTinker.' },
+  assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
   'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },
   meetings: { title: 'Videokonferenzen', subtitle: 'Videokonferenzen planen, durchführen und Gäste einladen (MiroTalk).' },

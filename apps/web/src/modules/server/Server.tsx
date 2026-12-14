@@ -1,12 +1,16 @@
-import { WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, parsePublicSshKey, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
+  ActionMenu,
+  Boxes,
+  Play,
+  Server as ServerIcon,
   Button,
   Copy,
   Dialog,
   EditorHeader,
   ErrorState,
   Eye,
-  FileDrop,
+  FileDropArea,
   ForbiddenState,
   FormGrid,
   LoadingState,
@@ -26,18 +30,17 @@ import {
   type ColumnDef,
   type Tone,
 } from '@cmx/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
-import { href, navigate, useRoute } from '../../app/router';
+import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, UserField } from '../shared/fields';
 import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { AiCard } from '../shared/AiCard';
-import { ExecutionsCard, SshButton } from './Terminal';
-import { PlatformSection } from './Platform';
+import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
@@ -239,7 +242,7 @@ export function InstancesList() {
 }
 
 export function InstanceEditor({ id }: { id: string }) {
-  const { api, session } = useApp();
+  const { api, session, lookups } = useApp();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'server';
@@ -250,7 +253,26 @@ export function InstanceEditor({ id }: { id: string }) {
   const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   const ro = !can('instances.write');
   const [runs, setRuns] = useState(0);
+  // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
+  const [siteType, setSiteType] = useState<SiteType>('static');
+  const [createKey] = useState(() => crypto.randomUUID());
+  const [creatingSite, setCreatingSite] = useState(false);
   const back = () => navigate(href('instances', mod));
+  const createWebsite = async () => {
+    const x = ed.draft;
+    setCreatingSite(true);
+    try {
+      const w = await api.websites.create({ name: x.name, domain: x.domain, contactId: x.contactId, serverId: x.serverId, siteType }, createKey);
+      if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
+      else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
+      leaveGuard.markSaved();
+      navigate(href(`instances/${w.instanceId}`, mod), { replace: true });
+    } catch (e) {
+      notify.error('Website nicht angelegt', errorMessage(e));
+    } finally {
+      setCreatingSite(false);
+    }
+  };
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diese Instanz" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -268,10 +290,11 @@ export function InstanceEditor({ id }: { id: string }) {
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
         onSave={ro ? undefined : async () => {
+          if (ed.isNew && ed.draft.application === WEBSITE_APPLICATION) return void createWebsite();
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`instances/${s.id}`, mod), { replace: true });
         }}
-        saving={ed.saving}
+        saving={ed.saving || creatingSite}
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
@@ -280,7 +303,18 @@ export function InstanceEditor({ id }: { id: string }) {
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
               <SelectField label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
-              <TextField label="Instanztyp" value={d.application} onChange={(v) => set({ application: v })} disabled={ro} />
+              {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
+              <SelectField
+                label="Instanztyp"
+                value={d.application || null}
+                onChange={(v) => set({ application: v ?? '' })}
+                options={[
+                  ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
+                  ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
+                ]}
+                isDisabled={ro}
+                data-testid="field-application"
+              />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
               <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
               <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
@@ -291,6 +325,24 @@ export function InstanceEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
+          {ed.isNew && d.application === WEBSITE_APPLICATION ? (
+            <SectionCard title="Website">
+              <FormGrid cols={2}>
+                <SelectField
+                  label="Art"
+                  required
+                  value={siteType}
+                  onChange={(v) => v && setSiteType(v)}
+                  options={(Object.keys(SITE_TYPE_TEXT) as SiteType[]).map((k) => ({ value: k, label: SITE_TYPE_TEXT[k] }))}
+                  isDisabled={ro}
+                  data-testid="website-new-type"
+                />
+              </FormGrid>
+              <p className="mt-3 text-xs text-[var(--muted)]">
+                Beim Speichern wird zusätzlich das Repo aus der Starter-Vorlage in Forgejo angelegt (Name, Domain, Kunde und Server werden übernommen). „Statisch“ liefert Caddy direkt aus, „Mit Server“ läuft als rootless Podman-Dienst. Weitere Felder danach ergänzen.
+              </p>
+            </SectionCard>
+          ) : null}
           {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>
@@ -307,6 +359,41 @@ export function InstanceEditor({ id }: { id: string }) {
   );
 }
 
+interface RunTarget {
+  id: string;
+  name: string;
+  kind: 'server' | 'instance';
+}
+
+/** Spalte „Ausführen“: passende Server/Instanzen zur Auswahl, danach Freigabe und Ausführung über Termix */
+function SnippetRunCell({ snippet, targets }: { snippet: Snippet; targets: RunTarget[] }) {
+  const [sel, setSel] = useState<RunTarget | null>(null);
+  if (!snippetExecutable(snippet.content)) return <span className="text-xs text-[var(--muted)]">—</span>;
+  const list = snippet.targetId
+    ? targets.filter((t) => t.id === snippet.targetId)
+    : targets.filter((t) => snippet.scope === 'general' || t.kind === snippet.scope);
+  return (
+    <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+      <ActionMenu
+        label={`${snippet.name} ausführen auf …`}
+        testId="snippet-run"
+        triggerClassName="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--default)]"
+        trigger={
+          <>
+            <Play size={13} aria-hidden /> Ausführen
+          </>
+        }
+        actions={
+          list.length
+            ? list.map((t) => ({ key: `${t.kind}:${t.id}`, label: `${t.name} · ${t.kind === 'server' ? 'Server' : 'Instanz'}`, icon: t.kind === 'server' ? ServerIcon : Boxes, onAction: () => setSel(t) }))
+            : [{ key: 'none', label: 'Kein passender Server / keine Instanz', isDisabled: true, onAction: () => undefined }]
+        }
+      />
+      {sel ? <SshButton key={`${sel.kind}:${sel.id}`} kind={sel.kind} id={sel.id} name={sel.name} hideTrigger autoRun={snippet} onDone={() => setSel(null)} /> : null}
+    </span>
+  );
+}
+
 const SCOPES: { value: SnippetScope; label: string }[] = [
   { value: 'general', label: 'Allgemein' },
   { value: 'server', label: 'Server' },
@@ -317,15 +404,21 @@ export function SnippetsList() {
   const { api } = useApp();
   const [edit, setEdit] = useState<Snippet | 'new' | null>(null);
   const [k, setK] = useState(0);
-  const [targets, setTargets] = useState<{ id: string; name: string }[]>([]);
+  const [targets, setTargets] = useState<RunTarget[]>([]);
+  const runAllowed = useTerminalAllowed();
   useEffect(() => {
-    Promise.all([api.servers.list({ page: 1, pageSize: 500 }), api.instances.list({ page: 1, pageSize: 500 })]).then(([s, i]) => setTargets([...s.items, ...i.items]), () => undefined);
+    Promise.all([api.servers.list({ page: 1, pageSize: 500 }), api.instances.list({ page: 1, pageSize: 500 })]).then(
+      ([s, i]) => setTargets([...s.items.map((x) => ({ id: x.id, name: x.name, kind: 'server' as const })), ...i.items.map((x) => ({ id: x.id, name: x.name, kind: 'instance' as const }))]),
+      () => undefined,
+    );
   }, [api]);
   const columns: ColumnDef<Snippet>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SCOPES.find((x) => x.value === s.scope)?.label },
     { key: 'target', label: 'Zuordnung', width: 180, render: (s) => (s.targetId ? targets.find((t) => t.id === s.targetId)?.name ?? '' : 'Alle Server') },
     { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs">{s.content}</code> },
+    // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
+    ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),
   ];
   return (
     <>
@@ -442,23 +535,43 @@ export function SshKeysPage() {
   };
   // G32: Schlüssel nicht doppelt – die Liste darunter zeigt sie; Übersicht nur mit dem Bestand
   const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: setView }).filter((t) => t.key === 'count'));
+  // Entscheid 14.12.2026: keine eigene Ablagefläche – die ganze Seite nimmt .pub-Dateien per Drag & Drop an, „+“ öffnet die Auswahl.
+  // „Verbundene Dienste“ gehört nicht hierher (Zustand der Dienste steht im Monitoring).
+  const pickRef = useRef<HTMLInputElement>(null);
+  const write = can('sshkeys.write');
   return (
-    <div data-testid="page-keys">
-      <PageHeader title="SSH-Schlüssel" subtitle="Deine Public SSH Keys hochladen und bei Deinen Servern zuordnen." iconSlot={keysOverview.menu} />
-      {keysOverview.view}
-      <div className="cmx-card p-5 mb-4">
-        <div className="max-w-md">
-          <FileDrop accept=".pub,text/plain" onFiles={(f) => void upload(f)} isDisabled={!can('sshkeys.write')} compact hint="Öffentlichen Schlüssel (.pub) hier ablegen – private Schlüssel werden abgewiesen" />
-          {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-        </div>
+    <FileDropArea onFiles={(f) => void upload(f)} isDisabled={!write} hint="Öffentlichen Schlüssel (.pub) hier ablegen – private Schlüssel werden abgewiesen">
+      <div data-testid="page-keys">
+        <input
+          ref={pickRef}
+          type="file"
+          accept=".pub,text/plain"
+          multiple
+          className="sr-only"
+          aria-label="Öffentlichen Schlüssel auswählen"
+          data-testid="sshkey-input"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (picked.length) void upload(picked);
+          }}
+        />
+        <PageHeader
+          title="SSH-Schlüssel"
+          subtitle="Öffentliche Schlüssel (.pub) einfach auf die Liste ziehen oder mit „+“ auswählen – private Schlüssel werden abgewiesen."
+          iconSlot={keysOverview.menu}
+          onAdd={write ? () => pickRef.current?.click() : undefined}
+          addLabel="Öffentlichen Schlüssel hinzufügen"
+        />
+        {keysOverview.view}
+        {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
+        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+        <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg">
+          <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
+          <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />
+        </Dialog>
       </div>
-      <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
-      <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg">
-        <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
-        <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />
-      </Dialog>
-      <PlatformSection />
-    </div>
+    </FileDropArea>
   );
 }
 

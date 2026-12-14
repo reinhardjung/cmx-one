@@ -1,10 +1,11 @@
 import { forecastWindow, weatherKind, weatherText, type Weather, type WeatherKind } from '@cmx/contracts';
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudOff, CloudRain, CloudSnow, CloudSun, IconButton, Moon, Sun, X, cx, type LucideIcon } from '@cmx/core';
+import { Checkbox, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudOff, CloudRain, CloudSnow, CloudSun, IconButton, Moon, Sun, X, cx, type LucideIcon } from '@cmx/core';
 import { Popover } from '@heroui/react';
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
 
 const REFRESH_MS = 15 * 60_000;
+const SHOW_KEY = 'cmx.weather.show';
 
 const ICON: Record<WeatherKind, { day: LucideIcon; night: LucideIcon; tone: string }> = {
   clear: { day: Sun, night: Moon, tone: 'text-amber-500' },
@@ -32,6 +33,22 @@ export function HeaderWeather() {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
+  // Persönlich (dieser Browser): Wetter neben der Uhr ausblenden – dann bleibt nur ein kleines Symbol zum Wiedereinschalten
+  const [shown, setShown] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SHOW_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggleShown = (v: boolean) => {
+    setShown(v);
+    try {
+      localStorage.setItem(SHOW_KEY, v ? '1' : '0');
+    } catch {
+      /* ohne Speicher nur für diese Sitzung */
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -79,8 +96,8 @@ export function HeaderWeather() {
           title={`Wettervorhersage ${place || ''} öffnen · ${look.label}${w?.stale ? ' (letzte bekannte Werte)' : ''}`}
           data-testid="header-weather"
         >
-          <look.Icon size={14} className={look.tone} aria-hidden />
-          <span className="tabular-nums">{now ? temp(now.temperature) : '—°C'}</span>
+          <look.Icon size={14} className={shown ? look.tone : 'opacity-50'} aria-hidden />
+          {shown ? <span className="tabular-nums">{now ? temp(now.temperature) : '—°C'}</span> : null}
           {/* Ort nur im Tooltip und in der Vorhersage – die Modulspalte ist schmal (Entscheid 02.12.2026) */}
         </button>
       </Popover.Trigger>
@@ -167,6 +184,9 @@ export function HeaderWeather() {
               </table>
             </div>
           )}
+          <div className="px-4 py-2 border-t border-[var(--border)]">
+            <Checkbox label="Wetter neben der Uhr anzeigen" checked={shown} onChange={toggleShown} data-testid="weather-show" />
+          </div>
           <p className="px-4 py-2 text-xs text-[var(--muted)] border-t border-[var(--border)]">
             {w?.stale ? 'Letzte bekannte Werte · ' : ''}Wetterdaten:{' '}
             <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" className="text-[var(--accent)]">

@@ -36,6 +36,8 @@ export interface ServerConfig {
   serviceLinks: Partial<Record<IntegrationServiceKey, string>>;
   /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
   ai: AiServerConfig | null;
+  /** externer KI-Zugang (MCP unter /mcp) für fremde Clients; Standard aus – Hauptclient ist die lokale KI (CMX_MCP_EXTERNAL) */
+  mcpExternal: boolean;
   /** 6.4 Texterkennung (Poppler/Tesseract im App-Abbild) */
   ocr: OcrConfig;
   /** 8.5 SMSly-API (Vorgabe https://app.smsly.ch/api/v1; http nur ausserhalb Produktion, z. B. Testersatz) */
@@ -321,6 +323,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     ai,
+    mcpExternal: ['1', 'true', 'yes'].includes((e.CMX_MCP_EXTERNAL ?? '').trim().toLowerCase()),
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,
     termix: loadTermixConfig(e),

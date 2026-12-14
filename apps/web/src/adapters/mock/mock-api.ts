@@ -57,6 +57,9 @@ import {
   simulatedInterpretation,
   textSimilarity,
   type AiAnalysis,
+  type AssistantChat,
+  type AssistantMessage,
+  ASSISTANT_LIMITS,
   type AiSource,
   type AiTask,
   DEFAULT_MAP_SETTINGS,
@@ -1714,6 +1717,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, sv.notes].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
   }
   /** simulierte Laufzeit: bei der ersten Abfrage nach dem Start abgeschlossen (unabhängig von der Uhr) */
+  function mockChat(id: Id) {
+    const c = (db.state.assistantChats ?? []).find((x) => x.id === id && x.userId === user().id);
+    if (!c) throw new ApiError('not_found', 'Gespräch nicht gefunden.');
+    return c;
+  }
+  const mockChatOut = (c: AssistantChat & { userId: Id }): AssistantChat => {
+    const { userId: _u, ...out } = c;
+    return structuredClone(out);
+  };
+
   function mockAiFinish(a: AiAnalysis) {
     if (a.state !== 'running') return;
     a.state = 'succeeded';
@@ -3719,6 +3732,71 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* 1.14 KI-Auswertung: deterministische Beispielauswertung statt Modell (deutlich als simuliert gekennzeichnet) */
+    assistant: {
+      async list() {
+        await gate(null, 'read');
+        return (db.state.assistantChats ?? [])
+          .filter((c) => c.userId === user().id)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .map(({ id, title, state, updatedAt }) => ({ id, title, state, updatedAt }));
+      },
+      async get(id) {
+        await gate(null, 'read');
+        return mockChatOut(mockChat(id));
+      },
+      async send(text, chatId) {
+        await gate(null, 'read');
+        const t = text.trim();
+        if (!t || t.length > ASSISTANT_LIMITS.textMax) throw new ApiError('validation', `Bitte eine Nachricht mit höchstens ${ASSISTANT_LIMITS.textMax} Zeichen eingeben.`);
+        const list = (db.state.assistantChats ??= []);
+        let c = chatId ? mockChat(chatId) : null;
+        if (!c) {
+          c = { id: uuid(), title: t.replace(/\s+/g, ' ').slice(0, 80), state: 'idle', updatedAt: now(), model: 'qwen2.5:1.5b', error: '', messages: [], userId: user().id };
+          list.push(c);
+        }
+        for (const m of c.messages) if (m.actionState === 'pending') Object.assign(m, { actionState: 'rejected', content: 'Übergangen (neue Nachricht).', decidedBy: user().displayName, decidedAt: now() });
+        const msg = (role: AssistantMessage['role'], content: string, extra: Partial<AssistantMessage> = {}): AssistantMessage => ({ id: uuid(), role, content, toolName: null, toolTitle: null, toolArgs: null, actionState: null, decidedBy: null, decidedAt: null, createdAt: now(), ...extra });
+        c.messages.push(msg('user', t));
+        // simulierte Qwen-Antwort: nachschlagen, bei Rechnungen einen Vorschlag zur Freigabe
+        const contacts = db.state.collections.contacts.filter((x) => !x.deletedAt);
+        c.messages.push(msg('tool', JSON.stringify({ total: contacts.length }), { toolName: 'list_records', toolTitle: 'Datensätze suchen', toolArgs: JSON.stringify({ resource: 'contacts', search: t.slice(0, 30) }) }));
+        if (/rechnung|offerte|ticket|aufgabe/i.test(t)) {
+          const kind = /rechnung/i.test(t) ? 'receipts' : /offerte/i.test(t) ? 'receipts' : /ticket/i.test(t) ? 'tickets' : 'tasks';
+          c.messages.push(msg('assistant', 'Ich habe einen Entwurf vorbereitet. Bitte prüfen und freigeben.'));
+          c.messages.push(msg('action', '', { toolName: 'create_record', toolTitle: 'Datensatz anlegen', toolArgs: JSON.stringify({ resource: kind, data: { status: 'draft', title: t.slice(0, 60) } }), actionState: 'pending' }));
+          c.state = 'waiting';
+        } else {
+          c.messages.push(msg('assistant', `Simulierte KI: In CMX One sind ${contacts.length} Kontakte erfasst. Im echten Betrieb antwortet hier das Qwen-Modell deiner Installation.`));
+          c.state = 'idle';
+        }
+        c.updatedAt = now();
+        db.persist();
+        return mockChatOut(c);
+      },
+      async approve(chatId, messageId) {
+        await gate(null, 'write');
+        const c = mockChat(chatId);
+        const m = c.messages.find((x) => x.id === messageId && x.actionState === 'pending');
+        if (!m) throw new ApiError('conflict', 'Dieser Vorschlag wurde bereits entschieden.');
+        Object.assign(m, { actionState: 'approved', content: JSON.stringify({ ok: true, simulated: true }), decidedBy: user().displayName, decidedAt: now() });
+        c.messages.push({ id: uuid(), role: 'assistant', content: 'Erledigt (simuliert). Der Entwurf liegt bereit.', toolName: null, toolTitle: null, toolArgs: null, actionState: null, decidedBy: null, decidedAt: null, createdAt: now() });
+        c.state = 'idle';
+        c.updatedAt = now();
+        db.persist();
+        return mockChatOut(c);
+      },
+      async reject(chatId, messageId) {
+        await gate(null, 'read');
+        const c = mockChat(chatId);
+        const m = c.messages.find((x) => x.id === messageId && x.actionState === 'pending');
+        if (!m) throw new ApiError('conflict', 'Dieser Vorschlag wurde bereits entschieden.');
+        Object.assign(m, { actionState: 'rejected', content: 'Abgelehnt.', decidedBy: user().displayName, decidedAt: now() });
+        c.state = 'idle';
+        c.updatedAt = now();
+        db.persist();
+        return mockChatOut(c);
+      },
+    },
     ai: {
       async config() {
         await gate(null, 'read');

@@ -75,6 +75,7 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['inventory.manufacturer', ['Lenovo', 'Dell', 'Apple', 'Ubiquiti']],
   ['inventory.condition', ['Neu', 'Gut', 'Gebraucht', 'Reparaturbedürftig']],
   ['inventory.os', ['Ubuntu 24.04 LTS', 'Windows 11', 'macOS']],
+  ['instance.type', ['WordPress', 'Astro']],
   ['inventory.location', ['Büro Zürich', 'Lager', 'Rechenzentrum']],
   ['file.tag', ['Foto', 'Entwurf', 'Projekt', 'Vertrag']],
   ['project.group', ['Kundenprojekte', 'Intern']],

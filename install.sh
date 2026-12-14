@@ -631,6 +631,8 @@ if [[ "$YES" != "1" && ! -f secrets/.instance_key_saved ]]; then
   touch secrets/.instance_key_saved
 fi
 
+echo; ./cmx.sh doctor || warn "Offene Punkte oben mit → abarbeiten, dann: $DIR/deploy/cmx.sh doctor"
+echo
 box "●  CMX One ist bereit" "" \
   "App          https://$domain" \
   "Anmeldung    https://$login" \

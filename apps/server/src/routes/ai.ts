@@ -6,6 +6,7 @@
 import { AI_TASK_LABEL, AI_TASK_MODULE, AI_TASKS, aiFitFacts, aiMessages, ApiError, parseAiAnswer, type AiAnalysis, type AiTask } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { AiError, ollamaChat, ollamaCheck } from '../ai/ollama';
+import { aiQueue } from '../ai/queue';
 import { collectSources } from '../ai/sources';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -71,9 +72,6 @@ async function dto(q: Queryable, actor: Actor, row: Record<string, unknown>): Pr
 
 /* ------------------------------------------------------------------ Ausführung */
 
-let chain: Promise<void> = Promise.resolve();
-let queued = 0;
-
 async function execute(db: Db, config: ServerConfig, id: string): Promise<void> {
   const row = (await db.query("SELECT * FROM ai_analysis WHERE id = $1 AND state = 'running'", [id])).rows[0];
   if (!row) return;
@@ -110,17 +108,11 @@ async function execute(db: Db, config: ServerConfig, id: string): Promise<void> 
 }
 
 function enqueue(db: Db, config: ServerConfig, id: string, log?: (m: string) => void): void {
-  queued++;
-  chain = chain
-    .then(() => execute(db, config, id))
-    .catch((e) => log?.(`KI-Auswertung ${id}: ${(e as Error).message}`))
-    .finally(() => {
-      queued--;
-    });
+  aiQueue.add(() => execute(db, config, id), (e) => log?.(`KI-Auswertung ${id}: ${(e as Error).message}`));
 }
 
 /** nur Tests: auf alle laufenden Auswertungen warten */
-export const aiIdle = () => chain;
+export const aiIdle = () => aiQueue.idle();
 
 /* ------------------------------------------------------------------ Routen */
 
@@ -148,7 +140,7 @@ export function registerAiRoutes(r: Router, { db, config, log }: AppDeps): void 
       await expire(tx, actor.user.id);
       const running = Number((await tx.query("SELECT count(*) FROM ai_analysis WHERE user_id = $1 AND state = 'running'", [actor.user.id])).rows[0].count);
       if (running >= aiLimits.perUser) throw new ApiError('conflict', 'Es laufen bereits zwei KI-Auswertungen. Bitte warten, bis eine abgeschlossen ist.');
-      if (queued >= aiLimits.queue) throw new ApiError('unavailable', 'Die KI ist ausgelastet. Bitte später erneut versuchen.');
+      if (aiQueue.size() >= aiLimits.queue) throw new ApiError('unavailable', 'Die KI ist ausgelastet. Bitte später erneut versuchen.');
       const set = await collectSources(tx, task, targetId, actor);
       const { facts, skipped } = aiFitFacts(set.sources);
       if (!facts.length) throw new ApiError('validation', skipped ? 'Die Quellen enthalten Zugangsdaten und werden der KI nicht vorgelegt.' : 'Keine geeigneten Quellen für die KI vorhanden.');

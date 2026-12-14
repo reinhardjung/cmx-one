@@ -47,6 +47,8 @@ export const LOOKUP_TYPES = {
   'project.status': 'Projektstatus',
   'project.taskStatus': 'Aufgabenstatus',
   'project.ticketStatus': 'Ticketstatus',
+  /** Instanztyp (z. B. WordPress, Astro) – Instanz speichert die Bezeichnung (Websites setzen „Astro“) */
+  'instance.type': 'Instanztypen',
 } as const;
 export type LookupType = keyof typeof LOOKUP_TYPES;
 

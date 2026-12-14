@@ -14,6 +14,7 @@ const GROUPS: { key: string; label: string; prefix: string; countries?: CountryM
   { key: 'inventory', label: 'Inventar', prefix: 'inventory.' },
   { key: 'files', label: 'Dateien', prefix: 'file.' },
   { key: 'projects', label: 'Projekte', prefix: 'project.' },
+  { key: 'server', label: 'Server', prefix: 'instance.' },
 ];
 const TYPES = Object.keys(LOOKUP_TYPES) as LookupType[];
 /** Bereich der aktuellen Seite → Nachschlagetabellen dieses Bereichs */
@@ -34,6 +35,11 @@ const AREA_GROUP: Record<string, string> = {
   time: 'projects',
   tickets: 'projects',
   support: 'projects',
+  servers: 'server',
+  instances: 'server',
+  websites: 'server',
+  snippets: 'server',
+  keys: 'server',
 };
 const groupOfType = (t: LookupType) => GROUPS.find((g) => t.startsWith(g.prefix))!;
 const PAGE = 25;
