@@ -530,6 +530,7 @@ fetch() {  # fetch <pfad im Repository> <ziel> – Ordner aus dem Archiv der Ver
 fetch_all() { mkdir -p "$DIR"; fetch deploy "$DIR/deploy"; fetch assets/branding "$DIR/assets/branding"; echo "$version" > "$DIR/VERSION"; }
 spin "CMX One v$version herunterladen" fetch_all
 chmod 700 "$DIR/deploy"
+find "$DIR/deploy" -path "$DIR/deploy/secrets" -prune -o -type f -name '*.sh' -exec chmod 755 {} +
 ok "Version $version in $DIR"
 
 # ---------------------------------------------------------------------------------------------------------
