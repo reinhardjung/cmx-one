@@ -14,6 +14,8 @@ export interface ColumnDef<T> {
   /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer). */
   filter?: 'text' | 'date' | 'select' | 'none';
   filterOptions?: { value: string; label: string }[];
+  /** Beschriftung des leeren Filterwerts bei 'select' (Standard „Alle“). */
+  filterEmptyLabel?: string;
   sortable?: boolean;
   /** Primärspalte (fett, immer sichtbar, nicht ausblendbar). */
   primary?: boolean;
@@ -193,7 +195,7 @@ export function DataTable<T>({
                         onChange={(e) => setFilter(def.key, e.target.value)}
                         data-testid={`filter-${def.key}`}
                       >
-                        <option value="">Alle</option>
+                        <option value="">{def.filterEmptyLabel ?? 'Alle'}</option>
                         {(def.filterOptions ?? []).map((o) => (
                           <option key={o.value} value={o.value}>
                             {o.label}

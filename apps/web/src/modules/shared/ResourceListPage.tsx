@@ -1,7 +1,6 @@
 import type { AuditEntry, ExportScope, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
   Archive,
-  SelectField,
   Button,
   ColumnConfigDialog,
   Columns3,
@@ -144,39 +143,49 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const setView = (v: ListView) => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: v } });
   const [extraTick, setExtraTick] = useState(0);
   const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
-  const columnState: ColumnState[] = useMemo(() => mergeColumnState(p.columns, prefs.listColumns[p.listKey]), [p.columns, prefs.listColumns, p.listKey]);
 
   // Altversion: „Alle Bedingungen (UND)“ / „Mindestens eine Bedingung (ODER)“ für die Spaltenfilter; feste Filter bleiben UND
   const [filterMode, setFilterMode] = useState<'and' | 'or'>('and');
-  const activeFilterKeys = Object.entries(query.filters)
+  // Bestand (aktiv/archiviert/alle) als Spaltenfilter „Bestand“ in der Tabelle statt als eigene Auswahl über der Liste
+  const STOCK_KEY = '__stock';
+  const stockRaw = query.filters[STOCK_KEY];
+  const stock: 'active' | 'archived' | 'all' = stockRaw === 'archived' || stockRaw === 'all' ? stockRaw : 'active';
+  const { [STOCK_KEY]: _stockFilter, ...dataFilters } = query.filters;
+  void _stockFilter;
+  const activeFilterKeys = Object.entries(dataFilters)
     .filter(([k, v]) => v?.trim() && !(p.baseFilters && k in p.baseFilters))
     .map(([k]) => k);
-  // Original CMX One: Bestand „Aktive / Archivierte / Alle …“ als Auswahl über der Liste
-  const [stock, setStock] = useState<'active' | 'archived' | 'all'>('active');
   const listQuery = {
     page: query.page,
     pageSize: query.pageSize,
     sort: query.sort,
-    filters: { ...query.filters, ...(p.baseFilters ?? {}) },
+    filters: { ...dataFilters, ...(p.baseFilters ?? {}) },
     ...(stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
   };
-  const stockSelect = (label?: string) => (
-    <SelectField
-      label={label}
-      aria-label={label ? undefined : `${text.title}bestand`}
-      value={stock}
-      onChange={(v) => v && setStock(v)}
-      allowEmpty={false}
-      options={[
-        { value: 'active' as const, label: `Aktive ${text.title}` },
-        { value: 'archived' as const, label: `Archivierte ${text.title}` },
-        { value: 'all' as const, label: `Alle ${text.title}` },
-      ]}
-      className={label ? 'w-48' : 'w-52'}
-      data-testid="tb-stock"
-    />
+  const columns: ColumnDef<T>[] = useMemo(
+    () =>
+      p.noArchive || p.columns.some((c) => c.key === STOCK_KEY)
+        ? p.columns
+        : [
+            ...p.columns,
+            {
+              key: STOCK_KEY,
+              label: 'Bestand',
+              width: 130,
+              filter: 'select',
+              filterEmptyLabel: 'Aktiv',
+              filterOptions: [
+                { value: 'archived', label: 'Archiviert' },
+                { value: 'all', label: 'Alle' },
+              ],
+              sortable: false,
+              render: (r: T) => ((r as { archived?: boolean }).archived ? <span className="text-[var(--muted)]">Archiviert</span> : <span className="text-[var(--muted)]">Aktiv</span>),
+            },
+          ],
+    [p.columns, p.noArchive],
   );
+  const columnState: ColumnState[] = useMemo(() => mergeColumnState(columns, prefs.listColumns[p.listKey]), [columns, prefs.listColumns, p.listKey]);
   const svc = p.service as ResourceService<T, unknown>;
   const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
   const write = can(`${p.perm}.write`);
@@ -262,10 +271,9 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       <div className="min-w-0">
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
-          {p.toolbarStart || p.stockLabel ? (
+          {p.toolbarStart ? (
             <div className="mr-auto flex flex-wrap items-end gap-3">
               {p.toolbarStart}
-              {p.stockLabel && !p.noArchive ? stockSelect(p.stockLabel) : null}
             </div>
           ) : null}
           {p.hideHeader && p.onNew && write && !registerNew ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
@@ -281,7 +289,6 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             </Button>
           ) : null}
           {p.toolbarEnd}
-          {p.noArchive || p.stockLabel ? null : stockSelect()}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}
@@ -350,7 +357,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         rowMuted={(r) => !!(r as unknown as { archived?: boolean }).archived}
         listKey={p.listKey}
         caption={text.title}
-        columns={p.columns}
+        columns={columns}
         columnState={columnState}
         rows={data.items}
         total={data.total}
@@ -382,7 +389,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       </div>
       {p.asideEnd ?? null}
       </div>
-      <ColumnConfigDialog open={colsOpen} onClose={() => setColsOpen(false)} columns={p.columns} state={columnState} onSave={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })} />
+      <ColumnConfigDialog open={colsOpen} onClose={() => setColsOpen(false)} columns={columns} state={columnState} onSave={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })} />
       <ConfirmDialog
         open={!!confirm}
         title={p.permanentDelete ? 'Endgültig löschen?' : 'In den Papierkorb verschieben?'}

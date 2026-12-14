@@ -112,13 +112,13 @@ const Header = ({ title, subtitle, simulated, actions }: { title: string; subtit
     title={title}
     subtitle={subtitle}
     iconSlot={<DashboardSettingsButton rootId="monitoring" />}
-    badge={
+    badge={simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : undefined}
+    actions={
       <>
+        {actions}
         <DashboardLockButton />
-        {simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : null}
       </>
     }
-    actions={actions}
   />
 );
 
@@ -143,7 +143,9 @@ export function MonitorDashboard() {
           <LoadingState rows={6} />
         ) : (
           <>
-            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-5" data-testid="monitor-tiles">
+            {/* Kennzahl(en), Gesamtlage und Aufmerksamkeit nebeneinander in einer Zeile */}
+            <div className="grid gap-5 mb-5 lg:grid-cols-[minmax(200px,0.8fr)_minmax(0,1.4fr)_minmax(0,1.2fr)]">
+            <div className="grid gap-4 content-start" data-testid="monitor-tiles">
               {main.map((t) => (
                 <Metric
                   key={t.key}
@@ -157,7 +159,6 @@ export function MonitorDashboard() {
                 />
               ))}
             </div>
-            <div className="grid gap-5 lg:grid-cols-2 mb-5">
               <Panel id="health" title="Gesamtlage" description={`${active.length} eingerichtete Dienste · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
                 <HealthChart tiles={active} />
               </Panel>
@@ -180,9 +181,14 @@ export function MonitorDashboard() {
               </Panel>
             </div>
             <Panel id="others" title="Weitere Dienste" description="Erreichbarkeit der übrigen eingebundenen Dienste." className="mb-5">
-              <div className="grid gap-x-8 sm:grid-cols-2 divide-y sm:divide-y-0 divide-[var(--border)]">
-                {others.map((t) => (
-                  <div key={t.key} className="flex items-center gap-3 py-3 border-b border-[var(--border)] min-w-0" data-testid={`monitor-tile-${t.key}`}>
+              <div className="grid gap-x-8 sm:grid-cols-2">
+                {others.map((t, i) => (
+                  // Trennlinie nur zwischen Einträgen: letzter Eintrag ohne Linie, bei 2 Spalten auch der unterste der anderen Spalte
+                  <div
+                    key={t.key}
+                    className={`flex items-center gap-3 py-3 min-w-0 ${i === others.length - 1 ? '' : i === others.length - 2 ? 'border-b border-[var(--border)] sm:border-b-0' : 'border-b border-[var(--border)]'}`}
+                    data-testid={`monitor-tile-${t.key}`}
+                  >
                     <span className={`size-[7px] rounded-full shrink-0 ${DOT[T[t.health]]}`} aria-hidden />
                     <span className="min-w-0 flex-1">
                       <strong className="block text-xs font-semibold">{t.name}</strong>

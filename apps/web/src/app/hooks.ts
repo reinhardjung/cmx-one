@@ -1,3 +1,4 @@
+import { leaveGuard } from './router';
 import { isApiError, type ListQuery, type ListResult, type ResourceService } from '@cmx/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tileLabel } from '../modules/dashboard/registry';
@@ -69,6 +70,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 
 /** Warnung bei ungespeicherten Änderungen beim Verlassen der Seite. */
 export function useUnsavedGuard(dirty: boolean) {
+  useEffect(() => (dirty ? leaveGuard.acquire() : undefined), [dirty]);
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => {
@@ -98,8 +100,10 @@ export function downloadText(fileName: string, content: string, mime = 'text/csv
  */
 export function useDraftBaseline<T>(draft: T) {
   const [base, setBase] = useState<string | null>(null);
-  const mark = useCallback((v: T) => setBase(JSON.stringify(v)), []);
-  return { dirty: base !== null && JSON.stringify(draft) !== base, mark };
+  const mark = useCallback((v: T) => (setBase(JSON.stringify(v)), leaveGuard.markSaved()), []);
+  const dirty = base !== null && JSON.stringify(draft) !== base;
+  useUnsavedGuard(dirty);
+  return { dirty, mark };
 }
 
 export interface DashboardTile {

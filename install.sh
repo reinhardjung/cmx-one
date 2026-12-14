@@ -49,6 +49,7 @@ cursor_on() { [[ $FANCY == 1 ]] && printf '\e[?25h' || true; }
 trap cursor_on EXIT
 
 banner() {
+  [[ -t 1 ]] && printf '\e[H\e[2J\e[3J'   # Bildschirm leeren (inkl. Scrollback), damit die Installation sauber beginnt
   if [[ $FANCY != 1 ]]; then echo "CMX One – Installation"; return; fi
   local g=(51 45 39 99 135 171 205) i=0 l
   echo
@@ -71,7 +72,7 @@ step() {
   for ((i = 1; i <= n; i++)); do
     if ((i < cur)); then bar+="${green}●${off} "; elif ((i == cur)); then bar+="${yellow}◉${off} "; else bar+="${grey}·${off} "; fi
   done
-  echo
+  echo; echo
   printf '  %s %s%02d/%02d%s\n' "$bar" "$grey" "$cur" "$n" "$off"
   printf '  %s▍%s %s%s%s\n' "$violet" "$off" "$bold" "$t" "$off"
 }
@@ -215,7 +216,7 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
   read_keyfile() {  # read_keyfile [vorgabe] → key_file ('' = Standard, sonst Pfad auf dem Rechner des Partners)
     local def="${1:-}" v
     while :; do
-      tty_read v "    ${cyan}?${off} Dateiname deines privaten Schlüssels auf deinem Rechner ${grey}[${def:-leer = Standard id_ed25519}]${off}: "
+      tty_read v "    ${cyan}?${off} Wie heisst die Datei deines privaten Schlüssels? ${grey}(Name des .pub ohne Endung, z. B. cmx-one · nachsehen: ls ~/.ssh)${off} ${grey}[${def:-leer = id_ed25519}]${off}: "
       v="${v:-$def}"; v="${v%.pub}"
       if [[ -z "$v" ]]; then key_file=''; return 0; fi
       if [[ "$v" =~ ^[A-Za-z0-9._@~/+-]{1,200}$ ]]; then
@@ -307,13 +308,18 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     show_login() {
       local alias; alias="$(hostname -s 2>/dev/null || echo cmx)"
       box "ssh ${key_file:+-i $key_file }$boot_user@$ip"
-      note "${grey}Dauerhaft bequemer – in ~/.ssh/config auf deinem Rechner eintragen, danach reicht »ssh $alias«:${off}"
-      note ""
-      note "  Host $alias"
-      note "    HostName $ip"
-      note "    User $boot_user"
-      if [[ -n "$key_file" ]]; then note "    IdentityFile $key_file"; note "    IdentitiesOnly yes"; fi
-      note ""
+      note "${grey}Dauerhaft bequemer – diesen Block komplett kopieren und auf deinem Rechner ins Terminal einfügen,${off}"
+      note "${grey}danach reicht »ssh $alias«:${off}"
+      echo
+      # Ohne Rahmen/Einrückung, damit Copy & Paste 1:1 funktioniert
+      echo "cat >> ~/.ssh/config <<'EOF'"
+      echo ""
+      echo "Host $alias"
+      echo "  HostName $ip"
+      echo "  User $boot_user"
+      if [[ -n "$key_file" ]]; then echo "  IdentityFile $key_file"; echo "  IdentitiesOnly yes"; fi
+      echo "EOF"
+      echo
     }
     show_login
     note "Danach geht es hier von selbst weiter. ${grey}[n] anderen Schlüssel eingeben · [q] abbrechen${off}"
@@ -397,8 +403,12 @@ if [[ $fresh -eq 1 ]]; then
     base="${CMX_DOMAIN#*.}"; warn "CMX_DOMAIN ist veraltet – verwende CMX_BASE_DOMAIN=$base (App: one.$base)."
   fi
   base="$(echo "${base:-}" | tr 'A-Z' 'a-z')"; base="${base#one.}"
+  # Vorgabe aus dem Hostnamen: cloudmeister.one → cloudmeister.one, srv1.cloudmeister.one → cloudmeister.one
+  host_def="$(hostnamectl --static 2>/dev/null || hostname)"; host_def="$(echo "$host_def" | tr 'A-Z' 'a-z')"; host_def="${host_def#one.}"
+  [[ "$host_def" == *.*.* ]] && host_def="${host_def#*.}"
+  valid_domain "$host_def" || host_def=""
   while ! valid_domain "${base:-}"; do
-    ask "Hauptdomain" ""; base="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; base="${base#one.}"
+    ask "Hauptdomain" "$host_def"; base="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; base="${base#one.}"
     valid_domain "$base" || { [[ "$YES" == "1" ]] && die "CMX_BASE_DOMAIN ungültig: $base"; warn "Ungültige Domain."; }
   done
   domain="one.$base"
@@ -548,7 +558,7 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_OPERATOR_EMAIL "$op"
   # öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…), siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md
   rec="${CMX_RECOVERY_RECIPIENTS:-}"
-  if [[ -z "$rec" && "$YES" != "1" ]]; then ask "Öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…, leer = Instanzschlüssel selbst sichern)" ""; rec="$REPLY"; fi
+  if [[ -z "$rec" && "$YES" != "1" ]]; then note "Optional: Hast du einen Betreiber-Schlüssel (age1…)? Damit wird der Instanzschlüssel automatisch verschlüsselt gesichert."; note "${grey}Keinen? Einfach Enter – der Instanzschlüssel wird dir am Schluss angezeigt, dann im Passwort-Manager sichern.${off}"; ask "Betreiber-Schlüssel (age1…, leer = selbst sichern)" ""; rec="$REPLY"; fi
   [[ -z "$rec" || "$rec" =~ ^(age1[0-9a-z]+[[:space:]]*)+$ ]] || { warn "Kein gültiger age-Schlüssel – wird nicht verwendet"; rec=""; }
   set_env .env CMX_RECOVERY_RECIPIENTS "\"$rec\""
   set_env .env CMX_OLLAMA 1
@@ -585,7 +595,22 @@ fi
 step "Dienste einrichten (Überwachung, Updates, Sicherheit, Video, Signage, Mail)"
 b="$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env)"
 note "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen (am einfachsten: ${bold}*.$b${off})."
-if [[ "$YES" != "1" ]] && confirm "DNS eingerichtet – Dienste jetzt installieren?"; then
+# DNS selbst prüfen statt nachzufragen: zeigen die Subdomains auf diesen Server, werden die Dienste ohne Rückfrage
+# eingerichtet (inkl. Termix-Anmeldung über Pocket ID). Sonst genaue Anleitung und erneut prüfen.
+svc_ip="$(curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+dns_ok() { local h; for h in uptime term meet beszel patch secure; do [[ "$(getent ahostsv4 "$h.$b" | awk 'NR==1{print $1}')" == "$svc_ip" ]] || return 1; done; }
+run_services=0
+if dns_ok; then
+  ok "Subdomains von $b zeigen auf diesen Server"; run_services=1
+elif [[ "$YES" != "1" ]]; then
+  warn "Die Subdomains von $b zeigen noch nicht auf $svc_ip."
+  note "Beim Domain-Anbieter eintragen:  ${bold}*.$b${off}  →  A  →  ${bold}$svc_ip${off}"
+  while confirm "Eingetragen – erneut prüfen? (nein = Dienste später einrichten)"; do
+    if dns_ok; then ok "DNS stimmt"; run_services=1; break; fi
+    warn "Noch nicht sichtbar – DNS braucht manchmal einige Minuten."
+  done
+fi
+if ((run_services)); then
   mark=$(wc -l <"$LOG")
   if SPIN_SOFT=1 spin "Zusatzdienste einrichten (dauert einige Minuten)" services/setup.sh; then svc_ok=1; else svc_ok=0; fi
   tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✓ //p' | while IFS= read -r l; do note "${green}✓${off} $l"; done

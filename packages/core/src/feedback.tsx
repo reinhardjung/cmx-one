@@ -15,7 +15,8 @@ export interface DialogProps {
   title: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'cover' | 'full';
+  /** half: halb so breit wie cover (max. 880 px), z. B. Nachschlagetabellen */
+  size?: 'sm' | 'md' | 'lg' | 'half' | 'cover' | 'full';
   description?: ReactNode;
   dismissable?: boolean;
   testId?: string;
@@ -31,8 +32,8 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
   return (
     <>
     <Modal.Backdrop isOpen={open} onOpenChange={(o) => !o && onClose()} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable}>
-      <Modal.Container size={size} scroll="inside">
-        <Modal.Dialog className="max-h-[90dvh]" data-testid={testId}>
+      <Modal.Container size={size === 'half' ? 'cover' : size} scroll="inside">
+        <Modal.Dialog className={size === 'half' ? 'max-h-[90dvh] w-full max-w-[880px] mx-auto' : 'max-h-[90dvh]'} data-testid={testId}>
           <Modal.CloseTrigger aria-label="Dialog schliessen" />
           <Modal.Header>
             <div className="flex items-center gap-2 pr-8">

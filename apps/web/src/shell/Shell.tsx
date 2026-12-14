@@ -1,3 +1,4 @@
+import { LeaveConfirmHost } from './LeaveConfirmHost';
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
 import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
@@ -370,6 +371,7 @@ export function Shell({ children }: { children: ReactNode }) {
     // Entscheid 07.12.2026: Kopf- und Fusszeile bleiben immer am Rand sichtbar – nur der Inhalt rollt.
     // relative + overflow-hidden: absolut positionierte Elemente im Inhalt (z. B. sr-only-Eingaben) verlängern nie die Seite.
     <div className="relative h-dvh overflow-hidden grid grid-rows-[64px_1fr] lg:grid-rows-[70px_1fr] lg:grid-cols-[72px_164px_1fr] bg-[var(--background)]">
+      <LeaveConfirmHost />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:p-2 focus:bg-[var(--surface)] rounded">
         Zum Inhalt springen
       </a>

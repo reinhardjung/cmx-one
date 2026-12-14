@@ -20,3 +20,6 @@ Prüfungen passend zur Änderung wählen, nicht pauschal alles. Im Abschlussberi
 ## Visuelle Referenzen
 
 Bei **neuen Modulen oder grösseren Umbauten** einer Ansicht die zugehörigen Bilder und Zustände anhand von `SCREENSHOT-INVENTORY.md` und `VISUAL-REFERENCE-GUIDE.md` analysieren; Kontakte sind die zentrale UI-/UX-Referenz. `SCREENSHOT-COVERAGE.md`, `DESIGN-DECISIONS.md` und `UI-UX-ACCEPTANCE-CRITERIA.md` beachten. Bei kleinen Änderungen nur die betroffene Ansicht und ihr Referenzbild ansehen. Die alten Bilder dienen der Orientierung, nicht der pixelgenauen Kopie.
+
+## Verbindliche UI-Regeln
+Vor jeder UI-Änderung die „Verbindlichen UI-Regeln“ in `DESIGN-DECISIONS.md` (Nr. 8 ff.) lesen und einhalten – in allen Modulen. Änderungen daran nur auf ausdrücklichen Wunsch des Inhabers.

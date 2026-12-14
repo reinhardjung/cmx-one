@@ -201,7 +201,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const title = `Nachschlagetabellen · ${group.label}`;
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} size="cover" testId="lookup-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
+    <Dialog open={open} onClose={onClose} title={title} size="half" testId="lookup-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
       <div className="min-w-0 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-[var(--muted)] flex-1">Nachschlagetabellen für {group.label}.</p>

@@ -1,5 +1,5 @@
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Button, DateField, IconButton, Plug, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, Upload, useFormat, X, type ColumnDef } from '@cmx/core';
+import { Button, DateField, IconButton, Plug, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef } from '@cmx/core';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -98,7 +98,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       ),
     },
   ];
-  // G22: Knopf „Hochladen“ statt grosser Ablagefläche; Ablegen funktioniert überall auf der Seite (Hinweis erst beim Darüberziehen)
+  // G22: „+“ oben öffnet die Dateiauswahl, keine grosse Ablagefläche; Ablegen funktioniert überall auf der Seite (Hinweis erst beim Darüberziehen)
   const pickRef = useRef<HTMLInputElement>(null);
   const openFolder = (id: string | null) => setFolder(id);
   return (
@@ -139,16 +139,9 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         // ältere Fassung aus der Liste (noch nicht neu geladen) überschreibt die gerade gespeicherte nicht
         onOpen={(f) => setDetail((d) => (d && d.id === f.id && d.version > f.version ? d : f))}
         onNew={canUpload ? () => pickRef.current?.click() : undefined}
-        toolbarStart={
-          canUpload ? (
-            <Button variant="primary" size="sm" icon={Upload} onPress={() => pickRef.current?.click()} data-testid="files-upload">
-              Hochladen
-            </Button>
-          ) : undefined
-        }
         toolbarEnd={<IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />}
         emptyTitle="Noch keine Einträge"
-        emptyDescription="Mit „Hochladen“ Dateien auswählen oder einfach hierher ziehen."
+        emptyDescription="Mit „+“ Dateien auswählen oder einfach hierher ziehen."
         renderCard={(f) => (
           <div {...dragProps(f)}>
             <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[var(--default)] grid place-items-center mb-2">

@@ -1020,8 +1020,12 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
   );
 }
 
+/** Bereiche mit eigener Neu-Ansicht (#/<pfad>/new) – Auswahl hinter „+“ auf dem Dashboard */
+const NEW_PATHS = new Set(['appointments', 'articles', 'contacts', 'instances', 'inventory', 'meetings', 'projects', 'receipts', 'servers', 'tasks', 'tickets']);
+
 export function Dashboard() {
   const route = useRoute();
+  const can = useCan();
   const cfg = useDashboardConfig();
   const mod = moduleByKey(route.params.get('module'));
   const description = mod.key === 'start' ? 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' : `Dein Überblick für ${mod.label}.`;
@@ -1029,7 +1033,15 @@ export function Dashboard() {
   const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['today'] : []), [mod.key]);
   return (
     <div data-testid="page-dashboard">
-      <PageHeader title="Dashboard" subtitle={description} iconSlot={<DashboardSettingsButton rootId={mod.key} />} badge={<DashboardLockButton />} />
+      <PageHeader
+        title="Dashboard"
+        subtitle={description}
+        iconSlot={<DashboardSettingsButton rootId={mod.key} />}
+        actions={<DashboardLockButton />}
+        addActions={mod.items
+          .filter((i) => NEW_PATHS.has(i.path) && (!i.perm || can(`${i.perm}.write`)))
+          .map((i) => ({ key: i.path, label: i.label, icon: i.icon, onAction: () => navigate(href(`${i.path}/new`, mod.key)) }))}
+      />
       <DashboardScope id={mod.key} label={mod.label} kind="dashboard">
         {hidden ? (
           <div className="cmx-card p-8 text-center text-sm text-[var(--muted)]" data-testid="dashboard-empty">

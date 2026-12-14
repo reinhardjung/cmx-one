@@ -1,3 +1,4 @@
+import { leaveGuard } from '../../app/router';
 import { isApiError, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { notify, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -87,6 +88,7 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
         setInitial(JSON.stringify(d));
         setPending([]);
         setConflict(false);
+        leaveGuard.markSaved();
         notify.success('Gespeichert');
         return saved;
       } catch (e) {

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
-import { ConfirmDialog } from './feedback';
+import { ActionMenu, ConfirmDialog, type MenuAction } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -14,6 +14,7 @@ export function PageHeader({
   actions,
   badge,
   iconSlot,
+  addActions,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -24,6 +25,8 @@ export function PageHeader({
   badge?: ReactNode;
   /** Ersetzt das Symbol links vom Titel (z. B. Menü der Dashboard-Kacheln) */
   iconSlot?: ReactNode;
+  /** Bereichsübergreifende Seiten (Dashboard): „+“ öffnet eine Auswahl, was angelegt werden soll */
+  addActions?: MenuAction[];
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -33,6 +36,15 @@ export function PageHeader({
           <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate">{title}</h1>
           {badge}
           {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} data-testid="page-add" /> : null}
+          {!onAdd && addActions?.length ? (
+            <ActionMenu
+              label="Neu anlegen in …"
+              actions={addActions}
+              trigger={<Plus size={20} aria-hidden />}
+              triggerClassName="inline-flex size-8 items-center justify-center rounded-lg shrink-0 text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)] cursor-pointer"
+              testId="page-add-menu"
+            />
+          ) : null}
         </div>
         {subtitle ? <p className="mt-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}
       </div>
@@ -72,6 +84,30 @@ export function EditorHeader({
   status?: ReactNode;
 }) {
   const [ask, setAsk] = useState(false);
+  // Tastatur: Enter in einem Eingabefeld bzw. Shift+Enter in einem Textbereich speichert den Datensatz.
+  // Nicht in Dialogen/Popovers, offenen Auswahllisten, Comboboxen und Rich-Text-Editoren (die haben eigene Tasten).
+  const saveRef = useRef<(() => void) | undefined>(undefined);
+  saveRef.current = onSave && canSave && !saving ? onSave : undefined;
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || !saveRef.current) return;
+      const el = e.target as HTMLElement | null;
+      if (!el || el.isContentEditable || el.closest('[role="dialog"],[role="listbox"],[role="menu"],[data-no-enter-save]')) return;
+      const role = el.getAttribute('role');
+      if (role === 'combobox' || el.getAttribute('aria-expanded') === 'true') return;
+      if (el instanceof HTMLTextAreaElement) {
+        if (!e.shiftKey) return;
+      } else if (el instanceof HTMLInputElement) {
+        if (e.shiftKey || ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'color', 'range'].includes(el.type)) return;
+      } else return;
+      e.preventDefault();
+      el.blur(); // Feldwert übernehmen (Validierung bei Verlassen), dann speichern
+      const save = saveRef.current;
+      setTimeout(() => save?.(), 0);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
   return (
     // Gleiche Lage wie der Listenkopf (PageHeader): Symbolplatz, Titelgrösse, „+“ und Unterzeile an derselben Stelle
     <div className="sticky -top-5 md:-top-6 z-20 -mx-4 md:-mx-6 -mt-5 md:-mt-6 px-4 md:px-6 pt-5 md:pt-6 pb-3 mb-2 bg-[var(--background)]/95 backdrop-blur flex flex-wrap items-start gap-3 justify-between">

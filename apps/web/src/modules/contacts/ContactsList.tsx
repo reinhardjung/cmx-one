@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, ChevronDown, GitMerge, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { ActionMenu, ChevronDown, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -8,9 +8,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
 import { ContactImportPanel } from './ContactImportPanel';
-import { ContactDuplicatesDialog } from './ContactMergeDialog';
 import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
-import { AddressBookFilter } from './AddressBooks';
 
 
 /** G11: allgemeine Kontaktdaten der Organisation vor denen des Standard-Ansprechpartners. */
@@ -28,9 +26,7 @@ export function ContactsList() {
   const mod = route.params.get('module') ?? 'start';
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
-  const [book, setBook] = useState('');
   const can = useCan();
-  const [dupes, setDupes] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const dash = useDashboardTiles('contacts', CONTACT_DASHBOARD_TILES);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
@@ -89,7 +85,7 @@ export function ContactsList() {
     {
       key: 'kind',
       label: 'Typ',
-      width: 140,
+      width: 120,
       filter: 'select',
       filterOptions: [
         { value: 'person', label: 'Person' },
@@ -133,7 +129,6 @@ export function ContactsList() {
 
   return (
     <>
-    <ContactDuplicatesDialog open={dupes} onClose={() => setDupes(false)} onMerged={() => setReloadTick((t) => t + 1)} />
     <ResourceListPage<Contact>
       listKey="contacts"
       pageKey="contacts"
@@ -145,16 +140,8 @@ export function ContactsList() {
       service={api.contacts}
       columns={columns}
       rowLabel={contactListName}
-      baseFilters={book ? { addressBookId: book } : undefined}
-      reloadKey={`${book}|${reloadTick}`}
-      toolbarStart={<AddressBookFilter value={book} onChange={setBook} />}
-      stockLabel="Bestand"
+      reloadKey={`${reloadTick}`}
       headerIcon={<DashboardMenu d={dash} />}
-      toolbarEnd={
-        <>
-          {can('contacts.delete') ? <IconButton icon={GitMerge} label="Dubletten prüfen und zusammenführen" variant="outline" onPress={() => setDupes(true)} data-testid="tb-duplicates" /> : null}
-        </>
-      }
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
       onNew={() => navigate(href('contacts/new', mod))}

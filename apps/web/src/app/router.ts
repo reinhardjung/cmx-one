@@ -24,7 +24,34 @@ export function useRoute(): Route {
   return parseHash(h);
 }
 
+/* ------------------------------------------------------------------ Schutz vor ungespeicherten Änderungen
+ * Editoren melden „ungespeichert“ (useUnsavedGuard). Solange das gilt, fragt jede Navigation in der App erst nach
+ * (LeaveConfirmHost im Shell). Direkt nach dem Speichern kurz ausgesetzt, damit „Speichern → weiter“ nicht fragt. */
+let guarded = 0;
+let savedAt = 0;
+let bypass = false;
+let pendingLeave: (() => void) | null = null;
+const leaveListeners = new Set<() => void>();
+const emitLeave = () => leaveListeners.forEach((l) => l());
+export const leaveGuard = {
+  acquire: () => { guarded++; return () => { guarded = Math.max(0, guarded - 1); }; },
+  markSaved: () => { savedAt = Date.now(); },
+  active: () => guarded > 0 && !bypass && Date.now() - savedAt > 1500,
+  ask: (proceed: () => void) => { pendingLeave = proceed; emitLeave(); },
+  pending: () => pendingLeave,
+  subscribe: (cb: () => void) => { leaveListeners.add(cb); return () => leaveListeners.delete(cb); },
+  cancel: () => { pendingLeave = null; emitLeave(); },
+  confirm: () => {
+    const f = pendingLeave;
+    pendingLeave = null;
+    emitLeave();
+    bypass = true;
+    try { f?.(); } finally { setTimeout(() => { bypass = false; }, 0); }
+  },
+};
+
 export function navigate(href: string, opts: { replace?: boolean } = {}) {
+  if (leaveGuard.active()) { leaveGuard.ask(() => navigate(href, opts)); return; }
   const target = href.startsWith('#') ? href : `#${href}`;
   if (opts.replace) {
     window.history.replaceState(null, '', target);

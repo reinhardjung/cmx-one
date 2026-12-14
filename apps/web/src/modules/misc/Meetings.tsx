@@ -36,7 +36,7 @@ import {
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { primaryChannel } from '../contacts/ContactsList';
 import { ContactField, TimeWithNow, useContactOptions } from '../shared/fields';
@@ -337,6 +337,7 @@ export function MeetingEditor({ id }: { id: string }) {
   if (status === 'loading') return <LoadingState rows={6} />;
   if (status === 'error') return <ErrorState message={loadError} />;
   const dirty = JSON.stringify(d) !== base;
+  useUnsavedGuard(dirty);
   const ended = rec?.state === 'ended';
   const back = () => navigate(href('meetings', mod));
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));

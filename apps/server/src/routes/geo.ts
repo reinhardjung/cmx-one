@@ -103,7 +103,7 @@ export async function startAddressImport(db: Db, log: (m: string) => void = () =
 
 /** Monatliche Aktualisierung (Einstellung „automatisch aktualisieren“); nach einem Fehler frühestens nach 6 Stunden erneut */
 export function startGeoWorker(db: Db, log: (m: string) => void, everyMs = 3600_000): () => void {
-  void db.query("UPDATE geo_dataset SET importing = false, progress = 0, error = 'Import durch Neustart abgebrochen', failed_at = now() WHERE importing").catch(() => undefined);
+  void db.query("UPDATE geo_dataset SET importing = false, progress = 0, error = 'Import durch Neustart abgebrochen – wird automatisch neu gestartet', failed_at = NULL WHERE importing").catch(() => undefined);
   const tick = async () => {
     try {
       const s = await loadMapSettings(db);
