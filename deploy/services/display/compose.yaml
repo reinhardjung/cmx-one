@@ -14,7 +14,10 @@ services:
       DISABLE_HOMEPAGE: "true"
       APP_URL: https://${CMX_DISPLAY_HOST:-display.invalid}
     # Anmeldung über Pocket ID (OIDC_POCKETID_*), von services/setup.sh erzeugt
-    env_file: secrets/display-oidc.env
+    # optional: fehlt die Datei (Update vor services/setup.sh), startet ScreenTinker ohne Pocket-ID-Anmeldung
+    env_file:
+      - path: secrets/display-oidc.env
+        required: false
     volumes: [screentinker_data:/data]   # DATA_DIR=/data im Abbild (Datenbank, Uploads, Zertifikate)
     networks: [internal]
   web:

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Diktat für Eingabefelder (14.12.2026): Spracherkennung des Browsers (Web Speech API), Sprache de-CH.
- * Liefert Zwischentext laufend und den fertigen Text am Ende. Wo der Browser keine Spracherkennung hat,
+ * Hört weiter zu, bis 2,5 s Stille sind oder der Knopf gedrückt wird. Liefert Zwischentext laufend und den fertigen Text am Ende. Wo der Browser keine Spracherkennung hat,
  * ist `supported` false und das Mikrofon wird nicht angezeigt.
  */
 type Recognition = {
@@ -22,6 +22,9 @@ const Ctor = (): (new () => Recognition) | null => {
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
+
+/** So lange Stille, bis das Diktat endet (Denkpausen beim Sprechen sind oft 1–2 s) */
+const SILENCE_MS = 2500;
 
 const ERROR_TEXT: Record<string, string> = {
   'not-allowed': 'Der Zugriff aufs Mikrofon wurde nicht erlaubt.',
@@ -46,10 +49,18 @@ export function useDictation(opts: { onText: (text: string) => void; onDone: (te
     if (!C || rec.current) return;
     const r = new C();
     r.lang = 'de-CH';
-    r.continuous = false;
+    // weiter zuhören, auch bei kurzen Denkpausen; Ende nach SILENCE_MS Stille oder per Knopf
+    r.continuous = true;
     r.interimResults = true;
     finalText.current = '';
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => r.stop(), SILENCE_MS);
+    };
+    arm();
     r.onresult = (e) => {
+      arm();
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i]!;
@@ -62,6 +73,7 @@ export function useDictation(opts: { onText: (text: string) => void; onDone: (te
       if (e.error !== 'aborted') cb.current.onError?.(ERROR_TEXT[e.error] ?? 'Die Spracherkennung ist fehlgeschlagen.');
     };
     r.onend = () => {
+      clearTimeout(silence);
       rec.current = null;
       setListening(false);
       const t = finalText.current.trim();

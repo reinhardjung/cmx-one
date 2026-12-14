@@ -132,12 +132,13 @@ export function GlobalSearch() {
 
   const dict = useDictation({
     onText: (t) => (setQ(t), setOpen(true)),
-    onDone: (t) => (aiReady ? ask(t) : setQ(t)),
+    // kurze Bruchstücke (z. B. „erstelle mir“) nicht abschicken, sondern zum Ergänzen im Feld lassen
+    onDone: (t) => (aiReady && t.split(/\s+/).length >= 3 ? ask(t) : (setQ(t), setOpen(true))),
     onError: (m) => notify.error('Mikrofon', m),
   });
   const replyDict = useDictation({
     onText: setReply,
-    onDone: (t) => ask(t, true),
+    onDone: (t) => (t.split(/\s+/).length >= 3 ? ask(t, true) : setReply(t)),
     onError: (m) => notify.error('Mikrofon', m),
   });
 
