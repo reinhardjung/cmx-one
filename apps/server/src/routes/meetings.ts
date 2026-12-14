@@ -33,13 +33,13 @@ export const meetingHooks: { transport?: (cfg: SmtpConfig, msg: MailMessage) => 
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const validId = (id: string | undefined) => {
-  if (!id || !UUID_RE.test(id)) throw new ApiError('not_found', 'Videokonferenz nicht gefunden.');
+  if (!id || !UUID_RE.test(id)) throw new ApiError('not_found', 'Meeting nicht gefunden.');
   return id.toLowerCase();
 };
-const CONFLICT = 'Die Videokonferenz wurde inzwischen geändert. Bitte neu laden.';
+const CONFLICT = 'Das Meeting wurde inzwischen geändert. Bitte neu laden.';
 
 /** R16: nicht verrechenbare Tätigkeit „Videokonferenz“ beim Kontakt (Datum/Uhrzeit in Europe/Zurich). */
-export async function addVideoActivity(tx: Tx, actor: Actor, contactId: string, started: Date, minutes: number, info = 'Videokonferenz'): Promise<void> {
+export async function addVideoActivity(tx: Tx, actor: Actor, contactId: string, started: Date, minutes: number, info = 'Meeting'): Promise<void> {
   const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(started);
   const [d, t] = local.split(' ');
   await tx.query('UPDATE activity SET position = position + 1 WHERE contact_id = $1', [contactId]);
@@ -49,11 +49,18 @@ export async function addVideoActivity(tx: Tx, actor: Actor, contactId: string, 
     [randomUUID(), contactId, Math.round((minutes / 60) * 100) / 100, info, d, t, actor.user.id],
   );
   await tx.query('UPDATE contact SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [contactId, actor.user.id]);
-  await audit(tx, actor, 'contact', contactId, 'update', `Videokonferenz (${minutes} min) erfasst`);
+  await audit(tx, actor, 'contact', contactId, 'update', `Meeting (${minutes} min) erfasst`);
 }
 
 async function dtos(q: Queryable, origin: string, ownerId: string, only?: string): Promise<Meeting[]> {
-  const rows = (await q.query(`SELECT * FROM video_meeting WHERE owner_user_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY coalesce(started_at, planned_at, created_at) DESC, id`, [ownerId, only ?? null])).rows;
+  // gelöschte Belege gelten als nicht abgerechnet
+  const rows = (
+    await q.query(
+      `SELECT m.*, (SELECT r.id FROM receipt r WHERE r.id = m.receipt_id AND r.deleted_at IS NULL) AS live_receipt_id
+         FROM video_meeting m WHERE m.owner_user_id = $1 AND ($2::uuid IS NULL OR m.id = $2) ORDER BY coalesce(m.started_at, m.planned_at, m.created_at) DESC, m.id`,
+      [ownerId, only ?? null],
+    )
+  ).rows;
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const cs = (await q.query('SELECT meeting_id, contact_id FROM video_meeting_contact WHERE meeting_id = ANY($1::uuid[]) ORDER BY position, contact_id', [ids])).rows;
@@ -73,25 +80,28 @@ async function dtos(q: Queryable, origin: string, ownerId: string, only?: string
     inviteUrl: meetingJoinUrl(origin, r.room),
     invites: inv.filter((i) => i.meeting_id === r.id).map((i) => ({ email: i.email, name: i.name, state: i.state, error: i.error, sentAt: iso(i.sent_at)! })),
     ownerUserId: r.owner_user_id,
+    articleId: r.article_id ?? null,
+    receiptId: r.live_receipt_id ?? null,
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
   }));
 }
 
 function readInput(b: unknown): MeetingInput {
-  if (!isRecord(b)) throw new ApiError('validation', 'Videokonferenz erwartet.');
+  if (!isRecord(b)) throw new ApiError('validation', 'Meeting erwartet.');
   return {
     title: String(b.title ?? '').trim(),
     plannedAt: typeof b.plannedAt === 'string' && b.plannedAt ? b.plannedAt : null,
     contactIds: Array.isArray(b.contactIds) ? b.contactIds.map((x) => String(x).toLowerCase()) : [],
     note: typeof b.note === 'string' ? b.note : '',
+    articleId: typeof b.articleId === 'string' && UUID_RE.test(b.articleId) ? b.articleId.toLowerCase() : null,
   };
 }
 
 export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void {
   const own = async (q: Queryable, actor: Actor, id: string, lock = false) => {
     const m = (await q.query(`SELECT * FROM video_meeting WHERE id = $1 AND owner_user_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, actor.user.id])).rows[0];
-    if (!m) throw new ApiError('not_found', 'Videokonferenz nicht gefunden.');
+    if (!m) throw new ApiError('not_found', 'Meeting nicht gefunden.');
     return m as { id: string; version: number; title: string; state: 'planned' | 'running' | 'ended'; planned_at: Date | null; started_at: Date | null; note: string; room: string };
   };
   const one = async (q: Queryable, actor: Actor, id: string) => (await dtos(q, config.meetUrl, actor.user.id, id))[0]!;
@@ -137,15 +147,15 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
       let mid = id;
       if (!mid) {
         mid = randomUUID();
-        await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note) VALUES ($1, $2, $3, $4, $5, $6)', [mid, actor.user.id, input.title, `cmx-${randomBytes(16).toString('hex')}`, input.plannedAt, input.note]);
-        await audit(tx, actor, 'meeting', mid, 'create', `Videokonferenz „${input.title}“ angelegt`);
+        await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note, article_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [mid, actor.user.id, input.title, `cmx-${randomBytes(16).toString('hex')}`, input.plannedAt, input.note, input.articleId ?? null]);
+        await audit(tx, actor, 'meeting', mid, 'create', `Meeting „${input.title}“ angelegt`);
       } else {
         const m = await own(tx, actor, mid, true);
         if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', CONFLICT);
         if (m.state === 'ended' && input.contactIds.join() !== (await dtos(tx, config.meetUrl, actor.user.id, mid))[0]!.contactIds.join())
-          throw new ApiError('validation', 'Teilnehmende einer beendeten Videokonferenz lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
-        await tx.query('UPDATE video_meeting SET title = $2, planned_at = $3, note = $4, version = version + 1, updated_at = now() WHERE id = $1', [mid, input.title, input.plannedAt, input.note]);
-        await audit(tx, actor, 'meeting', mid, 'update', `Videokonferenz „${input.title}“ geändert`);
+          throw new ApiError('validation', 'Teilnehmende eines beendeten Meetings lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
+        await tx.query('UPDATE video_meeting SET title = $2, planned_at = $3, note = $4, article_id = $5, version = version + 1, updated_at = now() WHERE id = $1', [mid, input.title, input.plannedAt, input.note, input.articleId ?? null]);
+        await audit(tx, actor, 'meeting', mid, 'update', `Meeting „${input.title}“ geändert`);
       }
       await setContacts(tx, actor, mid, input.contactIds);
       return one(tx, actor, mid);
@@ -157,16 +167,33 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     return save(actorOf(req), validId(req.params.id), await req.body(), ifMatch ? Number(String(ifMatch).replace(/"/g, '')) : undefined);
   });
 
+  /** Abrechnung: Beleg verknüpfen (Recht am Beleg nötig) */
+  r.post('/api/v1/meetings/:id/bill', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.write');
+    requirePerm(actor, 'receipts.write');
+    const id = validId(req.params.id);
+    const b = await req.body();
+    const rid = isRecord(b) && typeof b.receiptId === 'string' && UUID_RE.test(b.receiptId) ? b.receiptId.toLowerCase() : null;
+    return withTx(db, async (tx) => {
+      await own(tx, actor, id, true);
+      if (rid && !(await tx.query('SELECT 1 FROM receipt WHERE id = $1 AND deleted_at IS NULL', [rid])).rowCount) throw new ApiError('validation', 'Beleg nicht gefunden.');
+      await tx.query('UPDATE video_meeting SET receipt_id = $2, version = version + 1, updated_at = now() WHERE id = $1', [id, rid]);
+      await audit(tx, actor, 'meeting', id, 'update', rid ? 'Meeting abgerechnet (Beleg verknüpft)' : 'Abrechnung des Meetings aufgehoben');
+      return one(tx, actor, id);
+    });
+  });
+
   r.post('/api/v1/meetings/:id/start', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'contacts.write');
     const id = validId(req.params.id);
     return withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
-      if (m.state === 'ended') throw new ApiError('validation', 'Diese Videokonferenz ist bereits beendet. Bitte eine neue anlegen.');
+      if (m.state === 'ended') throw new ApiError('validation', 'Dieses Meeting ist bereits beendet. Bitte ein neues anlegen.');
       if (m.state === 'planned') {
         await tx.query("UPDATE video_meeting SET state = 'running', started_at = now(), version = version + 1, updated_at = now() WHERE id = $1", [id]);
-        await audit(tx, actor, 'meeting', id, 'update', `Videokonferenz „${m.title}“ gestartet`);
+        await audit(tx, actor, 'meeting', id, 'update', `Meeting „${m.title}“ gestartet`);
       }
       return one(tx, actor, id);
     });
@@ -183,11 +210,11 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     return withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
       if (m.version !== body.expectedVersion) throw new ApiError('conflict', CONFLICT);
-      if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Die Videokonferenz wurde noch nicht gestartet.' : 'Die Videokonferenz ist bereits beendet.');
+      if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Das Meeting wurde noch nicht gestartet.' : 'Das Meeting ist bereits beendet.');
       const ended = new Date();
       const minutes = meetingMinutes(new Date(m.started_at!).toISOString(), ended.toISOString());
       await tx.query("UPDATE video_meeting SET state = 'ended', ended_at = $2, duration_minutes = $3, note = $4, version = version + 1, updated_at = now() WHERE id = $1", [id, ended, minutes, note]);
-      const info = [`Videokonferenz: ${m.title}`, note.trim()].filter(Boolean).join('\n').slice(0, 4000);
+      const info = [`Meeting: ${m.title}`, note.trim()].filter(Boolean).join('\n').slice(0, 4000);
       const ids = (await tx.query('SELECT contact_id FROM video_meeting_contact WHERE meeting_id = $1 ORDER BY position', [id])).rows.map((x) => x.contact_id as string);
       let done = 0;
       for (const cid of ids) {
@@ -201,7 +228,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
         await addVideoActivity(tx, actor, cid, new Date(m.started_at!), minutes, info);
         done++;
       }
-      await audit(tx, actor, 'meeting', id, 'update', `Videokonferenz „${m.title}“ beendet (${minutes} min, Tätigkeit bei ${done} Kontakt${done === 1 ? '' : 'en'})`);
+      await audit(tx, actor, 'meeting', id, 'update', `Meeting „${m.title}“ beendet (${minutes} min, Tätigkeit bei ${done} Kontakt${done === 1 ? '' : 'en'})`);
       return one(tx, actor, id);
     });
   });
@@ -227,7 +254,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
     if (!config.meetUrl) throw new ApiError('unavailable', 'MiroTalk ist nicht eingerichtet (CMX_MEET_URL).');
     const m = await own(db, actor, id);
-    if (m.state === 'ended') throw new ApiError('validation', 'Die Videokonferenz ist bereits beendet.');
+    if (m.state === 'ended') throw new ApiError('validation', 'Das Meeting ist bereits beendet.');
     const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0];
     if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
     if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
@@ -261,9 +288,9 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     const id = validId(req.params.id);
     await withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
-      if (m.state === 'running') throw new ApiError('validation', 'Eine laufende Videokonferenz zuerst beenden.');
+      if (m.state === 'running') throw new ApiError('validation', 'Ein laufendes Meeting zuerst beenden.');
       await tx.query('DELETE FROM video_meeting WHERE id = $1', [id]);
-      await audit(tx, actor, 'meeting', id, 'delete', `Videokonferenz „${m.title}“ gelöscht`);
+      await audit(tx, actor, 'meeting', id, 'delete', `Meeting „${m.title}“ gelöscht`);
     });
   });
 }

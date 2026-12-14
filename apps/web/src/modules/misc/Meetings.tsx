@@ -23,6 +23,7 @@ import {
   Mail,
   NotebookPen,
   notify,
+  Receipt,
   SectionCard,
   StatusChip,
   TextArea,
@@ -37,9 +38,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
-import { href, navigate, useRoute } from '../../app/router';
+import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { primaryChannel } from '../contacts/ContactsList';
-import { ContactField, TimeWithNow, useContactOptions } from '../shared/fields';
+import { ArticleField, ContactField, TimeWithNow, useArticles, useContactOptions } from '../shared/fields';
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
@@ -66,10 +67,15 @@ export function useMeetingConfig(): MeetingConfig | null {
 
 /** Aus dem Kontakt: Konferenz anlegen, sofort starten und den Raum öffnen. */
 export async function startMeetingWith(api: CmxApi, contact: Contact | null, returnTo?: { path: string; module: string }) {
-  const title = contact ? `Videokonferenz mit ${contactListName(contact)}` : 'Videokonferenz';
+  const title = contact ? `Meeting mit ${contactListName(contact)}` : 'Meeting';
   const m = await api.meetings.save(null, { title, plannedAt: null, contactIds: contact ? [contact.id] : [], note: '' });
   await api.meetings.start(m.id);
   navigate(href('meeting-call', 'meeting', { id: m.id, ...(returnTo ? { return: returnTo.path, returnModule: returnTo.module } : {}) }));
+}
+
+/** Abrechnen: neue Rechnung mit Kontakt und Artikel; nach dem Speichern verknüpft der Beleg das Meeting (14.12.2026) */
+export function billMeeting(m: Pick<Meeting, 'id' | 'articleId' | 'contactIds' | 'title'>) {
+  navigate(href('receipts/new', 'business', { meeting: m.id, subject: m.title, ...(m.articleId ? { article: m.articleId } : {}), ...(m.contactIds[0] ? { contact: m.contactIds[0] } : {}), type: 'invoice' }));
 }
 
 /* ------------------------------------------------------------------------------- Liste */
@@ -84,7 +90,12 @@ export function MeetingsList() {
   const contacts = useContactOptions();
   const names = useMemo(() => new Map(contacts.map((c) => [c.value, c.label])), [contacts]);
   const rows = useRef<MeetingRow[]>([]);
-  rows.current = (value ?? []).map((m) => ({ ...m, createdBy: m.ownerUserId, updatedBy: m.ownerUserId, deletedAt: null, archived: false }));
+  // Shop (14.12.2026): nur Meetings mit Artikel – das sind die verkauften/abzurechnenden Meetings
+  const shop = mod === 'shop';
+  const articles = useArticles();
+  rows.current = (value ?? [])
+    .filter((m) => !shop || !!m.articleId)
+    .map((m) => ({ ...m, articleId: m.articleId ?? null, receiptId: m.receiptId ?? null, createdBy: m.ownerUserId, updatedBy: m.ownerUserId, deletedAt: null, archived: false }));
   const signature = rows.current.map((r) => `${r.id}:${r.version}`).join('|');
   const when = (m: Meeting) => m.startedAt ?? m.plannedAt ?? m.createdAt;
   const service = useMemo(() => {
@@ -99,7 +110,7 @@ export function MeetingsList() {
         await api.meetings.remove(id);
         reload();
       },
-      what: 'Videokonferenzen',
+      what: 'Meetings',
     });
   }, [api, names, reload]);
   const columns: ColumnDef<MeetingRow>[] = [
@@ -119,10 +130,34 @@ export function MeetingsList() {
     { key: 'when', label: 'Zeitpunkt', width: 180, filter: 'date', render: (m) => fmt.dateTime(when(m)) },
     { key: 'contacts', label: 'Teilnehmende', width: 260, render: (m) => m.contactIds.map((id) => names.get(id) ?? '–').join(', ') },
     { key: 'duration', label: 'Dauer', width: 110, filter: 'none', render: (m) => (m.durationMinutes ? `${m.durationMinutes} min` : '') },
+    { key: 'article', label: 'Artikel', width: 200, defaultVisible: shop, render: (m) => articles.find((a) => a.id === m.articleId)?.title ?? '' },
+    {
+      key: 'billing',
+      label: 'Abrechnung',
+      width: 170,
+      filter: 'none',
+      sortable: false,
+      defaultVisible: shop,
+      render: (m) =>
+        m.receiptId ? (
+          <a href={href(`receipts/${m.receiptId}`, 'business')} onClick={(e) => e.stopPropagation()} className="text-[var(--accent)] hover:underline" data-testid="meeting-row-receipt">
+            Abgerechnet ↗
+          </a>
+        ) : m.articleId ? (
+          <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+            <Button size="sm" variant="outline" icon={Receipt} onPress={() => billMeeting(m)} data-testid="meeting-row-bill">
+              Abrechnen
+            </Button>
+          </span>
+        ) : (
+          <span className="text-[var(--muted)]">–</span>
+        ),
+    },
   ];
   return (
     <ResourceListPage<MeetingRow>
-      listKey="meetings"
+      key={shop ? 'shop' : 'all'}
+      listKey={shop ? 'shop-meetings' : 'meetings'}
       pageKey="meetings"
       perm="contacts"
       entity="meeting"
@@ -131,15 +166,18 @@ export function MeetingsList() {
       rowLabel={(m) => m.title}
       onOpen={(m) => navigate(href(m.state === 'running' ? 'meeting-call' : `meetings/${m.id}`, mod, m.state === 'running' ? { id: m.id } : undefined))}
       onNew={() => navigate(href('meetings/new', mod))}
-      headerBadge={<Video size={16} aria-hidden />}
+      headerBadge={
+        <Button size="sm" variant="primary" icon={Video} onPress={() => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e)))} data-testid="meeting-start-now">
+          Jetzt starten
+        </Button>
+      }
       defaultSort={{ field: 'when', direction: 'desc' }}
       reloadKey={signature}
       noDuplicate
       noArchive
       permanentDelete
       extraRowActions={(m) => (m.state !== 'ended' ? [{ key: 'join', label: m.state === 'running' ? 'Beitreten' : 'Jetzt starten', icon: Video, onAction: () => void open(m) }] : [])}
-      emptyTitle="Noch keine Videokonferenzen."
-      emptyDescription="Mit „+“ eine Videokonferenz planen oder direkt im Kontakt starten."
+      emptyTitle="Noch keine Meetings."
       renderCard={(m) => (
         <div className="flex items-start gap-3">
           <span className="size-10 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] shrink-0" aria-hidden>
@@ -160,7 +198,7 @@ export function MeetingsList() {
       if (m.state === 'planned') await api.meetings.start(m.id);
       navigate(href('meeting-call', mod, { id: m.id }));
     } catch (e) {
-      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+      notify.error('Meeting nicht gestartet', errorMessage(e));
     }
   }
 }
@@ -288,7 +326,7 @@ export function MeetingEditor({ id }: { id: string }) {
   const isNew = id === 'new';
   const contactParam = route.params.get('contact');
   const [rec, setRec] = useState<Meeting | null>(null);
-  const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], note: '', date: '', time: '' });
+  const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], note: '', articleId: null, date: '', time: '' });
   const [base, setBase] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
@@ -299,14 +337,14 @@ export function MeetingEditor({ id }: { id: string }) {
   const ro = !can('contacts.write');
 
   const apply = (m: Meeting) => {
-    const next = { title: m.title, plannedAt: m.plannedAt, contactIds: m.contactIds, note: m.note, ...splitLocal(m.plannedAt) };
+    const next = { title: m.title, plannedAt: m.plannedAt, contactIds: m.contactIds, note: m.note, articleId: m.articleId ?? null, ...splitLocal(m.plannedAt) };
     setRec(m);
     setD(next);
     setBase(JSON.stringify(next));
   };
   useEffect(() => {
     if (isNew) {
-      const next = { title: '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', date: '', time: '' };
+      const next = { title: '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', articleId: null, date: '', time: '' };
       setRec(null);
       setD(next);
       setBase(JSON.stringify({ ...next, contactIds: [] }));
@@ -330,14 +368,15 @@ export function MeetingEditor({ id }: { id: string }) {
   useEffect(() => {
     if (isNew && !d.title && d.contactIds[0]) {
       const c = contacts.find((o) => o.value === d.contactIds[0]);
-      if (c) setD((x) => (x.title ? x : { ...x, title: `Videokonferenz mit ${c.label}` }));
+      if (c) setD((x) => (x.title ? x : { ...x, title: `Meeting mit ${c.label}` }));
     }
   }, [isNew, contacts, d.contactIds, d.title]);
 
+  // Hooks vor den frühen Returns (sonst „Rendered more hooks …“ beim Laden)
+  const dirty = status === 'ready' && JSON.stringify(d) !== base;
+  useUnsavedGuard(dirty);
   if (status === 'loading') return <LoadingState rows={6} />;
   if (status === 'error') return <ErrorState message={loadError} />;
-  const dirty = JSON.stringify(d) !== base;
-  useUnsavedGuard(dirty);
   const ended = rec?.state === 'ended';
   const back = () => navigate(href('meetings', mod));
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
@@ -347,8 +386,9 @@ export function MeetingEditor({ id }: { id: string }) {
     setErr(null);
     try {
       const plannedAt = d.date ? new Date(`${d.date}T${d.time || '00:00'}`).toISOString() : null;
-      const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, note: d.note }, rec?.version);
+      const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, note: d.note, articleId: d.articleId ?? null }, rec?.version);
       apply(m);
+      leaveGuard.markSaved(); // gespeichert: Wechsel auf die Detailseite ohne „Ungespeichert“-Abfrage
       notify.success('Gespeichert');
       if (isNew) navigate(href(`meetings/${m.id}`, mod), { replace: true });
       return m;
@@ -367,17 +407,17 @@ export function MeetingEditor({ id }: { id: string }) {
       if (m.state === 'planned') await api.meetings.start(m.id);
       navigate(href('meeting-call', mod, { id: m.id }));
     } catch (e) {
-      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+      notify.error('Meeting nicht gestartet', errorMessage(e));
     }
   };
 
   return (
     <div className="pb-6" data-testid="meeting-editor">
       <EditorHeader
-        title={isNew ? 'Neue Videokonferenz' : rec?.title || 'Videokonferenz'}
+        title={isNew ? 'Neues Meeting' : rec?.title || 'Meeting'}
         subtitle={rec ? `${MEETING_STATE_TEXT[rec.state]}${rec.startedAt ? ` · ${fmt.dateTime(rec.startedAt)}` : ''}${rec.durationMinutes ? ` · ${rec.durationMinutes} min` : ''}` : 'Planen und Gäste einladen'}
         onAdd={ro ? undefined : () => navigate(href('meetings/new', mod))}
-        addLabel="Videokonferenz: neu anlegen"
+        addLabel="Meeting: neu anlegen"
         dirty={dirty}
         onBack={back}
         onCancel={() => (dirty && rec ? (apply(rec), notify.info('Änderungen verworfen')) : back())}
@@ -398,7 +438,7 @@ export function MeetingEditor({ id }: { id: string }) {
       ) : null}
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
-          <SectionCard title="Videokonferenz" icon={Video}>
+          <SectionCard title="Meeting" icon={Video}>
             <FormGrid cols={3}>
               <TextField label="Titel" required className="sm:col-span-3" value={d.title} onChange={(v) => set({ title: v })} error={fieldError(err, 'title')} disabled={ro} maxLength={200} data-testid="meeting-title" />
               <DateField label="Geplant am" value={d.date} onChange={(v) => set({ date: v })} error={fieldError(err, 'plannedAt')} disabled={ro || ended} />
@@ -407,11 +447,26 @@ export function MeetingEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Notiz" icon={NotebookPen}>
             <TextArea label={undefined} aria-label="Notiz" rows={6} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} data-testid="meeting-note" />
-            <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Videokonferenz“ bei allen beteiligten Kontakten übernommen.</p>
+            <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Meeting“ bei allen beteiligten Kontakten übernommen.</p>
           </SectionCard>
         </div>
         <div className="space-y-4">
           <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro || ended} />
+          {/* Abrechnung (14.12.2026): Artikel festlegen, dann per Klick als Rechnung abrechnen; Meetings mit Artikel erscheinen im Shop */}
+          <SectionCard title="Abrechnung" icon={Receipt}>
+            <ArticleField label="Artikel (z. B. Beratung 60 Min.)" value={d.articleId ?? null} onChange={(v) => set({ articleId: v })} disabled={ro} testId="meeting-article" />
+            {rec?.receiptId ? (
+              <a href={href(`receipts/${rec.receiptId}`, 'business')} className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline" data-testid="meeting-receipt">
+                Abgerechnet – Beleg öffnen
+              </a>
+            ) : rec && d.articleId ? (
+              <Button className="mt-3" size="sm" icon={Receipt} onPress={() => billMeeting({ ...rec, articleId: d.articleId ?? null })} isDisabled={dirty} data-testid="meeting-bill">
+                Abrechnen
+              </Button>
+            ) : (
+              <p className="mt-2 text-xs text-[var(--muted)]">Mit Artikel lässt sich das Meeting per Klick als Rechnung abrechnen.</p>
+            )}
+          </SectionCard>
           {rec ? (
             <SectionCard title="Einladungen" icon={Mail}>
               {rec.inviteUrl ? (

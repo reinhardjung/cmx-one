@@ -1,5 +1,6 @@
 import { contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
+import { ContactLink } from '../shared/fields';
 import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -116,7 +117,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   return (
     <OverviewStrip label="Kontakt-Dashboard" testId="contact-dashboard">
       {show('events') ? (
-      <Tile onHide={hide ? () => hide('events') : undefined} title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
+      <Tile tileKey="events" onHide={hide ? () => hide('events') : undefined} title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
         {state('Kontakttermine werden geladen …', 'Keine Kontakttermine vorhanden.', events.length) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {events.map((e) => (
@@ -136,7 +137,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('receipts') ? (
-      <Tile onHide={hide ? () => hide('receipts') : undefined} title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
+      <Tile tileKey="receipts" onHide={hide ? () => hide('receipts') : undefined} title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
         {state('Belege werden geladen …', 'Keine zugeordneten Belege vorhanden.', data?.receipts.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {data!.receipts.slice(0, 6).map((r) => {
@@ -150,7 +151,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
                     <span className="ml-auto shrink-0 tabular-nums">{formatMoney(t.gross, r.currency)}</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                    <span className="truncate">{contactListName(name(r.contactId) ?? ({} as Contact))}</span>
+                    <ContactLink id={r.contactId} className="truncate">{contactListName(name(r.contactId) ?? ({} as Contact))}</ContactLink>
                     <span className="ml-auto">{r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : fmt.date(r.receiptDate)}</span>
                     <StatusChip tone={PAY[r.paymentStatus].tone}>{PAY[r.paymentStatus].label}</StatusChip>
                   </div>
@@ -162,7 +163,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('infra') ? (
-      <Tile onHide={hide ? () => hide('infra') : undefined} title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
+      <Tile tileKey="infra" onHide={hide ? () => hide('infra') : undefined} title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
         {state('Infrastruktur wird geladen …', 'Keine zugeordnete Infrastruktur vorhanden.', (data?.servers.length ?? 0) + (data?.instances.length ?? 0)) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {[...data!.servers.map((s) => ({ id: s.id, kind: 'Server' as const, name: s.name, sub: s.hostname, contactId: s.contactId, path: `servers/${s.id}` })), ...data!.instances.map((s) => ({ id: s.id, kind: 'Instanz' as const, name: s.name, sub: s.domain, contactId: s.contactId, path: `instances/${s.id}` }))]
@@ -178,7 +179,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[var(--muted)] pl-[22px]">
                     <span className="truncate">{x.sub}</span>
-                    <span className="ml-auto truncate max-w-[50%]">{contactListName(name(x.contactId) ?? ({} as Contact))}</span>
+                    <ContactLink id={x.contactId} className="ml-auto truncate max-w-[50%]">{contactListName(name(x.contactId) ?? ({} as Contact))}</ContactLink>
                   </div>
                 </li>
               ))}
@@ -190,9 +191,9 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   );
 }
 
-function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

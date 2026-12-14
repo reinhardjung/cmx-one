@@ -1,12 +1,13 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, ChevronDown, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { ActionMenu, ChevronDown, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
 import { useEffect, useState } from 'react';
-import { useApp, useCan, useLookupLabel } from '../../app/context';
+import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
+import { downloadContactVCard } from './vcardExport';
 import { ContactImportPanel } from './ContactImportPanel';
 import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
 
@@ -21,11 +22,14 @@ const STATUS_TONE: Record<ContactStatus, 'success' | 'neutral' | 'warning' | 'da
 const STATUS_ICON_CLASS: Record<ContactStatus, string> = { active: 'text-[var(--success)]', inactive: 'text-[var(--muted)]', pause: 'text-[var(--warning)]', stop: 'text-[var(--danger)]', blocked: 'text-[var(--danger)]' };
 
 export function ContactsList() {
-  const { api } = useApp();
+  const { api, lookups } = useApp();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'start';
+  // ?cat=Lieferant: Liste nach Kategorie gefiltert, „+“ legt einen Kontakt mit dieser Kategorie an
+  const cat = route.params.get('cat')?.trim() || '';
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
+  const categoryOptions = useLookups('contact.category').map((l) => ({ value: l.id, label: l.label }));
   const can = useCan();
   const [reloadTick, setReloadTick] = useState(0);
   const dash = useDashboardTiles('contacts', CONTACT_DASHBOARD_TILES);
@@ -72,6 +76,8 @@ export function ContactsList() {
       key: 'categories',
       label: 'Kategorien',
       width: 190,
+      filter: 'suggest',
+      filterOptions: categoryOptions,
       render: (c) => (
         <span className="flex flex-wrap gap-1">
           {c.categoryIds.map((id) => (
@@ -125,11 +131,33 @@ export function ContactsList() {
     { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },
     { key: 'createdAt', label: 'Erstellt', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.createdAt) },
+    // Export-Symbol als Überschrift; Klick lädt diesen einen Kontakt als vCard herunter (14.12.2026)
+    {
+      key: 'vcard',
+      label: 'Als vCard exportieren',
+      headerIcon: Download,
+      width: 70,
+      filter: 'none',
+      sortable: false,
+      render: (c) => (
+        <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+          <IconButton
+            icon={Download}
+            size="sm"
+            label={`${contactListName(c)} als vCard exportieren`}
+            onPress={() => void downloadContactVCard(api, c, lookups).catch((e) => notify.error('vCard-Export fehlgeschlagen', errorMessage(e)))}
+            data-testid="row-vcard"
+          />
+        </span>
+      ),
+    },
   ];
 
   return (
     <>
     <ResourceListPage<Contact>
+      key={cat}
+      initialFilters={cat ? { categories: cat } : undefined}
       listKey="contacts"
       pageKey="contacts"
       perm="contacts"
@@ -144,7 +172,7 @@ export function ContactsList() {
       headerIcon={<DashboardMenu d={dash} />}
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
-      onNew={() => navigate(href('contacts/new', mod))}
+      onNew={() => navigate(href('contacts/new', mod, cat ? { cat } : {}))}
       above={(ctx) => (
         <>
           {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} /> : null}

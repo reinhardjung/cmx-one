@@ -1,5 +1,5 @@
 import { ApiError, smsNumber, smsSegments, SMS_MAX_LENGTH, SMS_STATE_TEXT, type CommunicationChannel, type SmsMessage, type SmsSettings } from '@cmx/contracts';
-import { Button, Checkbox, Dialog, FormGrid, MessageSquare, notify, SelectField, StatusChip, TextArea, TextField, useFormat } from '@cmx/core';
+import { Button, Checkbox, Dialog, FormGrid, MessageSquare, notify, RadioGroup, SelectField, StatusChip, TextArea, TextField, useFormat } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -29,6 +29,8 @@ export function SmsDialog({ open, onClose, contactId, channels, onSent }: { open
   const [settings, setSettings] = useState<SmsSettings | null>(null);
   const [recipient, setRecipient] = useState('');
   const [message, setMessage] = useState('');
+  /** 14.12.2026: Versand per SMS (SMSly) oder WhatsApp (öffnet WhatsApp mit fertigem Text) */
+  const [via, setVia] = useState<'sms' | 'whatsapp'>('sms');
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -48,7 +50,14 @@ export function SmsDialog({ open, onClose, contactId, channels, onSent }: { open
   }, [api, open, firstNumber]);
   const seg = smsSegments(message);
   const normalized = smsNumber(recipient);
+  const openWhatsApp = () => {
+    const n = (normalized ?? recipient).replace(/[^\d]/g, '');
+    window.open(`https://wa.me/${n}?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
+    notify.success('WhatsApp geöffnet', 'Die Nachricht wird in WhatsApp abgeschickt.');
+    onClose();
+  };
   const send = async () => {
+    if (via === 'whatsapp') return openWhatsApp();
     setBusy(true);
     setErr(null);
     try {
@@ -68,28 +77,37 @@ export function SmsDialog({ open, onClose, contactId, channels, onSent }: { open
     <Dialog
       open={open}
       onClose={onClose}
-      title="SMS senden"
+      title={via === 'whatsapp' ? 'WhatsApp senden' : 'SMS senden'}
       size="md"
       testId="sms-dialog"
       footer={
         <>
           <Button onPress={onClose}>{result ? 'Schliessen' : 'Abbrechen'}</Button>
           {!result ? (
-            <Button variant="primary" icon={MessageSquare} isPending={busy} isDisabled={!settings?.configured || !normalized || !message.trim() || message.length > SMS_MAX_LENGTH} onPress={() => void send()} data-testid="sms-send">
-              Senden
+            <Button variant="primary" icon={MessageSquare} isPending={busy} isDisabled={(via === 'sms' && !settings?.configured) || !normalized || !message.trim() || message.length > SMS_MAX_LENGTH} onPress={() => void send()} data-testid="sms-send">
+              {via === 'whatsapp' ? 'In WhatsApp öffnen' : 'Senden'}
             </Button>
           ) : null}
         </>
       }
     >
       <div className="space-y-3">
-        {settings && !settings.configured ? (
+        <RadioGroup
+          label="Senden per"
+          value={via}
+          onChange={(v) => setVia(v as 'sms' | 'whatsapp')}
+          options={[
+            { value: 'sms', label: 'SMS' },
+            { value: 'whatsapp', label: 'WhatsApp' },
+          ]}
+        />
+        {via === 'sms' && settings && !settings.configured ? (
           <p className="text-sm rounded-lg border border-[var(--border)] px-3 py-2" data-testid="sms-not-configured">
             SMS ist noch nicht eingerichtet. Die Administration hinterlegt den SMSly-Zugang unter Einstellungen → SMS.
           </p>
         ) : null}
         {numbers.length > 1 ? (
-          <SelectField label="Nummer aus dem Kontakt" value={normalized && numbers.some((n) => n.normalized === normalized) ? normalized : ''} onChange={(v) => v && setRecipient(v)} options={numbers.map((n) => ({ value: n.normalized, label: `${n.raw}${n.mobile ? ' (Mobil)' : ''}` }))} data-testid="sms-number-pick" />
+          <SelectField searchable label="Nummer aus dem Kontakt" value={normalized && numbers.some((n) => n.normalized === normalized) ? normalized : ''} onChange={(v) => v && setRecipient(v)} options={numbers.map((n) => ({ value: n.normalized, label: `${n.raw}${n.mobile ? ' (Mobil)' : ''}` }))} data-testid="sms-number-pick" />
         ) : null}
         <TextField label="Empfänger (Mobilnummer)" value={recipient} onChange={setRecipient} required disabled={!!result} placeholder="+41791234567" error={fieldError(err, 'recipient') ?? (recipient && !normalized ? 'Mobiltelefonnummer im internationalen Format eingeben, z. B. +41791234567.' : undefined)} data-testid="sms-recipient" />
         <TextArea label="Nachricht" value={message} onChange={setMessage} rows={5} required disabled={!!result} maxLength={SMS_MAX_LENGTH} error={fieldError(err, 'message')} data-testid="sms-message" />

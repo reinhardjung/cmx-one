@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption, waitList } from './helpers';
+import { BACKEND, boot, selectOption, waitList, openSelect } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -336,7 +336,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   const pdf = await page.evaluate(async () => (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text());
   expect(pdf).toContain('(Merci vielmal)');
   expect(pdf).toContain('(Leistung f\\374r)');
-  expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH 8049 Z\\374rich)');
+  expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH-8049 Z\\374rich)');
   // Fenster rechts: Empfänger rechts der Seitenmitte, Datumsblock links
   const x = (t: string) => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${t}\\)`).exec(pdf)![1]);
   expect(x('Bergwerk Studio AG')).toBeGreaterThan(290);
@@ -792,15 +792,18 @@ test('Altversion: Tätigkeit mit zugeordnetem Artikel, Reihenfolge verschieben',
 test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage, Vorschläge für Zahlungsart und MWST', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  await page.getByTestId('payment-terms-template').click();
+  await openSelect(page.getByTestId('payment-terms-template'));
   await page.getByRole('option', { name: /50 % bei Auftragsannahme/ }).click();
   await expect(page.getByTestId('field-paymentTerms')).toHaveValue('50 % bei Auftragsannahme, 50 % bei Auftragsabgabe');
-  await expect(page.locator('#dl-payment-method option')).toHaveCount(4);
+  // Zahlungsart als durchsuchbare Auswahl aus der Nachschlagetabelle (14.12.2026)
+  await openSelect(page.getByTestId('field-paymentMethod'));
+  await expect(page.getByRole('option')).toHaveCount(4);
+  await page.getByRole('option', { name: 'Kreditkarte', exact: true }).click();
+  await expect(page.getByTestId('field-paymentMethod')).toContainText('Kreditkarte');
   // Original: MWST-Satz zentral in „Gesamtsumme“ (Werte aus der Nachschlagetabelle)
-  await page.getByTestId('field-vat-rate').getByRole('button').first().click();
+  await openSelect(page.getByTestId('field-vat-rate'));
   await expect(page.getByRole('option', { name: '8.1 %', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('field-paymentMethod')).toHaveAttribute('list', 'dl-payment-method');
 });
 
 test('Original: Leistungszeitraum als Monat mit „Dieser Monat“, gespeichert als ganzer Monat', async ({ page }) => {
@@ -1009,7 +1012,7 @@ test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtba
   const dlg = page.getByTestId('lookup-dialog');
   await dlg.getByTestId('lookup-type-contact.level').click();
   const row = dlg.getByTestId('lookup-row').filter({ has: page.getByRole('textbox', { name: 'A bearbeiten', exact: true }) });
-  await expect(row.getByTestId('lookup-description')).toHaveValue(/Schlüsselkunde/);
+  await expect(row.getByTestId('lookup-description')).toHaveValue(/Sehr guter Kunde/);
   await row.getByTestId('lookup-description').fill('Top-Kunden mit monatlichem Kontakt');
   await row.getByTestId('lookup-save').click();
   await expect(page.getByText('Nachschlagewert gespeichert').first()).toBeVisible();
@@ -1292,15 +1295,13 @@ test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', a
   await expect(page.locator('#dl-inventory-tags option')).toHaveCount(3);
 });
 
-test('Altversion: Beleg mit Preisen inkl. MWST zeigt „Davon MWST“', async ({ page }) => {
+test('Preise immer exklusiv MWST: „Zuzüglich MWST“ je Satz, kein Schalter „inkl. MWST“ (14.12.2026)', async ({ page }) => {
   await boot(page, 'receipts?module=business');
   await waitList(page);
   await page.getByTestId('row').filter({ hasText: 'ENT-02' }).first().click();
   const totals = page.getByTestId('receipt-totals');
   await expect(totals).toContainText('Zuzüglich MWST 8.1 %');
-  await page.getByTestId('field-vat-included').locator('label').first().click();
-  await expect(totals).toContainText('Davon MWST 8.1 %');
-  await expect(totals).toContainText('Zwischensumme (netto)');
+  await expect(page.getByTestId('field-vat-included')).toHaveCount(0);
 });
 
 test('Original: Bestand „Aktive / Archivierte / Alle“ – archivierte Einträge abgeschwächt', async ({ page }) => {
@@ -1567,8 +1568,8 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   // ohne Zuständigkeit wird nicht gespeichert
   await dlg.getByTestId('inbox-save').click();
   await expect(dlg.getByText('Mindestens eine Zuständigkeit angeben.')).toBeVisible();
-  await dlg.getByTestId('field-responsible').getByRole('button').first().click();
-  await page.getByRole('option').nth(1).click();
+  await dlg.getByTestId('field-responsible').getByRole('combobox').first().click();
+  await page.getByRole('option').first().click(); // durchsuchbare Auswahl: ohne Leer-Eintrag
   await dlg.getByTestId('inbox-save').click();
   const item = page.getByTestId('inbox-item');
   await expect(item).toContainText('support@example.invalid');
@@ -1578,7 +1579,7 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await page.getByRole('button', { name: 'Schliessen' }).last().click();
 
   // Kontakt mit E-Mail wählen → öffentliche Antwort kann per E-Mail an ihn gehen (neue Konversation)
-  await page.getByTestId('field-contact').getByRole('button').first().click();
+  await page.getByTestId('field-contact').getByRole('combobox').first().click();
   await page.getByRole('option', { name: 'Toni Fischer', exact: true }).click();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
@@ -1874,18 +1875,16 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
 
 test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, mit mehreren Kontakten durchführen', async ({ page }) => {
   const ALEX = '00000000-0003-4000-8000-000000000001';
-  await boot(page, `contacts/${ALEX}?module=start`);
-  // Kontakt → Videokonferenz → Planen …
-  await page.getByTestId('start-video').click();
-  await page.getByRole('menuitem', { name: 'Planen …' }).click();
+  // Meeting für den Kontakt planen (Editor mit vorbelegtem Kontakt)
+  await boot(page, `meetings/new?module=meeting&contact=${ALEX}`);
   const ed = page.getByTestId('meeting-editor');
-  await expect(ed.getByTestId('meeting-title')).toHaveValue('Videokonferenz mit Alex Sommer');
+  await expect(ed.getByTestId('meeting-title')).toHaveValue('Meeting mit Alex Sommer');
   await expect(ed.getByTestId('meeting-participant')).toHaveCount(1);
   await ed.getByLabel('Geplant am').fill('03.12.2026');
   await ed.getByRole('textbox', { name: 'Uhrzeit' }).fill('10:30');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await expect(page.getByTestId('editor-title')).toHaveText('Videokonferenz mit Alex Sommer');
+  await expect(page.getByTestId('editor-title')).toHaveText('Meeting mit Alex Sommer');
   await expect(page.getByTestId('meeting-invite-url')).toContainText('/join?room=cmx-');
 
   // Einladen: Vorschlag aus der Haupt-E-Mail des Kontakts
@@ -1905,7 +1904,7 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   // Liste unter Meeting → Videokonferenzen
   await page.getByTestId('editor-back').click();
   await waitList(page);
-  const row = page.getByRole('row', { name: /Videokonferenz mit Alex Sommer/ });
+  const row = page.getByRole('row', { name: /Meeting mit Alex Sommer/ });
   await expect(row).toContainText('Geplant');
 
   // Starten: Raum eingebettet (Mock simuliert), zweiten Kontakt hinzufügen, Notiz, beenden
@@ -1914,21 +1913,21 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   await expect(page.getByTestId('page-meeting-call')).toBeVisible();
   if (BACKEND) await expect(page.getByTestId('meeting-iframe')).toHaveAttribute('allow', /camera; microphone/);
   else await expect(page.getByTestId('meeting-room')).toContainText('Simulierter Raum');
-  await page.getByTestId('meeting-add-contact').getByRole('button').first().click();
+  await openSelect(page.getByTestId('meeting-add-contact'));
   await page.getByRole('option', { name: 'Kim Berger', exact: true }).click();
   await expect(page.getByTestId('meeting-participant')).toHaveCount(2);
   await page.getByTestId('meeting-note').fill('Offerte bis Freitag senden');
   await page.getByTestId('end-call').click();
   await expect(page.getByText(/bei 2 Kontakten erfasst/).first()).toBeVisible();
   await expect(page.getByTestId('meeting-editor')).toBeVisible();
-  await expect(page.getByTestId('editor-title')).toHaveText('Videokonferenz mit Alex Sommer');
+  await expect(page.getByTestId('editor-title')).toHaveText('Meeting mit Alex Sommer');
   await expect(page.getByTestId('meeting-start')).toHaveCount(0);
 
   // Tätigkeit mit Notiz bei beiden Kontakten
   for (const id of [ALEX, '00000000-0003-4000-8000-000000000002']) {
     await page.goto(`/#/contacts/${id}?module=start`);
     const card = page.getByTestId('activity-card').first();
-    await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz: Videokonferenz mit Alex Sommer\nOfferte bis Freitag senden');
+    await expect(card.getByTestId('activity-info')).toHaveValue('Meeting: Meeting mit Alex Sommer\nOfferte bis Freitag senden');
   }
 });
 

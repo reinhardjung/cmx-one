@@ -163,7 +163,7 @@ function CredentialDialog({ value, onNew, servers, instances, onClose, onSaved }
       ) : null}
       <FormGrid cols={2}>
         <TextField label="Bezeichnung" required value={d.title} onChange={(v) => setD({ ...d, title: v })} error={errs.title} disabled={ro} data-testid="credential-title" />
-        <SelectField
+        <SelectField searchable
           label="Server / Instanz"
           value={targetValue}
           onChange={(v) => setD({ ...d, serverId: v?.startsWith('s:') ? v.slice(2) : null, instanceId: v?.startsWith('i:') ? v.slice(2) : null })}

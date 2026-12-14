@@ -141,7 +141,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         onNew={canUpload ? () => pickRef.current?.click() : undefined}
         toolbarEnd={<IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />}
         emptyTitle="Noch keine Einträge"
-        emptyDescription="Mit „+“ Dateien auswählen oder einfach hierher ziehen."
+        emptyDescription="Dateien einfach hierher ziehen."
         renderCard={(f) => (
           <div {...dragProps(f)}>
             <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[var(--default)] grid place-items-center mb-2">

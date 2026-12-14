@@ -1,5 +1,5 @@
 import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
-import { ArrowUpRight, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, SelectField, TextArea, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { ArrowUpRight, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextArea, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href } from '../../app/router';
@@ -35,6 +35,7 @@ export function LookupField({
   disabled,
   testId,
   parentId,
+  quiet,
 }: {
   /** Altversion Inventar: nur Werte dieser Kategorie (und solche ohne Kategorie) anbieten. */
   parentId?: string | null;
@@ -47,6 +48,8 @@ export function LookupField({
   setPending: (p: PendingValue[]) => void;
   disabled?: boolean;
   testId?: string;
+  /** wie ein schreibgeschütztes Feld aussehen, trotzdem wählbar */
+  quiet?: boolean;
 }) {
   const active = useLookups(type);
   const { lookups } = useApp();
@@ -72,7 +75,8 @@ export function LookupField({
       onChange={onChange}
       canCreate={can('lookups.write') && !disabled}
       isDisabled={disabled}
-      placeholder={multiple ? '' : 'Bitte wählen'}
+      placeholder={multiple || quiet ? '' : 'Bitte wählen'}
+      quiet={quiet}
       data-testid={testId}
     />
     </div>
@@ -82,7 +86,7 @@ export function LookupField({
 /** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
 export function UserField({ label = 'Verantwortlicher', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
   const { users } = useApp();
-  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
+  return <SearchSelect label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
 }
 
 let contactCache: { at: number; items: Contact[] } | null = null;
@@ -106,9 +110,31 @@ export function useContactOptions(filter?: (c: Contact) => boolean) {
   return (filter ? items.filter(filter) : items).map((c) => ({ value: c.id, label: contactListName(c), contact: c }));
 }
 
-export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
-  const opts = useContactOptions(filter);
-  return <SelectField label={label} value={value} onChange={onChange} options={opts} isDisabled={disabled} data-testid={testId} />;
+/** Kontakte für Auswahlen: nur aktive (nicht archiviert, Status „aktiv“) – der gewählte bleibt sichtbar (14.12.2026) */
+export const activeContactOption = (c: Contact, value: string | null) => c.id === value || (!c.archived && c.status === 'active');
+
+/** Label „Kontakt ↗“: öffnet die Kontaktübersicht in einem neuen Tab (dort neu anlegen, danach hier wählen) */
+export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; cat?: string }) {
+  return (
+    <a href={href('contacts', 'start', cat ? { cat } : {})} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Kontakte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
+      {label} ↗
+    </a>
+  );
+}
+
+export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
+  const opts = useContactOptions((c) => activeContactOption(c, value) && (!filter || filter(c)));
+  return (
+    <SearchSelect
+      label={typeof label === 'string' ? <ContactListLabel label={label} /> : label}
+      aria-label={typeof label === 'string' ? label : 'Kontakt'}
+      value={value}
+      onChange={onChange}
+      options={opts}
+      isDisabled={disabled}
+      data-testid={testId}
+    />
+  );
 }
 
 /**
@@ -153,7 +179,7 @@ export function useArticles() {
 export function ArticleField({ label = 'Artikel', value, onChange, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null, a: Article | null) => void; disabled?: boolean; testId?: string }) {
   const items = useArticles();
   const opts = items.filter((a) => a.active || a.id === value).map((a) => ({ value: a.id, label: a.number ? `${a.number} · ${a.title}` : a.title }));
-  return <SelectField label={label} placeholder="Kein Artikel" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} isDisabled={disabled} data-testid={testId} />;
+  return <SearchSelect label={label} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} isDisabled={disabled} data-testid={testId} />;
 }
 
 export function useProjects() {
@@ -165,9 +191,29 @@ export function useProjects() {
   return items;
 }
 
-export function ProjectField({ label = 'Projekt', value, onChange, disabled, testId = 'field-project' }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; testId?: string }) {
+/**
+ * Projektauswahl (14.12.2026): durchsuchbar, nur aktive Projekte (nicht abgeschlossen, nicht archiviert) – das
+ * gewählte bleibt sichtbar. Klick aufs Label öffnet die Projektübersicht in einem neuen Tab (dort neu anlegen).
+ * `onChange` liefert das Projekt mit, z. B. um dessen Kontakt zu übernehmen.
+ */
+export function ProjectField({ label = 'Projekt', value, onChange, disabled, testId = 'field-project' }: { label?: string; value: string | null; onChange: (v: string | null, project: Project | null) => void; disabled?: boolean; testId?: string }) {
   const projects = useProjects();
-  return <SelectField label={label} value={value} onChange={onChange} isDisabled={disabled} options={projects.map((p) => ({ value: p.id, label: p.name }))} data-testid={testId} />;
+  const options = projects.filter((p) => (p.status !== 'done' && !p.archived) || p.id === value).map((p) => ({ value: p.id, label: p.name }));
+  return (
+    <SearchSelect
+      label={
+        <a href={href('projects', 'projects')} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Projekte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()} data-testid={`${testId}-list-link`}>
+          {label} ↗
+        </a>
+      }
+      aria-label={label}
+      value={value}
+      onChange={(v) => onChange(v, projects.find((p) => p.id === v) ?? null)}
+      isDisabled={disabled}
+      options={options}
+      data-testid={testId}
+    />
+  );
 }
 
 /** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */
@@ -320,5 +366,42 @@ export function ParticipantsBox({ participantIds, responsibleGroups, onChange, d
         />
       </div>
     </details>
+  );
+}
+
+/** Nachschlagetabellen beim Typ öffnen (Shell hört auf das Ereignis) */
+export const openLookupTables = (type: LookupType) => window.dispatchEvent(new CustomEvent('cmx:open-lookups', { detail: type }));
+
+/** Feld-Label als Link: Klick öffnet die Nachschlagetabelle des Felds (z. B. Einheiten), dort direkt erfassen. */
+export function LookupLabel({ type, children }: { type: LookupType; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="hover:text-[var(--accent)] hover:underline cursor-pointer"
+      title="Werte in den Nachschlagetabellen bearbeiten"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openLookupTables(type);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Kontaktname als Link zum Kontakt (Übersichtskacheln, Listen), 14.12.2026 */
+export function ContactLink({ id, children, className }: { id: string | null | undefined; children: ReactNode; className?: string }) {
+  if (!id || !children) return <span className={className}>{children}</span>;
+  return (
+    <a
+      href={href(`contacts/${id}`, 'start')}
+      className={`hover:text-[var(--accent)] hover:underline ${className ?? ''}`}
+      onClick={(e) => e.stopPropagation()}
+      data-testid="contact-link"
+    >
+      {children}
+    </a>
   );
 }

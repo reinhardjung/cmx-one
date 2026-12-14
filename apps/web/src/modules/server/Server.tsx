@@ -32,6 +32,7 @@ import {
 } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, UserField } from '../shared/fields';
@@ -302,9 +303,9 @@ export function InstanceEditor({ id }: { id: string }) {
           <SectionCard title="Instanz">
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
-              <SelectField label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
+              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
               {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
-              <SelectField
+              <SelectField searchable
                 label="Instanztyp"
                 value={d.application || null}
                 onChange={(v) => set({ application: v ?? '' })}
@@ -493,7 +494,7 @@ function SnippetDialog({ value, onNew, targets, onClose, onSaved }: { value: Sni
       <FormGrid cols={2}>
         <TextField label="Name" required value={d.name} onChange={(v) => setD({ ...d, name: v })} disabled={ro} />
         <SelectField label="Verfügbar für" required value={d.scope} onChange={(v) => v && setD({ ...d, scope: v, targetId: null })} options={SCOPES} isDisabled={ro} />
-        {d.scope !== 'general' ? <SelectField label="Zuordnung" value={d.targetId} onChange={(v) => setD({ ...d, targetId: v })} options={targets.map((t) => ({ value: t.id, label: t.name }))} isDisabled={ro} className="sm:col-span-2" /> : null}
+        {d.scope !== 'general' ? <SelectField searchable label="Zuordnung" value={d.targetId} onChange={(v) => setD({ ...d, targetId: v })} options={targets.map((t) => ({ value: t.id, label: t.name }))} isDisabled={ro} className="sm:col-span-2" /> : null}
       </FormGrid>
       <TextArea label="Inhalt" required className="mt-3 font-mono" rows={6} value={d.content} onChange={(v) => setD({ ...d, content: v })} disabled={ro} />
       <p className="mt-2 text-xs text-[var(--muted)]">Snippets sind Vorlagen. Eine Ausführung erfolgt nie direkt aus dem Browser.</p>
@@ -560,6 +561,7 @@ export function SshKeysPage() {
           title="SSH-Keys"
           subtitle="Öffentliche Schlüssel (.pub) einfach auf die Liste ziehen oder mit „+“ auswählen – private Schlüssel werden abgewiesen."
           iconSlot={keysOverview.menu}
+          actions={<OverviewLockButton />}
           onAdd={write ? () => pickRef.current?.click() : undefined}
           addLabel="Öffentlichen Schlüssel hinzufügen"
         />

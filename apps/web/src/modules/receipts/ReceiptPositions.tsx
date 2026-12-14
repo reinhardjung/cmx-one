@@ -1,7 +1,7 @@
 import { positionTotal, type Article, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
-import { IconButton, NumberField, Package, SelectField, TextArea, TextField, Trash2 } from '@cmx/core';
+import { IconButton, NumberField, Package, SearchSelect, TextArea, TextField, Trash2, type PendingValue } from '@cmx/core';
+import { LookupField, LookupLabel } from '../shared/fields';
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { useLookupLabel } from '../../app/context';
 
 /**
  * Belegpositionen wie im Original CMX One (core/ui ReceiptEditor): jede Position als eigene Karte „1 Artikel“,
@@ -29,6 +29,8 @@ export function ReceiptPositions({
   errors,
   onChange,
   onVariant,
+  pending,
+  setPending,
 }: {
   positions: ReceiptPosition[];
   articles: Article[];
@@ -38,8 +40,10 @@ export function ReceiptPositions({
   onChange: (next: ReceiptPosition[]) => void;
   /** Artikelnummer (Variante) gewählt: Bezeichnung, Preis, MWST und Belegtext aus Artikel/Variante übernehmen */
   onVariant: (p: ReceiptPosition, articleId: string | null, variantId: string | null) => void;
+  /** vorgemerkte neue Nachschlagewerte (z. B. neue Einheit), werden mit dem Beleg gespeichert */
+  pending: PendingValue[];
+  setPending: (p: PendingValue[]) => void;
 }) {
-  const lookupLabel = useLookupLabel();
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
@@ -126,19 +130,19 @@ export function ReceiptPositions({
             ) : (
               <div className="grid gap-3 grid-cols-2 md:grid-cols-[minmax(0,1.7fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.1fr)] items-start">
                 {p.kind === 'article' ? (
-                  <SelectField
+                  <SearchSelect
                     label="Artikelnummer"
                     aria-label={`Position ${i + 1} Artikelnummer`}
                     className="col-span-2 md:col-span-1"
                     value={p.variantId}
                     onChange={(vid) => onVariant(p, variantOptions.find((o) => o.value === vid)?.articleId ?? null, vid)}
                     options={variantOptions.map(({ value, label }) => ({ value, label }))}
-                    renderValue={(o) => <span className="block truncate">{o.label.split(' · ')[0]}</span>}
+                    displayLabel={(l) => l.split(' · ')[0] ?? l}
                     isDisabled={ro}
                     data-testid="position-article-select"
                   />
                 ) : (
-                  <SelectField
+                  <SearchSelect
                     label="Server"
                     aria-label={`Position ${i + 1} Server`}
                     className="col-span-2 md:col-span-1"
@@ -150,7 +154,17 @@ export function ReceiptPositions({
                   />
                 )}
                 <NumberField label="Menge" aria-label={`Position ${i + 1} Menge`} value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} data-testid="position-quantity" />
-                <TextField label="Einheit" aria-label={`Position ${i + 1} Einheit`} value={p.kind === 'article' ? lookupLabel(variant?.unitId) : ''} onChange={() => undefined} readOnly disabled={ro} />
+                <LookupField
+                  label={<LookupLabel type="article.unit">Einheit</LookupLabel>}
+                  type="article.unit"
+                  value={p.unitId ?? (p.kind === 'article' ? variant?.unitId ?? null : null)}
+                  onChange={(v) => setP(p.id, { unitId: (v as string | null) ?? null })}
+                  pending={pending}
+                  setPending={setPending}
+                  disabled={ro}
+                  quiet
+                  testId="position-unit"
+                />
                 <NumberField label="Einzelpreis" aria-label={`Position ${i + 1} Einzelpreis`} value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} data-testid="position-price" />
                 <TextField
                   label="Rabatt"

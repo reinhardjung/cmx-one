@@ -288,7 +288,7 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
     >
       <FormGrid cols={2}>
         {!target && !entry ? (
-          <SelectField
+          <SelectField searchable
             label="Bezug"
             required
             className="sm:col-span-2"

@@ -106,12 +106,12 @@ export function AppointmentEditor({ id }: { id: string }) {
     if (!ed.record) return;
     setMeetingBusy(true);
     try {
-      const m = await api.meetings.save(null, { title: d.title || 'Videokonferenz', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, note: '' });
+      const m = await api.meetings.save(null, { title: d.title || 'Meeting', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, note: '' });
       const saved = await api.appointments.save({ id: ed.record.id, expectedVersion: ed.record.version, data: { ...d, meetingId: m.id } });
       ed.reload();
-      notify.success('Videokonferenz erzeugt', saved.title);
+      notify.success('Meeting erzeugt', saved.title);
     } catch (e) {
-      notify.error('Videokonferenz nicht erzeugt', errorMessage(e));
+      notify.error('Meeting nicht erzeugt', errorMessage(e));
     } finally {
       setMeetingBusy(false);
     }
@@ -178,13 +178,13 @@ export function AppointmentEditor({ id }: { id: string }) {
           <SectionCard title="Projekt">
             <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
           </SectionCard>
-          <SectionCard title="Videokonferenz" icon={Video}>
+          <SectionCard title="Meeting" icon={Video}>
             {meetingId ? (
               <div className="space-y-2" data-testid="appt-meeting-link">
-                <p className="text-sm">{meetingTitle === '' ? 'Die Videokonferenz gehört einem anderen Benutzer.' : (meetingTitle ?? 'Wird geladen …')}</p>
+                <p className="text-sm">{meetingTitle === '' ? 'Das Meeting gehört einem anderen Benutzer.' : (meetingTitle ?? 'Wird geladen …')}</p>
                 {meetingTitle ? (
                   <Button size="sm" icon={Video} onPress={() => navigate(href(`meetings/${meetingId}`, 'meeting'))}>
-                    Videokonferenz öffnen
+                    Meeting öffnen
                   </Button>
                 ) : null}
               </div>
@@ -195,7 +195,7 @@ export function AppointmentEditor({ id }: { id: string }) {
                 <p className="text-sm text-[var(--muted)]">Raum mit Link für alle Teilnehmenden; die beteiligten Kontakte werden übernommen.</p>
                 {!ro && can('contacts.write') ? (
                   <Button size="sm" icon={Video} onPress={createMeeting} isPending={meetingBusy} isDisabled={ed.dirty} data-testid="appt-meeting">
-                    Videokonferenz erzeugen
+                    Meeting erzeugen
                   </Button>
                 ) : null}
                 {ed.dirty ? <p className="text-xs text-[var(--muted)]">Zuerst speichern.</p> : null}

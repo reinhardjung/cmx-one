@@ -37,6 +37,10 @@ export interface Meeting {
   inviteUrl: string;
   invites: MeetingInvite[];
   ownerUserId: Id;
+  /** abrechenbarer Artikel (Dienstleistung, z. B. „Beratung 60 Min.“) – solche Meetings erscheinen im Shop (14.12.2026) */
+  articleId: Id | null;
+  /** Beleg, mit dem das Meeting abgerechnet wurde (null = noch offen) */
+  receiptId: Id | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -46,6 +50,8 @@ export interface MeetingInput {
   plannedAt: IsoDateTime | null;
   contactIds: Id[];
   note: string;
+  /** abrechenbarer Artikel (optional) */
+  articleId?: Id | null;
 }
 
 export interface MeetingInviteInput {

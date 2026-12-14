@@ -364,7 +364,7 @@ function SupportAccess({ services, onChange }: { services: PlatformService[]; on
             <TextField label="Kennung der Gegenstelle" required value={form.managerId} onChange={(v) => setForm({ ...form, managerId: v })} error={errors.managerId} data-testid="support-manager" />
             <TextField label="HTTPS-Origin der Gegenstelle" required value={form.managerOrigin} onChange={(v) => setForm({ ...form, managerOrigin: v })} error={errors.managerOrigin} placeholder="https://support.example.ch" data-testid="support-origin" />
             <TextField label="Verantwortliche Identität der Gegenstelle" required value={form.managerSubject} onChange={(v) => setForm({ ...form, managerSubject: v })} error={errors.managerSubject} data-testid="support-subject" />
-            <SelectField label="Dienst" required value={form.serviceId} onChange={(v) => v && setForm({ ...form, serviceId: v })} options={usable.map((s) => ({ value: s.id, label: s.name }))} />
+            <SelectField searchable label="Dienst" required value={form.serviceId} onChange={(v) => v && setForm({ ...form, serviceId: v })} options={usable.map((s) => ({ value: s.id, label: s.name }))} />
           </FormGrid>
         ) : null}
       </Dialog>

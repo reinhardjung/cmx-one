@@ -35,6 +35,11 @@ export interface CreatableSelectProps {
   error?: string | null;
   className?: string;
   isDisabled?: boolean;
+  /** Unauffällig wie ein schreibgeschütztes Feld (grau, ohne Pfeil), trotzdem wählbar – z. B. Einheit in Belegpositionen */
+  quiet?: boolean;
+  /** Anzeige des gewählten Werts im Feld (Einfachauswahl), z. B. nur die Artikelnummer */
+  displayLabel?: (o: CreatableOption) => string;
+  'aria-label'?: string;
   'data-testid'?: string;
 }
 
@@ -58,6 +63,8 @@ export function CreatableSelect({
   error,
   className,
   isDisabled,
+  displayLabel,
+  quiet,
   ...rest
 }: CreatableSelectProps) {
   const id = useId();
@@ -142,7 +149,7 @@ export function CreatableSelect({
         </label>
       ) : null}
       <div
-        className={cx('cmx-field relative flex flex-wrap items-center gap-1 py-1 cursor-text', isDisabled && 'opacity-60')}
+        className={cx('cmx-field relative flex flex-wrap items-center gap-1 py-1 cursor-text', quiet && 'cmx-field-quiet', isDisabled && 'opacity-60')}
         aria-invalid={!!error || undefined}
         onClick={() => {
           if (isDisabled) return;
@@ -163,7 +170,7 @@ export function CreatableSelect({
         )}
         {!multiple && selected[0] && !query ? (
           <span className="absolute left-3 right-8 truncate text-sm pointer-events-none" data-testid="creatable-value">
-            {selected[0].label}
+            {displayLabel ? displayLabel(selected[0]) : selected[0].label}
             {isTempId(selected[0].id) ? <span className="text-[var(--muted)]"> (neu)</span> : null}
           </span>
         ) : null}
@@ -174,6 +181,7 @@ export function CreatableSelect({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-label={rest['aria-label']}
           aria-activedescendant={activeId}
           disabled={isDisabled}
           className="flex-1 min-w-16 bg-transparent outline-none text-sm h-7"
@@ -188,11 +196,12 @@ export function CreatableSelect({
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={onKeyDown}
         />
-        {!multiple && selected[0] && !isDisabled ? (
+        {!multiple && selected[0] && !isDisabled && !quiet ? (
           <button type="button" aria-label="Auswahl entfernen" className="text-[var(--muted)]" onClick={(e) => (e.stopPropagation(), remove(selected[0]!.id))}>
             <X size={14} aria-hidden />
           </button>
-        ) : (
+        ) : (multiple && selected.length) || quiet ? null : (
+          // Mehrfachauswahl mit Einträgen: kein Pfeil (er rutscht sonst allein in eine eigene Zeile); Klick ins Feld öffnet die Liste
           <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
         )}
       </div>
@@ -242,5 +251,55 @@ export function CreatableSelect({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Durchsuchbare Auswahl (14.12.2026) – gleiche Optik und Bedienung wie die Auswahl mit Anlegen (Kategorien usw.):
+ * Tippen sucht, Pfeiltasten + Enter wählen, × leert. Für feste Listen wie Artikel, ohne neue Werte.
+ */
+export function SearchSelect<V extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder = 'Suchen oder wählen …',
+  displayLabel,
+  className,
+  isDisabled,
+  error,
+  ...rest
+}: {
+  label?: ReactNode;
+  value: V | null;
+  onChange: (v: V | null) => void;
+  options: { value: V; label: string }[];
+  placeholder?: string;
+  displayLabel?: (label: string) => string;
+  className?: string;
+  isDisabled?: boolean;
+  error?: string | null;
+  'aria-label'?: string;
+  'data-testid'?: string;
+}) {
+  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label })), [options]);
+  return (
+    <CreatableSelect
+      label={label}
+      type="search"
+      options={opts}
+      pending={[]}
+      onPendingChange={() => undefined}
+      canCreate={false}
+      value={value}
+      onChange={(v) => onChange((v as V | null) ?? null)}
+      placeholder={placeholder}
+      displayLabel={displayLabel ? (o) => displayLabel(o.label) : undefined}
+      className={className}
+      isDisabled={isDisabled}
+      error={error}
+      aria-label={rest['aria-label']}
+      data-testid={rest['data-testid']}
+    />
   );
 }

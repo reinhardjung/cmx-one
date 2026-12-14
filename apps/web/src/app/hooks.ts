@@ -115,6 +115,12 @@ export interface DashboardTile {
  * `<modul>:<bereich>:<kachel>`; ausblendbar per × und über den Dialog „Dashboard konfigurieren“, gespeichert je
  * Benutzerkonto. `module` ist der Listenschlüssel (Ersatz, falls die Route keinen Bereich nennt).
  */
+/** Bereich der Übersichtskacheln einer Listenseite (gleich wie in useDashboardTiles): „<Modul>:<Seite>“ */
+export function useOverviewScope(): string {
+  const route = useRoute();
+  return `${moduleByKey(route.params.get('module')).key}:${route.segments[0] ?? ''}`;
+}
+
 export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
   const cfg = useDashboardConfig();
   const route = useRoute();

@@ -2,17 +2,20 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2 } from './icons';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, type LucideIcon } from './icons';
 import { cx } from './util';
 
 export interface ColumnDef<T> {
   key: string;
   label: string;
+  /** Symbol statt Text als Spaltenüberschrift (Aktionsspalten wie PDF, E-Mail, Export); Text bleibt für Tooltip, Screenreader und Spaltenauswahl */
+  headerIcon?: LucideIcon;
   /** Standardbreite in px. */
   width?: number;
   render: (row: T) => ReactNode;
-  /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer). */
-  filter?: 'text' | 'date' | 'select' | 'none';
+  /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer);
+   *  'suggest' = Textfeld mit Vorschlagsliste aus filterOptions (Tippen grenzt ein, Pfeiltasten + Enter wählen). */
+  filter?: 'text' | 'date' | 'select' | 'suggest' | 'none';
   filterOptions?: { value: string; label: string }[];
   /** Beschriftung des leeren Filterwerts bei 'select' (Standard „Alle“). */
   filterEmptyLabel?: string;
@@ -92,6 +95,8 @@ export interface DataTableProps<T> {
   /** Beschriftung des Löschknopfs (Standard: in den Papierkorb) */
   deleteSelectedLabel?: (n: number) => string;
   deleteDisabled?: boolean;
+  /** Spalten per Drag & Drop am Spaltenkopf umordnen (14.12.2026); neue Reihenfolge inkl. ausgeblendeter Spalten */
+  onColumnStateChange?: (s: ColumnState[]) => void;
 }
 
 export function DataTable<T>({
@@ -120,8 +125,21 @@ export function DataTable<T>({
   onDeleteSelected,
   deleteSelectedLabel,
   deleteDisabled,
+  onColumnStateChange,
 }: DataTableProps<T>) {
   const narrow = useIsNarrow();
+  // Spalten verschieben: Kopf anfassen, ziehen; während des Ziehens feine Trennlinien, Ziel als farbige Linie
+  const [dragCol, setDragCol] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ key: string; after: boolean } | null>(null);
+  const moveColumn = (from: string, to: string, after: boolean) => {
+    if (!onColumnStateChange || from === to) return;
+    const rest = columnState.filter((c) => c.key !== from);
+    const moved = columnState.find((c) => c.key === from);
+    const i = rest.findIndex((c) => c.key === to);
+    if (!moved || i < 0) return;
+    rest.splice(i + (after ? 1 : 0), 0, moved);
+    onColumnStateChange(rest);
+  };
   if (narrow) view = 'grid';
   const visibleCols = columnState
     .filter((s) => s.visible)
@@ -169,15 +187,68 @@ export function DataTable<T>({
                   </th>
                 ) : null}
                 {visibleCols.map(({ def, width }) => (
-                  <th key={def.key} style={{ width, minWidth: width }} aria-sort={query.sort?.field === def.key ? (query.sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>
-                    {def.sortable !== false ? (
-                      <button type="button" className="inline-flex items-center gap-1 hover:text-[var(--accent)]" onClick={() => toggleSort(def.key)}>
-                        {def.label}
-                        {query.sort?.field === def.key ? query.sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
-                      </button>
-                    ) : (
-                      def.label
-                    )}
+                  <th
+                    key={def.key}
+                    style={{
+                      width,
+                      minWidth: width,
+                      boxShadow:
+                        dropAt?.key === def.key
+                          ? `inset ${dropAt.after ? '-3px' : '3px'} 0 0 var(--accent)`
+                          : dragCol && dragCol !== def.key
+                            ? 'inset 1px 0 0 var(--border)'
+                            : undefined,
+                      opacity: dragCol === def.key ? 0.5 : undefined,
+                    }}
+                    aria-sort={query.sort?.field === def.key ? (query.sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                    onDragOver={(e) => {
+                      if (!dragCol || dragCol === def.key) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const after = e.clientX > r.left + r.width / 2;
+                      if (dropAt?.key !== def.key || dropAt.after !== after) setDropAt({ key: def.key, after });
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((d) => (d?.key === def.key ? null : d));
+                    }}
+                    onDrop={(e) => {
+                      if (!dragCol) return;
+                      e.preventDefault();
+                      moveColumn(dragCol, def.key, dropAt?.key === def.key ? dropAt.after : false);
+                      setDragCol(null);
+                      setDropAt(null);
+                    }}
+                  >
+                    <span
+                      draggable={!!onColumnStateChange}
+                      className={onColumnStateChange ? 'inline-block cursor-grab active:cursor-grabbing' : 'inline-block'}
+                      title={onColumnStateChange ? 'Spalte ziehen, um sie zu verschieben' : undefined}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('application/x-cmx-column', def.key);
+                        setDragCol(def.key);
+                      }}
+                      onDragEnd={() => {
+                        setDragCol(null);
+                        setDropAt(null);
+                      }}
+                      data-testid={`col-drag-${def.key}`}
+                    >
+                      {def.sortable !== false ? (
+                        <button type="button" className="inline-flex items-center gap-1 hover:text-[var(--accent)]" onClick={() => toggleSort(def.key)}>
+                          {def.label}
+                          {query.sort?.field === def.key ? query.sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
+                        </button>
+                      ) : def.headerIcon ? (
+                        <span className="inline-flex items-center text-[var(--muted)]" title={def.label}>
+                          <def.headerIcon size={16} aria-hidden />
+                          <span className="sr-only">{def.label}</span>
+                        </span>
+                      ) : (
+                        def.label
+                      )}
+                    </span>
                     {def.filter === 'date' ? (
                       <DateField
                         compact
@@ -202,6 +273,8 @@ export function DataTable<T>({
                           </option>
                         ))}
                       </select>
+                    ) : def.filter === 'suggest' ? (
+                      <SuggestFilter label={def.label} value={query.filters[def.key] ?? ''} onChange={(v) => setFilter(def.key, v)} options={def.filterOptions ?? []} testId={`filter-${def.key}`} />
                     ) : def.filter !== 'none' ? (
                       <input
                         type="text"
@@ -583,5 +656,117 @@ export function ColumnConfigDialog<T>({
         })}
       </ul>
     </Dialog>
+  );
+}
+
+/**
+ * Spaltenfilter mit Vorschlägen (14.12.2026): Klick oder Tippen öffnet die Liste, Tippen grenzt ein,
+ * Pfeiltasten wählen, Enter übernimmt, Esc schliesst. Freitext bleibt möglich. Die Liste liegt fest über der
+ * Tabelle, damit sie nicht vom scrollbaren Tabellenrahmen abgeschnitten wird.
+ */
+function SuggestFilter({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; testId: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const norm = (s: string) => s.trim().toLocaleLowerCase('de-CH');
+  const q = norm(value);
+  const exact = options.some((o) => norm(o.label) === q);
+  // bei genauem Treffer alle zeigen (zum Wechseln), sonst eingrenzen; „Alle“ nur, wenn ein Filter gesetzt ist
+  const items = [...(value.trim() ? [{ value: '', label: 'Alle' }] : []), ...options.filter((o) => !q || exact || norm(o.label).includes(q))];
+  const show = () => {
+    setRect(ref.current?.getBoundingClientRect() ?? null);
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+  const pick = (o: { label: string; value: string }) => {
+    onChange(o.value === '' ? '' : o.label);
+    setOpen(false);
+  };
+  return (
+    <>
+      <input
+        ref={ref}
+        type="text"
+        role="combobox"
+        aria-label={`${label} filtern`}
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && items[active] ? `${listId}-${active}` : undefined}
+        className="cmx-field mt-2 h-9 min-h-9"
+        placeholder="Alle"
+        value={value}
+        onFocus={show}
+        onClick={show}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setActive(0);
+          show();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!open) show();
+            else setActive((a) => Math.min(a + 1, items.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === 'Enter' && open && items[active]) {
+            e.preventDefault();
+            pick(items[active]!);
+          } else if (e.key === 'Escape') setOpen(false);
+        }}
+        data-testid={testId}
+      />
+      {open && rect && items.length ? (
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          className="fixed z-50 max-h-64 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg text-sm font-normal normal-case tracking-normal"
+          style={{ left: rect.left, top: rect.bottom + 4, width: Math.max(rect.width, 180) }}
+          data-testid={`${testId}-options`}
+        >
+          {items.map((o, i) => {
+            const on = o.value === '' ? !value.trim() : norm(o.label) === q;
+            return (
+              <li
+                key={`${o.value}-${o.label}`}
+                id={`${listId}-${i}`}
+                data-idx={i}
+                role="option"
+                aria-selected={i === active}
+                className={cx('flex items-center justify-between gap-2 rounded-lg px-3 py-2 cursor-pointer text-[var(--foreground)]', i === active && 'bg-[var(--default)]', o.value === '' && 'text-[var(--muted)]')}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(o)}
+              >
+                <span className="truncate">{o.label}</span>
+                {on && o.value !== '' ? <Check size={14} className="text-[var(--accent)] shrink-0" aria-hidden /> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </>
   );
 }

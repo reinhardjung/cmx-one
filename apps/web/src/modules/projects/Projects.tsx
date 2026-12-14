@@ -41,6 +41,7 @@ import { BarChart3, DateField, Inbox,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups, useUserName } from '../../app/context';
+import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
@@ -214,7 +215,7 @@ export function ProjectsList() {
       toolbarStart={
         <>
           {groups.length ? (
-            <SelectField
+            <SelectField searchable
               label="Gruppe"
               value={group || 'all'}
               onChange={(v) => setGroup(!v || v === 'all' ? '' : v)}
@@ -522,7 +523,7 @@ function TaskFilterBar({ projects, filters, setFilters }: { projects: Project[];
   return (
     <div className="flex flex-wrap items-center gap-3 mb-4" role="group" aria-label="Filter">
       <OnlyMine value={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} />
-      <SelectField aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+      <SelectField searchable aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
     </div>
   );
 }
@@ -766,7 +767,7 @@ export function TaskEditor({ id }: { id: string }) {
             <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <FormGrid cols={3} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
-              <SelectField
+              <SelectField searchable
                 label="Übergeordnete Aufgabe"
                 placeholder="Keine"
                 value={d.parentTaskId}
@@ -840,7 +841,7 @@ export function TaskEditor({ id }: { id: string }) {
               <p className="text-sm text-[var(--muted)] mb-3">Keine Abhängigkeiten.</p>
             )}
             {!ro ? (
-              <SelectField
+              <SelectField searchable
                 label="Erforderliche Aufgabe hinzufügen"
                 placeholder="Erforderliche Aufgabe wählen"
                 value={null}
@@ -1005,7 +1006,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-calendar">
-      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} />
+      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} actions={<OverviewLockButton />} />
       {overview.view}
       <TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -1205,7 +1206,7 @@ export function TicketEditor({ id }: { id: string }) {
           })()}
           <FormGrid cols={3} className="mt-3">
             <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-            <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
+            <ProjectField value={d.projectId} onChange={(v, p) => set({ projectId: v, ...(!d.contactId && p?.contactId ? { contactId: p.contactId } : {}) })} disabled={ro} />
             {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
             <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
           </FormGrid>
@@ -1302,8 +1303,8 @@ export function SupportOverview() {
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-support">
-      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} />
-      <SelectField aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
+      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<OverviewLockButton />} />
+      <SelectField searchable aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
       {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );
@@ -1315,5 +1316,5 @@ function TicketServerField({ value, onChange, disabled }: { value: string | null
   const can = useCan();
   const { value: servers } = useLoad(async () => (can('servers.read') ? (await api.servers.list({ page: 1, pageSize: 500 })).items : []), [api]);
   if (!can('servers.read')) return null;
-  return <SelectField label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
+  return <SelectField searchable label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
 }

@@ -284,14 +284,14 @@ function MeetingAgendaBody({ size }: { size: TileSize }) {
     try {
       await startMeetingWith(api, null, { path: 'dashboard', module: 'meeting' });
     } catch (e) {
-      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
+      notify.error('Meeting nicht gestartet', errorMessage(e));
       setBusy(false);
     }
   };
   return (
     <div className="space-y-3">
       <Button variant="primary" size="sm" icon={Video} onPress={() => void start()} isPending={busy} isDisabled={!can('contacts.write')} data-testid="dash-meeting-start">
-        Videokonferenz starten
+        Meeting starten
       </Button>
       <Loading load={load}>
         {(v) => {
@@ -307,7 +307,7 @@ function MeetingAgendaBody({ size }: { size: TileSize }) {
               key={a.id}
               onOpen={() => navigate(a.meetingId ? href(`meetings/${a.meetingId}`, 'meeting') : href(`appointments/${a.id}`, 'projects'))}
               title={a.title}
-              detail={[apptTime(a, today, fmt.date), a.meetingId ? 'Videokonferenz' : a.location].filter(Boolean).join(' · ')}
+              detail={[apptTime(a, today, fmt.date), a.meetingId ? 'Meeting' : a.location].filter(Boolean).join(' · ')}
             />
           );
           return (
@@ -329,7 +329,7 @@ function MeetingAgendaBody({ size }: { size: TileSize }) {
                   <List>
                     {[
                       ...next.slice(0, LIMIT[size]).map(apptRow),
-                      ...planned.slice(0, LIMIT[size]).map((m) => <Row key={m.id} onOpen={() => navigate(href(`meetings/${m.id}`, 'meeting'))} title={m.title} detail={`${MEETING_STATE_TEXT.planned} · Videokonferenz`} right={fmt.dateTime(m.plannedAt!)} />),
+                      ...planned.slice(0, LIMIT[size]).map((m) => <Row key={m.id} onOpen={() => navigate(href(`meetings/${m.id}`, 'meeting'))} title={m.title} detail={`${MEETING_STATE_TEXT.planned} · Meeting`} right={fmt.dateTime(m.plannedAt!)} />),
                     ]}
                   </List>
                 ) : (

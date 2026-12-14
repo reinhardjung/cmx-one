@@ -22,7 +22,7 @@ test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ pa
   await page.getByTestId('field-subject').fill('Jahresabrechnung');
   await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');
   // R07: Rechnungsadresse (nicht Hauptsitz) wird verwendet
-  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nPostgasse 7\nCH 8049 Zürich');
+  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nPostgasse 7\nCH-8049 Zürich');
   await page.getByTestId('add-position').click();
   await page.getByRole('menuitem', { name: 'Artikel', exact: true }).click();
   await page.getByTestId('add-position').click();
@@ -48,7 +48,7 @@ test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ pa
   expect(pdf.startsWith('application/pdf\n')).toBe(true);
   expect(pdf).toContain('%PDF-1.4');
   expect(pdf).toContain('(Eigener Betrieb GmbH)');
-  expect(pdf).toContain('(CH 8049 Z\\374rich)'); // „ü“ als WinAnsi-Oktalzeichen
+  expect(pdf).toContain('(CH-8049 Z\\374rich)'); // „ü“ als WinAnsi-Oktalzeichen
   expect(pdf).not.toContain('Schweiz');
 });
 
@@ -114,16 +114,19 @@ test('J5 Datei: Drag-and-drop lädt sofort hoch und verknüpft; Fehler wird ange
 
 test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({ page }) => {
   await boot(page, `contacts/${ALEX}?module=start`);
+  // Video-Symbol öffnet den Meeting-Dialog (Standard: jetzt), Einladungen abwählen und starten
   await page.getByTestId('start-video').click();
-  await page.getByRole('menuitem', { name: 'Jetzt starten' }).click();
+  const dlg = page.getByTestId('meeting-invite-dialog');
+  for (const box of await dlg.getByRole('checkbox', { checked: true }).all()) await box.uncheck({ force: true });
+  await dlg.getByTestId('meeting-invite-submit').click();
   await expect(page.getByTestId('page-meeting-call')).toBeVisible();
-  await expect(page.getByTestId('breadcrumb-current')).toHaveText('Videokonferenz');
+  await expect(page.getByTestId('breadcrumb-current')).toHaveText('Meeting');
   await page.clock.runFor(5 * 60_000);
   await page.getByTestId('end-call').click();
   await expect(page.getByTestId('contact-editor')).toBeVisible();
   const card = page.getByTestId('activity-card').first();
-  await expect(card).toContainText('Videokonferenz');
-  await expect(card.getByTestId('activity-info')).toHaveValue('Videokonferenz: Videokonferenz mit Alex Sommer');
+  await expect(card).toContainText('Meeting');
+  await expect(card.getByTestId('activity-info')).toHaveValue('Meeting: Meeting mit Alex Sommer');
   await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
 });
 

@@ -1,7 +1,6 @@
 import {
   ADDRESS_POINT_FIELDS,
   regionsFor,
-  contactToVCard,
   channelLabelLookup,
   CONTACT_STATUS,
   contactChannels,
@@ -13,11 +12,8 @@ import {
   type CommunicationChannel,
   type ContactStatus,
   type ContactPerson,
-  type Note,
-} from '@cmx/contracts';
+  type Note, customerNumberFor } from '@cmx/contracts';
 import { DateField,
-  ActionMenu,
-  Calendar,
   Archive,
   Building2,
   Button,
@@ -65,7 +61,7 @@ import { DateField,
 } from '@cmx/core';
 import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { downloadText, errorMessage } from '../../app/hooks';
+import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
@@ -77,10 +73,11 @@ import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
 import { SmsDialog } from './Sms';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner, useAddressBooks } from './AddressBooks';
-import { startMeetingWith } from '../misc/Meetings';
+import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
+import { downloadContactVCard } from './vcardExport';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
@@ -170,15 +167,20 @@ export function ContactEditor({ id }: { id: string }) {
   const fmt = useFormat();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'start';
-  const kindParam = route.params.get('kind') === 'organization' ? 'organization' : 'person';
+  const catParam = route.params.get('cat')?.trim().toLocaleLowerCase('de-CH') || '';
+  const catId = catParam ? lookups.find((l) => l.type === 'contact.category' && l.active && l.label.toLocaleLowerCase('de-CH') === catParam)?.id : undefined;
+  const kindRaw = route.params.get('kind');
+  // Lieferanten sind meist Firmen: ohne Angabe als Organisation anlegen
+  const kindParam = kindRaw === 'organization' || (!kindRaw && catParam === 'lieferant') ? 'organization' : 'person';
   // „Neue Person“ aus den Ansprechpartnern einer Organisation: Organisation vorbelegen
   const orgParam = route.params.get('org');
-  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null }));
+  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
   const projects = useProjects();
   const { books } = useAddressBooks();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
   // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
   const smsSent = useRef(false);
   const d = ed.draft;
@@ -271,18 +273,7 @@ export function ContactEditor({ id }: { id: string }) {
     const c = ed.record;
     if (!c) return;
     try {
-      const org = c.kind === 'person' && c.organizationId ? await api.contacts.get(c.organizationId).then(contactListName, () => '') : '';
-      let photo: { mime: string; base64: string } | null = null;
-      if (c.photoFileId) {
-        const blob = await api.files.content(c.photoFileId);
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        let bin = '';
-        for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
-        photo = { mime: blob.type || 'image/jpeg', base64: btoa(bin) };
-      }
-      const text = contactToVCard(c, { lookupLabel: (id) => lookups.find((l) => l.id === id)?.label ?? '', organizationName: org, photo });
-      const name = (contactListName(c) || 'kontakt').replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'kontakt';
-      downloadText(`${name}.vcf`, text, 'text/vcard;charset=utf-8');
+      await downloadContactVCard(api, c, lookups);
     } catch (e) {
       notify.error('vCard-Export fehlgeschlagen', errorMessage(e));
     }
@@ -297,16 +288,7 @@ export function ContactEditor({ id }: { id: string }) {
   };
 
   /** 1.13 wie Altversion: Videochat aus dem Kontakt jetzt starten oder planen */
-  const startVideo = async (plan: boolean) => {
-    if (!ed.record) return notify.info('Bitte den Kontakt zuerst speichern.');
-    if (ed.dirty) return notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach der Konferenz nichts verloren geht.');
-    if (plan) return navigate(href('meetings/new', 'meeting', { contact: ed.record.id }));
-    try {
-      await startMeetingWith(api, ed.record, { path: `contacts/${ed.record.id}`, module: mod });
-    } catch (e) {
-      notify.error('Videokonferenz nicht gestartet', errorMessage(e));
-    }
-  };
+
 
   return (
     <div className="pb-6" data-testid="contact-editor">
@@ -323,19 +305,17 @@ export function ContactEditor({ id }: { id: string }) {
         extraActions={
           <>
             {ed.isNew ? (
-              <IconButton icon={Video} label="Videokonferenz" isDisabled data-testid="start-video" />
+              <IconButton icon={Video} label="Meeting" isDisabled data-testid="start-video" />
             ) : (
-              <ActionMenu
-                label="Videokonferenz"
-                testId="start-video"
-                trigger={<Video size={18} aria-hidden />}
-                actions={[
-                  { key: 'now', label: 'Jetzt starten', icon: Video, isDisabled: ro, onAction: () => void startVideo(false) },
-                  { key: 'plan', label: 'Planen …', icon: Calendar, isDisabled: ro, onAction: () => void startVideo(true) },
-                ]}
+              <IconButton
+                icon={Video}
+                label="Meeting starten oder planen, Link per E-Mail, SMS oder WhatsApp"
+                isDisabled={ro}
+                onPress={() => (ed.dirty ? notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach dem Meeting nichts verloren geht.') : setMeetingOpen(true))}
+                data-testid="start-video"
               />
             )}
-            <IconButton icon={MessageSquare} label="SMS senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
+            <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
             <IconButton
               icon={Copy}
               label="Duplizieren"
@@ -586,6 +566,20 @@ export function ContactEditor({ id }: { id: string }) {
         <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
           {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
           {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
+          {/* Entscheid 14.12.2026: Kategorien und Stufe oberhalb des Adressbuchs */}
+          <div className="grid gap-4 grid-cols-2">
+            <SectionCard title="Kategorien" icon={Tags} warm>
+              <LookupField label={undefined} type="contact.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-categories" />
+            </SectionCard>
+            <SectionCard title="Stufe" icon={Tags} warm>
+              <LookupField label={undefined} type="contact.level" value={d.levelId} onChange={(v) => set({ levelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+              {levelText ? (
+                <p className="mt-2 text-xs text-[var(--muted)] whitespace-pre-line" data-testid="level-description">
+                  {levelText}
+                </p>
+              ) : null}
+            </SectionCard>
+          </div>
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
           <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">
@@ -624,7 +618,7 @@ export function ContactEditor({ id }: { id: string }) {
               </ul>
             ) : null}
             {!ro ? (
-              <SelectField
+              <SelectField searchable
                 label="Projekt verknüpfen"
                 className="mt-3"
                 placeholder={projects.some((p) => !d.projectIds.includes(p.id)) ? 'Projekt wählen' : 'Alle Projekte verknüpft'}
@@ -636,19 +630,6 @@ export function ContactEditor({ id }: { id: string }) {
               />
             ) : null}
           </SectionCard>
-          <div className="grid gap-4 grid-cols-2">
-            <SectionCard title="Kategorien" icon={Tags} warm>
-              <LookupField label={undefined} type="contact.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-categories" />
-            </SectionCard>
-            <SectionCard title="Stufe" icon={Tags} warm>
-              <LookupField label={undefined} type="contact.level" value={d.levelId} onChange={(v) => set({ levelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-              {levelText ? (
-                <p className="mt-2 text-xs text-[var(--muted)] whitespace-pre-line" data-testid="level-description">
-                  {levelText}
-                </p>
-              ) : null}
-            </SectionCard>
-          </div>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
           <SectionCard title="Zuständig">
@@ -667,7 +648,7 @@ export function ContactEditor({ id }: { id: string }) {
                   <SubCard
                     key={a.id}
                     testId="activity-card"
-                    title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Videokonferenz' : a.source === 'sms' ? ' · SMS' : ''}`}
+                    title={`Tätigkeit ${i + 1}${a.source === 'videoconference' ? ' · Meeting' : a.source === 'sms' ? ' · SMS' : ''}`}
                     icon={ClipboardList}
                     onRemove={ro ? undefined : () => set({ activities: d.activities.filter((x) => x.id !== a.id) })}
                     actions={
@@ -737,6 +718,7 @@ export function ContactEditor({ id }: { id: string }) {
       <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
+      {meetingOpen && ed.record ? <MeetingInviteDialog contact={ed.record} onClose={() => setMeetingOpen(false)} returnTo={{ path: `contacts/${ed.record.id}`, module: mod }} /> : null}
       {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={contactChannels(d)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
       <ConfirmDialog

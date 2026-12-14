@@ -49,7 +49,7 @@ test('G25: Termine im Kalender – anlegen mit Uhrzeit, Teilnehmenden, Ort, Erin
   // Videokonferenz aus dem Termin
   await page.getByTestId('appt-meeting').click();
   await expect(page.getByTestId('appt-meeting-link')).toContainText('Abnahme Website');
-  await expect(page.getByRole('button', { name: 'Videokonferenz öffnen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Meeting öffnen' })).toBeVisible();
   // ganztägig: Uhrzeiten verschwinden
   await page.getByTestId('appt-allday').click();
   await expect(page.getByTestId('appt-start-time')).toHaveCount(0);

@@ -269,7 +269,7 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
           </>
         }
       >
-        <SelectField label="Ziel" required value={moving?.target ?? 'root'} onChange={(v) => moving && v && setMoving({ ...moving, target: v })} options={moveOptions} data-testid="folder-move-parent" />
+        <SelectField searchable label="Ziel" required value={moving?.target ?? 'root'} onChange={(v) => moving && v && setMoving({ ...moving, target: v })} options={moveOptions} data-testid="folder-move-parent" />
       </Dialog>
       <ConfirmDialog
         open={!!confirm}

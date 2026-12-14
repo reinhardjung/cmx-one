@@ -116,6 +116,8 @@ import {
   parsePublicSshKey,
   permissionsForRole,
   receiptNumberBase,
+  retypeReceiptNumber,
+  RECEIPT_RENUMBER_STATUS,
   uniqueReceiptNumber,
   formatInventoryNumber,
   PART_STATUS_TEXT,
@@ -856,7 +858,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   /* R16: nicht verrechenbare Tätigkeit „Videokonferenz“ (wie Backend addVideoActivity) */
-  const videoActivity = (c: Contact, startedAt: string, durationMinutes: number, info = 'Videokonferenz') => {
+  const videoActivity = (c: Contact, startedAt: string, durationMinutes: number, info = 'Meeting') => {
     const d = new Date(startedAt);
     const pad = (n: number) => String(n).padStart(2, '0');
     c.activities.unshift({
@@ -874,14 +876,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     });
     c.version++;
     c.updatedAt = now();
-    audit('contact', c.id, 'update', `Videokonferenz (${durationMinutes} min) erfasst`);
+    audit('contact', c.id, 'update', `Meeting (${durationMinutes} min) erfasst`);
   };
   /* 1.13 Videokonferenzen: simulierte MiroTalk-Instanz (wird nie geladen) */
   const MOCK_MEET = 'https://meet.example.invalid';
   const meetingsOf = () => (db.state.meetings ??= []);
   const ownMeeting = (id: Id) => {
     const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id);
-    if (!m) throw new ApiError('not_found', 'Videokonferenz nicht gefunden.');
+    if (!m) throw new ApiError('not_found', 'Meeting nicht gefunden.');
     return m;
   };
   const meetingContacts = (ids: Id[]) => {
@@ -995,7 +997,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'number' ? norm(a.number || a.variants[0]?.number) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
     validate: (a, existing, st) => [
       ...(a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
       ...(allowedOrUnchanged(a.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'articles')), existing ? [existing.currency] : [])
@@ -1039,7 +1041,6 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(`${PAYMENT_STATUS_TEXT[r.paymentStatus]} ${r.paymentStatus}`) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
-      if (!r.subject.trim()) errs.push({ field: 'subject', message: 'Betreff ist erforderlich.' });
       if (r.originalFileId) {
         const f = st.collections.files.find((x) => x.id === r.originalFileId && !x.deletedAt);
         if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -1066,11 +1067,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     prepare: (r, existing, st) => {
       const qr = { qrStandard: r.qrStandard || 'auto' } as Partial<Receipt>; // ältere Sicherungen ohne Feld
-      if (existing?.number) return { ...qr, number: existing.number } as Partial<Receipt>; // G18: unveränderlich (Server: schreibgeschützt)
-      if (r.number) return qr;
+      // Betreff leer → Belegnummer (wie Backend)
+      const subj = (n: string) => (r.subject.trim() ? {} : { subject: n });
+      if (existing?.number) {
+        const base = RECEIPT_RENUMBER_STATUS.includes(existing.status) ? retypeReceiptNumber(existing.number, r.type) : null;
+        if (!base) return { ...qr, number: existing.number, ...subj(existing.number) } as Partial<Receipt>; // G18: sonst unveränderlich
+        const taken = new Set(st.collections.receipts.filter((x) => x.id !== existing.id).map((x) => x.number));
+        const number = uniqueReceiptNumber(base, (n) => taken.has(n));
+        return { ...qr, number, ...(!r.subject.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) } as Partial<Receipt>;
+      }
+      if (r.number) return { ...qr, ...subj(r.number) };
       // G18: Typkürzel + JJMMTT + hhmmss der Erstellung (Zürich), gleiche Sekunde → „-2“ …
       const taken = new Set(st.collections.receipts.map((x) => x.number));
-      return { ...qr, number: uniqueReceiptNumber(receiptNumberBase(r.type, new Date(now())), (n) => taken.has(n)) } as Partial<Receipt>;
+      const number = uniqueReceiptNumber(receiptNumberBase(r.type, new Date(now())), (n) => taken.has(n));
+      return { ...qr, number, ...subj(number) } as Partial<Receipt>;
     },
   });
 
@@ -3667,23 +3677,32 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const at = now();
         if (!id) {
           const room = `cmx-${uuid().replace(/-/g, '')}`;
-          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, createdAt: at, updatedAt: at };
+          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, createdAt: at, updatedAt: at };
           meetingsOf().push(m);
-          audit('meeting', m.id, 'create', `Videokonferenz „${m.title}“ angelegt`);
+          audit('meeting', m.id, 'create', `Meeting „${m.title}“ angelegt`);
           db.persist();
           return structuredClone(m);
         }
         const m = ownMeeting(id);
-        if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', 'Die Videokonferenz wurde inzwischen geändert. Bitte neu laden.');
-        if (m.state === 'ended' && input.contactIds.join() !== m.contactIds.join()) throw new ApiError('validation', 'Teilnehmende einer beendeten Videokonferenz lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
-        Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], version: m.version + 1, updatedAt: at });
+        if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', 'Das Meeting wurde inzwischen geändert. Bitte neu laden.');
+        if (m.state === 'ended' && input.contactIds.join() !== m.contactIds.join()) throw new ApiError('validation', 'Teilnehmende eines beendeten Meetings lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
+        Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], articleId: input.articleId ?? null, version: m.version + 1, updatedAt: at });
+        db.persist();
+        return structuredClone(m);
+      },
+      async bill(id, receiptId) {
+        await gate('receipts.write', 'write');
+        const m = ownMeeting(id);
+        if (receiptId && !db.state.collections.receipts.some((r) => r.id === receiptId && !r.deletedAt)) throw new ApiError('validation', 'Beleg nicht gefunden.');
+        Object.assign(m, { receiptId, version: m.version + 1, updatedAt: now() });
+        audit('meeting', m.id, 'update', receiptId ? 'Meeting abgerechnet (Beleg verknüpft)' : 'Abrechnung des Meetings aufgehoben');
         db.persist();
         return structuredClone(m);
       },
       async start(id) {
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
-        if (m.state === 'ended') throw new ApiError('validation', 'Diese Videokonferenz ist bereits beendet. Bitte eine neue anlegen.');
+        if (m.state === 'ended') throw new ApiError('validation', 'Dieses Meeting ist bereits beendet. Bitte ein neues anlegen.');
         if (m.state === 'planned') Object.assign(m, { state: 'running', startedAt: now(), version: m.version + 1, updatedAt: now() });
         db.persist();
         return structuredClone(m);
@@ -3691,11 +3710,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async end(id, note, expectedVersion) {
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
-        if (m.version !== expectedVersion) throw new ApiError('conflict', 'Die Videokonferenz wurde inzwischen geändert. Bitte neu laden.');
-        if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Die Videokonferenz wurde noch nicht gestartet.' : 'Die Videokonferenz ist bereits beendet.');
+        if (m.version !== expectedVersion) throw new ApiError('conflict', 'Das Meeting wurde inzwischen geändert. Bitte neu laden.');
+        if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Das Meeting wurde noch nicht gestartet.' : 'Das Meeting ist bereits beendet.');
         const ended = now();
         const minutes = meetingMinutes(m.startedAt!, ended);
-        const info = [`Videokonferenz: ${m.title}`, note.trim()].filter(Boolean).join('\n');
+        const info = [`Meeting: ${m.title}`, note.trim()].filter(Boolean).join('\n');
         for (const cid of m.contactIds) {
           const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
           if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, minutes, info);
@@ -3709,7 +3728,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const errs = meetingInviteIssues(input);
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         const m = ownMeeting(id);
-        if (m.state === 'ended') throw new ApiError('validation', 'Die Videokonferenz ist bereits beendet.');
+        if (m.state === 'ended') throw new ApiError('validation', 'Das Meeting ist bereits beendet.');
         for (const r of input.recipients) m.invites.push({ email: r.email.trim(), name: r.name, state: 'sent', error: null, sentAt: now() });
         audit('meeting', id, 'update', `Einladung zu „${m.title}“ an ${input.recipients.length} Empfänger versandt (simuliert)`);
         db.persist();
@@ -3722,7 +3741,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async remove(id) {
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
-        if (m.state === 'running') throw new ApiError('validation', 'Eine laufende Videokonferenz zuerst beenden.');
+        if (m.state === 'running') throw new ApiError('validation', 'Ein laufendes Meeting zuerst beenden.');
         db.state.meetings = meetingsOf().filter((x) => x.id !== id);
         db.persist();
       },

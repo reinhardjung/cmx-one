@@ -59,7 +59,7 @@ const meta = (id: string, updatedAt = SEED_AT): RecordMeta => ({
 /* ---------------------------------------------------------------- Nachschlagewerte */
 let lk = 0;
 const lookupDefs: Array<[LookupType, string[]]> = [
-  ['contact.category', ['Kunde', 'Team', 'Lieferant', 'Partner']],
+  ['contact.category', ['Lieferant', 'Reseller', 'Kunde', 'Mitarbeiter']],
   ['contact.level', ['A', 'B', 'C']],
   ['contact.legalForm', ['AG', 'GmbH', 'Einzelunternehmen', 'Verein', 'Stiftung', 'Genossenschaft']],
   ['contact.salutation', ['Frau', 'Herr', 'Divers']],
@@ -87,17 +87,17 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['article.color', ['schwarz', 'weiss', 'silber', 'rot', 'grün', 'blau']],
   ['receipt.vatRate', ['0 %', '2,6 %', '3,8 %', '8,1 %']],
   ['receipt.paymentTerms', ['Bis Ende Monat', '30 % bei Auftragsannahme, 40 % bei Abgabe, 30 % bei Abnahme', '50 % bei Auftragsannahme, 50 % bei Auftragsabgabe']],
-  ['receipt.paymentMethod', ['Banküberweisung', 'Bar', 'Kreditkarte', 'TWINT']],
-  ['receipt.paymentReason', ['Rechnung', 'Anzahlung', 'Teilzahlung']],
+  ['receipt.paymentMethod', ['Bank', 'Bar', 'Kreditkarte', 'TWINT']],
+  ['receipt.paymentReason', ['Vollzahlung', 'Anzahlung', 'Teilzahlung', 'Restzahlung', 'Rückerstattung', 'Verrechnung mit Gutschrift']],
   // Altversion: konfigurierbare Status (Startwerte = bisherige feste Status)
   ['project.status', ['Geplant', 'In Arbeit', 'Abgeschlossen', 'Pausiert']],
   ['project.taskStatus', ['Offen', 'In Arbeit', 'Abgeschlossen']],
   ['project.ticketStatus', ['Offen', 'In Bearbeitung', 'Wartet', 'Abgeschlossen']],
 ];
 const LEVEL_TEXT: Record<string, string> = {
-  A: 'Schlüsselkunde: regelmässiger persönlicher Kontakt, mindestens quartalsweise.',
-  B: 'Stammkunde: Kontakt bei Bedarf, jährliche Standortbestimmung.',
-  C: 'Gelegenheitskunde: Kontakt nur auf Anfrage.',
+  A: 'Sehr guter Kunde',
+  B: 'Angenehmer Kunde',
+  C: 'Ausbaufähig',
 };
 export const lookups: LookupValue[] = lookupDefs.flatMap(([type, labels]) =>
   labels.map((label, i) => ({ id: sid(2, ++lk), type, label, normalized: normalizeLookupLabel(label), sortOrder: i, active: true, description: type === 'contact.level' ? LEVEL_TEXT[label] ?? '' : '' })),
@@ -204,7 +204,7 @@ const people: Array<[string, string, string, string, string, string]> = [
   ['Nico', 'Meier', ORG.nordlicht, 'nico@nordlicht.example.invalid', '+41 44 555 01 15', 'Kunde'],
   ['Robin', 'Baum', ORG.garten, 'robin@garten.example.invalid', '+41 44 555 01 13', 'Kunde'],
   ['Sam', 'Winter', ORG.buero, 'sam@buero.example.invalid', '+41 44 555 01 12', 'Kunde'],
-  ['Toni', 'Fischer', ORG.eigener, 'toni@intern.example.invalid', '+41 44 555 01 14', 'Team'],
+  ['Toni', 'Fischer', ORG.eigener, 'toni@intern.example.invalid', '+41 44 555 01 14', 'Mitarbeiter'],
 ];
 
 export const contacts: Contact[] = [
@@ -245,7 +245,7 @@ export const contacts: Contact[] = [
       customerNumber: id === ORG.eigener ? '' : `K-${1000 + i}`,
       isOwnCompany: id === ORG.eigener,
       vatNumber: id === ORG.eigener ? 'CHE-123.456.789 MWST' : '',
-      categoryIds: [lk$('contact.category', id === ORG.eigener ? 'Team' : 'Kunde')],
+      categoryIds: [lk$('contact.category', id === ORG.eigener ? 'Mitarbeiter' : 'Kunde')],
       levelId: lk$('contact.level', i % 2 ? 'B' : 'A'),
       // G11: allgemeine Kontaktdaten der Organisation (Beispiel)
       channels:

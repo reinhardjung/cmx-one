@@ -2,6 +2,7 @@ import { allocationSummary, isReceiptOverdue, receiptTotals, suggestAllocation, 
 import { ArrowRight, DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -21,7 +22,7 @@ export function Payments() {
   const overview = useModuleOverview('payments', defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: () => setTab('transactions') }));
   return (
     <div data-testid="page-payments">
-      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} />
+      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
       {overview.view}
       <div className="mb-4">
         <Tabs
@@ -374,7 +375,6 @@ function Transactions() {
         onNew={() => setEdit('new')}
         reloadKey={k}
         defaultSort={{ field: 'bookingDate', direction: 'desc' }}
-        emptyDescription="Transaktionen entstehen durch CAMT-Import (Integration offen) oder manuelle Erfassung."
       />
       <TransactionDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
     </>
@@ -499,7 +499,7 @@ function Allocations({ value, receipts, onChange, className }: { value: PaymentT
           </div>
         );
       })}
-      <SelectField
+      <SelectField searchable
         label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
         placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}
         value={null}

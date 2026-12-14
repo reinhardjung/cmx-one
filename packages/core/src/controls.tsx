@@ -10,6 +10,7 @@ import {
   Tooltip,
 } from '@heroui/react';
 import { useId, type ComponentProps, type ReactNode } from 'react';
+import { SearchSelect } from './creatable-select';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -273,10 +274,52 @@ export interface SelectFieldProps<V extends string> {
   renderValue?: (o: Option<V>) => ReactNode;
   /** Aktion rechts neben der Beschriftung (z. B. „öffnen“) */
   labelAction?: ReactNode;
+  /** immer durchsuchbar – für Stammdaten (Nachschlagetabellen, Kontakte, Projekte, Server …), die wachsen */
+  searchable?: boolean;
 }
 
-/** Auswahlliste (HeroUI Select / React Aria ListBox): Tastatur, Typeahead, Screenreader. */
-export function SelectField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, labelAction, ...rest }: SelectFieldProps<V>) {
+/** Ab so vielen Einträgen wird jede Auswahl durchsuchbar (Entscheid 14.12.2026, einheitlich in allen Modulen) */
+export const SEARCHABLE_SELECT_MIN = 7;
+
+/**
+ * Auswahlliste. Kurze feste Listen (bis 6 Einträge, z. B. Status, Priorität): klassisches Dropdown
+ * (HeroUI Select / React Aria ListBox). Längere Listen: durchsuchbare Auswahl wie bei Kategorien –
+ * tippen sucht, Pfeiltasten + Enter wählen, × leert.
+ */
+export function SelectField<V extends string>(props: SelectFieldProps<V>) {
+  if (props.searchable || props.options.length >= SEARCHABLE_SELECT_MIN) {
+    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, ...rest } = props;
+    return (
+      <SearchSelect
+        label={
+          label !== undefined && (labelAction || required) ? (
+            <span className="flex items-end justify-between gap-2">
+              <span>
+                {label}
+                {required ? <span aria-hidden className="ms-0.5 text-[var(--danger)]">*</span> : null}
+              </span>
+              {labelAction}
+            </span>
+          ) : (
+            label
+          )
+        }
+        value={value}
+        onChange={(v) => (v === null && (required || !allowEmpty) ? undefined : onChange(v))}
+        options={options}
+        placeholder={placeholder && placeholder !== 'Bitte wählen' ? placeholder : 'Suchen oder wählen …'}
+        className={className}
+        isDisabled={isDisabled}
+        error={error}
+        aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
+        data-testid={rest['data-testid']}
+      />
+    );
+  }
+  return <DropdownField {...props} />;
+}
+
+function DropdownField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, labelAction, searchable: _s, ...rest }: SelectFieldProps<V>) {
   const items = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
   return (
     <div className={cx('min-w-0', className)}>

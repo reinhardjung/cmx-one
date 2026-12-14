@@ -148,7 +148,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
       label,
       details,
       quantity: p.quantity != null ? swissNumber(p.quantity) : '',
-      unit: p.kind === 'article' && variant?.unitId ? ctx.lookupLabel(variant.unitId) : '',
+      unit: p.unitId ? ctx.lookupLabel(p.unitId) : p.kind === 'article' && variant?.unitId ? ctx.lookupLabel(variant.unitId) : '',
       unitPrice: p.unitPrice != null ? swissNumber(p.unitPrice) : '',
       discount,
       total: swissNumber(total),

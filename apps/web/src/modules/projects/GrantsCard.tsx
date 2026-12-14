@@ -80,7 +80,7 @@ export function GrantsCard({ entity, id, myAccess, inherited }: { entity: GrantE
         </ul>
         {manage ? (
           <div className="mt-2 space-y-2">
-            <SelectField
+            <SelectField searchable
               label="Freigeben für"
               placeholder="Benutzer oder Gruppe wählen"
               value={null}

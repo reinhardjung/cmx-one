@@ -4,6 +4,7 @@ import { IconButton, Mic, MicOff, notify, Search, Send, Sparkles, StatusChip, X,
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useApp } from '../app/context';
 import { errorMessage } from '../app/hooks';
+import { MODULES } from '../app/nav';
 import { href, navigate } from '../app/router';
 import { useDictation } from '../app/useDictation';
 import { MessageView } from '../modules/assistant/Assistant';
@@ -94,8 +95,27 @@ export function GlobalSearch() {
 
   /* ------------------------------------------------------------ KI */
 
+  /** KI hat open_page aufgerufen: Seite öffnen, Panel bleibt offen (jede Anweisung nur einmal) */
+  const handled = useRef(new Set<string>());
+  function openPages(c: AssistantChat) {
+    for (const m of c.messages) {
+      if (m.toolName !== 'open_page' || m.role !== 'tool' || handled.current.has(m.id)) continue;
+      handled.current.add(m.id);
+      try {
+        const o = (JSON.parse(m.content) as { open?: { page: string; filters?: Record<string, string> } }).open;
+        if (!o) continue;
+        const mod = MODULES.find((x) => x.items.some((i) => i.path === o.page))?.key ?? 'start';
+        const extra = Object.fromEntries(Object.entries(o.filters ?? {}).map(([k, v]) => [`f.${k}`, v]));
+        navigate(href(o.page, mod, extra));
+      } catch {
+        /* keine gültige Anweisung */
+      }
+    }
+  }
+
   function show(c: AssistantChat) {
     setChat(c);
+    openPages(c);
     clearTimeout(timer.current);
     if (c.state === 'running')
       timer.current = setTimeout(() => {
@@ -122,6 +142,8 @@ export function GlobalSearch() {
       notify.error('KI', `Bitte höchstens ${ASSISTANT_LIMITS.textMax} Zeichen.`);
       return;
     }
+    // bereits vorhandene Anweisungen nicht erneut ausführen
+    for (const m of chat?.messages ?? []) handled.current.add(m.id);
     setPanel(true);
     setOpen(false);
     setMobileOpen(false);

@@ -29,7 +29,7 @@ export function MeetingCall() {
     if (id || !legacyContact) return;
     (async () => {
       const c = await api.contacts.get(legacyContact);
-      const created = await api.meetings.save(null, { title: `Videokonferenz mit ${[c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName}`, plannedAt: null, contactIds: [c.id], note: '' });
+      const created = await api.meetings.save(null, { title: `Meeting mit ${[c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName}`, plannedAt: null, contactIds: [c.id], note: '' });
       await api.meetings.start(created.id);
       navigate(href('meeting-call', mod, { id: created.id, ...(ret ? { return: ret, returnModule: retModule } : {}) }), { replace: true });
     })().catch((e) => setError(errorMessage(e)));
@@ -54,8 +54,8 @@ export function MeetingCall() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, m?.id, cfg?.configured]);
 
-  if (error) return <ErrorState title="Videokonferenz nicht verfügbar" message={error} />;
-  if (!id && !legacyContact) return <ErrorState title="Keine Videokonferenz angegeben" message="Eine Videokonferenz wird aus einem Kontakt oder unter Meeting → Videokonferenzen gestartet." />;
+  if (error) return <ErrorState title="Meeting nicht verfügbar" message={error} />;
+  if (!id && !legacyContact) return <ErrorState title="Kein Meeting angegeben" message="Ein Meeting wird aus einem Kontakt oder unter Meeting → Meetings gestartet." />;
   if (!m || !cfg) return <LoadingState />;
   return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
 }
@@ -102,10 +102,10 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
       await queue.current;
       const ended = await api.meetings.end(m.id, note, latest.current.version);
       const n = ended.contactIds.length;
-      notify.success('Videokonferenz beendet', n ? `Tätigkeit (${ended.durationMinutes} min, nicht verrechenbar) bei ${n} Kontakt${n === 1 ? '' : 'en'} erfasst.` : `${ended.durationMinutes} min – ohne Kontakt wurde keine Tätigkeit erfasst.`);
+      notify.success('Meeting beendet', n ? `Tätigkeit (${ended.durationMinutes} min, nicht verrechenbar) bei ${n} Kontakt${n === 1 ? '' : 'en'} erfasst.` : `${ended.durationMinutes} min – ohne Kontakt wurde keine Tätigkeit erfasst.`);
       done();
     } catch (e) {
-      notify.error('Videokonferenz nicht beendet', errorMessage(e));
+      notify.error('Meeting nicht beendet', errorMessage(e));
       setEnding(false);
     }
   };
@@ -140,7 +140,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
 
   return (
     <div data-testid="page-meeting-call">
-      <PageHeader title="Videokonferenz" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
+      <PageHeader title="Meeting" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
       <div className="grid gap-4 xl:grid-cols-[1fr_340px] items-start">
         <div className="cmx-card overflow-hidden min-w-0" data-testid="meeting-room">
           {cfg.simulated ? (
@@ -200,7 +200,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
             {m.invites.length ? <p className="mt-2 text-xs text-[var(--muted)]">{m.invites.filter((i) => i.state === 'sent').length} Einladung(en) versandt</p> : null}
           </SectionCard>
           <SectionCard title="Notiz" icon={NotebookPen}>
-            <TextArea label={undefined} aria-label="Notiz zur Videokonferenz" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
+            <TextArea label={undefined} aria-label="Notiz zum Meeting" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
             <p className="mt-2 text-xs text-[var(--muted)]">Wird beim Beenden bei allen beteiligten Kontakten als Tätigkeit übernommen.</p>
           </SectionCard>
         </div>

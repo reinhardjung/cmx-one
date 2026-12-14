@@ -178,6 +178,8 @@ export interface CmxApi {
     invite(id: Id, input: MeetingInviteInput): Promise<Meeting>;
     /** Beitrittsadresse für den angemeldeten Benutzer (mit Namen) */
     joinUrl(id: Id): Promise<{ url: string }>;
+    /** Meeting als abgerechnet markieren (Beleg verknüpfen); null hebt die Verknüpfung auf */
+    bill(id: Id, receiptId: Id | null): Promise<Meeting>;
     /** nur geplante oder beendete Konferenzen */
     remove(id: Id): Promise<void>;
   };

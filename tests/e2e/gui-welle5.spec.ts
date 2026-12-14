@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, FIXED_NOW, waitList } from './helpers';
+import { BACKEND, boot, FIXED_NOW, waitList, openSelect } from './helpers';
 
 /** GUI-Welle 5: Ticketverlauf (G28), Dateien mit Ordnerbaum und Vorschau (G22), Papierkorb mit 90-Tage-Frist (G33). */
 
@@ -69,7 +69,7 @@ test('G22: Ordnerbaum – anlegen, Unterordner, umbenennen, per Menü und per Zi
   await node('Bergwerk Studio').getByTestId('folder-menu').click();
   await page.getByRole('menuitem', { name: 'Verschieben nach …' }).click();
   const dlg = page.getByTestId('folder-move-dialog');
-  await dlg.getByTestId('folder-move-parent').getByRole('button').first().click();
+  await openSelect(dlg.getByTestId('folder-move-parent'));
   // eigener Ordner ist kein Ziel
   await expect(page.getByRole('option', { name: 'Kunden / Bergwerk Studio' })).toHaveCount(0);
   await page.getByRole('option', { name: 'Archiv', exact: true }).click();
@@ -150,7 +150,7 @@ test('G33: Papierkorb zeigt „Wird gelöscht am“ (90 Tage), filtert nach Art;
   // Mock: gelöscht am 26.11.2026 → endgültig am 24.02.2027; Backend löscht mit Serverzeit
   const purge = new Date((BACKEND ? Date.now() : FIXED_NOW.getTime()) + 90 * 86_400_000).toLocaleDateString('de-CH', { timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric' });
   await expect(page.getByTestId('trash-row').first().getByTestId('trash-purge-at')).toHaveText(purge);
-  await page.getByTestId('trash-kind').getByRole('button').first().click();
+  await openSelect(page.getByTestId('trash-kind'));
   await page.getByRole('option', { name: 'Datei (1)' }).click();
   await expect(page.getByTestId('trash-row')).toHaveCount(1);
   await expect(page.getByTestId('trash-row')).toContainText('Angebotsentwurf.pdf');

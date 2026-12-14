@@ -208,7 +208,7 @@ export function VaultPage() {
           ) : undefined
         }
         emptyTitle="Der Tresor ist leer."
-        emptyDescription={writable ? 'Mit „+“ eine Notiz anlegen oder Dateien einfach hierher ziehen.' : undefined}
+        emptyDescription={writable ? 'Dateien einfach hierher ziehen.' : undefined}
         above={
           <div className="space-y-4 mb-4">
             <div className="cmx-card p-4 flex flex-wrap items-center gap-3 text-sm" data-testid="vault-info">
@@ -218,7 +218,7 @@ export function VaultPage() {
               </p>
               {e2eKey && writable ? <Checkbox label="Dateien Ende-zu-Ende verschlüsseln" checked={e2eFiles} onChange={setE2eFiles} data-testid="vault-e2e-files" /> : null}
               {isAdmin ? (
-                <SelectField
+                <SelectField searchable
                   aria-label="Tresor von"
                   className="w-60"
                   value={owner}

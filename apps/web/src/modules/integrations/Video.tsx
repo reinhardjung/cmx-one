@@ -202,7 +202,7 @@ export function VideoRecordings() {
     <VideoFrame pageKey="nvr-recordings" cfg={cfg}>
       <Guard>
         <div className="flex flex-wrap gap-3 mb-4 items-end">
-          <SelectField label="Kamera" value={cameraId} onChange={setCameraId} options={(cams.value ?? []).map((c) => ({ value: c.id, label: c.label }))} placeholder="Alle Kameras" className="w-56" data-testid="video-filter-camera" />
+          <SelectField searchable label="Kamera" value={cameraId} onChange={setCameraId} options={(cams.value ?? []).map((c) => ({ value: c.id, label: c.label }))} placeholder="Alle Kameras" className="w-56" data-testid="video-filter-camera" />
           <SelectField label="Typ" value={label} onChange={setLabel} options={VIDEO_EVENT_LABELS.map((l) => ({ value: l, label: l }))} placeholder="Alle Typen" className="w-48" data-testid="video-filter-label" />
           {cameraId || label ? (
             <Button variant="ghost" onPress={() => (setCameraId(null), setLabel(null))}>

@@ -39,8 +39,19 @@ export async function boot(page: Page, hash: string, controls: Record<string, un
   await page.goto(`/#/${hash}`);
 }
 
+/** Auswahl öffnen: durchsuchbare Auswahl (Eingabefeld) oder klassisches Dropdown (Knopf) */
+export async function openSelect(el: import('@playwright/test').Locator) {
+  const input = el.getByRole('combobox');
+  if (await input.count()) await input.first().click();
+  else await el.getByRole('button').first().click();
+}
+
 export async function selectOption(page: Page, testId: string, label: string) {
-  await page.getByTestId(testId).getByRole('button').first().click();
+  // durchsuchbare Auswahl (Eingabefeld) oder klassische Auswahlliste (Knopf)
+  const el = page.getByTestId(testId);
+  const input = el.getByRole('combobox');
+  if (await input.count()) await input.first().click();
+  else await el.getByRole('button').first().click();
   await page.getByRole('option', { name: label, exact: true }).click();
 }
 

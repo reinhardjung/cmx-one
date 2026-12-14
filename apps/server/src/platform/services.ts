@@ -168,7 +168,7 @@ export function installationServices(config: ServerConfig, db: Queryable): Servi
   if (config.meetUrl) {
     out.push({
       key: 'mirotalk',
-      name: 'MiroTalk (Videokonferenz)',
+      name: 'MiroTalk (Meetings)',
       endpoint: config.meetUrl,
       check: async () => {
         const r = await probe(`${strip(config.meetUrl)}/`);

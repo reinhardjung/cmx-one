@@ -84,7 +84,8 @@ export function EditorHeader({
   status?: ReactNode;
 }) {
   const [ask, setAsk] = useState(false);
-  // Tastatur: Enter in einem Eingabefeld bzw. Shift+Enter in einem Textbereich speichert den Datensatz.
+  // Tastatur: Enter in einem Eingabefeld bzw. Shift+Enter in einem Textbereich speichert den Datensatz;
+  // Cmd/Ctrl+Enter speichert aus jedem Feld (siehe unten).
   // Nicht in Dialogen/Popovers, offenen Auswahllisten, Comboboxen und Rich-Text-Editoren (die haben eigene Tasten).
   const saveRef = useRef<(() => void) | undefined>(undefined);
   saveRef.current = onSave && canSave && !saving ? onSave : undefined;
@@ -105,8 +106,25 @@ export function EditorHeader({
       const save = saveRef.current;
       setTimeout(() => save?.(), 0);
     };
+    // Cmd+Enter (Mac) bzw. Ctrl+Enter speichert aus jedem Feld – auch Textbereich und Rich-Text-Editor.
+    // In der Capture-Phase, damit Editoren die Taste nicht vorher für sich beanspruchen (z. B. Zeilenumbruch).
+    const mod = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing || !saveRef.current) return;
+      const el = e.target as HTMLElement | null;
+      if (!el || el.closest('[role="dialog"],[role="menu"],[data-no-enter-save]')) return;
+      if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement || el.isContentEditable)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.blur();
+      const save = saveRef.current;
+      setTimeout(() => save?.(), 0);
+    };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    window.addEventListener('keydown', mod, true);
+    return () => {
+      window.removeEventListener('keydown', h);
+      window.removeEventListener('keydown', mod, true);
+    };
   }, []);
   return (
     // Gleiche Lage wie der Listenkopf (PageHeader): Symbolplatz, Titelgrösse, „+“ und Unterzeile an derselben Stelle

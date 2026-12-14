@@ -86,8 +86,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput,
-} from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { decField, encField } from './auth/keys';
@@ -289,7 +288,11 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     });
     return errs;
   },
-  prepare: (c) => ({ display_name: c.displayName.trim() || contactListName({ ...c, displayName: '' }) }),
+  prepare: (c, existing) => ({
+    display_name: c.displayName.trim() || contactListName({ ...c, displayName: '' }),
+    // Kundennummer: beim Anlegen automatisch, wenn leer (auch über Import, KI und Schnittstelle); danach frei änderbar
+    ...(!existing && !c.customerNumber?.trim() ? { customer_number: customerNumberFor() } : {}),
+  }),
   async after(rec, input, existing, { tx, actor }) {
     // Ansprechpartner-Reihenfolge gilt je Organisation: Wechsel der Organisation → hinten anfügen
     if (existing && existing.organizationId !== input.organizationId) await tx.query('UPDATE contact SET org_position = NULL WHERE id = $1', [rec.id]);
@@ -329,7 +332,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
   customFieldsModule: 'articles',
   listExpr: {
     category: lookupSetLabels('article_category', 'article_id'),
-    number: `coalesce(nullif(t.number, ''), (SELECT v.number FROM article_variant v WHERE v.article_id = t.id ORDER BY v.position LIMIT 1))`,
+    // Varianten-SKU: Artikelnummer und die Nummern aller Varianten (Filter trifft jede Variante)
+    number: `concat_ws(', ', nullif(t.number, ''), (SELECT string_agg(nullif(v.number, ''), ', ' ORDER BY v.position) FROM article_variant v WHERE v.article_id = t.id))`,
     notes: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     description: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
@@ -429,7 +433,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('vatPercent', 'vat_percent'), text('note', 'note')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('vatPercent', 'vat_percent'), text('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
@@ -468,7 +472,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
   async validate(r, existing, { tx }) {
-    const errs = required(!!r.subject.trim(), 'subject', 'Betreff ist erforderlich.');
+    // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
+    const errs: FieldError[] = [];
     // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
     if (r.originalFileId) {
       if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -517,11 +522,23 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
    * Eine Transaktionssperre serialisiert die Vergabe (die Spalte ist zusätzlich eindeutig).
    */
   async prepare(r, existing, { tx }) {
-    if (existing?.number) return {};
+    // Betreff leer → Belegnummer übernehmen (überschreibbar, Entscheid 14.12.2026)
+    const subject = (n: string) => (r.subject?.trim() ? {} : { subject: n });
+    if (existing?.number) {
+      // Belegtyp geändert, noch nicht versendet: Kürzel der Nummer anpassen (Entscheid 14.12.2026)
+      const base = RECEIPT_RENUMBER_STATUS.includes(existing.status) ? retypeReceiptNumber(existing.number, r.type) : null;
+      if (!base) return subject(existing.number);
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cmx.receipt_number'))`);
+      const taken = new Set((await tx.query(`SELECT number FROM receipt WHERE (number = $1 OR number LIKE $1 || '-%') AND id <> $2`, [base, existing.id])).rows.map((x) => x.number as string));
+      const number = uniqueReceiptNumber(base, (n) => taken.has(n));
+      // automatisch übernommener Betreff (= alte Nummer) zieht mit
+      return { number, ...(!r.subject?.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) };
+    }
     await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cmx.receipt_number'))`);
     const base = receiptNumberBase(r.type, new Date());
     const taken = new Set((await tx.query(`SELECT number FROM receipt WHERE number = $1 OR number LIKE $1 || '-%'`, [base])).rows.map((x) => x.number as string));
-    return { number: uniqueReceiptNumber(base, (n) => taken.has(n)) };
+    const number = uniqueReceiptNumber(base, (n) => taken.has(n));
+    return { number, ...subject(number) };
   },
 };
 /* ================================================================== Zahlungen */
@@ -1031,7 +1048,7 @@ export const appointments: EntityDef<Appointment, AppointmentInput> = {
     const e = appointmentIssues(a);
     if (a.meetingId) {
       const m = await tx.query('SELECT 1 FROM video_meeting WHERE id = $1', [a.meetingId]);
-      if (!m.rowCount) e.push({ field: 'meetingId', message: 'Videokonferenz nicht gefunden.' });
+      if (!m.rowCount) e.push({ field: 'meetingId', message: 'Meeting nicht gefunden.' });
     }
     return e;
   },

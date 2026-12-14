@@ -6,11 +6,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
 import { MODULES, moduleByKey, PAGE_TEXT, type ModuleDef } from '../app/nav';
-import { href, navigate, useRoute } from '../app/router';
+import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
 import { GlobalSearch } from './GlobalSearch';
-import { HeaderWeather } from './HeaderWeather';
+import { HeaderWeather, useWeatherShown } from './HeaderWeather';
 import { LookupTablesDialog } from './LookupTablesDialog';
 import { lastLookupType } from '../modules/shared/fields';
 import { MockControlsDialog } from './MockControlsDialog';
@@ -147,6 +147,7 @@ function ClockOptions({ label, testId, trigger, children }: { label: string; tes
 function ClockBlock() {
   const [c, set] = useClockPrefs();
   const now = useNow(c.seconds ? 1000 : 15000);
+  const [weatherShown, setWeatherShown] = useWeatherShown();
   const wd = () => [
     { value: 'off' as const, label: 'aus' },
     { value: 'short' as const, label: weekdayText(now, 'short') },
@@ -171,6 +172,7 @@ function ClockBlock() {
           <p className="text-xs font-semibold text-[var(--muted)]">Uhrzeit anzeigen mit</p>
           <Choice label="Wochentag" value={c.timeWeekday} onChange={(v) => set({ timeWeekday: v })} options={wd()} testId="clock-time-weekday" />
           <Checkbox label="Sekunden" checked={c.seconds} onChange={(v) => set({ seconds: v })} data-testid="clock-time-seconds" />
+          <Checkbox label="Wetter" checked={weatherShown} onChange={setWeatherShown} data-testid="clock-weather" />
           <Button size="sm" variant="ghost" onPress={() => set({ timeWeekday: CLOCK_DEFAULT.timeWeekday, seconds: CLOCK_DEFAULT.seconds })}>
             Standard
           </Button>
@@ -341,7 +343,67 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
   );
 }
 
+/**
+ * Tastaturnavigation (14.12.2026): ohne Fokus in einem Feld, ohne offenen Dialog und ohne ungespeicherte Änderungen.
+ * Bereiche (linke Leiste): Buchstabe springt zum ersten Bereich mit diesem Anfangsbuchstaben, nochmals → nächster;
+ * Pfeil hoch/runter wechselt (am Ende wieder von vorn). Pfeil rechts → Module des Bereichs (gleiche Bedienung),
+ * Pfeil links → zurück zu den Bereichen. Enter öffnet den markierten Eintrag.
+ */
+function useKeyboardNav() {
+  useEffect(() => {
+    const visible = (el: Element) => (el as HTMLElement).offsetParent !== null;
+    const railLinks = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Module"] a[data-testid^="rail-"]')].filter(visible);
+    const itemLinks = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label$=" Navigation"] a[data-testid^="nav-"]')].filter(visible);
+    const go = (el: HTMLAnchorElement | undefined) => {
+      if (!el) return;
+      const id = el.dataset.testid;
+      el.click();
+      // nach dem Seitenwechsel denselben Eintrag wieder markieren
+      setTimeout(() => (document.querySelector<HTMLElement>(`[data-testid="${id}"]`) ?? el).focus({ preventScroll: true }), 30);
+    };
+    const h = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = document.activeElement as HTMLElement | null;
+      const inRail = !!t?.closest('nav[aria-label="Module"]');
+      const inItems = !!t?.closest('nav[aria-label$=" Navigation"]');
+      const idle = !t || t === document.body || inRail || inItems;
+      // Buchstaben auch dann, wenn z. B. eine Kachel fokussiert ist – nur nicht beim Tippen oder in Listen/Menüs
+      const editing = !!t?.closest('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="listbox"],[role="menu"],[role="grid"],[role="tablist"],[role="radiogroup"],[role="slider"]');
+      const letter = e.key.length === 1 && /\p{L}/u.test(e.key);
+      if (editing || (!idle && !letter) || document.querySelector('[role="dialog"]') || leaveGuard.active()) return;
+      const level = inItems ? itemLinks() : railLinks();
+      if (!level.length) return;
+      const cur = Math.max(0, level.findIndex((a) => a === t || (!inRail && !inItems && a.getAttribute('aria-current') === 'page')));
+      const at = level.indexOf(t as HTMLAnchorElement) >= 0 ? level.indexOf(t as HTMLAnchorElement) : level.findIndex((a) => a.getAttribute('aria-current') === 'page');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const from = at >= 0 ? at : cur;
+        go(level[(from + (e.key === 'ArrowDown' ? 1 : -1) + level.length) % level.length]);
+      } else if (e.key === 'ArrowRight' && !inItems) {
+        e.preventDefault();
+        const items = itemLinks();
+        (items.find((a) => a.getAttribute('aria-current') === 'page') ?? items[0])?.focus();
+      } else if (e.key === 'ArrowLeft' && inItems) {
+        e.preventDefault();
+        const rail = railLinks();
+        (rail.find((a) => a.getAttribute('aria-current') === 'page') ?? rail[0])?.focus();
+      } else if (e.key.length === 1 && /\p{L}/u.test(e.key)) {
+        const k = e.key.toLocaleLowerCase('de-CH');
+        const hits = level.filter((a) => (a.textContent ?? '').trim().toLocaleLowerCase('de-CH').startsWith(k));
+        if (!hits.length) return;
+        e.preventDefault();
+        const from = at >= 0 ? at : -1;
+        // nächster Treffer nach dem aktuellen Eintrag, sonst der erste
+        go(hits.find((a) => level.indexOf(a) > from) ?? hits[0]);
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+}
+
 export function Shell({ children }: { children: ReactNode }) {
+  useKeyboardNav();
   const route = useRoute();
   const { resolved, toggle } = useTheme();
   const mod = moduleByKey(route.params.get('module'));
@@ -360,6 +422,15 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   // Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld
   const [lookupType, setLookupType] = useState<LookupType | undefined>();
+  // Klick auf ein Feld-Label (z. B. „Einheit“) öffnet die Nachschlagetabellen direkt beim passenden Reiter
+  useEffect(() => {
+    const open = (e: Event) => {
+      setLookupType((e as CustomEvent<LookupType | undefined>).detail);
+      setDialog('lookups');
+    };
+    window.addEventListener('cmx:open-lookups', open);
+    return () => window.removeEventListener('cmx:open-lookups', open);
+  }, []);
   const pageTitle = (fullPath !== page ? mod.items.find((i) => i.path === fullPath)?.label : undefined) ?? PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 

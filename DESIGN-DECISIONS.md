@@ -15,7 +15,7 @@
 10. **„+“ legt immer einen Eintrag des aktuellen Bereichs an.** Auf bereichsübergreifenden Seiten (Dashboards) öffnet „+“ eine Auswahl der Bereiche, in denen etwas angelegt werden kann.
 11. **Dashboard-Schloss (Sperren/Entsperren) steht ganz rechts** im Seitenkopf, nicht neben dem Titel.
 12. **Ungespeicherte Änderungen:** Beim Verlassen eines Editors (Zurück, Menü, Link, Browser-Zurück) fragt CMX One nach, ob verworfen werden soll – in allen Modulen (`useUnsavedGuard` / `LeaveConfirmHost`).
-13. **Tastatur in Formularen:** Enter in einem Feld speichert, Shift+Enter in einem Textbereich speichert (nicht in Dialogen und offenen Auswahllisten).
+13. **Tastatur in Formularen:** Enter in einem Feld speichert, Shift+Enter in einem Textbereich speichert (nicht in Dialogen und offenen Auswahllisten). Zusätzlich speichert Cmd+Enter (Mac) bzw. Ctrl+Enter aus jedem Feld, auch aus Textbereichen und Rich-Text-Editoren (14.12.2026).
 14. **Listen in Karten:** Trennlinien nur zwischen Einträgen – der letzte Eintrag (bzw. die unterste Zeile je Spalte) hat keine Linie.
 15. **Kontakte:** keine Adressbuch-Auswahl und kein Dubletten-Knopf über der Liste.
 16. **Monitoring:** Kennzahl-Kacheln nebeneinander in einer Zeile mit fester Kachelbreite (nie gestapelt, eine einzelne Kachel nie seitenbreit), darunter „Gesamtlage“ und „Benötigt Aufmerksamkeit“ nebeneinander.
@@ -35,3 +35,4 @@
 29. **Hell/Dunkel bei Zusatzdiensten** folgt der Einstellung des Geräts (prefers-color-scheme), wo der Dienst das zulässt.
 
 Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werden. Vor jeder UI-Änderung prüfen, dass keine davon verletzt wird.
+30. **Leere Listen:** kein Symbol, kein Titel, kein Knopf „Ersten Eintrag anlegen“ – angelegt wird überall nur über „+“ beim Titel. Ausnahme: Listen, in die man Einträge hineinziehen kann (Dateien), zeigen den kurzen Hinweis „Dateien einfach hierher ziehen“; beim Ziehen legt sich die Ablagefläche über die Liste (14.12.2026).

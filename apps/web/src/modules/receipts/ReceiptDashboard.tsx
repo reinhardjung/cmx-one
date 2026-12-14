@@ -1,5 +1,6 @@
 import { contactListName, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
+import { ContactLink } from '../shared/fields';
 import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -70,7 +71,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
   return (
     <OverviewStrip label="Beleg-Dashboard" testId="receipt-dashboard">
       {show('recent') ? (
-      <Tile onHide={hide ? () => hide('recent') : undefined} title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
+      <Tile tileKey="recent" onHide={hide ? () => hide('recent') : undefined} title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
         {state('Belege werden geladen …', 'Noch keine Belege vorhanden.', ov?.recent.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.recent.map((r) => (
@@ -78,7 +79,15 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
                 <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
                   {r.subject || r.number || 'Beleg'}
                 </button>
-                <span className="text-xs text-[var(--muted)] truncate">{[r.number || TYPE_LABEL[r.type], cname(r.contactId)].filter(Boolean).join(' · ')}</span>
+                <span className="text-xs text-[var(--muted)] truncate">
+                  {r.number || TYPE_LABEL[r.type]}
+                  {cname(r.contactId) ? (
+                    <>
+                      {' · '}
+                      <ContactLink id={r.contactId}>{cname(r.contactId)}</ContactLink>
+                    </>
+                  ) : null}
+                </span>
                 <span className="ml-auto tabular-nums shrink-0">{formatMoney(receiptTotals(r).gross, r.currency)}</span>
               </li>
             ))}
@@ -87,7 +96,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
       </Tile>
       ) : null}
       {show('unpaid') ? (
-      <Tile onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
+      <Tile tileKey="unpaid" onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
         {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.unpaid.map((r) => (
@@ -97,7 +106,9 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
                   {r.number || r.subject}
                 </button>
                 <span className={`text-xs truncate ${r.paymentStatus === 'overdue' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
-                  {[cname(r.contactId), r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''].filter(Boolean).join(' · ')}
+                  {cname(r.contactId) ? <ContactLink id={r.contactId}>{cname(r.contactId)}</ContactLink> : null}
+                  {cname(r.contactId) && r.dueDate ? ' · ' : ''}
+                  {r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''}
                 </span>
                 <span className="ml-auto tabular-nums shrink-0">{formatMoney(receiptTotals(r).open, r.currency)}</span>
                 {can('receipts.write') ? (
@@ -136,9 +147,9 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
   );
 }
 
-function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

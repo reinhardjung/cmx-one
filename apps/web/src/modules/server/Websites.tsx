@@ -263,7 +263,7 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
         <TextField label="Name" required value={name} onChange={setName} error={errors.name} hint="Daraus entsteht der Repo-Name." data-testid="website-new-name" />
         <TextField label="Domain" required value={domain} onChange={setDomain} error={errors.domain} placeholder="www.beispiel.ch" data-testid="website-new-domain" />
         <ContactField label="Kunde" value={contactId} onChange={setContactId} testId="website-new-contact" />
-        <SelectField label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
+        <SelectField searchable label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
         <SelectField
           label="Art"
           required

@@ -246,7 +246,7 @@ export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPubl
         )}
         {!disabled ? (
           free.length ? (
-            <SelectField label="Schlüssel zuordnen" value={null} onChange={(id) => id && onChange([...value, id])} options={free.map((k) => ({ value: k.id, label: `${k.name} (${k.keyType})` }))} data-testid="sshkey-assign" />
+            <SelectField searchable label="Schlüssel zuordnen" value={null} onChange={(id) => id && onChange([...value, id])} options={free.map((k) => ({ value: k.id, label: `${k.name} (${k.keyType})` }))} data-testid="sshkey-assign" />
           ) : keys.length ? (
             <p className="text-xs text-[var(--muted)]">Alle vorhandenen Schlüssel sind zugeordnet.</p>
           ) : (

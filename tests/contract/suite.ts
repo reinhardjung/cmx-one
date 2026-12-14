@@ -222,7 +222,7 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
     it('R16: Videokonferenz erzeugt nicht verrechenbare Tätigkeit', async () => {
       const c = await api.contacts.recordVideoConference(sid(3, 1), new Date().toISOString(), 30);
-      expect(c.activities[0]).toMatchObject({ info: 'Videokonferenz', billable: false, durationHours: 0.5, source: 'videoconference' });
+      expect(c.activities[0]).toMatchObject({ info: 'Meeting', billable: false, durationHours: 0.5, source: 'videoconference' });
     });
     it('R11: Inventarnummer automatisch', async () => {
       const i = await api.inventory.save({ data: { name: 'Neu', categoryId: null, subcategoryId: null, manufacturerId: null, model: '', serialNumber: '', description: '', conditionId: null, partStatus: 'stock', purchaseDate: null, purchasePrice: null, supplierContactId: null, warrantyUntil: null, fileIds: [], contactId: null, locationId: null, assignedToUserId: null, responsibleUserId: null, tags: [], notes: '', diskCount: null, sizeGb: 256, osId: null, ipAddress: '', deviceId: null } });
@@ -243,8 +243,16 @@ export function contractSuite(make: () => Promise<Harness>) {
       const again = await api.receipts.save({ data: { ...rest, number: '', type: 'invoice', receiptDate: '2026-11-26' } as never });
       expect(again.number.startsWith(copy.number.slice(0, 9))).toBe(true);
       expect(again.number).not.toBe(copy.number);
-      const changed = await api.receipts.save({ id: copy.id, expectedVersion: copy.version, data: { ...rest, number: 'X', type: 'quote', subject: 'anders' } as never });
-      expect(changed.number).toBe(copy.number);
+      // 14.12.2026: vor dem Versand passt sich das Kürzel dem Belegtyp an, der Zeitstempel bleibt; Eingabe „X“ wird ignoriert
+      const changed = await api.receipts.save({ id: copy.id, expectedVersion: copy.version, data: { ...rest, number: 'X', type: 'quote', status: 'draft', subject: 'anders' } as never });
+      expect(changed.number).toBe(copy.number.replace(/^RE-/, 'OF-'));
+      // versendet: Nummer unveränderlich
+      const sent = await api.receipts.save({ id: changed.id, expectedVersion: changed.version, data: { ...rest, type: 'quote', status: 'sent', subject: 'anders' } as never });
+      const after = await api.receipts.save({ id: sent.id, expectedVersion: sent.version, data: { ...rest, type: 'invoice', status: 'sent', subject: 'anders' } as never });
+      expect(after.number).toBe(changed.number);
+      // leerer Betreff übernimmt die Belegnummer
+      const blank = await api.receipts.save({ data: { ...rest, number: '', type: 'invoice', subject: '' } as never });
+      expect(blank.subject).toBe(blank.number);
     });
     it('Upload: gefährliche Dateitypen werden abgewiesen', async () => {
       const f = new File(['x'], 'tool.exe');
@@ -278,7 +286,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(ended.durationMinutes).toBeGreaterThanOrEqual(1);
       for (const cid of [sid(3, 1), sid(3, 2)]) {
         const a = (await api.contacts.get(cid)).activities[0]!;
-        expect(a).toMatchObject({ billable: false, source: 'videoconference', info: 'Videokonferenz: Projektbesprechung\nOfferte bis Freitag' });
+        expect(a).toMatchObject({ billable: false, source: 'videoconference', info: 'Meeting: Projektbesprechung\nOfferte bis Freitag' });
       }
       expect(await code(api.meetings.start(m.id))).toBe('validation');
       expect(await code(api.meetings.save(m.id, { title: 'P', plannedAt: null, contactIds: [], note: '' }, ended.version))).toBe('validation');

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, mockOnly, waitList } from './helpers';
+import { boot, mockOnly, waitList, openSelect } from './helpers';
 
 test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await boot(page, 'contacts?module=start');
@@ -102,7 +102,7 @@ test('Backup: Dienstausfall zeigt verständlichen Fehler statt „Failed to fetc
 test('R15: Datumsformat systemweit und Dashboard-Konfiguration', async ({ page }) => {
   await boot(page, 'dashboard?module=start');
   await page.getByTestId('open-settings').click();
-  await page.getByTestId('date-format').getByRole('button').first().click();
+  await openSelect(page.getByTestId('date-format'));
   await page.getByRole('option', { name: /JJJJ-MM-TT/ }).click();
   await page.getByTestId('settings-save').click();
   await page.getByRole('tab', { name: /^Dateien/ }).click();

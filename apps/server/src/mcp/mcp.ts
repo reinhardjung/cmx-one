@@ -136,13 +136,24 @@ export const TOOLS: Tool[] = [
       const r = resourceOf(a.resource, MCP_READ);
       const query: Record<string, string> = { page: String(Number(a.page) > 0 ? Number(a.page) : 1), pageSize: String(Math.min(100, Number(a.pageSize) > 0 ? Number(a.pageSize) : 25)) };
       if (typeof a.search === 'string' && a.search.trim()) query.q = a.search.trim().slice(0, 200);
-      if (typeof a.sort === 'string' && /^[a-zA-Z0-9_]{1,40}$/.test(a.sort)) {
+      // KI verwechselt oft Feld und Richtung („sort: asc“) – dann nur die Richtung übernehmen
+      if (typeof a.sort === 'string' && /^(asc|desc)$/i.test(a.sort)) {
+        /* ohne Sortierfeld: Standardsortierung */
+      } else if (typeof a.sort === 'string' && /^[a-zA-Z0-9_]{1,40}$/.test(a.sort)) {
         query.sort = a.sort;
         query.dir = a.direction === 'desc' ? 'desc' : 'asc';
       }
       if (a.includeArchived === true) query.archived = '1';
       if (isRecord(a.filters)) for (const [k, v] of Object.entries(a.filters).slice(0, 20)) if (/^[a-zA-Z0-9_]{1,40}$/.test(k) && typeof v === 'string') query[`f.${k}`] = v.slice(0, 200);
-      return call('GET', `/api/v1/${r}`, { query });
+      try {
+        return await call('GET', `/api/v1/${r}`, { query });
+      } catch (e) {
+        // unbekanntes Sortierfeld: ohne Sortierung erneut
+        if (!query.sort) throw e;
+        delete query.sort;
+        delete query.dir;
+        return call('GET', `/api/v1/${r}`, { query });
+      }
     },
   },
   {

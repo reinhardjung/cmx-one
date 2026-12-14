@@ -20,6 +20,19 @@ export const positionHeading = (index: number, kind: PositionKind): string =>
 export const positionHasTitleField = (kind: PositionKind): boolean => kind !== 'server';
 
 /** Anzeigename im Listen: Personen „Vorname Nachname“, Organisationen Firmenname (R04). */
+/**
+ * Kundennummer (Entscheid 14.12.2026): automatisch „KD-{YYMMDD}-{HHMMSS}“ nach Schweizer Zeit beim Anlegen,
+ * im Kontakt überschreibbar. Beispiel: KD-261214-181310.
+ */
+export function customerNumberFor(at: Date = new Date()): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  return `KD-${p.year}${p.month}${p.day}-${p.hour}${p.minute}${p.second}`;
+}
+
 export function contactListName(c: Pick<Contact, 'kind' | 'firstName' | 'lastName' | 'companyName' | 'displayName'>): string {
   if (c.kind === 'person') {
     const n = `${c.firstName} ${c.lastName}`.trim();
@@ -44,7 +57,8 @@ export function pickBillingAddress(addresses: Address[]): Address | null {
 
 /**
  * R07: Anschriftszeilen für das Beleg-PDF.
- * Ortszeile mit Ländercode („CH 8049 Zürich“), keine separate Länderzeile, keine doppelten Ortszeilen.
+ * Ortszeile mit Ländercode und Bindestrich („CH-8049 Zürich“, Entscheid 14.12.2026), keine separate Länderzeile,
+ * keine doppelten Ortszeilen.
  */
 export function formatPostalAddress(recipientLines: string[], a: Address | null): string[] {
   const lines = recipientLines.map((l) => l.trim()).filter(Boolean);
@@ -53,7 +67,9 @@ export function formatPostalAddress(recipientLines: string[], a: Address | null)
   if (street) lines.push(street);
   if (a.addition.trim()) lines.push(a.addition.trim());
   if (a.poBox.trim()) lines.push(a.poBox.trim().toLowerCase().startsWith('postfach') ? a.poBox.trim() : `Postfach ${a.poBox.trim()}`);
-  const cityLine = [a.countryCode.trim().toUpperCase(), a.postalCode.trim(), a.city.trim()].filter(Boolean).join(' ');
+  const cc = a.countryCode.trim().toUpperCase();
+  const plz = a.postalCode.trim();
+  const cityLine = [cc && plz ? `${cc}-${plz}` : cc || plz, a.city.trim()].filter(Boolean).join(' ');
   if (cityLine) lines.push(cityLine);
   // Duplikate (z. B. doppelt erfasste Ortszeile) entfernen, Reihenfolge erhalten
   return lines.filter((l, i) => lines.indexOf(l) === i);
@@ -190,6 +206,19 @@ export function receiptNumberBase(type: Receipt['type'], at: Date): string {
   const g = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '00';
   return `${RECEIPT_PREFIX[type]}-${g('year')}${g('month')}${g('day')}-${g('hour')}${g('minute')}${g('second')}`;
 }
+
+/**
+ * Belegnummer an einen geänderten Belegtyp anpassen (Entscheid 14.12.2026): Kürzel neu, Zeitstempel bleibt
+ * (OF-261214-181901 → RE-261214-181901). Liefert die neue Grundnummer ohne „-2“-Zusatz, oder null, wenn das Kürzel
+ * schon stimmt bzw. die Nummer nicht dem Muster entspricht. Nur für Belege, die noch nicht versendet sind.
+ */
+export function retypeReceiptNumber(number: string, type: Receipt['type']): string | null {
+  const m = /^([A-Z]{2})-(\d{6}-\d{6})(?:-\d+)?$/.exec(number.trim());
+  if (!m || m[1] === RECEIPT_PREFIX[type]) return null;
+  return `${RECEIPT_PREFIX[type]}-${m[2]}`;
+}
+/** Status, in denen sich die Belegnummer mit dem Belegtyp noch ändern darf (vor dem Versand) */
+export const RECEIPT_RENUMBER_STATUS: readonly Receipt['status'][] = ['draft', 'review'];
 
 /** G18: zwei Belege in derselben Sekunde – Zusatz „-2“, „-3“ … */
 export function uniqueReceiptNumber(base: string, taken: (n: string) => boolean): string {

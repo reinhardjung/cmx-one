@@ -81,7 +81,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
   return (
     <OverviewStrip label="Artikel-Dashboard" testId="article-dashboard">
       {show('top-articles') ? (
-      <Tile onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
+      <Tile tileKey="top-articles" onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
         {state('Verkäufe werden geladen …', 'Noch keine abgeschlossenen Artikelverkäufe vorhanden.', data?.sales.top.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.top.map((t, i) => (
@@ -100,7 +100,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
       </Tile>
       ) : null}
       {show('top-customers') ? (
-      <Tile onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
+      <Tile tileKey="top-customers" onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
         {state('Kundenumsätze werden geladen …', 'Noch keine Artikelumsätze mit zugeordneten Kunden vorhanden.', data?.sales.customers.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.customers.map((c, i) => (
@@ -120,9 +120,9 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
   );
 }
 
-function Tile({ title, hint, testId, onHide, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; children: ReactNode }) {
+function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide}>
+    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

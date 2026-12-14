@@ -44,6 +44,7 @@ import { DateField,
 } from '@cmx/core';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
+import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
@@ -81,6 +82,7 @@ export function InventoryPage() {
         title="Inventar"
         subtitle="Geräte, Komponenten und Übergaben verwalten."
         iconSlot={overview.menu}
+        actions={<OverviewLockButton />}
         onAdd={addFn ?? undefined}
         addLabel={tab === 'items' ? 'Inventarteil: neu anlegen' : tab === 'devices' ? 'Gerät: neu anlegen' : 'Ausgabe oder Rückgabe erfassen'}
       />
@@ -525,7 +527,7 @@ function HandoverDialog({ value, preset, onClose, onSaved, onPdf }: { value: Inv
         ]}
       />
       <FormGrid cols={2} className="mt-3">
-        <SelectField
+        <SelectField searchable
           label="Gerät"
           value={d.deviceId}
           onChange={(v) => setD({ ...d, deviceId: v, itemIds: v ? devices.find((x) => x.id === v)?.componentIds ?? [] : d.itemIds })}

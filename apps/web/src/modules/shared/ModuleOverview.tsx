@@ -1,7 +1,9 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
 import { Clock, Database, type LucideIcon, useFormat, X } from '@cmx/core';
-import type { ReactNode } from 'react';
-import { useDashboardTiles, useLoad } from '../../app/hooks';
+import { useEffect, type ReactNode } from 'react';
+import { useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
+import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
+import { cx } from '@cmx/core';
 import { DashboardMenu } from './DashboardMenu';
 
 /**
@@ -50,16 +52,26 @@ export function MetricLine({ items }: { items: { label: string; value: ReactNode
  * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster.
  */
 export function OverviewStrip({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
+  // meldet sich beim Seitenkopf an: Schloss zum Verschieben der Kacheln (Entscheid 14.12.2026)
+  const { addStrip } = useDashboardConfig();
+  useEffect(() => {
+    addStrip(1);
+    return () => addStrip(-1);
+  }, [addStrip]);
   return (
     <section className="mb-5 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
       {children}
     </section>
   );
 }
-export function StripColumn({ title, hint, testId, onHide, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; children: ReactNode }) {
+/** Kachel der Übersicht; mit `tileKey` per Drag & Drop verschiebbar, solange das Schloss offen ist. */
+export function StripColumn({ title, hint, testId, onHide, tileKey, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+  const scope = useOverviewScope();
+  const drag = useTileDrag(`${scope}:${tileKey ?? title}`);
+  const movable = !!tileKey;
   return (
-    <div className="relative min-w-0" data-testid={testId}>
-      <section className="cmx-card p-5 min-w-0 h-full" aria-label={title}>
+    <div className={cx('relative min-w-0', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
+      <section className={cx('cmx-card p-5 min-w-0 h-full', movable && drag.edit && 'pointer-events-none select-none')} aria-label={title}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
           {hint ? <p className="mt-[7px] text-xs text-[var(--muted)] leading-normal">{hint}</p> : null}
@@ -90,7 +102,7 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
     view: visible.length ? (
       <OverviewStrip label="Modulübersicht" testId="module-overview">
         {visible.map((t) => (
-          <StripColumn key={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
+          <StripColumn key={t.key} tileKey={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
             {t.render()}
           </StripColumn>
         ))}

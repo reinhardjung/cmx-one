@@ -129,7 +129,7 @@ export const MODULES: ModuleDef[] = [
       { key: 'files-dms', label: 'DMS', icon: Files, path: 'files-dms', perm: 'files' },
     ],
   },
-  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, { key: 'meetings', label: 'Videokonferenzen', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects] },
+  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects] },
   {
     key: 'server',
     label: 'Server',
@@ -161,7 +161,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
-  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, contacts, articles, servers, instances] },
+  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, contacts, articles, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, servers, instances] },
   // Bereich Monitoring (13.12.2026): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
   {
     key: 'monitoring',
@@ -213,7 +213,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   tasks: { title: 'Aufgaben', subtitle: 'Aufgaben und nächste Schritte deiner Projekte – als Liste, Kanban oder Zeitleiste.' },
   kanban: { title: 'Kanban', subtitle: 'Aufgaben nach Status organisieren und gemeinsam voranbringen.' },
   calendar: { title: 'Kalender', subtitle: 'Termine, Fälligkeiten und Meilensteine.' },
-  appointments: { title: 'Termin', subtitle: 'Termin mit Teilnehmenden, Ort und Videokonferenz.' },
+  appointments: { title: 'Termin', subtitle: 'Termin mit Teilnehmenden, Ort und Meeting.' },
   time: { title: 'Zeiterfassung', subtitle: 'Arbeitszeit je Aufgabe, Ticket und Projekt – offene verrechenbare Zeit in Belege übernehmen.' },
   gantt: { title: 'Zeitleiste', subtitle: 'Zeiträume, Fortschritt und Abhängigkeiten.' },
   tickets: { title: 'Tickets', subtitle: 'Deine Support-Anfragen mit Beschreibung und Anhängen.' },
@@ -232,7 +232,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
   'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },
-  meetings: { title: 'Videokonferenzen', subtitle: 'Videokonferenzen planen, durchführen und Gäste einladen (MiroTalk).' },
-  'meeting-call': { title: 'Videokonferenz', subtitle: 'Laufende Videokonferenz.' },
+  meetings: { title: 'Meetings', subtitle: 'Meetings sofort starten, planen und Gäste einladen (MiroTalk).' },
+  'meeting-call': { title: 'Meeting', subtitle: 'Laufendes Meeting.' },
   catalog: { title: 'CMX Core Katalog', subtitle: 'Alle zentralen Komponenten und Zustände – Grundlage für visuelle Prüfung.' },
 };

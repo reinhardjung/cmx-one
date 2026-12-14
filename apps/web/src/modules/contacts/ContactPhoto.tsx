@@ -1,5 +1,5 @@
 import { Building2, Camera, IconButton, notify, Trash2, User, cx } from '@cmx/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 
@@ -41,15 +41,55 @@ export function ContactAvatar({ fileId, kind, size = 40, className }: { fileId: 
   );
 }
 
-/** Kontaktbild im Editor (Altversion „Kontaktbild auswählen“): PNG/JPEG/WebP bis 5 MB, entfernen möglich. */
+/** Kontaktbild im Editor (Altversion „Kontaktbild auswählen“): PNG/JPEG/WebP bis 5 MB, entfernen möglich; auch per Drag & Drop aufs Rund (14.12.2026). */
 export function ContactPhoto({ fileId, kind, onChange, disabled }: { fileId: string | null; kind: 'person' | 'organization'; onChange: (id: string | null) => void; disabled?: boolean }) {
   const { api } = useApp();
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const url = useFileObjectUrl(fileId);
+  const [over, setOver] = useState(false);
+  const take = async (f: File | undefined) => {
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return notify.error('Kein gültiges Bild', 'Kontaktbilder müssen PNG, JPEG oder WebP sein.');
+    if (f.size > 5 * 1024 * 1024) return notify.error('Bild zu gross', 'Höchstens 5 MB.');
+    setBusy(true);
+    try {
+      onChange((await api.files.upload(f, { area: 'images' })).id);
+    } catch (err) {
+      notify.error('Hochladen fehlgeschlagen', errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
   return (
-    <div className="relative size-32 shrink-0 self-center md:self-start" data-testid="contact-photo">
-      <div className="size-32 rounded-full bg-[var(--default)] grid place-items-center text-[var(--muted)] overflow-hidden">
+    <div
+      className="relative size-32 shrink-0 self-center md:self-start"
+      data-testid="contact-photo"
+      onDragOver={(e) => {
+        if (disabled || !hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation(); // nicht in die Dateiablage des Kontakts
+        e.dataTransfer.dropEffect = 'copy';
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (disabled || !hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        void take(e.dataTransfer.files?.[0]);
+      }}
+    >
+      <div
+        className={cx(
+          'size-32 rounded-full bg-[var(--default)] grid place-items-center text-[var(--muted)] overflow-hidden transition-shadow',
+          over && 'ring-4 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]',
+          busy && 'opacity-60',
+        )}
+        title={disabled ? undefined : 'Bild hierher ziehen oder mit der Kamera auswählen'}
+      >
         {url ? <img src={url} alt="Kontaktbild" className="size-full object-cover" data-testid="contact-photo-preview" /> : kind === 'organization' ? <Building2 size={48} aria-hidden /> : <User size={56} aria-hidden />}
       </div>
       <input
@@ -58,20 +98,10 @@ export function ContactPhoto({ fileId, kind, onChange, disabled }: { fileId: str
         accept="image/png,image/jpeg,image/webp"
         className="sr-only"
         data-testid="contact-photo-input"
-        onChange={async (e) => {
+        onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
-          if (!f) return;
-          if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return notify.error('Kein gültiges Bild', 'Kontaktbilder müssen PNG, JPEG oder WebP sein.');
-          if (f.size > 5 * 1024 * 1024) return notify.error('Bild zu gross', 'Höchstens 5 MB.');
-          setBusy(true);
-          try {
-            onChange((await api.files.upload(f, { area: 'images' })).id);
-          } catch (err) {
-            notify.error('Hochladen fehlgeschlagen', errorMessage(err));
-          } finally {
-            setBusy(false);
-          }
+          void take(f);
         }}
       />
       {!disabled ? (

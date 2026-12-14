@@ -358,7 +358,7 @@ function BookDialog({ value, onClose }: { value: AddressBook | 'new' | null; onC
           data-testid="book-kind"
         />
         {d.kind === 'team' ? (
-          <SelectField label="Gruppe" required value={d.groupId} onChange={(v) => setD({ ...d, groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} error={fieldError(err, 'groupId')} data-testid="book-group" />
+          <SelectField searchable label="Gruppe" required value={d.groupId} onChange={(v) => setD({ ...d, groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} error={fieldError(err, 'groupId')} data-testid="book-group" />
         ) : null}
         <p className="text-sm text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[d.kind]}</p>
       </FormGrid>
@@ -490,7 +490,7 @@ function RemoveBookDialog({ book, books, onClose }: { book: AddressBook | null; 
           {book?.contactCount ?? 0} Kontakt{book?.contactCount === 1 ? '' : 'e'} werden in das gewählte Adressbuch verschoben und sind danach für dessen Leserkreis sichtbar. Ein eingerichteter Abgleich wird
           entfernt; die Karten in Stalwart bleiben bestehen.
         </p>
-        <SelectField label="Kontakte verschieben nach" required value={target} onChange={setTarget} options={targets.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="book-remove-target" />
+        <SelectField searchable label="Kontakte verschieben nach" required value={target} onChange={setTarget} options={targets.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="book-remove-target" />
       </div>
       }
     />

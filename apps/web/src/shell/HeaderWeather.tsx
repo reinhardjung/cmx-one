@@ -27,27 +27,46 @@ export function weatherIcon(code: number | null, isDay: boolean | null) {
 const temp = (t: number) => `${t.toLocaleString('de-CH', { maximumFractionDigits: 1 })}°C`;
 
 /** Altversion Portal: Wetter neben der Uhr, Klick öffnet die stündliche Vorhersage (Heute/Morgen). */
+/**
+ * Wetter neben der Uhr ein/aus (persönlich, dieser Browser). Ausgeschaltet verschwindet auch das Symbol
+ * (Entscheid 14.12.2026); wieder einschalten über die Uhr-Einstellungen („Wetter“).
+ */
+export function useWeatherShown(): [boolean, (v: boolean) => void] {
+  const read = () => {
+    try {
+      return localStorage.getItem(SHOW_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  };
+  const [shown, setShown] = useState<boolean>(read);
+  useEffect(() => {
+    const h = () => setShown(read());
+    window.addEventListener('cmx:weather-show', h);
+    return () => window.removeEventListener('cmx:weather-show', h);
+  }, []);
+  const set = (v: boolean) => {
+    try {
+      localStorage.setItem(SHOW_KEY, v ? '1' : '0');
+    } catch {
+      /* ohne Speicher nur für diese Sitzung */
+    }
+    setShown(v);
+    window.dispatchEvent(new Event('cmx:weather-show'));
+  };
+  return [shown, set];
+}
+
 export function HeaderWeather() {
   const { api } = useApp();
   const [w, setW] = useState<Weather | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
-  // Persönlich (dieser Browser): Wetter neben der Uhr ausblenden – dann bleibt nur ein kleines Symbol zum Wiedereinschalten
-  const [shown, setShown] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SHOW_KEY) !== '0';
-    } catch {
-      return true;
-    }
-  });
+  const [shown, setShownRaw] = useWeatherShown();
   const toggleShown = (v: boolean) => {
-    setShown(v);
-    try {
-      localStorage.setItem(SHOW_KEY, v ? '1' : '0');
-    } catch {
-      /* ohne Speicher nur für diese Sitzung */
-    }
+    if (!v) setOpen(false);
+    setShownRaw(v);
   };
 
   useEffect(() => {
@@ -70,6 +89,7 @@ export function HeaderWeather() {
     };
   }, [api]);
 
+  if (!shown) return null;
   if (w && !w.enabled) return null;
   const place = w?.place.name ?? '';
   const now = w?.current ?? null;
@@ -96,8 +116,8 @@ export function HeaderWeather() {
           title={`Wettervorhersage ${place || ''} öffnen · ${look.label}${w?.stale ? ' (letzte bekannte Werte)' : ''}`}
           data-testid="header-weather"
         >
-          <look.Icon size={14} className={shown ? look.tone : 'opacity-50'} aria-hidden />
-          {shown ? <span className="tabular-nums">{now ? temp(now.temperature) : '—°C'}</span> : null}
+          <look.Icon size={14} className={look.tone} aria-hidden />
+          <span className="tabular-nums">{now ? temp(now.temperature) : '—°C'}</span>
           {/* Ort nur im Tooltip und in der Vorhersage – die Modulspalte ist schmal (Entscheid 02.12.2026) */}
         </button>
       </Popover.Trigger>

@@ -163,6 +163,14 @@
     background: var(--surface-secondary);
     cursor: not-allowed;
   }
+  /* Unauffällige Auswahl (14.12.2026): sieht aus wie schreibgeschützt, Klick öffnet trotzdem die Auswahl */
+  .cmx-field.cmx-field-quiet {
+    background: var(--surface-secondary);
+    cursor: pointer;
+  }
+  .cmx-field.cmx-field-quiet:focus-within {
+    background: var(--field-background);
+  }
   /* Formatierter Text (Altversion RichText): Editor und Anzeige */
   .cmx-rich {
     font-size: 0.875rem;

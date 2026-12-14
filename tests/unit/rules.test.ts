@@ -32,11 +32,11 @@ describe('R06 Positionen', () => {
 describe('R07 Anschrift', () => {
   it('Ortszeile mit Ländercode, keine Länderzeile', () => {
     const lines = formatPostalAddress(['Bergwerk Studio AG'], addr({ street: 'Postgasse', houseNumber: '7', postalCode: '8049', city: 'Zürich' }));
-    expect(lines).toEqual(['Bergwerk Studio AG', 'Postgasse 7', 'CH 8049 Zürich']);
+    expect(lines).toEqual(['Bergwerk Studio AG', 'Postgasse 7', 'CH-8049 Zürich']);
   });
   it('keine doppelten Zeilen', () => {
     const lines = formatPostalAddress(['Muster', 'Muster'], addr({ postalCode: '8000', city: 'Zürich' }));
-    expect(lines).toEqual(['Muster', 'CH 8000 Zürich']);
+    expect(lines).toEqual(['Muster', 'CH-8000 Zürich']);
   });
   it('Rechnungsadresse hat Vorrang vor Standard', () => {
     const a = pickBillingAddress([addr({ id: '1', isDefault: true }), addr({ id: '2', isBilling: true })]);

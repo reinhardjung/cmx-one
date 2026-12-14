@@ -4,7 +4,7 @@ import { BACKEND, boot, waitList } from './helpers';
 /** GUI-Welle 3: Belege und Zahlungen (G15–G19). */
 const ENT02 = '00000000-0005-4000-8000-000000000002';
 
-test('G18: Belegnummer Typkürzel + JJMMTT + hhmmss beim Anlegen, danach unveränderlich', async ({ page }) => {
+test('G18: Belegnummer Typkürzel + JJMMTT + hhmmss beim Anlegen, Kürzel folgt dem Belegtyp bis zum Versand', async ({ page }) => {
   await boot(page, 'receipts/new?module=business');
   await expect(page.getByTestId('field-bank')).toBeVisible();
   await page.getByTestId('field-subject').fill('Nummerntest');
@@ -15,11 +15,11 @@ test('G18: Belegnummer Typkürzel + JJMMTT + hhmmss beim Anlegen, danach unverä
   await expect(field).toHaveValue(/^OF-\d{6}-\d{6}$/);
   const number = await field.inputValue();
   if (!BACKEND) expect(number).toBe('OF-261126-100000'); // feste Testzeit 26.11.2026 10:00 Zürich
-  // Typ ändern ändert die Nummer nicht
+  // 14.12.2026: Typ ändern passt das Kürzel an (Zeitstempel bleibt), solange nicht versendet
   await page.getByRole('radio', { name: 'Rechnung' }).check({ force: true });
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await expect(field).toHaveValue(number);
+  await expect(field).toHaveValue(number.replace(/^OF-/, 'RE-'));
 });
 
 test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktionen als Symbole', async ({ page }) => {

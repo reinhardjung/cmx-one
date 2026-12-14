@@ -30,7 +30,7 @@ import {
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
 import { RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -53,17 +53,23 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const lookupLabel = useLookupLabel();
+  // Vorschlagsauswahl in den Spaltenfiltern (Entscheid 14.12.2026)
+  const brandOptions = useLookups('article.brand').map((l) => ({ value: l.id, label: l.label }));
+  const categoryOptions = useLookups('article.category').map((l) => ({ value: l.id, label: l.label }));
+  const skuOptions = [...new Set(useArticles().flatMap((a) => [a.number, ...a.variants.map((v) => v.number)]).filter(Boolean))]
+    .sort((x, y) => x.localeCompare(y, 'de-CH'))
+    .map((n) => ({ value: n, label: n }));
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
   // Original CMX One (ArticleWorkspace): Titel, Varianten-SKU, Art, Währung, Marke, Kategorien, Status; weitere über die Spaltenauswahl
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
-    { key: 'number', label: 'Varianten-SKU', width: 170, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
+    { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
     { key: 'kind', label: 'Art', width: 130, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'currency', label: 'Währung', width: 100, render: (a) => a.currency },
-    { key: 'brand', label: 'Marke', width: 150, render: (a) => lookupLabel(a.brandId) },
-    { key: 'category', label: 'Kategorien', width: 190, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
+    { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
+    { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
     { key: 'status', label: 'Status', width: 150, filter: 'none', sortable: false, render: (a) => { if (!a.active) return <StatusChip tone="neutral" dot>Deaktiviert</StatusChip>; const st = VARIANT_STATUS.find((x) => x.value === defaultVariant(a)?.status); return st ? <StatusChip tone={st.tone} dot>{st.label}</StatusChip> : '–'; } },
     { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
     { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
@@ -238,7 +244,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   <FormGrid cols={5}>
                     <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
-                    <SelectField label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
+                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
                     <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
                     <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
@@ -273,7 +279,21 @@ export function ArticleEditor({ id }: { id: string }) {
               {d.suppliers.map((s, i) => (
                 <SubCard key={s.id} title={`Lieferant ${i + 1}`} icon={Truck} onRemove={ro ? undefined : () => set({ suppliers: d.suppliers.filter((x) => x.id !== s.id) })}>
                   <FormGrid cols={3}>
-                    <ContactField label="Lieferant" value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />
+                    <ContactField
+                      label={
+                        <a
+                          href={href('contacts', 'start', { cat: 'Lieferant' })}
+                          target="_blank"
+                          rel="noopener"
+                          title="Alle Lieferanten in neuem Tab öffnen"
+                          className="text-[var(--accent)] hover:underline"
+                          onClick={(e) => e.stopPropagation()}
+                          data-testid="supplier-list-link"
+                        >
+                          Lieferant ↗
+                        </a>
+                      }
+                      value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />
                     <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} disabled={ro} />
                     <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} disabled={ro} />
                     <TextField label="Bezugsquelle" value={s.source} onChange={(x) => setS(s.id, { source: x })} disabled={ro} />
@@ -292,7 +312,7 @@ export function ArticleEditor({ id }: { id: string }) {
                 return (
                   <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} />
+                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} />
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
                     </div>

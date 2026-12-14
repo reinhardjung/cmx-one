@@ -23,6 +23,7 @@ import {
 } from '@cmx/contracts';
 import {
   Activity,
+  notify,
   ArrowUpRight,
   Check,
   CircleAlert,
@@ -58,8 +59,9 @@ import {
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
+import { startMeetingWith } from '../misc/Meetings';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
-import { useLoad } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { contactEvents } from '../contacts/ContactDashboard';
@@ -1024,6 +1026,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
 const NEW_PATHS = new Set(['appointments', 'articles', 'contacts', 'instances', 'inventory', 'meetings', 'projects', 'receipts', 'servers', 'tasks', 'tickets']);
 
 export function Dashboard() {
+  const { api } = useApp();
   const route = useRoute();
   const can = useCan();
   const cfg = useDashboardConfig();
@@ -1040,7 +1043,13 @@ export function Dashboard() {
         actions={<DashboardLockButton />}
         addActions={mod.items
           .filter((i) => NEW_PATHS.has(i.path) && (!i.perm || can(`${i.perm}.write`)))
-          .map((i) => ({ key: i.path, label: i.label, icon: i.icon, onAction: () => navigate(href(`${i.path}/new`, mod.key)) }))}
+          .map((i) => ({
+            key: i.path,
+            label: i.path === 'meetings' ? 'Meeting jetzt starten' : i.label,
+            icon: i.icon,
+            // Meetings: direkt starten statt planen (14.12.2026)
+            onAction: () => (i.path === 'meetings' ? void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) : navigate(href(`${i.path}/new`, mod.key))),
+          }))}
       />
       <DashboardScope id={mod.key} label={mod.label} kind="dashboard">
         {hidden ? (

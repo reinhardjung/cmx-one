@@ -34,8 +34,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
+import { useRoute } from '../../app/router';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
 import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
+import { OverviewLockButton } from '../../app/dashboard-config';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
   listKey: string;
@@ -57,6 +59,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   onNew?: () => void;
   /** Feste Filter (z. B. Dateibereich), nicht sichtbar. */
   baseFilters?: Record<string, string>;
+  /** Spaltenfilter beim Öffnen (z. B. aus der Adresse: Kontakte mit Kategorie „Lieferant“); danach frei änderbar */
+  initialFilters?: Record<string, string>;
   /** Inhalte zwischen Kopf und Tabelle (z. B. Reiter, Kennzahlen). */
   /** Bereich über der Liste; als Funktion erhält er aktive Filter, Markierung und Neuladen (z. B. Kontakt-Dashboard). */
   above?: ReactNode | ((ctx: ListExtraViewContext & { selected: string[] }) => ReactNode);
@@ -128,7 +132,15 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const can = useCan();
   const fmt = useFormat();
   const text = PAGE_TEXT[p.pageKey] ?? { title: p.pageKey, subtitle: '' };
-  const [query, setQuery] = useState<TableQueryState>({ page: 1, pageSize: 25, filters: {}, sort: p.defaultSort });
+  // Spaltenfilter aus der Adresse (#/articles?module=…&f.category=Hardware), z. B. von der KI geöffnet
+  const route = useRoute();
+  const urlFilters = useMemo(() => Object.fromEntries([...route.params].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v])), [route.hash]);
+  const urlKey = JSON.stringify(urlFilters);
+  const [query, setQuery] = useState<TableQueryState>({ page: 1, pageSize: 25, filters: { ...(p.initialFilters ?? {}), ...urlFilters }, sort: p.defaultSort });
+  useEffect(() => {
+    if (Object.keys(urlFilters).length) setQuery((q) => ({ ...q, page: 1, filters: urlFilters }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlKey]);
   const [selected, setSelected] = useState<string[]>([]);
   const [colsOpen, setColsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -262,7 +274,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
 
   return (
     <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} />}
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<OverviewLockButton />} />}
       {overview.view}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
@@ -359,6 +371,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         caption={text.title}
         columns={columns}
         columnState={columnState}
+        onColumnStateChange={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })}
         rows={data.items}
         total={data.total}
         rowKey={(r) => r.id}
@@ -381,7 +394,19 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           Object.values(query.filters).some((v) => v?.trim()) ? (
             <EmptyState title="Keine Treffer" description="Kein Eintrag passt zu den Filtern." action={<Button onPress={() => setQuery({ ...query, filters: {}, page: 1 })}>Filter zurücksetzen</Button>} />
           ) : (
-            <EmptyState title={p.emptyTitle ?? 'Noch keine Einträge'} description={p.emptyDescription} action={p.emptyAction ?? (p.onNew && write ? <Button variant="primary" onPress={p.onNew}>Ersten Eintrag anlegen</Button> : undefined)} />
+            // Entscheid 14.12.2026: leere Liste ohne Symbol, Titel und Knopf – angelegt wird nur über „+“ beim Titel.
+            // Nur wo man Einträge hineinziehen kann (z. B. Dateien), steht ein kurzer Hinweis (emptyDescription).
+            p.emptyAction ? (
+              <EmptyState title={p.emptyTitle ?? 'Noch keine Einträge'} description={p.emptyDescription} action={p.emptyAction} />
+            ) : p.emptyDescription ? (
+              <p className="py-8 text-center text-sm text-[var(--muted)]" data-testid="list-empty">
+                {p.emptyDescription}
+              </p>
+            ) : (
+              <div className="py-4" data-testid="list-empty">
+                <span className="sr-only">{p.emptyTitle ?? 'Noch keine Einträge'}</span>
+              </div>
+            )
           )
         }
       />
