@@ -73,7 +73,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle, ArrowUpRight } from '@cmx/core';
+  type Tone, AlertTriangle, ArrowUpRight, Users } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -599,6 +599,11 @@ export function ReceiptEditor({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4">
+          {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           <SectionCard title="Gesamtsumme">
             <SelectField
@@ -771,7 +776,6 @@ export function ReceiptEditor({ id }: { id: string }) {
           <SectionCard title="Projektzuordnung">
             <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} testId="field-project-assignment" />
           </SectionCard>
-          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {ed.record && !ro ? <DeliveryRuleCard key={`${ed.record.id}:${ed.record.version}`} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} disabled={!canSend} /> : null}
           <SectionCard title="Aufrufhistorie">
             {/* Entscheid 14.12.2026: nur Aufrufe ausserhalb der App (Versand an den Kunden), keine internen Bearbeitungen;
@@ -791,9 +795,6 @@ export function ReceiptEditor({ id }: { id: string }) {
                 </ul>
               );
             })()}
-          </SectionCard>
-          <SectionCard title="Zuständig">
-            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
         </div>
       </div>

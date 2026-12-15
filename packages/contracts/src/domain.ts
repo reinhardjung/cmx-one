@@ -48,7 +48,12 @@ export const LOOKUP_TYPES = {
   'project.taskStatus': 'Aufgabenstatus',
   'project.ticketStatus': 'Ticketstatus',
   /** Instanztyp (z. B. WordPress, Astro) – Instanz speichert die Bezeichnung (Websites setzen „Astro“) */
+  /** Server: Provider und Betriebssystem (15.12.2026) – der Server speichert die Bezeichnung */
+  'server.provider': 'Provider',
+  'server.os': 'Betriebssysteme (Server)',
   'instance.type': 'Instanztypen',
+  /** Stundensätze für die Zeiterfassung (15.12.2026): Bezeichnung = Betrag (Zahl), Beschreibung = wofür er gilt */
+  'time.hourlyRate': 'Stundensätze',
 } as const;
 export type LookupType = keyof typeof LOOKUP_TYPES;
 
@@ -69,7 +74,9 @@ export interface LookupValue {
 }
 
 /** Nachschlagetypen, deren Werte eine Beschreibung tragen dürfen. */
-export const LOOKUP_DESCRIBED: readonly LookupType[] = ['contact.level'];
+export const LOOKUP_DESCRIBED: readonly LookupType[] = ['contact.level', 'time.hourlyRate'];
+/** Stundensatz als Bezeichnung: nur eine Zahl (z. B. 150 oder 162.50), damit damit gerechnet werden kann */
+export const HOURLY_RATE_RE = /^\d{1,6}(\.\d{1,2})?$/;
 
 export const normalizeLookupLabel = (label: string): string =>
   label.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-CH');
@@ -1004,6 +1011,8 @@ export interface SystemSettings {
   moduleCurrencies: { articles: string; receipts: string };
   storageQuotaBytes: number;
   storageUsedBytes: number;
+  /** Fernwartung: API-Server von RustDesk Pro (leer = RustDesk Server OSS) */
+  rustdeskApiServer?: string;
 }
 
 export type ThemePreference = 'light' | 'dark' | 'system';

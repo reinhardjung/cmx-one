@@ -362,7 +362,6 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
                       {kind} · {[row.status === 'error' ? 'Fehler gemeldet' : row.status === 'warning' ? 'Warnung gemeldet' : '', (ram ?? 0) >= 90 ? `RAM ${Math.round(ram!)} %` : '', (disk ?? 0) >= 90 ? `Festplatte ${Math.round(disk!)} %` : ''].filter(Boolean).join(' · ')}
                     </small>
                   </span>
-                  <ArrowUpRight size={16} className="text-[var(--muted)]" aria-hidden />
                 </button>
               ))}
             </div>
@@ -395,7 +394,6 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
                   </span>
                   <strong className="inline-flex items-center gap-2 text-[13px] font-semibold">
                     {x.n}
-                    <ArrowUpRight size={14} className="text-[var(--muted)]" aria-hidden />
                   </strong>
                 </button>
                 <div className="h-1.5 rounded-full overflow-hidden bg-[var(--background)] mt-1">

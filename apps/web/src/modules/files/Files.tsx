@@ -134,7 +134,8 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
           selectedRef.current = ctx.selected;
           return <FolderTree area={folderArea} current={folder} onOpen={openFolder} folders={folders} onChanged={() => setFolderTick((x) => x + 1)} onFilesMoved={() => setK((x) => x + 1)} />;
         }}
-        above={(ctx) => <FolderPath current={folder} onOpen={openFolder} folders={folders} selected={ctx.selected} onMoved={() => setK((x) => x + 1)} />}
+        // Ordnerpfad („Alle Dateien › …“) auf Höhe der Symbole rechts; Ordner und Liste beginnen auf gleicher Höhe (15.12.2026)
+        toolbarStart={(ctx) => <FolderPath current={folder} onOpen={openFolder} folders={folders} selected={ctx.selected} onMoved={() => setK((x) => x + 1)} />}
         asideEnd={detail ? <FilePanel key={detail.id} file={detail} onClose={() => setDetail(null)} onChanged={(f) => (setDetail(f), setK((x) => x + 1))} /> : undefined}
         defaultSort={{ field: 'name', direction: 'asc' }}
         // ältere Fassung aus der Liste (noch nicht neu geladen) überschreibt die gerade gespeicherte nicht

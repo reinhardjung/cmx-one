@@ -66,6 +66,10 @@ export interface MonitorColumn {
 export interface MonitorRow {
   cells: Record<string, string | number | null>;
   health?: MonitorHealth;
+  /** Zellen als Link (nur https/http): öffnet in einem neuen Tab, z. B. Monitor in Uptime Kuma, Ziel-Adresse */
+  links?: Record<string, string>;
+  /** Start-Knopf mit Auswahl (z. B. Termix: Terminal, Dateien, Serverstatus); jede Wahl öffnet einen neuen Tab */
+  launch?: { label: string; hint: string; url: string }[];
 }
 export interface MonitorTable {
   title: string;

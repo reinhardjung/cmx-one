@@ -343,6 +343,7 @@ case "${1:-}" in
     if [[ " ${CMX_SERVICES:-} " == *" mail "* ]]; then
       chk "Stalwart 1.x (Mail)" stalwart_admin_user "cd $PWD && sudo bash services/mail/bootstrap.sh"
       chk "Webmail (Bulwark)" bulwark.env "cd $PWD && sudo services/setup.sh"
+      chk "Postfach je Benutzer (${CMX_MAIL_ADDRESS_SCHEME:-vorname}@${CMX_BASE_DOMAIN:-…})" stalwart_provision.json "cd $PWD && sudo bash services/mail/bootstrap.sh && sudo ./cmx.sh up"
       if [[ -s secrets/stalwart013_admin_password && ! -e secrets/stalwart_migrated ]]; then fail "Postfächer aus Stalwart 0.13 noch nicht übernommen"; hint "cd $PWD && sudo python3 services/mail/stalwart.py migrate"; fi
     fi
     [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && sudo services/setup.sh"

@@ -50,6 +50,8 @@ const key = (s: unknown) => (typeof s === 'string' ? s.trim().toLowerCase() : ''
 
 /* ------------------------------------------------------------------------------- Beszel */
 export interface BeszelSystem {
+  /** Datensatz-ID in Beszel (Detailansicht /system/<id>) */
+  id: string;
   name: string;
   host: string;
   up: boolean;
@@ -73,16 +75,18 @@ export async function fetchBeszel(c: NonNullable<MonitoringConfig['beszel']>): P
   const list = json(await get(`${c.url}/api/collections/systems/records?perPage=500&sort=name`, { headers: { Authorization: auth.token } })) as { items?: unknown };
   if (!Array.isArray(list.items)) throw new SourceFailure('invalid_response');
   return list.items.slice(0, 2000).flatMap((x): BeszelSystem[] => {
-    const r = x as { name?: unknown; host?: unknown; status?: unknown; info?: Record<string, unknown>; updated?: unknown };
+    const r = x as { id?: unknown; name?: unknown; host?: unknown; status?: unknown; info?: Record<string, unknown>; updated?: unknown };
     if (typeof r.name !== 'string') return [];
     const info = r.info ?? {};
     const updated = typeof r.updated === 'string' && !Number.isNaN(Date.parse(r.updated)) ? new Date(r.updated).toISOString() : null;
-    return [{ name: r.name.slice(0, 200), host: typeof r.host === 'string' ? r.host.slice(0, 255) : '', up: r.status === 'up', cpu: pct(info.cpu), ram: pct(info.mp), disk: pct(info.dp), uptime: num(info.u), updated }];
+    return [{ id: typeof r.id === 'string' && /^[a-z0-9]{1,40}$/i.test(r.id) ? r.id : '', name: r.name.slice(0, 200), host: typeof r.host === 'string' ? r.host.slice(0, 255) : '', up: r.status === 'up', cpu: pct(info.cpu), ram: pct(info.mp), disk: pct(info.dp), uptime: num(info.u), updated }];
   });
 }
 
 /* ------------------------------------------------------------------------------- Uptime Kuma */
 export interface KumaMonitor {
+  /** Monitor-ID in Uptime Kuma (Label monitor_id, ab Uptime Kuma 2), sonst null */
+  id: number | null;
   name: string;
   url: string;
   hostname: string;
@@ -101,7 +105,9 @@ export function parseKumaMetrics(text: string): KumaMonitor[] {
     const name = (labels.monitor_name ?? '').slice(0, 200);
     if (!name) continue;
     const k = `${name}\u0000${labels.monitor_url ?? ''}`;
-    const cur = byKey.get(k) ?? { name, url: (labels.monitor_url ?? '').slice(0, 500), hostname: (labels.monitor_hostname ?? '').slice(0, 255), state: 'unknown' as const, responseMs: null };
+    const rawUrl = labels.monitor_url ?? '';
+    const id = /^\d{1,9}$/.test(labels.monitor_id ?? '') ? Number(labels.monitor_id) : null;
+    const cur = byKey.get(k) ?? { id, name, url: (rawUrl === 'null' ? '' : rawUrl).slice(0, 500), hostname: (labels.monitor_hostname === 'null' ? '' : labels.monitor_hostname ?? '').slice(0, 255), state: 'unknown' as const, responseMs: null };
     const v = Number(m[3]);
     if (m[1] === 'monitor_status') cur.state = v === 1 ? 'up' : v === 0 ? 'down' : 'unknown';
     else if (Number.isFinite(v) && v >= 0) cur.responseMs = Math.round(v);

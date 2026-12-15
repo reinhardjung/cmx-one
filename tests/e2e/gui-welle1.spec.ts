@@ -488,7 +488,7 @@ test('Original 1.17.39: übrige Felder – Ticket-Fälligkeit, Aufgaben-Schätzu
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText('Staging');
   await page.getByTestId('row').first().getByRole('link', { name: 'Staging' }).click();
-  await expect(page.getByTestId('field-provider')).toHaveValue('Hetzner');
+  await expect(page.getByTestId('field-provider')).toContainText('Hetzner');
   await page.getByTestId('field-tags').fill('staging, test');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();

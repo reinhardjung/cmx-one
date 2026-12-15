@@ -133,7 +133,16 @@ export function CreatableSelect({
       if (en.kind === 'opt') choose(en.opt.id);
       else create(en.label);
     } else if (e.key === 'Escape') {
-      setOpen(false);
+      // 1. Escape schliesst die Liste, 2. Escape leert das Feld (Text und Auswahl) – 15.12.2026
+      if (open) {
+        setOpen(false);
+      } else if (query || selectedIds.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        setQuery('');
+        if (!multiple && selectedIds.length) remove(selectedIds[0]!);
+        else if (multiple) onChange([]);
+      }
     } else if (e.key === 'Backspace' && !query && selectedIds.length) {
       remove(selectedIds[selectedIds.length - 1]!);
     }
@@ -196,8 +205,21 @@ export function CreatableSelect({
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={onKeyDown}
         />
-        {!multiple && selected[0] && !isDisabled && !quiet ? (
-          <button type="button" aria-label="Auswahl entfernen" className="text-[var(--muted)]" onClick={(e) => (e.stopPropagation(), remove(selected[0]!.id))}>
+        {/* × leert das Feld, sobald etwas gewählt oder eingetippt ist – auch in den Filtern der Listen (15.12.2026) */}
+        {((!multiple && selected[0]) || query) && !isDisabled ? (
+          <button
+            type="button"
+            aria-label="Feld leeren"
+            title="Feld leeren (Escape zweimal)"
+            className="text-[var(--muted)] hover:text-[var(--foreground)] relative z-[1]"
+            onClick={(e) => {
+              e.stopPropagation();
+              setQuery('');
+              if (!multiple && selected[0]) remove(selected[0].id);
+              inputRef.current?.focus();
+            }}
+            data-testid="field-clear"
+          >
             <X size={14} aria-hidden />
           </button>
         ) : (multiple && selected.length) || quiet ? null : (

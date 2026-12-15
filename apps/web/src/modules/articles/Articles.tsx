@@ -27,6 +27,7 @@ import {
   Package,
   Receipt,
   type ColumnDef,
+  Users,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -324,6 +325,11 @@ export function ArticleEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
         <div className="space-y-4">
+          {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
           <SectionCard title="Stammdaten">
             {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz */}
             <div className="space-y-3">
@@ -351,10 +357,6 @@ export function ArticleEditor({ id }: { id: string }) {
               <LookupField label="Typen" type="article.type" multiple value={d.typeIds} onChange={(v) => set({ typeIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
               <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
             </div>
-          </SectionCard>
-          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
-          <SectionCard title="Zuständig">
-            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />

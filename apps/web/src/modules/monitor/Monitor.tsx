@@ -5,13 +5,14 @@
  * Klick auf eine Kachel öffnet die CMX-eigene Detailansicht des Dienstes. Aktualisiert sich jede Minute.
  */
 import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
-import { ArrowUpRight, Check, CircleAlert, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SimulatedBadge } from '@cmx/core';
+import { Check, CircleAlert, Dialog, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/Dashboard';
+import { startMeetingWith } from '../misc/Meetings';
 
 const REFRESH_MS = 60_000;
 const T: Record<MonitorHealth, string> = { ok: 'success', warning: 'warning', critical: 'danger', unknown: 'neutral', off: 'neutral' };
@@ -102,15 +103,16 @@ function AttentionRow({ t }: { t: MonitorTile }) {
           {t.label} · {t.headline}
         </small>
       </span>
-      <ArrowUpRight size={16} className="text-[var(--muted)]" aria-hidden />
     </button>
   );
 }
 
-const Header = ({ title, subtitle, simulated, actions }: { title: string; subtitle: string; simulated?: boolean; actions?: ReactNode }) => (
+const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel }: { title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string }) => (
   <PageHeader
     title={title}
     subtitle={subtitle}
+    onAdd={onAdd}
+    addLabel={addLabel}
     iconSlot={<DashboardSettingsButton rootId="monitoring" />}
     badge={simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : undefined}
     actions={
@@ -202,9 +204,39 @@ export function MonitorDashboard() {
 }
 
 /* ------------------------------------------------------------------------------- Detail */
-function Table({ t, i }: { t: MonitorTable; i: number }) {
+/** ▶ in einer Tabellenzeile: Auswahl der Verbindungsart, jede Wahl in einem neuen Tab (15.12.2026) */
+function LaunchButton({ name, options }: { name: string; options: NonNullable<MonitorTable['rows'][number]['launch']> }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className="mb-5" testId="monitor-table">
+    <>
+      <IconButton icon={Play} label={`${name} öffnen …`} size="sm" variant="ghost" onPress={() => setOpen(true)} data-testid="monitor-launch" />
+      <Dialog open={open} onClose={() => setOpen(false)} title={`${name} öffnen`} size="sm" testId="monitor-launch-dialog">
+        <div className="grid gap-2">
+          {options.map((o) => (
+            <button
+              key={o.url}
+              type="button"
+              className="cmx-card text-left p-4 hover:border-[var(--accent)] hover:bg-[var(--default)]"
+              onClick={() => {
+                window.open(o.url, '_blank', 'noopener,noreferrer');
+                setOpen(false);
+              }}
+              data-testid="monitor-launch-option"
+            >
+              <strong className="block text-sm font-semibold">{o.label}</strong>
+              <span className="block mt-1 text-xs text-[var(--muted)]">{o.hint}</span>
+            </button>
+          ))}
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
+function Table({ t, i }: { t: MonitorTable; i: number }) {
+  const launch = t.rows.some((r) => r.launch?.length);
+  return (
+    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={t.rows.length && t.columns.length > 5 ? 'lg:col-span-2' : undefined} testId="monitor-table">
       {t.rows.length ? (
         <div className="overflow-x-auto -mx-5">
           <table className="w-full text-xs">
@@ -217,6 +249,7 @@ function Table({ t, i }: { t: MonitorTable; i: number }) {
                     {c.label}
                   </th>
                 ))}
+                {launch ? <th className="w-12 pr-5" aria-label="Öffnen" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -225,9 +258,22 @@ function Table({ t, i }: { t: MonitorTable; i: number }) {
                   <td className="py-3 pl-5">{r.health ? <span className={`inline-block size-[7px] rounded-full ${DOT[T[r.health]]}`} aria-label={BADGE[r.health]} /> : null}</td>
                   {t.columns.map((c) => (
                     <td key={c.key} className={`py-3 px-3 last:pr-5 ${c.align === 'right' ? 'text-right tabular-nums' : ''}`}>
-                      {r.cells[c.key] ?? '—'}
+                      {r.links?.[c.key] && /^(https?:\/\/|#\/)/i.test(r.links[c.key]!) ? (
+                        // externe App immer in einem neuen Tab; CMX-eigene Seiten (#/…) im selben Tab
+                        <a
+                          href={r.links[c.key]}
+                          {...(r.links[c.key]!.startsWith('#/') ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+                          className="hover:text-[var(--accent)] hover:underline"
+                          data-testid={`monitor-link-${c.key}`}
+                        >
+                          {(r.cells[c.key] === '—' ? '' : r.cells[c.key] ?? '')}
+                        </a>
+                      ) : (
+                        ((r.cells[c.key] === '—' ? '' : r.cells[c.key] ?? ''))
+                      )}
                     </td>
                   ))}
+                  {launch ? <td className="pr-5 py-1.5 text-right">{r.launch?.length ? <LaunchButton name={String(r.cells[t.columns[0]!.key] ?? '')} options={r.launch} /> : null}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -240,6 +286,22 @@ function Table({ t, i }: { t: MonitorTable; i: number }) {
   );
 }
 
+/**
+ * „+“ beim Titel: direkt im Dienst neu erfassen (immer neuer Tab, 15.12.2026). Wo der Dienst keine eigene Adresse
+ * für „neu“ hat, führt der Link zur passenden Übersicht, wo der Knopf zum Erfassen ist.
+ */
+const ADD_TARGET: Partial<Record<MonitorSourceKey, { path: string; label: string }>> = {
+  fleet: { path: '/hosts/manage', label: 'Gerät in FleetDM hinzufügen' },
+  'uptime-kuma': { path: '/add', label: 'Monitor in Uptime Kuma anlegen' },
+  wazuh: { path: '/app/endpoints-summary#/agents-preview/deploy', label: 'Agent in Wazuh hinzufügen' },
+  patchmon: { path: '/hosts', label: 'Host in PatchMon hinzufügen' },
+  beszel: { path: '/', label: 'System in Beszel hinzufügen' },
+  display: { path: '/app', label: 'Bildschirm in ScreenTinker hinzufügen' },
+  mail: { path: '/', label: 'Postfach in Stalwart anlegen' },
+  // Frigate: Kameras werden in der Konfiguration angelegt (Konfigurationseditor)
+  frigate: { path: '/config', label: 'Kamera in Frigate anlegen' },
+};
+
 export function MonitorDetailPage({ source }: { source: string }) {
   const { api } = useApp();
   const d = usePolled<MonitorDetail>(() => api.monitor.detail(source as MonitorSourceKey), [api, source]);
@@ -250,6 +312,8 @@ export function MonitorDetailPage({ source }: { source: string }) {
       <Header
         title={tile?.name ?? 'Monitoring'}
         subtitle={tile ? `${tile.label} · ${tile.headline}${tile.note ? ` · ${tile.note}` : ''}` : 'Wird geladen …'}
+        onAdd={source === 'meet' ? () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) : tile?.externalUrl && ADD_TARGET[source as MonitorSourceKey] ? () => window.open(`${tile.externalUrl!.replace(/\/$/, '')}${ADD_TARGET[source as MonitorSourceKey]!.path}`, '_blank', 'noopener,noreferrer') : undefined}
+        addLabel={source === 'meet' ? 'Meeting jetzt starten' : ADD_TARGET[source as MonitorSourceKey]?.label}
         actions={
           tile?.externalUrl ? (
             <a className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--accent)]" href={tile.externalUrl} target="_blank" rel="noopener noreferrer">
@@ -274,9 +338,14 @@ export function MonitorDetailPage({ source }: { source: string }) {
                 ))}
               </div>
             ) : null}
-            {v.tables.map((t, i) => (
-              <Table key={t.title} t={t} i={i} />
-            ))}
+            {/* Listen nebeneinander, je halbe Breite; breite Tabellen mit Einträgen über die ganze Zeile (15.12.2026) */}
+            {v.tables.length ? (
+              <div className="grid gap-5 mb-5 lg:grid-cols-2 items-start">
+                {v.tables.map((t, i) => (
+                  <Table key={t.title} t={t} i={i} />
+                ))}
+              </div>
+            ) : null}
             {!v.facts.length && !v.tables.length ? <EmptyBox>{v.tile.note ?? 'Für diesen Dienst liegen noch keine Daten vor.'}</EmptyBox> : null}
           </>
         )}

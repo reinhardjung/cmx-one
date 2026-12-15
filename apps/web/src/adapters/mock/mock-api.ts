@@ -3040,7 +3040,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           }
           if (patch.description !== undefined) {
             if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
-            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen sind nur für Kontaktstufen vorgesehen.');
+            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
             lv.description = patch.description.trim();
           }
           if (patch.sortOrder !== undefined) {

@@ -162,6 +162,8 @@ export function parseDuration(input: string): number | null {
   let r: RegExpMatchArray | null;
   if ((r = s.match(/^(\d{1,2}):([0-5]\d)$/))) m = Number(r[1]) * 60 + Number(r[2]);
   else if ((r = s.match(/^(\d+)\s?(min|m)?$/))) m = Number(r[1]);
+  // Dezimalstunden ohne Einheit mit Komma oder Punkt (1,5 = 1 h 30 min; 15.12.2026)
+  else if ((r = s.match(/^(\d{1,2}[.,]\d{1,2})$/))) m = Math.round(Number(r[1]!.replace(',', '.')) * 60);
   else if ((r = s.match(/^(\d+(?:[.,]\d+)?)\s?(h|std)$/))) m = Math.round(Number(r[1]!.replace(',', '.')) * 60);
   return m !== null && m >= 1 && m <= TIME_ENTRY_MAX_MINUTES ? m : null;
 }

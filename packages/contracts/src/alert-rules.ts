@@ -17,7 +17,7 @@ export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 export interface AlertRule {
   /** stabile Kennung, z. B. W1 (Wazuh) oder P1 (PatchMon) */
   id: string;
-  source: 'wazuh' | 'patchmon';
+  source: 'wazuh' | 'patchmon' | 'uptime-kuma' | 'beszel';
   title: string;
   /** wann die Regel greift, in Worten */
   trigger: string;
@@ -43,6 +43,9 @@ export const WAZUH_CMX_RULES = { criticalFile: 100100, agentDisconnected: 100110
 export const PATCHMON_SECURITY_DAYS = 7;
 /** PatchMon: Agent gilt nach so vielen Stunden ohne Meldung als ausgefallen */
 export const PATCHMON_STALE_HOURS = 24;
+/** Beszel: Auslastung in Prozent, ab der ein Alarm entsteht, und Dauer in Minuten (deploy/services/beszel/setup.sh) */
+export const BESZEL_LOAD_PERCENT = 90;
+export const BESZEL_LOAD_MINUTES = 10;
 
 export const ALERT_RULES: readonly AlertRule[] = [
   {
@@ -153,6 +156,66 @@ export const ALERT_RULES: readonly AlertRule[] = [
     groupedBy: 'Server',
     autoResolves: true,
   },
+  {
+    id: 'K1',
+    source: 'uptime-kuma',
+    title: 'Dienst oder Website nicht erreichbar',
+    trigger: 'Ein Monitor in Uptime Kuma meldet einen Ausfall (Website, Dienst, Server).',
+    technical: 'Webhook „CMX One Alarme“ für alle Monitore (Standard), nach einer Wiederholung (60 s); „Entstört“, sobald der Monitor wieder erreichbar ist',
+    severity: 'critical',
+    priority: 'urgent',
+    channels: ['email', 'sms'],
+    groupedBy: 'Monitor',
+    autoResolves: true,
+  },
+  {
+    id: 'B1',
+    source: 'beszel',
+    title: 'Server meldet sich nicht',
+    trigger: 'Ein Server liefert Beszel keine Daten mehr (Agent oder Server ausgefallen).',
+    technical: 'Beszel-Alarm „Status“ je System, Webhook an CMX',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: false,
+  },
+  {
+    id: 'B2',
+    source: 'beszel',
+    title: 'Prozessor dauerhaft ausgelastet',
+    trigger: `CPU über ${BESZEL_LOAD_PERCENT} % während mehr als ${BESZEL_LOAD_MINUTES} Minuten.`,
+    technical: `Beszel-Alarm „CPU“ (Schwelle ${BESZEL_LOAD_PERCENT}, Dauer ${BESZEL_LOAD_MINUTES} Min.) je System`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: false,
+  },
+  {
+    id: 'B3',
+    source: 'beszel',
+    title: 'Arbeitsspeicher knapp',
+    trigger: `Arbeitsspeicher über ${BESZEL_LOAD_PERCENT} % während mehr als ${BESZEL_LOAD_MINUTES} Minuten.`,
+    technical: `Beszel-Alarm „Memory“ (Schwelle ${BESZEL_LOAD_PERCENT}, Dauer ${BESZEL_LOAD_MINUTES} Min.) je System`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: false,
+  },
+  {
+    id: 'B4',
+    source: 'beszel',
+    title: 'Festplatte fast voll',
+    trigger: `Festplatte über ${BESZEL_LOAD_PERCENT} % belegt.`,
+    technical: `Beszel-Alarm „Disk“ (Schwelle ${BESZEL_LOAD_PERCENT}) je System`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: false,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -166,6 +229,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-15', text: 'Uptime Kuma (K1) und Beszel (B1-B4) melden an CMX: Ticket je ausgefallenem Monitor bzw. Server-Auslastung.' },
   { date: '2026-12-13', text: 'Erste Fassung: Wazuh an CMX angeschlossen (W1-W6), PatchMon-Abfrage (P1-P3), SMS nur bei dringenden Vorfällen.' },
 ];
 

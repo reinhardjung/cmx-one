@@ -119,6 +119,23 @@ function MonitoringNote() {
   );
 }
 
+/** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
+function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
+  const { lookups } = useApp();
+  const list = lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
+  return (
+    <SelectField
+      searchable
+      label={label}
+      value={value || null}
+      onChange={(v) => onChange(v ?? '')}
+      options={[...list.map((l) => ({ value: l.label, label: l.label })), ...(value && !list.some((l) => l.label === value) ? [{ value, label: value }] : [])]}
+      isDisabled={disabled}
+      data-testid={testId}
+    />
+  );
+}
+
 export function ServerEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -165,8 +182,8 @@ export function ServerEditor({ id }: { id: string }) {
               <TextField label="Öffentliche IP" value={d.ipAddress} onChange={(v) => set({ ipAddress: v })} disabled={ro} />
               <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
               <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
-              <TextField label="Betriebssystem" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} />
-              <TextField label="Provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} data-testid="field-provider" />
+              <LabelLookupSelect label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
+              <LabelLookupSelect label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
               <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>

@@ -32,6 +32,8 @@ export interface ServerConfig {
   meetUrl: string;
   /** Zugänge der Installation für den Tresor der Administratoren (CMX_INSTALL_NOTES_FILE), null = keine */
   installNotesFile: string | null;
+  /** Postfach je Benutzer: Zugang zur Stalwart-Verwaltung (deploy/services/mail/stalwart.py) */
+  mailProvisionFile: string | null;
   /** Footer-Symbole: öffentliche Ursprünge der eingerichteten Dienste (CMX_*_HOST aus deploy/services) */
   serviceLinks: Partial<Record<IntegrationServiceKey, string>>;
   /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
@@ -327,6 +329,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     meetUrl,
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
+    mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     ai,
     mcpExternal: ['1', 'true', 'yes'].includes((e.CMX_MCP_EXTERNAL ?? '').trim().toLowerCase()),
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },

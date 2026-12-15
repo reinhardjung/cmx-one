@@ -100,7 +100,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Zusätzliche Ansichten im Umschalter (Kanban, Zeitleiste) – gleiche Seite, gleiche Filter. */
   views?: ListExtraView[];
   /** Links in der Werkzeugleiste, z. B. Schalter „Nur meine“. */
-  toolbarStart?: ReactNode;
+  /** links in der Werkzeugleiste (auf Höhe der Symbole), z. B. Ordnerpfad */
+  toolbarStart?: ReactNode | ((ctx: { selected: string[]; reload: () => void }) => ReactNode);
   /** Original (z. B. Kontakte): Bestand als beschriftete Auswahl links über der Liste statt in der Symbolleiste */
   stockLabel?: string;
   /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
@@ -279,13 +280,13 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
       <div className={p.asideStart || p.asideEnd ? `grid gap-4 items-start ${p.asideStart ? (p.asideEnd ? 'lg:grid-cols-[220px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_380px]' : 'lg:grid-cols-[220px_minmax(0,1fr)]') : '2xl:grid-cols-[minmax(0,1fr)_380px]'}` : undefined} data-testid={p.asideStart || p.asideEnd ? 'list-layout' : undefined}>
-      {p.asideStart ? <div className="min-w-0 lg:sticky lg:top-4">{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
+      {p.asideStart ? <div className={`min-w-0 lg:sticky lg:top-4 ${p.hideToolbar ? '' : 'lg:mt-14'}`}>{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
       <div className="min-w-0">
       {p.hideToolbar ? null : (
         <Toolbar className="mb-4">
           {p.toolbarStart ? (
             <div className="mr-auto flex flex-wrap items-end gap-3">
-              {p.toolbarStart}
+              {typeof p.toolbarStart === 'function' ? p.toolbarStart({ selected, reload }) : p.toolbarStart}
             </div>
           ) : null}
           {p.hideHeader && p.onNew && write && !registerNew ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}

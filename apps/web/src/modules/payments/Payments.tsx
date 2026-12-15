@@ -1,4 +1,4 @@
-import { allocationSummary, isReceiptOverdue, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
 import { DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -76,8 +76,7 @@ function usePayFigures() {
   if (!value) return null;
   const [yFrom, yTo] = periodRange('year', today);
   const openOf = (r: Receipt) => receiptTotals(r).open;
-  const invoices = value.receipts.filter((r: Receipt) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
-  const open = invoices.filter((r) => r.paymentStatus !== 'paid' && openOf(r) > 0.004);
+  const open = openInvoices(value.receipts);
   const overdue = open.filter((r) => isReceiptOverdue(r, today));
   const inYear = (t: PaymentTransaction) => t.bookingDate >= yFrom && t.bookingDate <= yTo;
   const income = value.tx.filter((t) => inYear(t) && t.amount > 0);
@@ -117,33 +116,34 @@ function Overview() {
     const [r, t, imports] = await Promise.all([api.receipts.list({ page: 1, pageSize: 1000 }), api.transactions.list({ page: 1, pageSize: 1000 }), api.transactions.imports()]);
     return { receipts: r.items, tx: t.items, imports };
   }, [api]);
-  const invoices = (value?.receipts ?? []).filter((r: Receipt) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
   const openOf = (r: Receipt) => receiptTotals(r).open;
-  const open = invoices.filter((r) => r.paymentStatus !== 'paid' && openOf(r) > 0.004);
-  const oldestOpen = [...open].sort((a, b) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate)).slice(0, 6);
+  // offen = nicht bezahlt (auch noch nicht fällig), fällig = Fälligkeit heute oder früher – je höchstens 6 (15.12.2026)
+  const byDue = (a: Receipt, b: Receipt) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate);
+  const oldestOpen = [...openInvoices(value?.receipts ?? [])].sort(byDue).slice(0, 6);
+  const dueNow = [...dueInvoices(value?.receipts ?? [], today)].sort(byDue).slice(0, 6);
+  const row = (r: Receipt) => {
+    const late = isReceiptOverdue(r, today);
+    return (
+      <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0" data-testid="pay-open-row">
+        <a href={href(`receipts/${r.id}`, 'business')} className="font-medium truncate text-left hover:underline min-w-0 flex-1">
+          {r.subject || r.number}
+        </a>
+        <span className={`text-xs truncate ${late ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>{r.dueDate ? `${late ? 'überfällig seit' : 'fällig'} ${fmt.date(r.dueDate)}` : ''}</span>
+        <span className="ml-auto tabular-nums shrink-0">{formatMoney(openOf(r) > 0.004 ? openOf(r) : receiptTotals(r).gross, r.currency)}</span>
+      </li>
+    );
+  };
   return (
     <div className="space-y-4">
       {/* Karten und Listenzeilen wie überall (OverviewCard, höchstens 6 Einträge; 15.12.2026) */}
-      <OverviewCard title="Offene Rechnungen" hint="Älteste zuerst" testId="pay-open-list">
-        {oldestOpen.length ? (
-          <ul className="divide-y divide-[var(--separator)]">
-            {oldestOpen.map((r) => {
-              const late = isReceiptOverdue(r, today);
-              return (
-                <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0" data-testid="pay-open-row">
-                  <a href={href(`receipts/${r.id}`, 'business')} className="font-medium truncate text-left hover:underline min-w-0 flex-1">
-                    {r.subject}
-                  </a>
-                  <span className={`text-xs truncate ${late ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>{r.dueDate ? `${late ? 'überfällig seit' : 'fällig'} ${fmt.date(r.dueDate)}` : 'ohne Fälligkeit'}</span>
-                  <span className="ml-auto tabular-nums shrink-0">{formatMoney(openOf(r), r.currency)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-sm text-[var(--muted)] py-1">Keine offenen Rechnungen.</p>
-        )}
-      </OverviewCard>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <OverviewCard title="Offene Rechnungen" hint="Nicht bezahlt, auch noch nicht fällig · älteste Fälligkeit zuerst" testId="pay-open-list">
+          {oldestOpen.length ? <ul className="divide-y divide-[var(--separator)]">{oldestOpen.map(row)}</ul> : <p className="text-sm text-[var(--muted)] py-1">Keine offenen Rechnungen.</p>}
+        </OverviewCard>
+        <OverviewCard title="Fällige Rechnungen" hint="Fälligkeit heute oder früher" testId="pay-due-list">
+          {dueNow.length ? <ul className="divide-y divide-[var(--separator)]">{dueNow.map(row)}</ul> : <p className="text-sm text-[var(--muted)] py-1">Keine fälligen Rechnungen.</p>}
+        </OverviewCard>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <OverviewCard title="Zuletzt importierte CAMT-Dateien" testId="pay-camt-list">
           {api.kind === 'mock' ? <SimulatedBadge /> : null}

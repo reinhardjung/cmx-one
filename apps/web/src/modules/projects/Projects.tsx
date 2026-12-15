@@ -392,8 +392,8 @@ export function ProjectEditor({ id }: { id: string }) {
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
           </SectionCard>
-          <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
+          <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
         </div>
       </div>
@@ -1195,12 +1195,22 @@ export function TicketEditor({ id }: { id: string }) {
           {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
           {(() => {
             const links = [...new Set(d.description.match(/https?:\/\/[^\s<>"]+/g) ?? [])].slice(0, 5);
+            // ältere System-Tickets ohne Link: Vorfall über die Zeile „Quelle: …“ in CMX öffnen (15.12.2026)
+            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(d.description)?.[1];
+            if (src && /^Vorfall: /m.test(d.description) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
+            const labelOf = (u: string) => {
+              const before = d.description.slice(0, Math.max(0, d.description.indexOf(u)));
+              if (/Ereignis öffnen:\s*$/.test(before)) return 'Ereignis öffnen';
+              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && d.description.indexOf(u) < 0)) return 'Vorfall in CMX';
+              return u.replace(/^https?:\/\//, '').slice(0, 60);
+            };
             return links.length ? (
               <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="ticket-links">
                 {links.map((u) => (
                   <li key={u} className="min-w-0">
+                    {/* immer neuer Tab (externe Apps und Vorfall in CMX) */}
                     <a href={u} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline break-all">
-                      {/Ereignis öffnen:\s*$/m.test(d.description.slice(0, d.description.indexOf(u))) ? 'Ereignis öffnen ↗' : `${u.replace(/^https?:\/\//, '').slice(0, 60)} ↗`}
+                      {labelOf(u)}
                     </a>
                   </li>
                 ))}
@@ -1217,10 +1227,10 @@ export function TicketEditor({ id }: { id: string }) {
         {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
         </div>
         <div className="space-y-4">
-          <RecordFiles title="Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
-          <SectionCard title="Zuständig">
+          <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          <RecordFiles title="Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
           {ticketMail.card}
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}

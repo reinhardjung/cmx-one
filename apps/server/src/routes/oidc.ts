@@ -2,6 +2,7 @@ import { ApiError } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppDeps } from '../app';
 import { importInstallNotes } from '../platform/install-notes';
+import { loadMailProvision, provisionMailbox } from '../mail/provision';
 import { audit } from '../audit';
 import { OidcClient, OidcError, randomToken, roleFromGroups, type IdClaims } from '../auth/oidc';
 import { deriveKey, open, seal } from '../auth/seal';
@@ -95,10 +96,14 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
       await tx.query('UPDATE user_session SET id_token_enc = $2, oidc_sid = $3 WHERE id = $1', [s.id, enc, claims.sid ?? null]);
       const user = { id: u.id, displayName: u.display_name, email: u.email, role: u.role, permissions: await permissionsFor(tx, u.id, u.role) };
       await audit(tx, { user, ip: req.ip }, 'session', u.id, 'login', `Anmeldung über Pocket ID (${role})`);
-      return { ...s, userId: u.id as string };
+      return { ...s, userId: u.id as string, displayName: u.display_name as string, email: u.email as string };
     });
     if (!result) return withClear(fail('disabled'));
     // Zugänge der Installation in den Tresor des Administrators (ohne die Anmeldung aufzuhalten)
+    // Postfach je Benutzer (15.12.2026): beim ersten Login automatisch in Stalwart anlegen, ohne die Anmeldung aufzuhalten
+    void loadMailProvision(config.mailProvisionFile ?? undefined)
+      .then((cfg) => provisionMailbox(db, config.instanceKey, cfg, { id: result.userId, displayName: result.displayName, email: result.email, role }))
+      .then((a) => a && log(`[mail] Postfach ${a} bereitgestellt`), (e) => log(`[mail] Postfach nicht angelegt: ${(e as Error).message}`));
     if (role === 'admin') void importInstallNotes(db, config, result.userId).then((n) => n && log(`[install] ${n} Zugänge in den Tresor übernommen`), (e) => log(`[install] Tresor-Import fehlgeschlagen: ${(e as Error).message}`));
     return new RawResponse(302, { Location: st.return_to, 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);
   }, { public: true });

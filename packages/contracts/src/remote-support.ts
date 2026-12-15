@@ -17,12 +17,12 @@ export interface RemoteSupportInfo {
 
 /** RustDesk-Client wie Altversion verlinkt (offizielle Releases auf GitHub), Stand 1.5.3 vom 09.11.2026 */
 export const RUSTDESK_CLIENT_VERSION = '1.5.3';
-export const RUSTDESK_DOWNLOADS: readonly { label: string; url: string }[] = [
-  ['Mac Intel', 'x86_64.dmg'],
-  ['Mac M-Chip (Apple Silicon)', 'aarch64.dmg'],
-  ['Ubuntu (64 Bit)', 'x86_64.deb'],
-  ['Windows (64 Bit)', 'x86_64.exe'],
-].map(([label, asset]) => ({ label: label!, url: `https://github.com/rustdesk/rustdesk/releases/download/${RUSTDESK_CLIENT_VERSION}/rustdesk-${RUSTDESK_CLIENT_VERSION}-${asset}` }));
+export const RUSTDESK_DOWNLOADS: readonly { label: string; url: string; os: 'apple' | 'linux' | 'windows'; hint: string }[] = [
+  ['Windows', 'x86_64.exe', 'windows', 'Windows 10 und 11, 64 Bit'],
+  ['Mac mit M-Chip', 'aarch64.dmg', 'apple', 'Apple Silicon (M1 und neuer)'],
+  ['Mac mit Intel', 'x86_64.dmg', 'apple', 'Intel-Prozessor'],
+  ['Ubuntu / Debian', 'x86_64.deb', 'linux', 'Linux, 64 Bit'],
+].map(([label, asset, os, hint]) => ({ label: label!, os: os as 'apple' | 'linux' | 'windows', hint: hint!, url: `https://github.com/rustdesk/rustdesk/releases/download/${RUSTDESK_CLIENT_VERSION}/rustdesk-${RUSTDESK_CLIENT_VERSION}-${asset}` }));
 
 /** gültiger öffentlicher RustDesk-Schlüssel (32 Byte Ed25519 als Base64) */
 export const RUSTDESK_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;

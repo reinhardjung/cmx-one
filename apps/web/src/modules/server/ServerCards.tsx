@@ -27,8 +27,8 @@ function Meter({ label, value, icon: Icon, testId }: { label: string; value: num
           {v == null ? '—' : `${v} %`}
         </strong>
       </div>
-      <div className="mt-1.5 h-1.5 rounded-full bg-[var(--default)] overflow-hidden" role={v == null ? undefined : 'meter'} aria-label={v == null ? undefined : label} aria-valuenow={v ?? undefined} aria-valuemin={0} aria-valuemax={100}>
-        <span className={`block h-full rounded-full ${tone}`} style={{ width: `${v ?? 0}%` }} />
+      <div className="mt-1.5 h-2 rounded-full bg-[var(--default)] overflow-hidden" role={v == null ? undefined : 'meter'} aria-label={v == null ? undefined : label} aria-valuenow={v ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+        <span className={`block h-full ${tone}`} style={{ width: `${v ?? 0}%` }} />
       </div>
     </div>
   );

@@ -325,8 +325,18 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     const id = randomUUID();
     // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
     const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
-    const eventLink = (svc && config.serviceLinks[svc]) || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
-    const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
+    const base = svc ? config.serviceLinks[svc]?.replace(/\/$/, '') : undefined;
+    // möglichst genau auf das auslösende Objekt (15.12.2026): Monitor in Uptime Kuma, Host in PatchMon
+    let exact: string | null = null;
+    const mon = /^monitor:(\d{1,9})$/.exec(ev.incidentKey);
+    if (base && source === 'uptime-kuma' && mon) exact = `${base}/dashboard/${mon[1]}`;
+    if (base && source === 'patchmon' && ev.resource) {
+      const h = (await tx.query('SELECT host_id FROM monitor_patch_host WHERE lower(name) = lower($1) LIMIT 1', [ev.resource])).rows[0]?.host_id as string | undefined;
+      if (h && /^[A-Za-z0-9-]{1,64}$/.test(h)) exact = `${base}/hosts/${h}`;
+    }
+    const eventLink = exact || base || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
+    const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
+    const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
     const number = (
       await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
     ).rows[0].number as string;

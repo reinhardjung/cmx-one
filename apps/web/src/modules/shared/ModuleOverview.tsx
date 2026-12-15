@@ -122,7 +122,7 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
     return () => addStrip(-1);
   }, [addStrip]);
   return (
-    <section className="mb-5 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
+    <section className="mb-5 grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
       {children}
     </section>
   );
@@ -133,7 +133,8 @@ export function StripColumn({ title, hint, testId, onHide, tileKey, children }: 
   const drag = useTileDrag(`${scope}:${tileKey ?? title}`);
   const movable = !!tileKey;
   return (
-    <div className={cx('relative min-w-0', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
+    // Listen-Kacheln über mehrere Spalten, Kennzahlen (StatColumn) je eine Spalte – wie auf den Dashboards (15.12.2026)
+    <div className={cx('relative min-w-0 sm:col-span-2 xl:col-span-3', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
       <section className={cx('cmx-card p-5 min-w-0 h-full', movable && drag.edit && 'pointer-events-none select-none')} aria-label={title}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
@@ -196,7 +197,7 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
             {label(r) || '–'}
           </button>
           {detail?.(r) ? <span className="text-xs text-[var(--muted)] truncate max-w-[40%]">{detail(r)}</span> : null}
-          <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.date(r.updatedAt.slice(0, 10))}</span>
+          <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.dateTime(r.updatedAt).replace(', ', ' ')}</span>
         </li>
       ))}
     </ul>

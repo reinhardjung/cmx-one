@@ -10,7 +10,7 @@ import {
   Tooltip,
 } from '@heroui/react';
 import { useId, type ComponentProps, type ReactNode } from 'react';
-import { ChevronDown } from './icons';
+import { ChevronDown, X } from './icons';
 import { SearchSelect } from './creatable-select';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
@@ -46,6 +46,7 @@ export function Button({ children, variant = 'outline', size = 'md', icon: Icon,
       isDisabled={isDisabled || isPending}
       type={type}
       className={cx(variant === 'outline' && 'bg-[var(--surface)]', 'font-medium', className)}
+      data-variant={variant}
       {...rest}
     >
       {Icon ? <Icon size={16} aria-hidden /> : null}
@@ -394,6 +395,24 @@ function DropdownField<V extends string>({ label, value, onChange, options, plac
               return o && renderValue ? renderValue(o) : <span className="block truncate" title={selectedText ?? undefined}>{selectedText}</span>;
             }}
           </HSelect.Value>
+          {value && allowEmpty && !required && !isDisabled ? (
+            // × leert die Auswahl (wie bei den durchsuchbaren Feldern, 15.12.2026)
+            <span
+              role="button"
+              tabIndex={-1}
+              aria-label="Auswahl leeren"
+              title="Auswahl leeren"
+              className="shrink-0 text-[var(--muted)] hover:text-[var(--foreground)]"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onChange(null);
+              }}
+              data-testid="field-clear"
+            >
+              <X size={14} aria-hidden />
+            </span>
+          ) : null}
           <HSelect.Indicator className="shrink-0" />
         </HSelect.Trigger>
         <HSelect.Popover>

@@ -12,7 +12,7 @@ import {
   currenciesFor,
   type CountryModule,
   ENTITY_LABEL,
-  LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT,
+  HOURLY_RATE_RE, LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT,
   normalizeLookupLabel,
   type ContactInput,
   type CustomFieldDefinition,
@@ -74,6 +74,7 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
     moduleCurrencies: { articles: kv.get('default_currency_articles') ?? kv.get('default_currency') ?? 'CHF', receipts: kv.get('default_currency_receipts') ?? kv.get('default_currency') ?? 'CHF' },
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
     storageUsedBytes: Number(used),
+    rustdeskApiServer: kv.get('rustdesk_api_server') ?? '',
   };
 }
 
@@ -118,6 +119,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const b = await req.body();
     if (!isRecord(b) || typeof b.type !== 'string' || !(b.type in LOOKUP_TYPES) || typeof b.label !== 'string') throw new ApiError('validation', 'Typ und Bezeichnung sind erforderlich.');
     if (!cleanLabel(b.label)) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
+    if (b.type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(cleanLabel(b.label).replace(',', '.'))) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
     const category = statusCategory(b.type, b.category);
     return withTx(db, async (tx) => {
       const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
@@ -168,7 +170,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
-      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Beschreibungen sind nur für Kontaktstufen vorgesehen.');
+      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
+      if (cur.type === 'time.hourlyRate' && label && !HOURLY_RATE_RE.test(label)) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
       if (typeof b.parentId === 'string') {
         if (cur.type !== 'inventory.subcategory') throw new ApiError('validation', 'Nur Unterkategorien gehören zu einer Kategorie.');
         const p = (await tx.query('SELECT type FROM lookup_value WHERE id = $1', [b.parentId])).rows[0];
@@ -261,6 +264,11 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return withTx(db, async (tx) => {
       if (b.dateFormat !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'date_format'", [b.dateFormat]);
       if (b.defaultCurrency !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'default_currency'", [b.defaultCurrency]);
+      if (b.rustdeskApiServer !== undefined) {
+        const v = typeof b.rustdeskApiServer === 'string' ? b.rustdeskApiServer.trim() : null;
+        if (v === null || (v && !/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(v))) throw new ApiError('validation', 'API-Server als Adresse eingeben, z. B. https://rustdesk.example.ch (leer = OSS).', [{ field: 'rustdeskApiServer', message: 'z. B. https://rustdesk.example.ch' }]);
+        await tx.query("INSERT INTO system_setting (key, value) VALUES ('rustdesk_api_server', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [v]);
+      }
       if (b.storageQuotaBytes !== undefined) {
         if (!Number.isInteger(b.storageQuotaBytes) || (b.storageQuotaBytes as number) <= 0) throw new ApiError('validation', 'Ungültiges Kontingent.');
         await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'storage_quota_bytes'", [String(b.storageQuotaBytes)]);

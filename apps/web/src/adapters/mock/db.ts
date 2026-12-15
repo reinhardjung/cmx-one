@@ -228,6 +228,7 @@ export function initialState(): DbState {
       moduleCurrencies: { articles: 'CHF', receipts: 'CHF' },
       storageQuotaBytes: 100 * 1024 ** 3,
       storageUsedBytes: Math.round(105.6 * 1024 ** 2),
+      rustdeskApiServer: '',
     },
     preferences: { theme: 'system', hiddenModules: [], hiddenTiles: [], listColumns: {}, listView: {} },
     customFields: [],

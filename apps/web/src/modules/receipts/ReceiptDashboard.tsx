@@ -1,4 +1,4 @@
-import { contactListName, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
+import { contactListName, dueInvoices, openInvoices, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
 import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet } from '@cmx/core';
@@ -25,10 +25,9 @@ export function receiptOverview(receipts: Receipt[]) {
   const live = receipts.filter((r) => !r.archived && !r.deletedAt);
   return {
     recent: [...live].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
-    unpaid: live
-      .filter((r) => r.type === 'invoice' && r.status !== 'cancelled' && ['open', 'partial', 'overdue'].includes(r.paymentStatus) && receiptTotals(r).open > 0)
-      .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.number.localeCompare(b.number))
-      .slice(0, 6),
+    // offen = Zahlungsstatus nicht bezahlt, auch wenn noch nicht fällig; fällig = Fälligkeit heute oder früher (15.12.2026)
+    unpaid: openInvoices(live).sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.number.localeCompare(b.number)).slice(0, 6),
+    due: dueInvoices(live, todayIso()).sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.number.localeCompare(b.number)).slice(0, 6),
   };
 }
 
@@ -39,7 +38,7 @@ export function markPaidInput(r: Receipt) {
   return { open, data: { ...data, partialPayments: [...r.partialPayments, { id: crypto.randomUUID(), date: todayIso(), amount: open, note: 'Als bezahlt erfasst' }], paymentStatus: 'paid' as const, paidOn: todayIso() } };
 }
 
-export const RECEIPT_DASHBOARD_TILES = [{ key: 'recent', label: 'Zuletzt bearbeitete Belege' }, { key: 'unpaid', label: 'Offene Rechnungen' }];
+export const RECEIPT_DASHBOARD_TILES = [{ key: 'recent', label: 'Zuletzt bearbeitete Belege' }, { key: 'unpaid', label: 'Offene Rechnungen' }, { key: 'due', label: 'Fällige Rechnungen' }];
 export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }: { reloadKey: unknown; reload: () => void; show?: (key: string) => boolean; hide?: (key: string) => void }) {
   const { api } = useApp();
   const can = useCan();
@@ -96,11 +95,38 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
       </Tile>
       ) : null}
       {show('unpaid') ? (
-      <Tile tileKey="unpaid" onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
+      <Tile tileKey="unpaid" onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Auch noch nicht fällige · älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
         {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.unpaid.map((r) => (
               <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm" data-testid="unpaid-receipt">
+                <ReceiptIcon size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
+                <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
+                  {r.number || r.subject}
+                </button>
+                <span className={`text-xs truncate ${r.paymentStatus === 'overdue' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
+                  {cname(r.contactId) ? <ContactLink id={r.contactId}>{cname(r.contactId)}</ContactLink> : null}
+                  {cname(r.contactId) && r.dueDate ? ' · ' : ''}
+                  {r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''}
+                </span>
+                <span className="ml-auto tabular-nums shrink-0">{formatMoney(receiptTotals(r).open, r.currency)}</span>
+                {can('receipts.write') ? (
+                  <Button size="sm" variant="ghost" onPress={() => setConfirm(r)} data-testid="dash-mark-paid">
+                    Bezahlt
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Tile>
+      ) : null}
+      {show('due') ? (
+      <Tile tileKey="due" onHide={hide ? () => hide('due') : undefined} title="Fällige Rechnungen" icon={Wallet} hint="Fälligkeit heute oder früher" testId="dash-due-receipts">
+        {state('Rechnungen werden geladen …', 'Keine fälligen Rechnungen.', ov?.due.length ?? 0) ?? (
+          <ul className="divide-y divide-[var(--separator)]">
+            {ov!.due.map((r) => (
+              <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm" data-testid="due-receipt">
                 <ReceiptIcon size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
                 <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
                   {r.number || r.subject}

@@ -36,7 +36,7 @@ describe('Konfiguration', () => {
   });
   it('Prometheus-Text von Uptime Kuma', () => {
     const m = parseKumaMetrics(KUMA_METRICS + 'monitor_status{monitor_name="Mit \\"Quote\\"",monitor_url=""} 2\n');
-    expect(m.find((x) => x.name === 'Bergwerk Shop')).toEqual({ name: 'Bergwerk Shop', url: 'https://projekt-2.example.invalid/shop', hostname: 'null', state: 'up', responseMs: 187 });
+    expect(m.find((x) => x.name === 'Bergwerk Shop')).toEqual({ id: null, name: 'Bergwerk Shop', url: 'https://projekt-2.example.invalid/shop', hostname: '', state: 'up', responseMs: 187 });
     expect(m.find((x) => x.name === 'Staging')?.state).toBe('down');
     expect(m.find((x) => x.name === 'Mit "Quote"')?.state).toBe('unknown');
   });

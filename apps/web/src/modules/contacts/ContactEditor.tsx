@@ -567,6 +567,11 @@ export function ContactEditor({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
+          {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
           {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
           {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
           {/* Entscheid 14.12.2026: Kategorien und Stufe oberhalb des Adressbuchs */}
@@ -633,11 +638,7 @@ export function ContactEditor({ id }: { id: string }) {
               />
             ) : null}
           </SectionCard>
-          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
-          <SectionCard title="Zuständig">
-            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-          </SectionCard>
           {ed.record ? <AiCard task="contact" targetId={ed.record.id} /> : null}
         </div>
 

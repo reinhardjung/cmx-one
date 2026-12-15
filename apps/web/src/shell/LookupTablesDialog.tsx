@@ -7,14 +7,14 @@ import { useRoute } from '../app/router';
 import { CountrySelection } from './CountrySelection';
 
 /** Nachschlagetabellen je Bereich (Original CMX One: „Nachschlagetabellen · Kontakte“ mit Reitern quer). */
-const GROUPS: { key: string; label: string; prefix: string; countries?: CountryModule }[] = [
+const GROUPS: { key: string; label: string; prefix: string | string[]; countries?: CountryModule }[] = [
   { key: 'contacts', label: 'Kontakte', prefix: 'contact.', countries: 'contacts' },
   { key: 'articles', label: 'Artikel', prefix: 'article.', countries: 'articles' },
   { key: 'receipts', label: 'Belege', prefix: 'receipt.', countries: 'receipts' },
   { key: 'inventory', label: 'Inventar', prefix: 'inventory.' },
   { key: 'files', label: 'Dateien', prefix: 'file.' },
-  { key: 'projects', label: 'Projekte', prefix: 'project.' },
-  { key: 'server', label: 'Server', prefix: 'instance.' },
+  { key: 'projects', label: 'Projekte', prefix: ['project.', 'time.'] },
+  { key: 'server', label: 'Server', prefix: ['server.', 'instance.'] },
 ];
 const TYPES = Object.keys(LOOKUP_TYPES) as LookupType[];
 /** Bereich der aktuellen Seite → Nachschlagetabellen dieses Bereichs */
@@ -41,7 +41,8 @@ const AREA_GROUP: Record<string, string> = {
   snippets: 'server',
   keys: 'server',
 };
-const groupOfType = (t: LookupType) => GROUPS.find((g) => t.startsWith(g.prefix))!;
+const inGroup = (t: string, g: (typeof GROUPS)[number]) => (Array.isArray(g.prefix) ? g.prefix : [g.prefix]).some((p) => t.startsWith(p));
+const groupOfType = (t: LookupType) => GROUPS.find((g) => inGroup(t, g))!;
 const PAGE = 25;
 type Tab = LookupType | `countries-${CountryModule}`;
 
@@ -61,7 +62,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const group = GROUPS.find((g) => g.key === groupKey) ?? GROUPS[0]!;
   const tabsOf = (g: (typeof GROUPS)[number]): { key: Tab; label: string; count: number }[] =>
     [
-      ...TYPES.filter((t) => t.startsWith(g.prefix)).map((t) => ({ key: t as Tab, label: LOOKUP_TYPES[t] as string, count: lookups.filter((l) => l.type === t).length })),
+      ...TYPES.filter((t) => inGroup(t, g)).map((t) => ({ key: t as Tab, label: LOOKUP_TYPES[t] as string, count: lookups.filter((l) => l.type === t).length })),
       ...(g.countries ? [{ key: `countries-${g.countries}` as Tab, label: 'Länder', count: selectedCountries(settings.moduleCountries, g.countries).length }] : []),
     ].sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
   const tabs = tabsOf(group);
@@ -199,7 +200,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
       e.preventDefault();
       e.stopPropagation();
       onRevert();
-    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.ctrlKey)) {
+    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       onSave();
     }

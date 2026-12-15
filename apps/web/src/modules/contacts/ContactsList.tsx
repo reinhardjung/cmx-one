@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, ChevronDown, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User } from '@cmx/core';
+import { ActionMenu, ChevronDown, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -7,6 +7,7 @@ import { DashboardMenu } from '../shared/DashboardMenu';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
+import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 import { downloadContactVCard } from './vcardExport';
 import { ContactImportPanel } from './ContactImportPanel';
 import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
@@ -32,6 +33,7 @@ export function ContactsList() {
   const categoryOptions = useLookups('contact.category').map((l) => ({ value: l.id, label: l.label }));
   const can = useCan();
   const [reloadTick, setReloadTick] = useState(0);
+  const [meetingWith, setMeetingWith] = useState<Contact | null>(null);
   const dash = useDashboardTiles('contacts', CONTACT_DASHBOARD_TILES);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
@@ -72,6 +74,19 @@ export function ContactsList() {
     },
     { key: 'organization', label: 'Organisation', width: 200, render: (c) => (c.kind === 'person' ? orgNames[c.organizationId ?? ''] ?? '' : contactListName(c)) },
     { key: 'email', label: 'E-Mail', width: 230, render: (c) => primaryChannel(c, ['email']) },
+    // Videokonferenz mit dem Kontakt: Sofortstart oder geplant (gleicher Dialog wie im Kontakt; 15.12.2026)
+    {
+      key: 'meeting',
+      label: 'Video',
+      width: 70,
+      filter: 'none',
+      sortable: false,
+      render: (c) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <IconButton icon={Video} label={`Videokonferenz mit ${contactListName(c)}`} size="sm" variant="ghost" onPress={() => setMeetingWith(c)} data-testid="contact-video" />
+        </span>
+      ),
+    },
     {
       key: 'categories',
       label: 'Kategorien',
@@ -155,6 +170,7 @@ export function ContactsList() {
 
   return (
     <>
+    {meetingWith ? <MeetingInviteDialog contact={meetingWith} onClose={() => setMeetingWith(null)} returnTo={{ path: 'contacts', module: mod }} /> : null}
     <ResourceListPage<Contact>
       key={cat}
       initialFilters={cat ? { categories: cat } : undefined}

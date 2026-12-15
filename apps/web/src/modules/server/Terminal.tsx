@@ -119,14 +119,25 @@ export function SshButton({
 
   if (!allowed) return null;
 
+  // Externe Apps immer in einem neuen Tab (15.12.2026). Der Tab wird sofort beim Klick geöffnet (sonst blockt der
+  // Browser das Fenster nach der Serverabfrage) und erhält die Adresse, sobald sie feststeht.
+  const newTab = () => {
+    const w = window.open('', '_blank');
+    if (w) w.opener = null;
+    return w;
+  };
+  const go = (w: Window | null, url: string) => (w ? w.location.replace(url) : window.open(url, '_blank', 'noopener,noreferrer'));
+
   const openTerminal = async (mode: Mode) => {
     setBusy(true);
+    const tab = mode === 'termix' && !simulated ? newTab() : null;
     try {
       const t = await api.terminal.open(kind, id);
       if (simulated) notify.info('Terminal simuliert', 'In der Frontend Edition wird keine SSH-Verbindung aufgebaut.');
-      else if (mode === 'termix') window.location.assign(checkedUrl(t.url, null));
+      else if (mode === 'termix') go(tab, checkedUrl(t.url, null));
       else setSession({ url: checkedUrl(t.url, null), execution: null });
     } catch (e) {
+      tab?.close();
       notify.error('Terminal konnte nicht geöffnet werden', errorMessage(e));
     } finally {
       setBusy(false);
@@ -138,14 +149,16 @@ export function SshButton({
   const execute = async () => {
     if (!approve) return;
     setBusy(true);
+    const tab = approve.mode === 'termix' && !simulated ? newTab() : null;
     try {
       const r = await api.terminal.execute(kind, id, approve.snippet.id, approve.sha);
       setApprove(null);
       const url = r.url ? checkedUrl(r.url, r.execution.id) : null;
       if (url && approve.mode === 'termix') {
-        window.location.assign(url);
+        go(tab, url);
         return;
       }
+      tab?.close();
       setPollError('');
       setSession({ url, execution: r.execution });
     } catch (e) {

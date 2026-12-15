@@ -1,5 +1,5 @@
 import { Dropdown, Modal, Popover, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
-import { useState, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { AlertTriangle, Check, ChevronDown, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
@@ -27,6 +27,31 @@ export interface DialogProps {
   dirty?: boolean;
 }
 
+/**
+ * Tastatur in Dialogen wie in den Editoren (15.12.2026): Enter in einem Eingabefeld bzw. Cmd/Ctrl+Enter (auch im
+ * Textbereich) löst den Hauptknopf unten aus (z. B. „Speichern“). Felder mit eigener Enter-Taste (Auswahllisten,
+ * Nachschlagetabellen: Enter fügt hinzu, Fenster bleibt offen) verhindern das selbst (preventDefault).
+ */
+function enterToSave(e: KeyboardEvent<HTMLElement>) {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing || e.altKey) return;
+  const el = e.target as HTMLElement;
+  const mod = e.metaKey || e.ctrlKey;
+  if (el.isContentEditable && !mod) return;
+  if (el.closest('[role="listbox"],[role="menu"],[data-no-enter-save]')) return;
+  if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-expanded') === 'true') return;
+  if (el instanceof HTMLTextAreaElement) {
+    if (!mod) return;
+  } else if (el instanceof HTMLInputElement) {
+    if (e.shiftKey || ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'color', 'range'].includes(el.type)) return;
+  } else if (!(mod && el.isContentEditable)) return;
+  const dlg = e.currentTarget;
+  const btn = [...dlg.querySelectorAll<HTMLButtonElement>('[data-dialog-footer] button[data-variant="primary"], footer button[data-variant="primary"]')].filter((b) => !b.disabled && b.getAttribute('data-disabled') !== 'true' && b.getAttribute('aria-disabled') !== 'true').pop();
+  if (!btn) return;
+  e.preventDefault();
+  el.blur(); // Feldwert übernehmen (Validierung beim Verlassen), dann auslösen
+  setTimeout(() => btn.click(), 0);
+}
+
 export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId, onAdd, addLabel, dirty }: DialogProps) {
   const [ask, setAsk] = useState(false);
   return (
@@ -34,6 +59,7 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
     <Modal.Backdrop isOpen={open} onOpenChange={(o) => !o && onClose()} isDismissable={dismissable} isKeyboardDismissDisabled={!dismissable}>
       <Modal.Container size={size === 'half' ? 'cover' : size} scroll="inside">
         <Modal.Dialog className={size === 'half' ? 'max-h-[90dvh] w-full max-w-[880px] mx-auto' : 'max-h-[90dvh]'} data-testid={testId}>
+          <div className="contents" onKeyDown={enterToSave}>
           <Modal.CloseTrigger aria-label="Dialog schliessen" />
           <Modal.Header>
             <div className="flex items-center gap-2 pr-8">
@@ -44,7 +70,8 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
           </Modal.Header>
           {/* Rechts Platz für den (eingeblendeten) Scrollbalken, damit er Felder und Knöpfe nicht überdeckt */}
           <Modal.Body className="py-2 pr-4 [scrollbar-gutter:stable]">{children}</Modal.Body>
-          {footer ? <Modal.Footer className="flex flex-wrap justify-end gap-2">{footer}</Modal.Footer> : null}
+          {footer ? <Modal.Footer className="flex flex-wrap justify-end gap-2" data-dialog-footer>{footer}</Modal.Footer> : null}
+          </div>
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
@@ -365,13 +392,15 @@ export function StatusChip({ tone = 'neutral', children, dot }: { tone?: Tone; c
  * kind='progress': Fortschritt, hoch = gut (grün bei 100 %, sonst Akzentfarbe) – G23.
  */
 export function MiniProgress({ value, label, kind = 'load' }: { value: number | null; label: string; kind?: 'load' | 'progress' }) {
-  if (value == null) return <span>–</span>;
+  if (value == null) return null;
   const v = Math.max(0, Math.min(100, Math.round(value)));
-  const tone = kind === 'progress' ? (v >= 100 ? 'var(--success)' : 'var(--accent)') : v >= 90 ? 'var(--danger)' : v >= 75 ? 'var(--warning)' : 'var(--success)';
+  // Auslastung: grün, ab 70 % orange, ab 90 % rot (einheitlich mit der Server-Ansicht, 15.12.2026)
+  const tone = kind === 'progress' ? (v >= 100 ? 'var(--success)' : 'var(--accent)') : v >= 90 ? 'var(--danger)' : v >= 70 ? 'var(--warning)' : 'var(--success)';
   return (
     <span className="inline-flex items-center gap-2" role="meter" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-      <span className="h-1.5 w-10 rounded-full bg-[var(--default)] overflow-hidden" aria-hidden>
-        <span className="block h-full rounded-full" style={{ width: `${v}%`, background: tone }} />
+      {/* breit genug, dass 11 % auch wie 11 % aussieht; Balken ohne Rundung am Ende (sonst wirkt ein kurzer Balken wie ein Punkt) */}
+      <span className="h-2 w-20 rounded-full bg-[var(--default)] overflow-hidden" aria-hidden>
+        <span className="block h-full" style={{ width: `${v}%`, background: tone }} />
       </span>
       <span className="tabular-nums text-xs" style={{ color: tone }}>
         {v} %
@@ -383,7 +412,7 @@ export function MiniProgress({ value, label, kind = 'load' }: { value: number | 
 /** Fälligkeitsdatum; überfällig (vor heute, nicht erledigt) rot mit Text „überfällig“ (G23, G16). */
 export function DueDate({ value, done, today = todayIso() }: { value: string | null | undefined; done?: boolean; today?: string }) {
   const fmt = useFormat();
-  if (!value) return <span>–</span>;
+  if (!value) return null;
   const overdue = !done && value.slice(0, 10) < today;
   return overdue ? (
     <span className="inline-flex items-center gap-1 font-medium text-[var(--danger)]" data-testid="due-overdue">

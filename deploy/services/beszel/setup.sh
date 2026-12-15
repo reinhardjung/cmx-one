@@ -38,3 +38,32 @@ fi
 set_env CMX_BESZEL_URL http://beszel:8090; set_env CMX_BESZEL_EMAIL "$RO"; set_env CMX_BESZEL_PASSWORD_FILE /run/secrets/beszel_readonly_password
 ok "Beszel: eigener Server $BASE · ONE ($HOSTNAME_FQDN), Lesebenutzer $RO"
 
+# Alarme an CMX (Ticket je Vorfall): Webhook beim Administrator und Schwellen für jedes System (CPU, RAM, Disk, Status)
+if [[ -n "${ORIGIN:-}" && -s secrets/beszel_cmx_alarm_key ]]; then
+  HOST="${ORIGIN#https://}"; HK="$(tr -d '\n' < secrets/beszel_cmx_alarm_key)"
+  HOOK="generic://$HOST/api/v1/monitoring/beszel?template=json&@Authorization=Bearer%20$HK"
+  US=$(ic -fsS "$B/api/collections/user_settings/records?filter=$(q "(user='$AID')")" -H "Authorization: $ST" || true)
+  USID=$(echo "$US" | js '(d["items"] or [{"id":""}])[0]["id"]')
+  SET=$(echo "$US" | H="$HOOK" python3 -c '
+import json,os,sys
+try: d=json.load(sys.stdin); s=(d.get("items") or [{}])[0].get("settings") or {}
+except Exception: s={}
+hooks=[h for h in (s.get("webhooks") or []) if "/api/v1/monitoring/beszel" not in h]+[os.environ["H"]]
+s["webhooks"]=hooks; s.setdefault("emails",[])
+print(json.dumps({"settings":s}))')
+  if [[ -n "$USID" ]]; then ic -fsS -o /dev/null -X PATCH "$B/api/collections/user_settings/records/$USID" -H "Authorization: $ST" -H 'Content-Type: application/json' -d "$SET" || true
+  else ic -fsS -o /dev/null -X POST "$B/api/collections/user_settings/records" -H "Authorization: $ST" -H 'Content-Type: application/json' -d "$(echo "$SET" | AID="$AID" python3 -c 'import json,os,sys; d=json.load(sys.stdin); d["user"]=os.environ["AID"]; print(json.dumps(d))')" || true; fi
+  # Schwellen (Alarmregeln B1–B4 in packages/contracts/src/alert-rules.ts): fehlende Alarme je System ergänzen
+  SYS=$(ic -fsS "$B/api/collections/systems/records?perPage=500" -H "Authorization: $ST" | js '" ".join(x["id"] for x in d.get("items",[]))')
+  HAVE=$(ic -fsS "$B/api/collections/alerts/records?perPage=2000&filter=$(q "(user='$AID')")" -H "Authorization: $ST" | js '" ".join(x["system"]+":"+x["name"] for x in d.get("items",[]))' || true)
+  for sid in $SYS; do
+    for a in "Status:0:1" "CPU:90:10" "Memory:90:10" "Disk:90:1"; do
+      IFS=: read -r name val min <<< "$a"
+      [[ " $HAVE " == *" $sid:$name "* ]] && continue
+      ic -fsS -o /dev/null -X POST "$B/api/collections/alerts/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
+        -d "{\"user\":\"$AID\",\"system\":\"$sid\",\"name\":\"$name\",\"value\":$val,\"min\":$min}" || echo "✗ Beszel-Alarm $name für $sid nicht angelegt"
+    done
+  done
+  ok "Beszel: Alarme (Status, CPU, RAM, Disk) melden an CMX"
+fi
+

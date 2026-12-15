@@ -7,6 +7,8 @@
  * PatchMon (Stand von services/patchmon/alarms.py in monitor_patch_host), Kopia (Sicherungsaufträge in CMX),
  * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, ScreenTinker, …).
  */
+import { listMailboxes, loadMailProvision } from '../mail/provision';
+import { meetingJoinUrl } from '@cmx/contracts';
 import {
   ALERT_RULES,
   ApiError,
@@ -35,7 +37,7 @@ import { backupOverview } from '../routes/backup';
 import { footerServices } from '../platform/footer-services';
 import { fetchBeszel, fetchKuma, SourceFailure, type BeszelSystem, type KumaMonitor } from './poller';
 
-type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'>;
+type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'> & { mailProvisionFile?: string | null };
 type Built = { tile: MonitorTile; facts: MonitorFact[]; tables: MonitorTable[] };
 
 /** Testersatz */
@@ -123,6 +125,11 @@ async function uptime(cfg: Cfg): Promise<Built> {
     .map((m) => ({
       health: m.state === 'down' ? 'critical' : m.state === 'unknown' ? 'warning' : (m.responseMs ?? 0) > 2000 ? 'warning' : 'ok',
       cells: { name: m.name, target: m.url || m.hostname || '—', state: m.state === 'up' ? 'Online' : m.state === 'down' ? 'Ausfall' : 'Wartend / Wartung', ms: m.responseMs },
+      // Name → Monitor in Uptime Kuma, Ziel → Adresse selbst (beides in neuem Tab, 15.12.2026)
+      links: {
+        ...(t.externalUrl ? { name: `${t.externalUrl.replace(/\/$/, '')}/dashboard${m.id != null ? `/${m.id}` : ''}` } : {}),
+        ...(/^https?:\/\//i.test(m.url) ? { target: m.url } : {}),
+      },
     }));
   return {
     tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', figure: `${up.length} / ${mons.length}`, caption: `online · ${down.length} Ausfall`, facts, detail: true, note: mons.length ? null : 'Uptime Kuma meldet keine Monitore.' },
@@ -184,6 +191,8 @@ async function beszel(cfg: Cfg): Promise<Built> {
           .map((s) => ({
             health: !s.up ? 'critical' : worstMonitorHealth([loadHealth(s.ram), loadHealth(s.disk), s.cpu != null && s.cpu >= 90 ? 'warning' : 'ok']),
             cells: { name: s.name, host: s.host || '—', state: s.up ? 'Aktiv' : 'Offline', cpu: fmtPct(s.cpu), ram: fmtPct(s.ram), disk: fmtPct(s.disk), uptime: duration(s.uptime) },
+            // Name → Detailansicht des Systems in Beszel (neuer Tab)
+            links: t.externalUrl && s.id ? { name: `${t.externalUrl.replace(/\/$/, '')}/system/${encodeURIComponent(s.id)}` } : undefined,
           })),
         empty: 'Keine Systeme in Beszel.',
       },
@@ -246,11 +255,11 @@ const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) 
 async function incidents(db: Db, source: string | null) {
   return (
     await db.query(
-      `SELECT i.source, i.summary, i.severity, i.last_event_at, i.created_at, t.number AS ticket FROM alarm_incident i LEFT JOIN ticket t ON t.id = i.ticket_id
+      `SELECT i.source, i.summary, i.severity, i.last_event_at, i.created_at, t.number AS ticket, t.id::text AS ticket_id FROM alarm_incident i LEFT JOIN ticket t ON t.id = i.ticket_id
         WHERE i.state = 'firing' AND ($1::text IS NULL OR i.source = $1) ORDER BY CASE i.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, i.last_event_at DESC LIMIT 200`,
       [source],
     )
-  ).rows as { source: string; summary: string; severity: 'info' | 'warning' | 'critical'; last_event_at: Date; created_at: Date; ticket: string | null }[];
+  ).rows as { source: string; summary: string; severity: 'info' | 'warning' | 'critical'; last_event_at: Date; created_at: Date; ticket: string | null; ticket_id: string | null }[];
 }
 const SEV_TEXT = { critical: 'Kritisch', warning: 'Warnung', info: 'Info' } as const;
 const SEV_HEALTH = { critical: 'critical', warning: 'warning', info: 'ok' } as const;
@@ -263,7 +272,16 @@ const incidentTable = (title: string, rows: Awaited<ReturnType<typeof incidents>
     { key: 'since', label: 'Seit' },
     { key: 'ticket', label: 'Ticket' },
   ],
-  rows: rows.map((i) => ({ health: SEV_HEALTH[i.severity], cells: { summary: i.summary, source: i.source, severity: SEV_TEXT[i.severity], since: fmtDate(new Date(i.created_at).toISOString()), ticket: i.ticket ?? '—' } })),
+  rows: rows.map((i) => {
+    // Vorfall/Ticket → Ticket in CMX, Quelle → Monitoring-Seite der Quelle (CMX-intern, gleicher Tab; 15.12.2026)
+    const ticket = i.ticket_id ? `#/tickets/${i.ticket_id}?module=tickets` : null;
+    const src = /^[a-z-]{2,20}$/.test(i.source) ? `#/monitoring/${i.source}?module=monitoring` : null;
+    return {
+      health: SEV_HEALTH[i.severity],
+      cells: { summary: i.summary, source: i.source, severity: SEV_TEXT[i.severity], since: fmtDate(new Date(i.created_at).toISOString()), ticket: i.ticket ?? '—' },
+      links: { ...(ticket ? { summary: ticket, ticket } : {}), ...(src ? { source: src } : {}) },
+    };
+  }),
   empty: 'Keine offenen Vorfälle.',
 });
 
@@ -295,7 +313,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
           agents: { terms: { field: 'agent.name', size: 50 }, aggs: { max: { max: { field: 'rule.level' } } } },
         },
       }),
-      search(c, 'wazuh-alerts-*', { size: 15, sort: [{ timestamp: 'desc' }], query: { bool: { filter: [range, { range: { 'rule.level': { gte: WAZUH_MIN_LEVEL } } }] } }, _source: ['timestamp', 'rule.level', 'rule.description', 'rule.id', 'agent.name'] }),
+      search(c, 'wazuh-alerts-*', { size: 15, sort: [{ timestamp: 'desc' }], query: { bool: { filter: [range, { range: { 'rule.level': { gte: WAZUH_MIN_LEVEL } } }] } }, _source: ['timestamp', 'rule.level', 'rule.description', 'rule.id', 'agent.name', 'agent.id'] }),
     ]);
   } catch (e) {
     const b = failed(t, e);
@@ -304,7 +322,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
   // Schwachstellen (Wazuh 4.8+) und Agentenstatus sind optional – fehlende Indizes ergeben leere Tabellen
   const [vulns, mon] = await Promise.all([
     search(c, 'wazuh-states-vulnerabilities-*', { size: 0, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } }, agents: { terms: { field: 'agent.name', size: 30 }, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } } } } } }).catch(() => null),
-    search(c, 'wazuh-monitoring-*', { size: 0, query: { range: { timestamp: { gte: 'now-2h' } } }, aggs: { agents: { terms: { field: 'name', size: 200 }, aggs: { last: { top_hits: { size: 1, sort: [{ timestamp: 'desc' }], _source: ['status', 'ip', 'os.name', 'os.version', 'version', 'lastKeepAlive'] } } } } } }).catch(() => null),
+    search(c, 'wazuh-monitoring-*', { size: 0, query: { range: { timestamp: { gte: 'now-2h' } } }, aggs: { agents: { terms: { field: 'name', size: 200 }, aggs: { last: { top_hits: { size: 1, sort: [{ timestamp: 'desc' }], _source: ['id', 'status', 'ip', 'os.name', 'os.version', 'version', 'lastKeepAlive'] } } } } } }).catch(() => null),
   ]);
   const lv = Object.fromEntries(buckets(alerts, 'levels').map((b) => [String(b.key), b.doc_count])) as Record<string, number>;
   const total = Number(pick(alerts, 'hits.total.value') ?? 0);
@@ -313,7 +331,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
   const vsev = Object.fromEntries(buckets(vulns, 'sev').map((b) => [String(b.key).toLowerCase(), b.doc_count])) as Record<string, number>;
   const agentRows = buckets(mon, 'agents').map((b) => {
     const src = hits((b as { last?: unknown }).last ?? null)[0] ?? (pick(b, 'last.hits.hits.0._source') as Record<string, unknown>) ?? {};
-    return { name: String(b.key), status: str(src.status, 40), ip: str(src.ip, 60), os: [str(pick(src, 'os.name'), 60), str(pick(src, 'os.version'), 40)].filter(Boolean).join(' '), version: str(src.version, 40), last: str(src.lastKeepAlive, 40) };
+    return { name: String(b.key), id: str(src.id, 10), status: str(src.status, 40), ip: str(src.ip, 60), os: [str(pick(src, 'os.name'), 60), str(pick(src, 'os.version'), 40)].filter(Boolean).join(' '), version: str(src.version, 40), last: str(src.lastKeepAlive, 40) };
   });
   const activeAgents = agentRows.filter((a) => a.status === 'active').length;
   const disconnected = agentRows.filter((a) => a.status && a.status !== 'active' && a.status !== 'never_connected').length;
@@ -323,14 +341,25 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
     { label: `Hoch (${WAZUH_MIN_LEVEL}–${WAZUH_CRITICAL_LEVEL - 1})`, value: String(high), health: high ? 'warning' : 'ok' },
     agentRows.length ? { label: 'Agents aktiv', value: `${activeAgents} / ${agentRows.length}`, health: disconnected ? 'warning' : 'ok' } : openFacts,
   ];
+  // Sprungziele im Wazuh-Dashboard (neuer Tab): Regel, Agent, Schwachstellen des Agents (15.12.2026)
+  const wz = t.externalUrl?.replace(/\/$/, '') ?? null;
+  const agentIdOf = (name: string) => agentRows.find((a) => a.name === name)?.id || '';
+  const ruleLink = (id: string) => (wz && /^\d{1,7}$/.test(id) ? { id: `${wz}/app/rules#/manager/?tab=rules&redirectRule=${id}` } : undefined);
+  const agentLink = (id: string) => (wz && /^\d{1,6}$/.test(id) ? `${wz}/app/endpoints-summary#/agents?tab=welcome&agent=${id}` : null);
+  const vulnLink = (id: string) => (wz && /^\d{1,6}$/.test(id) ? `${wz}/app/vulnerability-detection#/overview/?tab=vuls&tabView=inventory&agentId=${id}` : null);
   const ruleRows: MonitorRow[] = buckets(alerts, 'rules').map((b) => {
     const s = (pick(b, 'd.hits.hits.0._source') ?? {}) as Record<string, unknown>;
     const level = Number(pick(s, 'rule.level') ?? 0);
-    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'ok', cells: { id: String(b.key), description: str(pick(s, 'rule.description'), 200) || '—', level, count: b.doc_count } };
+    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'ok', cells: { id: String(b.key), description: str(pick(s, 'rule.description'), 200) || '—', level, count: b.doc_count }, links: ruleLink(String(b.key)) };
   });
   const latestRows: MonitorRow[] = hits(latest).map((h) => {
     const level = Number(pick(h, 'rule.level') ?? 0);
-    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : 'warning', cells: { at: fmtDate(str(h.timestamp, 40) || null), agent: str(pick(h, 'agent.name'), 120) || '—', level, description: str(pick(h, 'rule.description'), 200) || '—' } };
+    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : 'warning', cells: { at: fmtDate(str(h.timestamp, 40) || null), agent: str(pick(h, 'agent.name'), 120) || '—', level, description: str(pick(h, 'rule.description'), 200) || '—' },
+      links: (() => {
+        const a = agentLink(str(pick(h, 'agent.id'), 10) || agentIdOf(str(pick(h, 'agent.name'), 120)));
+        const r = ruleLink(str(pick(h, 'rule.id'), 10))?.id;
+        return { ...(a ? { agent: a } : {}), ...(r ? { description: r } : {}) };
+      })() };
   });
   const tables: MonitorTable[] = [
     {
@@ -369,7 +398,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
       rows: (agentRows.length ? agentRows : buckets(alerts, 'agents').map((b) => ({ name: String(b.key), status: '', ip: '', os: '', version: '', last: '' }))).map((a) => {
         const count = buckets(alerts, 'agents').find((b) => String(b.key) === a.name)?.doc_count ?? 0;
         const status = a.status === 'active' ? 'Aktiv' : a.status === 'disconnected' ? 'Getrennt' : a.status === 'never_connected' ? 'Nie verbunden' : a.status || '—';
-        return { health: a.status && a.status !== 'active' ? 'warning' : 'ok', cells: { name: a.name, status, ip: a.ip || '—', os: a.os || '—', version: a.version || '—', alerts: count } };
+        return { health: a.status && a.status !== 'active' ? 'warning' : 'ok', cells: { name: a.name, status, ip: a.ip || '—', os: a.os || '—', version: a.version || '—', alerts: count }, links: (() => { const l = agentLink((a as { id?: string }).id || ''); return l ? { name: l } : undefined; })() };
       }),
       empty: 'Keine Agents gemeldet.',
     },
@@ -386,7 +415,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
       ],
       rows: buckets(vulns, 'agents').map((b) => {
         const s = Object.fromEntries(buckets({ aggregations: { sev: (b as { sev?: unknown }).sev } }, 'sev').map((x) => [String(x.key).toLowerCase(), x.doc_count])) as Record<string, number>;
-        return { health: s.critical ? 'critical' : s.high ? 'warning' : 'ok', cells: { agent: String(b.key), critical: s.critical ?? 0, high: s.high ?? 0, medium: s.medium ?? 0, low: s.low ?? 0 } };
+        return { health: s.critical ? 'critical' : s.high ? 'warning' : 'ok', cells: { agent: String(b.key), critical: s.critical ?? 0, high: s.high ?? 0, medium: s.medium ?? 0, low: s.low ?? 0 }, links: (() => { const l = vulnLink(agentIdOf(String(b.key))); return l ? { agent: l } : undefined; })() };
       }),
       empty: 'Keine Schwachstellen gemeldet.',
     });
@@ -463,6 +492,8 @@ async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
           .sort((a, b) => Number(stale(b)) - Number(stale(a)) || Number(overdue(b)) - Number(overdue(a)) || (b.security ?? 0) - (a.security ?? 0))
           .map((r) => ({
             health: stale(r) || overdue(r) ? 'critical' : r.security || r.reboot ? 'warning' : 'ok',
+            // Host → Detailansicht in PatchMon (neuer Tab)
+            links: t.externalUrl && /^[A-Za-z0-9-]{1,64}$/.test(r.host_id) ? { name: `${t.externalUrl.replace(/\/$/, '')}/hosts/${r.host_id}` } : undefined,
             cells: { name: r.name, os: r.os || '—', updates: r.updates, security: r.security, since: r.security ? fmtDate(r.security_since ? new Date(r.security_since).toISOString() : null) : '—', reboot: r.reboot == null ? '—' : r.reboot ? 'Ja' : 'Nein', seen: fmtDate(r.last_seen ? new Date(r.last_seen).toISOString() : null) },
           })),
         empty: 'Keine Hosts.',
@@ -546,7 +577,7 @@ async function alarms(db: Db, cfg: Cfg): Promise<Built> {
           { key: 'source', label: 'Quelle' },
           { key: 'count', label: 'Offen', align: 'right' },
         ],
-        rows: [...bySource].map(([source, count]) => ({ cells: { source, count } })),
+        rows: [...bySource].map(([source, count]) => ({ cells: { source, count }, links: /^[a-z-]{2,20}$/.test(source) ? { source: `#/monitoring/${source}?module=monitoring` } : undefined })),
         empty: 'Alles ruhig.',
       },
     ],
@@ -563,6 +594,138 @@ async function reach(key: MonitorSourceKey, cfg: Cfg, status: ExternalServiceSta
     tile: { ...t, health: ok ? 'ok' : 'critical', headline: ok ? 'Erreichbar' : 'Nicht erreichbar', caption: ok ? 'Erreichbar' : 'Nicht erreichbar', facts: s.url ? [{ label: 'Adresse', value: new URL(s.url).host }] : [], detail: false },
     facts: [],
     tables: [],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Stalwart: Postfächer */
+/** Erreichbarkeit plus Liste der Postfächer aus Stalwart, mit zugeordnetem CMX-Benutzer (15.12.2026) */
+async function mail(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const r = await reach('mail', cfg, status);
+  const prov = await loadMailProvision(cfg.mailProvisionFile ?? undefined);
+  if (!prov || r.tile.health === 'off') return r;
+  const boxes = await listMailboxes(prov);
+  const users = new Map(
+    ((await db.query('SELECT display_name, lower(mail_address) AS a FROM app_user WHERE mail_address IS NOT NULL')).rows as { display_name: string; a: string }[]).map((u) => [u.a, u.display_name]),
+  );
+  const admin = r.tile.externalUrl?.replace(/\/$/, '') ?? null;
+  return {
+    tile: { ...r.tile, detail: true, facts: [...r.tile.facts, { label: 'Postfächer', value: String(boxes.length) }] },
+    facts: [{ label: 'Postfächer', value: String(boxes.length) }, { label: 'Mit CMX-Benutzer', value: String(boxes.filter((b) => users.has(b.address)).length) }],
+    tables: [
+      {
+        title: 'Postfächer',
+        columns: [
+          { key: 'address', label: 'Adresse' },
+          { key: 'user', label: 'CMX-Benutzer' },
+          { key: 'description', label: 'Beschreibung' },
+          { key: 'aliases', label: 'Weitere Adressen' },
+        ],
+        rows: boxes.map((b) => ({
+          health: 'ok' as const,
+          cells: { address: b.address, user: users.get(b.address) ?? '—', description: b.description || '—', aliases: b.aliases.join(', ') || '—' },
+          // Adresse → Verwaltung von Stalwart (neuer Tab)
+          links: admin ? { address: admin } : undefined,
+        })),
+        empty: 'Noch keine Postfächer.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- MiroTalk: Meetings */
+/** Erreichbarkeit plus laufende, geplante und kürzlich beendete Meetings aus CMX (15.12.2026) */
+async function meet(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const r = await reach('meet', cfg, status);
+  if (r.tile.health === 'off') return r;
+  const rows = (
+    await db.query(
+      `SELECT m.title, m.room, m.state, m.planned_at, m.started_at, m.ended_at, m.duration_minutes, u.display_name
+         FROM video_meeting m JOIN app_user u ON u.id = m.owner_user_id
+        WHERE m.state = 'running' OR (m.state = 'planned' AND (m.planned_at IS NULL OR m.planned_at > now() - interval '1 day'))
+           OR (m.state = 'ended' AND m.ended_at > now() - interval '7 days')
+        ORDER BY CASE m.state WHEN 'running' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, coalesce(m.started_at, m.planned_at, m.created_at) DESC
+        LIMIT 50`,
+    )
+  ).rows as { title: string; room: string; state: string; planned_at: Date | null; started_at: Date | null; ended_at: Date | null; duration_minutes: number | null; display_name: string }[];
+  const running = rows.filter((m) => m.state === 'running').length;
+  const planned = rows.filter((m) => m.state === 'planned').length;
+  const room = r.tile.externalUrl?.replace(/\/$/, '') ?? null;
+  const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+  return {
+    tile: { ...r.tile, detail: true, headline: running ? `${running} Meeting${running === 1 ? '' : 's'} läuft` : r.tile.headline },
+    facts: [
+      { label: 'Läuft gerade', value: String(running), health: running ? 'ok' : undefined },
+      { label: 'Geplant', value: String(planned) },
+      { label: 'Beendet (7 Tage)', value: String(rows.length - running - planned) },
+    ],
+    tables: [
+      {
+        title: 'Meetings',
+        columns: [
+          { key: 'title', label: 'Meeting' },
+          { key: 'owner', label: 'Organisiert von' },
+          { key: 'state', label: 'Status' },
+          { key: 'at', label: 'Zeit' },
+          { key: 'duration', label: 'Dauer', align: 'right' },
+        ],
+        rows: rows.map((m) => ({
+          health: m.state === 'running' ? ('ok' as const) : undefined,
+          cells: {
+            title: m.title,
+            owner: m.display_name,
+            state: m.state === 'running' ? 'Läuft' : m.state === 'planned' ? 'Geplant' : 'Beendet',
+            at: fmtDate(iso(m.started_at ?? m.planned_at)),
+            duration: m.duration_minutes != null ? `${m.duration_minutes} min` : '—',
+          },
+          // laufendes Meeting: Raum in MiroTalk (neuer Tab)
+          links: room && m.state === 'running' && meetingJoinUrl(room, m.room) ? { title: meetingJoinUrl(room, m.room) } : undefined,
+        })),
+        empty: 'Keine Meetings in den letzten 7 Tagen.',
+      },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------------------------- Termix: verbundene Server */
+/** Erreichbarkeit plus alle in Termix eingetragenen Server; Name öffnet das SSH-Terminal, ▶ fragt nach der Art (15.12.2026) */
+async function terminal(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const r = await reach('terminal', cfg, status);
+  if (r.tile.health === 'off') return r;
+  const rows = (
+    await db.query(
+      `SELECT s.name, l.host_id, l.address, l.port, l.username, l.synced_at AS updated_at FROM server_termix_link l JOIN server s ON s.id = l.server_id
+        WHERE s.deleted_at IS NULL ORDER BY lower(s.name)`,
+    )
+  ).rows as { name: string; host_id: number; address: string; port: number; username: string; updated_at: Date | null }[];
+  const base = r.tile.externalUrl?.replace(/\/$/, '') ?? null;
+  const open = (view: string, hostId: number) => `${base}/?view=${view}&hostId=${hostId}#cmx-server`;
+  return {
+    tile: { ...r.tile, detail: true, facts: [...r.tile.facts, { label: 'Server', value: String(rows.length) }] },
+    facts: [{ label: 'Verbundene Server', value: String(rows.length) }],
+    tables: [
+      {
+        title: 'Verbundene Server',
+        columns: [
+          { key: 'name', label: 'Server' },
+          { key: 'address', label: 'Adresse' },
+          { key: 'user', label: 'Benutzer' },
+          { key: 'synced', label: 'Abgeglichen' },
+        ],
+        rows: rows.map((s) => ({
+          health: 'ok' as const,
+          cells: { name: s.name, address: `${s.address}:${s.port}`, user: s.username || '—', synced: fmtDate(s.updated_at ? new Date(s.updated_at).toISOString() : null) },
+          links: base ? { name: open('terminal', s.host_id) } : undefined,
+          launch: base
+            ? [
+                { label: 'Terminal (SSH)', hint: 'Befehlszeile auf dem Server', url: open('terminal', s.host_id) },
+                { label: 'Dateien (SFTP)', hint: 'Dateien auf dem Server durchsuchen, hoch- und herunterladen', url: open('file_manager', s.host_id) },
+                { label: 'Serverstatus', hint: 'CPU, Arbeitsspeicher, Festplatte und Prozesse', url: open('server_stats', s.host_id) },
+              ]
+            : undefined,
+        })),
+        empty: 'Noch keine Server mit Termix verbunden (Server mit SSH-Benutzer werden automatisch eingetragen).',
+      },
+    ],
   };
 }
 
@@ -590,6 +753,15 @@ async function build(key: MonitorSourceKey, db: Db, cfg: Cfg, status: () => Prom
         break;
       case 'alarms':
         value = await alarms(db, cfg);
+        break;
+      case 'mail':
+        value = await mail(db, cfg, await status());
+        break;
+      case 'meet':
+        value = await meet(db, cfg, await status());
+        break;
+      case 'terminal':
+        value = await terminal(db, cfg, await status());
         break;
       default:
         value = await reach(key, cfg, await status());

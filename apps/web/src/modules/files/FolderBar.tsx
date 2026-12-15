@@ -311,7 +311,7 @@ export function FolderPath({ current, onOpen, folders, selected, onMoved }: { cu
   };
   const targets = folders.map((f) => ({ id: f.id, label: pathLabel(folders, f.id) })).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
   return (
-    <div className="flex flex-wrap items-center gap-2 mb-3 min-h-9" data-testid="folder-bar">
+    <div className="flex flex-wrap items-center gap-2 min-h-10" data-testid="folder-bar">
       {current ? <IconButton icon={ArrowLeft} size="sm" variant="ghost" label="Übergeordneter Ordner" onPress={() => onOpen(here?.parentId ?? null)} tooltip={false} data-testid="folder-up" /> : null}
       <nav aria-label="Ordnerpfad" className="flex flex-wrap items-center gap-1 font-semibold min-w-0">
         <button type="button" className={current ? 'text-[var(--accent)] hover:underline' : ''} onClick={() => onOpen(null)} data-testid="folder-path-root">

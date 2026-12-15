@@ -1,7 +1,8 @@
-import { ApiError, durationInput, formatWorkMinutes, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput, type TimeTarget } from '@cmx/contracts';
+import { ApiError, durationInput, HOURLY_RATE_RE, formatWorkMinutes, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput, type TimeTarget } from '@cmx/contracts';
 import {
   Button,
   Checkbox,
+  ChevronDown,
   ConfirmDialog,
   DateField,
   Dialog,
@@ -26,11 +27,11 @@ import {
   useFormat,
   type ColumnDef,
 } from '@cmx/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { UserField } from '../shared/fields';
+import { openLookupTables, UserField } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { periodRange } from '../payments/Payments';
@@ -323,7 +324,7 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
         <div className="sm:pt-7">
           <Checkbox label="Verrechenbar" checked={d.billable} onChange={(v) => set({ billable: v })} isDisabled={ro} data-testid="time-billable" />
         </div>
-        <NumberField label="Satz pro Stunde" value={d.rate} onChange={(v) => set({ rate: v })} error={errors.rate} hint={d.billable && d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} data-testid="time-rate" />
+        <RateField value={d.rate} onChange={(v) => set({ rate: v })} error={errors.rate} hint={d.billable && d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} />
       </FormGrid>
       {errors.target && target ? <p className="mt-2 text-sm text-[var(--danger)]">{errors.target}</p> : null}
       <ConfirmDialog open={askDelete} title="Zeiteintrag löschen?" message="Der Eintrag wird in den Papierkorb verschoben." confirmLabel="Löschen" danger onConfirm={() => (setAskDelete(false), void remove())} onClose={() => setAskDelete(false)} />
@@ -332,6 +333,53 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
 }
 
 /* ======================================================================= Übernahme in einen bestehenden Beleg */
+
+/**
+ * Stundensatz: Zahl eintippen oder aus den Stundensätzen (Nachschlagetabelle, mit Beschreibung) wählen (15.12.2026).
+ * Gespeichert wird nur der Betrag, damit gerechnet werden kann.
+ */
+function RateField({ value, onChange, error, hint, disabled }: { value: number | null; onChange: (v: number | null) => void; error?: string; hint?: ReactNode; disabled?: boolean }) {
+  const { lookups } = useApp();
+  const rates = lookups
+    .filter((l) => l.type === 'time.hourlyRate' && l.active && HOURLY_RATE_RE.test(l.label))
+    .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.label) - Number(b.label));
+  const picked = rates.find((r) => Number(r.label) === value);
+  return (
+    <NumberField
+      label={
+        <span className="inline-flex items-center gap-1">
+          <button type="button" className="hover:text-[var(--accent)] hover:underline cursor-pointer" title="Stundensätze in den Nachschlagetabellen bearbeiten" onClick={() => openLookupTables('time.hourlyRate')}>
+            Satz pro Stunde
+          </button>
+        </span>
+      }
+      value={value}
+      onChange={onChange}
+      error={error}
+      hint={picked?.description ? `${picked.description}${hint ? ' · ' : ''}${typeof hint === 'string' ? hint : ''}` : hint}
+      disabled={disabled}
+      data-testid="time-rate"
+      endContent={
+        rates.length ? (
+          <span className="relative inline-flex size-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--default)]">
+            <ChevronDown size={16} aria-hidden />
+            <select aria-label="Stundensatz auswählen" className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default" value="" disabled={disabled} onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))} data-testid="time-rate-pick">
+              <option value="" disabled hidden>
+                Auswählen
+              </option>
+              {rates.map((r) => (
+                <option key={r.id} value={r.label}>
+                  {r.label}
+                  {r.description ? ` – ${r.description}` : ''}
+                </option>
+              ))}
+            </select>
+          </span>
+        ) : undefined
+      }
+    />
+  );
+}
 
 export function BillTimeDialog({ receiptId, contactId, onClose, onDone }: { receiptId: string; contactId: string | null; onClose: () => void; onDone: () => void }) {
   const { api } = useApp();

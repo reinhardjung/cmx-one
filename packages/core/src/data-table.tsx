@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, type LucideIcon } from './icons';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
 export interface ColumnDef<T> {
@@ -342,10 +342,10 @@ export function DataTable<T>({
                                 onOpen(r);
                               }}
                             >
-                              {def.render(r)}
+                              {cellOf(def.render(r))}
                             </a>
                           ) : (
-                            def.render(r)
+                            cellOf(def.render(r))
                           )}
                         </td>
                       ))}
@@ -374,7 +374,7 @@ export function DataTable<T>({
                       <div className="space-y-1">
                         {visibleCols.slice(0, 4).map(({ def }, i) => (
                           <div key={def.key} className={i === 0 ? 'font-semibold' : 'text-sm text-[var(--muted)]'}>
-                            {def.render(r)}
+                            {cellOf(def.render(r))}
                           </div>
                         ))}
                       </div>
@@ -659,6 +659,9 @@ export function ColumnConfigDialog<T>({
   );
 }
 
+/** Leere Zellen bleiben leer – kein „–“ oder „—“ als Platzhalter (Entscheid 15.12.2026) */
+const cellOf = (v: ReactNode): ReactNode => (typeof v === 'string' && /^\s*[-–—]?\s*$/.test(v) ? null : v);
+
 /**
  * Spaltenfilter mit Vorschlägen (14.12.2026): Klick oder Tippen öffnet die Liste, Tippen grenzt ein,
  * Pfeiltasten wählen, Enter übernimmt, Esc schliesst. Freitext bleibt möglich. Die Liste liegt fest über der
@@ -701,7 +704,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
     setOpen(false);
   };
   return (
-    <>
+    <span className="relative block mt-2">
       <input
         ref={ref}
         type="text"
@@ -711,7 +714,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={open && items[active] ? `${listId}-${active}` : undefined}
-        className="cmx-field mt-2 h-9 min-h-9"
+        className={cx('cmx-field h-9 min-h-9', value && 'pr-8')}
         placeholder="Alle"
         value={value}
         onFocus={show}
@@ -733,10 +736,30 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
           } else if (e.key === 'Enter' && open && items[active]) {
             e.preventDefault();
             pick(items[active]!);
-          } else if (e.key === 'Escape') setOpen(false);
+          } else if (e.key === 'Escape') {
+            // 1. Escape schliesst die Liste, 2. Escape leert den Filter (15.12.2026)
+            if (open) setOpen(false);
+            else if (value) {
+              e.preventDefault();
+              onChange('');
+            }
+          }
         }}
         data-testid={testId}
       />
+      {value ? (
+        <button
+          type="button"
+          aria-label={`Filter ${label} leeren`}
+          title="Filter leeren (Escape zweimal)"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => (onChange(''), setOpen(false), ref.current?.focus())}
+          data-testid={`${testId}-clear`}
+        >
+          <X size={14} aria-hidden />
+        </button>
+      ) : null}
       {open && rect && items.length ? (
         <ul
           ref={listRef}
@@ -767,6 +790,6 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
           })}
         </ul>
       ) : null}
-    </>
+    </span>
   );
 }

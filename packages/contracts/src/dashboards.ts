@@ -24,8 +24,16 @@ export function sumByCurrency(items: CurrencyAmount[]): CurrencyAmount[] {
 const live = <T extends { archived?: boolean; deletedAt?: string | null }>(xs: T[]) => xs.filter((x) => !x.archived && !x.deletedAt);
 /** Verkaufsrechnungen (nicht storniert) – Grundlage für offene Posten und Umsatz, wie die Zahlungsübersicht (G19). */
 export const salesInvoices = (receipts: Receipt[]) => live(receipts).filter((r) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
-/** G19: offene Verkaufsrechnungen (nicht bezahlt, Restbetrag > 0) */
-export const openSalesInvoices = (receipts: Receipt[]) => salesInvoices(receipts).filter((r) => r.paymentStatus !== 'paid' && receiptTotals(r).open > 0.004);
+/**
+ * Offene Rechnungen (15.12.2026): alle Rechnungen ausser Einkauf (Verkauf und Sonstiges), nicht storniert, deren
+ * Zahlungsstatus nicht „Bezahlt“ ist – auch wenn sie noch nicht fällig sind. Der Status entscheidet, nicht die Summe.
+ */
+export const openInvoices = (receipts: Receipt[]) =>
+  live(receipts).filter((r) => r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid');
+/** Fällige Rechnungen: offen und Fälligkeit heute oder früher (bzw. als überfällig markiert) */
+export const dueInvoices = (receipts: Receipt[], today: IsoDate) => openInvoices(receipts).filter((r) => r.paymentStatus === 'overdue' || (!!r.dueDate && r.dueDate.slice(0, 10) <= today));
+/** G19: offene Rechnungen (Name aus der ersten Fassung) */
+export const openSalesInvoices = openInvoices;
 
 /** [erster Tag, letzter Tag] des Monats bzw. Jahres von `today` */
 export function monthRange(today: IsoDate): [IsoDate, IsoDate] {
