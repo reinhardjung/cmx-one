@@ -3807,7 +3807,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         const m = ownMeeting(id);
         if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', 'Das Meeting wurde inzwischen geändert. Bitte neu laden.');
-        if (m.state === 'ended' && input.contactIds.join() !== m.contactIds.join()) throw new ApiError('validation', 'Teilnehmende eines beendeten Meetings lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
+        // Beendet (15.12.2026): Teilnehmende nachtragen (Tätigkeit nachträglich), erfasste nicht entfernen
+        const late = m.state === 'ended' ? input.contactIds.filter((c) => !m.contactIds.includes(c)) : [];
+        if (m.state === 'ended' && m.contactIds.some((c) => !input.contactIds.includes(c))) throw new ApiError('validation', 'Bereits erfasste Teilnehmende eines beendeten Meetings lassen sich nicht entfernen (Tätigkeit ist gebucht). Nachtragen ist möglich.');
+        for (const cid of late) {
+          const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
+          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, m.durationMinutes!, [`Meeting: ${input.title.trim()}`, input.note.trim()].filter(Boolean).join('\n'));
+        }
+        if (late.length) audit('meeting', m.id, 'update', `Teilnehmende nachgetragen (${late.length})`);
         Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], articleId: input.articleId ?? null, version: m.version + 1, updatedAt: at });
         db.persist();
         return structuredClone(m);

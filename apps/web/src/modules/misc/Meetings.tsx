@@ -277,7 +277,8 @@ export function MeetingsList() {
 }
 
 /* ------------------------------------------------------------------------------- Teilnehmende */
-export function ParticipantsCard({ ids, onChange, disabled }: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
+/** locked: bereits erfasste Teilnehmende eines beendeten Meetings – nicht entfernbar, Nachtragen bleibt möglich (15.12.2026) */
+export function ParticipantsCard({ ids, onChange, disabled, locked = [] }: { ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean; locked?: string[] }) {
   const opts = useContactOptions();
   const byId = new Map(opts.map((o) => [o.value, o]));
   return (
@@ -292,11 +293,12 @@ export function ParticipantsCard({ ids, onChange, disabled }: { ids: string[]; o
                 {o?.label ?? 'Kontakt'}
               </a>
               <span className="text-xs text-[var(--muted)] truncate max-w-40">{o ? primaryChannel(o.contact, ['email']) : ''}</span>
-              {!disabled ? <IconButton icon={Trash2} size="sm" label={`${o?.label ?? 'Kontakt'} entfernen`} onPress={() => onChange(ids.filter((x) => x !== id))} /> : null}
+              {!disabled && !locked.includes(id) ? <IconButton icon={Trash2} size="sm" label={`${o?.label ?? 'Kontakt'} entfernen`} onPress={() => onChange(ids.filter((x) => x !== id))} /> : null}
             </li>
           );
         })}
       </ul>
+      {!disabled && locked.length ? <p className="mb-2 text-xs text-[var(--muted)]">Nachgetragene Teilnehmende erhalten die Tätigkeit beim Speichern.</p> : null}
       {!disabled ? <ContactField label="Kontakt hinzufügen" value={null} onChange={(v) => v && !ids.includes(v) && onChange([...ids, v])} filter={(c) => !ids.includes(c.id)} testId="meeting-add-contact" /> : null}
     </SectionCard>
   );
@@ -524,7 +526,7 @@ export function MeetingEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
         <div className="space-y-4">
-          <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro || ended} />
+          <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro} locked={ended ? rec?.contactIds ?? [] : []} />
           {/* Abrechnung (14.12.2026): Artikel festlegen, dann per Klick als Rechnung abrechnen; Meetings mit Artikel erscheinen im Shop */}
           <SectionCard title="Abrechnung" icon={Receipt}>
             <ArticleField label="Artikel (z. B. Beratung 60 Min.)" value={d.articleId ?? null} onChange={(v) => set({ articleId: v })} disabled={ro} testId="meeting-article" />

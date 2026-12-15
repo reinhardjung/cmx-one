@@ -102,7 +102,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
   const own = async (q: Queryable, actor: Actor, id: string, lock = false) => {
     const m = (await q.query(`SELECT * FROM video_meeting WHERE id = $1 AND owner_user_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, actor.user.id])).rows[0];
     if (!m) throw new ApiError('not_found', 'Meeting nicht gefunden.');
-    return m as { id: string; version: number; title: string; state: 'planned' | 'running' | 'ended'; planned_at: Date | null; started_at: Date | null; note: string; room: string };
+    return m as { id: string; version: number; title: string; state: 'planned' | 'running' | 'ended'; planned_at: Date | null; started_at: Date | null; duration_minutes: number | null; note: string; room: string };
   };
   const one = async (q: Queryable, actor: Actor, id: string) => (await dtos(q, config.meetUrl, actor.user.id, id))[0]!;
   const setContacts = async (tx: Tx, actor: Actor, id: string, ids: string[]) => {
@@ -145,6 +145,8 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
     return withTx(db, async (tx) => {
       let mid = id;
+      let lateContacts: string[] = [];
+      let endedInfo: { started: Date; minutes: number; info: string } | null = null;
       if (!mid) {
         mid = randomUUID();
         await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note, article_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [mid, actor.user.id, input.title, `cmx-${randomBytes(16).toString('hex')}`, input.plannedAt, input.note, input.articleId ?? null]);
@@ -152,12 +154,31 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
       } else {
         const m = await own(tx, actor, mid, true);
         if (expectedVersion !== undefined && m.version !== expectedVersion) throw new ApiError('conflict', CONFLICT);
-        if (m.state === 'ended' && input.contactIds.join() !== (await dtos(tx, config.meetUrl, actor.user.id, mid))[0]!.contactIds.join())
-          throw new ApiError('validation', 'Teilnehmende eines beendeten Meetings lassen sich nicht mehr ändern (Tätigkeiten sind erfasst).');
+        // Beendet (15.12.2026): vergessene Teilnehmende lassen sich nachtragen und erhalten die Tätigkeit nachträglich;
+        // bereits erfasste bleiben (ihre Tätigkeit ist gebucht).
+        if (m.state === 'ended') {
+          const before = (await dtos(tx, config.meetUrl, actor.user.id, mid))[0]!.contactIds;
+          if (before.some((c) => !input.contactIds.includes(c))) throw new ApiError('validation', 'Bereits erfasste Teilnehmende eines beendeten Meetings lassen sich nicht entfernen (Tätigkeit ist gebucht). Nachtragen ist möglich.');
+          lateContacts = input.contactIds.filter((c) => !before.includes(c));
+        }
         await tx.query('UPDATE video_meeting SET title = $2, planned_at = $3, note = $4, article_id = $5, version = version + 1, updated_at = now() WHERE id = $1', [mid, input.title, input.plannedAt, input.note, input.articleId ?? null]);
         await audit(tx, actor, 'meeting', mid, 'update', `Meeting „${input.title}“ geändert`);
+        if (lateContacts.length) endedInfo = { started: new Date(m.started_at!), minutes: m.duration_minutes!, info: [`Meeting: ${input.title}`, input.note.trim()].filter(Boolean).join('\n').slice(0, 4000) };
       }
       await setContacts(tx, actor, mid, input.contactIds);
+      if (endedInfo) {
+        let done = 0;
+        for (const cid of lateContacts) {
+          try {
+            await checkRowAccess(tx, contacts as never, cid, actor, 'write');
+          } catch {
+            continue;
+          }
+          await addVideoActivity(tx, actor, cid, endedInfo.started, endedInfo.minutes, endedInfo.info);
+          done++;
+        }
+        if (done) await audit(tx, actor, 'meeting', mid, 'update', `Teilnehmende nachgetragen (Tätigkeit bei ${done} Kontakt${done === 1 ? '' : 'en'})`);
+      }
       return one(tx, actor, mid);
     });
   };
