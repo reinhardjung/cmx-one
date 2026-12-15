@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
-import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, type MenuAction } from './feedback';
+import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, notify, type MenuAction } from './feedback';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -144,6 +144,48 @@ export function DataTable<T>({
     rest.splice(i + (after ? 1 : 0), 0, moved);
     onColumnStateChange(rest);
   };
+  // Spalte über den Rand der Liste hinausziehen und loslassen = ausblenden (15.12.2026, nur bei offenem Schloss)
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [dragOut, setDragOut] = useState<{ x: number; y: number } | null>(null);
+  const outside = (x: number, y: number) => {
+    const r = cardRef.current?.getBoundingClientRect();
+    return !!r && (x < r.left || x > r.right || y < r.top || y > r.bottom);
+  };
+  const hideColumn = (key: string) => {
+    if (!onColumnStateChange) return;
+    if (columnState.filter((c) => c.visible).length <= 1) return;
+    onColumnStateChange(columnState.map((c) => (c.key === key ? { ...c, visible: false } : c)));
+    const label = columns.find((c) => c.key === key)?.label;
+    notify.success(`Spalte ${typeof label === 'string' ? `„${label}“ ` : ''}ausgeblendet – über „Spalten konfigurieren“ wieder einblenden`);
+  };
+  useEffect(() => {
+    if (!dragCol) return;
+    const over = (e: globalThis.DragEvent) => {
+      if (!e.dataTransfer?.types.includes('application/x-cmx-column')) return;
+      const out = outside(e.clientX, e.clientY);
+      if (out) {
+        e.preventDefault(); // Loslassen ausserhalb erlauben
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      }
+      setDragOut(out ? { x: e.clientX, y: e.clientY } : null);
+    };
+    const drop = (e: globalThis.DragEvent) => {
+      if (!e.dataTransfer?.types.includes('application/x-cmx-column') || !outside(e.clientX, e.clientY)) return;
+      e.preventDefault();
+      hideColumn(dragCol);
+      setDragCol(null);
+      setDropAt(null);
+      setDragOut(null);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+      setDragOut(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragCol, columnState]);
   if (narrow) view = 'grid';
   const visibleCols = columnState
     .filter((s) => s.visible)
@@ -174,7 +216,12 @@ export function DataTable<T>({
 
   return (
     <div data-testid={`list-${listKey}`}>
-      <div className="cmx-card overflow-hidden">
+      {dragOut && dragCol ? (
+        <div className="fixed z-50 pointer-events-none rounded-lg bg-[var(--danger)] px-2 py-1 text-xs font-medium text-white shadow" style={{ left: dragOut.x + 14, top: dragOut.y + 14 }} data-testid="col-drop-hide">
+          Loslassen blendet die Spalte aus
+        </div>
+      ) : null}
+      <div ref={cardRef} className="cmx-card overflow-hidden">
         <div className="cmx-table-scroll" hidden={narrow}>
           <table className="cmx-table" style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
             <thead>
