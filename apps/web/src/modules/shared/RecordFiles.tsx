@@ -76,6 +76,10 @@ function LinkExistingFile({ exclude, onPick }: { exclude: string[]; onPick: (id:
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<FileRecord[]>([]);
+  // Pfeiltasten wählen einen Treffer, Enter verknüpft ihn (15.12.2026)
+  const [active, setActive] = useState(0);
+  useEffect(() => setActive(0), [hits]);
+  const pick = (f: FileRecord) => (onPick(f.id), setOpen(false), setQ(''));
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -98,11 +102,31 @@ function LinkExistingFile({ exclude, onPick }: { exclude: string[]; onPick: (id:
     );
   return (
     <div className="mt-2 space-y-1" data-testid="link-file">
-      <input className="cmx-field h-9 min-h-9 w-full" placeholder="Datei suchen …" aria-label="Datei suchen" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))} autoFocus data-testid="link-file-search" />
-      <ul className="rounded-lg border border-[var(--border)] divide-y divide-[var(--separator)]">
-        {hits.map((f) => (
-          <li key={f.id}>
-            <button type="button" className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-left hover:bg-[var(--default)]" onClick={() => (onPick(f.id), setOpen(false), setQ(''))} data-testid="link-file-hit">
+      <input className="cmx-field h-9 min-h-9 w-full" placeholder="Datei suchen …" aria-label="Datei suchen" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setOpen(false);
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (hits.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
+          } else if (e.key === 'Enter') {
+            e.preventDefault(); // nicht den Datensatz speichern
+            const f = hits[active];
+            if (f) pick(f);
+          }
+        }}
+        role="combobox"
+        aria-expanded={hits.length > 0}
+        aria-controls="link-file-hits"
+        aria-activedescendant={hits[active] ? `link-file-hit-${hits[active].id}` : undefined}
+        data-no-enter-save
+        autoFocus
+        data-testid="link-file-search"
+      />
+      <ul id="link-file-hits" role="listbox" aria-label="Gefundene Dateien" className="rounded-lg border border-[var(--border)] divide-y divide-[var(--separator)]">
+        {hits.map((f, i) => (
+          <li key={f.id} id={`link-file-hit-${f.id}`} role="option" aria-selected={i === active}>
+            <button type="button" tabIndex={-1} className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-left hover:bg-[var(--default)]${i === active ? ' bg-[var(--default)]' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => pick(f)} data-testid="link-file-hit">
               <FileText size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
               <span className="truncate flex-1">{f.name}</span>
               <span className="text-xs text-[var(--muted)] whitespace-nowrap">{formatBytes(f.sizeBytes)}</span>
