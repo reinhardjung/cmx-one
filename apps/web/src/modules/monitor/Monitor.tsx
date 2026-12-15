@@ -107,9 +107,10 @@ function AttentionRow({ t }: { t: MonitorTile }) {
   );
 }
 
-const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel }: { title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string }) => (
+const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle }: { title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string; onTitle?: () => void }) => (
   <PageHeader
     title={title}
+    onTitle={onTitle}
     subtitle={subtitle}
     onAdd={onAdd}
     addLabel={addLabel}
@@ -311,6 +312,7 @@ export function MonitorDetailPage({ source }: { source: string }) {
     <div data-testid="page-monitoring-detail">
       <Header
         title={tile?.name ?? 'Monitor'}
+        onTitle={() => navigate(href('monitoring', 'monitoring'))}
         subtitle={tile ? `${tile.label} · ${tile.headline}${tile.note ? ` · ${tile.note}` : ''}` : 'Wird geladen …'}
         onAdd={source === 'meet' ? () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) : tile?.externalUrl && ADD_TARGET[source as MonitorSourceKey] ? () => window.open(`${tile.externalUrl!.replace(/\/$/, '')}${ADD_TARGET[source as MonitorSourceKey]!.path}`, '_blank', 'noopener,noreferrer') : undefined}
         addLabel={source === 'meet' ? 'Meeting jetzt starten' : ADD_TARGET[source as MonitorSourceKey]?.label}

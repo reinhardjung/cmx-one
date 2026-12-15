@@ -15,6 +15,7 @@ export function PageHeader({
   badge,
   iconSlot,
   addActions,
+  onTitle,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -27,13 +28,23 @@ export function PageHeader({
   iconSlot?: ReactNode;
   /** Bereichsübergreifende Seiten (Dashboard): „+“ öffnet eine Auswahl, was angelegt werden soll */
   addActions?: MenuAction[];
+  /** Detailseiten: Klick auf den Titel führt zur Übersicht des Bereichs (blau beim Überfahren, 15.12.2026) */
+  onTitle?: () => void;
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
           {iconSlot ?? <Icon size={20} className="text-[var(--muted)] shrink-0" aria-hidden />}
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate">{title}</h1>
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate min-w-0">
+            {onTitle ? (
+              <button type="button" onClick={onTitle} title="Zur Übersicht" className="max-w-full truncate text-left cursor-pointer rounded-md transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]" data-testid="page-title-link">
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </h1>
           {badge}
           {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} data-testid="page-add" /> : null}
           {!onAdd && addActions?.length ? (
@@ -141,8 +152,17 @@ export function EditorHeader({
           >
             <ArrowLeft size={20} aria-hidden />
           </button>
-          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate" data-testid="editor-title">
-            {title}
+          {/* Titel führt immer zur Übersicht des Bereichs (wie der Pfeil), blau beim Überfahren (Entscheid 15.12.2026) */}
+          <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate min-w-0" data-testid="editor-title">
+            <button
+              type="button"
+              onClick={onBack}
+              title="Zur Übersicht"
+              className="max-w-full truncate text-left cursor-pointer rounded-md transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              data-testid="editor-title-link"
+            >
+              {title}
+            </button>
           </h1>
           {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="editor-add" /> : null}
         </div>

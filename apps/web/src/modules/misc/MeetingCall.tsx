@@ -57,13 +57,13 @@ export function MeetingCall() {
   if (error) return <ErrorState title="Meeting nicht verfügbar" message={error} />;
   if (!id && !legacyContact) return <ErrorState title="Kein Meeting angegeben" message="Ein Meeting wird aus einem Kontakt oder unter Meeting → Meetings gestartet." />;
   if (!m || !cfg) return <LoadingState />;
-  return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
+  return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} mod={mod} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
 }
 
 /** Pause zwischen Verlassen des einen und Betreten des anderen Raums (MiroTalk gibt den Namen erst dann frei) */
 const MOVE_DELAY_MS = 1500;
 
-function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; cfg: MeetingConfig; joinUrl: string; onChange: (m: Meeting) => void; done: () => void }) {
+function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meeting; cfg: MeetingConfig; joinUrl: string; onChange: (m: Meeting) => void; done: () => void; mod: string }) {
   const { api } = useApp();
   const can = useCan();
   const ro = !can('contacts.write');
@@ -172,7 +172,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
 
   return (
     <div data-testid="page-meeting-call">
-      <PageHeader title="Meeting" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
+      <PageHeader title="Meeting" onTitle={() => navigate(href('meetings', mod))} subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
       <div className="grid gap-4 xl:grid-cols-[1fr_340px] items-start">
         <div className="cmx-card overflow-hidden min-w-0" data-testid="meeting-room">
           {cfg.simulated ? (
