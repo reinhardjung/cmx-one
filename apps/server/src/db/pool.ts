@@ -19,6 +19,9 @@ export type Queryable = pg.Pool | pg.PoolClient;
 export function createPool(connectionString: string, max = 10): Db {
   const pool = new pg.Pool({ connectionString, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000, statement_timeout: 15_000, application_name: 'cmx-one' });
   pool.on('error', (e) => console.error('[db] Verbindungsfehler im Pool:', e.message));
+  // Auch ausgeliehene Verbindungen (Transaktion, lange Abfrage) melden Abbrüche als 'error'-Ereignis.
+  // Ohne eigenen Empfänger beendet Node den ganzen Server (z. B. bei Neustart der Datenbank).
+  pool.on('connect', (client) => client.on('error', (e) => console.error('[db] Verbindung abgebrochen:', e.message)));
   return pool;
 }
 
