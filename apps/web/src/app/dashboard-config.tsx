@@ -141,6 +141,22 @@ export function DashboardConfigProvider({ children }: { children: ReactNode }) {
   );
   const unregister = useCallback((ids: string[]) => setDynamic((old) => (old.some((o) => ids.includes(o.id)) ? old.filter((o) => !ids.includes(o.id)) : old)), []);
   const [editing, setEditing] = useState(false);
+  // Offenes Schloss schliesst sich nach 5 s ohne Bedienung wieder (15.12.2026); jede Maus-, Tastatur- oder
+  // Ziehbewegung startet die Frist neu – während eines Drag & Drop bleibt es also offen.
+  useEffect(() => {
+    if (!editing) return;
+    let t = window.setTimeout(() => setEditing(false), LOCK_IDLE_MS);
+    const reset = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setEditing(false), LOCK_IDLE_MS);
+    };
+    const evs = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'dragover', 'drag'] as const;
+    evs.forEach((e) => window.addEventListener(e, reset, { passive: true, capture: true }));
+    return () => {
+      window.clearTimeout(t);
+      evs.forEach((e) => window.removeEventListener(e, reset, { capture: true }));
+    };
+  }, [editing]);
   const [strips, setStrips] = useState(0);
   const addStrip = useCallback((delta: 1 | -1) => setStrips((n) => Math.max(0, n + delta)), []);
   const [orders, setOrders] = useState<Record<string, number>>(loadOrder);
@@ -195,6 +211,9 @@ export function DashboardScope({ id, label, kind = 'module', children }: { id: s
   }, [cfg.register, id, parentId, label, kind]);
   return <ScopeCtx.Provider value={id}>{children}</ScopeCtx.Provider>;
 }
+
+/** Frist bis das offene Schloss von selbst wieder zugeht */
+export const LOCK_IDLE_MS = 5000;
 
 /** gerade gezogene Kachel (nur eine gleichzeitig) */
 let dragging: string | null = null;
