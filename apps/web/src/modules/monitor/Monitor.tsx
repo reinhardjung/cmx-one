@@ -135,10 +135,10 @@ export function MonitorDashboard() {
   const attention = [...active].filter((t) => t.health === 'critical' || t.health === 'warning').sort((a, b) => rank[a.health] - rank[b.health]);
   return (
     <div data-testid="page-monitoring">
-      <Header title="Monitoring" subtitle="Dein Überblick über alle eingebundenen Dienste – ein Klick auf eine Kachel zeigt die Details." simulated={o?.simulated} />
-      <DashboardScope id="monitoring" label="Monitoring" kind="dashboard">
+      <Header title="Monitor" subtitle="Dein Überblick über alle eingebundenen Dienste – ein Klick auf eine Kachel zeigt die Details." simulated={o?.simulated} />
+      <DashboardScope id="monitoring" label="Monitor" kind="dashboard">
         {ov.error?.forbidden ? (
-          <ForbiddenState what="das Monitoring" />
+          <ForbiddenState what="den Monitor" />
         ) : !o && ov.error ? (
           <ErrorState message={ov.error.text} onRetry={ov.reload} />
         ) : !o ? (
@@ -310,7 +310,7 @@ export function MonitorDetailPage({ source }: { source: string }) {
   return (
     <div data-testid="page-monitoring-detail">
       <Header
-        title={tile?.name ?? 'Monitoring'}
+        title={tile?.name ?? 'Monitor'}
         subtitle={tile ? `${tile.label} · ${tile.headline}${tile.note ? ` · ${tile.note}` : ''}` : 'Wird geladen …'}
         onAdd={source === 'meet' ? () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) : tile?.externalUrl && ADD_TARGET[source as MonitorSourceKey] ? () => window.open(`${tile.externalUrl!.replace(/\/$/, '')}${ADD_TARGET[source as MonitorSourceKey]!.path}`, '_blank', 'noopener,noreferrer') : undefined}
         addLabel={source === 'meet' ? 'Meeting jetzt starten' : ADD_TARGET[source as MonitorSourceKey]?.label}
@@ -324,7 +324,7 @@ export function MonitorDetailPage({ source }: { source: string }) {
       />
       <DashboardScope id={`monitoring:${source}`} label={tile?.name ?? source}>
         {d.error?.forbidden ? (
-          <ForbiddenState what="das Monitoring" />
+          <ForbiddenState what="den Monitor" />
         ) : !v && d.error ? (
           <ErrorState message={d.error.text} onRetry={d.reload} />
         ) : !v ? (
