@@ -641,8 +641,8 @@ async function meet(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<
     await db.query(
       `SELECT m.title, m.room, m.state, m.planned_at, m.started_at, m.ended_at, m.duration_minutes, u.display_name
          FROM video_meeting m JOIN app_user u ON u.id = m.owner_user_id
-        WHERE m.state = 'running' OR (m.state = 'planned' AND (m.planned_at IS NULL OR m.planned_at > now() - interval '1 day'))
-           OR (m.state = 'ended' AND m.ended_at > now() - interval '7 days')
+        WHERE m.deleted_at IS NULL AND (m.state = 'running' OR (m.state = 'planned' AND (m.planned_at IS NULL OR m.planned_at > now() - interval '1 day'))
+           OR (m.state = 'ended' AND m.ended_at > now() - interval '7 days'))
         ORDER BY CASE m.state WHEN 'running' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, coalesce(m.started_at, m.planned_at, m.created_at) DESC
         LIMIT 50`,
     )

@@ -86,6 +86,8 @@ export function billMeeting(m: Pick<Meeting, 'id' | 'articleId' | 'contactIds' |
 /* ------------------------------------------------------------------------------- Liste */
 type MeetingRow = Meeting & RecordMeta;
 
+const toRow = (m: Meeting): MeetingRow => ({ ...m, articleId: m.articleId ?? null, receiptId: m.receiptId ?? null, createdBy: m.ownerUserId, updatedBy: m.ownerUserId, deletedAt: null, archived: !!m.archived });
+
 export function MeetingsList() {
   const { api } = useApp();
   const fmt = useFormat();
@@ -102,7 +104,7 @@ export function MeetingsList() {
   const articles = useArticles();
   rows.current = (value ?? [])
     .filter((m) => !shop || !!m.articleId)
-    .map((m) => ({ ...m, articleId: m.articleId ?? null, receiptId: m.receiptId ?? null, createdBy: m.ownerUserId, updatedBy: m.ownerUserId, deletedAt: null, archived: false }));
+    .map(toRow);
   const signature = rows.current.map((r) => `${r.id}:${r.version}`).join('|');
   const when = (m: Meeting) => m.startedAt ?? m.plannedAt ?? m.createdAt;
   const service = useMemo(() => {
@@ -116,6 +118,17 @@ export function MeetingsList() {
       remove: async (id) => {
         await api.meetings.remove(id);
         reload();
+      },
+      // Standardmenü wie Kontakte (15.12.2026): Duplizieren, Archivieren, In Papierkorb
+      setArchived: async (id, archived) => {
+        const m = await api.meetings.setArchived(id, archived);
+        reload();
+        return toRow(m);
+      },
+      duplicate: async (id) => {
+        const m = await api.meetings.duplicate(id);
+        reload();
+        return toRow(m);
       },
       what: 'Meetings',
     });
@@ -197,10 +210,6 @@ export function MeetingsList() {
       ]}
       defaultSort={{ field: 'when', direction: 'desc' }}
       reloadKey={signature}
-      noDuplicate
-      noArchive
-      permanentDelete
-      extraRowActions={(m) => stateActions(m)}
       emptyTitle="Noch keine Meetings."
       renderCard={(m) => (
         <div className="flex items-start gap-3">

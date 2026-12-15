@@ -48,6 +48,7 @@ import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
 import { purgeRecord } from '../trash';
+import { meetingTrash } from './meetings';
 import { footerServices } from '../platform/footer-services';
 import type { Router } from '../http/http';
 
@@ -513,9 +514,16 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         out.push({ entity: def.entity, id: row.id, title: row.title, deletedAt, purgeAt: trashPurgeAt(deletedAt) });
       }
     }
+    // Meetings (eigene Tabelle, nur eigene; 15.12.2026)
+    if (can(actor.user, 'contacts.read' as never))
+      for (const m of await meetingTrash.list(db, actor.user.id)) out.push({ entity: meetingTrash.entity, id: m.id, title: m.title, deletedAt: m.deletedAt, purgeAt: trashPurgeAt(m.deletedAt) });
     return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   });
   r.post('/api/v1/trash/:entity/:id/restore', async (req) => {
+    if (req.params.entity === meetingTrash.entity) {
+      if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Nicht gefunden.');
+      return meetingTrash.restore(db, actorOf(req), req.params.id!);
+    }
     const def = byEntity.get(req.params.entity!);
     if (!def) throw new ApiError('not_found', 'Unbekannter Typ.');
     if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Nicht gefunden.');
@@ -523,6 +531,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   });
   r.delete('/api/v1/trash/:entity/:id', async (req) => {
     const actor = actorOf(req);
+    if (req.params.entity === meetingTrash.entity) {
+      if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Nicht gefunden.');
+      return meetingTrash.purge(db, actor, req.params.id!);
+    }
     const def = byEntity.get(req.params.entity!);
     if (!def) throw new ApiError('not_found', 'Unbekannter Typ.');
     requirePerm(actor, `${def.module}.delete`);
@@ -552,6 +564,12 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         }
       }
     }
+    // eigene Meetings im Papierkorb
+    if (can(actor.user, 'contacts.delete' as never))
+      for (const m of await meetingTrash.list(db, actor.user.id)) {
+        await meetingTrash.purge(db, actor, m.id);
+        purged++;
+      }
     await audit(db, actor, 'trash', actor.user.id, 'delete', `Papierkorb geleert: ${purged} endgültig gelöscht${skipped ? `, ${skipped} noch verwendet` : ''}`);
     return { purged, skipped };
   });

@@ -11,6 +11,7 @@ import { checkRowAccess, q } from './engine/repo';
 import type { Actor, EntityDef } from './engine/types';
 import { ENTITIES } from './entities';
 import { objectPath } from './routes/files';
+import { meetingTrash } from './routes/meetings';
 
 /** actor null = Systemlauf (90-Tage-Frist): ohne Rechteprüfung, im Audit als System. */
 export async function purgeRecord(db: Db, storageDir: string, def: EntityDef, id: string, actor: Actor | null, reason = 'endgültig gelöscht'): Promise<void> {
@@ -54,6 +55,16 @@ export async function runTrashPurgeTick(db: Db, storageDir: string, days = TRASH
         if (e instanceof ApiError && (e.code === 'conflict' || e.code === 'not_found')) skipped++;
         else throw e;
       }
+    }
+  }
+  // Meetings (eigene Tabelle, 15.12.2026)
+  for (const id of await meetingTrash.dueIds(db, days)) {
+    try {
+      await meetingTrash.purge(db, null, id, `nach ${days} Tagen im Papierkorb automatisch gelöscht`);
+      purged++;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'not_found') skipped++;
+      else throw e;
     }
   }
   return { purged, skipped };

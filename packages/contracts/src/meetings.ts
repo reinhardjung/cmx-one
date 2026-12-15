@@ -41,6 +41,8 @@ export interface Meeting {
   articleId: Id | null;
   /** Beleg, mit dem das Meeting abgerechnet wurde (null = noch offen) */
   receiptId: Id | null;
+  /** archiviert (Bestand „Archiviert“ wie alle Listen, 15.12.2026) */
+  archived: boolean;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }

@@ -68,4 +68,45 @@ describe('Videokonferenzen (MiroTalk)', () => {
     const secret = await ben.api.contacts.save({ data: { ...(await ben.api.contacts.get(sid(3, 2))), id: undefined, addressBookId: book.id } as never });
     await expect(ada.api.meetings.save(m.id, { title: 'Offertbesprechung', plannedAt: null, contactIds: [secret.id], note: '' }, after.version)).rejects.toMatchObject({ code: 'validation' });
   });
+
+  it('Standardmenü (15.12.2026): archivieren, duplizieren, Papierkorb, wiederherstellen, endgültig löschen; Teilnehmende nachtragen', async () => {
+    const { srv, idp } = await setupOidc();
+    srv.config.meetUrl = 'https://meet.example.invalid';
+    const ada = await loginAs(srv, idp, 'ada', 'cmx_admin', 'Ada Muster');
+    const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
+    const m = await ada.api.meetings.save(null, { title: 'Jahresgespräch', plannedAt: null, contactIds: [sid(3, 1)], note: 'Agenda' });
+    expect(m.archived).toBe(false);
+
+    const arch = await ada.api.meetings.setArchived(m.id, true);
+    expect(arch.archived).toBe(true);
+    expect((await ada.api.meetings.setArchived(m.id, false)).archived).toBe(false);
+
+    const copy = await ada.api.meetings.duplicate(m.id);
+    expect(copy).toMatchObject({ title: 'Jahresgespräch', state: 'planned', contactIds: [sid(3, 1)], note: 'Agenda', archived: false });
+    expect(copy.room).not.toBe(m.room);
+    await expect(ben.api.meetings.duplicate(m.id)).rejects.toMatchObject({ code: 'not_found' });
+
+    // Löschen legt in den Papierkorb (nur für den Besitzer sichtbar)
+    await ada.api.meetings.remove(copy.id);
+    expect((await ada.api.meetings.list()).map((x) => x.id)).not.toContain(copy.id);
+    await expect(ada.api.meetings.get(copy.id)).rejects.toMatchObject({ code: 'not_found' });
+    expect((await ada.api.trash.list()).filter((t) => t.entity === 'meeting').map((t) => t.id)).toEqual([copy.id]);
+    expect((await ben.api.trash.list()).filter((t) => t.entity === 'meeting')).toEqual([]);
+    await expect(ben.api.trash.restore('meeting', copy.id)).rejects.toMatchObject({ code: 'not_found' });
+
+    await ada.api.trash.restore('meeting', copy.id);
+    expect((await ada.api.meetings.get(copy.id)).title).toBe('Jahresgespräch');
+    await ada.api.meetings.remove(copy.id);
+    await ada.api.trash.purge('meeting', copy.id);
+    expect((await ada.api.trash.list()).filter((t) => t.entity === 'meeting')).toEqual([]);
+
+    // Beendet: Teilnehmende nachtragen (Tätigkeit nachträglich), erfasste nicht entfernen
+    await ada.api.meetings.start(m.id);
+    const ended = await ada.api.meetings.end(m.id, '', (await ada.api.meetings.get(m.id)).version);
+    const before = (await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0;
+    const late = await ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 1), sid(3, 2)], note: '' }, ended.version);
+    expect(late.contactIds).toEqual([sid(3, 1), sid(3, 2)]);
+    expect((await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0).toBe(before + 1);
+    await expect(ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 2)], note: '' }, late.version)).rejects.toMatchObject({ code: 'validation' });
+  });
 });

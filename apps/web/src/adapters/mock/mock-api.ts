@@ -882,8 +882,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   /* 1.13 Videokonferenzen: simulierte MiroTalk-Instanz (wird nie geladen) */
   const MOCK_MEET = 'https://meet.example.invalid';
   const meetingsOf = () => (db.state.meetings ??= []);
+  /** Papierkorb für Meetings (15.12.2026): Löschmarke nur im Mock-Zustand, nicht Teil des Vertrags */
+  type MockMeeting = Meeting & { deletedAt?: string | null };
+  const isDeleted = (m: Meeting) => !!(m as MockMeeting).deletedAt;
   const ownMeeting = (id: Id) => {
-    const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id);
+    const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id && !isDeleted(x));
     if (!m) throw new ApiError('not_found', 'Meeting nicht gefunden.');
     return m;
   };
@@ -3427,6 +3430,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               purged++;
             }
           }
+          if (can(user(), 'contacts.delete' as never)) {
+            const gone = meetingsOf().filter((m) => m.ownerUserId === user().id && isDeleted(m));
+            db.state.meetings = meetingsOf().filter((m) => !gone.includes(m));
+            purged += gone.length;
+          }
           audit('trash', user().id, 'delete', `Papierkorb geleert: ${purged} endgültig gelöscht`);
         });
         return { purged, skipped: 0 };
@@ -3445,12 +3453,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             }
           }
         });
+        db.state.meetings = meetingsOf().filter((m) => !((m as MockMeeting).deletedAt && (m as MockMeeting).deletedAt! < cutoff));
         const out: TrashEntry[] = [];
         for (const e of entityRegistry)
           for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) if (r.deletedAt) out.push({ entity: e.entity, id: r.id, title: e.title(r), deletedAt: r.deletedAt, purgeAt: trashPurgeAt(r.deletedAt) });
+        if (can(user(), 'contacts.read' as never))
+          for (const m of meetingsOf() as MockMeeting[]) if (m.deletedAt && m.ownerUserId === user().id) out.push({ entity: 'meeting', id: m.id, title: m.title, deletedAt: m.deletedAt, purgeAt: trashPurgeAt(m.deletedAt) });
         return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
       },
       async restore(entity, id) {
+        if (entity === 'meeting') {
+          await gate('contacts.write', 'write');
+          const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id && isDeleted(x)) as MockMeeting | undefined;
+          if (!m) throw new ApiError('not_found', 'Nicht gefunden.');
+          Object.assign(m, { deletedAt: null, version: m.version + 1 });
+          audit('meeting', id, 'restore', `Meeting „${m.title}“ wiederhergestellt`);
+          db.persist();
+          return;
+        }
         const e = entityRegistry.find((x) => x.entity === entity);
         if (!e) throw new ApiError('not_found', 'Unbekannter Typ.');
         await gate(`${e.module}.write`, 'write');
@@ -3463,6 +3483,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         });
       },
       async purge(entity, id) {
+        if (entity === 'meeting') {
+          await gate('contacts.delete', 'write');
+          const m = meetingsOf().find((x) => x.id === id && x.ownerUserId === user().id && isDeleted(x));
+          if (!m) throw new ApiError('not_found', 'Nicht gefunden.');
+          db.state.meetings = meetingsOf().filter((x) => x !== m);
+          audit('meeting', id, 'delete', `Meeting „${m.title}“ endgültig gelöscht`);
+          db.persist();
+          return;
+        }
         const e = entityRegistry.find((x) => x.entity === entity);
         if (!e) throw new ApiError('not_found', 'Unbekannter Typ.');
         await gate(`${e.module}.delete`, 'write');
@@ -3785,7 +3814,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async list() {
         await gate('contacts.read', 'read');
-        return structuredClone(meetingsOf().filter((m) => m.ownerUserId === user().id)).sort((a, b) => (b.startedAt ?? b.plannedAt ?? b.createdAt).localeCompare(a.startedAt ?? a.plannedAt ?? a.createdAt));
+        return structuredClone(meetingsOf().filter((m) => m.ownerUserId === user().id && !isDeleted(m)).map((m) => ({ ...m, archived: !!m.archived }))).sort((a, b) => (b.startedAt ?? b.plannedAt ?? b.createdAt).localeCompare(a.startedAt ?? a.plannedAt ?? a.createdAt));
       },
       async get(id) {
         await gate('contacts.read', 'read');
@@ -3799,7 +3828,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const at = now();
         if (!id) {
           const room = `cmx-${uuid().replace(/-/g, '')}`;
-          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, createdAt: at, updatedAt: at };
+          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
           meetingsOf().push(m);
           audit('meeting', m.id, 'create', `Meeting „${m.title}“ angelegt`);
           db.persist();
@@ -3871,8 +3900,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
         if (m.state === 'running') throw new ApiError('validation', 'Ein laufendes Meeting zuerst beenden.');
-        db.state.meetings = meetingsOf().filter((x) => x.id !== id);
+        Object.assign(m as MockMeeting, { deletedAt: now(), version: m.version + 1, updatedAt: now() });
+        audit('meeting', id, 'delete', `Meeting „${m.title}“ in den Papierkorb verschoben`);
         db.persist();
+      },
+      async setArchived(id, archived) {
+        await gate('contacts.write', 'write');
+        const m = ownMeeting(id);
+        Object.assign(m, { archived, version: m.version + 1, updatedAt: now() });
+        audit('meeting', id, 'archive', `Meeting „${m.title}“ ${archived ? 'archiviert' : 'aus Archiv geholt'}`);
+        db.persist();
+        return structuredClone(m);
+      },
+      async duplicate(id) {
+        await gate('contacts.write', 'write');
+        const src = ownMeeting(id);
+        const at = now();
+        const room = `cmx-${uuid().replace(/-/g, '')}`;
+        const m: Meeting = { id: uuid(), version: 1, title: src.title, state: 'planned', plannedAt: null, startedAt: null, endedAt: null, durationMinutes: null, note: src.note, contactIds: [...src.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: src.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
+        meetingsOf().push(m);
+        audit('meeting', m.id, 'create', `Meeting „${m.title}“ dupliziert`);
+        db.persist();
+        return structuredClone(m);
       },
     },
     /* 1.14 KI-Auswertung: deterministische Beispielauswertung statt Modell (deutlich als simuliert gekennzeichnet) */

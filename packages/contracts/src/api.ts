@@ -182,8 +182,11 @@ export interface CmxApi {
     joinUrl(id: Id): Promise<{ url: string }>;
     /** Meeting als abgerechnet markieren (Beleg verknüpfen); null hebt die Verknüpfung auf */
     bill(id: Id, receiptId: Id | null): Promise<Meeting>;
-    /** nur geplante oder beendete Konferenzen */
+    /** nur geplante oder beendete Konferenzen; legt sie in den Papierkorb (15.12.2026) */
     remove(id: Id): Promise<void>;
+    setArchived(id: Id, archived: boolean): Promise<Meeting>;
+    /** neues, geplantes Meeting mit Titel, Teilnehmenden, Artikel und Notiz */
+    duplicate(id: Id): Promise<Meeting>;
   };
   /** 1.14 KI-Auswertung (selbst betriebenes Ollama mit freigegebenem Qwen-Modell); nur eigene Auswertungen */
   ai: {

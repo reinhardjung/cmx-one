@@ -57,7 +57,7 @@ async function dtos(q: Queryable, origin: string, ownerId: string, only?: string
   const rows = (
     await q.query(
       `SELECT m.*, (SELECT r.id FROM receipt r WHERE r.id = m.receipt_id AND r.deleted_at IS NULL) AS live_receipt_id
-         FROM video_meeting m WHERE m.owner_user_id = $1 AND ($2::uuid IS NULL OR m.id = $2) ORDER BY coalesce(m.started_at, m.planned_at, m.created_at) DESC, m.id`,
+         FROM video_meeting m WHERE m.owner_user_id = $1 AND m.deleted_at IS NULL AND ($2::uuid IS NULL OR m.id = $2) ORDER BY coalesce(m.started_at, m.planned_at, m.created_at) DESC, m.id`,
       [ownerId, only ?? null],
     )
   ).rows;
@@ -82,6 +82,7 @@ async function dtos(q: Queryable, origin: string, ownerId: string, only?: string
     ownerUserId: r.owner_user_id,
     articleId: r.article_id ?? null,
     receiptId: r.live_receipt_id ?? null,
+    archived: !!r.archived,
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
   }));
@@ -100,7 +101,7 @@ function readInput(b: unknown): MeetingInput {
 
 export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void {
   const own = async (q: Queryable, actor: Actor, id: string, lock = false) => {
-    const m = (await q.query(`SELECT * FROM video_meeting WHERE id = $1 AND owner_user_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, actor.user.id])).rows[0];
+    const m = (await q.query(`SELECT * FROM video_meeting WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`, [id, actor.user.id])).rows[0];
     if (!m) throw new ApiError('not_found', 'Meeting nicht gefunden.');
     return m as { id: string; version: number; title: string; state: 'planned' | 'running' | 'ended'; planned_at: Date | null; started_at: Date | null; duration_minutes: number | null; note: string; room: string };
   };
@@ -310,8 +311,67 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     await withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
       if (m.state === 'running') throw new ApiError('validation', 'Ein laufendes Meeting zuerst beenden.');
-      await tx.query('DELETE FROM video_meeting WHERE id = $1', [id]);
-      await audit(tx, actor, 'meeting', id, 'delete', `Meeting „${m.title}“ gelöscht`);
+      // Papierkorb wie alle Listen (15.12.2026); endgültig erst dort bzw. nach der Frist
+      await tx.query('UPDATE video_meeting SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1', [id]);
+      await audit(tx, actor, 'meeting', id, 'delete', `Meeting „${m.title}“ in den Papierkorb verschoben`);
+    });
+  });
+
+  r.post('/api/v1/meetings/:id/archive', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.write');
+    const id = validId(req.params.id);
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.archived !== 'boolean') throw new ApiError('validation', 'Erwartet { archived: boolean }.');
+    const archived = b.archived;
+    return withTx(db, async (tx) => {
+      const m = await own(tx, actor, id, true);
+      await tx.query('UPDATE video_meeting SET archived = $2, version = version + 1, updated_at = now() WHERE id = $1', [id, archived]);
+      await audit(tx, actor, 'meeting', id, 'archive', `Meeting „${m.title}“ ${archived ? 'archiviert' : 'aus Archiv geholt'}`);
+      return one(tx, actor, id);
+    });
+  });
+
+  /** Duplizieren: neues, geplantes Meeting mit Titel, Teilnehmenden, Artikel und Notiz – eigener Raum, ohne Einladungen/Abrechnung */
+  r.post('/api/v1/meetings/:id/duplicate', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'contacts.write');
+    const id = validId(req.params.id);
+    return withTx(db, async (tx) => {
+      const m = await own(tx, actor, id);
+      const src = (await dtos(tx, config.meetUrl, actor.user.id, id))[0]!;
+      const nid = randomUUID();
+      await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note, article_id) VALUES ($1, $2, $3, $4, NULL, $5, $6)', [nid, actor.user.id, m.title, `cmx-${randomBytes(16).toString('hex')}`, m.note, src.articleId]);
+      await setContacts(tx, actor, nid, src.contactIds);
+      await audit(tx, actor, 'meeting', nid, 'create', `Meeting „${m.title}“ dupliziert`);
+      return one(tx, actor, nid);
     });
   });
 }
+
+/* ------------------------------------------------------------ Papierkorb (15.12.2026) */
+/** Meetings im Papierkorb gehören wie alle Meetings nur ihrem Besitzer. */
+export const meetingTrash = {
+  entity: 'meeting',
+  async list(q: Queryable, ownerId: string): Promise<{ id: string; title: string; deletedAt: string }[]> {
+    const rows = (await q.query('SELECT id, title, deleted_at FROM video_meeting WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500', [ownerId])).rows;
+    return rows.map((r) => ({ id: r.id, title: r.title, deletedAt: new Date(r.deleted_at).toISOString() }));
+  },
+  async restore(db: Queryable, actor: Actor, id: string): Promise<void> {
+    requirePerm(actor, 'contacts.write');
+    const r = (await db.query('UPDATE video_meeting SET deleted_at = NULL, version = version + 1, updated_at = now() WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING title', [id, actor.user.id])).rows[0];
+    if (!r) throw new ApiError('not_found', 'Nicht im Papierkorb.');
+    await audit(db, actor, 'meeting', id, 'restore', `Meeting „${r.title}“ wiederhergestellt`);
+  },
+  /** actor null = Systemlauf (Frist) ohne Besitzerprüfung */
+  async purge(db: Queryable, actor: Actor | null, id: string, reason = 'endgültig gelöscht'): Promise<void> {
+    if (actor) requirePerm(actor, 'contacts.delete');
+    const r = (await db.query(`DELETE FROM video_meeting WHERE id = $1 AND deleted_at IS NOT NULL${actor ? ' AND owner_user_id = $2' : ''} RETURNING title`, actor ? [id, actor.user.id] : [id])).rows[0];
+    if (!r) throw new ApiError('not_found', 'Nicht im Papierkorb.');
+    await audit(db, actor, 'meeting', id, 'delete', `Meeting „${r.title}“ ${reason}`);
+  },
+  /** Einträge älter als die Frist (Systemlauf) */
+  async dueIds(q: Queryable, days: number): Promise<string[]> {
+    return (await q.query('SELECT id::text FROM video_meeting WHERE deleted_at IS NOT NULL AND deleted_at < now() - make_interval(days => $1) ORDER BY deleted_at LIMIT 1000', [days])).rows.map((x) => x.id as string);
+  },
+};

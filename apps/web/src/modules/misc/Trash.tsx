@@ -5,7 +5,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 
-const LABEL: Record<string, string> = { contact: 'Kontakt', article: 'Artikel', receipt: 'Beleg', project: 'Projekt', task: 'Aufgabe', ticket: 'Ticket', file: 'Datei', server: 'Server', instance: 'Instanz', inventory: 'Inventar', snippet: 'Snippet', sshkey: 'SSH-Key', device: 'Gerät', handover: 'Übergabe', bankaccount: 'Bankkonto', transaction: 'Transaktion', appointment: 'Termin', timeEntry: 'Zeiteintrag' };
+const LABEL: Record<string, string> = { contact: 'Kontakt', article: 'Artikel', receipt: 'Beleg', project: 'Projekt', task: 'Aufgabe', ticket: 'Ticket', file: 'Datei', server: 'Server', instance: 'Instanz', inventory: 'Inventar', snippet: 'Snippet', sshkey: 'SSH-Key', device: 'Gerät', handover: 'Übergabe', bankaccount: 'Bankkonto', transaction: 'Transaktion', appointment: 'Termin', timeEntry: 'Zeiteintrag', meeting: 'Meeting' };
 
 export function TrashPage() {
   const { api } = useApp();

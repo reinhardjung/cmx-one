@@ -450,6 +450,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       joinUrl: (id) => call('GET', `/meetings/${encodeURIComponent(id)}/join`),
       bill: (id, receiptId) => call('POST', `/meetings/${encodeURIComponent(id)}/bill`, { receiptId }),
       remove: (id) => call('DELETE', `/meetings/${encodeURIComponent(id)}`),
+      setArchived: (id, archived) => call('POST', `/meetings/${encodeURIComponent(id)}/archive`, { archived }),
+      duplicate: (id) => call('POST', `/meetings/${encodeURIComponent(id)}/duplicate`, {}),
     },
     ai: {
       config: () => call('GET', '/ai/config'),
