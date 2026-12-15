@@ -1,5 +1,6 @@
 import type { AuditEntry, ExportScope, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
+  ActionMenu,
   Archive,
   Button,
   ColumnConfigDialog,
@@ -134,6 +135,28 @@ export interface ListExtraView {
   label: string;
   icon: LucideIcon;
   render: (ctx: ListExtraViewContext) => ReactNode;
+}
+
+/**
+ * Ansicht wechseln mit nur einem Knopf (15.12.2026): bei zwei Ansichten ein Umschalter, der das Symbol der
+ * anderen Ansicht zeigt (Liste ↔ Kacheln); bei mehr Ansichten (Kanban, Zeitleiste) zeigt er die aktuelle und
+ * öffnet eine Auswahl.
+ */
+function ViewSwitch({ views, current, onChange }: { views: { key: ListView; label: string; icon: LucideIcon }[]; current: ListView; onChange: (v: ListView) => void }) {
+  const cur = views.find((v) => v.key === current) ?? views[0]!;
+  if (views.length <= 2) {
+    const next = views.find((v) => v.key !== cur.key) ?? cur;
+    return <IconButton icon={next.icon} label={`${next.label}-Ansicht`} variant="outline" onPress={() => onChange(next.key)} data-testid={`tb-view-${next.key}`} />;
+  }
+  return (
+    <ActionMenu
+      label={`Ansicht: ${cur.label}`}
+      trigger={<cur.icon size={18} aria-hidden />}
+      triggerClassName="inline-flex size-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--default)] cursor-pointer"
+      testId="tb-view"
+      actions={views.map((v) => ({ key: v.key, label: v.label, icon: v.icon, isDisabled: v.key === cur.key, onAction: () => onChange(v.key) }))}
+    />
+  );
 }
 
 /** Listenseite nach Referenz „Kontakte“: Kopf, Werkzeugleiste, Spaltenfilter, Auswahl, Zeilenmenü, Pagination. */
@@ -383,13 +406,11 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           ) : null}
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
           {narrow ? null : (
-            <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Ansicht">
-              <IconButton icon={List} label="Listenansicht" isActive={!extra && view === 'list'} onPress={() => setView('list')} size="sm" data-testid="tb-view-list" />
-              <IconButton icon={LayoutGrid} label="Kachelansicht" isActive={!extra && view === 'grid'} onPress={() => setView('grid')} size="sm" data-testid="tb-view-grid" />
-              {(p.views ?? []).map((v) => (
-                <IconButton key={v.key} icon={v.icon} label={`${v.label}-Ansicht`} isActive={extra?.key === v.key} onPress={() => setView(v.key)} size="sm" data-testid={`tb-view-${v.key}`} />
-              ))}
-            </div>
+            <ViewSwitch
+              current={extra?.key ?? view}
+              onChange={setView}
+              views={[{ key: 'list', label: 'Liste', icon: List }, { key: 'grid', label: 'Kacheln', icon: LayoutGrid }, ...(p.views ?? []).map((v) => ({ key: v.key, label: v.label, icon: v.icon }))]}
+            />
           )}
           <IconButton icon={Columns3} label="Spalten konfigurieren" variant="outline" onPress={() => setColsOpen(true)} data-testid="tb-columns" />
         </Toolbar>

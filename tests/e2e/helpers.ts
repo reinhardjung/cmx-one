@@ -58,3 +58,9 @@ export async function selectOption(page: Page, testId: string, label: string) {
 export async function waitList(page: Page) {
   await expect(page.getByTestId('state-loading')).toHaveCount(0);
 }
+
+/** Ansicht wählen, wenn eine Liste mehr als zwei Ansichten hat (ein Knopf mit Auswahl, 15.12.2026) */
+export async function pickView(page: Page, name: string) {
+  await page.getByTestId('tb-view').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}

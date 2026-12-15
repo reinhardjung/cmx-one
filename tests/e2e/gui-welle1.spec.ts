@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption, waitList, openSelect } from './helpers';
+import { BACKEND, boot, selectOption, waitList, openSelect, pickView } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -71,15 +71,15 @@ test('G23 Projekte: Zeitleiste, Aufgaben mit „Nur meine“, überfällig marki
   await waitList(page);
   // Kanban und Zeitleiste sind Ansichten der Liste, keine Menüpunkte mehr (Designentscheid 30.11.2026)
   await expect(page.getByRole('navigation', { name: 'Projekte Navigation' }).getByRole('link', { name: 'Zeitleiste' })).toHaveCount(0);
-  await expect(page.getByTestId('tb-view-timeline')).toBeVisible();
+  await expect(page.getByTestId('tb-view')).toBeVisible();
   // „Archiv aufräumen“ fällig am 13.11.2026, geplant → überfällig; „Büro-Umzug“ abgeschlossen → nicht überfällig
   await expect(page.getByRole('row', { name: /Archiv aufräumen/ }).getByTestId('due-overdue')).toBeVisible();
   await expect(page.getByRole('row', { name: /Büro-Umzug/ }).getByTestId('due-overdue')).toHaveCount(0);
   // Fortschritt ist im Original keine Standardspalte → in der Kachelansicht prüfen
-  await page.getByTestId('tb-view-grid').click();
+  await pickView(page, 'Kacheln');
   const done = page.getByRole('meter', { name: 'Fortschritt Büro-Umzug' });
   await expect(done.locator('span').last()).not.toHaveCSS('color', 'rgb(220, 38, 38)');
-  await page.getByTestId('tb-view-list').click();
+  await pickView(page, 'Liste');
   await page.goto('/#/tasks?module=projects');
   await expect(page.getByRole('heading', { name: 'Aufgaben', exact: true })).toBeVisible();
   await page.getByTestId('filter-only-mine').click();
@@ -391,7 +391,7 @@ test('Design 30.11.: Aufgaben – Statusfilter im Spaltenkopf (Original), Kanban
   await page.getByTestId('filter-status').selectOption('');
   await waitList(page);
   // Kanban: Ziehen per Tastatur (Alt+Pfeil) ändert den Status
-  await page.getByTestId('tb-view-kanban').click();
+  await pickView(page, 'Kanban');
   const open = page.getByTestId('kanban-col-open');
   await expect(open.getByTestId('kanban-card')).toHaveCount(2);
   const card = open.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' });
@@ -399,13 +399,13 @@ test('Design 30.11.: Aufgaben – Statusfilter im Spaltenkopf (Original), Kanban
   await page.keyboard.press('Alt+ArrowRight');
   await expect(page.getByTestId('kanban-col-in_progress').getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
   // Zeitleiste: Projekte mit ihren Aufgaben, Überfälliges markiert
-  await page.getByTestId('tb-view-timeline').click();
+  await pickView(page, 'Zeitleiste');
   await expect(page.getByTestId('timeline')).toBeVisible();
   await expect(page.getByTestId('timeline-overdue').first()).toBeVisible();
   await page.getByTestId('timeline-scale-month').click();
   await expect(page.getByTestId('timeline')).toContainText('Nov');
   // Klick öffnet die Aufgabe als eigene Seite mit „+“
-  await page.getByTestId('tb-view-list').click();
+  await pickView(page, 'Liste');
   await waitList(page);
   await page.getByRole('link', { name: 'Rollen abstimmen' }).click();
   await expect(page).toHaveURL(/#\/tasks\/[0-9a-f-]+/);
@@ -435,12 +435,12 @@ test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', as
   await expect(page.getByTestId('row')).toHaveCount(1);
   await selectOption(page, 'project-group-filter', 'Alle Gruppen');
   await waitList(page);
-  await page.getByTestId('tb-view-kanban').click();
+  await pickView(page, 'Kanban');
   await expect(page.getByTestId('kanban-col-done').getByTestId('kanban-card')).toContainText('Büro-Umzug');
   const src = page.getByTestId('kanban-col-planned').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' });
   await src.dragTo(page.getByTestId('kanban-col-on_hold'));
   await expect(page.getByTestId('kanban-col-on_hold').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' })).toBeVisible();
-  await page.getByTestId('tb-view-timeline').click();
+  await pickView(page, 'Zeitleiste');
   await expect(page.getByTestId('gantt-row')).toHaveCount(4);
   await expect(page.getByTestId('timeline-child').first()).toBeVisible();
 });
@@ -1442,7 +1442,7 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await expect(page.getByTestId('row').first()).toContainText('Review');
   await page.getByTestId('filter-status').selectOption('');
   await waitList(page);
-  await page.getByTestId('tb-view-kanban').click();
+  await pickView(page, 'Kanban');
   const col = page.getByTestId('kanban').getByRole('listitem').filter({ hasText: 'Review' }).first();
   await expect(col.getByTestId('kanban-card').filter({ hasText: 'Inhalte migrieren' })).toBeVisible();
 });

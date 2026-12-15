@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, waitList } from './helpers';
+import { boot, pickView, waitList } from './helpers';
 
 /** GUI-Welle 4: Arbeit organisieren (G24 Kennzahlenleiste, G25 Termine, G26 Zeiterfassung, G29 Tickets/Projekt-Editor). */
 const TASK_1 = '00000000-000d-4000-8000-000000000001';
@@ -12,7 +12,7 @@ test('Original statt G24: Aufgaben (auch Kanban) mit Kennzahlen und „Anstehend
   await expect(page.getByTestId('m-progress')).toHaveText('1');
   await expect(page.getByTestId('m-time')).toHaveText('2 h 30 min');
   await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Anstehende Aufgaben' })).toBeVisible();
-  await page.getByTestId('tb-view-kanban').click();
+  await pickView(page, 'Kanban');
   await expect(page.getByTestId('kanban')).toBeVisible();
   await expect(page.getByTestId('m-open')).toBeVisible();
   await page.goto('/#/calendar?module=projects');
