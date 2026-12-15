@@ -55,10 +55,12 @@ import { DateField,
   ChoiceMenu,
   MessageSquare,
   Phone,
+  Send,
   Globe,
   Share2,
   X,
 } from '@cmx/core';
+import { openMailCompose } from '../../app/nav';
 import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -251,6 +253,7 @@ export function ContactEditor({ id }: { id: string }) {
                 error={errAt(j)}
                 disabled={ro}
                 data-testid={`channel-${ch.type}`}
+                endContent={ch.type === 'email' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ch.value) ? <IconButton icon={Send} label={`Mail an ${ch.value} schreiben`} size="sm" variant="ghost" onPress={() => openMailCompose(ch.value)} data-testid="channel-mail" /> : undefined}
               />
             </div>
             {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => onChange(channels.filter((c) => c.id !== ch.id))} tooltip={false} /> : null}

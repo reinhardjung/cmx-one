@@ -16,6 +16,9 @@ import { DateField,
   ArrowLeftRight,
   Button,
   Receipt,
+  Cpu,
+  MapPin,
+  Package,
   Undo2,
   Checkbox,
   Dialog,
@@ -224,9 +227,11 @@ export function InventoryEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
-      {/* Original CMX One 1.17.39 (NativeInventoryWorkspace): Allgemein, darunter Beschreibung | Technische Daten | Zuordnung nebeneinander, dann Ausgaben */}
+      {/* einheitlich mit Kontakten und Projekten (15.12.2026): links die Hauptkarten, rechts Zuordnung und Dateien;
+          jede Karte mit Symbol und Titel */}
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
       <div className="space-y-4 min-w-0">
-        <SectionCard title="Allgemein">
+        <SectionCard title="Allgemein" icon={Package}>
           <FormGrid cols={3}>
             {/* Bezeichnung/Seriennummer/Modell · Kategorie/Unterkategorie/Hersteller · Status/Zustand/Inventarnummer (G20) */}
             <TextField label="Bezeichnung" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="inv-name" />
@@ -253,8 +258,7 @@ export function InventoryEditor({ id }: { id: string }) {
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
         </SectionCard>
-        <div className="grid gap-4 lg:grid-cols-3 items-start">
-          <SectionCard title="Beschreibung">
+          <SectionCard title="Beschreibung" icon={FileText}>
             <TextArea label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <div className="mt-3">
               <TextField
@@ -290,7 +294,7 @@ export function InventoryEditor({ id }: { id: string }) {
             </div>
             <TextArea label="Notizen" className="mt-3" rows={3} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
-          <SectionCard title="Technische Daten">
+          <SectionCard title="Technische Daten" icon={Cpu}>
             <FormGrid cols={2}>
               <NumberField label="Festplatten (Anzahl)" value={d.diskCount} onChange={(v) => set({ diskCount: v == null ? null : Math.round(v) })} disabled={ro} />
               <NumberField label="Grösse (GB)" value={d.sizeGb} onChange={(v) => set({ sizeGb: v })} error={ed.fieldErrors.sizeGb} disabled={ro} data-testid="inv-size" />
@@ -298,16 +302,6 @@ export function InventoryEditor({ id }: { id: string }) {
               {lf('Betriebssystem', 'inventory.os', 'osId')}
             </FormGrid>
           </SectionCard>
-          <SectionCard title="Zuordnung">
-            <div className="space-y-3">
-              {lf('Standort', 'inventory.location', 'locationId')}
-              <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-              <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
-              <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-            </div>
-          </SectionCard>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-[1fr_360px] items-start">
           {/* G21: Kaufdaten, Lieferant und Garantie mit Hinweis vor Ablauf */}
           <SectionCard title="Kauf und Garantie" icon={Receipt}>
             <FormGrid cols={2}>
@@ -322,10 +316,20 @@ export function InventoryEditor({ id }: { id: string }) {
               </p>
             ) : null}
           </SectionCard>
+        {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} onChanged={ed.reload} /> : null}
+      </div>
+      <div className="space-y-4 min-w-0">
+          <SectionCard title="Zuordnung" icon={MapPin}>
+            <div className="space-y-3">
+              {lf('Standort', 'inventory.location', 'locationId')}
+              <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
+              <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
+              <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            </div>
+          </SectionCard>
           {/* G21: Kaufbeleg, Fotos, Handbücher */}
           <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
-        </div>
-        {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} onChanged={ed.reload} /> : null}
+      </div>
       </div>
     </div>
   );

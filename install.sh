@@ -39,8 +39,10 @@ if [[ -t 1 && -z "${NO_COLOR:-}" && "${CMX_PLAIN:-0}" != "1" && "${TERM:-dumb}" 
 locale -a 2>/dev/null | grep -qix 'c.utf-\?8' && export LC_ALL=C.UTF-8
 if [[ $FANCY == 1 ]]; then
   col() { printf '\e[38;5;%sm' "$1"; }
-  bold=$'\e[1m'; dim=$'\e[2m'; off=$'\e[0m'
-  green="$(col 42)"; yellow="$(col 214)"; red="$(col 203)"; cyan="$(col 45)"; violet="$(col 135)"; pink="$(col 205)"; grey="$(col 240)"
+  # Lesbar auf jedem Terminal-Hintergrund (hell, dunkel, blau): Hervorhebungen in einer festen, hellen Farbe statt nur
+  # fett (manche Profile zeichnen Fett rot), Nebentexte gedimmt in der Schriftfarbe des Profils statt fest Dunkelgrau
+  bold=$'\e[1m'"$(col 214)"; dim=$'\e[2m'; off=$'\e[0m'
+  green="$(col 42)"; yellow="$(col 214)"; red="$(col 203)"; cyan="$(col 45)"; violet="$(col 135)"; pink="$(col 205)"; grey=$'\e[0m\e[2m'
 else
   bold=''; dim=''; off=''; green=''; yellow=''; red=''; cyan=''; violet=''; pink=''; grey=''
 fi
@@ -144,6 +146,22 @@ ask() {  # ask <frage> <vorgabe> → Antwort in REPLY
 confirm() {  # confirm <frage> → 0 bei ja
   [[ "$YES" == "1" ]] && return 0
   local a; read -rp "    ${cyan}?${off} ${1#    } ${grey}(ja/nein)${off}: " a </dev/tty; [[ "$a" == "ja" || "$a" == "j" ]]
+}
+# IPv4 eines Namens frisch vom zuständigen Nameserver der Domain (an jedem Zwischenspeicher vorbei: lokaler Resolver,
+# 1.1.1.1 usw. halten alte Einträge bis zum Ablauf der TTL). Rückfall: 1.1.1.1, dann der lokale Resolver.
+dns_a() {
+  local n="$1" z="$1" ns="" ip=""
+  if command -v dig >/dev/null; then
+    while [[ "$z" == *.* && -z "$ns" ]]; do
+      ns="$(dig +time=3 +tries=1 +noall +answer NS "$z" @1.1.1.1 2>/dev/null | awk '$4 == "NS" {print $5; exit}' || true)"
+      [[ -n "$ns" ]] || z="${z#*.}"
+    done
+    # zuständiger Nameserver; folgt einem CNAME, falls nötig, über 1.1.1.1
+    [[ -n "$ns" ]] && ip="$(dig +time=3 +tries=1 +short A "$n" @"${ns%.}" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+    [[ -n "$ip" ]] || ip="$(dig +time=3 +tries=1 +short A "$n" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+  fi
+  [[ -n "$ip" ]] || ip="$(getent ahostsv4 "$n" | awk 'NR==1 {print $1}' || true)"
+  echo "$ip"
 }
 valid_domain() { [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; }
 set_env() {  # set_env <datei> <schlüssel> <wert>
@@ -395,7 +413,7 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 # Frische VPS führen beim ersten Start oft selbst Updates aus: bis zu 10 Minuten auf die apt-Sperre warten
 apt() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
-base_pkgs() { apt update -qq; apt install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron; }
+base_pkgs() { apt update -qq; apt install -y -qq ca-certificates curl gnupg python3 openssl ufw unattended-upgrades cron bind9-dnsutils; }
 spin "Grundpakete installieren" base_pkgs
 
 # ---------------------------------------------------------------------------------------------------------
@@ -433,11 +451,12 @@ if [[ "${CMX_SKIP_DNS_CHECK:-0}" != "1" ]]; then
   myips="$(hostname -I) $(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
   for d in "$domain" "$login"; do
     while :; do
-      ip="$(getent ahostsv4 "$d" | awk 'NR==1 {print $1}')"
+      ip="$(dns_a "$d")"
       if [[ -n "$ip" ]] && [[ " $myips " == *" $ip "* ]]; then ok "$d → $ip (dieser Server)"; break; fi
       warn "$d zeigt ${ip:+auf $ip, }nicht auf diesen Server (${myips// / }). Ohne korrekten DNS-Eintrag gibt es kein Zertifikat."
       [[ "$YES" == "1" ]] && die "DNS für $d prüfen (oder CMX_SKIP_DNS_CHECK=1)."
       confirm "DNS jetzt korrigiert und erneut prüfen? (nein = abbrechen)" || die "Abgebrochen. Nach dem DNS-Eintrag einfach erneut starten."
+      resolvectl flush-caches 2>/dev/null || true   # auch der lokale Resolver soll den neuen Eintrag nicht mehr verdecken
     done
   done
 fi
@@ -567,6 +586,16 @@ if [[ $fresh -eq 1 ]]; then
   if [[ -z "$op" && "$YES" != "1" ]]; then ask "Betreiber-E-Mail für die Übersicht (bei einem anderen Anbieter, leer = keine)" ""; op="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; fi
   [[ -z "$op" || "$op" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || { warn "Ungültige E-Mail – keine Übersicht"; op=""; }
   set_env .env CMX_OPERATOR_EMAIL "$op"
+  # Postfach je Benutzer (15.12.2026): jeder CMX-Benutzer erhält bei der ersten Anmeldung automatisch ein Postfach
+  scheme="${CMX_MAIL_ADDRESS_SCHEME:-}"
+  if [[ -z "$scheme" && "$YES" != "1" ]]; then
+    note "Jeder Benutzer erhält automatisch ein Postfach unter @$base. Wie sollen die Adressen aussehen?"
+    note "${grey}1 = vorname@$base (Standard)   2 = vorname.nachname@$base   3 = nachname@$base${off}"
+    ask "Adressschema (1/2/3)" "1"
+    case "$REPLY" in 2) scheme=vorname.nachname ;; 3) scheme=nachname ;; *) scheme=vorname ;; esac
+  fi
+  [[ "$scheme" =~ ^(vorname|vorname\.nachname|nachname)$ ]] || scheme=vorname
+  set_env .env CMX_MAIL_ADDRESS_SCHEME "$scheme"
   # öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…), siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md
   rec="${CMX_RECOVERY_RECIPIENTS:-}"
   if [[ -z "$rec" && "$YES" != "1" ]]; then note "Optional: Hast du einen Betreiber-Schlüssel (age1…)? Damit wird der Instanzschlüssel automatisch verschlüsselt gesichert."; note "${grey}Keinen? Einfach Enter – der Instanzschlüssel wird dir am Schluss angezeigt, dann im Passwort-Manager sichern.${off}"; ask "Betreiber-Schlüssel (age1…, leer = selbst sichern)" ""; rec="$REPLY"; fi
@@ -612,7 +641,7 @@ note "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen
 # DNS selbst prüfen statt nachzufragen: zeigen die Subdomains auf diesen Server, werden die Dienste ohne Rückfrage
 # eingerichtet (inkl. Termix-Anmeldung über Pocket ID). Sonst genaue Anleitung und erneut prüfen.
 svc_ip="$(curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
-dns_ok() { local h; for h in uptime term meet beszel patch secure; do [[ "$(getent ahostsv4 "$h.$b" | awk 'NR==1{print $1}')" == "$svc_ip" ]] || return 1; done; }
+dns_ok() { local h; for h in uptime term meet beszel patch secure; do [[ "$(dns_a "$h.$b")" == "$svc_ip" ]] || return 1; done; }
 run_services=0
 if dns_ok; then
   ok "Subdomains von $b zeigen auf diesen Server"; run_services=1
@@ -620,6 +649,7 @@ elif [[ "$YES" != "1" ]]; then
   warn "Die Subdomains von $b zeigen noch nicht auf $svc_ip."
   note "Beim Domain-Anbieter eintragen:  ${bold}*.$b${off}  →  A  →  ${bold}$svc_ip${off}"
   while confirm "Eingetragen – erneut prüfen? (nein = Dienste später einrichten)"; do
+    resolvectl flush-caches 2>/dev/null || true
     if dns_ok; then ok "DNS stimmt"; run_services=1; break; fi
     warn "Noch nicht sichtbar – DNS braucht manchmal einige Minuten."
   done

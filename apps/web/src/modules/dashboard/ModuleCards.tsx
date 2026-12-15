@@ -10,8 +10,8 @@ import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { startMeetingWith } from '../misc/Meetings';
 import { listAll } from '../projects/boards';
+import { useSharedLoad } from '../shared/ModuleOverview';
 import { Empty, LIMIT, Row, type LeadCard } from './OverviewCards';
-import type { TileKey } from './tiles';
 
 const money = (xs: CurrencyAmount[]) => (xs.length ? xs.map((x) => formatMoney(x.amount, x.currency)).join(' · ') : formatMoney(0));
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -22,88 +22,73 @@ function Loading<T>({ load, children }: { load: { value: T | null; status: strin
   return <>{children(load.value)}</>;
 }
 
-function Section({ title, count, testId, tone, children }: { title: string; count?: number; testId: string; tone?: 'danger'; children: ReactNode }) {
-  return (
-    <section className="min-w-0" data-testid={testId}>
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)] flex items-center gap-2">
-        {title}
-        {count !== undefined ? (
-          <span className={`tabular-nums normal-case tracking-normal ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
-            {count}
-          </span>
-        ) : null}
-      </h3>
-      {children}
-    </section>
-  );
-}
 const List = ({ children }: { children: ReactNode[] }) => <ul className="divide-y divide-[var(--separator)]">{children}</ul>;
 const apptTime = (a: Appointment, day: string, fmtDate: (d: string) => string) => (a.allDay ? (a.startDate < day ? 'ganztägig (läuft)' : 'ganztägig') : a.startDate === day ? `${a.startTime} Uhr` : `${fmtDate(a.startDate)} ${a.startTime}`);
 
 /* ------------------------------------------------------------------------------- Start: Heute */
-function TodayBody({ size }: { size: TileSize }) {
+/* Einheitlich (15.12.2026): jede Liste ist eine eigene Karte, einzeln aus-/einblendbar und verschiebbar */
+function TodayAppointmentsBody({ size }: { size: TileSize }) {
   const { api } = useApp();
-  const can = useCan();
-  const fmt = useFormat();
   const today = todayIso();
-  const load = useLoad(
-    async () => ({
-      appointments: can('tasks.read') ? await listAll(api.appointments, {}) : null,
-      tasks: can('tasks.read') ? await listAll(api.tasks, {}) : null,
-      tickets: can('tickets.read') ? await listAll(api.tickets, {}) : null,
-    }),
-    [api],
-  );
-  const n = LIMIT[size];
+  const load = useSharedLoad('dash-appointments', () => listAll(api.appointments, {}), [api]);
   return (
     <Loading load={load}>
-      {(v) => {
-        const appts = v.appointments ? appointmentsBetween(v.appointments, today, today) : [];
-        const due = v.tasks ? dueTaskBuckets(v.tasks, today) : null;
-        const tasks = due ? [...due.overdue, ...due.today] : [];
-        const tickets = v.tickets ? openTicketsByPriority(v.tickets) : [];
-        return (
-          <div className="grid gap-4 md:grid-cols-3">
-            {v.appointments ? (
-              <Section title="Termine heute" count={appts.length} testId="today-appointments">
-                {appts.length ? (
-                  <List>
-                    {appts.slice(0, n).map((a) => (
-                      <Row key={a.id} onOpen={() => navigate(href(`appointments/${a.id}`, 'projects'))} title={a.title} detail={a.location || undefined} right={a.allDay ? 'ganztägig' : a.startTime} />
-                    ))}
-                  </List>
-                ) : (
-                  <Empty>Heute keine Termine.</Empty>
-                )}
-              </Section>
-            ) : null}
-            {due ? (
-              <Section title="Fällige Aufgaben" count={tasks.length} testId="today-tasks" tone={due.overdue.length ? 'danger' : undefined}>
-                {tasks.length ? (
-                  <List>
-                    {tasks.slice(0, n).map((t) => (
-                      <Row key={t.id} onOpen={() => navigate(href(`tasks/${t.id}`, 'projects'))} title={t.title} detail={t.dueDate! < today ? `überfällig seit ${fmt.date(t.dueDate)}` : 'heute fällig'} danger={t.dueDate! < today} />
-                    ))}
-                  </List>
-                ) : (
-                  <Empty>Nichts fällig.</Empty>
-                )}
-              </Section>
-            ) : null}
-            {v.tickets ? (
-              <Section title="Offene Tickets" count={tickets.length} testId="today-tickets">
-                {tickets.length ? (
-                  <List>
-                    {tickets.slice(0, n).map((t) => (
-                      <Row key={t.id} onOpen={() => navigate(href(`tickets/${t.id}`, 'tickets'))} title={t.subject} detail={t.priority === 'urgent' ? 'dringend' : t.priority === 'high' ? 'hoch' : undefined} danger={t.priority === 'urgent'} right={fmt.date(t.createdAt.slice(0, 10))} />
-                    ))}
-                  </List>
-                ) : (
-                  <Empty>Keine offenen Tickets.</Empty>
-                )}
-              </Section>
-            ) : null}
-          </div>
+      {(all) => {
+        const appts = appointmentsBetween(all, today, today);
+        return appts.length ? (
+          <List>
+            {appts.slice(0, LIMIT[size]).map((a) => (
+              <Row key={a.id} onOpen={() => navigate(href(`appointments/${a.id}`, 'projects'))} title={a.title} detail={a.location || undefined} right={a.allDay ? 'ganztägig' : a.startTime} />
+            ))}
+          </List>
+        ) : (
+          <Empty>Heute keine Termine.</Empty>
+        );
+      }}
+    </Loading>
+  );
+}
+
+function TodayTasksBody({ size }: { size: TileSize }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const today = todayIso();
+  const load = useSharedLoad('dash-tasks', () => listAll(api.tasks, {}), [api]);
+  return (
+    <Loading load={load}>
+      {(all) => {
+        const due = dueTaskBuckets(all, today);
+        const tasks = [...due.overdue, ...due.today];
+        return tasks.length ? (
+          <List>
+            {tasks.slice(0, LIMIT[size]).map((t) => (
+              <Row key={t.id} onOpen={() => navigate(href(`tasks/${t.id}`, 'projects'))} title={t.title} detail={t.dueDate! < today ? `überfällig seit ${fmt.date(t.dueDate)}` : 'heute fällig'} danger={t.dueDate! < today} />
+            ))}
+          </List>
+        ) : (
+          <Empty>Nichts fällig.</Empty>
+        );
+      }}
+    </Loading>
+  );
+}
+
+function OpenTicketsBody({ size }: { size: TileSize }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const load = useSharedLoad('dash-tickets', () => listAll(api.tickets, {}), [api]);
+  return (
+    <Loading load={load}>
+      {(all) => {
+        const tickets = openTicketsByPriority(all);
+        return tickets.length ? (
+          <List>
+            {tickets.slice(0, LIMIT[size]).map((t) => (
+              <Row key={t.id} onOpen={() => navigate(href(`tickets/${t.id}`, 'tickets'))} title={t.subject} detail={t.priority === 'urgent' ? 'dringend' : t.priority === 'high' ? 'hoch' : undefined} danger={t.priority === 'urgent'} right={fmt.date(t.createdAt.slice(0, 10))} />
+            ))}
+          </List>
+        ) : (
+          <Empty>Keine offenen Tickets.</Empty>
         );
       }}
     </Loading>
@@ -111,76 +96,78 @@ function TodayBody({ size }: { size: TileSize }) {
 }
 
 /* ------------------------------------------------------------------------------- Business */
-function Figure({ label, count, amount, testId, tone, onOpen }: { label: string; count: number; amount: string; testId: string; tone?: 'danger'; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} className="text-left rounded-xl bg-[var(--default)]/60 hover:bg-[var(--default)] px-3 py-2.5 min-w-0" data-testid={testId}>
-      <span className="block text-xs text-[var(--muted)]">{label}</span>
-      <span className={`block text-2xl font-semibold tabular-nums ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
-        {count}
-      </span>
-      <span className="block text-sm tabular-nums text-[var(--muted)] truncate" data-testid={`${testId}-amount`}>
-        {amount}
-      </span>
-    </button>
-  );
+/** Finanz-Kennzahlen als kleine Kacheln wie die Bereichskacheln (Anzahl gross, Betrag darunter; Klick öffnet Zahlungen) */
+export interface SmallTileDef {
+  key: string;
+  label: string;
+  value: ReactNode;
+  hint: ReactNode;
+  tone?: 'danger';
+  onOpen: () => void;
 }
-
-function FinanceBody() {
+export function useFinanceTiles(): SmallTileDef[] {
   const { api } = useApp();
   const can = useCan();
   const today = todayIso();
-  const load = useLoad(async () => ({ receipts: await listAll(api.receipts, {}), tx: can('payments.read') ? await listAll(api.transactions, {}) : [] }), [api]);
+  const load = useSharedLoad('dash-finance', async () => ({ receipts: can('receipts.read') ? await listAll(api.receipts, {}) : [], tx: can('payments.read') ? await listAll(api.transactions, {}) : [] }), [api]);
+  if (!can('receipts.read')) return [];
+  const f = load.value ? businessFigures(load.value.receipts, load.value.tx, today) : null;
+  const toPayments = () => navigate(href('payments', 'business'));
+  const tiles: SmallTileDef[] = [
+    { key: 'fin-open', label: 'Offene Rechnungen', value: f ? f.open.count : '…', hint: f ? money(f.open.amount) : '', onOpen: toPayments },
+    { key: 'fin-overdue', label: 'Überfällige Rechnungen', value: f ? f.overdue.count : '…', hint: f ? money(f.overdue.amount) : '', tone: f && f.overdue.count ? 'danger' : undefined, onOpen: toPayments },
+  ];
+  if (can('payments.read')) tiles.push({ key: 'fin-unassigned', label: 'Nicht zugeordnete Zahlungen', value: f ? f.unassigned.count : '…', hint: f ? money(f.unassigned.amount) : '', onOpen: () => navigate(href('payments', 'business', { tab: 'transactions' })) });
+  return tiles;
+}
+
+function RevenueBody() {
+  const { api } = useApp();
+  const can = useCan();
+  const today = todayIso();
+  const load = useSharedLoad('dash-finance', async () => ({ receipts: can('receipts.read') ? await listAll(api.receipts, {}) : [], tx: can('payments.read') ? await listAll(api.transactions, {}) : [] }), [api]);
   const monthName = new Date(`${today}T12:00:00Z`).toLocaleDateString('de-CH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return (
     <Loading load={load}>
       {(v) => {
         const f = businessFigures(v.receipts, v.tx, today);
-        const toPayments = () => navigate(href('payments', 'business'));
         return (
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Figure label="Offene Rechnungen" count={f.open.count} amount={money(f.open.amount)} testId="fin-open" onOpen={toPayments} />
-              <Figure label="davon überfällig" count={f.overdue.count} amount={money(f.overdue.amount)} testId="fin-overdue" tone="danger" onOpen={toPayments} />
-              {can('payments.read') ? <Figure label="Nicht zugeordnete Zahlungen" count={f.unassigned.count} amount={money(f.unassigned.amount)} testId="fin-unassigned" onOpen={() => navigate(href('payments', 'business', { tab: 'transactions' }))} /> : null}
-            </div>
-            {/* Umsatz fakturiert und eingegangen nebeneinander */}
-            <table className="w-full text-sm" data-testid="fin-revenue">
-              <caption className="sr-only">Umsatz fakturiert und eingegangen</caption>
-              <thead>
-                <tr className="text-xs text-[var(--muted)]">
-                  <th scope="col" className="text-left font-medium py-1">
-                    Umsatz
+          <table className="w-full text-sm" data-testid="fin-revenue">
+            <caption className="sr-only">Umsatz fakturiert und eingegangen</caption>
+            <thead>
+              <tr className="text-xs text-[var(--muted)]">
+                <th scope="col" className="text-left font-medium py-1">
+                  Zeitraum
+                </th>
+                <th scope="col" className="text-right font-medium py-1">
+                  fakturiert
+                </th>
+                <th scope="col" className="text-right font-medium py-1">
+                  eingegangen
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--separator)]">
+              {(
+                [
+                  ['month', monthName, f.month],
+                  ['year', `Jahr ${today.slice(0, 4)}`, f.year],
+                ] as const
+              ).map(([k, label, p]) => (
+                <tr key={k}>
+                  <th scope="row" className="text-left font-normal py-1.5">
+                    {label}
                   </th>
-                  <th scope="col" className="text-right font-medium py-1">
-                    fakturiert
-                  </th>
-                  <th scope="col" className="text-right font-medium py-1">
-                    eingegangen
-                  </th>
+                  <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-invoiced`}>
+                    {money(p.invoiced)}
+                  </td>
+                  <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-received`}>
+                    {money(p.received)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--separator)]">
-                {(
-                  [
-                    ['month', monthName, f.month],
-                    ['year', `Jahr ${today.slice(0, 4)}`, f.year],
-                  ] as const
-                ).map(([k, label, p]) => (
-                  <tr key={k}>
-                    <th scope="row" className="text-left font-normal py-1.5">
-                      {label}
-                    </th>
-                    <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-invoiced`}>
-                      {money(p.invoiced)}
-                    </td>
-                    <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-received`}>
-                      {money(p.received)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         );
       }}
     </Loading>
@@ -222,26 +209,20 @@ function LentInventoryBody({ size }: { size: TileSize }) {
 }
 
 /* ------------------------------------------------------------------------------- Projekte */
-function DueTasksBody({ size }: { size: TileSize }) {
+function DueTasksList({ size, which }: { size: TileSize; which: 'overdue' | 'week' }) {
   const { api } = useApp();
   const fmt = useFormat();
   const today = todayIso();
-  const load = useLoad(() => listAll(api.tasks, {}), [api]);
-  const n = LIMIT[size];
+  const load = useSharedLoad('dash-tasks', () => listAll(api.tasks, {}), [api]);
   const row = (t: Task) => <Row key={t.id} onOpen={() => navigate(href(`tasks/${t.id}`, 'projects'))} title={t.title} detail={t.isMilestone ? 'Meilenstein' : undefined} right={t.dueDate === today ? 'heute' : fmt.date(t.dueDate)} danger={t.dueDate! < today} />;
   return (
     <Loading load={load}>
       {(tasks) => {
         const b = dueTaskBuckets(tasks, today);
-        const week = [...b.today, ...b.week];
+        const list = which === 'overdue' ? b.overdue : [...b.today, ...b.week];
         return (
-          <div className="grid gap-4 md:grid-cols-2">
-            <Section title="Überfällig" count={b.overdue.length} testId="due-overdue" tone="danger">
-              {b.overdue.length ? <List>{b.overdue.slice(0, n).map(row)}</List> : <Empty>Nichts überfällig.</Empty>}
-            </Section>
-            <Section title="Diese Woche fällig" count={week.length} testId="due-week">
-              {week.length ? <List>{week.slice(0, n).map(row)}</List> : <Empty>Diese Woche ist nichts mehr fällig.</Empty>}
-            </Section>
+          <div data-testid={which === 'overdue' ? 'due-overdue' : 'due-week'}>
+            {list.length ? <List>{list.slice(0, LIMIT[size]).map(row)}</List> : <Empty>{which === 'overdue' ? 'Nichts überfällig.' : 'Diese Woche ist nichts mehr fällig.'}</Empty>}
           </div>
         );
       }}
@@ -272,13 +253,19 @@ function ProjectDeadlinesBody({ size }: { size: TileSize }) {
 }
 
 /* ------------------------------------------------------------------------------- Meeting */
-function MeetingAgendaBody({ size }: { size: TileSize }) {
+function useMeetingAgenda() {
+  const { api } = useApp();
+  const can = useCan();
+  return useSharedLoad('dash-meeting', async () => ({ appointments: can('tasks.read') ? await listAll(api.appointments, {}) : [], meetings: await api.meetings.list() }), [api]);
+}
+
+function MeetingTodayBody({ size }: { size: TileSize }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const today = todayIso();
   const [busy, setBusy] = useState(false);
-  const load = useLoad(async () => ({ appointments: can('tasks.read') ? await listAll(api.appointments, {}) : [], meetings: await api.meetings.list() }), [api]);
+  const load = useMeetingAgenda();
   const start = async () => {
     setBusy(true);
     try {
@@ -296,51 +283,39 @@ function MeetingAgendaBody({ size }: { size: TileSize }) {
       <Loading load={load}>
         {(v) => {
           const running = v.meetings.filter((m) => m.state === 'running');
-          const appts = appointmentsBetween(v.appointments, today, addDays(today, 7));
-          const todays = appts.filter((a) => a.startDate <= today);
-          const next = appts.filter((a) => a.startDate > today);
-          // geplante Konferenzen ohne Termin (mit Termin erscheinen sie dort)
-          const linked = new Set(v.appointments.map((a) => a.meetingId).filter(Boolean));
-          const planned = v.meetings.filter((m) => m.state === 'planned' && !linked.has(m.id) && m.plannedAt && m.plannedAt.slice(0, 10) >= today).sort((a, b) => a.plannedAt!.localeCompare(b.plannedAt!));
-          const apptRow = (a: Appointment) => (
-            <Row
-              key={a.id}
-              onOpen={() => navigate(a.meetingId ? href(`meetings/${a.meetingId}`, 'meeting') : href(`appointments/${a.id}`, 'projects'))}
-              title={a.title}
-              detail={[apptTime(a, today, fmt.date), a.meetingId ? 'Meeting' : a.location].filter(Boolean).join(' · ')}
-            />
-          );
-          return (
-            <div className="space-y-3">
-              {running.length ? (
-                <Section title="Läuft gerade" testId="meeting-running">
-                  <List>
-                    {running.map((m) => (
-                      <Row key={m.id} onOpen={() => navigate(href('meeting-call', 'meeting', { id: m.id }))} title={m.title} detail="Beitreten" />
-                    ))}
-                  </List>
-                </Section>
-              ) : null}
-              <Section title="Heute" count={todays.length} testId="meeting-today">
-                {todays.length ? <List>{todays.slice(0, LIMIT[size]).map(apptRow)}</List> : <Empty>Heute keine Termine.</Empty>}
-              </Section>
-              <Section title="Nächste 7 Tage" count={next.length + planned.length} testId="meeting-next">
-                {next.length || planned.length ? (
-                  <List>
-                    {[
-                      ...next.slice(0, LIMIT[size]).map(apptRow),
-                      ...planned.slice(0, LIMIT[size]).map((m) => <Row key={m.id} onOpen={() => navigate(href(`meetings/${m.id}`, 'meeting'))} title={m.title} detail={`${MEETING_STATE_TEXT.planned} · Meeting`} right={fmt.dateTime(m.plannedAt!)} />),
-                    ]}
-                  </List>
-                ) : (
-                  <Empty>Keine weiteren Termine.</Empty>
-                )}
-              </Section>
-            </div>
-          );
+          const todays = appointmentsBetween(v.appointments, today, today);
+          const rows = [
+            ...running.map((m) => <Row key={m.id} onOpen={() => navigate(href('meeting-call', 'meeting', { id: m.id }))} title={m.title} detail="Läuft gerade · Beitreten" />),
+            ...todays.slice(0, LIMIT[size]).map((a) => (
+              <Row key={a.id} onOpen={() => navigate(a.meetingId ? href(`meetings/${a.meetingId}`, 'meeting') : href(`appointments/${a.id}`, 'projects'))} title={a.title} detail={[apptTime(a, today, fmt.date), a.meetingId ? 'Meeting' : a.location].filter(Boolean).join(' · ')} />
+            )),
+          ];
+          return <div data-testid="meeting-today">{rows.length ? <List>{rows}</List> : <Empty>Heute keine Termine.</Empty>}</div>;
         }}
       </Loading>
     </div>
+  );
+}
+
+function MeetingNextBody({ size }: { size: TileSize }) {
+  const fmt = useFormat();
+  const today = todayIso();
+  const load = useMeetingAgenda();
+  return (
+    <Loading load={load}>
+      {(v) => {
+        const next = appointmentsBetween(v.appointments, today, addDays(today, 7)).filter((a) => a.startDate > today);
+        const linked = new Set(v.appointments.map((a) => a.meetingId).filter(Boolean));
+        const planned = v.meetings.filter((m) => m.state === 'planned' && !linked.has(m.id) && m.plannedAt && m.plannedAt.slice(0, 10) >= today).sort((a, b) => a.plannedAt!.localeCompare(b.plannedAt!));
+        const rows = [
+          ...next.slice(0, LIMIT[size]).map((a) => (
+            <Row key={a.id} onOpen={() => navigate(a.meetingId ? href(`meetings/${a.meetingId}`, 'meeting') : href(`appointments/${a.id}`, 'projects'))} title={a.title} detail={[apptTime(a, today, fmt.date), a.meetingId ? 'Meeting' : a.location].filter(Boolean).join(' · ')} />
+          )),
+          ...planned.slice(0, LIMIT[size]).map((m) => <Row key={m.id} onOpen={() => navigate(href(`meetings/${m.id}`, 'meeting'))} title={m.title} detail={`${MEETING_STATE_TEXT.planned} · Meeting`} right={fmt.dateTime(m.plannedAt!)} />),
+        ];
+        return <div data-testid="meeting-next">{rows.length ? <List>{rows}</List> : <Empty>Keine weiteren Termine.</Empty>}</div>;
+      }}
+    </Loading>
   );
 }
 
@@ -457,17 +432,20 @@ function LastBackupBody() {
   );
 }
 
-/** Modulkarten mit Leserecht; `top` = über den Zählerkacheln (Start: Heute, Business: Finanzen, Projekte: Anstehende Aufgaben). */
-export const TOP_CARDS: readonly TileKey[] = ['today', 'finance', 'dueTasks'];
+/** Modulkarten mit Leserecht – je Karte genau ein Inhalt (einheitlich, 15.12.2026) */
 export function useModuleCards(): LeadCard[] {
   const can = useCan();
   const cards: (LeadCard & { need: boolean })[] = [
-    { key: 'today', title: 'Heute', icon: CalendarDays, hint: 'Termine, fällige Aufgaben und offene Tickets', need: can('tasks.read') || can('tickets.read'), render: (s) => <TodayBody size={s} /> },
-    { key: 'finance', title: 'Finanzen', icon: Wallet, hint: 'Offene Rechnungen, Umsatz und Zahlungseingänge', need: can('receipts.read'), render: () => <FinanceBody /> },
+    { key: 'todayAppointments', title: 'Termine heute', icon: CalendarDays, need: can('tasks.read'), render: (s) => <TodayAppointmentsBody size={s} /> },
+    { key: 'todayTasks', title: 'Fällige Aufgaben', icon: ListChecks, hint: 'Überfällig und heute fällig', need: can('tasks.read'), render: (s) => <TodayTasksBody size={s} /> },
+    { key: 'openTickets', title: 'Offene Tickets', icon: MessagesSquare, need: can('tickets.read'), render: (s) => <OpenTicketsBody size={s} /> },
+    { key: 'revenue', title: 'Umsatz', icon: Wallet, hint: 'Fakturiert und eingegangen', need: can('receipts.read'), render: () => <RevenueBody /> },
     { key: 'lentInventory', title: 'Verliehenes Inventar', icon: Globe, need: can('inventory.read'), render: (s) => <LentInventoryBody size={s} /> },
-    { key: 'dueTasks', title: 'Anstehende Aufgaben', icon: ListChecks, hint: 'Überfällig und diese Woche fällig', need: can('tasks.read'), render: (s) => <DueTasksBody size={s} /> },
+    { key: 'overdueTasks', title: 'Überfällige Aufgaben', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="overdue" /> },
+    { key: 'weekTasks', title: 'Diese Woche fällig', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="week" /> },
     { key: 'projectDeadlines', title: 'Nächste Projektfälligkeiten', icon: FolderKanban, need: can('projects.read'), render: (s) => <ProjectDeadlinesBody size={s} /> },
-    { key: 'meetingAgenda', title: 'Heute und demnächst', icon: Video, hint: 'Termine heute und in den nächsten 7 Tagen', need: can('contacts.read'), render: (s) => <MeetingAgendaBody size={s} /> },
+    { key: 'meetingToday', title: 'Heute', icon: Video, hint: 'Laufende Meetings und Termine heute', need: can('contacts.read'), render: (s) => <MeetingTodayBody size={s} /> },
+    { key: 'meetingNext', title: 'Nächste 7 Tage', icon: CalendarDays, hint: 'Termine und geplante Meetings', need: can('contacts.read'), render: (s) => <MeetingNextBody size={s} /> },
     { key: 'recentCalls', title: 'Letzte Gespräche', icon: MessagesSquare, need: can('contacts.read'), render: (s) => <RecentCallsBody size={s} /> },
     { key: 'monitoring', title: 'Überwachungswarnungen', icon: AlertTriangle, hint: 'Server, Instanzen und Alarme', need: can('servers.read') || can('instances.read'), render: (s) => <MonitoringBody size={s} /> },
     { key: 'lastBackup', title: 'Letzte Sicherung', icon: Archive, need: can('backup.read'), render: () => <LastBackupBody /> },

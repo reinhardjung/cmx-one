@@ -62,11 +62,11 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { startMeetingWith } from '../misc/Meetings';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
-import { moduleByKey, type ModuleDef } from '../../app/nav';
+import { moduleByKey, openMailCompose, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { contactEvents } from '../contacts/ContactDashboard';
 import { listAll } from '../projects/boards';
-import { useModuleCards } from './ModuleCards';
+import { useFinanceTiles, useModuleCards } from './ModuleCards';
 import { OverviewCards } from './OverviewCards';
 import { areaOf, GENERAL_EXTRA_TILES, START_TABS, type StartTab } from './registry';
 
@@ -351,7 +351,7 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
         >
           {attention.length ? (
             <div className="grid divide-y divide-[var(--border)]">
-              {attention.slice(0, 5).map(({ row, area, kind, ram, disk }) => (
+              {attention.slice(0, 6).map(({ row, area, kind, ram, disk }) => (
                 <button key={`${area}-${row.id}`} type="button" className="flex items-center gap-[11px] py-3 text-left hover:bg-[var(--default)] rounded-md" onClick={() => go(`${area}/${row.id}`, 'server')} data-testid="attention-item">
                   <span className={`inline-flex size-[31px] items-center justify-center rounded-lg ${TONE_CLS[row.status === 'error' ? 'danger' : 'warning']}`} aria-hidden>
                     <CircleAlert size={18} />
@@ -421,7 +421,7 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
       {open.length ? (
         <Panel id="ongoing-projects" title="Laufende Projekte" description="Fortschritt und nächste Schritte." onTitlePress={() => go('projects', 'projects')} className="mb-5">
           <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]">
-            {open.slice(0, 4).map((p) => (
+            {open.slice(0, 6).map((p) => (
               <DashTile key={p.id} id={`project-${p.id}`} label={p.name} transient>
                 <article className="p-[15px] border border-[var(--border)] rounded-[9px] min-w-0">
                   <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 mb-[22px] pr-8">
@@ -604,7 +604,7 @@ function ContactDetails({ c }: { c: Contact | null; fallback?: string }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--muted)] min-w-0">
       {email ? (
-        <a className="inline-flex items-center gap-1 hover:text-[var(--accent)] truncate" href={`mailto:${email}`}>
+        <a className="inline-flex items-center gap-1 hover:text-[var(--accent)] truncate" href={`mailto:${email}`} onClick={(e) => (e.preventDefault(), openMailCompose(email))}>
           <Mail size={12} aria-hidden />
           {email}
         </a>
@@ -869,9 +869,9 @@ function ExtraPanels({ keys }: { keys: string[] }) {
   const cards = useModuleCards().filter((c) => keys.includes(c.key));
   if (!cards.length) return null;
   return (
-    <div className="grid gap-5 lg:grid-cols-2 mb-5">
+    <div className="grid gap-5 grid-cols-[repeat(auto-fit,minmax(340px,1fr))] mb-5">
       {cards.map((c) => (
-        <DashTile key={c.key} id={c.key} label={c.title} className={c.key === 'today' || c.key === 'finance' || c.key === 'dueTasks' ? 'lg:col-span-2' : ''}>
+        <DashTile key={c.key} id={c.key} label={c.title}>
           <section className="cmx-card p-5 min-w-0 h-full" aria-label={c.title} data-testid={`tile-${c.key}`}>
             <header className="mb-[18px] pr-8">
               <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{c.title}</h2>
@@ -888,7 +888,7 @@ function ExtraPanels({ keys }: { keys: string[] }) {
 /** Altversion Portal (8.3): Nächste Termine, Jahrestage, Aktuelle Kontakte, Neue E-Mails, Lieblinks, Letzte Belege, Offene Rechnungen */
 function PortalCards({ scope }: { scope: string }) {
   const cfg = useDashboardConfig();
-  const keys = GENERAL_EXTRA_TILES.map(([k]) => k).filter((k) => k !== 'today');
+  const keys = GENERAL_EXTRA_TILES.map(([k]) => k).filter((k) => !['todayAppointments', 'todayTasks', 'openTickets'].includes(k));
   const visible = new Set(keys.filter((k) => cfg.visible(`${scope}:${k}`)));
   if (!visible.size) return null;
   return <OverviewCards visible={visible} onRemove={(k) => void cfg.setVisible([`${scope}:${k}`], false)} />;
@@ -967,7 +967,7 @@ function TabbedDashboard({ mod, tabs, general }: { mod: ModuleDef; tabs: StartTa
 function AreaCards({ mod }: { mod: ModuleDef }) {
   const { api } = useApp();
   const can = useCan();
-  const areas = mod.items.map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard' && i.area !== 'websites');
+  const areas = mod.items.filter((i) => !i.external).map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard' && i.area !== 'websites');
   const svc: Record<string, [string, Svc<unknown>] | undefined> = {
     contacts: ['contacts', api.contacts],
     articles: ['articles', api.articles],
@@ -1022,6 +1022,60 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
   );
 }
 
+/** Finanz-Kennzahlen im Business-Dashboard: kleine Kacheln wie die Bereichskacheln (eine Zahl je Kachel) */
+function FinanceTiles({ mod }: { mod: ModuleDef }) {
+  const tiles = useFinanceTiles();
+  if (!tiles.length) return null;
+  return (
+    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="finance-tiles">
+      {tiles.map((t) => (
+        <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
+          <DashTile id="summary" label={t.label}>
+            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={t.onOpen} data-testid={t.key}>
+              <strong className="text-sm font-semibold pr-6">{t.label}</strong>
+              <b className={`text-[32px] leading-[1.1] tabular-nums ${t.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={`${t.key}-count`}>
+                {t.value}
+              </b>
+              <small className="text-xs text-[var(--muted)] tabular-nums" data-testid={`${t.key}-amount`}>
+                {t.hint}
+              </small>
+            </button>
+          </DashTile>
+        </DashboardScope>
+      ))}
+    </div>
+  );
+}
+
+/** Backup-Dashboard: kleine Kacheln wie überall (Speicher, Letzte Sicherung, Sicherungen, Sicherungsdienst); Klick öffnet die Sicherungen */
+function BackupTiles({ mod }: { mod: ModuleDef }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const { value } = useLoad(() => api.backup.overview(), [api]);
+  const workerOk = value?.workerSeenAt ? Date.now() - new Date(value.workerSeenAt).getTime() < 120_000 : false;
+  const tiles: { key: string; label: string; value: ReactNode; hint: ReactNode }[] = [
+    { key: 'storage', label: 'Speicher', value: value ? (value.configured ? 'Verbunden' : 'Offen') : '…', hint: value?.repository || 'Noch nicht eingerichtet' },
+    { key: 'last', label: 'Letzte Sicherung', value: value?.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : value ? 'keine' : '…', hint: `Zeitplan: ${value?.schedule ?? 'aus'}` },
+    { key: 'snapshots', label: 'Sicherungen', value: value ? value.snapshots.length : '…', hint: 'gespeicherte Stände' },
+    { key: 'worker', label: 'Sicherungsdienst', value: value ? (workerOk ? 'Läuft' : 'Aus') : '…', hint: workerOk ? 'meldet sich regelmässig' : 'nicht aktiv' },
+  ];
+  return (
+    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="dashboard-tiles">
+      {tiles.map((t) => (
+        <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
+          <DashTile id="summary" label={t.label}>
+            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href('backup', mod.key))} data-testid={`tile-backup-${t.key}`}>
+              <strong className="text-sm font-semibold pr-6">{t.label}</strong>
+              <b className="text-[32px] leading-[1.1] tabular-nums">{t.value}</b>
+              <small className="text-xs text-[var(--muted)]">{t.hint}</small>
+            </button>
+          </DashTile>
+        </DashboardScope>
+      ))}
+    </div>
+  );
+}
+
 /** Bereiche mit eigener Neu-Ansicht (#/<pfad>/new) – Auswahl hinter „+“ auf dem Dashboard */
 const NEW_PATHS = new Set(['appointments', 'articles', 'contacts', 'instances', 'inventory', 'meetings', 'projects', 'receipts', 'servers', 'tasks', 'tickets']);
 
@@ -1033,7 +1087,7 @@ export function Dashboard() {
   const mod = moduleByKey(route.params.get('module'));
   const description = mod.key === 'start' ? 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' : `Dein Überblick für ${mod.label}.`;
   const hidden = !cfg.visible(mod.key);
-  const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['today'] : []), [mod.key]);
+  const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['todayAppointments', 'todayTasks', 'openTickets'] : []), [mod.key]);
   return (
     <div data-testid="page-dashboard">
       <PageHeader
@@ -1084,10 +1138,15 @@ export function Dashboard() {
             )}
           />
         ) : (
-          <>
-            <AreaCards mod={mod} />
-            <ExtraPanels keys={mod.key === 'business' ? ['finance', 'lentInventory'] : mod.key === 'projects' ? ['dueTasks', 'projectDeadlines'] : mod.key === 'meeting' ? ['meetingAgenda', 'recentCalls'] : mod.key === 'backup' ? ['lastBackup'] : []} />
-          </>
+          mod.key === 'backup' ? (
+            <BackupTiles mod={mod} />
+          ) : (
+            <>
+              <AreaCards mod={mod} />
+              {mod.key === 'business' ? <FinanceTiles mod={mod} /> : null}
+              <ExtraPanels keys={mod.key === 'business' ? ['revenue', 'lentInventory'] : mod.key === 'projects' ? ['overdueTasks', 'weekTasks', 'projectDeadlines'] : mod.key === 'meeting' ? ['meetingToday', 'meetingNext', 'recentCalls'] : []} />
+            </>
+          )
         )}
       </DashboardScope>
     </div>

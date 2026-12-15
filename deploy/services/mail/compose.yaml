@@ -53,6 +53,12 @@ services:
       retries: 3
       start_period: 20s
     networks: [internal]
+  # Postfach je CMX-Benutzer: die App legt es bei der ersten Anmeldung über die Verwaltung von Stalwart an
+  # (Zugang von stalwart.py setup geschrieben; leer = noch nicht eingerichtet, dann nichts anlegen)
+  app:
+    environment:
+      CMX_MAIL_PROVISION_FILE: /run/secrets/stalwart_provision
+    secrets: [stalwart_provision]
   web:
     environment:
       CMX_MAIL_HOST: ${CMX_MAIL_HOST:-mail.invalid}
@@ -60,6 +66,8 @@ services:
       CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
     volumes:
       - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
+secrets:
+  stalwart_provision: { file: ./secrets/stalwart_provision.json }
 volumes:
   stalwart_etc:
   stalwart_store:

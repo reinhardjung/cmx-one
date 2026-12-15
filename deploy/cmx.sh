@@ -3,7 +3,8 @@
 #   init              Secrets erzeugen (DB-Passwort, Instanzschlüssel), .env aus Vorlage anlegen
 #   up                Abbilder bauen und starten (Migrationen laufen beim Start der App);
 #                     im Release-Betrieb (CMX_REGISTRY + CMX_VERSION) fertige Abbilder laden statt bauen
-#   update <version>  (Release-Betrieb) Sicherung, neue Version laden und starten; bei Fehler zurück
+#   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
+#                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
 #   doctor            Installation prüfen (DNS, HTTPS, Container, Dienste) mit konkreten Hinweisen, ändert nichts
@@ -58,6 +59,8 @@ compose() {
   local svc
   for svc in ${CMX_SERVICES:-}; do
     [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
+    # Mail: Platzhalter für den Zugang der automatischen Postfächer (von stalwart.py setup gefüllt)
+    if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
   done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
@@ -112,6 +115,22 @@ fetch_deploy() {
   fi
 }
 
+# IPv4 eines Namens frisch vom zuständigen Nameserver der Domain (an jedem Zwischenspeicher vorbei: lokaler Resolver,
+# 1.1.1.1 usw. halten alte Einträge bis zum Ablauf der TTL). Rückfall: 1.1.1.1, dann der lokale Resolver.
+dns_a() {
+  local n="$1" z="$1" ns="" ip=""
+  if command -v dig >/dev/null; then
+    while [[ "$z" == *.* && -z "$ns" ]]; do
+      ns="$(dig +time=3 +tries=1 +noall +answer NS "$z" @1.1.1.1 2>/dev/null | awk '$4 == "NS" {print $5; exit}' || true)"
+      [[ -n "$ns" ]] || z="${z#*.}"
+    done
+    # zuständiger Nameserver; folgt einem CNAME, falls nötig, über 1.1.1.1
+    [[ -n "$ns" ]] && ip="$(dig +time=3 +tries=1 +short A "$n" @"${ns%.}" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+    [[ -n "$ip" ]] || ip="$(dig +time=3 +tries=1 +short A "$n" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+  fi
+  [[ -n "$ip" ]] || ip="$(getent ahostsv4 "$n" | awk 'NR==1 {print $1}' || true)"
+  echo "$ip"
+}
 load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
   # Permissions-Policy für den eingebetteten MiroTalk-Raum: Ursprung als Zeichenkette ("https://meet…")
@@ -191,15 +210,57 @@ case "${1:-}" in
     [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Version: $new (erwartet z. B. 1.2.0)" >&2; exit 1; }
     old="$CMX_VERSION"
     [[ "$new" != "$old" ]] || { echo "Version $new läuft bereits."; exit 0; }
-    # 1. neue Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
+    # Zurück auf eine ältere Version: nur nach ausdrücklicher Wahl. Neuere Versionen haben die Datenbank erweitert; die
+    # ältere kennt diese Erweiterungen nicht. Entweder nur das Programm zurück (Daten bleiben) oder Programm und Daten
+    # auf eine Sicherung, die unter dieser älteren Version entstanden ist (Änderungen seither gehen verloren).
+    # Ohne Rückfrage: CMX_YES=1 (nur Programm) bzw. CMX_YES=1 CMX_DOWNGRADE_DATA=1 (mit Daten).
+    data_bak=''
+    if [[ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | head -1)" == "$new" ]]; then
+      found=''
+      for f in $(ls -1t "${CMX_BACKUP_DIR:-./backups}"/cmx-*.tar.gz 2>/dev/null); do
+        [[ "$(tar -xzOf "$f" ./VERSION 2>/dev/null)" == "$new" ]] && { found="$f"; break; }
+      done
+      echo "Zurück von Version $old auf die ältere Version $new."
+      echo "  [1] Nur das Programm zurück – alle Daten bleiben. Meist problemlos; was neuere Versionen an der"
+      echo "      Datenbank ergänzt haben, kennt $new nicht (diese Felder bleiben unbenutzt)."
+      if [[ -n "$found" ]]; then
+        echo "  [2] Programm UND Daten zurück auf die Sicherung von Version $new: $(basename "$found")"
+        echo "      Alles, was seither in CMX One erfasst wurde, geht verloren."
+      else
+        echo "  [2] (nicht möglich: keine Sicherung von Version $new in ${CMX_BACKUP_DIR:-./backups})"
+      fi
+      echo "  [q] Abbrechen"
+      if [[ "${CMX_YES:-0}" == "1" ]]; then choice=1; [[ "${CMX_DOWNGRADE_DATA:-0}" == "1" ]] && choice=2
+      elif [[ -r /dev/tty ]]; then read -rp "Auswahl (1/2/q): " choice </dev/tty
+      else echo "Keine Eingabe möglich – mit CMX_YES=1 (nur Programm) bzw. CMX_YES=1 CMX_DOWNGRADE_DATA=1 aufrufen." >&2; exit 1; fi
+      case "$choice" in
+        1) ;;
+        2) [[ -n "$found" ]] || { echo "Keine Sicherung von Version $new vorhanden – abgebrochen, nichts verändert." >&2; exit 1; }
+           data_bak="$found"; [[ "$data_bak" = /* ]] || data_bak="$PWD/${data_bak#./}" ;;
+        *) echo "Abgebrochen, nichts verändert."; exit 0 ;;
+      esac
+    fi
+    # 1. Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
     imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
-    for i in "${imgs[@]}"; do docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – Update abgebrochen, nichts verändert." >&2; exit 1; }; done
-    # 2. Sicherung des laufenden Stands
+    echo "1/4 Abbilder von Version $new laden …"
+    for i in "${imgs[@]}"; do docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
+    # 2. Sicherung des laufenden Stands (inkl. Export der Zusatzdienste, dauert einige Minuten)
+    echo "2/4 Sicherung von Version $old (einige Minuten) …"
     bak="$(bash "$PWD/cmx.sh" backup | sed -n 's/^Sicherung: \(.*\) (.*)$/\1/p')"
-    [[ -n "$bak" && -f "$bak" ]] || { echo "Sicherung fehlgeschlagen – Update abgebrochen, nichts verändert." >&2; exit 1; }
+    [[ -n "$bak" && -f "$bak" ]] || { echo "Sicherung fehlgeschlagen – abgebrochen, nichts verändert." >&2; exit 1; }
     [[ "$bak" = /* ]] || bak="$PWD/${bak#./}"
-    # 3. Betriebsdateien und Version umstellen, dann mit dem neuen cmx.sh weitermachen
-    fetch_deploy "$new" || { echo "Update abgebrochen, Version $old läuft weiter." >&2; exit 1; }
+    echo "    $bak"
+    # 2b. mit Daten zurück: Daten der älteren Sicherung einspielen, App bleibt aus bis die ältere Version startet
+    #     (die neuere App würde sonst ihre Datenbank-Erweiterungen sofort wieder anwenden)
+    if [[ -n "$data_bak" ]]; then
+      echo "    Daten aus $(basename "$data_bak") einspielen …"
+      CMX_YES=1 CMX_RESTORE_NO_START=1 bash "$PWD/cmx.sh" restore "$data_bak" \
+        || { echo "Einspielen fehlgeschlagen – Stand von $old zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
+    fi
+    # 3. Betriebsdateien und Version umstellen, dann mit dem cmx.sh der Zielversion weitermachen
+    echo "3/4 Betriebsdateien von Version $new …"
+    fetch_deploy "$new" || { echo "Abgebrochen, Version $old läuft weiter." >&2; [[ -n "$data_bak" ]] && echo "Daten wurden schon ersetzt – zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
+    echo "4/4 Version $new starten …"
     set_env CMX_VERSION "$new"
     exec bash "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
     ;;
@@ -253,17 +314,19 @@ case "${1:-}" in
     hosts="one login"
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
     for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git) hosts+=" $sv";; mail) hosts+=" mail webmail";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
-    dns_missing=0
+    dns_missing=0; https_bad=0
     for h in $hosts; do
-      a="$(getent ahostsv4 "$h.$base" | awk 'NR==1{print $1}')"
+      a="$(dns_a "$h.$base")"
       if [[ "$a" != "$ip" ]]; then fail "$h.$base zeigt ${a:-nirgends hin} (erwartet $ip)"; dns_missing=1; continue; fi
-      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$h.$base/" || true)"
-      if [[ "$code" =~ ^(2|3|401|403) ]]; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; fi
+      # direkt gegen diesen Server (kein veralteter DNS-Zwischenspeicher); Zertifikat wird dabei voll geprüft
+      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$h.$base:443:$ip" "https://$h.$base/" || true)"
+      if [[ "$code" =~ ^(2|3|401|403) ]]; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; https_bad=1; fi
     done
     if [[ -z "${CMX_SERVICES:-}" ]]; then
-      for h in uptime git meet; do a="$(getent ahostsv4 "$h.$base" | awk 'NR==1{print $1}')"; [[ "$a" == "$ip" ]] || { fail "$h.$base zeigt ${a:-nirgends hin} (für die Zusatzdienste nötig)"; dns_missing=1; }; done
+      for h in uptime git meet; do a="$(dns_a "$h.$base")"; [[ "$a" == "$ip" ]] || { fail "$h.$base zeigt ${a:-nirgends hin} (für die Zusatzdienste nötig)"; dns_missing=1; }; done
     fi
     ((dns_missing)) && hint "Beim Domain-Anbieter eintragen: *.$base → A → $ip"
+    ((https_bad && !dns_missing)) && hint "DNS stimmt, Zertifikat fehlt noch: sudo $PWD/cmx.sh compose restart web, 2 Minuten warten, dann erneut doctor"
     echo; echo "Dienste eingerichtet"
     if [[ -z "${CMX_SERVICES:-}" ]]; then fail "Zusatzdienste noch nie eingerichtet"; hint "cd $PWD && sudo services/setup.sh"; fi
     chk() { if [[ -s "secrets/$2" ]]; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }
@@ -325,8 +388,10 @@ case "${1:-}" in
     file="${2:?Sicherungsdatei angeben}"
     [[ "$file" = /* ]] || file="$OLDPWD/$file"
     [[ -f "$file" ]] || { echo "Datei nicht gefunden: $file" >&2; exit 1; }
-    read -rp "Datenbank und Dateiablage werden mit '$file' überschrieben. Fortfahren? (ja/nein) " ok
-    [[ "$ok" == "ja" ]] || exit 1
+    if [[ "${CMX_YES:-0}" != "1" ]]; then
+      read -rp "Datenbank und Dateiablage werden mit '$file' überschrieben. Fortfahren? (ja/nein) " ok
+      [[ "$ok" == "ja" ]] || exit 1
+    fi
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
     tar -C "$tmp" -xzf "$file"
@@ -346,7 +411,8 @@ case "${1:-}" in
     fi
     # Zusatzdienste (deploy/services) aus dem mitgesicherten Export
     if [[ -f "$tmp/services/SHA256SUMS" && -x services/export.sh ]]; then services/export.sh restore "$tmp/services"; fi
-    compose start app
+    # CMX_RESTORE_NO_START=1: App bleibt aus (update auf eine ältere Version startet danach deren App)
+    [[ "${CMX_RESTORE_NO_START:-0}" == "1" ]] || compose start app
     echo "Wiederhergestellt aus $file"
     ;;
   kopia-runs)
@@ -544,7 +610,7 @@ PY
     echo "  CMX_AI_MODEL_DIGEST=$digest"
     ;;
   *)
-    sed -n '2,21p' "$0"
+    sed -n '2,22p' "$0"
     exit 1
     ;;
 esac

@@ -109,7 +109,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   }, [api, key]);
 
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
-  const events = data ? contactEvents(data.contacts, today).slice(0, 8) : [];
+  const events = data ? contactEvents(data.contacts, today).slice(0, 6) : [];
   const name = (id: string | null) => data?.contacts.find((c) => c.id === id);
   const state = (loading: string, empty: string, n: number) => (error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null);
   const scopeText = selected.length ? `${selected.length} markierte Kontakte` : Object.keys(filters).length ? 'Gefilterte Kontakte' : 'Alle Kontakte';

@@ -1,5 +1,5 @@
 import { formatDuration, GRANT_RANK, type GrantLevel, type StatusLookupType, type Priority, type Project, type ProjectInput, type ProjectStatus, type RecordMeta, type Task, type TaskInput, type TaskStatus, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
-import { BarChart3, DateField, Inbox,
+import { DateField, Inbox, PercentField,
   Checkbox,
   Diamond,
   GitBranch,
@@ -38,6 +38,7 @@ import { BarChart3, DateField, Inbox,
   SwitchField,
   type ColumnDef,
   type Tone,
+  Users,
 } from '@cmx/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups, useUserName } from '../../app/context';
@@ -45,7 +46,7 @@ import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactCard, ContactField, LookupField, ParticipantsBox, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
+import { ContactCard, ContactField, LookupField, ParticipantsField, ProjectField, useContactOptions, useProjects, UserField } from '../shared/fields';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard, type TimelineEvent } from '../shared/Comments';
@@ -56,7 +57,7 @@ import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
 import { TimeEntriesCard } from './TimeTracking';
-import { MetricLine, useModuleOverview } from '../shared/ModuleOverview';
+import { statTile, useModuleOverview } from '../shared/ModuleOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
 const rankOf = (l: GrantLevel | undefined) => (l ? GRANT_RANK[l] : 4);
@@ -365,17 +366,15 @@ export function ProjectEditor({ id }: { id: string }) {
         <SectionCard title="Projekt" icon={FolderKanban}>
           <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-          <FormGrid cols={3} className="mt-3">
+          <FormGrid cols={7} className="mt-3">
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-            <DateField label="Enddatum / Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
-            <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
-            <NumberField label="Geschätzte Arbeitszeit (Minuten)" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
+            <DateField label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+            <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
+            <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
             <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
           </FormGrid>
-          {/* Original: aufklappbar „Beteiligte und Pocket-ID-Gruppen“ (Gruppen nur als Hinweis, Rechte über Freigaben) */}
-          <ParticipantsBox participantIds={d.participantIds} responsibleGroups={d.responsibleGroups} onChange={set} disabled={ro} error={ed.fieldErrors.responsibleGroups} />
         </SectionCard>
         {/* G29: Aufgaben, Tickets, Belege und Zeiteinträge des Projekts mit Summen, neben den Dateien */}
         {ed.record ? (
@@ -389,8 +388,9 @@ export function ProjectEditor({ id }: { id: string }) {
         {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
-          <SectionCard title="Zuständig">
+          <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
           </SectionCard>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
@@ -765,7 +765,8 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Aufgabe" icon={ListChecks}>
             <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
             <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-            <FormGrid cols={3} className="mt-3">
+            {/* zwei Zeilen: Zuordnung und Status, darunter Termine und Aufwand */}
+            <FormGrid cols={4} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
               <SelectField searchable
                 label="Übergeordnete Aufgabe"
@@ -779,15 +780,16 @@ export function TaskEditor({ id }: { id: string }) {
               />
               <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+            </FormGrid>
+            <FormGrid cols={5} className="mt-3">
               <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-              <DateField label="Enddatum / Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
-              <NumberField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: Math.max(0, Math.min(100, Math.round(v ?? 0))) })} disabled={ro} />
-              <NumberField label="Geschätzte Arbeitszeit (Minuten)" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
+              <DateField label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+              <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
+              <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
               <div className="sm:pt-7">
                 <Checkbox label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
               </div>
             </FormGrid>
-            <ParticipantsBox participantIds={d.participantIds} responsibleGroups={d.responsibleGroups} onChange={set} disabled={ro} error={ed.fieldErrors.responsibleGroups} />
           </SectionCard>
           {!ed.isNew ? (
             <SectionCard
@@ -817,8 +819,9 @@ export function TaskEditor({ id }: { id: string }) {
           {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
-          <SectionCard title="Zuständig">
+          <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
           </SectionCard>
           {/* Altversion „Erforderliche Aufgabe“ */}
           <SectionCard title="Abhängigkeiten" icon={GitBranch}>
@@ -1139,7 +1142,7 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: '', description: '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }));
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: route.params.get('subject') ?? '', description: route.params.get('text') ?? '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }));
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
   const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
   // G28: Statuswechsel im gemeinsamen Verlauf (mit Antworten und internen Notizen)
@@ -1280,22 +1283,11 @@ export function SupportOverview() {
   );
   // Wie CMX One: die Bereiche des Support-Dashboards sind Kacheln, einzeln ein-/ausblendbar über das Symbol links vom Modulnamen
   const overview = useModuleOverview('support', [
-    {
-      key: 'metrics',
-      label: 'Kennzahlen',
-      icon: BarChart3,
-      render: () => (
-        // gleiche Kennzahlenleiste wie „Kennzahlen“ bei den Projekten (einheitlich, 14.12.2026)
-        <MetricLine
-          items={[
-            { label: 'Tickets gesamt', value: all.length },
-            { label: 'Offene Tickets', value: open.length },
-            { label: 'Abgeschlossen', value: all.length - open.length },
-            { label: 'Erfasste Arbeitszeit', value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) },
-          ]}
-        />
-      ),
-    },
+    // je Zahl eine eigene kleine Kachel wie auf den Dashboards (Entscheid 15.12.2026)
+    statTile('m-total', 'Tickets gesamt', () => ({ value: all.length })),
+    statTile('m-open', 'Offene Tickets', () => ({ value: open.length })),
+    statTile('m-closed', 'Abgeschlossen', () => ({ value: all.length - open.length })),
+    statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) })),
     { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },
     { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />) },
   ]);

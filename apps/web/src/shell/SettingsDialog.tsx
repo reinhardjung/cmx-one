@@ -11,6 +11,7 @@ import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { MapSettingsPanel } from './MapSettingsPanel';
+import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -24,7 +25,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'ai';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'ai' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -38,6 +39,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
   ai: 'KI-Zugang',
+  backup: 'Sicherung',
 };
 const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
 /** Original CMX One: „Einstellungen · Modul“ – je Modul die passenden Bereiche; Start (gemeinsamer Einstieg) enthält alle. */
@@ -48,6 +50,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   meeting: ['calendar'],
   tickets: ['tickets'],
   server: ['sms', 'ai'],
+  backup: ['backup'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -171,6 +174,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               <MapSettingsPanel manage={manage} />
             </div>
           </div>
+        ) : active === 'backup' ? (
+          <BackupSettingsPanel />
         ) : active === 'ai' ? (
           <ApiKeysPanel />
         ) : active === 'mailbox' ? (

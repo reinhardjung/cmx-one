@@ -11,11 +11,13 @@ import {
   type BackupEntry,
   type BackupSnapshot,
 } from '@cmx/contracts';
-import { Archive, Button, Checkbox, Dialog, Download, ErrorState, FolderOpen, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatTile, StatusChip, TextField, useFormat } from '@cmx/core';
+import { Archive, Button, Checkbox, Copy, Dialog, Download, ErrorState, FolderOpen, RotateCcw, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { ADAPTER_KIND } from '../../adapters';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { KpiTiles } from '../shared/ModuleOverview';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 const JOB_TONE = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger' } as const;
@@ -35,6 +37,7 @@ export function BackupPage() {
   const { value, setValue, status, error, reload } = useLoad<BackupOverview>(() => api.backup.overview(), [api]);
   const [busy, setBusy] = useState<string | null>(null);
   const [browse, setBrowse] = useState<BackupSnapshot | null>(null);
+  const [restore, setRestore] = useState<BackupSnapshot | null>(null);
   // laufende Aufträge alle 5 s nachladen
   const active = value?.jobs?.some((j) => j.state === 'queued' || j.state === 'running');
   useEffect(() => {
@@ -56,27 +59,35 @@ export function BackupPage() {
   const workerOk = value?.workerSeenAt ? Date.now() - new Date(value.workerSeenAt).getTime() < 120_000 : false;
   return (
     <div data-testid="page-backup" className="space-y-4">
-      <PageHeader title="Backup" subtitle="Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher." badge={ADAPTER_KIND === 'mock' ? <SimulatedBadge /> : undefined} />
+      <PageHeader title="Backup" iconSlot={<DashboardSettingsButton rootId="backup-page" />} subtitle="Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher." badge={ADAPTER_KIND === 'mock' ? <SimulatedBadge /> : undefined} />
       {status === 'loading' ? <LoadingState rows={3} /> : null}
       {status === 'error' ? <ErrorState title="Sicherungsdienst nicht erreichbar" message={`${error} Bestehende Sicherungen sind davon nicht betroffen.`} onRetry={reload} /> : null}
       {status === 'ready' && value ? (
         <>
+          {!value.configured && manage ? (
+            <div className="cmx-card p-5 flex flex-wrap items-center gap-3" data-testid="backup-setup-hint">
+              <div className="flex-1 min-w-[16rem]">
+                <h2 className="text-[15px] font-semibold">Sicherung noch nicht eingerichtet</h2>
+                <p className="mt-1 text-sm text-[var(--muted)]">S3-Speicher, Repository-Passwort und Zeitplan legst Du in den Einstellungen dieses Bereichs fest (Zahnrad oben rechts).</p>
+              </div>
+              <Button variant="primary" icon={Settings} onPress={() => window.dispatchEvent(new CustomEvent('cmx:open-settings', { detail: 'backup' }))} data-testid="backup-open-settings">
+                Einstellungen öffnen
+              </Button>
+            </div>
+          ) : null}
           {/* einheitlich mit den Dashboards (14.12.2026): Kennzahl-Kacheln, Aktionen darunter */}
           <div data-testid="backup-summary">
-            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-              <StatTile label="Speicher" value={<StatusChip tone={value.configured ? 'success' : 'warning'}>{value.configured ? 'Verbunden' : 'Nicht verbunden'}</StatusChip>} hint={value.repository || 'Noch nicht eingerichtet'} />
-              <StatTile
-                label="Sicherungsdienst"
-                value={
-                  <StatusChip tone={workerOk ? 'success' : 'danger'} dot>
-                    {workerOk ? 'Sicherungsdienst läuft' : 'Sicherungsdienst nicht aktiv'}
-                  </StatusChip>
-                }
-                hint={!workerOk ? 'Der Sicherungsdienst wird mit CMX_KOPIA=1 in deploy/.env gestartet (Betriebsanleitung).' : 'meldet sich regelmässig'}
-              />
-              <StatTile label="Letzte Sicherung" value={value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'noch keine'} hint={`${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}`} />
-              <StatTile label="Snapshots" value={value.snapshots.length} hint="gespeicherte Stände" />
-            </div>
+            {/* gleiche Kacheln wie im Backup-Dashboard: Wert als Wort, Erklärung darunter; einzeln ausblendbar (15.12.2026) */}
+            <KpiTiles
+              scope="backup-page"
+              label="Backup"
+              items={[
+                { key: 'storage', label: 'Speicher', value: value.configured ? 'Verbunden' : 'Offen', hint: value.repository || 'Noch nicht eingerichtet' },
+                { key: 'worker', label: 'Sicherungsdienst', value: workerOk ? 'Läuft' : 'Aus', hint: !workerOk ? 'Sicherungsdienst nicht aktiv – Start mit CMX_KOPIA=1 in deploy/.env (Betriebsanleitung).' : 'Sicherungsdienst läuft · meldet sich regelmässig' },
+                { key: 'last', label: 'Letzte Sicherung', value: value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'keine', hint: `${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}` },
+                { key: 'snapshots', label: 'Sicherungen', value: value.snapshots.length, hint: 'gespeicherte Stände' },
+              ]}
+            />
             {manage ? (
               <div className="flex flex-wrap gap-2 mt-4">
                 <Button variant="primary" icon={RefreshCw} isPending={busy === 'run'} isDisabled={!value.configured || !!active} onPress={() => void act('run', 'Sicherung')} data-testid="backup-run">
@@ -117,7 +128,7 @@ export function BackupPage() {
                   <th>Quelle</th>
                   <th>Grösse</th>
                   <th>Status</th>
-                  {admin ? <th className="sr-only">Durchsuchen</th> : null}
+                  {admin ? <th className="sr-only">Wiederherstellen</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -131,8 +142,8 @@ export function BackupPage() {
                       {admin ? (
                         <td className="text-right">
                           {s.status === 'ok' ? (
-                            <Button size="sm" variant="ghost" onPress={() => setBrowse(s)} data-testid="backup-browse">
-                              Dateien
+                            <Button size="sm" variant="ghost" icon={RotateCcw} onPress={() => setRestore(s)} data-testid="backup-restore">
+                              Wiederherstellen
                             </Button>
                           ) : null}
                         </td>
@@ -149,14 +160,72 @@ export function BackupPage() {
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-[var(--muted)]" data-testid="backup-restore-hint">
-            Wiederherstellung auf dem Server: <code>deploy/cmx.sh kopia-runs</code> listet die Läufe, <code>deploy/cmx.sh kopia-restore &lt;Lauf|latest&gt;</code> ersetzt Datenbank und Dateiablage (auch auf einem neu installierten Server nach dem Verbinden).
-          </p>
           {browse ? <BackupBrowser snapshot={browse} onClose={() => setBrowse(null)} /> : null}
-          {manage ? <BackupSettingsCard onConnect={() => void act('connect', 'Repository verbinden')} onSaved={() => void api.backup.overview().then(setValue, () => undefined)} connecting={busy === 'connect'} activeJob={!!active} /> : null}
+          {restore ? <RestoreDialog snapshot={restore} onClose={() => setRestore(null)} onFiles={() => (setBrowse(restore), setRestore(null))} /> : null}
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Einstellungen · Backup (Zahnrad oben): S3, Repository-Passwort, Zeitplan; danach Repository verbinden */
+export function BackupSettingsPanel() {
+  const { api } = useApp();
+  const can = useCan();
+  const [connecting, setConnecting] = useState(false);
+  const [activeJob, setActiveJob] = useState(false);
+  useEffect(() => {
+    api.backup.overview().then((o) => setActiveJob(!!o.jobs?.some((j) => j.state === 'queued' || j.state === 'running')), () => undefined);
+  }, [api]);
+  if (!can('backup.manage')) return <p className="text-sm text-[var(--muted)]">Die Sicherung richtet die Administration ein.</p>;
+  const connect = async () => {
+    setConnecting(true);
+    try {
+      await api.backup.connect();
+      setActiveJob(true);
+      notify.success('Repository verbinden eingeplant', 'Der Sicherungsdienst führt den Auftrag aus.');
+    } catch (e) {
+      notify.error('Verbinden nicht möglich', errorMessage(e));
+    } finally {
+      setConnecting(false);
+    }
+  };
+  return <BackupSettingsCard onConnect={() => void connect()} onSaved={() => undefined} connecting={connecting} activeJob={activeJob} />;
+}
+
+/** Wiederherstellen: einzelne Dateien direkt hier, den ganzen Stand auf dem Server (ersetzt Datenbank und Dateiablage) */
+function RestoreDialog({ snapshot, onClose, onFiles }: { snapshot: BackupSnapshot; onClose: () => void; onFiles: () => void }) {
+  const fmt = useFormat();
+  const cmd = `sudo /opt/cmx-one/deploy/cmx.sh kopia-restore ${snapshot.runId ?? 'latest'}`;
+  return (
+    <Dialog open onClose={onClose} title={`Wiederherstellen · ${fmt.dateTime(snapshot.at)}`} size="md" testId="backup-restore-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="cmx-card p-5 flex flex-col gap-2.5">
+          <strong className="text-sm font-semibold">Einzelne Dateien</strong>
+          <p className="text-sm text-[var(--muted)] flex-1">Ordner der Sicherung durchsuchen und einzelne Dateien herunterladen. Am laufenden System ändert sich nichts.</p>
+          <Button variant="primary" icon={FolderOpen} className="self-start" onPress={onFiles} data-testid="backup-restore-files">
+            Dateien durchsuchen
+          </Button>
+        </div>
+        <div className="cmx-card p-5 flex flex-col gap-2.5">
+          <strong className="text-sm font-semibold">Ganzer Stand</strong>
+          <p className="text-sm text-[var(--muted)] flex-1">
+            Ersetzt Datenbank, Dateiablage, Anmeldung und Zusatzdienste durch diesen Stand. Alles, was seither erfasst wurde, geht verloren. Läuft auf dem Server, während CMX One kurz angehalten ist.
+          </p>
+          <code className="block rounded-lg bg-[var(--default)] px-3 py-2 text-xs break-all" data-testid="backup-restore-command">
+            {cmd}
+          </code>
+          <Button
+            icon={Copy}
+            className="self-start"
+            onPress={() => void navigator.clipboard?.writeText(cmd).then(() => notify.success('Befehl kopiert', 'Auf dem Server als root ausführen.'))}
+            data-testid="backup-restore-copy"
+          >
+            Befehl kopieren
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

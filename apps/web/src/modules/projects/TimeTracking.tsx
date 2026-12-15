@@ -19,6 +19,7 @@ import {
   Tabs,
   TextArea,
   TextField,
+  StatRow,
   Timer,
   todayIso,
   Trash2,
@@ -30,8 +31,8 @@ import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { UserField } from '../shared/fields';
-import { MetricLine } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { periodRange } from '../payments/Payments';
 
 type Period = Parameters<typeof periodRange>[0];
@@ -149,7 +150,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
         <p className="text-sm text-[var(--muted)]">Noch keine Arbeitszeit erfasst.</p>
       ) : (
         <ul className="divide-y divide-[var(--separator)] -my-1" data-testid="time-entries">
-          {entries.slice(0, 8).map((x) => (
+          {entries.slice(0, 6).map((x) => (
             <li key={x.id} data-testid="time-entry">
               <button type="button" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => setEdit(x)}>
                 <span className="tabular-nums text-[var(--muted)] w-20 shrink-0">{fmt.date(x.date)}</span>
@@ -475,7 +476,7 @@ export function TimePage() {
         pageKey="time"
         perm="tasks"
         entity="timeEntry"
-        overview={false}
+        overview={() => timeStats(base, `${tab}-${mine}-${k}-${projectParam}`)}
         service={api.timeEntries}
         columns={columns}
         rowLabel={(x) => `${fmt.date(x.date)} ${x.targetTitle ?? ''}`}
@@ -504,7 +505,7 @@ export function TimePage() {
                 { key: 'report', label: 'Auswertung' },
               ]}
             />
-            {tab === 'report' ? <TimeReport mine={mine} projectId={projectParam} /> : <TimeSummary filters={{ ...ctx.filters }} reloadKey={ctx.reloadKey} />}
+            {tab === 'report' ? <TimeReport mine={mine} projectId={projectParam} /> : null}
             {tab !== 'report' && ctx.selected.length && can('receipts.write') ? (
               <Button size="sm" icon={ReceiptIcon} onPress={() => bill(ctx.selected, ctx.reload)} isPending={busy} data-testid="time-bill-selected">
                 {ctx.selected.length} in Rechnung übernehmen
@@ -525,24 +526,22 @@ function ProjectName({ id }: { id: string }) {
   return <>{value ?? ''}</>;
 }
 
-/** G24-Stil: eine kompakte Kennzahlenzeile über der Liste */
-function TimeSummary({ filters, reloadKey }: { filters: Record<string, string>; reloadKey: unknown }) {
-  const { api } = useApp();
-  const { value } = useLoad(() => listAll(api.timeEntries, filters), [api, JSON.stringify(filters), reloadKey]);
-  if (!value) return null;
-  const total = value.reduce((s, x) => s + x.minutes, 0);
-  const billable = value.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0);
-  const open = value.filter(openBillable);
-  return (
-    <MetricLine
-      items={[
-        { label: 'Einträge', value: String(value.length), testId: 'time-sum-count' },
-        { label: 'Erfasst', value: formatWorkMinutes(total), testId: 'time-sum-total' },
-        { label: 'Verrechenbar', value: formatWorkMinutes(billable) },
-        { label: 'Offen verrechenbar', value: `${formatWorkMinutes(open.reduce((s, x) => s + x.minutes, 0))} · ${formatMoney(open.reduce((s, x) => s + (amountOf(x) ?? 0), 0))}`, testId: 'time-sum-open' },
-      ]}
-    />
-  );
+/** Kennzahlen der Zeiterfassung: je Zahl eine eigene Kachel wie auf allen Dashboards (Entscheid 15.12.2026) */
+function timeStats(filters: Record<string, string>, reloadKey: string): OverviewTileDef[] {
+  const useEntries = () => {
+    const { api } = useApp();
+    return useSharedLoad(`time-entries:${reloadKey}:${JSON.stringify(filters)}`, () => listAll(api.timeEntries, filters), [api, reloadKey, JSON.stringify(filters)]).value;
+  };
+  return [
+    statTile('t-count', 'Einträge', () => { const v = useEntries(); return v ? { value: v.length, testId: 'time-sum-count' } : null; }),
+    statTile('t-total', 'Erfasst', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.reduce((s, x) => s + x.minutes, 0)), testId: 'time-sum-total' } : null; }),
+    statTile('t-billable', 'Verrechenbar', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) } : null; }),
+    statTile('t-open', 'Offen verrechenbar', () => {
+      const v = useEntries();
+      const open = v ? v.filter(openBillable) : [];
+      return v ? { value: formatWorkMinutes(open.reduce((s, x) => s + x.minutes, 0)), hint: formatMoney(open.reduce((s, x) => s + (amountOf(x) ?? 0), 0)), testId: 'time-sum-open' } : null;
+    }),
+  ];
 }
 
 const PERIODS: { key: Period; label: string }[] = [
@@ -617,7 +616,7 @@ function TimeReport({ mine, projectId }: { mine: boolean; projectId: string | nu
           {range.from.split('-').reverse().join('.')} – {range.to.split('-').reverse().join('.')}
         </span>
       </div>
-      <MetricLine items={[{ label: 'Erfasst', value: formatWorkMinutes(inRange.reduce((s, x) => s + x.minutes, 0)), testId: 'report-total' }, { label: 'Verrechenbar', value: formatWorkMinutes(inRange.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) }]} />
+      <StatRow testId="metric-line" items={[{ label: 'Erfasst', value: formatWorkMinutes(inRange.reduce((s, x) => s + x.minutes, 0)), testId: 'report-total' }, { label: 'Verrechenbar', value: formatWorkMinutes(inRange.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) }]} />
       <div className="grid gap-4 lg:grid-cols-2">
         {table('Je Projekt', group((x) => x.effectiveProjectId ?? ''), (id) => (id ? projectName(id) : 'Ohne Projekt'), 'report-projects')}
         {table('Je Person', group((x) => x.userId ?? ''), (id) => userName(id || null) || 'Ohne Person', 'report-users')}

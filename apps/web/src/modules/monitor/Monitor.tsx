@@ -158,6 +158,19 @@ export function MonitorDashboard() {
                   footer={<Badge label={BADGE[t.health]} t={T[t.health]} />}
                 />
               ))}
+              {/* Weitere Dienste: je Dienst eine eigene Kachel, einzeln aus-/einblendbar und verschiebbar (15.12.2026) */}
+              {others.map((t) => (
+                <Metric
+                  key={t.key}
+                  id={t.key}
+                  label={t.name}
+                  value={t.health === 'off' ? 'Aus' : t.health === 'ok' ? 'OK' : 'Fehler'}
+                  detail={t.label}
+                  testId={`monitor-tile-${t.key}`}
+                  onPress={t.route ? () => navigate(`#/${t.route}`) : undefined}
+                  footer={<Badge label={t.health === 'off' ? 'Nicht eingerichtet' : t.health === 'ok' ? 'Erreichbar' : 'Nicht erreichbar'} t={T[t.health]} />}
+                />
+              ))}
             </div>
             <div className="grid gap-5 mb-5 lg:grid-cols-2">
               <Panel id="health" title="Gesamtlage" description={`${active.length} eingerichtete Dienste · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
@@ -181,32 +194,6 @@ export function MonitorDashboard() {
                 )}
               </Panel>
             </div>
-            <Panel id="others" title="Weitere Dienste" description="Erreichbarkeit der übrigen eingebundenen Dienste." className="mb-5">
-              <div className="grid gap-x-8 sm:grid-cols-2">
-                {others.map((t, i) => (
-                  // Trennlinie nur zwischen Einträgen: letzter Eintrag ohne Linie, bei 2 Spalten auch der unterste der anderen Spalte
-                  <div
-                    key={t.key}
-                    className={`flex items-center gap-3 py-3 min-w-0 ${i === others.length - 1 ? '' : i === others.length - 2 ? 'border-b border-[var(--border)] sm:border-b-0' : 'border-b border-[var(--border)]'}`}
-                    data-testid={`monitor-tile-${t.key}`}
-                  >
-                    <span className={`size-[7px] rounded-full shrink-0 ${DOT[T[t.health]]}`} aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <strong className="block text-xs font-semibold">{t.name}</strong>
-                      <small className="text-[10px] text-[var(--muted)]">{t.label}</small>
-                    </span>
-                    <Badge label={t.health === 'off' ? 'Nicht eingerichtet' : t.health === 'ok' ? 'Erreichbar' : 'Nicht erreichbar'} t={T[t.health]} />
-                    {t.route ? (
-                      <a href={`#/${t.route}`} aria-label={`${t.name} in CMX öffnen`} className="text-[var(--muted)] hover:text-[var(--accent)]">
-                        <ArrowUpRight size={16} aria-hidden />
-                      </a>
-                    ) : (
-                      <span className="w-4" />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </Panel>
           </>
         )}
       </DashboardScope>

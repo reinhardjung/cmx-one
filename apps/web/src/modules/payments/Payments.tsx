@@ -1,12 +1,12 @@
 import { allocationSummary, isReceiptOverdue, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { ArrowRight, DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
-import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
+import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
 import { SelectField } from '@cmx/core';
 
@@ -19,7 +19,8 @@ export function Payments() {
   const { api } = useApp();
   const fmt = useFormat();
   // Modulübersicht wie CMX One: Bestand und zuletzt gebuchte Transaktionen
-  const overview = useModuleOverview('payments', defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: () => setTab('transactions') }));
+  // Kennzahlen als einzelne Kacheln wie überall (einzeln aus-/einblendbar, verschiebbar; 15.12.2026)
+  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: () => setTab('transactions') })]);
   return (
     <div data-testid="page-payments">
       <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
@@ -37,19 +38,12 @@ export function Payments() {
           ]}
         />
       </div>
-      {tab === 'overview' ? <Overview onGo={setTab} /> : tab === 'transactions' ? <Transactions /> : <BankAccountsManager />}
+      {tab === 'overview' ? <Overview /> : tab === 'transactions' ? <Transactions /> : <BankAccountsManager />}
     </div>
   );
 }
 
 type Period = 'month' | 'last_month' | 'year' | 'last_year' | 'custom';
-const PERIODS: { key: Period; label: string }[] = [
-  { key: 'month', label: 'Dieser Monat' },
-  { key: 'last_month', label: 'Letzter Monat' },
-  { key: 'year', label: 'Dieses Jahr' },
-  { key: 'last_year', label: 'Letztes Jahr' },
-  { key: 'custom', label: 'Frei' },
-];
 /** G19: Zeitraum der Schnellwahl als [von, bis] (ISO-Daten, einschliesslich). */
 export function periodRange(p: Exclude<Period, 'custom'>, today: string): [string, string] {
   const y = Number(today.slice(0, 4));
@@ -67,15 +61,58 @@ const sumText = (items: { amount: number; currency: string }[]) => {
   return by.size ? [...by.entries()].map(([c, a]) => formatMoney(a, c)).join(' · ') : formatMoney(0);
 };
 
-function Overview({ onGo }: { onGo: (t: Tab) => void }) {
+/** Gemeinsame Daten der Zahlungs-Kennzahlen (eine Abfrage für alle vier Kacheln) */
+function usePayFigures() {
+  const { api } = useApp();
+  const today = todayIso();
+  const { value } = useSharedLoad(
+    'payments-figures',
+    async () => {
+      const [r, t] = await Promise.all([api.receipts.list({ page: 1, pageSize: 1000 }), api.transactions.list({ page: 1, pageSize: 1000 })]);
+      return { receipts: r.items, tx: t.items };
+    },
+    [api],
+  );
+  if (!value) return null;
+  const [yFrom, yTo] = periodRange('year', today);
+  const openOf = (r: Receipt) => receiptTotals(r).open;
+  const invoices = value.receipts.filter((r: Receipt) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
+  const open = invoices.filter((r) => r.paymentStatus !== 'paid' && openOf(r) > 0.004);
+  const overdue = open.filter((r) => isReceiptOverdue(r, today));
+  const inYear = (t: PaymentTransaction) => t.bookingDate >= yFrom && t.bookingDate <= yTo;
+  const income = value.tx.filter((t) => inYear(t) && t.amount > 0);
+  const unassigned = value.tx.filter((t) => ['open', 'partial'].includes(transactionState(t)));
+  return {
+    open: { n: open.length, sum: sumText(open.map((r) => ({ amount: openOf(r), currency: r.currency }))) },
+    overdue: { n: overdue.length, sum: sumText(overdue.map((r) => ({ amount: openOf(r), currency: r.currency }))) },
+    income: { n: income.length, sum: sumText(income.map((t) => ({ amount: t.amount, currency: t.currency }))) },
+    unassigned: { n: unassigned.length, sum: sumText(unassigned.map((t) => ({ amount: allocationSummary(t).remaining, currency: t.currency }))) },
+  };
+}
+
+const payStats: OverviewTileDef[] = [
+  statTile('m-pay-open', 'Offene Rechnungen', () => {
+    const f = usePayFigures();
+    return f && { value: f.open.n, hint: `${f.open.sum} · Stand heute`, testId: 'pay-open-count' };
+  }),
+  statTile('m-pay-overdue', 'Überfällig', () => {
+    const f = usePayFigures();
+    return f && { value: f.overdue.n, hint: `${f.overdue.sum} · Stand heute`, tone: f.overdue.n ? 'danger' : undefined, testId: 'pay-overdue-count' };
+  }),
+  statTile('m-pay-income', 'Eingegangen', () => {
+    const f = usePayFigures();
+    return f && { value: f.income.n, hint: `${f.income.sum} · dieses Jahr`, testId: 'pay-income-count' };
+  }),
+  statTile('m-pay-unassigned', 'Nicht zugeordnet', () => {
+    const f = usePayFigures();
+    return f && { value: f.unassigned.n, hint: `${f.unassigned.sum} · offen`, testId: 'pay-unassigned-count' };
+  }),
+];
+
+function Overview() {
   const { api } = useApp();
   const fmt = useFormat();
   const today = todayIso();
-  // G19: Zeitraum standardmässig „Dieses Jahr“ mit Schnellwahl
-  const [period, setPeriod] = useState<Period>('year');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [rFrom, rTo] = period === 'custom' ? [from, to] : periodRange(period, today);
   const { value } = useLoad(async () => {
     const [r, t, imports] = await Promise.all([api.receipts.list({ page: 1, pageSize: 1000 }), api.transactions.list({ page: 1, pageSize: 1000 }), api.transactions.imports()]);
     return { receipts: r.items, tx: t.items, imports };
@@ -83,123 +120,67 @@ function Overview({ onGo }: { onGo: (t: Tab) => void }) {
   const invoices = (value?.receipts ?? []).filter((r: Receipt) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
   const openOf = (r: Receipt) => receiptTotals(r).open;
   const open = invoices.filter((r) => r.paymentStatus !== 'paid' && openOf(r) > 0.004);
-  const overdue = open.filter((r) => isReceiptOverdue(r, today));
-  const inRange = (t: PaymentTransaction) => (!rFrom || t.bookingDate >= rFrom) && (!rTo || t.bookingDate <= rTo);
-  const income = (value?.tx ?? []).filter((t) => inRange(t) && t.amount > 0);
-  const unassigned = (value?.tx ?? []).filter((t) => inRange(t) && ['open', 'partial'].includes(transactionState(t)));
-  const unassignedAmount = (t: PaymentTransaction) => allocationSummary(t).remaining;
-  const oldestOpen = [...open].sort((a, b) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate)).slice(0, 8);
-  const tile = (title: string, scope: string, count: number, amount: string, link: string, go: () => void, testId: string, tone?: 'danger') => (
-    <div className="cmx-card min-h-[145px] p-5 flex flex-col gap-2.5" data-testid={testId}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <span className="text-xs text-[var(--muted)] whitespace-nowrap">{scope}</span>
-      </div>
-      <div className={`text-[32px] leading-[1.1] font-semibold tabular-nums ${tone === 'danger' && count ? 'text-[var(--danger)]' : ''}`} data-testid={`${testId}-count`}>
-        {count}
-      </div>
-      <div className="text-xs text-[var(--muted)] tabular-nums" data-testid={`${testId}-amount`}>
-        {amount}
-      </div>
-      <Button variant="outline" size="sm" className="mt-3 self-start" onPress={go} data-testid={`${testId}-link`}>
-        {link} <ArrowRight size={14} aria-hidden />
-      </Button>
-    </div>
-  );
-  const rangeText = rFrom && rTo ? `${fmt.date(rFrom)} – ${fmt.date(rTo)}` : rFrom ? `ab ${fmt.date(rFrom)}` : rTo ? `bis ${fmt.date(rTo)}` : 'gesamter Zeitraum';
+  const oldestOpen = [...open].sort((a, b) => (a.dueDate ?? a.receiptDate).localeCompare(b.dueDate ?? b.receiptDate)).slice(0, 6);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div role="group" aria-label="Zeitraum" className="inline-flex flex-wrap gap-1 rounded-xl bg-[var(--default)] p-1" data-testid="pay-period">
-          {PERIODS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              aria-pressed={period === p.key}
-              onClick={() => setPeriod(p.key)}
-              className={`rounded-lg px-3 py-1.5 text-sm ${period === p.key ? 'bg-[var(--surface)] shadow-sm font-medium' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        {period === 'custom' ? (
-          <>
-            <DateField label="Von" value={from} onChange={setFrom} className="w-44" />
-            <DateField label="Bis" value={to} onChange={setTo} className="w-44" />
-          </>
-        ) : (
-          <span className="text-sm text-[var(--muted)] pb-2" data-testid="pay-range">
-            {rangeText}
-          </span>
-        )}
-      </div>
-      {/* G19: einheitliche Kacheln mit Anzahl und Betrag; Verweise als Knopf */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {tile('Offene Rechnungen', 'Stand heute', open.length, sumText(open.map((r) => ({ amount: openOf(r), currency: r.currency }))), 'Offene Posten ansehen', () => navigate(href('receipts', 'business')), 'pay-open')}
-        {tile('Überfällig', 'Stand heute', overdue.length, sumText(overdue.map((r) => ({ amount: openOf(r), currency: r.currency }))), 'Überfällige ansehen', () => navigate(href('receipts', 'business')), 'pay-overdue', 'danger')}
-        {tile('Eingegangen', 'im Zeitraum', income.length, sumText(income.map((t) => ({ amount: t.amount, currency: t.currency }))), 'Transaktionen ansehen', () => onGo('transactions'), 'pay-income')}
-        {tile('Nicht zugeordnet', 'im Zeitraum', unassigned.length, sumText(unassigned.map((t) => ({ amount: unassignedAmount(t), currency: t.currency }))), 'Transaktionen prüfen', () => onGo('transactions'), 'pay-unassigned')}
-      </div>
-      {/* G19: kurze Liste offener Rechnungen, älteste zuerst */}
-      <div className="cmx-card p-5" data-testid="pay-open-list">
-        <h2 className="font-semibold">Offene Rechnungen – älteste zuerst</h2>
+      {/* Karten und Listenzeilen wie überall (OverviewCard, höchstens 6 Einträge; 15.12.2026) */}
+      <OverviewCard title="Offene Rechnungen" hint="Älteste zuerst" testId="pay-open-list">
         {oldestOpen.length ? (
-          <ul className="mt-3 divide-y divide-[var(--separator)] text-sm">
+          <ul className="divide-y divide-[var(--separator)]">
             {oldestOpen.map((r) => {
               const late = isReceiptOverdue(r, today);
               return (
-                <li key={r.id}>
-                  <a href={href(`receipts/${r.id}`, 'business')} className="flex items-center gap-3 py-2 hover:bg-[var(--default)] -mx-2 px-2 rounded-lg" data-testid="pay-open-row">
-                    <span className="w-40 shrink-0 tabular-nums text-[var(--muted)]">{r.number || '–'}</span>
-                    <span className="flex-1 min-w-0 truncate">{r.subject}</span>
-                    <span className={`w-36 shrink-0 text-right ${late ? 'text-[var(--danger)] font-medium' : 'text-[var(--muted)]'}`}>{r.dueDate ? `${late ? 'überfällig seit' : 'fällig'} ${fmt.date(r.dueDate)}` : 'ohne Fälligkeit'}</span>
-                    <span className="w-32 shrink-0 text-right tabular-nums font-medium">{formatMoney(openOf(r), r.currency)}</span>
+                <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0" data-testid="pay-open-row">
+                  <a href={href(`receipts/${r.id}`, 'business')} className="font-medium truncate text-left hover:underline min-w-0 flex-1">
+                    {r.subject}
                   </a>
+                  <span className={`text-xs truncate ${late ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>{r.dueDate ? `${late ? 'überfällig seit' : 'fällig'} ${fmt.date(r.dueDate)}` : 'ohne Fälligkeit'}</span>
+                  <span className="ml-auto tabular-nums shrink-0">{formatMoney(openOf(r), r.currency)}</span>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="text-sm text-[var(--muted)] text-center py-6">Keine offenen Rechnungen.</p>
+          <p className="text-sm text-[var(--muted)] py-1">Keine offenen Rechnungen.</p>
         )}
-      </div>
+      </OverviewCard>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="cmx-card p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold">Zuletzt importierte CAMT-Dateien</h2>
-            {api.kind === 'mock' ? <SimulatedBadge /> : null}
-          </div>
+        <OverviewCard title="Zuletzt importierte CAMT-Dateien" testId="pay-camt-list">
+          {api.kind === 'mock' ? <SimulatedBadge /> : null}
           {value?.imports.length ? (
-            <ul className="mt-3 text-sm space-y-1">
-              {value.imports.slice(0, 5).map((i: CamtImport) => (
-                <li key={i.id}>
-                  {fmt.dateTime(i.importedAt)} · {i.fileName} · {i.transactionCount} Buchungen, {i.matchedCount} zugeordnet
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-[var(--muted)] text-center py-6">Noch keine CAMT-Datei importiert.</p>
-          )}
-          <CamtImportButton />
-        </div>
-        <div className="cmx-card p-5">
-          <h2 className="font-semibold">Letzte Zahlungsaktivitäten</h2>
-          {value?.tx.length ? (
-            <ul className="mt-3 text-sm space-y-1">
-              {value.tx.slice(0, 5).map((t: PaymentTransaction) => (
-                <li key={t.id} className="flex justify-between">
-                  <span>
-                    {fmt.date(t.bookingDate)} · {t.counterparty}
+            <ul className="divide-y divide-[var(--separator)]">
+              {value.imports.slice(0, 6).map((i: CamtImport) => (
+                <li key={i.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
+                  <span className="font-medium truncate min-w-0 flex-1">{i.fileName}</span>
+                  <span className="text-xs text-[var(--muted)] truncate">
+                    {i.transactionCount} Buchungen, {i.matchedCount} zugeordnet
                   </span>
-                  <span className="tabular-nums">{formatMoney(t.amount, t.currency)}</span>
+                  <span className="ml-auto tabular-nums shrink-0 text-[var(--muted)]">{fmt.date(i.importedAt.slice(0, 10))}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-[var(--muted)] text-center py-6">Noch keine Zahlungsaktivitäten vorhanden.</p>
+            <p className="text-sm text-[var(--muted)] py-1">Noch keine CAMT-Datei importiert.</p>
           )}
-        </div>
+          <div className="mt-3">
+            <CamtImportButton />
+          </div>
+        </OverviewCard>
+        <OverviewCard title="Letzte Zahlungsaktivitäten" testId="pay-tx-list">
+          {value?.tx.length ? (
+            <ul className="divide-y divide-[var(--separator)]">
+              {value.tx.slice(0, 6).map((t: PaymentTransaction) => (
+                <li key={t.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
+                  <span className="font-medium truncate min-w-0 flex-1">{t.counterparty || t.reference || 'Transaktion'}</span>
+                  <span className="text-xs text-[var(--muted)]">{fmt.date(t.bookingDate)}</span>
+                  <span className="ml-auto tabular-nums shrink-0">{formatMoney(t.amount, t.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-[var(--muted)] py-1">Noch keine Zahlungsaktivitäten vorhanden.</p>
+          )}
+        </OverviewCard>
       </div>
     </div>
   );

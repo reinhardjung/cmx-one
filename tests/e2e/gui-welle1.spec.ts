@@ -451,19 +451,18 @@ test('Original 1.17.39: Projekt-Maske mit Priorität, geschätzter Arbeitszeit, 
   await expect(page.getByTestId('field-name')).toHaveValue('Kundenportal');
   await expect(page.getByTestId('field-priority')).toContainText('Hoch');
   await expect(page.getByTestId('field-estimate')).toHaveValue('2400');
+  // Beteiligte seit 15.12.2026 als Chips unter „Zuständig“ (Pocket-ID-Gruppen nicht mehr in der Maske)
   const box = page.getByTestId('project-participants');
-  await expect(box).toHaveAttribute('open', '');
-  await expect(box.getByRole('checkbox', { name: 'Alex Sommer' })).toBeChecked();
-  await expect(page.getByTestId('field-responsible-groups')).toHaveValue('cmx-projekte');
+  await expect(box.getByTestId('participant-chip').filter({ hasText: 'Alex Sommer' })).toBeVisible();
   await selectOption(page, 'field-priority', 'Dringend');
   await page.getByTestId('field-estimate').fill('600');
-  await page.getByTestId('field-responsible-groups').fill('cmx-projekte\ncmx-leitung\n');
+  await box.getByRole('button', { name: 'Alex Sommer entfernen' }).click();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('field-priority')).toContainText('Dringend');
   await expect(page.getByTestId('field-estimate')).toHaveValue('600');
-  await expect(page.getByTestId('field-responsible-groups')).toHaveValue('cmx-projekte\ncmx-leitung');
+  await expect(page.getByTestId('project-participants').getByTestId('participant-chip')).toHaveCount(0);
   // Liste: Priorität als Spalte mit Auswahlfilter
   await page.goto('/#/projects?module=projects');
   await waitList(page);
@@ -2068,7 +2067,7 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
 });
 
 test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Volltextsuche im Inhalt', async ({ page }) => {
-  await boot(page, 'files-dms?module=files');
+  await boot(page, 'files?module=files'); // DMS ist seit 15.12.2026 Teil von „Dateien“
   await waitList(page);
   const stamp = Date.now();
   const name = `Mietvertrag ${stamp}.html`;
@@ -2270,7 +2269,9 @@ test('Entscheid 04.12.: Benutzer unten links nur als Avatar, Name und Rolle als 
 
 test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern; Geheimnisse nie angezeigt', async ({ page }) => {
   await boot(page, 'backup?module=backup');
-  const box = page.getByTestId('backup-settings');
+  // Einstellungen seit 15.12.2026 im Einstellungsdialog (Reiter „Sicherung“)
+  await page.getByTestId('backup-open-settings').click();
+  const box = page.getByTestId('settings-dialog').getByTestId('backup-settings');
   await box.getByTestId('backup-endpoint').fill('http://s3.example.ch');
   await box.getByTestId('backup-bucket').fill('cmx-backup');
   await box.getByTestId('backup-prefix').fill('one/');
@@ -2289,10 +2290,11 @@ test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern
   await expect(box.getByTestId('backup-endpoint')).toHaveValue('s3.example.ch');
   await expect(box.getByTestId('backup-secret')).toHaveValue('');
   await expect(box.getByTestId('backup-secret')).toHaveAttribute('placeholder', /Gespeichert/);
-  await expect(page.getByTestId('page-backup')).not.toContainText('geheimer-s3-schluessel');
-  await expect(page.getByTestId('backup-summary')).toContainText('s3://cmx-backup/one/');
   await box.getByTestId('backup-connect').click();
   await expect(page.getByText('Repository verbinden eingeplant').last()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('page-backup')).not.toContainText('geheimer-s3-schluessel');
+  await expect(page.getByTestId('backup-summary')).toContainText('s3://cmx-backup/one/');
   const job = page.getByTestId('backup-job').first();
   await expect(job).toContainText('Repository verbinden/erstellen');
   if (BACKEND) {
@@ -2306,7 +2308,8 @@ test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern
   await page.getByTestId('backup-run').click();
   await expect(page.getByTestId('backup-job').first()).toContainText('Sicherung');
   await expect(page.getByRole('table', { name: 'Sicherungen' })).toContainText('Datenbank');
-  await expect(page.getByTestId('backup-restore-hint')).toContainText('deploy/cmx.sh kopia-restore');
+  await page.getByTestId('backup-restore').first().click();
+  await expect(page.getByTestId('backup-restore-command')).toContainText('cmx.sh kopia-restore');
 });
 
 test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten Inhalts, Ergebnis im Protokoll', async ({ page }) => {

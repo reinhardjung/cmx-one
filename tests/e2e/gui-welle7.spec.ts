@@ -120,7 +120,8 @@ test('G08 Display: Kennzahlen, offline meldet sich, Gerätedaten, Bildschirm ein
 test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen (nur Administration)', async ({ page }) => {
   mockOnly(); // Testserver ohne Sicherungsdienst; der Ablauf mit echtem Kopia ist im Servertest abgedeckt
   await boot(page, 'backup?module=backup');
-  const box = page.getByTestId('backup-settings');
+  await page.getByTestId('backup-open-settings').click();
+  const box = page.getByTestId('settings-dialog').getByTestId('backup-settings');
   await box.getByTestId('backup-endpoint').fill('https://s3.example.ch');
   await box.getByTestId('backup-bucket').fill('cmx-backup');
   await box.getByTestId('backup-access-key').fill('AKIATEST');
@@ -130,6 +131,7 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await box.getByTestId('backup-settings-save').click();
   await expect(page.getByText('Sicherungseinstellungen gespeichert').last()).toBeVisible();
   await box.getByTestId('backup-connect').click();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('backup-job').first()).toContainText('Erfolgreich');
   await page.getByTestId('backup-run').click();
   const table = page.getByRole('table', { name: 'Sicherungen' });

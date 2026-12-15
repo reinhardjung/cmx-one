@@ -10,6 +10,7 @@ import {
   Tooltip,
 } from '@heroui/react';
 import { useId, type ComponentProps, type ReactNode } from 'react';
+import { ChevronDown } from './icons';
 import { SearchSelect } from './creatable-select';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
@@ -220,6 +221,47 @@ export function NumberField({ value, onChange, step = 0.01, ...rest }: NumberFie
         const n = Number(t);
         if (!Number.isNaN(n)) onChange(n);
       }}
+    />
+  );
+}
+
+export interface PercentFieldProps extends Omit<NumberFieldProps, 'step' | 'endContent'> {
+  /** Schrittweite der Auswahlliste (Standard 10 → 0, 10, … 100) */
+  steps?: number;
+}
+
+/** Prozentfeld: freie Eingabe (0–100) und zusätzlich Auswahl in Zehnerschritten über den Pfeil rechts. */
+export function PercentField({ value, onChange, steps = 10, disabled, ...rest }: PercentFieldProps) {
+  const clamp = (n: number | null) => (n == null ? null : Math.max(0, Math.min(100, Math.round(n))));
+  const options = Array.from({ length: Math.floor(100 / steps) + 1 }, (_, i) => i * steps);
+  return (
+    <NumberField
+      {...rest}
+      disabled={disabled}
+      step={1}
+      value={value}
+      onChange={(v) => onChange(clamp(v))}
+      endContent={
+        <span className="relative inline-flex size-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--default)]">
+          <ChevronDown size={16} aria-hidden />
+          <select
+            aria-label="Prozent auswählen"
+            className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default"
+            value=""
+            disabled={disabled}
+            onChange={(e) => e.target.value !== '' && onChange(clamp(Number(e.target.value)))}
+          >
+            <option value="" disabled hidden>
+              Auswählen
+            </option>
+            {options.map((n) => (
+              <option key={n} value={n}>
+                {n} %
+              </option>
+            ))}
+          </select>
+        </span>
+      }
     />
   );
 }

@@ -5,11 +5,13 @@
  * Phase 6: ScreenTinker angebunden (CMX_SCREENTINKER_*); den Ein/Aus-Zustand meldet ScreenTinker nicht → „nicht gemeldet“.
  */
 import { DISPLAY_COMMAND_TEXT, frigateLink, screenTinkerDevicePath, type DisplayCommand, type DisplayScreen } from '@cmx/contracts';
-import { Button, Dialog, ErrorState, ExternalLink, ForbiddenState, LoadingState, notify, PageHeader, SimulatedBadge, StatTile, StatusChip, useFormat, Monitor, Wifi, WifiOff } from '@cmx/core';
+import { Button, Dialog, ErrorState, ExternalLink, ForbiddenState, LoadingState, notify, PageHeader, SimulatedBadge, StatusChip, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
+import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { KpiTiles } from '../shared/ModuleOverview';
 
 export function DisplaysPage() {
   const { api } = useApp();
@@ -44,7 +46,7 @@ export function DisplaysPage() {
   const dash = (v: string) => v || '—';
   return (
     <div data-testid="page-displays">
-      <PageHeader title={t.title} subtitle={t.subtitle} />
+      <PageHeader title={t.title} subtitle={t.subtitle} iconSlot={admin ? <DashboardSettingsButton rootId="display" /> : undefined} />
       {!admin ? (
         <ForbiddenState what="die Bildschirme (nur Administration)" />
       ) : (
@@ -68,11 +70,15 @@ export function DisplaysPage() {
             <ErrorState message={list.error} onRetry={list.reload} />
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-3 mb-4">
-                <StatTile testId="disp-total" value={screens.length} label="Bildschirme" hint="gesamt" icon={Monitor} />
-                <StatTile testId="disp-online" value={online} label="Online" hint="melden sich regelmässig" icon={Wifi} />
-                <StatTile testId="disp-offline" value={screens.length - online} label="Offline" hint={screens.length - online ? 'Benachrichtigung gesendet' : 'alle erreichbar'} icon={WifiOff} />
-              </div>
+              <KpiTiles
+                scope="display"
+                label="Display"
+                items={[
+                  { key: 'total', label: 'Bildschirme', value: screens.length, hint: 'gesamt', testId: 'disp-total' },
+                  { key: 'online', label: 'Online', value: online, hint: 'melden sich regelmässig', testId: 'disp-online' },
+                  { key: 'offline', label: 'Offline', value: screens.length - online, hint: screens.length - online ? 'Benachrichtigung gesendet' : 'alle erreichbar', testId: 'disp-offline' },
+                ]}
+              />
               <div className="cmx-card overflow-x-auto">
                 <table className="w-full text-sm">
                   <caption className="sr-only">Bildschirme</caption>

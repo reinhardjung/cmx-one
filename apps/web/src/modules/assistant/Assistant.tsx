@@ -1,6 +1,8 @@
 import { ASSISTANT_ACTION_TEXT, ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT, type AiConfig, type AssistantChat, type AssistantChatSummary, type AssistantMessage } from '@cmx/contracts';
-import { Button, Check, EmptyState, ErrorState, LoadingState, MessageSquare, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatTile, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
+import { Button, Check, ErrorState, LoadingState, MessageSquare, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
+import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { KpiTiles } from '../shared/ModuleOverview';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
@@ -169,20 +171,27 @@ export function AssistantPage() {
         title={PAGE_TEXT.assistant!.title}
         subtitle={PAGE_TEXT.assistant!.subtitle}
         icon={Sparkles}
+        iconSlot={<DashboardSettingsButton rootId="assistant" />}
         onAdd={() => {
           clearTimeout(timer.current);
           setChat(null);
           setText('');
+          // Plus = neues Gespräch: Cursor direkt ins Eingabefeld (15.12.2026)
+          setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="assistant-input"]')?.focus(), 0);
         }}
         addLabel="Neues Gespräch"
         badge={cfg?.simulated ? <SimulatedBadge>Simulierte KI</SimulatedBadge> : undefined}
       />
 
-      <div className="grid gap-4 grid-cols-1 sm:grid-cols-3 mb-4">
-        <StatTile label="Modell" value={<span className="text-2xl">{cfg?.model || '–'}</span>} hint="Läuft auf deinem Server (Ollama)" testId="assistant-tile-model" />
-        <StatTile label="Gespräche" value={chats.length} hint="Nur deine eigenen" testId="assistant-tile-chats" />
-        <StatTile label="Offene Freigaben" value={waiting} hint="Änderungen warten auf dich" testId="assistant-tile-waiting" />
-      </div>
+      <KpiTiles
+        scope="assistant"
+        label="KI-Assistent"
+        items={[
+          { key: 'model', label: 'Modell', value: <span className="text-2xl">{cfg?.model || '–'}</span>, hint: 'Läuft auf deinem Server (Ollama)', testId: 'assistant-tile-model' },
+          { key: 'chats', label: 'Gespräche', value: chats.length, hint: 'Nur deine eigenen', testId: 'assistant-tile-chats' },
+          { key: 'waiting', label: 'Offene Freigaben', value: waiting, hint: 'Änderungen warten auf dich', testId: 'assistant-tile-waiting' },
+        ]}
+      />
 
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-[300px_1fr]">
         <SectionCard title="Gespräche" icon={MessageSquare}>
@@ -220,13 +229,12 @@ export function AssistantPage() {
             </p>
           ) : (
             <>
-              <div className="space-y-3 min-h-[240px] max-h-[60vh] overflow-y-auto pr-1" data-testid="assistant-messages">
+              <div className={`space-y-3 overflow-y-auto pr-1 ${chat ? 'min-h-[240px] max-h-[60vh]' : ''}`} data-testid="assistant-messages">
                 {!chat ? (
-                  <EmptyState
-                    icon={Sparkles}
-                    title="Was soll ich erledigen?"
-                    description="Zum Beispiel: „Welche Tickets sind offen?“, „Schreib Kunde Sohn eine Rechnung über die Betreuung Dezember“ oder „Auf welchem Server ist noch Platz für eine Website?“. Änderungen führe ich erst nach deiner Freigabe aus."
-                  />
+                  // kompakter Hinweis statt grossem Leerzustand – der Platz gehört dem Eingabefeld (15.12.2026)
+                  <p className="text-sm text-[var(--muted)]" data-testid="assistant-empty">
+                    <strong className="font-semibold text-[var(--foreground)]">Was soll ich erledigen?</strong> Zum Beispiel: „Welche Tickets sind offen?“, „Schreib Kunde Sohn eine Rechnung über die Betreuung Dezember“ oder „Auf welchem Server ist noch Platz für eine Website?“. Änderungen führe ich erst nach deiner Freigabe aus.
+                  </p>
                 ) : (
                   chat.messages.map((m) => (
                     <MessageView
@@ -250,11 +258,11 @@ export function AssistantPage() {
                 ) : null}
                 <div ref={endRef} />
               </div>
-              <div className="mt-4 flex items-end gap-2">
+              <div className={`${chat ? 'mt-4' : 'mt-3'} flex items-end gap-2`}>
                 <TextArea
                   aria-label="Nachricht an die KI"
                   className="flex-1"
-                  rows={2}
+                  rows={chat ? 2 : 9}
                   value={text}
                   maxLength={ASSISTANT_LIMITS.textMax}
                   onChange={setText}

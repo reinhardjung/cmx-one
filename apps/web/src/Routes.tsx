@@ -2,7 +2,7 @@ import type { ModuleKey } from '@cmx/contracts';
 import { ForbiddenState, PageHeader } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { ADAPTER_KIND } from './adapters';
-import { useCan } from './app/context';
+import { useApp, useCan } from './app/context';
 import { useRoute } from './app/router';
 import { ArticleEditor, ArticlesList } from './modules/articles/Articles';
 import { Catalog } from './modules/catalog/Catalog';
@@ -28,7 +28,7 @@ import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
 
-type RouteDef = { perm?: ModuleKey; render: (id: string | undefined, module: string) => ReactNode };
+type RouteDef = { perm?: ModuleKey; adminOnly?: boolean; render: (id: string | undefined, module: string) => ReactNode };
 
 const files = (key: string): RouteDef => ({ perm: 'files', render: () => <FilesPage pageKey={key} key={key} /> });
 
@@ -78,13 +78,15 @@ const ROUTES: Record<string, RouteDef> = {
   'nvr-cameras': { render: () => <VideoCameras /> },
   'nvr-recordings': { render: () => <VideoRecordings /> },
   displays: { render: () => <DisplaysPage /> },
-  monitoring: { perm: 'servers', render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
+  // nur Administration (Entscheid 15.12.2026)
+  monitoring: { perm: 'servers', adminOnly: true, render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
   ...(ADAPTER_KIND === 'mock' ? { catalog: { render: () => <Catalog /> } } : {}),
 };
 
 export function Routes() {
   const route = useRoute();
   const can = useCan();
+  const { session } = useApp();
   const [page = 'dashboard', id] = route.segments;
   const mod = route.params.get('module') ?? 'start';
   const def = ROUTES[page];
@@ -94,6 +96,6 @@ export function Routes() {
         <PageHeader title="Seite nicht gefunden" subtitle={`Die Route „${page}“ existiert nicht.`} />
       </div>
     );
-  if (def.perm && !can(`${def.perm}.read`)) return <ForbiddenState what="diesen Bereich" />;
+  if ((def.perm && !can(`${def.perm}.read`)) || (def.adminOnly && session.user.role !== 'admin')) return <ForbiddenState what="diesen Bereich" />;
   return <>{def.render(id, mod)}</>;
 }

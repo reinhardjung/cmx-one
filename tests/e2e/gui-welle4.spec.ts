@@ -8,15 +8,13 @@ const PROJ_WEBSITE = '00000000-0006-4000-8000-000000000004';
 test('Original statt G24: Aufgaben (auch Kanban) mit Kennzahlen und „Anstehende Aufgaben“ in der Übersichtsleiste, Kalender mit Kennzahlen', async ({ page }) => {
   await boot(page, 'tasks?module=projects');
   await waitList(page);
-  const line = page.getByTestId('overview-metrics').getByTestId('metric-line');
-  await expect(line).toBeVisible();
   await expect(page.getByTestId('m-open')).toHaveText('2');
   await expect(page.getByTestId('m-progress')).toHaveText('1');
   await expect(page.getByTestId('m-time')).toHaveText('2 h 30 min');
   await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Anstehende Aufgaben' })).toBeVisible();
   await page.getByTestId('tb-view-kanban').click();
   await expect(page.getByTestId('kanban')).toBeVisible();
-  await expect(line).toBeVisible();
+  await expect(page.getByTestId('m-open')).toBeVisible();
   await page.goto('/#/calendar?module=projects');
   await expect(page.getByTestId('m-today')).toHaveText('1');
   await expect(page.getByTestId('m-week')).toHaveText('1');

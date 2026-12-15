@@ -1,7 +1,7 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
-import { Clock, Database, type LucideIcon, useFormat, X } from '@cmx/core';
+import { Clock, Database, type LucideIcon, StatTile, useFormat, X } from '@cmx/core';
 import { useEffect, type ReactNode } from 'react';
-import { useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
+import { DashboardScope, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
 import { cx } from '@cmx/core';
 import { DashboardMenu } from './DashboardMenu';
@@ -15,7 +15,86 @@ export interface OverviewTileDef {
   label: string;
   icon: LucideIcon;
   hint?: string;
-  render: () => ReactNode;
+  /** Karte mit Titel und Inhalt (Listen wie „Zuletzt geändert“) */
+  render?: () => ReactNode;
+  /**
+   * Kennzahl als kleine Kachel wie auf den Dashboards (StatTile): eine Zahl je Kachel, einzeln aus-/einblendbar und
+   * verschiebbar (Entscheid 15.12.2026). Wird als React-Hook aufgerufen – darf useLoad/useSharedLoad verwenden.
+   */
+  stat?: () => StatValue | null;
+}
+
+export interface StatValue {
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: 'danger';
+  testId?: string;
+}
+
+/** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
+export const statTile = (key: string, label: string, stat: () => StatValue | null): OverviewTileDef => ({ key, label, icon: Database, stat });
+
+/** Mehrere Kennzahl-Kacheln teilen sich dieselbe Abfrage: gleiche Anfrage innert 5 s nur einmal an den Server */
+const shared = new Map<string, { at: number; p: Promise<unknown> }>();
+export function useSharedLoad<T>(key: string, fn: () => Promise<T>, deps: unknown[]) {
+  return useLoad(() => {
+    const hit = shared.get(key);
+    if (hit && Date.now() - hit.at < 5000) return hit.p as Promise<T>;
+    const p = fn();
+    shared.set(key, { at: Date.now(), p });
+    p.catch(() => shared.delete(key));
+    return p;
+  }, deps);
+}
+
+/** Eine Kennzahl-Kachel im Raster der Übersicht: × blendet sie aus, mit offenem Schloss verschiebbar */
+function StatColumn({ def, onHide }: { def: OverviewTileDef; onHide: () => void }) {
+  const scope = useOverviewScope();
+  const drag = useTileDrag(`${scope}:${def.key}`);
+  const v = def.stat!();
+  return (
+    <div className={cx('relative min-w-0', drag.className)} {...drag.props} data-testid={`overview-${def.key}`}>
+      <div className={cx('h-full', drag.edit && 'pointer-events-none select-none')}>
+        <StatTile
+          label={def.label}
+          value={
+            <span className={v?.tone === 'danger' ? 'text-[var(--danger)]' : undefined} data-testid={v?.testId}>
+              {v ? v.value : '…'}
+            </span>
+          }
+          hint={v?.hint ?? def.hint}
+          onRemove={onHide}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Kennzahl für KpiTiles */
+export interface KpiItem {
+  key: string;
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  testId?: string;
+  onPress?: () => void;
+}
+/**
+ * Kennzahl-Kacheln einer Seite ohne Modulübersicht (Assistent, Backup, Websites, Display …): gleiche StatTile wie
+ * überall, jede einzeln aus-/einblendbar (× bzw. Einstellungs-Symbol im Seitenkopf) und verschiebbar (15.12.2026).
+ */
+export function KpiTiles({ scope, label, items, testId }: { scope: string; label: string; items: KpiItem[]; testId?: string }) {
+  return (
+    <DashboardScope id={scope} label={label} kind="dashboard">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-4" data-testid={testId}>
+        {items.map((i) => (
+          <DashTile key={i.key} id={i.key} label={i.label}>
+            <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} />
+          </DashTile>
+        ))}
+      </div>
+    </DashboardScope>
+  );
 }
 
 /** Karte wie die Dashboard-Karten (Panel): Titel, Beschreibung, Inhalt – ohne eigenes Symbol (einheitlich, 14.12.2026) */
@@ -28,22 +107,6 @@ export function OverviewCard({ title, hint, testId, children }: { title: string;
       </header>
       {children}
     </section>
-  );
-}
-
-/** G24: kompakte Kennzahlenleiste (eine Zeile) statt grosser Kacheln */
-export function MetricLine({ items }: { items: { label: string; value: ReactNode; testId?: string; tone?: 'danger' }[] }) {
-  return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm" data-testid="metric-line">
-      {items.map((m) => (
-        <div key={m.label} className="flex flex-col">
-          <dt className="text-xs text-[var(--muted)]">{m.label}</dt>
-          <dd className={`text-xl font-semibold tabular-nums ${m.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={m.testId}>
-            {m.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -101,11 +164,16 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
     menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
     view: visible.length ? (
       <OverviewStrip label="Modulübersicht" testId="module-overview">
-        {visible.map((t) => (
-          <StripColumn key={t.key} tileKey={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
-            {t.render()}
-          </StripColumn>
-        ))}
+        {visible.map((t) =>
+          // Kennzahlen: je Zahl eine kleine Kachel wie auf den Dashboards; Listen: Karte mit Titel
+          t.stat ? (
+            <StatColumn key={t.key} def={t} onHide={() => d.hide(t.key)} />
+          ) : (
+            <StripColumn key={t.key} tileKey={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
+              {t.render?.()}
+            </StripColumn>
+          ),
+        )}
       </OverviewStrip>
     ) : null,
   };
@@ -114,16 +182,6 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
 type Svc<T> = { list(q: ListQuery): Promise<ListResult<T>> };
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-1">{children}</p>;
 
-/** Bestand: Anzahl Einträge (im Rahmen der Seite, z. B. Reiter/Ablage). */
-export function CountTile<T>({ service, filters, reloadKey, unit = 'Einträge' }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; unit?: string }) {
-  const { value } = useLoad(() => service.list({ page: 1, pageSize: 1, filters }), [service, JSON.stringify(filters ?? {}), reloadKey]);
-  return (
-    <p className="text-[32px] leading-[1.1] font-semibold tabular-nums" data-testid="overview-count-value">
-      {value ? value.total : '…'} <span className="text-sm font-normal text-[var(--muted)]">{unit}</span>
-    </p>
-  );
-}
-
 /** Zuletzt geändert: die sechs jüngsten Änderungen, Klick öffnet den Eintrag. */
 export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, label, detail, onOpen }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void }) {
   const fmt = useFormat();
@@ -131,10 +189,10 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
   if (!value) return <Empty>Wird geladen …</Empty>;
   if (!value.items.length) return <Empty>Noch keine Einträge.</Empty>;
   return (
-    <ul className="space-y-1.5 text-sm">
+    <ul className="divide-y divide-[var(--separator)]">
       {value.items.map((r) => (
-        <li key={r.id} className="flex items-center gap-2 min-w-0">
-          <button type="button" className="truncate text-left hover:text-[var(--accent)] hover:underline flex-1 min-w-0" onClick={() => onOpen?.(r)} disabled={!onOpen}>
+        <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
+          <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => onOpen?.(r)} disabled={!onOpen}>
             {label(r) || '–'}
           </button>
           {detail?.(r) ? <span className="text-xs text-[var(--muted)] truncate max-w-[40%]">{detail(r)}</span> : null}
@@ -148,7 +206,15 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
 /** Standardkacheln jedes Moduls */
 export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void }): OverviewTileDef[] {
   return [
-    { key: 'count', label: 'Bestand', icon: Database, render: () => <CountTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} /> },
+    {
+      key: 'count',
+      label: 'Bestand',
+      icon: Database,
+      stat: () => {
+        const { value } = useLoad(() => o.service.list({ page: 1, pageSize: 1, filters: o.filters }), [o.service, JSON.stringify(o.filters ?? {}), o.reloadKey]);
+        return value ? { value: value.total, hint: 'Einträge', testId: 'overview-count-value' } : null;
+      },
+    },
     { key: 'recent', label: 'Zuletzt geändert', icon: Clock, render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },
   ];
 }

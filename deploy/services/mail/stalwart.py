@@ -345,6 +345,28 @@ def setup():
     except JmapError as e:
         fail(f'Systemkonto cmx@{BASE} nicht angelegt: {e}'); errors += 1
 
+    # Postfach je CMX-Benutzer (15.12.2026): die App legt bei der ersten Anmeldung selbst ein Postfach an.
+    # Sie bekommt dafür den Verwaltungszugang (nur im internen Docker-Netz erreichbar) und die Passwörter der hier
+    # angelegten Postfächer, damit sie das bestehende Postfach des Administrators übernimmt statt ein zweites anzulegen.
+    try:
+        adopt = {}
+        if user and user != boot_user and read(f'stalwart_mail_{user}_password'):
+            adopt[user] = read(f'stalwart_mail_{user}_password')
+        elif user and user == boot_user:
+            adopt[user] = read('stalwart_admin_password')
+        prov = {
+            'url': 'http://stalwart:8080', 'user': read('stalwart_admin_user'), 'password': read('stalwart_admin_password'),
+            'domain': BASE, 'imapHost': E.get('CMX_MAIL_HOST', f'mail.{BASE}'), 'imapPort': 993,
+            'webmailUrl': f"https://{E.get('CMX_WEBMAIL_HOST', f'webmail.{BASE}')}",
+            'scheme': E.get('CMX_MAIL_ADDRESS_SCHEME', 'vorname') or 'vorname', 'adopt': adopt,
+        }
+        f = S / 'stalwart_provision.json'
+        f.write_text(json.dumps(prov))
+        f.chmod(0o600)  # wie secrets/termix.json: nur für root und die App (Docker-Secret)
+        ok(f'Automatische Postfächer für CMX-Benutzer ({prov["scheme"]}@{BASE})')
+    except OSError as e:
+        fail(f'Zugang für automatische Postfächer nicht geschrieben: {e}'); errors += 1
+
     # DNS-Einträge, die Stalwart für die Domain erwartet (MX, SPF, DKIM, DMARC, SRV …)
     try:
         zone = j.call('x:Domain/get', {'ids': [did], 'properties': ['dnsZoneFile']})['list'][0].get('dnsZoneFile', '')

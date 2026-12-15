@@ -286,11 +286,11 @@ export function ArticleEditor({ id }: { id: string }) {
                           target="_blank"
                           rel="noopener"
                           title="Alle Lieferanten in neuem Tab öffnen"
-                          className="text-[var(--accent)] hover:underline"
+                          className="hover:text-[var(--accent)] hover:underline"
                           onClick={(e) => e.stopPropagation()}
                           data-testid="supplier-list-link"
                         >
-                          Lieferant ↗
+                          Lieferant
                         </a>
                       }
                       value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />

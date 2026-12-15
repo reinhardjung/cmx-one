@@ -5,7 +5,7 @@ import { boot, waitList } from './helpers';
 
 test('Start-Dashboard: Reiter mit eigenen Kennzahlen und Karten wie im Original', async ({ page }) => {
   await boot(page, 'dashboard?module=start');
-  for (const t of ['Serverstatus', 'Projekte im Blick', 'Benötigt Aufmerksamkeit', 'Dein Bestand', 'Laufende Projekte', 'Heute']) await expect(page.getByRole('heading', { name: t, exact: true })).toBeVisible();
+  for (const t of ['Serverstatus', 'Projekte im Blick', 'Benötigt Aufmerksamkeit', 'Dein Bestand', 'Laufende Projekte', 'Termine heute', 'Fällige Aufgaben', 'Offene Tickets']) await expect(page.getByRole('heading', { name: t, exact: true })).toBeVisible();
   await expect(page.getByTestId('attention-item').first()).toContainText('Staging');
   // Server-Reiter: drei Kennzahlen und eine Karte je Server; „N Instanzen“ filtert den Reiter Instanzen
   await page.getByRole('tab', { name: /^Server/ }).click();
@@ -37,8 +37,9 @@ test('Modul-Dashboards: Karte je Bereich, Zusatzkacheln (Finanzen, Meeting), Ser
   await boot(page, 'dashboard?module=business');
   await expect(page.getByText('Dein Überblick für Business.')).toBeVisible();
   await expect(page.getByTestId('tile-receipts')).toContainText('2');
-  await expect(page.getByTestId('tile-finance').getByTestId('fin-open-count')).toHaveText('1');
-  await expect(page.getByTestId('tile-finance').getByTestId('fin-month-invoiced')).toHaveText('CHF 765.35');
+  // Finanzen als einzelne Kacheln (15.12.2026), Umsatz als eigene Karte
+  await expect(page.getByTestId('fin-open-count')).toHaveText('1');
+  await expect(page.getByTestId('tile-revenue').getByTestId('fin-month-invoiced')).toHaveText('CHF 765.35');
   await expect(page.getByTestId('tile-lentInventory')).toContainText('Notebook Arbeitsplatz 1');
   await expect(page.getByRole('tab')).toHaveCount(0);
   await page.goto('/#/dashboard?module=meeting');

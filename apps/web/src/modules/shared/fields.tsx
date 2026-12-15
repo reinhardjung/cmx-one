@@ -1,5 +1,5 @@
 import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
-import { ArrowUpRight, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextArea, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { ArrowUpRight, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href } from '../../app/router';
@@ -113,11 +113,11 @@ export function useContactOptions(filter?: (c: Contact) => boolean) {
 /** Kontakte für Auswahlen: nur aktive (nicht archiviert, Status „aktiv“) – der gewählte bleibt sichtbar (14.12.2026) */
 export const activeContactOption = (c: Contact, value: string | null) => c.id === value || (!c.archived && c.status === 'active');
 
-/** Label „Kontakt ↗“: öffnet die Kontaktübersicht in einem neuen Tab (dort neu anlegen, danach hier wählen) */
+/** Label „Kontakt“ (beim Überfahren als Link erkennbar): öffnet die Kontaktübersicht in einem neuen Tab (dort neu anlegen, danach hier wählen) */
 export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; cat?: string }) {
   return (
     <a href={href('contacts', 'start', cat ? { cat } : {})} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Kontakte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
-      {label} ↗
+      {label}
     </a>
   );
 }
@@ -203,7 +203,7 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled, tes
     <SearchSelect
       label={
         <a href={href('projects', 'projects')} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Projekte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()} data-testid={`${testId}-list-link`}>
-          {label} ↗
+          {label}
         </a>
       }
       aria-label={label}
@@ -336,36 +336,44 @@ export function TagsField({ value, onChange, disabled, testId }: { value: string
 }
 
 /** Original 1.17.39 (ObjectForm): aufklappbar „Beteiligte und Pocket-ID-Gruppen“ – Gruppen nur als Hinweis, Rechte über Freigaben. */
-export function ParticipantsBox({ participantIds, responsibleGroups, onChange, disabled, error }: { participantIds: string[] | undefined; responsibleGroups: string[] | undefined; onChange: (v: { participantIds?: string[]; responsibleGroups?: string[] }) => void; disabled?: boolean; error?: string }) {
+/**
+ * Beteiligte (15.12.2026, vereinfacht): in der rechten Spalte unter „Zuständig“ – gewählte Benutzer als Chips,
+ * weitere über die übliche Suche hinzufügen. Pocket-ID-Gruppen werden nicht mehr erfasst (bestehende bleiben gespeichert).
+ */
+export function ParticipantsField({ participantIds, onChange, disabled }: { participantIds: string[] | undefined; onChange: (v: { participantIds: string[] }) => void; disabled?: boolean }) {
   const { users } = useApp();
   const ids = participantIds ?? [];
-  const groups = responsibleGroups ?? [];
+  const name = (id: string) => users.find((u) => u.id === id)?.displayName ?? 'Unbekannter Benutzer';
   return (
-    <details className="mt-4 rounded-xl border border-[var(--border)] px-4 py-3" open={ids.length > 0 || groups.length > 0} data-testid="project-participants">
-      <summary className="cursor-pointer text-sm font-semibold">Beteiligte und Pocket-ID-Gruppen</summary>
-      <div className="mt-3 grid gap-4 md:grid-cols-2">
-        <fieldset>
-          <legend className="text-sm font-medium mb-1">Beteiligte Benutzer</legend>
-          <div className="grid gap-1">
-            {users.map((u) => (
-              <Checkbox key={u.id} label={u.displayName} checked={ids.includes(u.id)} isDisabled={disabled} onChange={(v) => onChange({ participantIds: v ? [...ids, u.id] : ids.filter((x) => x !== u.id) })} />
-            ))}
-          </div>
-          <p className="text-xs text-[var(--muted)] mt-1">Mehrfachauswahl möglich.</p>
-        </fieldset>
-        <TextArea
-          label="Zuständige Pocket-ID-Gruppen"
-          rows={3}
-          value={groups.join('\n')}
-          onChange={(v) => onChange({ responsibleGroups: v.split('\n').filter((x, i, a) => x.trim() || i === a.length - 1) })}
-          onBlur={() => onChange({ responsibleGroups: groups.map((x) => x.trim()).filter(Boolean) })}
-          error={error}
-          disabled={disabled}
-          hint="Ein exakter Gruppenname pro Zeile. Zugriffsrechte separat unter Freigaben vergeben."
-          data-testid="field-responsible-groups"
+    <div className="mt-3" data-testid="project-participants">
+      {disabled ? null : (
+        <SearchSelect
+          label="Beteiligte"
+          value={null}
+          placeholder="Person suchen und hinzufügen"
+          onChange={(v) => v && !ids.includes(v) && onChange({ participantIds: [...ids, v] })}
+          options={users.filter((u) => !ids.includes(u.id)).map((u) => ({ value: u.id, label: u.displayName }))}
+          data-testid="field-participants"
         />
-      </div>
-    </details>
+      )}
+      {disabled && ids.length ? <p className="text-sm font-medium mb-1">Beteiligte</p> : null}
+      {ids.length ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {ids.map((id) => (
+            <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] pl-2.5 pr-1 py-0.5 text-xs" data-testid="participant-chip">
+              {name(id)}
+              {disabled ? null : (
+                <button type="button" className="size-5 grid place-items-center rounded-full hover:bg-[var(--default)]" aria-label={`${name(id)} entfernen`} onClick={() => onChange({ participantIds: ids.filter((x) => x !== id) })}>
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      ) : disabled ? null : (
+        <p className="mt-1 text-xs text-[var(--muted)]">Noch niemand beteiligt.</p>
+      )}
+    </div>
   );
 }
 

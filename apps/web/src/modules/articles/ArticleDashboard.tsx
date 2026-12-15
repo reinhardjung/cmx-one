@@ -84,7 +84,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
       <Tile tileKey="top-articles" onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
         {state('Verkäufe werden geladen …', 'Noch keine abgeschlossenen Artikelverkäufe vorhanden.', data?.sales.top.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
-            {data!.sales.top.map((t, i) => (
+            {data!.sales.top.slice(0, 6).map((t, i) => (
               <li key={`${t.articleId}|${t.currency}`} className="py-1.5 flex items-center gap-2 text-sm">
                 <span className="w-5 text-[var(--muted)] tabular-nums">{i + 1}.</span>
                 <Package size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
@@ -103,7 +103,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
       <Tile tileKey="top-customers" onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
         {state('Kundenumsätze werden geladen …', 'Noch keine Artikelumsätze mit zugeordneten Kunden vorhanden.', data?.sales.customers.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
-            {data!.sales.customers.map((c, i) => (
+            {data!.sales.customers.slice(0, 6).map((c, i) => (
               <li key={`${c.contactId}|${c.currency}`} className="py-1.5 flex items-center gap-2 text-sm">
                 <span className="w-5 text-[var(--muted)] tabular-nums">{i + 1}.</span>
                 <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`contacts/${c.contactId}`, 'start'))}>

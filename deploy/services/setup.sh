@@ -22,6 +22,24 @@ except Exception:
     print('')"; }
 ok() { echo "✓ $*"; }
 FAILED=""
+# dig für die DNS-Prüfung am Zwischenspeicher vorbei (ältere Installationen haben es nicht)
+command -v dig >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bind9-dnsutils >/dev/null 2>&1 || true
+# IPv4 eines Namens frisch vom zuständigen Nameserver der Domain (an jedem Zwischenspeicher vorbei: lokaler Resolver,
+# 1.1.1.1 usw. halten alte Einträge bis zum Ablauf der TTL). Rückfall: 1.1.1.1, dann der lokale Resolver.
+dns_a() {
+  local n="$1" z="$1" ns="" ip=""
+  if command -v dig >/dev/null; then
+    while [[ "$z" == *.* && -z "$ns" ]]; do
+      ns="$(dig +time=3 +tries=1 +noall +answer NS "$z" @1.1.1.1 2>/dev/null | awk '$4 == "NS" {print $5; exit}' || true)"
+      [[ -n "$ns" ]] || z="${z#*.}"
+    done
+    # zuständiger Nameserver; folgt einem CNAME, falls nötig, über 1.1.1.1
+    [[ -n "$ns" ]] && ip="$(dig +time=3 +tries=1 +short A "$n" @"${ns%.}" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+    [[ -n "$ip" ]] || ip="$(dig +time=3 +tries=1 +short A "$n" @1.1.1.1 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -1 || true)"
+  fi
+  [[ -n "$ip" ]] || ip="$(getent ahostsv4 "$n" | awk 'NR==1 {print $1}' || true)"
+  echo "$ip"
+}
 
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
@@ -59,6 +77,8 @@ has display && set_env CMX_DISPLAY_HOST "display.$BASE"
 has git && set_env CMX_GIT_HOST "git.$BASE"
 if has mail; then
   set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"
+  # Adressschema der automatischen Postfächer (install.sh fragt; ältere Installationen: Vorname)
+  grep -q "^CMX_MAIL_ADDRESS_SCHEME=." .env || set_env CMX_MAIL_ADDRESS_SCHEME vorname
   # Webmail (Bulwark): Sitzungsschlüssel und Passwort der Bulwark-Verwaltung (/admin), einmalig
   [[ -s secrets/bulwark_admin_password ]] || (umask 077; rnd 24 > secrets/bulwark_admin_password)
   [[ -s secrets/bulwark.env ]] || (umask 077; printf 'SESSION_SECRET=%s\nADMIN_PASSWORD=%s\n' "$(rnd 32)" "$(cat secrets/bulwark_admin_password)" > secrets/bulwark.env)
@@ -72,7 +92,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
@@ -381,7 +401,7 @@ if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nich
 # z. B. bei Hostname = Hauptdomain mit Website anderswo, oder gar nicht); sonst one.<Domain> (zeigt immer hierher)
 PUB_IP="${CMX_PUBLIC_IP:-$(curl -4 -fsS --max-time 10 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')}"
 OWN_ADDR="$HOSTNAME_FQDN"
-[[ "$(getent ahostsv4 "$HOSTNAME_FQDN" | awk 'NR==1{print $1}')" == "$PUB_IP" ]] || OWN_ADDR="${CMX_PUBLIC_HOST:-one.$BASE}"
+[[ "$(dns_a "$HOSTNAME_FQDN")" == "$PUB_IP" ]] || OWN_ADDR="${CMX_PUBLIC_HOST:-one.$BASE}"
 ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "UPDATE server SET hostname = '$OWN_ADDR', updated_at = now(), version = version + 1
   WHERE hostname = '$HOSTNAME_FQDN' AND '$OWN_ADDR' <> '$HOSTNAME_FQDN' AND deleted_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$OWN_ADDR' AND deleted_at IS NULL);" </dev/null
@@ -434,6 +454,10 @@ set_env CMX_INSTALL_NOTES_FILE /run/secrets/install_notes
 
 if ./cmx.sh up >/dev/null; then ok "Fertig – App mit den Anbindungen neu gestartet"
 else echo "✗ Neustart nicht vollständig – ./cmx.sh status prüfen"; FAILED+=" neustart"; fi
+# Caddy wartet nach gescheiterten Zertifikatsanfragen (z. B. DNS zeigte noch auf einen alten Server) immer länger, bis
+# zu Stunden. Neustart setzt das zurück: alle Adressen holen ihr Zertifikat jetzt mit dem aktuellen DNS.
+if ./cmx.sh compose restart web >/dev/null 2>&1; then ok "Caddy neu gestartet – Zertifikate aller Adressen werden jetzt geholt (1–2 Minuten)"
+else echo "✗ Caddy (web) nicht neu gestartet"; FAILED+=" web"; fi
 python3 services/install-report.py mail || echo "✗ Übersicht an den Betreiber nicht versendet"
 if [[ -n "${FAILED// /}" ]]; then
   echo "✗ Unvollständig:${FAILED} – Hinweise oben, danach services/setup.sh erneut ausführen (wiederholbar)"

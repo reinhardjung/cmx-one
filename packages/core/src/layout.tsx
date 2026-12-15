@@ -269,7 +269,14 @@ export function SubCard({
 }
 
 /** Responsives Formularraster. */
-export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 | 4 | 5 | 6; children: ReactNode; className?: string }) {
+export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 | 4 | 5 | 6 | 7; children: ReactNode; className?: string }) {
+  // 7: alle Felder in einer Zeile, sobald die Karte breit genug ist (Containerbreite, nicht Bildschirm)
+  if (cols === 7)
+    return (
+      <div className={cx('@container', className)}>
+        <div className="grid gap-x-3 gap-y-3 grid-cols-2 @xl:grid-cols-4 @4xl:grid-cols-7">{children}</div>
+      </div>
+    );
   const map: Record<number, string> = {
     1: 'grid-cols-1',
     2: 'grid-cols-1 sm:grid-cols-2',
@@ -330,6 +337,17 @@ export function StatTile({
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** Reihe von Kennzahlkacheln über einer Liste – gleiche Kacheln und gleiches Raster wie die Dashboards. */
+export function StatRow({ items, className, testId }: { items: { label: string; value: ReactNode; hint?: ReactNode; testId?: string }[]; className?: string; testId?: string }) {
+  return (
+    <section className={cx('grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] min-w-0', className)} aria-label="Kennzahlen" data-testid={testId}>
+      {items.map((m) => (
+        <StatTile key={m.label} label={m.label} value={m.value} hint={m.hint} testId={m.testId} />
+      ))}
+    </section>
   );
 }
 

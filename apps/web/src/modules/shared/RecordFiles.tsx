@@ -50,7 +50,7 @@ export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateie
   const { uploads, start, cancel } = useUploads((f) => onChange([...fileIds, f.id]), { links: link ? [link] : [] });
   const canUpload = can('files.write') && !disabled;
   return (
-    <SectionCard title={title}>
+    <SectionCard title={title} icon={FileText}>
       {files.length ? (
         <ul className="mb-3 space-y-1" data-testid="record-files">
           {files.map((f) => (

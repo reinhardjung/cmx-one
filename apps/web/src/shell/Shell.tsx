@@ -5,7 +5,7 @@ import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moo
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
-import { MODULES, moduleByKey, PAGE_TEXT, type ModuleDef } from '../app/nav';
+import { MODULES, moduleByKey, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
 import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
@@ -229,8 +229,8 @@ function ClockBlock() {
 }
 
 function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
-  const { prefs } = useApp();
-  const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key));
+  const { prefs, session } = useApp();
+  const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
     <nav aria-label="Module" className="flex flex-col items-stretch gap-1 py-3 px-2 overflow-y-auto cmx-scrollbar-thin h-full">
       {[1, 2, 3].map((g) => {
@@ -279,6 +279,24 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
         <ul className="space-y-1">
           {items.map((i) => {
             const active = current === i.path;
+            const ext = i.external ? i.external() : undefined;
+            if (i.external && !ext) return null;
+            if (ext)
+              return (
+                <li key={i.key}>
+                  <a
+                    href={ext}
+                    target={WEBMAIL_TAB}
+                    rel="noopener"
+                    onClick={onPick}
+                    data-testid={`nav-${i.key}`}
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors text-[var(--foreground)]/80 hover:bg-[var(--default)]"
+                  >
+                    <i.icon size={17} className="text-[var(--muted)]" aria-hidden />
+                    {i.label}
+                  </a>
+                </li>
+              );
             return (
               <li key={i.key}>
                 <a
@@ -402,8 +420,84 @@ function useKeyboardNav() {
   }, []);
 }
 
+/** Vergleicht zwei Versionen „1.2.3“ (true, wenn b neuer als a ist) */
+function newer(a: string, b: string): boolean {
+  const pa = a.replace(/^v/, '').split('.').map(Number);
+  const pb = b.replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pb[i] ?? 0) !== (pa[i] ?? 0)) return (pb[i] ?? 0) > (pa[i] ?? 0);
+  return false;
+}
+
+/** Neueste veröffentlichte Version (GitLab-Tags), einmal je Sitzung abgefragt; ohne Netz einfach keine Angabe */
+function useLatestVersion(): string | null {
+  const [latest, setLatest] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem('cmx-latest-version');
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (latest) return;
+    let alive = true;
+    fetch('https://gitlab.com/api/v4/projects/cmx-one%2Fbase/repository/tags?per_page=20&order_by=updated')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((tags: { name: string }[]) => {
+        const v = tags.map((t) => t.name.replace(/^v/, '')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort((a, b) => (newer(a, b) ? 1 : newer(b, a) ? -1 : 0)).pop();
+        if (!alive || !v) return;
+        setLatest(v);
+        try {
+          sessionStorage.setItem('cmx-latest-version', v);
+        } catch {
+          /* ohne Speicher: nächstes Mal erneut fragen */
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [latest]);
+  return latest;
+}
+
+/** Versionsangabe im Footer: Hover zeigt die neueste Version; Admins können per Klick ein Update-Ticket anlegen */
+function VersionInfo({ admin }: { admin: boolean }) {
+  const latest = useLatestVersion();
+  const current = String(__CMX_VERSION__);
+  const update = !!latest && newer(current, latest);
+  const label = !latest ? `CMX One ${current}` : update ? `Neue Version ${latest} verfügbar (installiert: ${current})${admin ? ' – Klick legt ein Update-Ticket an' : ''}` : `Aktuell – neueste Version ist ${latest}`;
+  const text = (
+    <span className={`ml-2 text-xs whitespace-nowrap ${update ? 'text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`} data-testid="app-version">
+      Version {current}
+      {update ? ` · ${latest} verfügbar` : ''}
+    </span>
+  );
+  if (admin && update)
+    return (
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        className="hover:underline"
+        onClick={() =>
+          navigate(
+            href('tickets/new', 'tickets', {
+              subject: `Update auf CMX One ${latest}`,
+              text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
+            }),
+          )
+        }
+        data-testid="app-version-update"
+      >
+        {text}
+      </button>
+    );
+  return <HoverHint label={label}>{text}</HoverHint>;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   useKeyboardNav();
+  const { session } = useApp();
   const route = useRoute();
   const { resolved, toggle } = useTheme();
   const mod = moduleByKey(route.params.get('module'));
@@ -536,10 +630,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <footer className="h-11 shrink-0 flex items-center justify-between gap-2 px-3 md:px-6 border-t border-[var(--border)] bg-[var(--cmx-chrome)]">
           <IconButton icon={Trash2} label="Papierkorb" onPress={() => navigate(href('trash', mod.key))} size="sm" data-testid="open-trash" />
           <div className="flex items-center gap-1 min-w-0">
-            <FooterServices />
-            <span className="ml-2 text-xs text-[var(--muted)] whitespace-nowrap" data-testid="app-version">
-              Version {__CMX_VERSION__}
-            </span>
+            {/* Dienste-Symbole nur für die Administration; alle anderen sehen nur Papierkorb und Version (15.12.2026) */}
+            {session.user.role === 'admin' ? <FooterServices /> : null}
+            <VersionInfo admin={session.user.role === 'admin'} />
           </div>
         </footer>
       </div>

@@ -9,8 +9,8 @@ import { listAll } from '../projects/boards';
 import { receiptOverview } from '../receipts/ReceiptDashboard';
 import type { TileKey } from './tiles';
 
-/** Altversion Portal: Einträge je Kachelgrösse (klein/mittel/gross). */
-export const LIMIT: Record<TileSize, number> = { small: 3, medium: 6, large: 10 };
+/** Einträge je Kachelgrösse – höchstens 6 in jeder Listen-Kachel (einheitlich, 15.12.2026). */
+export const LIMIT: Record<TileSize, number> = { small: 3, medium: 6, large: 6 };
 const SIZE_LABEL: Record<TileSize, string> = { small: 'klein', medium: 'mittel', large: 'gross' };
 /**
  * Breite je Kachelgrösse im gemeinsamen Raster (6 Spalten ab md, 12 ab xl):
@@ -309,7 +309,7 @@ function UnreadMail({ limit }: { limit: number }) {
         <span data-testid="unread-count">{box.unread === 0 ? 'Keine ungelesenen E-Mails' : box.unread === 1 ? '1 ungelesene E-Mail' : `${box.unread} ungelesene E-Mails`}</span>
         <span className="ml-auto" />
         {box.webmailUrl ? (
-          <a href={box.webmailUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[var(--accent)]" data-testid="unread-webmail">
+          <a href={box.webmailUrl} target="cmx-webmail" rel="noopener" className="inline-flex items-center gap-1 text-[var(--accent)]" data-testid="unread-webmail">
             Postfach öffnen <ExternalLink size={12} aria-hidden />
           </a>
         ) : null}

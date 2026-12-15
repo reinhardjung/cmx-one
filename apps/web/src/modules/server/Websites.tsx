@@ -16,7 +16,6 @@ import {
   type WebsiteSettings,
 } from '@cmx/contracts';
 import {
-  AlertTriangle,
   Button,
   Dialog,
   EmptyState,
@@ -36,7 +35,6 @@ import {
   SectionCard,
   SelectField,
   SimulatedBadge,
-  StatTile,
   StatusChip,
   Tabs,
   TextField,
@@ -51,6 +49,8 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField } from '../shared/fields';
+import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { KpiTiles } from '../shared/ModuleOverview';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
 
@@ -84,6 +84,7 @@ export function WebsitesHome() {
       <PageHeader
         title="Websites"
         icon={Globe}
+        iconSlot={<DashboardSettingsButton rootId="websites" />}
         subtitle="Astro-Websites deiner Kunden: Repo in Forgejo, Build durch die CI, Auslieferung über den CMX-Zugang."
         badge={api.kind === 'mock' ? <SimulatedBadge>Simulierte Builds und Auslieferungen</SimulatedBadge> : undefined}
         onAdd={admin ? () => setCreating(true) : undefined}
@@ -104,12 +105,17 @@ export function WebsitesHome() {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 grid-cols-2 xl:grid-cols-4" data-testid="websites-kpis">
-            <StatTile icon={Globe} value={all.length} label="Websites" hint={`${live.length} live`} testId="websites-kpi-sites" />
-            <StatTile icon={AlertTriangle} value={attention.length} label="Handlungsbedarf" hint="Repo, Server oder Auslieferung" testId="websites-kpi-attention" />
-            <StatTile icon={Upload} value={failed.length} label="Auslieferung fehlgeschlagen" hint="letzter Versuch" testId="websites-kpi-failed" />
-            <StatTile icon={GitBranch} value={all.filter((s) => s.builds[0] && s.builds[0].commit !== s.liveCommit).length} label="Neuer Build bereit" hint="noch nicht live" testId="websites-kpi-pending" />
-          </div>
+          <KpiTiles
+            scope="websites"
+            label="Websites"
+            testId="websites-kpis"
+            items={[
+              { key: 'sites', label: 'Websites', value: all.length, hint: `${live.length} live`, testId: 'websites-kpi-sites' },
+              { key: 'attention', label: 'Handlungsbedarf', value: attention.length, hint: 'Repo, Server oder Auslieferung', testId: 'websites-kpi-attention' },
+              { key: 'failed', label: 'Auslieferung fehlgeschlagen', value: failed.length, hint: 'letzter Versuch', testId: 'websites-kpi-failed' },
+              { key: 'pending', label: 'Neuer Build bereit', value: all.filter((s) => s.builds[0] && s.builds[0].commit !== s.liveCommit).length, hint: 'noch nicht live', testId: 'websites-kpi-pending' },
+            ]}
+          />
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <Tabs
               label="Websites filtern"

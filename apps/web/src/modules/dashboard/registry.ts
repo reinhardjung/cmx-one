@@ -26,7 +26,9 @@ export const START_TABS: { key: StartTab; title: string }[] = [
 ];
 /** Altversion Portal (8.3) und G09: zusätzliche Karten unter „Allgemein“ (nach den Originalkarten) */
 export const GENERAL_EXTRA_TILES: [string, string][] = [
-  ['today', 'Heute'],
+  ['todayAppointments', 'Termine heute'],
+  ['todayTasks', 'Fällige Aufgaben'],
+  ['openTickets', 'Offene Tickets'],
   ['appointments', 'Nächste Termine'],
   ['anniversaries', 'Jahrestage'],
   ['recentContacts', 'Aktuelle Kontakte'],
@@ -93,15 +95,20 @@ export const START_TAB_TILES: Record<StartTab, [string, string][]> = {
 /** G09: zusätzliche Kacheln der Modul-Dashboards (nach den Bereichskarten) */
 export const MODULE_EXTRA_TILES: Record<string, [string, string][]> = {
   business: [
-    ['finance', 'Finanzen'],
+    ['fin-open', 'Offene Rechnungen'],
+    ['fin-overdue', 'Überfällige Rechnungen'],
+    ['fin-unassigned', 'Nicht zugeordnete Zahlungen'],
+    ['revenue', 'Umsatz'],
     ['lentInventory', 'Verliehenes Inventar'],
   ],
   projects: [
-    ['dueTasks', 'Fällige Aufgaben'],
+    ['overdueTasks', 'Überfällige Aufgaben'],
+    ['weekTasks', 'Diese Woche fällig'],
     ['projectDeadlines', 'Nächste Projektfälligkeiten'],
   ],
   meeting: [
-    ['meetingAgenda', 'Heute und demnächst'],
+    ['meetingToday', 'Heute'],
+    ['meetingNext', 'Nächste 7 Tage'],
     ['recentCalls', 'Letzte Gespräche'],
   ],
   server: [

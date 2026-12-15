@@ -52,13 +52,11 @@ test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktio
 
 test('Original/G19: Belegliste mit Original-Spalten und Überfällig-Markierung, Zahlungsübersicht mit Anzahl und Betrag', async ({ page }) => {
   await boot(page, 'payments?module=business');
-  await expect(page.getByTestId('pay-range')).toHaveText('01.01.2026 – 31.12.2026');
+  // Kennzahlen als einzelne Kacheln der Modulübersicht (15.12.2026)
   await expect(page.getByTestId('pay-open-count')).toHaveText('1');
-  await expect(page.getByTestId('pay-open-amount')).toHaveText('CHF 765.35');
+  await expect(page.getByTestId('overview-m-pay-open')).toContainText('CHF 765.35');
   await expect(page.getByTestId('pay-overdue-count')).toHaveText('0');
   await expect(page.getByTestId('pay-open-row')).toContainText('Hosting Übersicht');
-  await page.getByRole('button', { name: 'Letztes Jahr' }).click();
-  await expect(page.getByTestId('pay-range')).toHaveText('01.01.2025 – 31.12.2025');
 
   // Fälligkeit in die Vergangenheit → überfällig
   await page.goto(`/#/receipts/${ENT02}?module=business`);

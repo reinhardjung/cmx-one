@@ -52,6 +52,23 @@ export interface NavItem {
   /** Pfad ohne führendes '#/' */
   path: string;
   perm?: ModuleKey;
+  /** externes Ziel (z. B. Webmail): öffnet in einem eigenen, benannten Tab, der wiederverwendet wird */
+  external?: () => string | null;
+}
+
+/** Webmail der Installation: webmail.<Basisdomain> (one.example.ch → webmail.example.ch); lokal ohne Domain keine Angabe */
+export function webmailUrl(): string | null {
+  const parts = window.location.hostname.split('.');
+  return parts.length >= 3 ? `https://webmail.${parts.slice(1).join('.')}` : null;
+}
+/** Name des Webmail-Tabs: jeder Klick auf „Mail“ landet im selben Tab (Entscheid 15.12.2026) */
+export const WEBMAIL_TAB = 'cmx-webmail';
+/** „Mail an Kontakt“: Webmail-Verfassen (Bulwark mailto-Deep-Link) im Mail-Tab; ohne Webmail das Mailprogramm */
+export function openMailCompose(to: string) {
+  const base = webmailUrl();
+  const mailto = `mailto:${to}`;
+  if (!base) return void (window.location.href = mailto);
+  window.open(`${base}/protocol/mailto?url=${encodeURIComponent(mailto)}`, WEBMAIL_TAB, 'noopener');
 }
 
 export interface ModuleDef {
@@ -61,6 +78,8 @@ export interface ModuleDef {
   icon: LucideIcon;
   group: 1 | 2 | 3;
   items: NavItem[];
+  /** nur für die Administration sichtbar (Entscheid 15.12.2026: Monitoring) */
+  adminOnly?: boolean;
 }
 
 const dash: NavItem = { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: 'dashboard', perm: 'dashboard' };
@@ -126,10 +145,17 @@ export const MODULES: ModuleDef[] = [
       { key: 'files-business', label: 'Business', icon: Briefcase, path: 'files-business', perm: 'files' },
       { key: 'files-office', label: 'Office', icon: FileText, path: 'files-office', perm: 'files' },
       { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' },
-      { key: 'files-dms', label: 'DMS', icon: Files, path: 'files-dms', perm: 'files' },
     ],
   },
-  { key: 'meeting', label: 'Meeting', heading: 'Meeting', icon: Video, group: 1, items: [dash, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects] },
+  // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
+  {
+    key: 'meeting',
+    label: 'Office',
+    heading: 'Office',
+    icon: Mail,
+    group: 1,
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'webmail', external: webmailUrl }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects],
+  },
   {
     key: 'server',
     label: 'Server',
@@ -169,6 +195,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Monitoring',
     icon: Activity,
     group: 2,
+    adminOnly: true,
     items: [
       { key: 'monitoring', label: 'Übersicht', icon: LayoutDashboard, path: 'monitoring', perm: 'servers' },
       { key: 'mon-uptime', label: 'Uptime Kuma', icon: Globe, path: 'monitoring/uptime-kuma', perm: 'servers' },

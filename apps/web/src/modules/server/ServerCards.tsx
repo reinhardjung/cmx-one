@@ -200,7 +200,7 @@ export function ServerTicketsCard({ serverId }: { serverId: string }) {
           <Empty>Wird geladen …</Empty>
         ) : value.length ? (
           <ul className="divide-y divide-[var(--separator)] text-sm">
-            {value.slice(0, 8).map((t) => (
+            {value.slice(0, 6).map((t) => (
               <li key={t.id} className="py-1.5 flex items-center gap-2 min-w-0">
                 <a className="font-medium truncate hover:text-[var(--accent)] hover:underline" href={href(`tickets/${t.id}`, 'tickets')}>
                   {t.number ? `${t.number} · ` : ''}

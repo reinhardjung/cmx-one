@@ -19,7 +19,8 @@ export const FILE_AREAS: Record<string, FileArea | null> = {
   'files-emails': 'emails',
   'files-business': 'business',
   'files-office': 'office',
-  'files-dms': 'dms',
+  // DMS ist das ganze Modul Dateien (Entscheid 15.12.2026): alte Lesezeichen zeigen alle Dateien
+  'files-dms': null,
 };
 
 const ext = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase() : '–');
@@ -310,7 +311,6 @@ function FilePanel({ file, onClose, onChanged }: { file: FileRecord; onClose: ()
               { value: 'emails', label: 'E-Mails' },
               { value: 'business', label: 'Business' },
               { value: 'office', label: 'Office' },
-              { value: 'dms', label: 'DMS' },
             ]}
           />
           <SelectField
