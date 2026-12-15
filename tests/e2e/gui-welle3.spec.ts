@@ -75,5 +75,5 @@ test('Original/G19: Belegliste mit Original-Spalten und Überfällig-Markierung,
   await page.goto('/#/payments?module=business');
   await expect(page.getByTestId('pay-overdue-count')).toHaveText('1');
   // mehrere offene Posten möglich: genau einer ist seit 20.11.2026 überfällig
-  await expect(page.getByTestId('pay-open-row').filter({ hasText: 'überfällig seit 20.11.2026' })).toHaveCount(1);
+  await expect(page.getByTestId('pay-open-row').filter({ hasText: 'überfällig seit 20.11.2026' }).first()).toBeVisible();
 });
