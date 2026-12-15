@@ -390,7 +390,7 @@ export function ProjectEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="project-editor">
       <EditorHeader
         title={d.name || 'Neues Projekt'}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('projects/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('projects/new', mod), { force: true })}
         addLabel="Projekt: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -791,7 +791,7 @@ export function TaskEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.title || 'Neue Aufgabe'}
         subtitle={['Aufgabe', projectsName(d.projectId)].filter(Boolean).join(' · ')}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tasks/new', mod, d.projectId ? { project: d.projectId } : {}))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tasks/new', mod, d.projectId ? { project: d.projectId } : {}), { force: true })}
         addLabel="Aufgabe: neu anlegen"
         dirty={ed.dirty}
         onBack={back}
@@ -1219,7 +1219,7 @@ export function TicketEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="ticket-editor">
       <EditorHeader
         title={d.subject ? `${ed.record?.number ? `${ed.record.number} · ` : ''}${d.subject}` : 'Neues Ticket'}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tickets/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tickets/new', mod), { force: true })}
         addLabel="Ticket: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

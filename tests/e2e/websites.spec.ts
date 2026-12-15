@@ -1,26 +1,28 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption } from './helpers';
+import { BACKEND, boot, selectOption, waitList } from './helpers';
 
-/** Modul „Websites“ (07.12.2026): Shop → Websites, neue Website, Instanz-Editor mit Repo, Auslieferung, Einstellungen */
+/**
+ * Websites (Entscheid 14.12.2026, DESIGN-DECISIONS Nr. 25): Websites sind Instanzen vom Typ „Astro“ – kein eigener Menüpunkt.
+ * Neue Website = Instanz mit Typ „Astro“ und Art; beim Speichern entsteht das Repo. Repo, Auslieferungen und Einstellungen im Instanz-Editor.
+ */
 test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellungen', async ({ page }) => {
   test.slow();
-  await boot(page, 'dashboard?module=start');
-  await page.getByTestId('rail-shop').click();
-  await expect(page.getByTestId('websites-home')).toBeVisible();
-  if (!BACKEND) {
-    await expect(page.getByTestId('website')).toHaveCount(6);
-    await expect(page.getByTestId('websites-kpi-sites')).toContainText('6');
-  }
-  // neue Website
-  await page.getByRole('button', { name: 'Neue Website' }).first().click();
-  const dlg = page.getByTestId('website-new');
-  await dlg.getByTestId('website-new-name').fill('Testseite Zürich');
-  await dlg.getByTestId('website-new-domain').fill('kein domain');
-  await dlg.getByTestId('website-new-create').click();
-  await expect(dlg).toContainText('Vollständige Domain');
-  await dlg.getByTestId('website-new-domain').fill('test.example.ch');
-  await selectOption(page, 'website-new-server', 'Bergwerk Apps');
-  await dlg.getByTestId('website-new-create').click();
+  // alte Adresse #/websites landet in der Instanzenliste
+  await boot(page, 'websites?module=shop');
+  await waitList(page);
+  await expect(page.getByTestId('websites-home')).toHaveCount(0);
+  if (!BACKEND) await expect(page.getByText('Bergwerk Shop', { exact: true }).first()).toBeVisible();
+  // neue Website: Instanz anlegen, Typ „Astro“, Art wählen
+  await page.goto('/#/instances/new?module=shop');
+  await page.getByTestId('field-name').fill('Testseite Zürich');
+  await selectOption(page, 'field-application', 'Astro');
+  await expect(page.getByTestId('website-new-type')).toBeVisible();
+  await page.getByTestId('field-domain').fill('kein domain');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Website nicht angelegt').last()).toBeVisible();
+  await page.getByTestId('field-domain').fill('test.example.ch');
+  await selectOption(page, 'field-server', 'Bergwerk Apps');
+  await page.getByTestId('editor-save').click();
   await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
   await expect(page.getByTestId('website-repo')).toBeVisible();
   if (BACKEND) {
@@ -39,8 +41,9 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   await expect(page.getByText('Einstellungen gespeichert').last()).toBeVisible();
   await expect(set.getByTestId('website-secret-value').last()).toHaveValue('');
   // bestehende Website: Auslieferung braucht den CMX-Zugang, dann Freigabe
-  await page.goto('/#/websites?module=shop');
-  await page.getByTestId('website').filter({ hasText: 'Bergwerk Shop' }).getByTestId('website-open').click();
+  await page.goto('/#/instances?module=shop');
+  await waitList(page);
+  await page.getByText('Bergwerk Shop', { exact: true }).first().click();
   await page.getByTestId('website-build-deploy').first().click();
   await expect(page.getByText('Zuerst am Server den CMX-Zugang prüfen.').last()).toBeVisible();
 });

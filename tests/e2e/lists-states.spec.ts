@@ -30,7 +30,7 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
+  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
   await dlg.getByTestId('colcfg-email').getByText('E-Mail').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
@@ -60,7 +60,10 @@ test('Zustand: Ladefehler mit Wiederholen', async ({ page }) => {
 test('Zustand: leere Liste', async ({ page }) => {
   mockOnly();
   await boot(page, 'articles?module=business', { empty: true });
-  await expect(page.getByTestId('state-empty')).toBeVisible();
+  // Entscheid 14.12.2026: leere Liste ohne Symbol, Titel und Knopf (nur unsichtbarer Hinweis) – angelegt wird über „+“
+  await expect(page.getByTestId('list-empty')).toBeAttached();
+  await expect(page.getByTestId('list-empty')).toContainText('Noch keine Einträge');
+  await expect(page.getByTestId('state-empty')).toHaveCount(0);
 });
 
 test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ page }) => {
@@ -115,12 +118,14 @@ test('Tastatur: Sprunglink und Bedienung ohne Maus', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await waitList(page);
   // Erst wenn alle Anfragen (Sitzung, Nachschlagewerte, Benachrichtigungen) fertig sind, ist der Fokus stabil
-  await page.waitForLoadState('networkidle');
+  // Gegen das Backend kann eine Statusabfrage (Dienste, Wetter, Postfach) länger offen bleiben – nur begrenzt warten,
+  // die Schleife unten wiederholt ohnehin, bis der Fokus stabil ist
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
   await expect(async () => {
     await page.locator('body').focus();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Zum Inhalt springen' })).toBeFocused({ timeout: 1000 });
-  }).toPass({ timeout: 10_000 });
+  }).toPass({ timeout: 15_000 });
   await page.keyboard.press('Control+k');
   await page.keyboard.type('Sommer');
   await expect(page.getByTestId('search-results').first()).toContainText('Alex Sommer');
@@ -147,25 +152,29 @@ test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04/G08 st
 test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {
   test.slow(); // besucht alle Module nacheinander (allein ~30 s), unter Last sonst über dem Zeitlimit
   const modules: [string, string][] = [
-    ['projects?module=projects', 'Kennzahlen'],
-    ['tasks?module=projects', 'Kennzahlen'],
-    ['tickets?module=tickets', 'Offene Tickets'],
-    ['calendar?module=projects', 'Kennzahlen'],
+    // Kennzahlen sind seit 15.12.2026 je Zahl eine eigene kleine Kachel (StatTile, Titel als <strong> statt Überschrift)
+    ['projects?module=projects', 'Aktive Projekte'],
+    ['tasks?module=projects', 'Anstehende Aufgaben'],
+    ['tickets?module=tickets', 'Tickets gesamt'],
+    ['calendar?module=projects', 'Termine heute'],
     ['support?module=tickets', 'Zuletzt aktualisiert'],
-    ['files?module=files', 'Zuletzt geändert'],
+    ['files?module=files', 'Neu diese Woche'],
     ['servers?module=server', 'Zuletzt geändert'],
     ['instances?module=server', 'Zuletzt geändert'],
     ['snippets?module=server', 'Bestand'],
     ['credentials?module=server', 'Bestand'],
     ['inventory?module=business', 'Zuletzt geändert'],
     ['payments?module=business', 'Bestand'],
-    ['vault?module=files', 'Tresorstatus'],
+    ['vault?module=files', 'Verschlüsselung'],
     ['keys?module=server', 'Bestand'],
     ['contacts?module=start', 'Kontakttermine'],
     ['articles?module=business', 'Meistverkaufte Artikel'],
     ['receipts?module=business', 'Offene Rechnungen'],
   ];
   await boot(page, 'dashboard?module=start');
+  // Karte (Überschrift) oder Kennzahl-Kachel (StatTile, Titel als <strong>)
+  const tileOf = (name: string) =>
+    page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.locator('h2, h3, strong').filter({ hasText: new RegExp(`^${name}$`) }) });
   for (const [hash, tile] of modules) {
     await page.goto(`/#/${hash}`);
     const menu = page.getByTestId('dashboard-menu');
@@ -175,15 +184,15 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     const h1 = (await page.getByRole('heading', { level: 1 }).first().boundingBox())!;
     const m = (await menu.boundingBox())!;
     expect(m.x + m.width, hash).toBeLessThanOrEqual(h1.x + 1);
-    const card = page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first();
+    const card = tileOf(tile).first();
     await expect(card, hash).toBeVisible();
     await menu.click();
     const box = page.getByTestId('dashboard-menu-panel').getByText(tile, { exact: true });
     await box.click();
-    await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }), hash).toHaveCount(0);
+    await expect(tileOf(tile), hash).toHaveCount(0);
     // Auswahl bleibt offen – gleich wieder einblenden
     await box.click();
-    await expect(page.locator('[data-testid^="overview-"], [data-testid^="dash-"]').filter({ has: page.getByRole('heading', { name: tile, exact: true }) }).first(), hash).toBeVisible();
+    await expect(tileOf(tile).first(), hash).toBeVisible();
     await page.keyboard.press('Escape');
   }
 });

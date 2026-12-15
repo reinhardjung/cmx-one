@@ -216,7 +216,7 @@ export function InventoryEditor({ id }: { id: string }) {
       <EditorHeader
         title={ed.isNew ? 'Neuer Inventareintrag' : `${ed.record?.inventoryNumber} ${d.name}`}
         subtitle="Inventar"
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory/new', mod), { force: true })}
         addLabel="Inventarteil: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

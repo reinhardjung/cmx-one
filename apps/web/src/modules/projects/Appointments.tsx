@@ -122,7 +122,7 @@ export function AppointmentEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.title || 'Neuer Termin'}
         subtitle="Termin"
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('appointments/new', mod, { return: ret, date: d.startDate }))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('appointments/new', mod, { return: ret, date: d.startDate }), { force: true })}
         addLabel="Termin: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

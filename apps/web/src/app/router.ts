@@ -50,8 +50,14 @@ export const leaveGuard = {
   },
 };
 
-export function navigate(href: string, opts: { replace?: boolean } = {}) {
-  if (leaveGuard.active()) { leaveGuard.ask(() => navigate(href, opts)); return; }
+/** `force`: Verwerfen wurde schon bestätigt (z. B. „+“ im Editor mit eigener Rückfrage) – nicht ein zweites Mal fragen. */
+export function navigate(href: string, opts: { replace?: boolean; force?: boolean } = {}) {
+  if (leaveGuard.active()) {
+    leaveGuard.ask(() => navigate(href, { ...opts, force: false }));
+    // bestätigt: wie „Verwerfen und verlassen“ (setzt die Sperre kurz aus, auch für den hashchange-Abfang im Shell)
+    if (opts.force) leaveGuard.confirm();
+    return;
+  }
   const target = href.startsWith('#') ? href : `#${href}`;
   if (opts.replace) {
     window.history.replaceState(null, '', target);

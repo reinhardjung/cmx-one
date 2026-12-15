@@ -20,6 +20,8 @@ import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { KpiTiles } from '../shared/ModuleOverview';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
+/** Ereignis: Sicherungseinstellungen gespeichert oder Repository-Verbindung eingeplant (Einstellungsdialog → Backup-Seite) */
+const BACKUP_CHANGED = 'cmx:backup-changed';
 const JOB_TONE = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger' } as const;
 
 /**
@@ -45,6 +47,12 @@ export function BackupPage() {
     const t = setInterval(() => void api.backup.overview().then(setValue, () => undefined), 5000);
     return () => clearInterval(t);
   }, [api, active, setValue]);
+  // Einstellungen liegen im Einstellungsdialog: nach Speichern/Verbinden dort die Übersicht hier nachladen
+  useEffect(() => {
+    const onChanged = () => void api.backup.overview().then(setValue, () => undefined);
+    window.addEventListener(BACKUP_CHANGED, onChanged);
+    return () => window.removeEventListener(BACKUP_CHANGED, onChanged);
+  }, [api, setValue]);
   const act = async (key: 'run' | 'connect' | 'verify', text: string) => {
     setBusy(key);
     try {
@@ -183,6 +191,7 @@ export function BackupSettingsPanel() {
     try {
       await api.backup.connect();
       setActiveJob(true);
+      window.dispatchEvent(new Event(BACKUP_CHANGED));
       notify.success('Repository verbinden eingeplant', 'Der Sicherungsdienst führt den Auftrag aus.');
     } catch (e) {
       notify.error('Verbinden nicht möglich', errorMessage(e));
@@ -190,7 +199,7 @@ export function BackupSettingsPanel() {
       setConnecting(false);
     }
   };
-  return <BackupSettingsCard onConnect={() => void connect()} onSaved={() => undefined} connecting={connecting} activeJob={activeJob} />;
+  return <BackupSettingsCard onConnect={() => void connect()} onSaved={() => window.dispatchEvent(new Event(BACKUP_CHANGED))} connecting={connecting} activeJob={activeJob} />;
 }
 
 /** Wiederherstellen: einzelne Dateien direkt hier, den ganzen Stand auf dem Server (ersetzt Datenbank und Dateiablage) */

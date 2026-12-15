@@ -500,7 +500,7 @@ export function MeetingEditor({ id }: { id: string }) {
       <EditorHeader
         title={isNew ? 'Neues Meeting' : rec?.title || 'Meeting'}
         subtitle={rec ? `${MEETING_STATE_TEXT[rec.state]}${rec.startedAt ? ` · ${fmt.dateTime(rec.startedAt)}` : ''}${rec.durationMinutes ? ` · ${rec.durationMinutes} min` : ''}` : 'Planen und Gäste einladen'}
-        onAdd={ro ? undefined : () => navigate(href('meetings/new', mod))}
+        onAdd={ro ? undefined : () => navigate(href('meetings/new', mod), { force: true })}
         addLabel="Meeting: neu anlegen"
         dirty={dirty}
         onBack={back}

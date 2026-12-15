@@ -299,7 +299,7 @@ export function ContactEditor({ id }: { id: string }) {
       <EditorHeader
         title={title || 'Kontakt'}
         subtitle={privateBook ? 'Privater Kontakt' : 'Geschäftlicher Kontakt'}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('contacts/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('contacts/new', mod), { force: true })}
         addLabel="Kontakt: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

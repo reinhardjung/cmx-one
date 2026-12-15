@@ -10,12 +10,13 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
+  // Standard: Name, Organisation, E-Mail, Video, Kategorien, Typ, Status, vCard, Bestand; 8 weitere über die Auswahl
+  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
-  await expect(dlg).toContainText('14 von 14 Spalten sichtbar');
+  await expect(dlg).toContainText('17 von 17 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('6 von 14 Spalten sichtbar');
+  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -252,15 +253,15 @@ test('G22 Dateien: Knopf „Hochladen“ statt Ablagefläche (G38 abgelöst)', a
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]')).toContainText('Liste.txt');
 });
 
-test('Entscheid 02.12.: Dateien – „+“ wählt Dateien, Ablegen überall in der Liste, Hinweis erst beim Darüberziehen', async ({ page }) => {
+test('Entscheid 02.12.: Dateien – „Hochladen“ wählt Dateien, Ablegen überall in der Liste, Hinweis erst beim Darüberziehen', async ({ page }) => {
   await boot(page, 'files?module=files');
   await waitList(page);
   const hint = page.getByText('Dateien hier ablegen – sie werden sofort hochgeladen');
   await expect(hint).toHaveCount(0);
-  await expect(page.getByTestId('page-add')).toBeVisible();
-  // „+“ öffnet die Dateiauswahl
+  // seit 15.12.2026 Knopf „Hochladen“ im Seitenkopf statt „+“
+  await expect(page.getByTestId('files-upload')).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('page-add').click();
+  await page.getByTestId('files-upload').click();
   await (await chooser).setFiles({ name: 'Notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('Hallo') });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]')).toContainText('Notiz.txt');
   await expect(page.getByTestId('row').filter({ hasText: 'Notiz.txt' })).toBeVisible();
@@ -552,8 +553,12 @@ test('G45 Kontakt-Editor ohne Leerraum: Tätigkeiten direkt unter Kommunikation/
     const addr = await box('Adressen');
     const act = await box('Tätigkeiten');
     const s = (await side.boundingBox())!;
-    // Abstand zwischen Unterkante Kommunikation/Adressen und Tätigkeiten = Rasterabstand (16 px), nicht die Höhe der Seitenspalte
-    expect(act.y - Math.max(komm.y + komm.height, addr.y + addr.height)).toBeLessThanOrEqual(24);
+    // seit 1.0.12 steht bei bestehenden Kontakten der „E-Mail-Verlauf“ (DESIGN-DECISIONS Nr. 36) über den Tätigkeiten:
+    // gemessen wird die erste Karte der Hauptspalte
+    const first = (await main.locator('[data-section]').first().boundingBox())!;
+    // Abstand zwischen Unterkante Kommunikation/Adressen und der Hauptspalte = Rasterabstand (16 px), nicht die Höhe der Seitenspalte
+    expect(first.y - Math.max(komm.y + komm.height, addr.y + addr.height)).toBeLessThanOrEqual(24);
+    expect(act.y).toBeGreaterThanOrEqual(first.y);
     expect(s.x).toBeGreaterThan(act.x + act.width - 1);
     expect(act.y).toBeLessThan(s.y + s.height);
   }
@@ -692,18 +697,18 @@ test('Altversion: Dubletten prüfen und zusammenführen (Feldwahl A/B, B im Papi
   await page.getByLabel('KundenNr.', { exact: true }).fill('K-DUP');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await page.goto('/#/contacts?module=start');
-  await waitList(page);
-  await page.getByTestId('tb-duplicates').click();
-  const dlg = page.getByTestId('duplicates-dialog');
-  await expect(dlg).toContainText('Gleicher Name');
-  await dlg.getByTestId('duplicate-merge').first().click();
+  // Kein Dubletten-Knopf über der Liste (DESIGN-DECISIONS Nr. 15): Zusammenführen im Kontakt (Duplikat = A, Original = B)
+  await page.getByTestId('open-merge').click();
   const merge = page.getByTestId('merge-dialog');
+  await merge.getByTestId('merge-pick-b').getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Bergwerk Studio', exact: true }).click();
   await expect(merge.getByTestId('merge-table')).toContainText('K-DUP');
   await merge.getByTestId('merge-customerNumber-b').click();
+  await merge.getByTestId('merge-customerNumber-a').click();
   await merge.getByTestId('merge-run').click();
   await expect(page.getByText('Kontakte zusammengeführt')).toBeVisible();
-  await expect(page.getByTestId('duplicates-dialog')).toContainText('Keine Dubletten gefunden.');
+  await expect(merge).toHaveCount(0);
+  await expect(page.getByLabel('KundenNr.', { exact: true })).toHaveValue('K-DUP');
 });
 
 test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der Liste, ein-/ausblendbar', async ({ page }) => {
@@ -1312,12 +1317,14 @@ test('Original: Bestand „Aktive / Archivierte / Alle“ – archivierte Eintr�
   await first.locator('button[aria-label^="Aktionen für"]').click();
   await page.getByRole('menuitem', { name: 'Archivieren' }).click();
   await expect(page.getByTestId('row')).toHaveCount(before - 1);
-  await selectOption(page, 'tb-stock', 'Alle Aufgaben');
+  // Bestand ist ein Spaltenfilter „Bestand“ in der Tabelle (Aktiv / Archiviert / Alle), keine Auswahl über der Liste
+  const stock = page.getByTestId('filter-__stock');
+  await stock.selectOption('all');
   await expect(page.getByTestId('row')).toHaveCount(before);
   await expect(page.locator('[data-testid="row"][data-muted="true"]')).toHaveCount(1);
-  await selectOption(page, 'tb-stock', 'Archivierte Aufgaben');
+  await stock.selectOption('archived');
   await expect(page.getByTestId('row')).toHaveCount(1);
-  await selectOption(page, 'tb-stock', 'Aktive Aufgaben');
+  await stock.selectOption('');
   await expect(page.getByTestId('row')).toHaveCount(before - 1);
 });
 
@@ -1737,7 +1744,7 @@ test('Altversion 1.4/1.5: Strassensuche aus dem Adressverzeichnis, Kartenvorscha
   }
 });
 
-test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im Formular; Uhr je Zeile wählbar; Einstellungen breit', async ({ page }) => {
+test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im Formular; Uhr je Zeile wählbar; Einstellungen in halber Breite', async ({ page }) => {
   await boot(page, 'instances/new?module=server');
   // Original 1.17.39 (apps/server Editor.tsx): Kunde / Organisation steht im Hauptformular, nicht als eigene Karte rechts
   const main = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Instanz', exact: true }) });
@@ -1765,10 +1772,11 @@ test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im
   await page.reload();
   await expect(page.getByTestId('clock-seconds')).toHaveText(/^\d{2}$/);
   await expect(page.getByTestId('clock-date')).toHaveText(/^Donnerstag \d{2}-\d{2}-\d{4}$/);
-  // Einstellungen nutzen die Breite
+  // Einstellungen in halber Breite (DESIGN-DECISIONS Nr. 17: Dialog size="half", max. 880 px)
   await page.getByTestId('open-settings').click();
   const w = (await page.getByTestId('settings-dialog').boundingBox())!.width;
-  expect(w).toBeGreaterThan(1000);
+  expect(w).toBeLessThanOrEqual(880);
+  expect(w).toBeGreaterThan(500);
 });
 
 test('Entscheid 02.12.: Kopf im Editor wie in der Liste – Symbol, Titel und „+“ an derselben Stelle', async ({ page }) => {
@@ -1831,13 +1839,13 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     await expect(page.getByText('Gespeichert').first()).toBeVisible();
     if (BACKEND) await expect(side.getByTestId('contact-sync-state')).toContainText('Wird übertragen');
 
-    // Kontaktliste: Auswahl nach Adressbuch
+    await expect(side.getByTestId('field-address-book')).toContainText('Stalwart (Global)');
+
+    // Kontaktliste: keine Adressbuch-Auswahl über der Liste (DESIGN-DECISIONS Nr. 15); Kontakt bleibt in der Liste
     await page.getByTestId('editor-back').click();
     await waitList(page);
-    await selectOption(page, 'address-book-filter', 'Stalwart (Global) · 1');
-    await waitList(page);
+    await expect(page.getByTestId('address-book-filter')).toHaveCount(0);
     await expect(page.getByRole('row', { name: /Alex Sommer/ })).toBeVisible();
-    await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(0);
 
     await page.getByTestId('open-settings').click();
     await page.getByRole('tab', { name: 'Adressbücher' }).click();
@@ -2021,7 +2029,7 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
   await waitList(page);
   const name = `Offerte ${Date.now()}.docx`;
   const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('page-add').click();
+  await page.getByTestId('files-upload').click();
   await (await chooser).setFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('Fassung eins') });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
   await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
@@ -2057,7 +2065,7 @@ test('Integration 6.4: Office lokal bearbeiten – neue Version hochladen, Versi
   await waitList(page);
   const vname = `Rundgang ${Date.now()}.webm`;
   const vchooser = page.waitForEvent('filechooser');
-  await page.getByTestId('page-add').click();
+  await page.getByTestId('files-upload').click();
   await (await vchooser).setFiles({ name: vname, mimeType: 'video/webm', buffer: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]) });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: vname })).toBeVisible();
   // G22: Videos standardmässig als Kacheln
@@ -2074,7 +2082,7 @@ test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Vollt
   const stamp = Date.now();
   const name = `Mietvertrag ${stamp}.html`;
   const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('page-add').click();
+  await page.getByTestId('files-upload').click();
   await (await chooser).setFiles({ name, mimeType: 'text/html', buffer: Buffer.from(`<html><body><h1>Mietvertrag</h1><p>Lagerhalle Kennwort ${stamp}Glasfaser</p><script>nie()</script></body></html>`) });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
   await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
@@ -2141,7 +2149,7 @@ test('Integration 6.4: WebDAV-Zugang – Serveradresse, Anwendungspasswort einma
   // Office-Dokument: WebDAV-Dateiadresse zum lokalen Bearbeiten
   const name = `Plan ${Date.now()}.xlsx`;
   const chooser = page.waitForEvent('filechooser');
-  await page.getByTestId('page-add').click();
+  await page.getByTestId('files-upload').click();
   await (await chooser).setFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('x') });
   await expect(page.locator('[data-testid="upload-item"][data-state="done"]').filter({ hasText: name })).toBeVisible();
   await page.getByTestId('row').filter({ hasText: name }).getByRole('link', { name }).click();
@@ -2347,6 +2355,9 @@ test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten
 });
 
 test('7.2 Plattformdienste: Dienste übernehmen, alle prüfen, Supportzugang mit einmaligem Schlüssel, Nachweise', async ({ page }) => {
+  // Entscheid 14.12.2026 (DESIGN-DECISIONS Nr. 21, 1.0.2): „Prüfabläufe“ und „Begrenzter Supportzugang“ sind von der
+  // SSH-Schlüssel-Seite entfernt; Platform.tsx ist nirgends mehr eingebunden – kein Einstieg in der Oberfläche.
+  test.skip(true, 'Plattformdienste ohne Einstieg in der Oberfläche (DESIGN-DECISIONS Nr. 21)');
   test.slow();
   await boot(page, 'keys?module=server');
   const box = page.getByTestId('platform');

@@ -4,7 +4,8 @@ import { boot, waitList } from './helpers';
 /** Phase 5 / O10, O14: Tresor (Notizen) und Zugangsdaten (Passwort nur auf Abruf) – gegen Mock und echtes Backend. */
 test('Tresor: Notiz ohne Passphrase anlegen und wieder öffnen', async ({ page }) => {
   await boot(page, 'vault?module=files');
-  await expect(page.getByTestId('vault-info')).toContainText('jeder Zugriff eines Administrators wird protokolliert');
+  // Hinweis steht seit 15.12.2026 unter dem Titel der Kachel „Verschlüsselung“ (vault-info ist ihr Inhalt)
+  await expect(page.getByTestId('overview-security')).toContainText('jeder Zugriff eines Administrators wird protokolliert');
   await page.getByTestId('page-add').click();
   await page.getByTestId('vault-note-title').fill('WLAN Büro');
   await page.getByTestId('vault-note-text').fill('Testnetz / nur-ein-beispiel');

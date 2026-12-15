@@ -54,17 +54,18 @@ test('Übersicht über den Listen: eine Karte mit Spalten, × je Spalte, gilt f�
   await boot(page, 'servers?module=server');
   await waitList(page);
   const strip = page.getByTestId('module-overview');
-  await expect(strip.getByRole('heading', { name: 'Bestand' })).toBeVisible();
+  // „Bestand“ ist eine Kennzahl-Kachel wie auf den Dashboards (StatTile, ohne Überschrift; 15.12.2026)
+  await expect(strip.getByTestId('overview-count')).toContainText('Bestand');
   await strip.getByRole('button', { name: 'Kachel Bestand ausblenden' }).click();
-  await expect(strip.getByRole('heading', { name: 'Bestand' })).toHaveCount(0);
+  await expect(strip.getByTestId('overview-count')).toHaveCount(0);
   await page.reload();
   await waitList(page);
   await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Zuletzt geändert' })).toBeVisible();
-  await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Bestand' })).toHaveCount(0);
+  await expect(page.getByTestId('module-overview').getByTestId('overview-count')).toHaveCount(0);
   // Bereich gilt je Modul: Server im Modul Start unverändert
   await page.goto('/#/servers?module=start');
   await waitList(page);
-  await expect(page.getByTestId('module-overview').getByRole('heading', { name: 'Bestand' })).toBeVisible();
+  await expect(page.getByTestId('module-overview').getByTestId('overview-count')).toContainText('Bestand');
 });
 
 test('Nachschlagetabellen und Einstellungen je Bereich (Original): Titel mit Bereich, Platzhalter ohne eigene Einstellungen', async ({ page }) => {

@@ -192,7 +192,7 @@ export function ServerEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neuer Server'}
         subtitle={d.hostname}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod), { force: true })}
         addLabel="Server: neu anlegen"
         extraActions={ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
         dirty={ed.dirty}
@@ -337,7 +337,7 @@ export function InstanceEditor({ id }: { id: string }) {
       <EditorHeader
         title={d.name || 'Neue Instanz'}
         subtitle={d.domain}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod), { force: true })}
         addLabel="Instanz: neu anlegen"
         extraActions={ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
         dirty={ed.dirty}
@@ -356,7 +356,7 @@ export function InstanceEditor({ id }: { id: string }) {
           <SectionCard title="Instanz" icon={Boxes}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
-              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} />
+              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} data-testid="field-server" />
               {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
               <SelectField searchable
                 label="Instanztyp"
@@ -370,7 +370,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 data-testid="field-application"
               />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} />
+              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} data-testid="field-domain" />
               <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
               <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
               <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />

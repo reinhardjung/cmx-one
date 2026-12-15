@@ -35,6 +35,9 @@ export interface KanbanColumn<K extends string> {
  * Kanban nach Status (Designentscheid 30.11.2026): Spalten mit „+“, Karten ziehen ändert den Status.
  * Tastatur: Karte fokussieren, Alt+Pfeil links/rechts verschiebt in die Nachbarspalte, Enter öffnet.
  */
+/** Datentyp der gezogenen Kanban-Karte (nur innerhalb von CMX) */
+const KANBAN_MIME = 'application/x-cmx-kanban';
+
 export function KanbanBoard<T extends { id: string }, K extends string>({
   columns,
   items,
@@ -79,14 +82,15 @@ export function KanbanBoard<T extends { id: string }, K extends string>({
             aria-label={`${c.label}, ${col.length}`}
             className={cx('rounded-2xl border bg-[var(--surface-secondary)] p-3 min-h-80 flex flex-col gap-2.5 transition-colors', over === c.key && drag ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border)]')}
             onDragOver={(e) => {
-              if (!canWrite || !drag) return;
+              if (!canWrite || (!drag && !e.dataTransfer.types.includes(KANBAN_MIME))) return;
               e.preventDefault();
               setOver(c.key);
             }}
             onDragLeave={() => setOver((o) => (o === c.key ? null : o))}
             onDrop={(e) => {
               e.preventDefault();
-              const t = items.find((x) => x.id === drag);
+              const id = drag ?? e.dataTransfer.getData(KANBAN_MIME);
+              const t = items.find((x) => x.id === id);
               setDrag(null);
               setOver(null);
               if (t && statusOf(t) !== c.key) onMove(t, c.key);
@@ -109,6 +113,8 @@ export function KanbanBoard<T extends { id: string }, K extends string>({
                 aria-label={`${title(t)} öffnen${canWrite ? ' – Alt+Pfeiltaste verschiebt' : ''}`}
                 onDragStart={(e) => {
                   setDrag(t.id);
+                  // Daten im dataTransfer: Firefox startet sonst kein Ziehen; Ziel erkennt die Karte auch ohne React-Zustand
+                  e.dataTransfer.setData(KANBAN_MIME, t.id);
                   e.dataTransfer.effectAllowed = 'move';
                 }}
                 onDragEnd={() => (setDrag(null), setOver(null))}

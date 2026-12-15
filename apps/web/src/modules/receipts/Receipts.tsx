@@ -446,7 +446,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="receipt-editor">
       <EditorHeader
         title={d.subject || 'Neuer Beleg'}
-        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('receipts/new', mod))}
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('receipts/new', mod), { force: true })}
         addLabel="Beleg: neu anlegen"
         dirty={ed.dirty}
         onBack={back}

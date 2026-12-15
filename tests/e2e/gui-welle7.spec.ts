@@ -136,7 +136,9 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await page.getByTestId('backup-run').click();
   const table = page.getByRole('table', { name: 'Sicherungen' });
   await expect(table).toContainText('Dateiablage');
-  await table.getByRole('row').filter({ hasText: 'Dateiablage' }).getByTestId('backup-browse').click();
+  // seit 1.0.10: „Wiederherstellen“ öffnet die Auswahl Einzelne Dateien / Ganzer Stand
+  await table.getByRole('row').filter({ hasText: 'Dateiablage' }).getByTestId('backup-restore').click();
+  await page.getByTestId('backup-restore-dialog').getByTestId('backup-restore-files').click();
   const dlg = page.getByTestId('backup-browser');
   const entries = dlg.getByTestId('backup-entry');
   await expect(entries).toHaveCount(2);

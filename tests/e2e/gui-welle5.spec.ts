@@ -116,6 +116,9 @@ test('G22: Bilder als Kacheln (umschaltbar), Knopf „Hochladen“, Vorschau-Sei
   await page.goto('/#/files?module=files');
   await waitList(page);
   await expect(page.getByTestId('folder-tree')).toBeVisible();
+  // eine Seite, eine Ansicht: die oben gewählte Kachelansicht gilt auch hier – für Zeilen zurück auf die Liste
+  await page.getByTestId('tb-view-list').click();
+  await expect(page.getByTestId('grid')).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('files-upload').click();
   await (await chooser).setFiles({ name: 'Notiz.html', mimeType: 'text/html', buffer: Buffer.from('<b>Fett</b><script>window.__x=1</script> Termin Freitag') });

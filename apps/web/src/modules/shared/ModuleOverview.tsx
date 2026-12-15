@@ -34,15 +34,22 @@ export interface StatValue {
 /** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
 export const statTile = (key: string, label: string, stat: () => StatValue | null): OverviewTileDef => ({ key, label, icon: Database, stat });
 
-/** Mehrere Kennzahl-Kacheln teilen sich dieselbe Abfrage: gleiche Anfrage innert 5 s nur einmal an den Server */
-const shared = new Map<string, { at: number; p: Promise<unknown> }>();
+/**
+ * Mehrere Kennzahl-Kacheln teilen sich dieselbe Abfrage: solange sie läuft, nur einmal an den Server.
+ * Danach frisch laden (kein Zeitfenster über Date.now – sonst zeigt die Übersicht nach einer Änderung kurz alte Zahlen,
+ * und bei fester Uhr im Test bliebe der Zwischenspeicher für immer).
+ */
+const shared = new Map<string, Promise<unknown>>();
 export function useSharedLoad<T>(key: string, fn: () => Promise<T>, deps: unknown[]) {
   return useLoad(() => {
     const hit = shared.get(key);
-    if (hit && Date.now() - hit.at < 5000) return hit.p as Promise<T>;
+    if (hit) return hit as Promise<T>;
     const p = fn();
-    shared.set(key, { at: Date.now(), p });
-    p.catch(() => shared.delete(key));
+    shared.set(key, p);
+    const done = () => {
+      if (shared.get(key) === p) shared.delete(key);
+    };
+    p.then(done, done);
     return p;
   }, deps);
 }
