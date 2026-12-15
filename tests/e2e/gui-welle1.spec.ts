@@ -1249,7 +1249,7 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
   await tree.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText(name);
-  await tree.getByTestId('folder-root').click();
+  await page.getByTestId('file-area-all').click();
   await expect(page.getByTestId('row').first()).toBeVisible();
   // Papierkorb leeren
   await page.goto('/#/trash?module=files');
