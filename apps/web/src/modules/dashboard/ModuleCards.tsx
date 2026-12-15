@@ -3,12 +3,11 @@
  * selbst und nur mit Leserecht; Berechnungen liegen in @cmx/contracts (dashboards.ts).
  */
 import { appointmentsBetween, addDays, businessFigures, contactListName, dueTaskBuckets, MEETING_STATE_TEXT, openTicketsByPriority, projectDeadlines, type Appointment, type CurrencyAmount, type Task, type TileSize } from '@cmx/contracts';
-import { AlertTriangle, Archive, ArrowRight, Button, CalendarDays, FolderKanban, formatMoney, Globe, ListChecks, MessagesSquare, StatusChip, Video, Wallet, useFormat, todayIso, notify } from '@cmx/core';
-import { useState, type ReactNode } from 'react';
+import { AlertTriangle, Archive, ArrowRight, Button, CalendarDays, FolderKanban, formatMoney, Globe, ListChecks, MessagesSquare, StatusChip, Video, Wallet, useFormat, todayIso } from '@cmx/core';
+import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { startMeetingWith } from '../misc/Meetings';
 import { listAll } from '../projects/boards';
 import { useSharedLoad } from '../shared/ModuleOverview';
 import { Empty, LIMIT, Row, type LeadCard } from './OverviewCards';
@@ -260,26 +259,11 @@ function useMeetingAgenda() {
 }
 
 function MeetingTodayBody({ size }: { size: TileSize }) {
-  const { api } = useApp();
-  const can = useCan();
   const fmt = useFormat();
   const today = todayIso();
-  const [busy, setBusy] = useState(false);
   const load = useMeetingAgenda();
-  const start = async () => {
-    setBusy(true);
-    try {
-      await startMeetingWith(api, null, { path: 'dashboard', module: 'meeting' });
-    } catch (e) {
-      notify.error('Meeting nicht gestartet', errorMessage(e));
-      setBusy(false);
-    }
-  };
   return (
     <div className="space-y-3">
-      <Button variant="primary" size="sm" icon={Video} onPress={() => void start()} isPending={busy} isDisabled={!can('contacts.write')} data-testid="dash-meeting-start">
-        Meeting starten
-      </Button>
       <Loading load={load}>
         {(v) => {
           const running = v.meetings.filter((m) => m.state === 'running');

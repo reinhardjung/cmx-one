@@ -107,20 +107,8 @@ test('R15: Datumsformat systemweit und Dashboard-Konfiguration', async ({ page }
   await page.getByTestId('settings-save').click();
   await page.getByRole('tab', { name: /^Dateien/ }).click();
   await expect(page.getByTestId('tile-recentFiles')).toContainText('2026-10-26');
-  // Original „Dashboards konfigurieren“: Baum aller Dashboards, jede Änderung sofort gespeichert
-  await page.getByTestId('open-dashboard-config').click();
-  const cfg = page.getByTestId('dashboard-config');
-  await expect(cfg.getByRole('heading', { name: 'Dashboards konfigurieren' })).toBeVisible();
-  await cfg.getByTestId('tiles-toggle-all').click();
-  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
-  await expect(page.getByTestId('rail-server')).toHaveCount(0);
-  await cfg.getByTestId('tiles-toggle-all').click();
-  await expect(page.getByTestId('rail-server')).toBeVisible();
-  // Modul abwählen blendet es auch in der Navigation aus (R15)
-  await cfg.getByTestId('cfg-module-server').click();
-  await expect(page.getByTestId('rail-server')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('dash-tab-general')).toBeVisible();
+  // Knopf „Dashboards konfigurieren“ oben entfernt (15.12.2026) – Kacheln konfiguriert man je Seite über das Symbol links vom Titel
+  await expect(page.getByTestId('open-dashboard-config')).toHaveCount(0);
 });
 
 test('Tastatur: Sprunglink und Bedienung ohne Maus', async ({ page }) => {

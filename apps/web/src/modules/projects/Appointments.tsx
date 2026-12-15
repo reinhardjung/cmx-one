@@ -17,7 +17,7 @@ import {
   todayIso,
   Users,
   Video,
-  X,
+  X, FolderKanban,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
@@ -175,7 +175,7 @@ export function AppointmentEditor({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
-          <SectionCard title="Projekt">
+          <SectionCard title="Projekt" icon={FolderKanban}>
             <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
           </SectionCard>
           <SectionCard title="Meeting" icon={Video}>

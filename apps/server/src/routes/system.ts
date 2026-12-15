@@ -442,7 +442,15 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------ Benachrichtigungen */
   r.get('/api/v1/me/notifications', async (req): Promise<Notification[]> => {
     const uid = actorOf(req).user.id;
-    return (await db.query('SELECT * FROM notification WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [uid])).rows.map((n) => ({ id: n.id, at: n.created_at, title: n.title, body: n.body, read: n.read_at !== null, href: n.href }));
+    // ältere Mitteilungen ohne Ziel: Ticketnummer im Titel („Systemalarm T-000001“) führt zum Ticket (15.12.2026)
+    const rows = (
+      await db.query(
+        `SELECT n.*, (SELECT t.id FROM ticket t WHERE n.href IS NULL AND t.number = substring(n.title from 'T-[0-9]+') AND t.deleted_at IS NULL LIMIT 1) AS ticket_id
+           FROM notification n WHERE n.user_id = $1 ORDER BY n.created_at DESC LIMIT 100`,
+        [uid],
+      )
+    ).rows;
+    return rows.map((n) => ({ id: n.id, at: n.created_at, title: n.title, body: n.body, read: n.read_at !== null, href: n.href ?? (n.ticket_id ? `#/tickets/${n.ticket_id}?module=tickets` : /^Systemalarm/.test(n.title) ? '#/monitoring?module=monitoring' : null) }));
   });
   r.post('/api/v1/me/notifications/:id/read', async (req) => {
     const uid = actorOf(req).user.id;

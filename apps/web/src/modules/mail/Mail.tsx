@@ -29,8 +29,8 @@ function when(fmt: ReturnType<typeof useFormat>, iso: string | null) {
   if (!iso) return '';
   const d = new Date(iso);
   const today = new Date();
-  if (d.toDateString() === today.toDateString()) return fmt.dateTime(iso).split(', ')[1] ?? '';
-  return fmt.dateTime(iso).replace(', ', ' ');
+  if (d.toDateString() === today.toDateString()) return fmt.dateTime(iso).split(' - ')[1] ?? '';
+  return fmt.dateTime(iso);
 }
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-1">{children}</p>;
@@ -257,7 +257,7 @@ export function MailPage() {
             o?.configured ? (
               <>
                 Postfach {o.address}
-                {o.checkedAt ? ` · Stand ${fmt.dateTime(o.checkedAt).replace(', ', ' ')}` : ''}
+                {o.checkedAt ? ` · Stand ${fmt.dateTime(o.checkedAt)}` : ''}
                 {api.kind === 'mock' ? <SimulatedBadge /> : null}
               </>
             ) : o ? (

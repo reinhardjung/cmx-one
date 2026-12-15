@@ -276,14 +276,14 @@ export interface TextAreaProps extends Omit<ComponentProps<'textarea'>, 'onChang
   required?: boolean;
 }
 
-export function TextArea({ label, value, onChange, error, hint, required, className, rows = 3, ...rest }: TextAreaProps) {
+export function TextArea({ label, value, onChange, error, hint, required, className, fieldClassName, rows = 3, ...rest }: TextAreaProps & { fieldClassName?: string }) {
   return (
     <FieldShell label={label} required={required} error={error} hint={hint} className={className}>
       {({ inputId, describedBy, invalid }) => (
         <textarea
           id={inputId}
           rows={rows}
-          className="cmx-field"
+          className={cx('cmx-field', fieldClassName)}
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={invalid || undefined}

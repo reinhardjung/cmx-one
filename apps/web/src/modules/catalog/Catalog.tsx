@@ -38,7 +38,7 @@ import { DateField,
   User,
   type ColumnDef,
   type PendingValue,
-  type TableQueryState,
+  type TableQueryState, LayoutGrid,
 } from '@cmx/core';
 import { useState } from 'react';
 import { PAGE_TEXT } from '../../app/nav';
@@ -86,7 +86,7 @@ export function Catalog() {
   return (
     <div className="space-y-6 pb-10" data-testid="page-catalog">
       <PageHeader title={t.title} subtitle={t.subtitle} />
-      <SectionCard title="Schaltflächen">
+      <SectionCard title="Schaltflächen" icon={LayoutGrid}>
         <div className="flex flex-wrap gap-2 items-center">
           <Button variant="primary">Speichern</Button>
           <Button>Abbrechen</Button>
@@ -111,7 +111,7 @@ export function Catalog() {
           />
         </div>
       </SectionCard>
-      <SectionCard title="Formularfelder">
+      <SectionCard title="Formularfelder" icon={LayoutGrid}>
         <FormGrid cols={3}>
           <TextField label="Textfeld" required value={text} onChange={setText} />
           <TextField label="Mit Fehler" value="" onChange={() => undefined} error="Dieses Feld ist erforderlich." />
@@ -132,7 +132,7 @@ export function Catalog() {
         </div>
         {pending.length ? <p className="mt-2 text-xs text-[var(--muted)]">Vorgemerkt (wird erst beim Speichern angelegt): {pending.map((p) => p.label).join(', ')}</p> : null}
       </SectionCard>
-      <SectionCard title="Status, Fortschritt, Kacheln">
+      <SectionCard title="Status, Fortschritt, Kacheln" icon={LayoutGrid}>
         <div className="flex flex-wrap gap-2 items-center">
           <StatusChip>Neutral</StatusChip>
           <StatusChip tone="accent">Kunde</StatusChip>
@@ -151,7 +151,7 @@ export function Catalog() {
           <Tabs label="Beispielreiter" selected={tab} onChange={setTab} tabs={[{ key: 'a', label: 'Allgemein' }, { key: 'b', label: 'Server', count: 6 }]} />
         </div>
       </SectionCard>
-      <SectionCard title="Unterkarte" onAdd={() => undefined}>
+      <SectionCard title="Unterkarte" icon={LayoutGrid} onAdd={() => undefined}>
         <SubCard title="Ansprechpartner 1 · Ada" icon={User} isDefault onRemove={() => undefined}>
           <FormGrid cols={3}>
             <TextField label="Vorname" value="Ada" onChange={() => undefined} />
@@ -159,7 +159,7 @@ export function Catalog() {
           </FormGrid>
         </SubCard>
       </SectionCard>
-      <SectionCard title="Tabelle (Referenzmuster Kontakte)">
+      <SectionCard title="Tabelle (Referenzmuster Kontakte)" icon={LayoutGrid}>
         <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Tabellenzustand">
           {(['ready', 'loading', 'empty', 'error', 'forbidden'] as const).map((s) => (
             <Button key={s} size="sm" variant={tableState === s ? 'primary' : 'outline'} onPress={() => setTableState(s)}>
@@ -189,7 +189,7 @@ export function Catalog() {
         />
         <ColumnConfigDialog open={cols} onClose={() => setCols(false)} columns={columns} state={colState} onSave={setColState} />
       </SectionCard>
-      <SectionCard title="Zustände">
+      <SectionCard title="Zustände" icon={LayoutGrid}>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="cmx-subcard">
             <LoadingState rows={2} />
@@ -205,7 +205,7 @@ export function Catalog() {
           </div>
         </div>
       </SectionCard>
-      <SectionCard title="Dialoge, Meldungen, Upload">
+      <SectionCard title="Dialoge, Meldungen, Upload" icon={LayoutGrid}>
         <div className="flex flex-wrap gap-2">
           <Button onPress={() => setDlg(true)}>Dialog öffnen</Button>
           <Button onPress={() => setConfirm(true)}>Bestätigung</Button>

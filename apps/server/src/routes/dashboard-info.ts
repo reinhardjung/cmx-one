@@ -27,7 +27,7 @@ import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord } from '../engine/values';
 import type { Router } from '../http/http';
-import { ImapSession, type ImapConfig } from '../mail/imap';
+import { ImapSession, internalImapRoute, type ImapConfig } from '../mail/imap';
 import { parseMail } from '../mail/mime';
 
 /**
@@ -196,7 +196,7 @@ export async function openMailbox(db: Db, actor: Actor): Promise<{ ses: ImapSess
   if (!mailboxDto(row).configured) return null;
   const ring = keysOf(actor);
   const password = decField(await ring.userKey(db, actor.user.id), ...PWD(actor.user.id), row.password);
-  const ses = await (dashboardHooks.imap ?? ImapSession.open)({ host: row.imap_host, port: row.imap_port, tls: row.imap_tls, user: row.username, password, timeoutMs: 15_000 });
+  const ses = await (dashboardHooks.imap ?? ImapSession.open)({ host: row.imap_host, port: row.imap_port, tls: row.imap_tls, user: row.username, password, timeoutMs: 15_000, via: internalImapRoute(row.imap_host as string) });
   return { ses, row };
 }
 

@@ -47,9 +47,17 @@ export function CmxAccessCard({ serverId, dirty }: { serverId: string; dirty: bo
           <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(a.installCommand)} />
         </div>
         {a.verifiedAt ? (
-          <p className="text-xs text-[var(--muted)]">
+          // langer Fingerabdruck bricht innerhalb der Karte um (15.12.2026)
+          <p className="text-xs text-[var(--muted)] min-w-0 [overflow-wrap:anywhere]">
             Geprüft {fmt.dateTime(a.verifiedAt)}
-            {a.fingerprint ? ` · Host-Schlüssel ${a.fingerprint}` : ' · Host-Schlüssel in Termix bestätigt'}
+            {a.fingerprint ? (
+              <>
+                <br />
+                Host-Schlüssel <span className="font-mono break-all">{a.fingerprint}</span>
+              </>
+            ) : (
+              ' · Host-Schlüssel in Termix bestätigt'
+            )}
           </p>
         ) : null}
         {admin ? (

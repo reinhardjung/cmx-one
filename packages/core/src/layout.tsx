@@ -189,8 +189,11 @@ export function SectionCard({
   children,
   className,
   id,
+  href,
 }: {
   title: string;
+  /** Titel als Link: öffnet die zugehörige Seite in einem neuen Tab (15.12.2026) */
+  href?: string;
   icon?: LucideIcon;
   warm?: boolean;
   onAdd?: () => void;
@@ -216,7 +219,13 @@ export function SectionCard({
             </span>
           ) : null}
           <h2 id={id ? `${id}-h` : undefined} className="text-lg font-semibold truncate">
-            {title}
+            {href ? (
+              <a href={href} target="_blank" rel="noopener" className="hover:underline hover:text-[var(--accent)]" title={`${title} in neuem Tab öffnen`}>
+                {title}
+              </a>
+            ) : (
+              title
+            )}
           </h2>
         </div>
         <div className="flex items-center gap-1">

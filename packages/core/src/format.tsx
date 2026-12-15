@@ -67,7 +67,8 @@ interface FormatCtx {
 const Ctx = createContext<FormatCtx>({
   datePattern: 'dd.MM.yyyy',
   date: (v) => formatDatePattern(v, 'dd.MM.yyyy'),
-  dateTime: (v) => `${formatDatePattern(v, 'dd.MM.yyyy')} ${formatTime(v)}`.trim(),
+  // Datum und Uhrzeit überall mit „ - “ getrennt (Entscheid 15.12.2026): 15.12.2026 - 07:28
+  dateTime: (v) => (v ? `${formatDatePattern(v, 'dd.MM.yyyy')} - ${formatTime(v)}` : '–'),
 });
 
 export function FormatProvider({ datePattern, children }: { datePattern: DateFormatPattern; children: ReactNode }) {
@@ -75,7 +76,7 @@ export function FormatProvider({ datePattern, children }: { datePattern: DateFor
     () => ({
       datePattern,
       date: (x) => formatDatePattern(x, datePattern),
-      dateTime: (x) => (x ? `${formatDatePattern(x, datePattern)}, ${formatTime(x)}` : '–'),
+      dateTime: (x) => (x ? `${formatDatePattern(x, datePattern)} - ${formatTime(x)}` : '–'),
     }),
     [datePattern],
   );

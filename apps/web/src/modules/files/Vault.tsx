@@ -194,7 +194,6 @@ export function VaultPage() {
       primary: true,
       render: (r) => (
         <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(r)}>
-          {r.kind === 'note' ? <StickyNote size={16} className="text-[var(--muted)] shrink-0" aria-hidden /> : <FileText size={16} className="text-[var(--muted)] shrink-0" aria-hidden />}
           <span className={`truncate${r.e2e && !e2eKey ? ' italic text-[var(--muted)]' : ''}`}>{r.label}</span>
           {r.e2e ? (
             <span title="Ende-zu-Ende verschlüsselt" data-testid="vault-item-e2e">
@@ -288,7 +287,7 @@ export function VaultPage() {
             <div className="min-w-0">
               <div className="font-medium truncate">{r.label}</div>
               <div className="text-xs text-[var(--muted)]">
-                {r.kind === 'file' ? formatBytes(r.sizeBytes) : 'Notiz'} · {fmt.dateTime(r.updatedAt).replace(', ', ' ')}
+                {r.kind === 'file' ? formatBytes(r.sizeBytes) : 'Notiz'} · {fmt.dateTime(r.updatedAt)}
               </div>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { connect as netConnect, type Socket } from 'node:net';
-import { connect as tlsConnect, type ConnectionOptions, type TLSSocket } from 'node:tls';
+import { checkServerIdentity, connect as tlsConnect, type ConnectionOptions, type TLSSocket } from 'node:tls';
 
 /**
  * Schlanker IMAP4rev1-Client (RFC 3501) ohne Zusatzbibliothek: ausschliesslich IMAPS oder STARTTLS mit
@@ -14,6 +14,11 @@ export interface ImapConfig {
   password: string;
   /** nur Tests: zusätzliche Vertrauensanker */
   ca?: string | Buffer;
+  /**
+   * Interner Weg zum eigenen Mailserver (z. B. stalwart:993): verbunden wird dorthin, das TLS-Zertifikat wird aber
+   * weiter gegen `host` geprüft. Vermeidet den Umweg über die öffentliche Adresse des eigenen Servers (15.12.2026).
+   */
+  via?: { host: string; port: number };
   timeoutMs?: number;
 }
 
@@ -120,11 +125,12 @@ export class ImapSession {
 
   static async open(cfg: ImapConfig): Promise<ImapSession> {
     const timeoutMs = cfg.timeoutMs ?? 30_000;
-    const tlsOpts = (socket?: Socket): ConnectionOptions => ({ host: cfg.host, port: cfg.port, servername: cfg.host, socket, ca: cfg.ca, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+    const target = cfg.via ?? { host: cfg.host, port: cfg.port };
+    const tlsOpts = (socket?: Socket): ConnectionOptions => ({ host: target.host, port: target.port, servername: cfg.host, socket, ca: cfg.ca, minVersion: 'TLSv1.2', rejectUnauthorized: true, checkServerIdentity: (_h, cert) => checkServerIdentity(cfg.host, cert) });
     const opened: (Socket | TLSSocket)[] = [];
     try {
       const sock = await new Promise<Socket | TLSSocket>((resolve, reject) => {
-        const s = cfg.tls === 'imaps' ? tlsConnect(tlsOpts(), () => resolve(s)) : netConnect({ host: cfg.host, port: cfg.port }, () => resolve(s));
+        const s = cfg.tls === 'imaps' ? tlsConnect(tlsOpts(), () => resolve(s)) : netConnect({ host: target.host, port: target.port }, () => resolve(s));
         opened.push(s);
         s.once('error', reject);
         s.setTimeout(timeoutMs, () => s.destroy(new Error('Zeitüberschreitung beim Verbindungsaufbau.')));
@@ -343,4 +349,14 @@ export class ImapSession {
   close(): void {
     this.r.sock.destroy();
   }
+}
+
+/**
+ * Interner Weg zum eigenen Mailserver aus CMX_MAIL_INTERNAL_IMAP („mail.example.ch=stalwart:993“): gilt nur für genau
+ * diesen öffentlichen Namen, alle anderen Postfächer werden normal verbunden.
+ */
+export function internalImapRoute(host: string, env: NodeJS.ProcessEnv = process.env): { host: string; port: number } | undefined {
+  const m = /^([a-z0-9.-]+)=([a-z0-9.-]+):(\d{1,5})$/i.exec((env.CMX_MAIL_INTERNAL_IMAP ?? '').trim());
+  if (!m || m[1]!.toLowerCase() !== host.toLowerCase()) return undefined;
+  return { host: m[2]!, port: Number(m[3]) };
 }

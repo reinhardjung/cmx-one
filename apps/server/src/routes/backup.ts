@@ -107,6 +107,7 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
 export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
   r.get('/api/v1/backup', async (req) => {
     requirePerm(actorOf(req), 'backup.read');
+    if (actorOf(req).user.role !== 'admin') throw new ApiError('forbidden', 'Die Sicherung sehen nur Administratoren.');
     return backupOverview(db);
   });
 

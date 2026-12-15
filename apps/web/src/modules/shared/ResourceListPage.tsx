@@ -38,6 +38,7 @@ import { useRoute } from '../../app/router';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
 import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
 import { OverviewLockButton } from '../../app/dashboard-config';
+import { InlineChoice } from './InlineChoice';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
   listKey: string;
@@ -82,6 +83,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   search?: string;
   /** zusätzliche Elemente rechts im Seitenkopf (vor dem Schloss) */
   headerActions?: ReactNode;
+  /** + öffnet eine Auswahl statt direkt „neu“ (z. B. Meetings: jetzt starten / planen) */
+  addActions?: MenuAction[];
   /** Symbol links vom Modulnamen (Dashboard-Kacheln ein-/ausblenden) */
   headerIcon?: ReactNode;
   /**
@@ -168,6 +171,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   // Altversion: „Alle Bedingungen (UND)“ / „Mindestens eine Bedingung (ODER)“ für die Spaltenfilter; feste Filter bleiben UND
   const [filterMode, setFilterMode] = useState<'and' | 'or'>('and');
   // Bestand (aktiv/archiviert/alle) als Spaltenfilter „Bestand“ in der Tabelle statt als eigene Auswahl über der Liste
+  const bumpRef = useRef<() => void>(() => undefined);
   const STOCK_KEY = '__stock';
   const stockRaw = query.filters[STOCK_KEY];
   const stock: 'active' | 'archived' | 'all' = stockRaw === 'archived' || stockRaw === 'all' ? stockRaw : 'active';
@@ -202,14 +206,38 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
                 { value: 'all', label: 'Alle' },
               ],
               sortable: false,
-              render: (r: T) => ((r as { archived?: boolean }).archived ? <span className="text-[var(--muted)]">Archiviert</span> : <span className="text-[var(--muted)]">Aktiv</span>),
+              // Bestand direkt in der Liste umschalten (15.12.2026)
+              render: (r: T) => {
+                const archived = !!(r as { archived?: boolean }).archived;
+                const display = <span className="text-[var(--muted)]">{archived ? 'Archiviert' : 'Aktiv'}</span>;
+                const svcA = p.service as unknown as { setArchived?: (id: string, a: boolean) => Promise<unknown> };
+                return (
+                  <InlineChoice
+                    display={display}
+                    label={`Bestand von „${p.rowLabel(r)}“`}
+                    current={archived ? 'archived' : 'active'}
+                    options={[
+                      { value: 'active', label: 'Aktiv' },
+                      { value: 'archived', label: 'Archiviert' },
+                    ]}
+                    write={!!svcA.setArchived && can(`${p.perm}.write`)}
+                    onPick={async (v) => {
+                      await svcA.setArchived!(r.id, v === 'archived');
+                      bumpRef.current();
+                    }}
+                    testId="stock-menu"
+                  />
+                );
+              },
             },
           ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [p.columns, p.noArchive],
   );
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(columns, prefs.listColumns[p.listKey]), [columns, prefs.listColumns, p.listKey]);
   const svc = p.service as ResourceService<T, unknown>;
   const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
+  bumpRef.current = reload;
   const write = can(`${p.perm}.write`);
   const del = can(`${p.perm}.delete`);
   const newRef = useRef(p.onNew);
@@ -367,7 +395,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
 
   return (
     <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton /></>} />}
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write && !p.addActions?.length ? p.onNew : undefined} addActions={write ? p.addActions : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton /></>} />}
       {overview.view}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}

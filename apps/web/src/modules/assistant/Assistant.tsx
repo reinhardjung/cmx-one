@@ -1,9 +1,10 @@
 import { ASSISTANT_ACTION_TEXT, ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT, type AiConfig, type AssistantChat, type AssistantChatSummary, type AssistantMessage } from '@cmx/contracts';
-import { Button, Check, ErrorState, LoadingState, MessageSquare, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
+import { Button, Check, cx, ErrorState, LoadingState, MessageSquare, Mic, MicOff, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { KpiTiles } from '../shared/ModuleOverview';
 import { useApp } from '../../app/context';
+import { useDictation } from '../../app/useDictation';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 
@@ -102,6 +103,7 @@ export function AssistantPage() {
   const list = useLoad<AssistantChatSummary[]>(() => api.assistant.list(), [api]);
   const [chat, setChat] = useState<AssistantChat | null>(null);
   const [text, setText] = useState('');
+  const dict = useDictation({ onText: setText, onError: (m) => notify.error("Mikrofon", m) });
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -152,6 +154,7 @@ export function AssistantPage() {
   }
 
   const send = () => {
+    dict.stop();
     const t = text.trim();
     if (!t || busy || chat?.state === 'running') return;
     void act(async () => {
@@ -259,9 +262,11 @@ export function AssistantPage() {
                 <div ref={endRef} />
               </div>
               <div className={`${chat ? 'mt-4' : 'mt-3'} flex items-end gap-2`}>
+                <div className="relative flex-1">
                 <TextArea
                   aria-label="Nachricht an die KI"
                   className="flex-1"
+                  fieldClassName="pr-12"
                   rows={chat ? 2 : 9}
                   value={text}
                   maxLength={ASSISTANT_LIMITS.textMax}
@@ -275,6 +280,25 @@ export function AssistantPage() {
                   }}
                   data-testid="assistant-input"
                 />
+                {/* Diktat (15.12.2026): Mikrofon im Textfeld – Klick startet, erneuter Klick beendet; Pausen beenden nicht */}
+                {dict.supported ? (
+                  <button
+                    type="button"
+                    aria-label={dict.listening ? 'Diktat beenden' : 'Diktieren'}
+                    aria-pressed={dict.listening}
+                    title={dict.listening ? 'Diktat beenden' : 'Diktieren – erneut klicken zum Beenden'}
+                    onClick={() => dict.toggle(text)}
+                    className={cx(
+                      'absolute right-3 top-3 grid size-9 place-items-center rounded-full transition-colors shadow-sm',
+                      dict.listening ? 'bg-[var(--danger)] text-white animate-pulse' : 'bg-[var(--accent-soft,var(--default))] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white',
+                    )}
+                    data-testid="assistant-mic"
+                  >
+                    {dict.listening ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
+                  </button>
+                ) : null}
+                {dict.listening ? <span className="absolute right-14 top-5 text-xs text-[var(--danger)]">Ich höre zu …</span> : null}
+                </div>
                 <Button variant="primary" icon={Send} onPress={send} isPending={busy} isDisabled={!text.trim() || busy || chat?.state === 'running'} data-testid="assistant-send">
                   Senden
                 </Button>

@@ -156,13 +156,13 @@ export function ServerInstancesCard({ serverId, mod }: { serverId: string; mod: 
 }
 
 /** Zugangsdaten des Servers bzw. der Instanz (nur Titel und Benutzer; Passwort nur auf der Seite Zugangsdaten) */
-export function LinkedCredentialsCard({ serverId, instanceId, mod }: { serverId?: string; instanceId?: string; mod: string }) {
+export function LinkedCredentialsCard({ serverId, instanceId, mod: _mod }: { serverId?: string; instanceId?: string; mod: string }) {
   const { api } = useApp();
   const can = useCan();
   const { value } = useLoad(async () => (can('credentials.read') ? (await listAll<Credential>(api.credentials, {})).filter((c) => (serverId ? c.serverId === serverId : c.instanceId === instanceId)) : null), [api, serverId, instanceId]);
   if (value === null) return null;
   return (
-    <SectionCard title="Zugangsdaten" icon={LockKeyhole}>
+    <SectionCard title="Zugangsdaten" icon={LockKeyhole} href={href('credentials', 'server')}>
       <div data-testid="linked-credentials">
         {!value ? (
           <Empty>Wird geladen …</Empty>
@@ -178,9 +178,6 @@ export function LinkedCredentialsCard({ serverId, instanceId, mod }: { serverId?
         ) : (
           <Empty>Keine Zugangsdaten hinterlegt.</Empty>
         )}
-        <Button size="sm" variant="ghost" className="mt-2" onPress={() => navigate(href('credentials', mod === 'start' ? 'server' : mod))}>
-          Zur Seite Zugangsdaten
-        </Button>
       </div>
     </SectionCard>
   );
@@ -228,7 +225,7 @@ export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPubl
   const assigned = value.map((id) => keys.find((k) => k.id === id)).filter((k): k is SshPublicKey => !!k);
   const free = keys.filter((k) => !value.includes(k.id));
   return (
-    <SectionCard title="SSH-Keys" icon={KeyRound}>
+    <SectionCard title="SSH-Keys" icon={KeyRound} href={href('keys', 'server')}>
       <div data-testid="server-sshkeys">
         {assigned.length ? (
           <ul className="divide-y divide-[var(--separator)] text-sm mb-3">

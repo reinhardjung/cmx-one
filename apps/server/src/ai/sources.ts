@@ -5,6 +5,7 @@
  */
 import {
   AI_SIMILAR_MIN,
+  aiHealthOf,
   CONTACT_STATUS,
   HEALTH_TEXT,
   PRIORITY_TEXT,
@@ -168,6 +169,10 @@ async function serverSources(q: Queryable, s: Server, actor: Actor): Promise<AiS
       detail: [
         line(s.hostname, s.os, `Status ${HEALTH_TEXT[s.status]}`, customer && `Kunde ${customer}`),
         line(s.ramUsagePercent != null && `RAM ${s.ramUsagePercent} %`, s.diskUsagePercent != null && `Festplatte ${s.diskUsagePercent} %`),
+        (() => {
+          const h = aiHealthOf({ ram: s.ramUsagePercent ?? null, disk: s.diskUsagePercent ?? null });
+          return h ? `Bewertung der Messwerte: ${h === 'ok' ? 'unauffällig (alle unter 70 %)' : h === 'warning' ? 'Warnung (ab 70 %)' : 'kritisch (ab 90 %)'}` : '';
+        })(),
         s.notes.trim() ? `Notizen: ${s.notes.trim()}` : '',
       ]
         .filter(Boolean)

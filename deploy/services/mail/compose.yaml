@@ -60,6 +60,8 @@ services:
   app:
     environment:
       CMX_MAIL_PROVISION_FILE: /run/secrets/stalwart_provision
+      # Postfächer des eigenen Mailservers intern über Stalwart lesen (nicht über die öffentliche Adresse, 15.12.2026)
+      CMX_MAIL_INTERNAL_IMAP: ${CMX_MAIL_HOST:-mail.invalid}=stalwart:993
     secrets: [stalwart_provision]
   web:
     environment:

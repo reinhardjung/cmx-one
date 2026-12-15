@@ -164,7 +164,8 @@ export function aiFitFacts(sources: AiSource[]): { facts: AiFact[]; skipped: num
 const TASK_TEXT: Record<AiTask, string> = {
   contact: 'Fasse den Stand der Kundenbeziehung zusammen und schlage den nächsten sinnvollen Schritt vor.',
   ticket: 'Schätze das Support-Ticket ein: Einordnung, Dringlichkeit, mögliche Ursache und empfohlenes Vorgehen.',
-  server: 'Beurteile den Zustand des Servers anhand der Messwerte und Angaben und schlage eine Prüfung vor.',
+  server:
+    'Beurteile den Zustand des Servers anhand der Messwerte und Angaben. Schwellen: unter 70 % unkritisch, ab 70 % Warnung, ab 90 % kritisch. Nenne zu wenig Speicher, RAM oder Überlastung nur als Ursache, wenn ein Messwert die Warnschwelle erreicht. Liegen alle Werte darunter, schreibe ausdrücklich, dass die Messwerte unauffällig sind, und wähle die Priorität low.',
 };
 
 /** JSON-Schema für Ollama (format) – das Modell darf nur diese Felder liefern. */
@@ -268,5 +269,44 @@ export function simulatedInterpretation(task: AiTask, facts: AiFact[]): AiInterp
     priority: 'normal',
     possibleCause: 'In der Frontend Edition wird kein Modell aufgerufen.',
     recommendation: 'Quellen prüfen und das weitere Vorgehen selbst festlegen.',
+  };
+}
+
+/* ------------------------------------------------------------------ Plausibilität (15.12.2026) */
+export const AI_WARN_PERCENT = 70;
+export const AI_CRIT_PERCENT = 90;
+export type AiHealth = 'ok' | 'warning' | 'critical';
+/** Messwerte aus der Server-Quelle („RAM 21 % · Festplatte 11 %“) */
+export function aiServerMetrics(facts: Pick<AiFact, 'kind' | 'detail'>[]): { ram: number | null; disk: number | null } {
+  const d = facts.find((f) => f.kind === 'Server')?.detail ?? '';
+  const num = (re: RegExp) => {
+    const m = re.exec(d);
+    return m ? Number(m[1]) : null;
+  };
+  return { ram: num(/RAM (\d+(?:\.\d+)?) %/), disk: num(/Festplatte (\d+(?:\.\d+)?) %/) };
+}
+export function aiHealthOf(m: { ram: number | null; disk: number | null }): AiHealth | null {
+  const vals = [m.ram, m.disk].filter((x): x is number => x != null);
+  if (!vals.length) return null;
+  const max = Math.max(...vals);
+  return max >= AI_CRIT_PERCENT ? 'critical' : max >= AI_WARN_PERCENT ? 'warning' : 'ok';
+}
+const RESOURCE_CLAIM = /speicher|\bram\b|arbeitsspeicher|festplatte|kapazit|überlast|ueberlast|auslastung|systemleistung/i;
+/**
+ * Server-Diagnose gegen die Messwerte prüfen: behauptet das Modell Speicher-/RAM-Mangel oder Überlastung, obwohl alle
+ * Werte unter der Warnschwelle liegen, wird die Aussage durch den Messbefund ersetzt (kleines Modell, feste Regel).
+ */
+export function aiServerGuard(it: AiInterpretation, facts: Pick<AiFact, 'kind' | 'detail'>[]): AiInterpretation {
+  const m = aiServerMetrics(facts);
+  if (aiHealthOf(m) !== 'ok') return it;
+  const values = [m.ram != null && `RAM ${m.ram} %`, m.disk != null && `Festplatte ${m.disk} %`].filter(Boolean).join(', ');
+  const wrong = RESOURCE_CLAIM.test(it.possibleCause) || it.category === 'storage' || it.category === 'performance';
+  if (!wrong) return it.priority === 'low' ? it : { ...it, priority: 'low' };
+  return {
+    ...it,
+    category: it.category === 'storage' || it.category === 'performance' ? 'other' : it.category,
+    priority: 'low',
+    possibleCause: `Keine Auffälligkeit in den Messwerten: ${values} liegen unter der Warnschwelle (${AI_WARN_PERCENT} %).`,
+    recommendation: RESOURCE_CLAIM.test(it.recommendation) ? 'Kein Handlungsbedarf bei Speicher und RAM. Weiter beobachten; bei Problemen Protokolle und Dienste prüfen.' : it.recommendation,
   };
 }

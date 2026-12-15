@@ -39,6 +39,7 @@ import {
   useFormat,
   type ColumnDef,
   type Tone,
+  CalendarDays,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -125,10 +126,7 @@ export function MeetingsList() {
       width: 300,
       primary: true,
       render: (m) => (
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <Video size={16} className="text-[var(--muted)] shrink-0" aria-hidden />
-          <span className="truncate">{m.title}</span>
-        </span>
+        <span className="truncate">{m.title}</span>
       ),
     },
     {
@@ -192,11 +190,10 @@ export function MeetingsList() {
       rowLabel={(m) => m.title}
       onOpen={(m) => navigate(href(m.state === 'running' ? 'meeting-call' : `meetings/${m.id}`, mod, m.state === 'running' ? { id: m.id } : undefined))}
       onNew={() => navigate(href('meetings/new', mod))}
-      headerBadge={
-        <Button size="sm" variant="primary" icon={Video} onPress={() => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e)))} data-testid="meeting-start-now">
-          Jetzt starten
-        </Button>
-      }
+      addActions={[
+        { key: 'now', label: 'Jetzt starten', icon: Video, onAction: () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) },
+        { key: 'plan', label: 'Meeting planen', icon: CalendarDays, onAction: () => navigate(href('meetings/new', mod)) },
+      ]}
       defaultSort={{ field: 'when', direction: 'desc' }}
       reloadKey={signature}
       noDuplicate

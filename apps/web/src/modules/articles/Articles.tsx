@@ -1,6 +1,7 @@
 import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
+  ChevronDown,
   Archive,
   DateField,
   Trash2,
@@ -27,7 +28,7 @@ import {
   Package,
   Receipt,
   type ColumnDef,
-  Users,
+  Users, Database, FileText, Layers, Tags,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -36,7 +37,8 @@ import { RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
-import { useDashboardTiles } from '../../app/hooks';
+import { errorMessage, useDashboardTiles } from '../../app/hooks';
+import { useState } from 'react';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
@@ -50,6 +52,7 @@ export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'succe
 
 export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const { api } = useApp();
+  const can = useCan();
   const dash = useDashboardTiles('articles', ARTICLE_DASHBOARD_TILES);
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
@@ -64,6 +67,19 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
   // Original CMX One (ArticleWorkspace): Titel, Varianten-SKU, Art, Währung, Marke, Kategorien, Status; weitere über die Spaltenauswahl
+  const [tick, setTick] = useState(0);
+  const setStatus = async (a: Article, status: VariantStatus) => {
+    try {
+      const { id: _id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _ar, ...rest } = a;
+      const variants = a.variants.map((v) => (v.isDefault ? { ...v, status } : v));
+      await api.articles.save({ id: a.id, expectedVersion: version, data: { ...rest, variants, active: status !== 'discontinued' } as never });
+      invalidateArticleCache();
+      setTick((t) => t + 1);
+      notify.success('Status geändert', `${a.title}: ${VARIANT_STATUS.find((x) => x.value === status)?.label}`);
+    } catch (e) {
+      notify.error('Status nicht geändert', errorMessage(e));
+    }
+  };
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
@@ -71,7 +87,31 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     { key: 'currency', label: 'Währung', width: 100, render: (a) => a.currency },
     { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
     { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
-    { key: 'status', label: 'Status', width: 150, filter: 'none', sortable: false, render: (a) => { if (!a.active) return <StatusChip tone="neutral" dot>Deaktiviert</StatusChip>; const st = VARIANT_STATUS.find((x) => x.value === defaultVariant(a)?.status); return st ? <StatusChip tone={st.tone} dot>{st.label}</StatusChip> : '–'; } },
+    {
+      key: 'status',
+      label: 'Status',
+      width: 170,
+      filter: 'none',
+      sortable: false,
+      // ein Status je Artikel (Lieferstatus der Standardvariante), direkt in der Liste änderbar (15.12.2026)
+      render: (a) => {
+        const v = defaultVariant(a);
+        const st = VARIANT_STATUS.find((x) => x.value === (a.active ? v?.status : 'discontinued'));
+        const chip = st ? <StatusChip tone={st.tone} dot>{st.label}</StatusChip> : <span className="text-[var(--muted)]">–</span>;
+        if (!v || !can('articles.write')) return chip;
+        return (
+          <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+            <ActionMenu
+              label={`Status von „${a.title}“ ändern`}
+              trigger={<span className="inline-flex items-center gap-1">{chip}<ChevronDown size={14} className="text-[var(--muted)]" aria-hidden /></span>}
+              triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 hover:bg-[var(--default)] cursor-pointer"
+              testId="article-status-menu"
+              actions={VARIANT_STATUS.map((x) => ({ key: x.value, label: x.label, isDisabled: x.value === st?.value, onAction: () => void setStatus(a, x.value) }))}
+            />
+          </span>
+        );
+      },
+    },
     { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
     { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
     { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
@@ -95,6 +135,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
+      reloadKey={tick}
       above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} />}
       headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
     />
@@ -159,7 +200,12 @@ export function ArticleEditor({ id }: { id: string }) {
   const d = ed.draft;
   const currencyOptions = useCurrencyOptions('articles', ed.record?.currency);
   const set = ed.update;
-  const setV = (vid: string, p: Partial<ArticleVariant>) => set({ variants: d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v)) });
+  // „Ausgelaufen“ bei der Standardvariante deaktiviert den Artikel (kein zweiter Status in der Kopfzeile, 15.12.2026)
+  const setV = (vid: string, p: Partial<ArticleVariant>) => {
+    const variants = d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v));
+    const def = variants.find((v) => v.isDefault);
+    set({ variants, ...(p.status && def?.id === vid ? { active: p.status !== 'discontinued' } : {}) });
+  };
   /** Altversion: VK wird mit EK + Aufwand vorbelegt, solange er nicht manuell abweicht. */
   const setCost = (v: ArticleVariant, p: Partial<ArticleVariant>) => {
     const before = variantPrices(v).cost;
@@ -189,19 +235,6 @@ export function ArticleEditor({ id }: { id: string }) {
               }
         }
         saving={ed.saving}
-        status={
-          // Original: Artikelstatus oben in der Kopfzeile (statt Häkchen in den Stammdaten)
-          ro ? (
-            <span className="text-sm text-[var(--muted)] mr-2">{d.active ? 'Aktiv' : 'Deaktiviert'}</span>
-          ) : (
-            <ActionMenu
-              label={`Artikelstatus: ${d.active ? 'Aktiv' : 'Deaktiviert'}`}
-              trigger={<span className="text-sm font-medium px-1">{d.active ? 'Aktiv' : 'Deaktiviert'}</span>}
-              testId="field-article-active"
-              actions={[d.active ? { key: 'off', label: 'Deaktivieren', onAction: () => set({ active: false }) } : { key: 'on', label: 'Aktivieren', onAction: () => set({ active: true }) }]}
-            />
-          )
-        }
         extraActions={
           <>
             {/* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
@@ -214,7 +247,7 @@ export function ArticleEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">
         <div className="space-y-4 min-w-0">
-          <SectionCard title="Beschreibung">
+          <SectionCard title="Beschreibung" icon={FileText}>
             <div className="flex flex-col sm:flex-row gap-4">
               <ArticleImage fileId={d.imageFileId} onChange={(id) => set({ imageFileId: id })} disabled={ro} />
               <div className="flex-1 min-w-0">
@@ -228,7 +261,7 @@ export function ArticleEditor({ id }: { id: string }) {
             <datalist id="dl-article-size">{lookupLabels('article.size').map((l) => <option key={l} value={l} />)}</datalist>
             <datalist id="dl-article-color">{lookupLabels('article.color').map((l) => <option key={l} value={l} />)}</datalist>
           </SectionCard>
-          <SectionCard title="Varianten" onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
+          <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
             <div className="space-y-3">
               {d.variants.map((v) => (
@@ -330,7 +363,7 @@ export function ArticleEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
-          <SectionCard title="Stammdaten">
+          <SectionCard title="Stammdaten" icon={Database}>
             {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz */}
             <div className="space-y-3">
               <RadioGroup
@@ -351,7 +384,7 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
             </div>
           </SectionCard>
-          <SectionCard title="Klassifikation">
+          <SectionCard title="Klassifikation" icon={Tags}>
             <div className="space-y-3">
               <LookupField label="Kategorien" type="article.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
               <LookupField label="Typen" type="article.type" multiple value={d.typeIds} onChange={(v) => set({ typeIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />

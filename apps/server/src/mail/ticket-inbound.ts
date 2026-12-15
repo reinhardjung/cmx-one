@@ -57,8 +57,8 @@ export const inboxPassword = (keys: KeyRing, inbox: Pick<InboxRow, 'id' | 'passw
 export async function notifyUser(q: Queryable, userId: string, title: string, body: string, href: string | null) {
   await q.query('INSERT INTO notification (id, user_id, title, body, href) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), userId, title.slice(0, 200), body.slice(0, 500), href]);
 }
-export async function notifyAdmins(q: Queryable, title: string, body: string) {
-  for (const { id } of (await q.query("SELECT id FROM app_user WHERE role = 'admin' AND active")).rows) await notifyUser(q, id, title, body, null);
+export async function notifyAdmins(q: Queryable, title: string, body: string, href: string | null = null) {
+  for (const { id } of (await q.query("SELECT id FROM app_user WHERE role = 'admin' AND active")).rows) await notifyUser(q, id, title, body, href);
 }
 
 /* ------------------------------------------------------------------------------- Ausgang vormerken */
@@ -259,7 +259,7 @@ export async function processMessage(
   const from = sender ? `\n\n— ${senderName ? `${senderName} <${sender}>` : sender}` : '';
   const number = (
     await tx.query(
-      `INSERT INTO ticket (id, subject, description, status, status_id, priority, contact_id, responsible_user_id) VALUES ($1, $2, $3, $4, $5, 'normal', $6, $7) RETURNING number`,
+      `INSERT INTO ticket (id, subject, description, status, status_id, priority, contact_id, responsible_user_id, group_id) VALUES ($1, $2, $3, $4, $5, 'normal', $6, $7, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'support' AND active)) RETURNING number`,
       [tid, (subject || '(Ohne Betreff)').slice(0, 255), `${body || '(Ohne Text)'}${from}`.slice(0, 100_000), st.status, st.status_id, contacts.length === 1 ? contacts[0].contact_id : null, inbox.responsible_user_id],
     )
   ).rows[0].number as string;

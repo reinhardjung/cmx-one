@@ -48,13 +48,12 @@ const AREAS: { key: FileArea | null; label: string; icon: LucideIcon }[] = [
 ];
 const AREA_LABEL: Record<FileArea, string> = { files: 'Allgemein', images: 'Bilder', videos: 'Videos', projects: 'Projekte', support: 'Support', emails: 'E-Mails', business: 'Business', office: 'Office', dms: 'Allgemein' };
 /** Typ der Datei (Bilder und Videos sind Typen, keine eigenen Bereiche mehr) */
-type Kind = 'dokument' | 'bild' | 'video' | 'email';
+type Kind = 'dokument' | 'bild' | 'video';
 const KINDS: { key: Kind | null; label: string; icon: LucideIcon }[] = [
   { key: null, label: 'Alle', icon: Layers },
   { key: 'dokument', label: 'Dokumente', icon: FileText },
   { key: 'bild', label: 'Bilder', icon: Image },
   { key: 'video', label: 'Videos', icon: FileVideo },
-  { key: 'email', label: 'E-Mails', icon: Mail },
 ];
 /** Alte Seiten (Lesezeichen, Navigation früherer Versionen) öffnen die gleiche Seite mit passendem Filter */
 const START: Record<string, { area: FileArea | null; kind: Kind | null }> = {
@@ -186,7 +185,6 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       primary: true,
       render: (f) => (
         <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(f)}>
-          <Thumb f={f} />
           <span className="truncate">{f.name}</span>
         </span>
       ),
@@ -200,10 +198,10 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       sortable: false,
       render: (f) => (f.links.length ? <span className="text-[var(--accent)] truncate">{f.linkTitle || `${f.links.length} Verknüpfung${f.links.length === 1 ? '' : 'en'}`}{f.links.length > 1 && f.linkTitle ? ` +${f.links.length - 1}` : ''}</span> : <span className="text-[var(--muted)]">–</span>),
     },
-    { key: 'modifiedAt', label: 'Geändert', width: 170, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt).replace(', ', ' ') },
+    { key: 'modifiedAt', label: 'Geändert', width: 170, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt) },
     { key: 'type', label: 'Dateityp', width: 120, defaultVisible: false, render: (f) => <span className="text-[var(--muted)]">{ext(f.name)}</span> },
     { key: 'size', label: 'Grösse', width: 120, filter: 'none', defaultVisible: false, render: (f) => formatBytes(f.sizeBytes) },
-    { key: 'uploadedAt', label: 'Hochgeladen', width: 170, filter: 'date', defaultVisible: false, render: (f) => fmt.dateTime(f.uploadedAt).replace(', ', ' ') },
+    { key: 'uploadedAt', label: 'Hochgeladen', width: 170, filter: 'date', defaultVisible: false, render: (f) => fmt.dateTime(f.uploadedAt) },
     {
       key: 'tags',
       label: 'Tags',

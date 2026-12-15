@@ -1,4 +1,4 @@
-import { AI_CATEGORY_TEXT, AI_TASK_LABEL, PRIORITY_TEXT, type AiAnalysis, type AiConfig, type AiTask } from '@cmx/contracts';
+import { AI_CATEGORY_TEXT, AI_TASK_LABEL, aiHealthOf, aiServerMetrics, PRIORITY_TEXT, type AiAnalysis, type AiConfig, type AiHealth, type AiTask } from '@cmx/contracts';
 import { Button, ChevronDown, ChevronRight, Copy, notify, SectionCard, SimulatedBadge, Sparkles, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -112,6 +112,16 @@ export function AiCard({ task, targetId, module }: { task: AiTask; targetId: str
     }
   };
 
+  // Gesamtzustand der letzten Auswertung: Knopf grün/gelb/rot mit passender Meldung (15.12.2026)
+  const rank: Record<AiHealth, number> = { ok: 0, warning: 1, critical: 2 };
+  const fromPriority: AiHealth | null = it ? (it.priority === 'urgent' || it.priority === 'high' ? 'critical' : it.priority === 'normal' ? 'warning' : 'ok') : null;
+  const fromMetrics = task === 'server' && value ? aiHealthOf(aiServerMetrics(value.facts)) : null;
+  const health: AiHealth | null = [fromPriority, fromMetrics].filter((x): x is AiHealth => !!x).sort((a, b) => rank[b] - rank[a])[0] ?? null;
+  const HEALTH: Record<AiHealth, { cls: string; text: string }> = {
+    ok: { cls: 'border-[var(--success)] text-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,var(--surface))]', text: 'Alles in Ordnung – kein Handlungsbedarf.' },
+    warning: { cls: 'border-[var(--warning)] text-[var(--warning)] bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))]', text: 'Beobachten – eine Prüfung ist empfohlen.' },
+    critical: { cls: 'border-[var(--danger)] text-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]', text: 'Handlungsbedarf – bitte zeitnah prüfen.' },
+  };
   return (
     <SectionCard title="KI-Auswertung" icon={Sparkles} actions={cfg?.simulated ? <SimulatedBadge>Simulierte KI</SimulatedBadge> : undefined}>
       <div data-testid="ai-card">
@@ -122,9 +132,14 @@ export function AiCard({ task, targetId, module }: { task: AiTask; targetId: str
           </p>
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" icon={Sparkles} onPress={() => void start()} isPending={busy} isDisabled={!cfg || busy} data-testid="ai-start">
+            <Button size="sm" icon={Sparkles} onPress={() => void start()} isPending={busy} isDisabled={!cfg || busy} className={health && !busy ? HEALTH[health].cls : undefined} data-testid="ai-start" data-health={health ?? undefined}>
               {value ? 'Neu auswerten' : AI_TASK_LABEL[task]}
             </Button>
+            {health && !busy ? (
+              <span className={`text-sm font-medium ${HEALTH[health].cls.split(' ').find((c) => c.startsWith('text-'))}`} data-testid="ai-health">
+                {HEALTH[health].text}
+              </span>
+            ) : null}
           </div>
         )}
         {busy ? (

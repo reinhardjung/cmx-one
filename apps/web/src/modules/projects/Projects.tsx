@@ -52,6 +52,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard, type TimelineEvent } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
 import { stripMeta, useEditor } from '../shared/useEditor';
+import { InlineChoice } from '../shared/InlineChoice';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
@@ -125,6 +126,47 @@ function StatusBadge({ type, r }: { type: StatusLookupType; r: { status: string;
   return <StatusChip tone={s.tone}>{s.label}</StatusChip>;
 }
 
+/** Status und Priorität direkt in der Liste ändern (Projekte, Aufgaben, Tickets – 15.12.2026) */
+type InlineSvc = { save(c: { id: string; expectedVersion: number; data: never }): Promise<unknown> };
+function InlineStatus<T extends RecordMeta & { status: string; statusId?: string | null; progress?: number; title?: string; name?: string; subject?: string }>({ type, r, svc, write, onSaved }: { type: StatusLookupType; r: T; svc: InlineSvc; write: boolean; onSaved: () => void }) {
+  const wf = useWorkflow(type);
+  const cur = wf.of(r);
+  return (
+    <InlineChoice
+      display={<StatusChip tone={cur.tone}>{cur.label}</StatusChip>}
+      label={`Status von „${r.title ?? r.name ?? r.subject ?? ''}“`}
+      current={cur.id}
+      options={wf.options(cur.id)}
+      write={write}
+      testId="status-menu"
+      onPick={async (id) => {
+        const next = wf.pick(id)!;
+        const data = stripMeta(r) as unknown as Record<string, unknown>;
+        await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, ...next, ...(r.progress !== undefined ? { progress: next.status === 'done' ? 100 : r.progress } : {}) } as never });
+        onSaved();
+      }}
+    />
+  );
+}
+function InlinePriority<T extends RecordMeta & { priority?: Priority; title?: string; name?: string; subject?: string }>({ r, svc, write, onSaved }: { r: T; svc: InlineSvc; write: boolean; onSaved: () => void }) {
+  const p = r.priority ?? 'normal';
+  return (
+    <InlineChoice
+      display={<StatusChip tone={PRIORITY_TONE[p]}>{PRIORITY[p]}</StatusChip>}
+      label={`Priorität von „${r.title ?? r.name ?? r.subject ?? ''}“`}
+      current={p}
+      options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))}
+      write={write}
+      testId="priority-menu"
+      onPick={async (v) => {
+        const data = stripMeta(r) as unknown as Record<string, unknown>;
+        await svc.save({ id: r.id, expectedVersion: r.version, data: { ...data, priority: v } as never });
+        onSaved();
+      }}
+    />
+  );
+}
+
 /* ======================================================================= Gemeinsam: „Nur meine“ */
 
 /** „Nur meine“ als Schalter in der Werkzeugleiste (Designentscheid 30.11.2026, ersetzt die Filterzeile). */
@@ -169,7 +211,6 @@ export function ProjectsList() {
       primary: true,
       render: (p) => (
         <span className="inline-flex items-center gap-2.5 min-w-0">
-          <FolderKanban size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
           <span className="min-w-0">
             <span className="block font-semibold truncate">{p.name}</span>
             {p.groupId ? <span className="block text-xs text-[var(--muted)] truncate">{lookupLabel(p.groupId)}</span> : null}
@@ -177,10 +218,10 @@ export function ProjectsList() {
         </span>
       ),
     },
-    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (p) => <StatusBadge type="project.status" r={p} /> },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (p) => <InlineStatus type="project.status" r={p} svc={api.projects as never} write={can('projects.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'responsible', label: 'Verantwortlich', width: 180, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (p) => userName(p.responsibleUserId) },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (p) => <DueDate value={p.dueDate} done={p.status === 'done'} /> },
-    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (p) => <StatusChip tone={PRIORITY_TONE[p.priority ?? 'normal']}>{PRIORITY[p.priority ?? 'normal']}</StatusChip> },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (p) => <InlinePriority r={p} svc={api.projects as never} write={can('projects.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'estimateMinutes', label: 'Geschätzte Arbeitszeit', width: 170, defaultVisible: false, filter: 'none', sortable: false, render: (p) => (p.estimateMinutes ? formatWorkMinutes(p.estimateMinutes) : '') },
     { key: 'progress', label: 'Fortschritt', width: 140, defaultVisible: false, filter: 'none', render: (p) => <MiniProgress kind="progress" value={p.progress} label={`Fortschritt ${p.name}`} /> },
     { key: 'customer', label: 'Kunde', width: 180, defaultVisible: false, render: (p) => contacts.find((c) => c.value === p.contactId)?.label ?? '' },
@@ -370,7 +411,7 @@ export function ProjectEditor({ id }: { id: string }) {
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-            <DateField label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+            <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
             <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
             <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
@@ -558,18 +599,17 @@ export function TasksPage() {
       primary: true,
       render: (t) => (
         <span className="inline-flex items-center gap-2.5 min-w-0">
-          {t.isMilestone ? <Diamond size={18} className="shrink-0 text-[var(--accent)]" aria-label="Meilenstein" /> : <ListChecks size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />}
           <span className="min-w-0">
             <span className="block font-semibold truncate">{t.title}</span>
-            {t.projectId ? <span className="block text-xs text-[var(--muted)] font-normal truncate">{projectName(t.projectId)}</span> : null}
+            {t.projectId || t.isMilestone ? <span className="block text-xs text-[var(--muted)] font-normal truncate">{[t.isMilestone ? 'Meilenstein' : '', t.projectId ? projectName(t.projectId) : ''].filter(Boolean).join(' · ')}</span> : null}
           </span>
         </span>
       ),
     },
-    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <StatusBadge type="project.taskStatus" r={t} /> },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <InlineStatus type="project.taskStatus" r={t} svc={api.tasks as never} write={can('tasks.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'responsible', label: 'Verantwortlich', width: 170, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (t) => userName(t.responsibleUserId) },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (t) => <DueDate value={t.dueDate} done={t.status === 'done'} /> },
-    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <InlinePriority r={t} svc={api.tasks as never} write={can('tasks.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'project', label: 'Projekt', width: 180, filter: 'select', filterOptions: projects.map((x) => ({ value: x.name, label: x.name })), render: (t) => projectName(t.projectId) || '–' },
     // Altversion: Filter/Sortierung nach Erstellung und Änderung
     { key: 'progress', label: 'Fortschritt', width: 140, defaultVisible: false, filter: 'none', render: (t) => <MiniProgress kind="progress" value={t.progress} label={`Fortschritt ${t.title}`} /> },
@@ -783,7 +823,7 @@ export function TaskEditor({ id }: { id: string }) {
             </FormGrid>
             <FormGrid cols={5} className="mt-3">
               <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
-              <DateField label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
+              <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
               <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
               <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
               <div className="sm:pt-7">
@@ -1067,12 +1107,17 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
 
 export function TicketsList() {
   const { api, users } = useApp();
+  const can = useCan();
+  const [k, setK] = useState(0);
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const userName = useUserName();
   const contacts = useContactOptions();
   const fmt = useFormat();
   const wf = useWorkflow('project.ticketStatus');
+  const { lookups } = useApp();
+  const lookupLabel = useLookupLabel();
+  const ticketGroups = lookups.filter((l) => l.type === 'ticket.group' && l.active);
   // Original CMX One 1.17.39 (apps/projects Views.tsx, Bereich Support): Titel mit Symbol und Ticketnummer, Status, Verantwortlich, Priorität –
   // Filter im Spaltenkopf. Kontakt bleibt sichtbar (eigene Ergänzung, im Original Kontaktname im Ticket); Nummer, Erstellt, Zuletzt geändert,
   // Beschreibung und Anhang über die Spaltenauswahl.
@@ -1084,7 +1129,6 @@ export function TicketsList() {
       primary: true,
       render: (t) => (
         <span className="inline-flex items-center gap-2.5 min-w-0">
-          <Headset size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
           <span className="min-w-0">
             <span className="block font-semibold truncate">{t.subject}</span>
             {t.number ? <span className="block text-xs text-[var(--muted)] font-normal truncate">{t.number}</span> : null}
@@ -1092,10 +1136,11 @@ export function TicketsList() {
         </span>
       ),
     },
-    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <StatusBadge type="project.ticketStatus" r={t} /> },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: wf.active.map((st) => ({ value: st.label, label: st.label })), render: (t) => <InlineStatus type="project.ticketStatus" r={t} svc={api.tickets as never} write={can('tickets.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'responsible', label: 'Verantwortlich', width: 170, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (t) => userName(t.responsibleUserId) },
+    { key: 'group', label: 'Gruppe', width: 140, filter: 'select', filterOptions: ticketGroups.map((g) => ({ value: g.label, label: g.label })), render: (t) => lookupLabel(t.groupId) || '–' },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (t) => <DueDate value={t.dueDate ?? null} done={t.status === 'closed'} /> },
-    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip> },
+    { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <InlinePriority r={t} svc={api.tickets as never} write={can('tickets.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'contact', label: 'Kontakt', width: 180, render: (t) => contacts.find((c) => c.value === t.contactId)?.label ?? '' },
     { key: 'number', label: 'Nummer', width: 110, defaultVisible: false, render: (t) => t.number ?? '–' },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
@@ -1112,6 +1157,7 @@ export function TicketsList() {
       entity="ticket"
       backup="tickets"
       service={api.tickets}
+      reloadKey={k}
       columns={columns}
       rowLabel={(t) => t.subject}
       onOpen={(t) => navigate(href(`tickets/${t.id}`, mod))}
@@ -1189,7 +1235,7 @@ export function TicketEditor({ id }: { id: string }) {
           <FormGrid cols={3} className="mt-3">
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
-            <DateField label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
+            <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
@@ -1222,6 +1268,8 @@ export function TicketEditor({ id }: { id: string }) {
             <ProjectField value={d.projectId} onChange={(v, p) => set({ projectId: v, ...(!d.contactId && p?.contactId ? { contactId: p.contactId } : {}) })} disabled={ro} />
             {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
             <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
+            {/* Ticketgruppe (15.12.2026): System, Mitarbeiter, Support … – Nachschlagetabelle „Ticketgruppen“ */}
+            <LookupField label="Gruppe" type="ticket.group" value={d.groupId ?? null} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
           </FormGrid>
         </SectionCard>
         {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
@@ -1271,12 +1319,12 @@ export function SupportOverview() {
   const fmt = useFormat();
   const [group, setGroup] = useState<string | null>(null);
   const { value, status, error, reload } = useLoad(() => api.tickets.list({ page: 1, pageSize: 1000 }), [api]);
-  const projects = useProjects();
-  const label = useLookupLabel();
-  const all = (value?.items ?? []).filter((t) => !group || projects.find((p) => p.id === t.projectId)?.groupId === group);
+  const { lookups } = useApp();
+  // Gruppenfilter nach Ticketgruppen (15.12.2026): System, Mitarbeiter, Support …
+  const ticketGroups = lookups.filter((l) => l.type === 'ticket.group' && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
+  const all = (value?.items ?? []).filter((t) => !group || t.groupId === group);
   const open = all.filter((t) => t.status !== 'closed');
   const recent = [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const groups = Array.from(new Set(projects.map((p) => p.groupId).filter(Boolean))) as string[];
   const list = (items: Ticket[], right: (t: Ticket) => ReactNode) => (
     <ul className="space-y-2">
       {items.length === 0 ? <li className="text-sm text-[var(--muted)]">Keine Einträge.</li> : null}
@@ -1306,7 +1354,7 @@ export function SupportOverview() {
   return (
     <div data-testid="page-support">
       <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<OverviewLockButton />} />
-      <SelectField searchable aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: label(g) }))} />
+      <SelectField searchable aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={ticketGroups.map((g) => ({ value: g.id, label: g.label }))} />
       {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );

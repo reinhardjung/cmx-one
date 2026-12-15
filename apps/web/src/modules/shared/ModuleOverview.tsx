@@ -128,13 +128,13 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
   );
 }
 /** Kachel der Übersicht; mit `tileKey` per Drag & Drop verschiebbar, solange das Schloss offen ist. */
-export function StripColumn({ title, hint, testId, onHide, tileKey, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+export function StripColumn({ title, hint, testId, onHide, tileKey, third: _third, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; /** drei Listen-Kacheln auf einer Zeile (statt zwei) */ third?: boolean; children: ReactNode }) {
   const scope = useOverviewScope();
   const drag = useTileDrag(`${scope}:${tileKey ?? title}`);
   const movable = !!tileKey;
   return (
-    // Listen-Kacheln über mehrere Spalten, Kennzahlen (StatColumn) je eine Spalte – wie auf den Dashboards (15.12.2026)
-    <div className={cx('relative min-w-0 sm:col-span-2 xl:col-span-3', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
+    // Listen-Kacheln über zwei Spalten, Kennzahlen (StatColumn) je eine – auf breiten Bildschirmen drei Listen nebeneinander (15.12.2026)
+    <div className={cx('relative min-w-0 sm:col-span-2', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
       <section className={cx('cmx-card p-5 min-w-0 h-full', movable && drag.edit && 'pointer-events-none select-none')} aria-label={title}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
@@ -197,7 +197,7 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
             {label(r) || '–'}
           </button>
           {detail?.(r) ? <span className="text-xs text-[var(--muted)] truncate max-w-[40%]">{detail(r)}</span> : null}
-          <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.dateTime(r.updatedAt).replace(', ', ' ')}</span>
+          <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.dateTime(r.updatedAt)}</span>
         </li>
       ))}
     </ul>

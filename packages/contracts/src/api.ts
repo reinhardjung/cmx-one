@@ -520,6 +520,13 @@ export interface CmxApi {
     /** G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen */
     importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip'): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
   };
+  /** System → Daten (nur Administration): alle Arbeitsdaten als ZIP sichern, löschen, wieder einspielen */
+  systemData: {
+    summary(): Promise<SystemDataSummary>;
+    exportZip(): Promise<{ fileName: string; blob: Blob }>;
+    deleteAll(confirm: string): Promise<{ deleted: number }>;
+    importZip(file: File, mode: 'replace' | 'merge', onProgress?: (pct: number) => void): Promise<SystemDataImportResult>;
+  };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
   weather: {
@@ -593,4 +600,19 @@ export interface CmxApi {
     extractStatus(id: Id): Promise<BackupExtract>;
     download(id: Id): Promise<Blob>;
   };
+}
+
+export interface SystemDataSummary {
+  tables: number;
+  rows: number;
+  files: number;
+  fileBytes: number;
+  counts: Record<string, number>;
+}
+export interface SystemDataImportResult {
+  mode: 'replace' | 'merge';
+  rows: number;
+  files: number;
+  errors: string[];
+  skippedTables: string[];
 }

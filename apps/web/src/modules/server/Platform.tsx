@@ -17,7 +17,7 @@ import {
   type SupportGrant,
   type SupportGrantCreated,
 } from '@cmx/contracts';
-import { Activity, Button, Dialog, Download, notify, FormGrid, IconButton, KeyRound, ListChecks, RefreshCw, SectionCard, SelectField, SimulatedBadge, StatusChip, TextField, useFormat, X, type Tone } from '@cmx/core';
+import { Activity, Button, Dialog, Download, History, notify, FormGrid, IconButton, KeyRound, ListChecks, RefreshCw, SectionCard, SelectField, SimulatedBadge, StatusChip, TextField, useFormat, X, type Tone } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useLoad } from '../../app/hooks';
@@ -414,6 +414,7 @@ function Evidence({ tick }: { tick: number }) {
   return (
     <SectionCard
       title="Plattformnachweise der letzten 24 Stunden"
+      icon={History}
       actions={
         <Button size="sm" icon={Download} onPress={() => void csv()} isDisabled={!r?.items.length} data-testid="platform-csv">
           CSV

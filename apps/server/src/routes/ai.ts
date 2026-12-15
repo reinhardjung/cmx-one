@@ -3,7 +3,7 @@
  * über die einzige Ollama-Anbindung (installationsweit eine Inferenz zugleich), Abfrage nur eigener Auswertungen
  * mit erneuter Rechteprüfung am Datensatz. Ergebnisse sind Vorschläge: keine Aktionen, keine Änderungen.
  */
-import { AI_TASK_LABEL, AI_TASK_MODULE, AI_TASKS, aiFitFacts, aiMessages, ApiError, parseAiAnswer, type AiAnalysis, type AiTask } from '@cmx/contracts';
+import { AI_TASK_LABEL, AI_TASK_MODULE, AI_TASKS, aiFitFacts, aiMessages, ApiError, parseAiAnswer, aiServerGuard, type AiAnalysis, type AiTask } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { AiError, ollamaChat, ollamaCheck } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -93,7 +93,8 @@ async function execute(db: Db, config: ServerConfig, id: string): Promise<void> 
     }
     // Modellstand nach der Inferenz erneut bestätigen (wie Altversion: vor und nach der Nutzung)
     await ollamaCheck(cfg, Math.max(deadline, Date.now() + 10_000));
-    const it = parsed.interpretation;
+    // Server: Aussagen zu Speicher/RAM gegen die Messwerte prüfen (Modell hat 21 % RAM als Engpass bezeichnet, 15.12.2026)
+    const it = row.task === 'server' ? aiServerGuard(parsed.interpretation, facts) : parsed.interpretation;
     await withTx(db, async (tx) => {
       const u = await tx.query(
         `UPDATE ai_analysis SET state = 'succeeded', summary = $2, category = $3, priority = $4, possible_cause = $5, recommendation = $6, elapsed_ms = $7, finished_at = now()

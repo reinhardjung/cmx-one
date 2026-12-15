@@ -59,11 +59,16 @@ export interface DateFieldProps {
   className?: string;
   /** Kompakt für Filterzeilen (Höhe 36 px, ohne Beschriftung) */
   compact?: boolean;
+  /**
+   * Fälligkeit (15.12.2026): Klick ins leere Feld setzt das heutige Datum; rechts über dem Feld Schnellwahl
+   * „Morgen · 14 Tage · Monat“.
+   */
+  due?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
 }
 
-export function DateField({ label, value, onChange, error, hint, required, disabled, labelAction, className, compact, ...rest }: DateFieldProps) {
+export function DateField({ label, value, onChange, error, hint, required, disabled, labelAction, className, compact, due, ...rest }: DateFieldProps) {
   const { datePattern } = useFormat();
   const id = useId();
   const inputId = `d${id}`;
@@ -101,6 +106,31 @@ export function DateField({ label, value, onChange, error, hint, required, disab
     emit(r);
   };
 
+  const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const pick = (f: (d: Date) => void) => {
+    const d = new Date();
+    f(d);
+    const r = isoOf(d);
+    setText(display(r, datePattern));
+    setInvalid(false);
+    emit(r);
+  };
+  const dueAction =
+    due && !disabled && !labelAction ? (
+      <span className="flex gap-2 text-xs font-normal" role="group" aria-label="Fälligkeit Schnellwahl">
+        {(
+          [
+            ['Morgen', (d: Date) => d.setDate(d.getDate() + 1)],
+            ['14 Tage', (d: Date) => d.setDate(d.getDate() + 14)],
+            ['Monat', (d: Date) => d.setMonth(d.getMonth() + 1)],
+          ] as const
+        ).map(([t, f]) => (
+          <button key={t} type="button" className="text-[var(--accent)] hover:underline" onClick={() => pick(f)}>
+            {t}
+          </button>
+        ))}
+      </span>
+    ) : null;
   const shownError = error ?? (invalid ? `Ungültiges Datum – Format ${placeholderOf(datePattern)}` : null);
   const errId = shownError ? `${inputId}-err` : undefined;
   const hintId = hint ? `${inputId}-hint` : undefined;
@@ -119,7 +149,7 @@ export function DateField({ label, value, onChange, error, hint, required, disab
             <span className="truncate">{label}</span>
             {required ? <span aria-hidden className="ms-0.5 shrink-0 text-[var(--danger)]">*</span> : null}
           </label>
-          {labelAction}
+          {labelAction ?? dueAction}
         </div>
       ) : null}
       <div className="relative">
@@ -142,6 +172,9 @@ export function DateField({ label, value, onChange, error, hint, required, disab
             if (invalid) setInvalid(false);
             const r = parseDateInput(e.target.value);
             if (r !== null) emit(r);
+          }}
+          onClick={() => {
+            if (due && !text && !disabled) pick(() => undefined);
           }}
           onBlur={commit}
           onKeyDown={(e) => {

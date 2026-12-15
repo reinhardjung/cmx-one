@@ -37,6 +37,7 @@ import {
   htmlText,
   officeText,
   readZip,
+  writeZip,
   TextExtractionError,
   textFormat,
   validText,
@@ -1163,7 +1164,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (f) => `#/files?module=files&id=${f.id}`,
     searchKeys: ['name', 'correspondent', 'description', 'content'],
     text: (f, k, st) =>
-      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : /\.(eml|msg)$/i.test(f.name) || f.mimeType === 'message/rfc822' ? 'email' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });
 
   const servers = resource<Server, ServerInput>({
@@ -3635,6 +3636,57 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('contact', 'import', 'import', `${created} Kontakte importiert`);
         db.persist();
         return { created, skipped, errors };
+      },
+    },
+    systemData: {
+      async summary() {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const cols = db.state.collections as unknown as Record<string, unknown[]>;
+        const counts = Object.fromEntries(Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length]));
+        return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), files: counts.files ?? 0, fileBytes: 0, counts };
+      },
+      async exportZip() {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const enc = new TextEncoder();
+        const cols = db.state.collections as unknown as Record<string, unknown[]>;
+        const entries = Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => ({ name: `data/${k}.json`, data: enc.encode(JSON.stringify(v)) }));
+        entries.unshift({ name: 'manifest.json', data: enc.encode(JSON.stringify({ format: 'cmx-one-data', version: 1, createdAt: new Date().toISOString(), mock: true })) });
+        const zip = await writeZip(entries);
+        return { fileName: `cmx-daten-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`, blob: new Blob([zip as BlobPart], { type: 'application/zip' }) };
+      },
+      async deleteAll(confirm: string) {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (confirm !== 'ALLES LÖSCHEN') throw new ApiError('validation', 'Bestätigung fehlt: „ALLES LÖSCHEN“ eingeben.');
+        const cols = db.state.collections as unknown as Record<string, unknown[]>;
+        let n = 0;
+        for (const k of Object.keys(cols)) if (Array.isArray(cols[k])) ((n += cols[k].length), (cols[k] = []));
+        db.persist();
+        return { deleted: n };
+      },
+      async importZip(file: File, mode: 'replace' | 'merge') {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const entries = await readZip(new Uint8Array(await file.arrayBuffer())).catch(() => {
+          throw new ApiError('validation', 'Die Datei ist kein gültiges ZIP-Archiv.');
+        });
+        const dec = new TextDecoder();
+        const man = entries.find((e) => e.name === 'manifest.json');
+        if (!man || (JSON.parse(dec.decode(man.data)) as { format?: string }).format !== 'cmx-one-data') throw new ApiError('validation', 'Das ist keine Datensicherung aus „System → Daten“.');
+        const cols = db.state.collections as unknown as Record<string, { id?: string }[]>;
+        let rows = 0;
+        for (const e of entries) {
+          const m = /^data\/(.+)\.json$/.exec(e.name);
+          if (!m || !Array.isArray(cols[m[1]!])) continue;
+          const incoming = JSON.parse(dec.decode(e.data)) as { id?: string }[];
+          if (mode === 'replace') ((cols[m[1]!] = incoming), (rows += incoming.length));
+          else {
+            const have = new Set(cols[m[1]!]!.map((x) => x.id));
+            const add = incoming.filter((x) => !have.has(x.id));
+            cols[m[1]!]!.push(...add);
+            rows += add.length;
+          }
+        }
+        db.persist();
+        return { mode, rows, files: 0, errors: [], skippedTables: [] };
       },
     },
     integrations: {

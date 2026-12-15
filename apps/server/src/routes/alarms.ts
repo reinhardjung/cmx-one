@@ -210,7 +210,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
         await tx.query("UPDATE alarm_incident SET state = 'resolved', last_occurred_at = $2, last_sequence = $3, last_event_at = now(), events = events + 1 WHERE id = $1", [inc.id, ev.occurredAt, ev.sequence]);
       }
       await tx.query('INSERT INTO alarm_event (source, event_id, payload_hash, incident_id) VALUES ($1, $2, $3, $4)', [source, ev.eventId, hash, inc.id]);
-      if (notify) await notifyAdmins(tx, notify.kind === 'firing' ? `Systemalarm${notify.number ? ` ${notify.number}` : ''}` : 'Systemalarm behoben', notify.summary);
+      if (notify) await notifyAdmins(tx, notify.kind === 'firing' ? `Systemalarm${notify.number ? ` ${notify.number}` : ''}` : 'Systemalarm behoben', notify.summary, notify.ticketId ? `#/tickets/${notify.ticketId}?module=tickets` : '#/monitoring?module=monitoring');
       const cur = (await tx.query('SELECT ticket_id FROM alarm_incident WHERE id = $1', [inc.id])).rows[0];
       return { out: { schema: 1, accepted: true, incident_id: inc.id, ticket_id: cur.ticket_id, stale: !!stale }, notify };
     });
@@ -338,7 +338,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
     const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
     const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
     ).rows[0].number as string;
     await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
     return { id, number };

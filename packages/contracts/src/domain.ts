@@ -48,6 +48,8 @@ export const LOOKUP_TYPES = {
   'project.status': 'Projektstatus',
   'project.taskStatus': 'Aufgabenstatus',
   'project.ticketStatus': 'Ticketstatus',
+  /** Tickets (15.12.2026): Gruppen – Vorgaben System (automatisch erstellte Tickets), Mitarbeiter, Support */
+  'ticket.group': 'Ticketgruppen',
   /** Instanztyp (z. B. WordPress, Astro) – Instanz speichert die Bezeichnung (Websites setzen „Astro“) */
   /** Server: Provider und Betriebssystem (15.12.2026) – der Server speichert die Bezeichnung */
   'server.provider': 'Provider',
@@ -855,6 +857,8 @@ export interface Ticket extends RecordMeta {
   contactId: Id | null;
   projectId: Id | null;
   /** G32: betroffener Server (Server-Editor zeigt seine Tickets) */
+  /** Ticketgruppe (Nachschlagetabelle „Ticketgruppen“) */
+  groupId?: Id | null;
   serverId?: Id | null;
   fileIds: Id[];
   responsibleUserId: Id | null;

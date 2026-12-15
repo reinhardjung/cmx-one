@@ -14,6 +14,7 @@ import { FilesPage, VaultPage } from './modules/files/Files';
 import { CredentialsPage } from './modules/server/Credentials';
 import { InventoryEditor, InventoryPage } from './modules/inventory/Inventory';
 import { BackupPage } from './modules/misc/Backup';
+import { SystemDataPage } from './modules/system/SystemData';
 import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
@@ -70,7 +71,8 @@ const ROUTES: Record<string, RouteDef> = {
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
   keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
-  backup: { perm: 'backup', render: () => <BackupPage /> },
+  backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
+  'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   assistant: { render: () => <AssistantPage /> },
   trash: { render: () => <TrashPage /> },
   // Mail-Dashboard (15.12.2026): Übersicht des eigenen Postfachs, Webmail auf Knopfdruck

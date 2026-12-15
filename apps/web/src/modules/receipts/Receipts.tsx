@@ -73,7 +73,8 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle, ArrowUpRight, Users } from '@cmx/core';
+  type Tone, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
+} from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -490,7 +491,7 @@ export function ReceiptEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_320px] items-start">
         <div className="space-y-4 min-w-0">
-          <SectionCard title="Beleg">
+          <SectionCard title="Beleg" icon={FileText}>
             <div className="flex flex-wrap gap-x-10 gap-y-3">
               <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
               <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
@@ -544,7 +545,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
 
           <SectionCard
-            title="Positionen"
+            title="Positionen" icon={ListOrdered}
             actions={
               ro ? null : (
                 <ActionMenu
@@ -605,7 +606,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
-          <SectionCard title="Gesamtsumme">
+          <SectionCard title="Gesamtsumme" icon={Wallet}>
             <SelectField
               label="MWST für alle Positionen"
               value={currentRate === null ? null : String(currentRate)}
@@ -637,7 +638,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               ) : null}
             </div>
           </SectionCard>
-          <SectionCard title="Konditionen">
+          <SectionCard title="Konditionen" icon={ClipboardList}>
             <div className="space-y-3">
               <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ receiptDate: todayIso() }))} data-testid="field-receipt-date" />
               <DateField
@@ -749,7 +750,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>
           </SectionCard>
-          <SectionCard title="Teilzahlungen" onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">
+          <SectionCard title="Teilzahlungen" icon={CreditCard} onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">
             {d.partialPayments.map((pp, i) => (
               <div key={pp.id} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end mb-2">
                 <DateField label={`Teilzahlung ${i + 1} Datum`} value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} disabled={ro} />
@@ -773,11 +774,11 @@ export function ReceiptEditor({ id }: { id: string }) {
               </div>
             ) : null}
           </SectionCard>
-          <SectionCard title="Projektzuordnung">
+          <SectionCard title="Projektzuordnung" icon={FolderKanban}>
             <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} testId="field-project-assignment" />
           </SectionCard>
           {ed.record && !ro ? <DeliveryRuleCard key={`${ed.record.id}:${ed.record.version}`} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} disabled={!canSend} /> : null}
-          <SectionCard title="Aufrufhistorie">
+          <SectionCard title="Aufrufhistorie" icon={History}>
             {/* Entscheid 14.12.2026: nur Aufrufe ausserhalb der App (Versand an den Kunden), keine internen Bearbeitungen;
                 Datum und Uhrzeit auf einer Zeile, daneben nur die Belegnummer (Details als Tooltip) */}
             {(() => {

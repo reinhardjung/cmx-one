@@ -389,6 +389,22 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       exportCsv: (r, scope) => call("POST", `/export/${SERVER_RESOURCE[r] ?? r}.csv`, scope ?? {}),
       existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),
       importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
+    systemData: {
+      summary: () => call('GET', '/system/data/summary'),
+      exportZip: async () => {
+        let res: Response;
+        try {
+          res = await doFetch(`${BASE}/system/data/export`, { credentials: 'same-origin' });
+        } catch {
+          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+        }
+        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'cmx-daten.zip';
+        return { fileName: name, blob: await res.blob() };
+      },
+      deleteAll: (confirm) => call('POST', '/system/data/delete', { confirm }),
+      importZip: (file, mode, onProgress) => rawUpload(`${BASE}/system/data/import?mode=${mode}`, file, onProgress),
+    },
     integrations: { status: () => call('GET', '/integrations/status') },
     weather: {
       get: () => call('GET', '/weather'),

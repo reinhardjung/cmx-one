@@ -153,14 +153,12 @@ export function GlobalSearch() {
   }
 
   const dict = useDictation({
+    // Diktat bleibt im Feld zum Nachbearbeiten; abgeschickt wird mit Enter (15.12.2026)
     onText: (t) => (setQ(t), setOpen(true)),
-    // kurze Bruchstücke (z. B. „erstelle mir“) nicht abschicken, sondern zum Ergänzen im Feld lassen
-    onDone: (t) => (aiReady && t.split(/\s+/).length >= 3 ? ask(t) : (setQ(t), setOpen(true))),
     onError: (m) => notify.error('Mikrofon', m),
   });
   const replyDict = useDictation({
     onText: setReply,
-    onDone: (t) => (t.split(/\s+/).length >= 3 ? ask(t, true) : setReply(t)),
     onError: (m) => notify.error('Mikrofon', m),
   });
 
@@ -237,7 +235,7 @@ export function GlobalSearch() {
               aria-pressed={dict.listening}
               className={cx('p-1.5 rounded-md', dict.listening ? 'bg-[var(--danger)] text-white animate-pulse' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--accent)]')}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => (dict.listening ? dict.stop() : dict.start())}
+              onClick={() => dict.toggle(q)}
               data-testid="search-mic"
             >
               {dict.listening ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
@@ -338,7 +336,7 @@ export function GlobalSearch() {
                 aria-pressed={replyDict.listening}
                 disabled={running}
                 className={cx('p-1.5 rounded-md', replyDict.listening ? 'bg-[var(--danger)] text-white animate-pulse' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--accent)]')}
-                onClick={() => (replyDict.listening ? replyDict.stop() : replyDict.start())}
+                onClick={() => replyDict.toggle(reply)}
               >
                 {replyDict.listening ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
               </button>

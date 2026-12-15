@@ -7,13 +7,15 @@ import { useRoute } from '../app/router';
 import { CountrySelection } from './CountrySelection';
 
 /** Nachschlagetabellen je Bereich (Original CMX One: „Nachschlagetabellen · Kontakte“ mit Reitern quer). */
-const GROUPS: { key: string; label: string; prefix: string | string[]; countries?: CountryModule }[] = [
+const GROUPS: { key: string; label: string; prefix: string | string[]; exclude?: string[]; countries?: CountryModule }[] = [
   { key: 'contacts', label: 'Kontakte', prefix: 'contact.', countries: 'contacts' },
   { key: 'articles', label: 'Artikel', prefix: 'article.', countries: 'articles' },
   { key: 'receipts', label: 'Belege', prefix: 'receipt.', countries: 'receipts' },
   { key: 'inventory', label: 'Inventar', prefix: 'inventory.' },
   { key: 'files', label: 'Dateien', prefix: 'file.' },
-  { key: 'projects', label: 'Projekte', prefix: ['project.', 'time.'] },
+  { key: 'projects', label: 'Projekte', prefix: ['project.', 'time.'], exclude: ['project.ticketStatus'] },
+  // Tickets: eigene Nachschlagetabellen (15.12.2026) – Status und Gruppen
+  { key: 'tickets', label: 'Tickets', prefix: ['ticket.', 'project.ticketStatus'] },
   { key: 'server', label: 'Server', prefix: ['server.', 'instance.'] },
 ];
 const TYPES = Object.keys(LOOKUP_TYPES) as LookupType[];
@@ -33,15 +35,16 @@ const AREA_GROUP: Record<string, string> = {
   calendar: 'projects',
   appointments: 'projects',
   time: 'projects',
-  tickets: 'projects',
-  support: 'projects',
+  tickets: 'tickets',
+  support: 'tickets',
+  'remote-support': 'tickets',
   servers: 'server',
   instances: 'server',
   websites: 'server',
   snippets: 'server',
   keys: 'server',
 };
-const inGroup = (t: string, g: (typeof GROUPS)[number]) => (Array.isArray(g.prefix) ? g.prefix : [g.prefix]).some((p) => t.startsWith(p));
+const inGroup = (t: string, g: (typeof GROUPS)[number]) => !g.exclude?.includes(t) && (Array.isArray(g.prefix) ? g.prefix : [g.prefix]).some((p) => t.startsWith(p));
 const groupOfType = (t: LookupType) => GROUPS.find((g) => inGroup(t, g))!;
 const PAGE = 25;
 type Tab = LookupType | `countries-${CountryModule}`;

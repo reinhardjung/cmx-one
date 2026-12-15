@@ -193,7 +193,8 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
 
 function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    // drei Kacheln (Kontakttermine, Belege, Infrastruktur) auf einer Zeile (15.12.2026)
+    <StripColumn third title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

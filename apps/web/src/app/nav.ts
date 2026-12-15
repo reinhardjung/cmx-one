@@ -29,6 +29,8 @@ import {
   Receipt,
   Server,
   ServerCog,
+  SlidersHorizontal,
+  Database,
   ShoppingCart,
   Sparkles,
   Ticket,
@@ -141,6 +143,7 @@ export const MODULES: ModuleDef[] = [
       files,
       // eine Dateien-Seite mit Bereichen und Typfilter (15.12.2026); alte Seiten öffnen sie mit passendem Filter
       { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' },
+      { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' },
     ],
   },
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
@@ -150,7 +153,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' }],
   },
   {
     key: 'server',
@@ -168,7 +171,8 @@ export const MODULES: ModuleDef[] = [
       { key: 'keys', label: 'SSH-Keys', icon: ServerCog, path: 'keys', perm: 'sshkeys' },
     ],
   },
-  { key: 'backup', label: 'Backup', heading: 'Backup', icon: Archive, group: 2, items: [dash, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
+  // nur Administration (Entscheid 15.12.2026)
+  { key: 'backup', label: 'Backup', heading: 'Backup', icon: Archive, group: 2, adminOnly: true, items: [dash, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
   {
     key: 'video',
     label: 'Video',
@@ -208,6 +212,8 @@ export const MODULES: ModuleDef[] = [
       { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers' },
     ],
   },
+  // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration – vorerst nur „Daten“
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */

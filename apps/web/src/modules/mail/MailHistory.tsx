@@ -20,7 +20,7 @@ export function MailHistoryCard({ addresses }: { addresses: string[] }) {
   const lastIn = max('lastIn');
   const lastOut = max('lastOut');
   const error = value?.find((h) => h.error)?.error;
-  const dt = (v: string | null) => (v ? fmt.dateTime(v).replace(', ', ' ') : '–');
+  const dt = (v: string | null) => (v ? fmt.dateTime(v) : '–');
   return (
     <SectionCard title="E-Mail-Verlauf" icon={Mail}>
       <div data-testid="contact-mail-history">

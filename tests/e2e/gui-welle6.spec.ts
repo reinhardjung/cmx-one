@@ -43,7 +43,7 @@ test('Modul-Dashboards: Karte je Bereich, Zusatzkacheln (Finanzen, Meeting), Ser
   await expect(page.getByTestId('tile-lentInventory')).toContainText('Notebook Arbeitsplatz 1');
   await expect(page.getByRole('tab')).toHaveCount(0);
   await page.goto('/#/dashboard?module=meeting');
-  await expect(page.getByTestId('dash-meeting-start')).toBeVisible();
+  await expect(page.getByTestId('dash-meeting-start')).toHaveCount(0);
   await expect(page.getByTestId('tile-recentCalls')).toContainText('Noch keine Gespräche.');
   await page.goto('/#/dashboard?module=server');
   await expect(page.getByRole('tab')).toHaveCount(3);

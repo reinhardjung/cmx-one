@@ -1,7 +1,7 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
-import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, SlidersHorizontal, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
+import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
@@ -571,7 +571,6 @@ export function Shell({ children }: { children: ReactNode }) {
           <GlobalSearch />
         </div>
         <div className="flex items-center gap-0.5 md:gap-1 shrink-0">
-          <IconButton icon={SlidersHorizontal} label="Dashboards konfigurieren" onPress={() => setDialog('dashboard')} data-testid="open-dashboard-config" />
           {ADAPTER_KIND === 'mock' ? (
             <button
               type="button"
