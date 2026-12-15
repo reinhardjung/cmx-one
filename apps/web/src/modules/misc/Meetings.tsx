@@ -93,6 +93,8 @@ export function MeetingsList() {
   const mod = route.params.get('module') ?? 'meeting';
   const { value, reload } = useLoad<Meeting[]>(() => api.meetings.list(), []);
   const contacts = useContactOptions();
+  // Klick auf ein beendetes Meeting fragt, ob es neu gestartet werden soll (15.12.2026)
+  const [askRestart, setAskRestart] = useState<Meeting | null>(null);
   const names = useMemo(() => new Map(contacts.map((c) => [c.value, c.label])), [contacts]);
   const rows = useRef<MeetingRow[]>([]);
   // Shop (14.12.2026): nur Meetings mit Artikel – das sind die verkauften/abzurechnenden Meetings
@@ -177,6 +179,7 @@ export function MeetingsList() {
     },
   ];
   return (
+    <>
     <ResourceListPage<MeetingRow>
       key={shop ? 'shop' : 'all'}
       listKey={shop ? 'shop-meetings' : 'meetings'}
@@ -186,7 +189,7 @@ export function MeetingsList() {
       service={service}
       columns={columns}
       rowLabel={(m) => m.title}
-      onOpen={(m) => navigate(href(m.state === 'running' ? 'meeting-call' : `meetings/${m.id}`, mod, m.state === 'running' ? { id: m.id } : undefined))}
+      onOpen={(m) => (m.state === 'running' ? navigate(href('meeting-call', mod, { id: m.id })) : m.state === 'ended' ? setAskRestart(m) : navigate(href(`meetings/${m.id}`, mod)))}
       onNew={() => navigate(href('meetings/new', mod))}
       addActions={[
         { key: 'now', label: 'Jetzt starten', icon: Video, onAction: () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) },
@@ -213,6 +216,27 @@ export function MeetingsList() {
         </div>
       )}
     />
+    <Dialog
+      open={!!askRestart}
+      onClose={() => setAskRestart(null)}
+      title="Meeting neu starten?"
+      description={askRestart ? `„${askRestart.title}“ ist beendet. Mit gleichem Titel und gleichen Teilnehmenden neu starten und gleich teilnehmen?` : undefined}
+      testId="meeting-restart-dialog"
+      footer={
+        <>
+          <Button onPress={() => setAskRestart(null)}>Abbrechen</Button>
+          <Button onPress={() => (askRestart && navigate(href(`meetings/${askRestart.id}`, mod)), setAskRestart(null))} data-testid="meeting-restart-view">
+            Nur ansehen
+          </Button>
+          <Button variant="primary" icon={Video} onPress={() => (askRestart && void restart(askRestart), setAskRestart(null))} data-testid="meeting-restart-confirm">
+            Neu starten und teilnehmen
+          </Button>
+        </>
+      }
+    >
+      {null}
+    </Dialog>
+    </>
   );
   function stateActions(m: Meeting): MenuAction[] {
     if (m.state === 'running')
