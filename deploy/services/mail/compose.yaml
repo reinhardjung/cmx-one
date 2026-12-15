@@ -18,7 +18,6 @@ services:
     ports:
       - "25:25"
       - "465:465"
-      - "587:587"
       - "993:993"
       - "4190:4190"
       # Verwaltung nur vom Server selbst (stalwart.py); von aussen über Caddy (mail.<Domain>)

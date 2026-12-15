@@ -300,10 +300,15 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const fgTemplate = (e.CMX_FORGEJO_TEMPLATE ?? 'cmx/astro-starter').trim();
   const fgPackage = (secret(e, 'CMX_FORGEJO_PACKAGE_TOKEN') ?? '').trim();
   if (fgPackage && !/^[A-Za-z0-9]{20,100}$/.test(fgPackage)) throw new ConfigError('CMX_FORGEJO_PACKAGE_TOKEN muss ein Zugriffstoken aus Forgejo sein.');
-  if (fgUrl && (!/^[A-Za-z0-9]{20,100}$/.test(fgToken) || !/^[A-Za-z0-9]{20,100}$/.test(fgDeploy)))
-    throw new ConfigError('Für Forgejo sind CMX_FORGEJO_TOKEN(_FILE) und CMX_FORGEJO_DEPLOY_TOKEN(_FILE) erforderlich (Zugriffstoken aus Forgejo).');
+  const fgRe = /^[A-Za-z0-9]{20,100}$/;
+  if ((fgToken && !fgRe.test(fgToken)) || (fgDeploy && !fgRe.test(fgDeploy)))
+    throw new ConfigError('CMX_FORGEJO_TOKEN und CMX_FORGEJO_DEPLOY_TOKEN müssen Zugriffstoken aus Forgejo sein.');
+  // Noch keine Tokens (z. B. während services/setup.sh Forgejo erst einrichtet): ohne Forgejo starten statt die ganze
+  // Anwendung – und damit Caddy und alle Dienste dahinter – anzuhalten. Websites melden dann „nicht eingerichtet“.
+  const fgReady = !!fgUrl && fgRe.test(fgToken) && fgRe.test(fgDeploy);
+  if (fgUrl && !fgReady) console.warn('[config] Forgejo noch ohne Zugriffstoken (CMX_FORGEJO_TOKEN, CMX_FORGEJO_DEPLOY_TOKEN) – Modul „Websites“ vorerst ohne Forgejo.');
   if (!/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(fgTemplate)) throw new ConfigError('CMX_FORGEJO_TEMPLATE muss „owner/repo“ sein.');
-  const forgejo: ForgejoConfig | null = fgUrl ? { url: fgUrl, token: fgToken, template: fgTemplate, deployToken: fgDeploy, packageToken: fgPackage } : null;
+  const forgejo: ForgejoConfig | null = fgReady ? { url: fgUrl!, token: fgToken, template: fgTemplate, deployToken: fgDeploy, packageToken: fgPackage } : null;
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),

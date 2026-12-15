@@ -214,7 +214,7 @@ Apple Mail, Outlook, Thunderbird, iPhone und Android richten sich **selbst ein**
 |---|---|
 | Server (eingehend und ausgehend) | `mail.beispiel.ch` |
 | IMAP | Port 993, SSL/TLS |
-| SMTP | Port 465 (SSL/TLS) oder 587 (STARTTLS) |
+| SMTP | Port 465 (SSL/TLS) |
 | Benutzername | die volle E-Mail-Adresse |
 
 #### Mail-DNS eintragen

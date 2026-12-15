@@ -40,7 +40,7 @@ def notes(e):
     add('stalwart-admin', 'Stalwart (Mailserver-Verwaltung)', e.get('CMX_MAIL_HOST'), [f"Benutzer: {secret('stalwart_admin_user') or 'admin'}", 'Nur für die Verwaltung, vorher Anmeldung über Pocket ID (Schranke).'], secret('stalwart_admin_password'))
     if user:
         add('mailbox', f'Postfach {user}@{base}', e.get('CMX_WEBMAIL_HOST') or e.get('CMX_MAIL_HOST'),
-            [f'Benutzer: {user}@{base}', f"Webmail (Bulwark) oben, Mail-Apps: Server {e.get('CMX_MAIL_HOST', '')}, IMAP 993 (SSL), SMTP 587 (STARTTLS) oder 465 (SSL)",
+            [f'Benutzer: {user}@{base}', f"Webmail (Bulwark) oben, Mail-Apps: Server {e.get('CMX_MAIL_HOST', '')}, IMAP 993 (SSL), SMTP 465 (SSL)",
              f'Auch postmaster@{base} und abuse@{base}.'], secret(f'stalwart_mail_{user}_password'))
     add('bulwark-admin', 'Webmail-Verwaltung (Bulwark)', (e.get('CMX_WEBMAIL_HOST') or '') + '/admin' if e.get('CMX_WEBMAIL_HOST') else '', ['Nur Einstellungen des Webmails, kein Postfach.'], secret('bulwark_admin_password'))
     add('uptime-kuma', 'Uptime Kuma (Notfallzugang)', e.get('CMX_UPTIME_HOST'), ['Benutzer: admin', 'Normalerweise über Pocket ID (Schranke).'], secret('kuma_admin_password'))
@@ -123,8 +123,8 @@ def mail(e):
     ka = S / 'instance_key.age'
     if ka.is_file():
         m.add_attachment(ka.read_bytes(), maintype='application', subtype='octet-stream', filename='instance_key.age')
-    with smtplib.SMTP(host, 587, timeout=30) as s:
-        s.starttls(context=ssl.create_default_context())
+    # Stalwart 1.x öffnet standardmässig nur 465 (SSL) für den Versand, nicht 587
+    with smtplib.SMTP_SSL(host, 465, timeout=30, context=ssl.create_default_context()) as s:
         s.login(f'cmx@{base}', pw)
         s.send_message(m)
     print(f'✓ Übersicht an {to} versendet (ohne Passwörter)')
