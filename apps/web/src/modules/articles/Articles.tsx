@@ -1,3 +1,4 @@
+import { sourceHref } from './source-href';
 import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
@@ -159,6 +160,17 @@ const newVariant = (isDefault: boolean, unitId: string | null = null): ArticleVa
   onlineShop: false,
 });
 const newSupplier = (): ArticleSupplier => ({ id: newId(), supplierContactId: null, supplierArticleNumber: '', supplierPrice: null, source: '', leadTimeDays: null, stock: null, note: '' });
+
+/** Beschriftung „Bezugsquelle /URL“; mit gespeicherter URL ein Link in einen neuen Tab */
+function SourceLabel({ url }: { url?: string | null }) {
+  const h = sourceHref(url);
+  if (!h) return <>Bezugsquelle /URL</>;
+  return (
+    <a href={h} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--accent)] hover:underline" title={`${h} im neuen Tab öffnen`} onClick={(e) => e.stopPropagation()} data-testid="supplier-source-link">
+      Bezugsquelle /URL
+    </a>
+  );
+}
 
 export function ArticleEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
@@ -329,7 +341,8 @@ export function ArticleEditor({ id }: { id: string }) {
                       value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />
                     <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} disabled={ro} />
                     <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} disabled={ro} />
-                    <TextField label="Bezugsquelle" value={s.source} onChange={(x) => setS(s.id, { source: x })} disabled={ro} />
+                    {/* 15.12.2026: „Bezugsquelle /URL“ – nach dem Speichern öffnet ein Klick auf die Beschriftung die URL im neuen Tab */}
+                    <TextField label={<SourceLabel url={ed.record?.suppliers.find((x) => x.id === s.id)?.source} />} value={s.source} onChange={(x) => setS(s.id, { source: x })} disabled={ro} placeholder="https://…" data-testid="supplier-source" />
                     <NumberField label="Lieferzeit (Tage)" value={s.leadTimeDays} onChange={(x) => setS(s.id, { leadTimeDays: x })} disabled={ro} />
                     <NumberField label="Lagerbestand" value={s.stock} onChange={(x) => setS(s.id, { stock: x })} disabled={ro} />
                   </FormGrid>
