@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User, Video } from '@cmx/core';
+import { ActionMenu, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -19,8 +19,26 @@ export const primaryChannel = (c: Contact, types: string[]) => {
   return [...(c.channels ?? []), ...(p?.channels ?? [])].find((ch) => types.includes(ch.type) && ch.value.trim())?.value ?? '';
 };
 
-const STATUS_TONE: Record<ContactStatus, 'success' | 'neutral' | 'warning' | 'danger'> = { active: 'success', inactive: 'neutral', pause: 'warning', stop: 'danger', blocked: 'danger' };
-const STATUS_ICON_CLASS: Record<ContactStatus, string> = { active: 'text-[var(--success)]', inactive: 'text-[var(--muted)]', pause: 'text-[var(--warning)]', stop: 'text-[var(--danger)]', blocked: 'text-[var(--danger)]' };
+/** Status als Symbol (15.12.2026): in der Liste nur das Symbol, in der Auswahl Symbol + Text */
+const STATUS_ICON: Record<ContactStatus, { icon: LucideIcon; cls: string }> = {
+  active: { icon: Play, cls: 'text-[var(--success)]' },
+  inactive: { icon: CircleOff, cls: 'text-[var(--muted)]' },
+  pause: { icon: Pause, cls: 'text-[var(--warning)]' },
+  stop: { icon: Square, cls: 'text-[var(--danger)]' },
+  blocked: { icon: Ban, cls: 'text-[var(--danger)]' },
+};
+/** farbiges Symbol für Menüeinträge (MenuAction kennt nur die Symbolkomponente) */
+const STATUS_MENU_ICON = Object.fromEntries(
+  (Object.keys(STATUS_ICON) as ContactStatus[]).map((st) => {
+    const { icon: Icon, cls } = STATUS_ICON[st];
+    const C = (props: { size?: number }) => <Icon size={props.size ?? 16} className={cls} aria-hidden />;
+    return [st, C as unknown as LucideIcon];
+  }),
+) as Record<ContactStatus, LucideIcon>;
+function StatusIcon({ status }: { status: ContactStatus }) {
+  const { icon: Icon, cls } = STATUS_ICON[status] ?? STATUS_ICON.inactive;
+  return <Icon size={16} className={cls} aria-hidden />;
+}
 
 export function ContactsList() {
   const { api, lookups } = useApp();
@@ -117,24 +135,27 @@ export function ContactsList() {
     {
       key: 'status',
       label: 'Status',
-      width: 150,
+      width: 80,
       filter: 'none',
       sortable: false,
       render: (c) =>
         can('contacts.write') ? (
-          <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+          <span onClick={(e) => e.stopPropagation()} className="inline-flex" title={CONTACT_STATUS[c.status]?.label}>
             <ActionMenu
-              label={`Status von ${contactListName(c)}: ${CONTACT_STATUS[c.status].label}`}
+              label={`Status von ${contactListName(c)}: ${CONTACT_STATUS[c.status]?.label ?? c.status}`}
               trigger={
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-sm font-semibold" data-testid="contact-status">
-                  <Play size={13} className={STATUS_ICON_CLASS[c.status]} aria-hidden /> {CONTACT_STATUS[c.status].label}
+                <span className="inline-flex size-8 items-center justify-center" data-testid="contact-status" data-status={c.status}>
+                  <StatusIcon status={c.status} />
                 </span>
               }
-              actions={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((st) => ({ key: st, label: CONTACT_STATUS[st].label, isDisabled: st === c.status, onAction: () => void setStatus(c, st) }))}
+              triggerClassName="inline-flex items-center justify-center rounded-lg hover:bg-[var(--default)] cursor-pointer"
+              actions={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((st) => ({ key: st, label: CONTACT_STATUS[st].label, icon: STATUS_MENU_ICON[st], isDisabled: st === c.status, onAction: () => void setStatus(c, st) }))}
             />
           </span>
         ) : (
-          <StatusChip tone={STATUS_TONE[c.status] ?? 'neutral'}>{CONTACT_STATUS[c.status]?.label ?? c.status}</StatusChip>
+          <span className="inline-flex size-8 items-center justify-center" title={CONTACT_STATUS[c.status]?.label ?? c.status} aria-label={CONTACT_STATUS[c.status]?.label ?? c.status} role="img">
+            <StatusIcon status={c.status} />
+          </span>
         ),
     },
     { key: 'photo', label: 'Kontaktbild', width: 90, defaultVisible: false, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
