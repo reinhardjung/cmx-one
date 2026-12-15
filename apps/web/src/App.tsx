@@ -3,6 +3,7 @@ import { Button, ErrorState, FormatProvider, LogIn, ThemeProvider, ToastHost, Si
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { loadApi, ADAPTER_KIND } from './adapters';
 import { DashboardConfigProvider } from './app/dashboard-config';
+import { homepageUrl } from './app/nav';
 import { AppProvider, type AppCtx } from './app/context';
 import { errorMessage } from './app/hooks';
 import { Routes } from './Routes';
@@ -132,12 +133,19 @@ function initialAuthError(): string {
 function SignIn({ api, onDone }: { api: CmxApi; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(initialAuthError);
+  const homepage = useMemo(() => homepageUrl(), []);
   return (
     <ThemeProvider>
       <div className="min-h-dvh grid place-items-center p-6 bg-[var(--background)]">
         <div className="cmx-card w-full max-w-sm p-8 text-center" data-testid="sign-in">
           <div className="flex justify-center mb-4">
-            <CmxLogo size={64} />
+            {homepage ? (
+              <a href={homepage} aria-label="Zur Startseite" data-testid="sign-in-logo-link">
+                <CmxLogo size={64} />
+              </a>
+            ) : (
+              <CmxLogo size={64} />
+            )}
           </div>
           <h1 className="text-2xl font-semibold">CMX One</h1>
           <p className="text-sm text-[var(--muted)] mt-1">Die Arbeitswelt aus der Cloud.</p>

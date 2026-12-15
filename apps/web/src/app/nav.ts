@@ -60,6 +60,11 @@ export function webmailUrl(): string | null {
   const parts = window.location.hostname.split('.');
   return parts.length >= 3 ? `https://webmail.${parts.slice(1).join('.')}` : null;
 }
+/** Startseite der Installation: https://<Basisdomain>/ (one.cloudmeister.one → https://cloudmeister.one/); lokal ohne Domain keine Angabe */
+export function homepageUrl(hostname: string = window.location.hostname): string | null {
+  const parts = hostname.split('.');
+  return parts.length >= 3 ? `https://${parts.slice(1).join('.')}/` : null;
+}
 /** Name des Webmail-Tabs: jeder Klick auf „Mail“ landet im selben Tab (Entscheid 15.12.2026) */
 export const WEBMAIL_TAB = 'cmx-webmail';
 /** Webmail im eigenen, wiederverwendeten Tab öffnen (Mail-Dashboard, Hinweisfenster) */
