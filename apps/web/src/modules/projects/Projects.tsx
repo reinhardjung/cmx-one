@@ -407,14 +407,13 @@ export function ProjectEditor({ id }: { id: string }) {
         <SectionCard title="Projekt" icon={FolderKanban}>
           <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-          <FormGrid cols={7} className="mt-3">
+          <FormGrid cols={6} className="mt-3">
             <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
             <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
             <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
-            <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
           </FormGrid>
         </SectionCard>
         {/* G29: Aufgaben, Tickets, Belege und Zeiteinträge des Projekts mit Summen, neben den Dateien */}
@@ -432,6 +431,10 @@ export function ProjectEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
+            {/* 15.12.2026: Projektgruppe als drittes Feld; Klick auf „Gruppe“ öffnet die Nachschlagetabelle */}
+            <div className="mt-3">
+              <LookupField label="Gruppe" type="project.group" value={d.groupId} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-group" />
+            </div>
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />

@@ -3,6 +3,7 @@ import { ArrowUpRight, SearchSelect, DateField, Checkbox, CreatableSelect, Users
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href } from '../../app/router';
+import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
 
 /** Nachschlagewertfeld (R13) – bindet die zentrale Creatable-Select an Rechte und Formularzustand. */
 /*
@@ -36,7 +37,10 @@ export function LookupField({
   testId,
   parentId,
   quiet,
+  manageTable,
 }: {
+  /** Beschriftung öffnet die Nachschlagetabelle dieses Typs (Werte hinzufügen/bearbeiten, 15.12.2026) */
+  manageTable?: boolean;
   /** Altversion Inventar: nur Werte dieser Kategorie (und solche ohne Kategorie) anbieten. */
   parentId?: string | null;
   label: ReactNode;
@@ -62,10 +66,30 @@ export function LookupField({
   };
   const options = [...active.filter((o) => inCategory(o.id)), ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
   const can = useCan();
+  const [tableOpen, setTableOpen] = useState(false);
+  const shownLabel =
+    manageTable && can('lookups.read') ? (
+      <button
+        type="button"
+        className="cursor-pointer hover:text-[var(--accent)]"
+        title="Nachschlagetabelle öffnen (Werte hinzufügen, umbenennen)"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setTableOpen(true);
+        }}
+        data-testid={testId ? `${testId}-table` : undefined}
+      >
+        {label}
+      </button>
+    ) : (
+      label
+    );
   return (
     <div className="contents" data-lookup-type={type}>
+    {tableOpen ? <LookupTablesDialog open onClose={() => setTableOpen(false)} initialType={type} /> : null}
     <CreatableSelect
-      label={label}
+      label={shownLabel}
       type={type}
       options={options}
       pending={pending}

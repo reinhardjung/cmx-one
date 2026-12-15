@@ -306,6 +306,13 @@ export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 |
         <div className="grid gap-x-3 gap-y-3 grid-cols-2 @xl:grid-cols-4 @4xl:grid-cols-7">{children}</div>
       </div>
     );
+  // 6: ebenso nach Kartenbreite – Felder teilen sich die ganze Zeile gleichmässig (15.12.2026)
+  if (cols === 6)
+    return (
+      <div className={cx('@container', className)}>
+        <div className="grid gap-x-3 gap-y-3 grid-cols-2 @xl:grid-cols-3 @4xl:grid-cols-6">{children}</div>
+      </div>
+    );
   const map: Record<number, string> = {
     1: 'grid-cols-1',
     2: 'grid-cols-1 sm:grid-cols-2',

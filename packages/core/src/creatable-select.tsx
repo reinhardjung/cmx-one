@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Plus, X } from './icons';
+import { Check, Plus, X } from './icons';
 import { cx, newId } from './util';
 
 export interface CreatableOption {
@@ -222,10 +222,7 @@ export function CreatableSelect({
           >
             <X size={14} aria-hidden />
           </button>
-        ) : (multiple && selected.length) || quiet ? null : (
-          // Mehrfachauswahl mit Einträgen: kein Pfeil (er rutscht sonst allein in eine eigene Zeile); Klick ins Feld öffnet die Liste
-          <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
-        )}
+        ) : null /* kein Pfeil bei Auswahlfeldern mit Nachschlagewerten (15.12.2026, Regel 46); Klick ins Feld öffnet die Liste */}
       </div>
       {open && !isDisabled ? (
         <ul
