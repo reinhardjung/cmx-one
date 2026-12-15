@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: 'tests/e2e',
+  // CI (Linux): visuelle Referenzen stammen von macOS (Schriftbild weicht ab) → dort auslassen
+  testIgnore: process.env.CMX_SKIP_VISUAL ? ['visual.spec.ts'] : [],
   fullyParallel: true,
   workers: 4,
   retries: 0,

@@ -42,6 +42,43 @@ server-tests:
   script:
     - npm run test:server
 
+# E2E (Klicktests im Browser, 15.12.2026). Bild passend zu @playwright/test 1.65.1 (Browser vorinstalliert).
+# Visuelle Referenzbilder entstehen auf macOS und weichen unter Linux in der Schrift ab → in CI ausgelassen
+# (CMX_SKIP_VISUAL, playwright.config.ts). OIDC-E2E (Pocket ID) bleibt lokal.
+e2e:
+  extends: .node
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  timeout: 90m
+  variables:
+    CMX_SKIP_VISUAL: "1"
+  script:
+    - npx playwright test --workers=2
+  artifacts:
+    when: on_failure
+    expire_in: 7 days
+    paths: [test-results/]
+
+e2e-backend:
+  extends: .node
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  timeout: 120m
+  services:
+    - name: postgres:16
+      alias: postgres
+  variables:
+    POSTGRES_USER: cmx
+    POSTGRES_DB: cmx_dev
+    POSTGRES_HOST_AUTH_METHOD: trust
+    CMX_TEST_PG_URL: postgres://cmx@postgres:5432
+  script:
+    - npm run test:e2e:backend
+  artifacts:
+    when: on_failure
+    expire_in: 7 days
+    paths: [test-results/]
+
 release-images:
   stage: release
   # GitLab-eigene Runner (privilegiert, Docker-in-Docker möglich). Der eigene Runner „my-home-cmxone“ läuft
@@ -52,7 +89,7 @@ release-images:
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
   # erst bauen, wenn die Tests dieses Tags grün sind
-  needs: [checks, server-tests]
+  needs: [checks, server-tests, e2e, e2e-backend]
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
   script:
