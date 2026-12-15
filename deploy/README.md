@@ -302,6 +302,28 @@ alles wie bisher (Bauen aus dem Quellcode). Die Abbilder enthalten keine Secrets
 Anmeldung muss das GitLab-Projekt öffentlich sein (Einstellungen → Allgemein → Sichtbarkeit, Container-Registry
 „Alle mit Zugriff“).
 
+## Automatisch live stellen (GitLab → Server per SSH)
+
+Bei jedem Release-Tag `vX.Y.Z` läuft die Pipeline: Tests → Abbilder bauen → `deploy-production`. Der letzte Schritt
+meldet sich per SSH auf dem Server an und führt `deploy/cmx.sh update X.Y.Z` aus (Sicherung, Umstellung, bei Fehlern
+automatisch zurück). Ohne die Variablen unten wird der Schritt übersprungen. Einmalig einrichten:
+
+1. Eigenen Schlüssel nur für das Deployment erzeugen (auf dem eigenen Rechner, nicht auf dem Server):
+   `ssh-keygen -t ed25519 -N "" -C gitlab-deploy -f cmx-deploy`
+2. Öffentlichen Teil `cmx-deploy.pub` auf dem Server beim Benutzer, der `deploy/cmx.sh` ausführen darf (Docker-Rechte),
+   in `~/.ssh/authorized_keys` eintragen.
+3. Serverschlüssel festhalten: `ssh-keyscan -p 22 <server> > known_hosts`
+4. GitLab → Einstellungen → CI/CD → Variablen (jeweils „Geschützt“; Schlüssel und known_hosts als Typ „Datei“):
+   `CMX_DEPLOY_HOST`, `CMX_DEPLOY_USER`, `CMX_DEPLOY_SSH_KEY` (Inhalt von `cmx-deploy`),
+   `CMX_DEPLOY_KNOWN_HOSTS` (Inhalt von `known_hosts`); optional `CMX_DEPLOY_PATH` (Standard `/opt/cmx-one`) und
+   `CMX_DEPLOY_PORT` (Standard 22).
+5. GitLab → Einstellungen → Repository → Geschützte Tags: `v*` schützen (nur Maintainer), sonst sehen
+   Tag-Pipelines die geschützten Variablen nicht.
+6. Danach die lokale Datei `cmx-deploy` löschen; der Schlüssel liegt nur noch in GitLab.
+
+Neue Version live stellen: `npm run release X.Y.Z` – den Rest erledigt die Pipeline. Ist ein Test rot, wird weder
+gebaut noch umgestellt.
+
 ## Aktualisieren
 
 Release-Betrieb:

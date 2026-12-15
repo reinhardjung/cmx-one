@@ -2,7 +2,7 @@
 # Auslöser: Git-Tag vX.Y.Z. Baut die Abbilder app, web und backup aus deploy/Dockerfile und legt sie in der
 # Container-Registry dieses Projekts ab: $CI_REGISTRY_IMAGE/<abbild>:<X.Y.Z> und :latest.
 # Keine Secrets im Abbild (.dockerignore); die Registry-Anmeldung nutzt nur das kurzlebige Job-Token.
-stages: [test, release]
+stages: [test, release, deploy]
 
 # Tests (15.12.2026): laufen bei jedem Push auf main, in Merge Requests und vor jedem Release-Bau.
 # Ein Release-Tag baut die Abbilder nur, wenn alle Tests grün sind.
@@ -72,3 +72,34 @@ release-images:
         docker push "$CI_REGISTRY_IMAGE/$target:$VERSION"
         docker push "$CI_REGISTRY_IMAGE/$target:latest"
       done
+
+# Automatisch live stellen (15.12.2026): nach grünen Tests und fertig gebauten Abbildern per SSH auf dem Server
+# `deploy/cmx.sh update X.Y.Z` ausführen (lädt die Abbilder, sichert, stellt um, kehrt bei Fehlern selbst zurück).
+# Läuft nur, wenn die CI/CD-Variablen gesetzt sind (Einstellungen → CI/CD → Variablen, „Geschützt“ und „Maskiert“;
+# Tags v* unter Repository → Geschützte Tags schützen, sonst sehen Tag-Pipelines die Variablen nicht):
+#   CMX_DEPLOY_HOST         Serveradresse, z. B. one.cloudmeister.one
+#   CMX_DEPLOY_USER         SSH-Benutzer auf dem Server
+#   CMX_DEPLOY_SSH_KEY      privater Schlüssel (Typ „Datei“), nur für dieses Deployment erzeugt
+#   CMX_DEPLOY_KNOWN_HOSTS  Ausgabe von `ssh-keyscan <host>` (Typ „Datei“), schützt vor falschem Server
+#   CMX_DEPLOY_PATH         optional, Standard /opt/cmx-one
+#   CMX_DEPLOY_PORT         optional, Standard 22
+deploy-production:
+  stage: deploy
+  tags: [saas-linux-small-amd64]
+  image: alpine:3.20
+  needs: [release-images]
+  resource_group: production
+  environment:
+    name: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $CMX_DEPLOY_HOST && $CMX_DEPLOY_SSH_KEY && $CMX_DEPLOY_KNOWN_HOSTS'
+  script:
+    - apk add --no-cache openssh-client >/dev/null
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - cp "$CMX_DEPLOY_KNOWN_HOSTS" ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+    - cp "$CMX_DEPLOY_SSH_KEY" ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+    - |
+      ssh -i ~/.ssh/id_deploy -p "${CMX_DEPLOY_PORT:-22}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
+        "${CMX_DEPLOY_USER:?CMX_DEPLOY_USER fehlt}@${CMX_DEPLOY_HOST}" \
+        "cd '${CMX_DEPLOY_PATH:-/opt/cmx-one}' && deploy/cmx.sh update '$VERSION'"
