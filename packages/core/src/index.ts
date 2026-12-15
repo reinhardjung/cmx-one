@@ -2,6 +2,7 @@ export * from './theme';
 export * from './format';
 export * from './icons';
 export * from './util';
+export { installEscClear } from './esc-clear';
 export * from './controls';
 export * from './creatable-select';
 export * from './layout';
