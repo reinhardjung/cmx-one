@@ -438,14 +438,14 @@ test('Design 30.11.: Projekte mit Kanban (Status per Ziehen) und Zeitleiste', as
   await waitList(page);
   await pickView(page, 'Kanban');
   await expect(page.getByTestId('kanban-col-done').getByTestId('kanban-card')).toContainText('Büro-Umzug');
-  // Verschieben per Tastatur (Alt+Pfeil rechts: Geplant → In Arbeit → Pausiert). HTML5-Ziehen lässt sich in der
-  // CI-Umgebung nicht zuverlässig auslösen (15.12.2026, zwei Versuche); dieselbe Statusänderung wie beim Ziehen.
+  // Verschieben per Tastatur (Alt+Pfeil; Spalten: Geplant, In Arbeit, Abgeschlossen, Pausiert). HTML5-Ziehen lässt
+  // sich in der CI-Umgebung nicht zuverlässig auslösen (15.12.2026, zwei Versuche); dieselbe Statusänderung.
   const card = (col: string) => page.getByTestId(`kanban-col-${col}`).getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' });
-  await card('planned').focus();
-  await page.keyboard.press('Alt+ArrowRight');
-  await expect(card('in_progress')).toBeVisible();
-  await card('in_progress').focus();
-  await page.keyboard.press('Alt+ArrowRight');
+  for (const [from, to] of [['planned', 'in_progress'], ['in_progress', 'done'], ['done', 'on_hold']] as const) {
+    await card(from).focus();
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(card(to)).toBeVisible();
+  }
   await expect(page.getByTestId('kanban-col-on_hold').getByTestId('kanban-card').filter({ hasText: 'Archiv aufräumen' })).toBeVisible();
   await pickView(page, 'Zeitleiste');
   await expect(page.getByTestId('gantt-row')).toHaveCount(4);
