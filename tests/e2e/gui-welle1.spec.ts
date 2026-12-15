@@ -1328,7 +1328,7 @@ test('Altversion: vorhandene Datei aus CMX Files mit einem Projekt verknüpfen',
   await expect(page.getByTestId('editor-title')).toBeVisible();
   const before = await page.getByTestId('record-files').getByRole('listitem').count();
   // „Datei auswählen“ fragt: neue hochladen oder vorhandene verknüpfen (15.12.2026)
-  await page.getByTestId('record-files').getByTestId('file-choose').click();
+  await page.getByTestId('file-choose').first().click();
   await page.getByRole('menuitem', { name: 'Vorhandene verknüpfen' }).click();
   await expect(page.getByTestId('link-file-hit').first()).toBeVisible();
   const name = (await page.getByTestId('link-file-hit').first().locator('span').first().textContent())!.trim();
