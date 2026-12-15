@@ -1,7 +1,6 @@
 import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
-  ChevronDown,
   Archive,
   DateField,
   Trash2,
@@ -103,7 +102,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
           <span onClick={(e) => e.stopPropagation()} className="inline-flex">
             <ActionMenu
               label={`Status von „${a.title}“ ändern`}
-              trigger={<span className="inline-flex items-center gap-1">{chip}<ChevronDown size={14} className="text-[var(--muted)]" aria-hidden /></span>}
+              trigger={<span className="inline-flex items-center">{chip}</span>}
               triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 hover:bg-[var(--default)] cursor-pointer"
               testId="article-status-menu"
               actions={VARIANT_STATUS.map((x) => ({ key: x.value, label: x.label, isDisabled: x.value === st?.value, onAction: () => void setStatus(a, x.value) }))}

@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, ChevronDown, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User, Video } from '@cmx/core';
+import { ActionMenu, Download, IconButton, notify, Play, StatusChip, useFormat, type ColumnDef, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -128,7 +128,6 @@ export function ContactsList() {
               trigger={
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-sm font-semibold" data-testid="contact-status">
                   <Play size={13} className={STATUS_ICON_CLASS[c.status]} aria-hidden /> {CONTACT_STATUS[c.status].label}
-                  <ChevronDown size={13} className="text-[var(--muted)]" aria-hidden />
                 </span>
               }
               actions={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((st) => ({ key: st, label: CONTACT_STATUS[st].label, isDisabled: st === c.status, onAction: () => void setStatus(c, st) }))}

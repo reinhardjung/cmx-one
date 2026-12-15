@@ -1,4 +1,4 @@
-import { ActionMenu, ChevronDown, notify } from '@cmx/core';
+import { ActionMenu, notify } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { errorMessage } from '../../app/hooks';
 
@@ -20,12 +20,7 @@ export function InlineChoice({ display, label, options, current, onPick, write =
     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="inline-flex">
       <ActionMenu
         label={label}
-        trigger={
-          <span className="inline-flex items-center gap-1">
-            {display}
-            <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
-          </span>
-        }
+        trigger={<span className="inline-flex items-center">{display}</span>}
         triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 -mx-1 hover:bg-[var(--default)] cursor-pointer"
         testId={testId}
         actions={options.map((o) => ({ key: o.value, label: o.label, isDisabled: o.value === current, onAction: () => void run(o.value) }))}

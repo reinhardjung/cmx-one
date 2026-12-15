@@ -1,7 +1,7 @@
 import { Dropdown, Modal, Popover, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
-import { AlertTriangle, Check, ChevronDown, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
+import { AlertTriangle, Check, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
 import { cx } from './util';
 
@@ -185,7 +185,6 @@ export function ChoiceMenu<K extends string>({ value, options, onChange, label, 
     <Dropdown>
       <Dropdown.Trigger aria-label={`${label}: ${current}`} className="inline-flex items-center gap-1 rounded-md px-1 -mx-1 hover:bg-[var(--default)] truncate" data-testid={testId}>
         <span className="truncate">{current}</span>
-        <ChevronDown size={14} className="shrink-0 text-[var(--muted)]" aria-hidden />
       </Dropdown.Trigger>
       <Dropdown.Popover placement="bottom start" className="min-w-40">
         <Dropdown.Menu aria-label={label} onAction={(k) => String(k) !== value && onChange(String(k) as K)}>

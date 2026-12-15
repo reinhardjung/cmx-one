@@ -13,7 +13,6 @@ import {
 import {
   ActionMenu,
   Button,
-  ChevronDown,
   RotateCcw,
   Square,
   type MenuAction,
@@ -140,9 +139,8 @@ export function MeetingsList() {
             label={`Meeting „${m.title}“: ${MEETING_STATE_TEXT[m.state]}`}
             actions={stateActions(m)}
             trigger={
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center">
                 <StatusChip tone={MEETING_TONE[m.state]}>{MEETING_STATE_TEXT[m.state]}</StatusChip>
-                <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
               </span>
             }
             triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 hover:bg-[var(--default)] cursor-pointer"

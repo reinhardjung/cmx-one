@@ -1,7 +1,6 @@
 import { SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
-  ChevronDown,
   Boxes,
   Play,
   Server as ServerIcon,
@@ -78,7 +77,7 @@ function HealthStatusCell<T extends { id: string; version: number; status: Healt
     <span onClick={(e) => e.stopPropagation()} className="inline-flex">
       <ActionMenu
         label={`Status von „${rec.name}“ ändern`}
-        trigger={<span className="inline-flex items-center gap-1">{chip}<ChevronDown size={14} className="text-[var(--muted)]" aria-hidden /></span>}
+        trigger={<span className="inline-flex items-center">{chip}</span>}
         triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 hover:bg-[var(--default)] cursor-pointer"
         testId="status-menu"
         actions={healthOptions.map((o) => ({ key: o.value, label: o.label, isDisabled: o.value === rec.status, onAction: () => void change(o.value) }))}
