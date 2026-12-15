@@ -104,7 +104,7 @@ export function PlatformSection() {
         </p>
       ) : null}
 
-      <div className="cmx-card overflow-x-auto">
+      <div className="cmx-card cmx-table-scroll">
         <table className="cmx-table" aria-label="Verbundene Dienste">
           <thead>
             <tr>

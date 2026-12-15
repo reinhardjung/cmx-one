@@ -147,7 +147,7 @@ export function VideoCameras() {
         ) : data.status === 'error' ? (
           <ErrorState message={data.error} onRetry={data.reload} />
         ) : (
-          <div className="cmx-card overflow-x-auto">
+          <div className="cmx-card cmx-table-scroll">
             <table className="w-full text-sm">
               <caption className="sr-only">Kameras</caption>
               <thead>

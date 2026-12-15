@@ -68,7 +68,7 @@ export function TrashPage() {
               {shown.length === 1 ? '1 Eintrag' : `${shown.length} Einträge`}
             </span>
           </div>
-          <div className="cmx-card overflow-x-auto">
+          <div className="cmx-card cmx-table-scroll">
             <table className="cmx-table" aria-label="Papierkorb">
               <thead>
                 <tr>

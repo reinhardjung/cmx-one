@@ -171,7 +171,7 @@ export function DataTable<T>({
   return (
     <div data-testid={`list-${listKey}`}>
       <div className="cmx-card overflow-hidden">
-        <div className="overflow-x-auto cmx-scrollbar-thin" hidden={narrow}>
+        <div className="cmx-table-scroll" hidden={narrow}>
           <table className="cmx-table" style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
             <thead>
               <tr>

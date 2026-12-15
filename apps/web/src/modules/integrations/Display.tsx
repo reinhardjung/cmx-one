@@ -79,7 +79,7 @@ export function DisplaysPage() {
                   { key: 'offline', label: 'Offline', value: screens.length - online, hint: screens.length - online ? 'Benachrichtigung gesendet' : 'alle erreichbar', testId: 'disp-offline' },
                 ]}
               />
-              <div className="cmx-card overflow-x-auto">
+              <div className="cmx-card cmx-table-scroll">
                 <table className="w-full text-sm">
                   <caption className="sr-only">Bildschirme</caption>
                   <thead>

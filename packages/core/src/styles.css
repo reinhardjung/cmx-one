@@ -261,6 +261,28 @@
   .cmx-scrollbar-thin {
     scrollbar-width: thin;
   }
+  /* Listen (15.12.2026): seitliche Scrollleiste immer sichtbar und greifbar – macOS blendet sie sonst aus,
+     dann lässt sich eine breite Tabelle mit der Maus nicht seitlich verschieben. Gilt für alle DataTables. */
+  .cmx-table-scroll {
+    overflow-x: auto;
+    scrollbar-width: auto;
+    scrollbar-color: color-mix(in oklab, var(--muted) 45%, transparent) transparent;
+  }
+  .cmx-table-scroll::-webkit-scrollbar {
+    height: 12px;
+  }
+  .cmx-table-scroll::-webkit-scrollbar-track {
+    background: var(--surface-secondary);
+    border-top: 1px solid var(--border);
+  }
+  .cmx-table-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--muted) 45%, transparent);
+    border-radius: 999px;
+    border: 3px solid var(--surface-secondary);
+  }
+  .cmx-table-scroll::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--muted) 70%, transparent);
+  }
   @media print {
     .cmx-no-print {
       display: none !important;
