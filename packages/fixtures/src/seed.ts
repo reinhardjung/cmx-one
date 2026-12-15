@@ -365,9 +365,9 @@ const receipt = (n: number, subject: string, number: string, contactId: string, 
   billingAddressId: POSTAL[n]![0],
   postalAddress: POSTAL[n]![1],
   positions: [
-    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, vatPercent: null, note: '' },
-    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, vatPercent: 8.1, note: '' },
-    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, serverId: sid(7, 2), quantity: 1, unitPrice: 120, discountPercent: null, vatPercent: 8.1, note: '' },
+    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, unitId: null, vatPercent: null, note: '' },
+    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, unitId: null, vatPercent: 8.1, note: '' },
+    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, serverId: sid(7, 2), quantity: 1, unitPrice: 120, discountPercent: null, unitId: null, vatPercent: 8.1, note: '' },
   ],
   receiptDate: '2026-11-02',
   dueDate: '2026-12-02',
@@ -581,7 +581,10 @@ export const tickets: Ticket[] = [
   },
 ];
 // Altversion: Ticketnummer T-000001 (Backend vergibt sie selbst; hier für die Frontend Edition)
-tickets.forEach((t, i) => (t.number = `T-${String(i + 1).padStart(6, '0')}`));
+tickets.forEach((t, i) => {
+  t.number = `T-${String(i + 1).padStart(6, '0')}`;
+  t.groupId = t.groupId ?? null; // Ticketgruppe (1.0.14), Server liefert null
+});
 
 /* ---------------------------------------------------------------- G25 Termine, G26 Zeiterfassung */
 export const appointments: Appointment[] = [

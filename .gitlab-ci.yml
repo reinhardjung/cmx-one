@@ -40,6 +40,8 @@ server-tests:
     POSTGRES_HOST_AUTH_METHOD: trust
     CMX_TEST_PG_URL: postgres://cmx@postgres:5432
   script:
+    # einige Server-Tests erzeugen Testzertifikate mit openssl (fehlt im slim-Abbild)
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
     - npm run test:server
 
 # E2E (Klicktests im Browser, 15.12.2026). Bild passend zu @playwright/test 1.65.1 (Browser vorinstalliert).

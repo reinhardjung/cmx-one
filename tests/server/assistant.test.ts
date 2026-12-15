@@ -29,12 +29,14 @@ describe('KI-Assistent (Qwen als Hauptclient)', () => {
       await assistantIdle();
       const waiting = await ben.api.assistant.get(started.id);
       expect(waiting.state).toBe('waiting');
-      expect(waiting.messages.map((m) => m.role)).toEqual(['user', 'tool', 'action']);
-      expect(waiting.messages[1]).toMatchObject({ toolName: 'list_records', toolTitle: 'Datensätze suchen' });
-      const action = waiting.messages[2]!;
+      // Zwischentexte des Modells (role 'assistant') stehen dazwischen; geprüft wird der Ablauf ohne sie
+      const steps = waiting.messages.filter((m) => m.role !== 'assistant');
+      expect(steps.map((m) => m.role)).toEqual(['user', 'tool', 'action']);
+      expect(steps[1]).toMatchObject({ toolName: 'list_records', toolTitle: 'Datensätze suchen' });
+      const action = steps[2]!;
       expect(action).toMatchObject({ toolName: 'create_record', actionState: 'pending' });
       // noch nichts angelegt
-      expect((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count).toBe('0');
+      expect(Number((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count)).toBe(0);
 
       // Anfrage an das Modell: Werkzeuge, Hinweis auf nicht vertrauenswürdige Daten
       const req = ollama.requests.at(-1)!;
@@ -50,13 +52,13 @@ describe('KI-Assistent (Qwen als Hauptclient)', () => {
       // Freigabe: wird mit den Rechten von Ben ausgeführt, danach fasst die KI zusammen
       const approved = await ben.api.assistant.approve(started.id, action.id);
       expect(approved.messages.find((m) => m.id === action.id)).toMatchObject({ actionState: 'approved', decidedBy: 'Ben' });
-      expect((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count).toBe('1');
+      expect(Number((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count)).toBe(1);
       await expect(ben.api.assistant.approve(started.id, action.id)).rejects.toMatchObject({ code: 'conflict' });
       await assistantIdle();
       const done = await ben.api.assistant.get(started.id);
       expect(done.state).toBe('idle');
       expect(done.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Erledigt, das Ticket ist angelegt.' });
-      expect((await srv.db.query("SELECT count(*) FROM audit_log WHERE entity = 'ai_chat' AND summary LIKE '%freigegeben und ausgeführt%'")).rows[0].count).toBe('1');
+      expect(Number((await srv.db.query("SELECT count(*) FROM audit_log WHERE entity = 'ai_chat' AND summary LIKE '%freigegeben und ausgeführt%'")).rows[0].count)).toBe(1);
       expect((await ben.api.assistant.list()).map((c) => c.id)).toEqual([started.id]);
     } finally {
       await ollama.close();
@@ -86,7 +88,7 @@ describe('KI-Assistent (Qwen als Hauptclient)', () => {
       const action2 = w2.messages.filter((m) => m.role === 'action').at(-1)!;
       const r = await ro.api.assistant.approve(b.id, action2.id);
       expect(r.messages.find((m) => m.id === action2.id)?.actionState).toBe('failed');
-      expect((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count).toBe('0');
+      expect(Number((await srv.db.query('SELECT count(*) FROM ticket WHERE subject = $1', [TICKET.subject])).rows[0].count)).toBe(0);
       await assistantIdle();
     } finally {
       await ollama.close();

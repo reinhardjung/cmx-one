@@ -45,12 +45,12 @@ describe('Kopia-Sicherung – App', () => {
     expect((await api.backup.overview()).schedule).toBe('aus');
   });
 
-  it('Rechte: Übersicht mit backup.read, Einstellungen und Aufträge nur mit backup.manage', async () => {
+  it('Rechte: Sicherung nur für Administratoren (seit 1.0.14), Einstellungen und Aufträge nur mit backup.manage', async () => {
     const { s } = await setup();
     const ro = new Client(s.url);
     await ro.login('readonly');
     const api = ro.api();
-    expect((await api.backup.overview()).configured).toBe(false);
+    await expect(api.backup.overview()).rejects.toMatchObject({ code: 'forbidden' });
     await expect(api.backup.settings()).rejects.toMatchObject({ code: 'forbidden' });
     await expect(api.backup.runNow()).rejects.toMatchObject({ code: 'forbidden' });
   });
