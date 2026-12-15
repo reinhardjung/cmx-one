@@ -112,7 +112,8 @@ export function KanbanBoard<T extends { id: string }, K extends string>({
                 draggable={canWrite}
                 aria-label={`${title(t)} öffnen${canWrite ? ' – Alt+Pfeiltaste verschiebt' : ''}`}
                 onDragStart={(e) => {
-                  setDrag(t.id);
+                  // Zustand erst nach dem Start setzen: eine DOM-Änderung im dragstart bricht das Ziehen in Chrome ab
+                  setTimeout(() => setDrag(t.id), 0);
                   // Daten im dataTransfer: Firefox startet sonst kein Ziehen; Ziel erkennt die Karte auch ohne React-Zustand
                   e.dataTransfer.setData(KANBAN_MIME, t.id);
                   e.dataTransfer.effectAllowed = 'move';

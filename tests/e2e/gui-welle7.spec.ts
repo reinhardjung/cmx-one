@@ -131,7 +131,9 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await box.getByTestId('backup-settings-save').click();
   await expect(page.getByText('Sicherungseinstellungen gespeichert').last()).toBeVisible();
   await box.getByTestId('backup-connect').click();
-  await page.keyboard.press('Escape');
+  // Dialog ausdrücklich schliessen (nach „Verbinden“ liegt der Fokus nicht mehr im Dialog, Escape erreicht ihn nicht)
+  await page.getByTestId('settings-dialog').getByRole('button', { name: 'Dialog schliessen' }).click();
+  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
   await expect(page.getByTestId('backup-job').first()).toContainText('Erfolgreich');
   await page.getByTestId('backup-run').click();
   const table = page.getByRole('table', { name: 'Sicherungen' });
