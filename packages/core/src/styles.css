@@ -296,3 +296,12 @@
     cursor: pointer;
   }
 }
+
+/* Keine Browser-Pfeile in Feldern mit Vorschlagsliste (datalist, z. B. MWST-Satz) – Vorschläge erscheinen beim
+   Tippen bzw. Doppelklick weiterhin (Entscheid 15.12.2026, UI-Regel 46). */
+input[list]::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+input[list]::-webkit-list-button {
+  display: none !important;
+}
