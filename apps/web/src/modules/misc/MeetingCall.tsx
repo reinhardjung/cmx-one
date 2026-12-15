@@ -60,6 +60,9 @@ export function MeetingCall() {
   return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
 }
 
+/** Pause zwischen Verlassen des einen und Betreten des anderen Raums (MiroTalk gibt den Namen erst dann frei) */
+const MOVE_DELAY_MS = 1500;
+
 function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; cfg: MeetingConfig; joinUrl: string; onChange: (m: Meeting) => void; done: () => void }) {
   const { api } = useApp();
   const can = useCan();
@@ -138,6 +141,35 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
   }, [joinUrl]);
   const windowUrl = joinUrl ? `${joinUrl}${joinUrl.includes('?') ? '&' : '?'}mirotalk_widget=1` : '';
 
+  // „In neuem Fenster“ zieht die Konferenz um – derselbe Teilnehmer, kein zweiter (15.12.2026). MiroTalk lässt einen
+  // Namen nur einmal pro Raum zu; daher zuerst den eingebetteten Raum verlassen (iframe entfernen) und das Fenster
+  // erst nach kurzer Pause in den Raum schicken. Das Fenster wird sofort beim Klick geöffnet (sonst Popup-Sperre).
+  const [popout, setPopout] = useState<Window | null>(null);
+  const openWindow = () => {
+    const w = window.open('about:blank', `cmx-meeting-${m.id}`);
+    if (!w) {
+      notify.error('Fenster nicht geöffnet', 'Der Browser hat das neue Fenster blockiert. Bitte Popups für CMX One erlauben.');
+      return;
+    }
+    setPopout(w);
+    setTimeout(() => {
+      if (!w.closed) w.location.href = windowUrl;
+    }, MOVE_DELAY_MS);
+  };
+  // Fenster von Hand geschlossen → Konferenz wieder hier eingebettet (ausser „Verlassen“ hat sie gerade beendet)
+  useEffect(() => {
+    if (!popout) return;
+    const t = setInterval(() => {
+      if (popout.closed && !handled.current) setPopout(null);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [popout]);
+  const takeBack = () => {
+    if (popout && !popout.closed) popout.close();
+    // Raum erst wieder betreten, wenn das Fenster ihn verlassen hat
+    setTimeout(() => setPopout(null), MOVE_DELAY_MS);
+  };
+
   return (
     <div data-testid="page-meeting-call">
       <PageHeader title="Meeting" subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
@@ -161,6 +193,22 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
                 <p className="text-sm text-[var(--muted)] mt-1">Die Administration hinterlegt die Adresse der MiroTalk-Instanz (CMX_MEET_URL). Zeit, Teilnehmende und Notiz werden trotzdem erfasst.</p>
               </div>
             </div>
+          ) : joinUrl && popout ? (
+            <div className="grid place-items-center text-center min-h-[40vh] p-6" data-testid="meeting-popped-out">
+              <div className="max-w-md">
+                <ExternalLink size={32} className="mx-auto text-[var(--muted)]" aria-hidden />
+                <p className="mt-3 font-semibold">Das Meeting läuft im eigenen Fenster</p>
+                <p className="text-sm text-[var(--muted)] mt-1">Zeit, Teilnehmende und Notiz bleiben hier.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Button size="sm" icon={ExternalLink} onPress={() => popout.closed ? openWindow() : popout.focus()} data-testid="meeting-focus-window">
+                    Zum Fenster
+                  </Button>
+                  <Button size="sm" icon={Video} onPress={takeBack} data-testid="meeting-take-back">
+                    Hier weiterführen
+                  </Button>
+                </div>
+              </div>
+            </div>
           ) : joinUrl ? (
             <iframe title="MiroTalk-Raum" src={joinUrl} allow={MEETING_IFRAME_ALLOW} referrerPolicy="no-referrer" className="block w-full h-[70vh] min-h-96 border-0 bg-black" data-testid="meeting-iframe" />
           ) : (
@@ -179,9 +227,17 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done }: { meeting: Meeting; 
                   Konferenz beenden
                 </Button>
               ) : null}
-              {joinUrl ? (
-                // rel="opener": MiroTalk meldet das Verlassen an dieses Fenster (mirotalk_widget=1) und schliesst sich danach
-                <a className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline self-center" href={windowUrl} target="_blank" rel="opener" data-testid="meeting-open-window">
+              {joinUrl && !popout ? (
+                // Fenster mit opener: MiroTalk meldet das Verlassen an dieses Fenster (mirotalk_widget=1) und schliesst sich danach
+                <a
+                  className="inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline self-center"
+                  href={windowUrl}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openWindow();
+                  }}
+                  data-testid="meeting-open-window"
+                >
                   In neuem Fenster <ExternalLink size={14} aria-hidden />
                 </a>
               ) : null}
