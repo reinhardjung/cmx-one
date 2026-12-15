@@ -63,6 +63,11 @@ export function webmailUrl(): string | null {
 }
 /** Name des Webmail-Tabs: jeder Klick auf „Mail“ landet im selben Tab (Entscheid 15.12.2026) */
 export const WEBMAIL_TAB = 'cmx-webmail';
+/** Webmail im eigenen, wiederverwendeten Tab öffnen (Mail-Dashboard, Hinweisfenster) */
+export function openWebmail(url?: string | null) {
+  const target = url || webmailUrl();
+  if (target) window.open(target, WEBMAIL_TAB, 'noopener');
+}
 /** „Mail an Kontakt“: Webmail-Verfassen (Bulwark mailto-Deep-Link) im Mail-Tab; ohne Webmail das Mailprogramm */
 export function openMailCompose(to: string) {
   const base = webmailUrl();
@@ -137,13 +142,7 @@ export const MODULES: ModuleDef[] = [
     items: [
       dash,
       files,
-      { key: 'images', label: 'Bilder', icon: Image, path: 'images', perm: 'files' },
-      { key: 'videos', label: 'Videos', icon: Video, path: 'videos', perm: 'files' },
-      { key: 'files-projects', label: 'Projekte', icon: FolderKanban, path: 'files-projects', perm: 'files' },
-      { key: 'files-support', label: 'Support', icon: Headset, path: 'files-support', perm: 'files' },
-      { key: 'files-emails', label: 'E-Mails', icon: Mail, path: 'files-emails', perm: 'files' },
-      { key: 'files-business', label: 'Business', icon: Briefcase, path: 'files-business', perm: 'files' },
-      { key: 'files-office', label: 'Office', icon: FileText, path: 'files-office', perm: 'files' },
+      // eine Dateien-Seite mit Bereichen und Typfilter (15.12.2026); alte Seiten öffnen sie mit passendem Filter
       { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' },
     ],
   },
@@ -154,7 +153,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'webmail', external: webmailUrl }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects],
   },
   {
     key: 'server',
@@ -231,6 +230,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   videos: { title: 'Videos', subtitle: 'Aufnahmen und Clips an einem Ort.' },
   'files-projects': { title: 'Projekte', subtitle: 'Dateien Deiner Projekte.' },
   'files-support': { title: 'Support', subtitle: 'Dateien aus Support-Anfragen.' },
+  mail: { title: 'Mail', subtitle: 'Dein Postfach auf einen Blick.' },
   'files-emails': { title: 'E-Mails', subtitle: 'Abgelegte E-Mails und Anhänge.' },
   'files-business': { title: 'Business', subtitle: 'Dateien aus Belegen, Artikeln und Kontakten.' },
   'files-office': { title: 'Office', subtitle: 'Dokumente, Tabellen und Präsentationen.' },

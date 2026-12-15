@@ -258,7 +258,7 @@ import {
   API_KEY_SCOPES,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
-import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast } from './dashboard-sim';
+import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
 import { USER_ADMIN, users } from '@cmx/fixtures';
@@ -1163,7 +1163,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (f) => `#/files?module=files&id=${f.id}`,
     searchKeys: ['name', 'correspondent', 'description', 'content'],
     text: (f, k, st) =>
-      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : /\.(eml|msg)$/i.test(f.name) || f.mimeType === 'message/rfc822' ? 'email' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });
 
   const servers = resource<Server, ServerInput>({
@@ -2619,6 +2619,48 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     vault: {
+      folders: {
+        async list(ownerId) {
+          await gate('vault.read', 'read');
+          const owner = ownerId ?? user().id;
+          return structuredClone((db.state.vaultFolders ?? []).filter((f) => f.ownerUserId === owner).map(({ ownerUserId: _o, ...f }) => f)).sort((a, b) => a.name.localeCompare(b.name, 'de-CH'));
+        },
+        async save(f) {
+          await gate('vault.write', 'write');
+          if (!f.name.trim() || f.name.length > 120) throw new ApiError('validation', 'Ordnername (1–120 Zeichen) ist erforderlich.');
+          const list = (db.state.vaultFolders ??= []);
+          if (f.id) {
+            const cur = list.find((x) => x.id === f.id && x.ownerUserId === user().id);
+            if (!cur) throw new ApiError('validation', 'Ordner nicht gefunden.');
+            Object.assign(cur, { name: f.name.trim(), parentId: f.parentId });
+            db.persist();
+            return { id: cur.id, name: cur.name, parentId: cur.parentId };
+          }
+          const n = { id: uuid(), name: f.name.trim(), parentId: f.parentId, ownerUserId: user().id };
+          list.push(n);
+          db.persist();
+          return { id: n.id, name: n.name, parentId: n.parentId };
+        },
+        async remove(id) {
+          await gate('vault.write', 'write');
+          const list = db.state.vaultFolders ?? [];
+          const gone = new Set([id]);
+          for (let grew = true; grew; ) {
+            grew = false;
+            for (const f of list) if (f.parentId && gone.has(f.parentId) && !gone.has(f.id)) (gone.add(f.id), (grew = true));
+          }
+          db.state.vaultFolders = list.filter((f) => !gone.has(f.id));
+          for (const v of db.state.vault) if (v.folderId && gone.has(v.folderId)) v.folderId = null;
+          db.persist();
+        },
+        async move(ids, folderId) {
+          await gate('vault.write', 'write');
+          let n = 0;
+          for (const v of db.state.vault) if (ids.includes(v.id) && v.ownerUserId === user().id) (v.folderId = folderId, n++);
+          db.persist();
+          return n;
+        },
+      },
       async list(ownerId) {
         await gate('vault.read', 'read');
         if (ownerId && ownerId !== user().id) {
@@ -3157,6 +3199,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         });
         db.persist();
       },
+      async tickets(since) {
+        await gate('tickets.read', 'read');
+        const t = Date.parse(since);
+        return db.state.collections.tickets
+          .filter((x: (typeof db.state.collections.tickets)[number]) => Date.parse(x.createdAt) > t && !x.deletedAt)
+          .slice(0, 20)
+          .map((x: (typeof db.state.collections.tickets)[number]) => ({ id: x.id, number: (x as { number?: string }).number ?? '', subject: x.subject, system: x.subject.startsWith('[System]'), priority: x.priority, createdAt: x.createdAt }));
+      },
     },
     /* E-Mail-Eingänge (Frontend Edition): Verwaltung echt, Abruf und Versand simuliert – nie eine echte Verbindung */
     ticketMail: {
@@ -3654,6 +3704,26 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (db.controls.servicesDown) return { configured: true, unread: 0, items: [], checkedAt: now(), webmailUrl: m.webmailUrl, error: 'Postfach nicht erreichbar (simuliert).' };
         const base = Date.now();
         return { configured: true, unread: MOCK_UNREAD.length, items: MOCK_UNREAD.map((x, i) => ({ ...x, uid: 100 - i, date: new Date(base - (i + 1) * 47 * 60_000).toISOString() })), checkedAt: now(), webmailUrl: m.webmailUrl, error: null };
+      },
+      async overview() {
+        await gate(null, 'read');
+        const m = mailboxOf(user().id);
+        const vips = db.state.preferences.vipMails ?? [];
+        if (!m.configured) return { ...simulatedMailOverview(Date.now(), '', '', []), configured: false, vip: vips.map((v) => ({ ...v, unread: 0, total: 0, last: null, items: [] })) };
+        if (db.controls.servicesDown) return { ...simulatedMailOverview(Date.now(), m.username, m.webmailUrl, []), error: 'Postfach nicht erreichbar (simuliert).' };
+        return simulatedMailOverview(Date.now(), m.username, m.webmailUrl, vips);
+      },
+      async history(address) {
+        await gate(null, 'read');
+        const m = mailboxOf(user().id);
+        if (!m.configured) return { configured: false, address, error: null, lastIn: null, lastOut: null, items: [] };
+        return simulatedMailHistory(Date.now(), address.trim().toLowerCase(), m.username);
+      },
+      async password() {
+        await gate(null, 'read');
+        const m = mailboxOf(user().id);
+        if (!m.passwordConfigured) throw new ApiError('not_found', 'Für dich ist kein Postfach mit Passwort hinterlegt.');
+        return { address: m.username, password: 'simuliert-geheim' };
       },
     },
     meetings: {

@@ -782,6 +782,9 @@ export const files: EntityDef<FileRecord, FileInput> = {
     size: 'lpad(t.size_bytes::text, 15, \'0\')',
     tags: lookupSetLabels('file_tag', 'file_id'),
     folder: `coalesce(t.folder_id::text, 'root')`,
+    // Einheitliche Dateien-Seite (15.12.2026): Typfilter und „ohne Zuordnung“
+    kind: `(CASE WHEN t.mime_type LIKE 'image/%' THEN 'bild' WHEN t.mime_type LIKE 'video/%' THEN 'video' WHEN t.mime_type IN ('message/rfc822', 'application/vnd.ms-outlook') OR lower(t.name) ~ '\\.(eml|msg)$' THEN 'email' ELSE 'dokument' END)`,
+    linked: `(CASE WHEN EXISTS (SELECT 1 FROM file_link l WHERE l.file_id = t.id) THEN 'ja' ELSE 'nein' END)`,
     modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     uploadedAt: `to_char(t.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     documentType: `(SELECT label FROM lookup_value WHERE id = t.document_type_id)`,
@@ -796,8 +799,27 @@ export const files: EntityDef<FileRecord, FileInput> = {
   async decorate(recs, { tx }) {
     if (!recs.length) return;
     const r = await tx.query('SELECT file_id, entity_type, entity_id FROM file_link WHERE file_id = ANY($1::uuid[]) ORDER BY entity_type, entity_id', [recs.map((f) => f.id)]);
+    // „Zugeordnet“: Titel des ersten verknüpften Datensatzes (Kontakt, Ticket, Projekt …)
+    const titles = new Map<string, string>();
+    if (r.rows.length) {
+      const tr = await tx.query(
+        `SELECT l.entity_type, l.entity_id, CASE l.entity_type
+            WHEN 'contact' THEN (SELECT display_name FROM contact WHERE id = l.entity_id)
+            WHEN 'article' THEN (SELECT title FROM article WHERE id = l.entity_id)
+            WHEN 'receipt' THEN (SELECT coalesce(number, subject) FROM receipt WHERE id = l.entity_id)
+            WHEN 'project' THEN (SELECT name FROM project WHERE id = l.entity_id)
+            WHEN 'ticket' THEN (SELECT coalesce(number, subject) FROM ticket WHERE id = l.entity_id)
+            WHEN 'inventory' THEN (SELECT name FROM inventory_item WHERE id = l.entity_id)
+            ELSE 'Übergabe' END AS title
+           FROM file_link l WHERE l.file_id = ANY($1::uuid[])`,
+        [recs.map((f) => f.id)],
+      );
+      for (const x of tr.rows) titles.set(`${x.entity_type}:${x.entity_id}`, (x.title as string | null) ?? '');
+    }
     for (const f of recs) {
       f.links = r.rows.filter((x) => x.file_id === f.id).map((x) => `${x.entity_type}:${x.entity_id}`);
+      const first = r.rows.find((x) => x.file_id === f.id);
+      f.linkTitle = first ? (titles.get(`${first.entity_type}:${first.entity_id}`) ?? '') : '';
       f.uploadedAt = new Date(f.uploadedAt).toISOString();
       f.modifiedAt = new Date(f.modifiedAt).toISOString();
       // Bilder als Vorschau, abspielbare Videos für den Video-Player (6.4)

@@ -295,6 +295,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         return res.blob();
       },
       remove: (id, v) => call('DELETE', `/vault/items/${encodeURIComponent(id)}`, undefined, v !== undefined ? { 'If-Match': String(v) } : {}),
+      folders: {
+        list: (ownerId) => call('GET', `/vault/folders${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
+        save: (f) => call('POST', '/vault/folders', f),
+        remove: async (id) => void (await call('DELETE', `/vault/folders/${encodeURIComponent(id)}`)),
+        move: async (ids, folderId) => ((await call('POST', '/vault/move', { ids, folderId })) as { moved: number }).moved,
+      },
       e2e: {
         get: () => call('GET', '/vault/e2e'),
         save: (setup, expectedVersion) => call('PUT', '/vault/e2e', { ...setup, ...(expectedVersion !== undefined ? { expectedVersion } : {}) }),
@@ -364,7 +370,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     customFields: { list: (m) => call('GET', `/custom-fields?module=${m}`), save: (d) => call(d.id ? 'PUT' : 'POST', d.id ? `/custom-fields/${d.id}` : '/custom-fields', d), remove: (id) => call('DELETE', `/custom-fields/${id}`) },
     settings: { get: () => call('GET', '/settings'), update: (p) => call('PATCH', '/settings', p) },
     preferences: { get: () => call('GET', '/me/preferences'), update: (p) => call('PATCH', '/me/preferences', p) },
-    notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`) },
+    notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`), tickets: (since) => call('GET', `/me/ticket-signals?since=${encodeURIComponent(since)}`) },
     comments: {
       list: (entity, id) => call('GET', `/comments?entity=${entity}&id=${encodeURIComponent(id)}`),
       add: (entity, entityId, text, visibility) => call('POST', '/comments', { entity, entityId, text, visibility }),
@@ -395,6 +401,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       save: (input) => call('PUT', '/mailbox', input),
       test: () => call('POST', '/mailbox/test', {}),
       unread: (refresh) => call('GET', `/mailbox/unread${refresh ? '?refresh=1' : ''}`),
+      overview: (refresh) => call('GET', `/mailbox/overview${refresh ? '?refresh=1' : ''}`),
+      history: (address) => call('GET', `/mailbox/history?address=${encodeURIComponent(address)}`),
+      password: () => call('GET', '/mailbox/password'),
     },
     systemStatus: () => call('GET', '/system/status'),
     websites: {

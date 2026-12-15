@@ -67,6 +67,7 @@ import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { MailHistoryCard } from '../mail/MailHistory';
 import { AddressMap, AddressStreetField, useGeoInfo } from './AddressGeo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
@@ -643,6 +644,7 @@ export function ContactEditor({ id }: { id: string }) {
         </div>
 
         <div className="space-y-4 xl:col-start-1 xl:col-span-2 xl:row-start-2" data-testid="contact-main">
+          {ed.record ? <MailHistoryCard addresses={contactChannels(d).filter((c) => c.type === 'email').map((c) => c.value)} /> : null}
           <SectionCard title="Tätigkeiten" icon={ClipboardList} onAdd={ro ? undefined : () => set({ activities: [newActivity(), ...d.activities] })} addLabel="Tätigkeit hinzufügen">
             {d.activities.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Tätigkeiten.</p> : null}
             <div className="space-y-3">

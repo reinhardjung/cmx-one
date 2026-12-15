@@ -1,3 +1,4 @@
+import type { NotifyEvent, NotifyRule, VipMail } from './mail-dashboard';
 import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 
 /** Felder, die nachträglich ergänzt wurden (Original 1.17.39, Migrationen 0065/0066): beim Speichern optional, damit ältere Aufrufer und Sicherungen gültig bleiben; gelesen immer vorhanden. */
@@ -598,6 +599,8 @@ export interface FileRecord extends RecordMeta {
   tagIds: Id[];
   /** Verknüpfungen zu Datensätzen: "<entity>:<id>". Relational als Zuordnungstabelle. */
   links: string[];
+  /** Titel des ersten verknüpften Datensatzes („Zugeordnet“, nur lesend) */
+  linkTitle?: string;
   uploadedAt: IsoDateTime;
   modifiedAt: IsoDateTime;
   /** Vorschau-/Abspieladresse (Bilder, Videos); Mock: Objekt-URL. */
@@ -703,6 +706,15 @@ export interface VaultItem {
   updatedAt: IsoDateTime;
   /** Ende-zu-Ende verschlüsselt (Titel/Inhalt nur im Browser mit Passphrase lesbar) */
   e2e?: boolean;
+  /** Tresor-Ordner (15.12.2026); null = oberste Ebene */
+  folderId?: Id | null;
+}
+
+/** Tresor-Ordner (15.12.2026): Name serverseitig mit dem Schlüssel des Besitzers verschlüsselt */
+export interface VaultFolder {
+  id: Id;
+  name: string;
+  parentId: Id | null;
 }
 
 export interface VaultNote extends VaultItem {
@@ -1030,6 +1042,10 @@ export interface UserPreferences {
   tileSizes?: Record<string, TileSize>;
   /** Altversion Portal „Lieblinks“: persönliche Links in eigener Reihenfolge. */
   favoriteLinks?: FavoriteLink[];
+  /** Mail-Dashboard: VIP-Absender, je eine Kachel (15.12.2026) */
+  vipMails?: VipMail[];
+  /** Signale je Ereignis: Ton (leicht/mittel/hoch) und Hinweisfenster (15.12.2026) */
+  notify?: Partial<Record<NotifyEvent, NotifyRule>>;
 }
 
 export type TileSize = 'small' | 'medium' | 'large';

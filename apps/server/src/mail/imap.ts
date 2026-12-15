@@ -108,6 +108,8 @@ class Reader {
   }
 }
 
+/** IMAP-Zeichenkette für Suchkriterien (nur druckbares ASCII, sonst null) */
+export const imapString = (s: string): string | null => (quotable(s) ? quote(s) : null);
 const quote = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`;
 const quotable = (s: string) => /^[\x20-\x7e]*$/.test(s);
 
@@ -253,9 +255,60 @@ export class ImapSession {
 
   /** UIDs ungelesener Nachrichten (aufsteigend) */
   async unseen(): Promise<number[]> {
-    const r = await this.cmd('UID SEARCH UNSEEN');
+    return this.search('UNSEEN');
+  }
+
+  /**
+   * UID SEARCH mit vorbereiteten Kriterien (aufsteigend). Freie Werte nur über `imapString` einsetzen.
+   */
+  async search(criteria: string): Promise<number[]> {
+    const r = await this.cmd(`UID SEARCH ${criteria}`);
     const s = r.find((x) => /^\* SEARCH\b/i.test(x.text));
     return s ? s.text.slice(8).trim().split(/\s+/).filter(Boolean).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b) : [];
+  }
+
+  /** Kopf, Flags und Eingangsdatum mehrerer Nachrichten, ohne \Seen zu setzen */
+  async summaries(uids: number[], fields = ['FROM', 'TO', 'SUBJECT', 'DATE']): Promise<Map<number, { flags: string[]; internalDate: string | null; header: Buffer }>> {
+    const m = new Map<number, { flags: string[]; internalDate: string | null; header: Buffer }>();
+    if (!uids.length) return m;
+    const list = fields.map((f) => f.toUpperCase().replace(/[^A-Z0-9-]/g, '')).join(' ');
+    for (const x of await this.cmd(`UID FETCH ${uids.join(',')} (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${list})])`)) {
+      const u = /\bUID (\d+)/i.exec(x.text);
+      if (!u) continue;
+      const f = /\bFLAGS \(([^)]*)\)/i.exec(x.text);
+      const d = /\bINTERNALDATE "([^"]+)"/i.exec(x.text);
+      let header: Buffer = Buffer.alloc(0);
+      const lit = /BODY\[HEADER\.FIELDS \([^)]*\)\] \u0000(\d+)\u0000/i.exec(x.text);
+      if (lit) header = x.literals[Number(lit[1])]!;
+      else {
+        const q = /BODY\[HEADER\.FIELDS \([^)]*\)\] "((?:[^"\\]|\\.)*)"/i.exec(x.text);
+        if (q) header = Buffer.from(q[1]!.replace(/\\(.)/g, '$1'), 'utf8');
+      }
+      const when = d ? new Date(d[1]!.replace(/^(\s?\d{1,2})-(\w{3})-(\d{4})/, '$1 $2 $3')) : null;
+      m.set(Number(u[1]), { flags: f ? f[1]!.split(/\s+/).filter(Boolean).map((x) => x.toLowerCase()) : [], internalDate: when && !Number.isNaN(when.getTime()) ? when.toISOString() : null, header });
+    }
+    return m;
+  }
+
+  /** Ordner mit Sonderverwendung (RFC 6154): Gesendet und Spam; ohne Angabe des Servers per Namen */
+  async specialFolders(): Promise<{ sent: string | null; junk: string | null }> {
+    const out = { sent: null as string | null, junk: null as string | null };
+    const names: string[] = [];
+    for (const x of await this.cmd('LIST "" "*"')) {
+      const m = /^\* LIST \(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)$/i.exec(x.text);
+      if (!m) continue;
+      let name = m[2]!.trim();
+      const lit = /^\u0000(\d+)\u0000$/.exec(name);
+      if (lit) name = x.literals[Number(lit[1])]!.toString('utf8');
+      else if (name.startsWith('"')) name = name.slice(1, -1).replace(/\\(.)/g, '$1');
+      names.push(name);
+      const flags = m[1]!.toLowerCase();
+      if (flags.includes('\\sent') && !out.sent) out.sent = name;
+      if (flags.includes('\\junk') && !out.junk) out.junk = name;
+    }
+    out.sent ??= names.find((n) => /^(sent( items| messages)?|gesendet(e (objekte|elemente))?)$/i.test(n)) ?? null;
+    out.junk ??= names.find((n) => /^(junk( mail| e-?mail)?|spam)$/i.test(n)) ?? null;
+    return out;
   }
 
   /** Ausgewählte Kopfzeilen mehrerer Nachrichten, ohne \Seen zu setzen */

@@ -10,6 +10,7 @@ import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
+import { SignalSettingsPanel } from './Signals';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
@@ -25,7 +26,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'ai' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -38,6 +39,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   tickets: 'Tickets',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
+  signals: 'Töne und Hinweise',
   ai: 'KI-Zugang',
   backup: 'Sicherung',
 };
@@ -47,8 +49,8 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   start: ALL_TABS,
   business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'sms'],
   projects: ['calendar'],
-  meeting: ['calendar'],
-  tickets: ['tickets'],
+  meeting: ['calendar', 'mailbox', 'signals'],
+  tickets: ['tickets', 'signals'],
   server: ['sms', 'ai'],
   backup: ['backup'],
 };
@@ -180,6 +182,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <ApiKeysPanel />
         ) : active === 'mailbox' ? (
           <MailboxPanel />
+        ) : active === 'signals' ? (
+          <SignalSettingsPanel />
         ) : active === 'addressBooks' ? (
           <AddressBooksPanel />
         ) : active === 'calendar' ? (

@@ -76,6 +76,12 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   emptyDescription?: ReactNode;
   entity: string;
   headerBadge?: ReactNode;
+  /** Untertitel statt des Standardtexts der Seite (z. B. mit Status) */
+  subtitle?: ReactNode;
+  /** Freitextsuche über alle Suchfelder (z. B. Suchfeld im Seitenkopf) */
+  search?: string;
+  /** zusätzliche Elemente rechts im Seitenkopf (vor dem Schloss) */
+  headerActions?: ReactNode;
   /** Symbol links vom Modulnamen (Dashboard-Kacheln ein-/ausblenden) */
   headerIcon?: ReactNode;
   /**
@@ -138,6 +144,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const urlFilters = useMemo(() => Object.fromEntries([...route.params].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v])), [route.hash]);
   const urlKey = JSON.stringify(urlFilters);
   const [query, setQuery] = useState<TableQueryState>({ page: 1, pageSize: 25, filters: { ...(p.initialFilters ?? {}), ...urlFilters }, sort: p.defaultSort });
+  // neue Suche beginnt auf Seite 1
+  useEffect(() => setQuery((q) => (q.page === 1 ? q : { ...q, page: 1 })), [p.search]);
   useEffect(() => {
     if (Object.keys(urlFilters).length) setQuery((q) => ({ ...q, page: 1, filters: urlFilters }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,6 +181,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     pageSize: query.pageSize,
     sort: query.sort,
     filters: { ...dataFilters, ...(p.baseFilters ?? {}) },
+    ...(p.search?.trim() ? { search: p.search.trim() } : {}),
     ...(stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
   };
@@ -273,16 +282,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
   const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
 
-  return (
-    <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<OverviewLockButton />} />}
-      {overview.view}
-      {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
-      {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
-      <div className={p.asideStart || p.asideEnd ? `grid gap-4 items-start ${p.asideStart ? (p.asideEnd ? 'lg:grid-cols-[220px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_380px]' : 'lg:grid-cols-[220px_minmax(0,1fr)]') : '2xl:grid-cols-[minmax(0,1fr)_380px]'}` : undefined} data-testid={p.asideStart || p.asideEnd ? 'list-layout' : undefined}>
-      {p.asideStart ? <div className={`min-w-0 lg:sticky lg:top-4 ${p.hideToolbar ? '' : 'lg:mt-14'}`}>{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
-      <div className="min-w-0">
-      {p.hideToolbar ? null : (
+  // Symbolleiste: bei Ordner-/Seitenspalte über beiden Spalten, damit Ordnerkachel und Liste auf gleicher Höhe beginnen (15.12.2026)
+  const toolbarNode = (
         <Toolbar className="mb-4">
           {p.toolbarStart ? (
             <div className="mr-auto flex flex-wrap items-end gap-3">
@@ -362,7 +363,19 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
           )}
           <IconButton icon={Columns3} label="Spalten konfigurieren" variant="outline" onPress={() => setColsOpen(true)} data-testid="tb-columns" />
         </Toolbar>
-      )}
+  );
+
+  return (
+    <div data-testid={`page-${p.pageKey}`}>
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write ? p.onNew : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton /></>} />}
+      {overview.view}
+      {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
+      {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
+      {p.asideStart && !p.hideToolbar ? toolbarNode : null}
+      <div className={p.asideStart || p.asideEnd ? `grid gap-4 items-start ${p.asideStart ? (p.asideEnd ? 'lg:grid-cols-[220px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_380px]' : 'lg:grid-cols-[220px_minmax(0,1fr)]') : '2xl:grid-cols-[minmax(0,1fr)_380px]'}` : undefined} data-testid={p.asideStart || p.asideEnd ? 'list-layout' : undefined}>
+      {p.asideStart ? <div className="min-w-0 lg:sticky lg:top-4">{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
+      <div className="min-w-0">
+      {p.hideToolbar || p.asideStart ? null : toolbarNode}
       {extra ? (
         <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1) })}</div>
       ) : (

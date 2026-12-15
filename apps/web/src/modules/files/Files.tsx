@@ -1,8 +1,9 @@
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Button, DateField, IconButton, Plug, TextArea, FileDropArea, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef } from '@cmx/core';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, TextArea, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon } from '@cmx/core';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
+import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -36,24 +37,136 @@ function Thumb({ f, size = 28 }: { f: FileRecord; size?: number }) {
   );
 }
 
+/** Bereiche der einheitlichen Dateien-Seite (Entscheid 15.12.2026): Herkunft der Dateien, links als Auswahl mit Anzahl */
+const AREAS: { key: FileArea | null; label: string; icon: LucideIcon }[] = [
+  { key: null, label: 'Alle', icon: Layers },
+  { key: 'projects', label: 'Projekte', icon: FolderKanban },
+  { key: 'support', label: 'Support', icon: LifeBuoy },
+  { key: 'emails', label: 'E-Mails', icon: Mail },
+  { key: 'business', label: 'Business', icon: Briefcase },
+  { key: 'office', label: 'Office', icon: FileText },
+];
+const AREA_LABEL: Record<FileArea, string> = { files: 'Allgemein', images: 'Bilder', videos: 'Videos', projects: 'Projekte', support: 'Support', emails: 'E-Mails', business: 'Business', office: 'Office', dms: 'Allgemein' };
+/** Typ der Datei (Bilder und Videos sind Typen, keine eigenen Bereiche mehr) */
+type Kind = 'dokument' | 'bild' | 'video' | 'email';
+const KINDS: { key: Kind | null; label: string; icon: LucideIcon }[] = [
+  { key: null, label: 'Alle', icon: Layers },
+  { key: 'dokument', label: 'Dokumente', icon: FileText },
+  { key: 'bild', label: 'Bilder', icon: Image },
+  { key: 'video', label: 'Videos', icon: FileVideo },
+  { key: 'email', label: 'E-Mails', icon: Mail },
+];
+/** Alte Seiten (Lesezeichen, Navigation früherer Versionen) öffnen die gleiche Seite mit passendem Filter */
+const START: Record<string, { area: FileArea | null; kind: Kind | null }> = {
+  images: { area: null, kind: 'bild' },
+  videos: { area: null, kind: 'video' },
+  'files-projects': { area: 'projects', kind: null },
+  'files-support': { area: 'support', kind: null },
+  'files-emails': { area: 'emails', kind: null },
+  'files-business': { area: 'business', kind: null },
+  'files-office': { area: 'office', kind: null },
+};
+
+/** Kennzahlen oben: Bestand, neu diese Woche, Speicher, ohne Zuordnung – je eine Kachel wie überall */
+function useFileFigures(tick: number) {
+  const { api, settings } = useApp();
+  const { value } = useSharedLoad(
+    `files-figures-${tick}`,
+    async () => {
+      const [all, unlinked, newest] = await Promise.all([
+        api.files.list({ page: 1, pageSize: 1 }),
+        api.files.list({ page: 1, pageSize: 1, filters: { linked: 'nein' } }),
+        api.files.list({ page: 1, pageSize: 200, sort: { field: 'uploadedAt', direction: 'desc' } }),
+      ]);
+      const since = Date.now() - 7 * 86_400_000;
+      const week = newest.items.filter((f) => Date.parse(f.uploadedAt) >= since).length;
+      return { total: all.total, unlinked: unlinked.total, week: week === 200 ? '200+' : String(week) };
+    },
+    [api, tick],
+  );
+  return value ? { ...value, used: settings.storageUsedBytes, quota: settings.storageQuotaBytes } : null;
+}
+const fileStats = (tick: number): OverviewTileDef[] => [
+  statTile('f-total', 'Bestand', () => {
+    const f = useFileFigures(tick);
+    return f && { value: f.total.toLocaleString('de-CH'), hint: 'Dateien in allen Bereichen', testId: 'files-total' };
+  }),
+  statTile('f-week', 'Neu diese Woche', () => {
+    const f = useFileFigures(tick);
+    return f && { value: f.week, hint: 'hochgeladen in 7 Tagen' };
+  }),
+  statTile('f-storage', 'Speicher', () => {
+    const f = useFileFigures(tick);
+    return f && { value: formatBytes(f.used), hint: f.quota ? `von ${formatBytes(f.quota)}` : 'belegt' };
+  }),
+  statTile('f-unlinked', 'Ohne Zuordnung', () => {
+    const f = useFileFigures(tick);
+    return f && { value: f.unlinked, hint: 'keinem Kontakt, Ticket oder Projekt zugeordnet', testId: 'files-unlinked' };
+  }),
+];
+
+/** Linke Spalte: Bereiche mit Anzahl, darunter die Ordner des gewählten Bereichs – eine Kachel */
+function AreaPanel({ area, onArea, tick, children }: { area: FileArea | null; onArea: (a: FileArea | null) => void; tick: number; children: ReactNode }) {
+  const { api } = useApp();
+  const { value: counts } = useLoad(
+    () => Promise.all(AREAS.map((a) => api.files.list({ page: 1, pageSize: 1, ...(a.key ? { filters: { area: a.key } } : {}) }).then((r) => r.total))),
+    [api, tick],
+  );
+  return (
+    <div className="cmx-card p-2" data-testid="file-areas">
+      <div className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Bereiche</div>
+      <ul className="space-y-0.5">
+        {AREAS.map((a, i) => {
+          const active = area === a.key;
+          return (
+            <li key={a.label}>
+              <button
+                type="button"
+                onClick={() => onArea(a.key)}
+                aria-current={active ? 'true' : undefined}
+                className={`w-full flex items-center gap-2 rounded-lg px-1.5 min-h-9 text-sm text-left transition-colors ${active ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)] font-semibold' : 'hover:bg-[var(--default)]'}`}
+                data-testid={`file-area-${a.key ?? 'all'}`}
+              >
+                <a.icon size={16} className="shrink-0" aria-hidden />
+                <span className="flex-1 truncate">{a.label}</span>
+                <span className={`text-xs tabular-nums ${active ? '' : 'text-[var(--muted)]'}`}>{counts ? counts[i]!.toLocaleString('de-CH') : ''}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="border-t border-[var(--separator)] my-2" />
+      {children}
+    </div>
+  );
+}
+
 export function FilesPage({ pageKey }: { pageKey: string }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
-  const area = FILE_AREAS[pageKey] ?? null;
+  const start = START[pageKey] ?? { area: null, kind: null };
+  const [area, setArea] = useState<FileArea | null>(start.area);
+  const [kind, setKind] = useState<Kind | null>(start.kind);
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchText), 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
   const [k, setK] = useState(0);
   const [detail, setDetail] = useState<FileRecord | null>(null);
   const [dav, setDav] = useState(false);
-  // Altversion CMX Files: Ordner je Bereich (Hauptseite „Dateien“ = Bereich „files“)
+  // Ordner gehören zu einem Bereich; „Alle“ zeigt die allgemeinen Ordner
   const folderArea: FileArea = area ?? 'files';
   const [folder, setFolder] = useState<string | null>(null);
   const [folderTick, setFolderTick] = useState(0);
   const folders = useFolders(folderArea, folderTick);
-  const { uploads, start, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? undefined, folderId: folder ?? undefined });
-  // G22: Ziehen auf einen Ordner im Baum – markierte Dateien gemeinsam, sonst nur die gezogene
+  const { uploads, start: upload, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? (folder ? 'files' : undefined), folderId: folder ?? undefined });
   const selectedRef = useRef<string[]>([]);
   const canUpload = can('files.write');
+  const pickArea = (a: FileArea | null) => (setArea(a), setFolder(null));
   const dragProps = (f: FileRecord) =>
     canUpload
       ? {
@@ -69,7 +182,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
     {
       key: 'name',
       label: 'Name',
-      width: 300,
+      width: 340,
       primary: true,
       render: (f) => (
         <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(f)}>
@@ -78,11 +191,19 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         </span>
       ),
     },
-    // Original CMX One 1.17.39 (apps/files App.tsx): Name, Dateityp (Endung in Grossbuchstaben), Grösse, Letzte Änderung, Hochgeladen; Tags über die Spaltenauswahl
-    { key: 'type', label: 'Dateityp', width: 150, render: (f) => <span className="text-[var(--muted)]">{ext(f.name)}</span> },
-    { key: 'size', label: 'Grösse', width: 160, filter: 'none', render: (f) => formatBytes(f.sizeBytes) },
-    { key: 'modifiedAt', label: 'Letzte Änderung', width: 220, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt) },
-    { key: 'uploadedAt', label: 'Hochgeladen', width: 180, filter: 'date', render: (f) => fmt.dateTime(f.uploadedAt) },
+    { key: 'area', label: 'Bereich', width: 130, filter: 'none', render: (f) => <span className="text-[var(--muted)]">{AREA_LABEL[f.area]}</span> },
+    {
+      key: 'linked',
+      label: 'Zugeordnet',
+      width: 200,
+      filter: 'none',
+      sortable: false,
+      render: (f) => (f.links.length ? <span className="text-[var(--accent)] truncate">{f.linkTitle || `${f.links.length} Verknüpfung${f.links.length === 1 ? '' : 'en'}`}{f.links.length > 1 && f.linkTitle ? ` +${f.links.length - 1}` : ''}</span> : <span className="text-[var(--muted)]">–</span>),
+    },
+    { key: 'modifiedAt', label: 'Geändert', width: 170, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt).replace(', ', ' ') },
+    { key: 'type', label: 'Dateityp', width: 120, defaultVisible: false, render: (f) => <span className="text-[var(--muted)]">{ext(f.name)}</span> },
+    { key: 'size', label: 'Grösse', width: 120, filter: 'none', defaultVisible: false, render: (f) => formatBytes(f.sizeBytes) },
+    { key: 'uploadedAt', label: 'Hochgeladen', width: 170, filter: 'date', defaultVisible: false, render: (f) => fmt.dateTime(f.uploadedAt).replace(', ', ' ') },
     {
       key: 'tags',
       label: 'Tags',
@@ -99,11 +220,10 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       ),
     },
   ];
-  // G22: „+“ oben öffnet die Dateiauswahl, keine grosse Ablagefläche; Ablegen funktioniert überall auf der Seite (Hinweis erst beim Darüberziehen)
   const pickRef = useRef<HTMLInputElement>(null);
-  const openFolder = (id: string | null) => setFolder(id);
+  const filters: Record<string, string> = { ...(area ? { area } : {}), ...(folder ? { folder } : {}), ...(kind ? { kind } : {}) };
   return (
-    <FileDropArea onFiles={start} isDisabled={!canUpload}>
+    <FileDropArea onFiles={upload} isDisabled={!canUpload}>
       <input
         ref={pickRef}
         type="file"
@@ -114,42 +234,92 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
           e.target.value = '';
-          if (picked.length) start(picked);
+          if (picked.length) upload(picked);
         }}
       />
       <UploadList uploads={uploads} onCancel={cancel} className="mb-3" />
       <ResourceListPage<FileRecord>
-        listKey={`files-${pageKey}`}
-        pageKey={pageKey}
+        listKey="files-all"
+        pageKey="files"
         perm="files"
         entity="file"
         exportResource="files"
         service={api.files}
         columns={columns}
         rowLabel={(f) => f.name}
-        baseFilters={area || folder ? { ...(area ? { area } : {}), ...(folder ? { folder } : {}) } : undefined}
-        reloadKey={`${k}-${pageKey}-${folder ?? 'all'}`}
-        defaultView={area === 'images' || area === 'videos' ? 'grid' : 'list'}
+        baseFilters={Object.keys(filters).length ? filters : undefined}
+        search={search}
+        reloadKey={`${k}-${area ?? 'all'}-${folder ?? 'root'}-${kind ?? 'all'}`}
+        defaultView={start.kind === 'bild' || start.kind === 'video' ? 'grid' : 'list'}
+        overview={() => fileStats(k)}
+        headerActions={
+          <>
+            <label className="relative hidden md:block w-[min(460px,40vw)]">
+              <span className="sr-only">Alle Dateien durchsuchen</span>
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden />
+              <input
+                className="cmx-field h-10 w-full pl-9 pr-8 text-sm"
+                placeholder="Alle Dateien durchsuchen (Name, Inhalt, Kontakt, Projekt)"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setSearchText(''))}
+                data-testid="files-search"
+              />
+              {searchText ? (
+                <button type="button" aria-label="Suche leeren" onClick={() => setSearchText('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]">
+                  <X size={14} aria-hidden />
+                </button>
+              ) : null}
+            </label>
+            {canUpload ? (
+              <Button variant="outline" icon={Upload} onPress={() => pickRef.current?.click()} data-testid="files-upload">
+                Hochladen
+              </Button>
+            ) : null}
+          </>
+        }
+        above={
+          <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Dateityp" data-testid="file-kinds">
+            <span className="text-sm text-[var(--muted)] mr-1">Typ</span>
+            {KINDS.map((t) => {
+              const active = kind === t.key;
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setKind(t.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 h-8 text-sm border transition-colors ${active ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)] border-transparent font-semibold' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--default)]'}`}
+                  data-testid={`file-kind-${t.key ?? 'all'}`}
+                >
+                  {t.key ? <t.icon size={14} aria-hidden /> : null}
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        }
         asideStart={(ctx) => {
           selectedRef.current = ctx.selected;
-          return <FolderTree area={folderArea} current={folder} onOpen={openFolder} folders={folders} onChanged={() => setFolderTick((x) => x + 1)} onFilesMoved={() => setK((x) => x + 1)} />;
+          return (
+            <AreaPanel area={area} onArea={pickArea} tick={k}>
+              <FolderTree embedded area={folderArea} current={folder} onOpen={setFolder} folders={folders} onChanged={() => setFolderTick((x) => x + 1)} onFilesMoved={() => setK((x) => x + 1)} />
+            </AreaPanel>
+          );
         }}
-        // Ordnerpfad („Alle Dateien › …“) auf Höhe der Symbole rechts; Ordner und Liste beginnen auf gleicher Höhe (15.12.2026)
-        toolbarStart={(ctx) => <FolderPath current={folder} onOpen={openFolder} folders={folders} selected={ctx.selected} onMoved={() => setK((x) => x + 1)} />}
+        toolbarStart={(ctx) => <FolderPath current={folder} onOpen={setFolder} folders={folders} selected={ctx.selected} onMoved={() => setK((x) => x + 1)} />}
         asideEnd={detail ? <FilePanel key={detail.id} file={detail} onClose={() => setDetail(null)} onChanged={(f) => (setDetail(f), setK((x) => x + 1))} /> : undefined}
-        defaultSort={{ field: 'name', direction: 'asc' }}
+        defaultSort={{ field: 'modifiedAt', direction: 'desc' }}
         // ältere Fassung aus der Liste (noch nicht neu geladen) überschreibt die gerade gespeicherte nicht
         onOpen={(f) => setDetail((d) => (d && d.id === f.id && d.version > f.version ? d : f))}
-        onNew={canUpload ? () => pickRef.current?.click() : undefined}
         toolbarEnd={<IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />}
-        emptyTitle="Noch keine Einträge"
-        emptyDescription="Dateien einfach hierher ziehen."
+        emptyTitle={search ? 'Keine Treffer' : 'Noch keine Dateien'}
+        emptyDescription={search ? `Nichts gefunden für „${search}“.` : 'Dateien einfach hierher ziehen.'}
         renderCard={(f) => (
           <div {...dragProps(f)}>
             <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[var(--default)] grid place-items-center mb-2">
               {f.previewUrl && f.mimeType.startsWith('image/') ? <img src={f.previewUrl} alt="" className="w-full h-full object-cover" draggable={false} /> : <Thumb f={f} size={40} />}
             </div>
-            {/* R08: Name und Grösse auf einer Zeile */}
             <div className="flex items-center gap-2 text-sm">
               <span className="truncate font-medium flex-1">{f.name}</span>
               <span className="text-xs text-[var(--muted)] whitespace-nowrap">{formatBytes(f.sizeBytes)}</span>

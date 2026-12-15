@@ -1,4 +1,4 @@
-import { decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
+import { type Folder, decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
 import { localListService } from '../shared/localList';
 import {
   Button,
@@ -20,7 +20,8 @@ import {
   useFormat,
   type ColumnDef,
 } from '@cmx/core';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { DRAG_FILES, FolderTree, type FolderOps } from './FolderBar';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
 import { useE2EKey, useE2ETitles, VaultE2EPanel } from './vaultE2E';
@@ -40,6 +41,15 @@ export function VaultPage() {
   const [owner, setOwner] = useState<string>(session.user.id);
   const own = owner === session.user.id;
   const { value, reload } = useLoad<VaultItem[]>(() => api.vault.list(own ? undefined : owner), [api, owner]);
+  // Ordner (15.12.2026): gleicher Ordnerbaum wie bei den Dateien
+  const [folder, setFolder] = useState<string | null>(null);
+  const [folderTick, setFolderTick] = useState(0);
+  const { value: vfolders } = useLoad(() => api.vault.folders.list(own ? undefined : owner), [api, owner, folderTick]);
+  const folders: Folder[] = (vfolders ?? []).map((f) => ({ ...f, area: 'files' as const }));
+  const selectedRef = useRef<string[]>([]);
+  const intoFolder = async (id: string) => {
+    if (folder) await api.vault.folders.move([id], folder);
+  };
   const [note, setNote] = useState<{ id?: string; version?: number; title: string; text: string; e2e?: boolean } | null>(null);
   // Ende-zu-Ende (Entscheid 01.12.2026): nur entsperrt lesbar, Verschlüsselung im Browser
   const e2eKey = useE2EKey();
@@ -75,12 +85,16 @@ export function VaultPage() {
       if (note.e2e) {
         if (!e2eKey) throw new Error('Der Ende-zu-Ende-Tresor ist gesperrt.');
         if (!note.title.trim()) return setNoteErr({ title: 'Titel ist erforderlich.' });
-        await api.vault.saveNote({
+        const saved = await api.vault.saveNote({
           id: note.id,
           expectedVersion: note.version,
           data: { title: await encryptE2EText(e2eKey, note.title.trim(), 'title'), text: await encryptE2EText(e2eKey, note.text, 'text'), e2e: true },
         });
-      } else await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: note.title, text: note.text } });
+        if (!note.id) await intoFolder(saved.id);
+      } else {
+        const saved = await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: note.title, text: note.text } });
+        if (!note.id) await intoFolder(saved.id);
+      }
       notify.success('Gespeichert');
       setNote(null);
       reload();
@@ -116,12 +130,13 @@ export function VaultPage() {
       try {
         if (e2eKey && e2eFiles) {
           const enc = await encryptE2EBytes(e2eKey, new Uint8Array(await f.arrayBuffer()));
-          await api.vault.upload(new File([enc as BlobPart], 'verschluesselt.cmxe2e', { type: 'application/octet-stream' }), undefined, undefined, {
+          const up = await api.vault.upload(new File([enc as BlobPart], 'verschluesselt.cmxe2e', { type: 'application/octet-stream' }), undefined, undefined, {
             e2eTitle: await encryptE2EText(e2eKey, f.name, 'title'),
           });
+          await intoFolder(up.id);
           notify.success('Ende-zu-Ende verschlüsselt gespeichert', f.name);
         } else {
-          await api.vault.upload(f);
+          await intoFolder((await api.vault.upload(f)).id);
           notify.success('Im Tresor gespeichert', f.name);
         }
       } catch (e) {
@@ -136,8 +151,29 @@ export function VaultPage() {
   const latestTitle = useRef(titleOf);
   latestTitle.current = titleOf;
   const rows = useRef<VaultRow[]>([]);
-  rows.current = (value ?? []).map((it) => ({ ...it, label: titleOf(it), createdBy: it.ownerUserId, updatedBy: it.ownerUserId, deletedAt: null, archived: false }));
-  const signature = rows.current.map((r) => `${r.id}:${r.version}:${r.label}`).join('|');
+  rows.current = (value ?? []).filter((it) => !folder || it.folderId === folder).map((it) => ({ ...it, label: titleOf(it), createdBy: it.ownerUserId, updatedBy: it.ownerUserId, deletedAt: null, archived: false }));
+  const signature = `${folder ?? 'all'}|${rows.current.map((r) => `${r.id}:${r.version}:${r.label}:${r.folderId ?? ''}`).join('|')}`;
+  const dragProps = (r: VaultRow) =>
+    writable
+      ? {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            const ids = selectedRef.current.includes(r.id) ? selectedRef.current : [r.id];
+            e.dataTransfer.setData(DRAG_FILES, JSON.stringify(ids));
+            e.dataTransfer.effectAllowed = 'move';
+          },
+        }
+      : {};
+  const folderOps: FolderOps = {
+    save: (f) => api.vault.folders.save(f),
+    remove: (id) => api.vault.folders.remove(id),
+    moveItems: (ids, folderId) => api.vault.folders.move(ids, folderId),
+    write: writable,
+    canDelete: writable,
+    rootLabel: 'Alle Einträge',
+    items: ['Eintrag', 'Einträge'],
+    deleteHint: 'Die Einträge darin bleiben erhalten und landen auf der obersten Ebene.',
+  };
   const service = useMemo(
     () =>
       vaultService(
@@ -157,7 +193,7 @@ export function VaultPage() {
       width: 320,
       primary: true,
       render: (r) => (
-        <span className="inline-flex items-center gap-2 min-w-0">
+        <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(r)}>
           {r.kind === 'note' ? <StickyNote size={16} className="text-[var(--muted)] shrink-0" aria-hidden /> : <FileText size={16} className="text-[var(--muted)] shrink-0" aria-hidden />}
           <span className={`truncate${r.e2e && !e2eKey ? ' italic text-[var(--muted)]' : ''}`}>{r.label}</span>
           {r.e2e ? (
@@ -173,11 +209,34 @@ export function VaultPage() {
     { key: 'updatedAt', label: 'Geändert', width: 170, filter: 'date', render: (r) => fmt.dateTime(r.updatedAt) },
     { key: 'createdAt', label: 'Angelegt', width: 170, filter: 'date', render: (r) => fmt.dateTime(r.createdAt) },
   ];
-  const stateTile: OverviewTileDef = {
-    key: 'state',
-    label: 'Tresorstatus',
+  // Status steht im Untertitel; Verschlüsselung (Hinweis, Tresor-Auswahl, Ende-zu-Ende) als eine eigene Kachel (15.12.2026)
+  const stateText = e2eKey ? 'Ende-zu-Ende-Tresor entsperrt – diese Einträge werden nur auf deinem Gerät entschlüsselt.' : 'Normale Einträge serverseitig verschlüsselt, Ende-zu-Ende-Einträge erst nach dem Entsperren lesbar.';
+  const securityTile: OverviewTileDef = {
+    key: 'security',
+    label: 'Verschlüsselung',
+    hint: 'Mit deinem persönlichen Schlüssel auf dem Server verschlüsselt. Lesen können nur du und Administratoren; jeder Zugriff eines Administrators wird protokolliert.',
     icon: ShieldCheck,
-    render: () => <p className="text-sm">{e2eKey ? 'Entsperrt – Ende-zu-Ende-Einträge werden ausschliesslich auf deinem Gerät entschlüsselt.' : 'Normale Einträge sind serverseitig verschlüsselt; Ende-zu-Ende-Einträge erst nach dem Entsperren lesbar.'}</p>,
+    render: () => (
+      <div className="space-y-3" data-testid="vault-info">
+        {isAdmin || (e2eKey && writable) ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {isAdmin ? (
+              <SelectField
+                searchable
+                label="Tresor von"
+                className="w-60"
+                value={owner}
+                onChange={(v) => v && (setOwner(v), setFolder(null))}
+                options={users.map((u) => ({ value: u.id, label: u.id === session.user.id ? `${u.displayName} (ich)` : u.displayName }))}
+                data-testid="vault-owner"
+              />
+            ) : null}
+            {e2eKey && writable ? <Checkbox label="Dateien Ende-zu-Ende verschlüsseln" checked={e2eFiles} onChange={setE2eFiles} data-testid="vault-e2e-files" /> : null}
+          </div>
+        ) : null}
+        {own ? <VaultE2EPanel bare writable={writable} onChanged={reload} /> : null}
+      </div>
+    ),
   };
 
   return (
@@ -193,7 +252,12 @@ export function VaultPage() {
         onOpen={(r) => void (r.kind === 'note' ? openNote(r) : download(r))}
         onNew={writable ? () => showNote({ title: '', text: '', e2e: !!e2eKey }) : undefined}
         headerBadge={<Lock size={16} aria-hidden />}
-        overview={(defaults) => [stateTile, ...defaults]}
+        overview={(defaults) => [...defaults, securityTile]}
+        subtitle={`Persönliche Notizen und Dateien, verschlüsselt gespeichert. ${stateText}`}
+        asideStart={(ctx) => {
+          selectedRef.current = ctx.selected;
+          return <FolderTree area="files" ops={folderOps} current={folder} onOpen={setFolder} folders={folders} onChanged={() => setFolderTick((x) => x + 1)} onFilesMoved={() => (reload(), setFolderTick((x) => x + 1))} />;
+        }}
         defaultSort={{ field: 'title', direction: 'asc' }}
         reloadKey={`${owner}|${signature}`}
         noDuplicate
@@ -210,31 +274,11 @@ export function VaultPage() {
         emptyTitle="Der Tresor ist leer."
         emptyDescription={writable ? 'Dateien einfach hierher ziehen.' : undefined}
         above={
-          <div className="space-y-4 mb-4">
-            <div className="cmx-card p-4 flex flex-wrap items-center gap-3 text-sm" data-testid="vault-info">
-              <ShieldCheck size={18} className="text-[var(--accent)]" aria-hidden />
-              <p className="flex-1 min-w-60 text-[var(--muted)]">
-                Einträge werden auf dem Server mit deinem persönlichen Schlüssel verschlüsselt. Lesen können nur du und Administratoren; jeder Zugriff eines Administrators wird protokolliert.
-              </p>
-              {e2eKey && writable ? <Checkbox label="Dateien Ende-zu-Ende verschlüsseln" checked={e2eFiles} onChange={setE2eFiles} data-testid="vault-e2e-files" /> : null}
-              {isAdmin ? (
-                <SelectField searchable
-                  aria-label="Tresor von"
-                  className="w-60"
-                  value={owner}
-                  onChange={(v) => v && setOwner(v)}
-                  options={users.map((u) => ({ value: u.id, label: u.id === session.user.id ? `${u.displayName} (ich)` : u.displayName }))}
-                  data-testid="vault-owner"
-                />
-              ) : null}
-            </div>
-            {own ? <VaultE2EPanel writable={writable} onChanged={reload} /> : null}
-            {!own ? (
-              <p role="status" className="text-sm text-[var(--warning)]" data-testid="vault-admin-notice">
-                Admin-Ansicht eines fremden Tresors – nur lesen, dieser Zugriff wird protokolliert.
-              </p>
-            ) : null}
-          </div>
+          !own ? (
+            <p role="status" className="mb-4 text-sm text-[var(--warning)]" data-testid="vault-admin-notice">
+              Admin-Ansicht eines fremden Tresors – nur lesen, dieser Zugriff wird protokolliert.
+            </p>
+          ) : null
         }
         renderCard={(r) => (
           <div className="flex items-start gap-3">
@@ -244,7 +288,7 @@ export function VaultPage() {
             <div className="min-w-0">
               <div className="font-medium truncate">{r.label}</div>
               <div className="text-xs text-[var(--muted)]">
-                {r.kind === 'file' ? formatBytes(r.sizeBytes) : 'Notiz'} · {fmt.date(r.updatedAt.slice(0, 10))}
+                {r.kind === 'file' ? formatBytes(r.sizeBytes) : 'Notiz'} · {fmt.dateTime(r.updatedAt).replace(', ', ' ')}
               </div>
             </div>
           </div>

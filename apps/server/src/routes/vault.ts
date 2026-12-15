@@ -1,4 +1,4 @@
-import { ApiError, E2E_TOKEN_RE, type VaultE2ESetup, type VaultItem, type VaultNote } from '@cmx/contracts';
+import { ApiError, E2E_TOKEN_RE, type VaultE2ESetup, type VaultFolder, type VaultItem, type VaultNote } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,6 +31,7 @@ interface Row {
   created_at: string;
   updated_at: string;
   e2e: boolean;
+  folder_id: string | null;
 }
 
 const MAX_NOTE = 100_000;
@@ -53,6 +54,7 @@ async function toItem(q: Queryable, actor: Actor, r: Row): Promise<VaultItem> {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     e2e: r.e2e,
+    folderId: r.folder_id ?? null,
   };
 }
 
@@ -108,6 +110,80 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
     const rows = (await db.query<Row>('SELECT * FROM vault_item WHERE owner_user_id = $1 AND deleted_at IS NULL', [owner])).rows;
     const items = await Promise.all(rows.map((x) => toItem(db, actor, x)));
     return items.sort((a, b) => a.title.localeCompare(b.title, 'de-CH', { numeric: true }));
+  });
+
+  /* ----------------------------------------------------------------- Ordner (15.12.2026) */
+  const folderList = async (q: Queryable, actor: Actor, owner: string): Promise<VaultFolder[]> => {
+    const k = await keysOf(actor).userKey(q, owner);
+    const rows = (await q.query('SELECT id, parent_id, name_enc FROM vault_folder WHERE owner_user_id = $1', [owner])).rows;
+    return rows
+      .map((x) => ({ id: x.id as string, parentId: (x.parent_id as string | null) ?? null, name: decField(k, 'vault_folder', 'name', x.id as string, x.name_enc as Buffer) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de-CH', { numeric: true }));
+  };
+  const ownFolder = async (q: Queryable, actor: Actor, id: string | null): Promise<void> => {
+    if (id === null) return;
+    if (!UUID_RE.test(id) || !(await q.query('SELECT 1 FROM vault_folder WHERE id = $1 AND owner_user_id = $2', [id, actor.user.id])).rowCount) throw new ApiError('validation', 'Ordner nicht gefunden.');
+  };
+  r.get('/api/v1/vault/folders', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'vault.read');
+    const owner = req.query.get('owner') || actor.user.id;
+    if (!UUID_RE.test(owner)) throw new ApiError('validation', 'Ungültiger Besitzer.');
+    if (owner !== actor.user.id && actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur Admins dürfen fremde Tresore einsehen.');
+    return folderList(db, actor, owner);
+  });
+  r.post('/api/v1/vault/folders', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'vault.write');
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 120) throw new ApiError('validation', 'Ordnername (1–120 Zeichen) ist erforderlich.', [{ field: 'name', message: 'Ordnername (1–120 Zeichen) ist erforderlich.' }]);
+    const parentId = typeof b.parentId === 'string' ? b.parentId : null;
+    const id = typeof b.id === 'string' ? b.id : null;
+    return withTx(db, async (tx) => {
+      await ownFolder(tx, actor, parentId);
+      const k = await keysOf(actor).userKey(tx, actor.user.id);
+      if (id) {
+        await ownFolder(tx, actor, id);
+        // nicht in sich selbst oder einen Unterordner verschieben
+        if (parentId) {
+          const loop = (await tx.query(`WITH RECURSIVE up AS (SELECT id, parent_id FROM vault_folder WHERE id = $1 UNION ALL SELECT f.id, f.parent_id FROM vault_folder f JOIN up ON f.id = up.parent_id) SELECT 1 FROM up WHERE id = $2`, [parentId, id])).rowCount;
+          if (loop) throw new ApiError('validation', 'Ein Ordner kann nicht in sich selbst verschoben werden.');
+        }
+        await tx.query('UPDATE vault_folder SET name_enc = $2, parent_id = $3, version = version + 1, updated_at = now() WHERE id = $1', [id, encField(k, 'vault_folder', 'name', id, (b.name as string).trim()), parentId]);
+        await audit(tx, actor, 'vault', id, 'update', 'Tresor-Ordner geändert');
+        return { id, parentId, name: (b.name as string).trim() } satisfies VaultFolder;
+      }
+      const nid = randomUUID();
+      await tx.query('INSERT INTO vault_folder (id, owner_user_id, parent_id, name_enc) VALUES ($1, $2, $3, $4)', [nid, actor.user.id, parentId, encField(k, 'vault_folder', 'name', nid, (b.name as string).trim())]);
+      await audit(tx, actor, 'vault', nid, 'create', 'Tresor-Ordner angelegt');
+      return { id: nid, parentId, name: (b.name as string).trim() } satisfies VaultFolder;
+    });
+  });
+  r.delete('/api/v1/vault/folders/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'vault.write');
+    const id = req.params.id!;
+    return withTx(db, async (tx) => {
+      await ownFolder(tx, actor, id);
+      // Einträge des Ordners und seiner Unterordner nach oben, dann Ordner (mit Unterordnern) löschen
+      await tx.query(`WITH RECURSIVE sub AS (SELECT id FROM vault_folder WHERE id = $1 UNION ALL SELECT f.id FROM vault_folder f JOIN sub ON f.parent_id = sub.id) UPDATE vault_item SET folder_id = NULL WHERE folder_id IN (SELECT id FROM sub)`, [id]);
+      await tx.query('DELETE FROM vault_folder WHERE id = $1', [id]);
+      await audit(tx, actor, 'vault', id, 'delete', 'Tresor-Ordner gelöscht (Einträge auf oberste Ebene)');
+      return { ok: true };
+    });
+  });
+  r.post('/api/v1/vault/move', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'vault.write');
+    const b = await req.body();
+    if (!isRecord(b) || !Array.isArray(b.ids) || b.ids.length > 500 || b.ids.some((x) => typeof x !== 'string' || !UUID_RE.test(x))) throw new ApiError('validation', 'Einträge erwartet.');
+    const folderId = typeof b.folderId === 'string' ? b.folderId : null;
+    return withTx(db, async (tx) => {
+      await ownFolder(tx, actor, folderId);
+      const n = (await tx.query('UPDATE vault_item SET folder_id = $2 WHERE id = ANY($1::uuid[]) AND owner_user_id = $3 AND deleted_at IS NULL', [b.ids, folderId, actor.user.id])).rowCount ?? 0;
+      await audit(tx, actor, 'vault', folderId ?? actor.user.id, 'update', `${n} Tresoreinträge verschoben`);
+      return { moved: n };
+    });
   });
 
   r.get('/api/v1/vault/notes/:id', async (req): Promise<VaultNote> => {

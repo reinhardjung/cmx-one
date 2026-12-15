@@ -11,7 +11,12 @@ import {
   type RecordMeta,
 } from '@cmx/contracts';
 import {
+  ActionMenu,
   Button,
+  ChevronDown,
+  RotateCcw,
+  Square,
+  type MenuAction,
   Copy,
   DateField,
   Dialog,
@@ -126,7 +131,28 @@ export function MeetingsList() {
         </span>
       ),
     },
-    { key: 'state', label: 'Status', width: 130, render: (m) => <StatusChip tone={MEETING_TONE[m.state]}>{MEETING_STATE_TEXT[m.state]}</StatusChip> },
+    {
+      key: 'state',
+      label: 'Status',
+      width: 130,
+      // Status anklickbar (15.12.2026): läuft → teilnehmen/beenden, beendet → neu starten, geplant → jetzt starten
+      render: (m) => (
+        <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+          <ActionMenu
+            label={`Meeting „${m.title}“: ${MEETING_STATE_TEXT[m.state]}`}
+            actions={stateActions(m)}
+            trigger={
+              <span className="inline-flex items-center gap-1">
+                <StatusChip tone={MEETING_TONE[m.state]}>{MEETING_STATE_TEXT[m.state]}</StatusChip>
+                <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
+              </span>
+            }
+            triggerClassName="inline-flex items-center rounded-lg px-1 py-0.5 hover:bg-[var(--default)] cursor-pointer"
+            testId="meeting-state-menu"
+          />
+        </span>
+      ),
+    },
     { key: 'when', label: 'Zeitpunkt', width: 180, filter: 'date', render: (m) => fmt.dateTime(when(m)) },
     { key: 'contacts', label: 'Teilnehmende', width: 260, render: (m) => m.contactIds.map((id) => names.get(id) ?? '–').join(', ') },
     { key: 'duration', label: 'Dauer', width: 110, filter: 'none', render: (m) => (m.durationMinutes ? `${m.durationMinutes} min` : '') },
@@ -176,7 +202,7 @@ export function MeetingsList() {
       noDuplicate
       noArchive
       permanentDelete
-      extraRowActions={(m) => (m.state !== 'ended' ? [{ key: 'join', label: m.state === 'running' ? 'Beitreten' : 'Jetzt starten', icon: Video, onAction: () => void open(m) }] : [])}
+      extraRowActions={(m) => stateActions(m)}
       emptyTitle="Noch keine Meetings."
       renderCard={(m) => (
         <div className="flex items-start gap-3">
@@ -193,6 +219,34 @@ export function MeetingsList() {
       )}
     />
   );
+  function stateActions(m: Meeting): MenuAction[] {
+    if (m.state === 'running')
+      return [
+        { key: 'join', label: 'Teilnehmen', icon: Video, onAction: () => void open(m) },
+        { key: 'end', label: 'Beenden', icon: Square, danger: true, onAction: () => void end(m) },
+      ];
+    if (m.state === 'ended') return [{ key: 'restart', label: 'Neu starten und teilnehmen', icon: RotateCcw, onAction: () => void restart(m) }];
+    return [{ key: 'join', label: 'Jetzt starten und teilnehmen', icon: Video, onAction: () => void open(m) }];
+  }
+  async function end(m: Meeting) {
+    try {
+      await api.meetings.end(m.id, m.note ?? '', m.version);
+      notify.success('Meeting beendet', m.contactIds.length ? 'Die Dauer ist bei den Teilnehmenden als Tätigkeit erfasst.' : undefined);
+      reload();
+    } catch (e) {
+      notify.error('Meeting nicht beendet', errorMessage(e));
+    }
+  }
+  /** Beendete Konferenz neu starten: gleicher Titel und gleiche Teilnehmende, eigener Eintrag (Dauer bleibt je Sitzung erhalten) */
+  async function restart(m: Meeting) {
+    try {
+      const n = await api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: m.contactIds, note: '', ...(m.articleId ? { articleId: m.articleId } : {}) });
+      await api.meetings.start(n.id);
+      navigate(href('meeting-call', mod, { id: n.id }));
+    } catch (e) {
+      notify.error('Meeting nicht gestartet', errorMessage(e));
+    }
+  }
   async function open(m: Meeting) {
     try {
       if (m.state === 'planned') await api.meetings.start(m.id);

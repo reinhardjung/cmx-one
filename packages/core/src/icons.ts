@@ -160,6 +160,8 @@ export {
   GitMerge,
   Video,
   VideoOff,
+  Volume2,
+  BellRing,
   Wallet,
   Workflow,
   X,

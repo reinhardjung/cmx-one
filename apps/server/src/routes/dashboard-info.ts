@@ -165,7 +165,7 @@ async function forecastFor(place: WeatherPlace): Promise<{ data: Forecast; at: n
 }
 
 /* ------------------------------------------------------------------------------- Postfach */
-const PWD = (uid: string) => ['user_mailbox', 'password', uid] as const;
+export const PWD = (uid: string) => ['user_mailbox', 'password', uid] as const;
 
 function mailboxDto(r: Record<string, unknown> | undefined): MailboxSettings {
   if (!r) return { imapHost: '', imapPort: 993, imapTls: 'imaps', username: '', folder: 'INBOX', webmailUrl: '', passwordConfigured: false, version: 0, configured: false };
@@ -182,7 +182,7 @@ function mailboxDto(r: Record<string, unknown> | undefined): MailboxSettings {
   };
 }
 
-const keysOf = (actor: Actor) => {
+export const keysOf = (actor: Actor) => {
   if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
   return actor.keys;
 };
@@ -191,7 +191,7 @@ const UNREAD_TTL = 60_000;
 const unreadCache = new Map<string, { version: number; at: number; data: UnreadMailbox }>();
 const unreadInflight = new Map<string, Promise<UnreadMailbox>>();
 
-async function openMailbox(db: Db, actor: Actor): Promise<{ ses: ImapSession; row: Record<string, unknown> } | null> {
+export async function openMailbox(db: Db, actor: Actor): Promise<{ ses: ImapSession; row: Record<string, unknown> } | null> {
   const row = (await db.query('SELECT * FROM user_mailbox WHERE user_id = $1', [actor.user.id])).rows[0];
   if (!mailboxDto(row).configured) return null;
   const ring = keysOf(actor);

@@ -15,6 +15,7 @@ import { LookupTablesDialog } from './LookupTablesDialog';
 import { lastLookupType } from '../modules/shared/fields';
 import { MockControlsDialog } from './MockControlsDialog';
 import { Notifications } from './Notifications';
+import { SignalWatcher } from './Signals';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { CmxLogo } from './Logo';
 
@@ -584,6 +585,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           ) : null}
           <Notifications />
+          <SignalWatcher />
           <IconButton icon={resolved === 'dark' ? Sun : Moon} label={resolved === 'dark' ? 'Helles Design' : 'Dunkles Design'} onPress={toggle} data-testid="theme-toggle" />
           <span className="hidden sm:inline-flex">
             <IconButton icon={Table2} label="Nachschlagetabellen" onPress={() => (setLookupType(lastLookupType()), setDialog('lookups'))} data-testid="open-lookups" />

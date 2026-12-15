@@ -10,12 +10,12 @@ export function folderPath(folders: Folder[], id: string | null): Folder[] {
   for (let cur = folders.find((f) => f.id === id); cur && out.length < 50; cur = folders.find((f) => f.id === cur!.parentId)) out.unshift(cur);
   return out;
 }
-const pathLabel = (folders: Folder[], id: string | null) =>
+const pathLabel = (folders: Folder[], id: string | null, root = 'Alle Dateien') =>
   id
     ? folderPath(folders, id)
         .map((x) => x.name)
         .join(' / ')
-    : 'Alle Dateien';
+    : root;
 
 /** Ordner und alle Unterordner (für „nicht in sich selbst verschieben“). */
 function subtree(folders: Folder[], id: string): Set<string> {
@@ -49,10 +49,33 @@ const isInternalDrag = (e: DragEvent) => {
  * anderen Ordner oder über das Menü „Verschieben nach …“ (Tastatur). Dateien aus der Liste lassen sich auf einen
  * Ordner ziehen.
  */
-export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesMoved }: { area: FileArea; current: string | null; onOpen: (id: string | null) => void; folders: Folder[]; onChanged: () => void; onFilesMoved: () => void }) {
+/** Ablage eines Ordnerbaums: Dateien (Standard) oder Tresor (15.12.2026) – gleicher Baum, gleiche Bedienung */
+export interface FolderOps {
+  save(f: { id?: string; name: string; parentId: string | null }): Promise<{ name: string }>;
+  remove(id: string): Promise<void>;
+  moveItems(ids: string[], folderId: string | null): Promise<number>;
+  write: boolean;
+  canDelete: boolean;
+  rootLabel: string;
+  /** Einzahl, Mehrzahl der Einträge („Datei“, „Dateien“) */
+  items: [string, string];
+  /** Löschen auch mit Inhalt (Einträge wandern nach oben) */
+  deleteHint?: string;
+}
+
+export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesMoved, ops: given, embedded }: { area: FileArea; current: string | null; onOpen: (id: string | null) => void; folders: Folder[]; onChanged: () => void; onFilesMoved: () => void; ops?: FolderOps; embedded?: boolean }) {
   const { api } = useApp();
   const can = useCan();
-  const write = can('files.write');
+  const ops: FolderOps = given ?? {
+    save: (f) => api.folders.save({ ...f, area }),
+    remove: (id) => api.folders.remove(id),
+    moveItems: (ids, folderId) => api.files.move(ids, folderId),
+    write: can('files.write'),
+    canDelete: can('files.delete'),
+    rootLabel: 'Alle Dateien',
+    items: ['Datei', 'Dateien'],
+  };
+  const write = ops.write;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ id?: string; parentId: string | null; name: string } | null>(null);
   const [moving, setMoving] = useState<{ folder: Folder; target: string } | null>(null);
@@ -68,7 +91,7 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
   const save = async () => {
     if (!edit?.name.trim()) return;
     try {
-      const f = await api.folders.save({ id: edit.id, name: edit.name.trim(), parentId: edit.id ? (folders.find((x) => x.id === edit.id)?.parentId ?? null) : edit.parentId, area });
+      const f = await ops.save({ id: edit.id, name: edit.name.trim(), parentId: edit.id ? (folders.find((x) => x.id === edit.id)?.parentId ?? null) : edit.parentId });
       if (!edit.id && edit.parentId) setExpanded((o) => new Set([...o, edit.parentId!]));
       setEdit(null);
       onChanged();
@@ -81,18 +104,18 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
     if (parentId === f.parentId) return;
     if (parentId && subtree(folders, f.id).has(parentId)) return notify.error('Ordner nicht verschoben', 'Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner verschoben werden.');
     try {
-      await api.folders.save({ id: f.id, name: f.name, parentId, area });
+      await ops.save({ id: f.id, name: f.name, parentId });
       if (parentId) setExpanded((o) => new Set([...o, parentId]));
       onChanged();
-      notify.success(`Ordner „${f.name}“ verschoben`, `nach „${pathLabel(folders, parentId)}“`);
+      notify.success(`Ordner „${f.name}“ verschoben`, `nach „${pathLabel(folders, parentId, ops.rootLabel)}“`);
     } catch (e) {
       notify.error('Ordner nicht verschoben', errorMessage(e));
     }
   };
   const moveFiles = async (ids: string[], folderId: string | null) => {
     try {
-      const n = await api.files.move(ids, folderId);
-      notify.success(`${n === 1 ? '1 Datei' : `${n} Dateien`} nach „${pathLabel(folders, folderId)}“ verschoben`);
+      const n = await ops.moveItems(ids, folderId);
+      notify.success(`${n === 1 ? `1 ${ops.items[0]}` : `${n} ${ops.items[1]}`} nach „${pathLabel(folders, folderId, ops.rootLabel)}“ verschoben`);
       onFilesMoved();
     } catch (e) {
       notify.error('Verschieben fehlgeschlagen', errorMessage(e));
@@ -192,7 +215,7 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
                     <span className="truncate">{f.name}</span>
                   </button>
                 )}
-                {(write || can('files.delete')) && edit?.id !== f.id ? (
+                {(write || ops.canDelete) && edit?.id !== f.id ? (
                   <ActionMenu
                     label={`Ordner ${f.name}`}
                     triggerClassName="inline-flex size-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--default)] opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
@@ -200,7 +223,7 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
                       { key: 'new', label: 'Neuer Unterordner', icon: FolderPlus, isDisabled: !write, onAction: () => setEdit({ parentId: f.id, name: '' }) },
                       { key: 'rename', label: 'Umbenennen', icon: Pencil, isDisabled: !write, onAction: () => setEdit({ id: f.id, parentId: f.parentId, name: f.name }) },
                       { key: 'move', label: 'Verschieben nach …', icon: FolderInput, isDisabled: !write, onAction: () => setMoving({ folder: f, target: f.parentId ?? 'root' }) },
-                      { key: 'delete', label: 'Löschen (nur leer)', icon: Trash2, danger: true, isDisabled: !can('files.delete'), onAction: () => setConfirm(f) },
+                      { key: 'delete', label: ops.deleteHint ? 'Löschen' : 'Löschen (nur leer)', icon: Trash2, danger: true, isDisabled: !ops.canDelete, onAction: () => setConfirm(f) },
                     ]}
                     testId="folder-menu"
                   />
@@ -225,27 +248,29 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
         { value: 'root', label: 'Oberste Ebene' },
         ...folders
           .filter((f) => !subtree(folders, moving.folder.id).has(f.id))
-          .map((f) => ({ value: f.id, label: pathLabel(folders, f.id) }))
+          .map((f) => ({ value: f.id, label: pathLabel(folders, f.id, ops.rootLabel) }))
           .sort((a, b) => a.label.localeCompare(b.label, 'de-CH')),
       ]
     : [];
   return (
-    <nav className="cmx-card p-2" aria-label="Ordner" data-testid="folder-tree">
+    <nav className={embedded ? '' : 'cmx-card p-2'} aria-label="Ordner" data-testid="folder-tree">
       <div className="flex items-center gap-1 px-1 pb-1">
         <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)] flex-1">Ordner</span>
         {write ? <IconButton icon={FolderPlus} size="sm" label={current ? 'Neuer Ordner hier' : 'Neuer Ordner'} onPress={() => setEdit({ parentId: current, name: '' })} data-testid="folder-new" /> : null}
       </div>
+      {embedded ? null : (
       <div className={row(current === null, !!root['data-drop-over'])} onDragOver={root.onDragOver} onDragLeave={root.onDragLeave} onDrop={root.onDrop}>
         <button type="button" onClick={() => onOpen(null)} aria-current={current === null ? 'true' : undefined} className="flex flex-1 items-center gap-2 min-w-0 text-left py-1.5 pl-1.5" data-testid="folder-root">
           <HardDrive size={16} className="shrink-0" aria-hidden />
-          <span className="truncate">Alle Dateien</span>
+          <span className="truncate">{ops.rootLabel}</span>
         </button>
       </div>
+      )}
       <div role="tree" aria-label="Ordnerbaum">
         {level(null, 0)}
       </div>
       {!folders.length && !edit ? <p className="px-2 py-1 text-xs text-[var(--muted)]">Noch keine Ordner.</p> : null}
-      {write && folders.length ? <p className="px-2 pt-2 text-xs text-[var(--muted)]">Dateien und Ordner lassen sich auf einen Ordner ziehen.</p> : null}
+      {write && folders.length ? <p className="px-2 pt-2 text-xs text-[var(--muted)]">{ops.items[1]} und Ordner lassen sich auf einen Ordner ziehen.</p> : null}
       <Dialog
         open={!!moving}
         onClose={() => setMoving(null)}
@@ -274,14 +299,14 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
       <ConfirmDialog
         open={!!confirm}
         title="Ordner löschen?"
-        message={`Ordner „${confirm?.name ?? ''}“ löschen? Das geht nur, wenn er leer ist.`}
+        message={`Ordner „${confirm?.name ?? ''}“ löschen? ${ops.deleteHint ?? 'Das geht nur, wenn er leer ist.'}`}
         confirmLabel="Löschen"
         onClose={() => setConfirm(null)}
         onConfirm={async () => {
           const f = confirm!;
           setConfirm(null);
           try {
-            await api.folders.remove(f.id);
+            await ops.remove(f.id);
             if (current === f.id) onOpen(f.parentId);
             onChanged();
             notify.success('Ordner gelöscht');

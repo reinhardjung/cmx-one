@@ -36,7 +36,7 @@ export function useE2ETitles(items: VaultItem[] | null | undefined) {
  * Altversion „Tresor mit Ende-zu-Ende-Verschlüsselung“ (Entscheid 01.12.2026): Passphrase nur im Browser.
  * Geht sie verloren, sind die E2E-Inhalte unwiederbringlich verloren – auch für die Administration.
  */
-export function VaultE2EPanel({ writable, onChanged }: { writable: boolean; onChanged: () => void }) {
+export function VaultE2EPanel({ writable, onChanged, bare }: { writable: boolean; onChanged: () => void; bare?: boolean }) {
   const { api } = useApp();
   const key = useE2EKey();
   const [setup, setSetup] = useState<VaultE2ESetup | null | undefined>(undefined);
@@ -94,7 +94,7 @@ export function VaultE2EPanel({ writable, onChanged }: { writable: boolean; onCh
 
   if (setup === undefined) return null;
   return (
-    <div className="cmx-card p-4 mb-4 text-sm space-y-3" data-testid="vault-e2e">
+    <div className={bare ? 'text-sm space-y-3' : 'cmx-card p-4 mb-4 text-sm space-y-3'} data-testid="vault-e2e">
       <div className="flex flex-wrap items-center gap-2">
         <KeyRound size={18} className="text-[var(--accent)]" aria-hidden />
         <span className="font-semibold">Ende-zu-Ende-Verschlüsselung</span>

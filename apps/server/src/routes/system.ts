@@ -35,6 +35,7 @@ import {
   RECEIPT_TYPE_ORDER,
   LIST_VIEWS,
   type ListView,
+  isNotifyEvent, MAX_VIP_MAILS, normalizeVip, NOTIFY_LEVELS, vipMailIssue, type NotifyLevel, type NotifyRule, type VipMail,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -91,7 +92,10 @@ async function loadPreferences(qx: Queryable, userId: string): Promise<UserPrefe
   const tileSizes: Record<string, TileSize> = {};
   for (const r of (await qx.query('SELECT tile_key, size FROM user_tile_size WHERE user_id = $1', [userId])).rows) tileSizes[r.tile_key] = r.size;
   const favoriteLinks = (await qx.query('SELECT id, title, url FROM user_favorite_link WHERE user_id = $1 ORDER BY position', [userId])).rows.map((r) => ({ id: r.id, title: r.title, url: r.url }));
-  return { theme, hiddenModules, hiddenTiles, listColumns, listView, tileSizes, favoriteLinks };
+  const vipMails: VipMail[] = (await qx.query('SELECT address, label FROM user_vip_mail WHERE user_id = $1 ORDER BY position, address', [userId])).rows.map((r) => ({ address: r.address, label: r.label }));
+  const notify: Record<string, NotifyRule> = {};
+  for (const r of (await qx.query('SELECT event, sound, popup FROM user_notify WHERE user_id = $1', [userId])).rows) notify[r.event] = { sound: r.sound, popup: r.popup };
+  return { theme, hiddenModules, hiddenTiles, listColumns, listView, tileSizes, favoriteLinks, vipMails, notify };
 }
 
 const KEY_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
@@ -397,6 +401,31 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           const id = typeof l.id === 'string' && UUID_RE.test(l.id) ? l.id : randomUUID();
           await tx.query('INSERT INTO user_favorite_link (id, user_id, position, title, url) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING', [id, uid, i, (l.title as string).trim(), l.url]);
         }
+      }
+      // Mail-Dashboard: VIP-Absender (je eine Kachel) und Signale je Ereignis (15.12.2026)
+      if (b.vipMails !== undefined) {
+        if (!Array.isArray(b.vipMails) || b.vipMails.length > MAX_VIP_MAILS) throw new ApiError('validation', `Höchstens ${MAX_VIP_MAILS} VIP-Absender.`);
+        const seen = new Set<string>();
+        const list: VipMail[] = [];
+        for (const [i, v] of (b.vipMails as unknown[]).entries()) {
+          if (!isRecord(v)) throw new ApiError('validation', 'Ungültiger VIP-Absender.');
+          const issue = vipMailIssue({ address: v.address, label: v.label ?? '' });
+          if (issue) throw new ApiError('validation', issue, [{ field: `vipMails.${i}`, message: issue }]);
+          const n = normalizeVip({ address: v.address as string, label: (v.label as string | undefined) ?? '' });
+          if (!seen.has(n.address)) (seen.add(n.address), list.push(n));
+        }
+        await tx.query('DELETE FROM user_vip_mail WHERE user_id = $1', [uid]);
+        for (const [i, v] of list.entries()) await tx.query('INSERT INTO user_vip_mail (user_id, address, label, position) VALUES ($1, $2, $3, $4)', [uid, v.address, v.label, i]);
+      }
+      if (b.notify !== undefined) {
+        if (!isRecord(b.notify)) throw new ApiError('validation', 'Ungültige Signale.');
+        const out: [string, NotifyRule][] = [];
+        for (const [k, v] of Object.entries(b.notify)) {
+          if (!isNotifyEvent(k) || !isRecord(v) || !NOTIFY_LEVELS.includes(v.sound as NotifyLevel) || typeof v.popup !== 'boolean') throw new ApiError('validation', 'Ungültiges Signal.');
+          out.push([k, { sound: v.sound as NotifyLevel, popup: v.popup }]);
+        }
+        await tx.query('DELETE FROM user_notify WHERE user_id = $1', [uid]);
+        for (const [k, v] of out) await tx.query('INSERT INTO user_notify (user_id, event, sound, popup) VALUES ($1, $2, $3, $4)', [uid, k, v.sound, v.popup]);
       }
       if (b.listView !== undefined) {
         if (!isRecord(b.listView)) throw new ApiError('validation', 'Ungültige Ansicht.');

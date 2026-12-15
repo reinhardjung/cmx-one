@@ -10,11 +10,12 @@ import type { BackupBrowse, BackupExtract } from './backup';
 import type { DisplayCommand, DisplayCommandResult, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
+import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings } from './geo';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
-import type { AuditEntry, ExportScope, Id, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
+import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
   SigningStatus,
   GrantEntity,
@@ -51,6 +52,7 @@ import type {
   LookupType,
   LookupValue,
   Notification,
+  VaultFolder,
   PaymentTransaction,
   PaymentTransactionInput,
   Project,
@@ -349,6 +351,14 @@ export interface CmxApi {
     /** Datei herunterladen (entschlüsselt) */
     download(id: Id): Promise<Blob>;
     remove(id: Id, expectedVersion?: number): Promise<void>;
+    /** Ordner (15.12.2026): Löschen schiebt die Einträge auf die oberste Ebene */
+    folders: {
+      list(ownerId?: Id): Promise<VaultFolder[]>;
+      save(f: { id?: Id; name: string; parentId: Id | null }): Promise<VaultFolder>;
+      remove(id: Id): Promise<void>;
+      /** Anzahl verschobener Einträge */
+      move(ids: Id[], folderId: Id | null): Promise<number>;
+    };
     /** Ende-zu-Ende-Tresor: nur Salt, Rundenzahl und verpackter Schlüssel (nie Passphrase oder Klartext) */
     e2e: {
       get(): Promise<VaultE2ESetup | null>;
@@ -476,6 +486,8 @@ export interface CmxApi {
   notifications: {
     list(): Promise<Notification[]>;
     markRead(id: Id | 'all'): Promise<void>;
+    /** Signale: seit `since` neu angelegte Tickets (für Ton und Hinweisfenster) */
+    tickets(since: IsoDateTime): Promise<TicketSignal[]>;
   };
   /** Altversion „Kommentare“: eigene bearbeiten/löschen, Administration alle; jede Änderung im Protokoll. */
   comments: {
@@ -522,6 +534,12 @@ export interface CmxApi {
     save(input: MailboxSettingsInput): Promise<MailboxSettings>;
     test(): Promise<{ ok: true; message: string }>;
     unread(refresh?: boolean): Promise<UnreadMailbox>;
+    /** Mail-Dashboard: Kennzahlen, neueste, VIP-Absender (Zwischenspeicher 60 s, `refresh` erzwingt) */
+    overview(refresh?: boolean): Promise<MailOverview>;
+    /** E-Mail-Verlauf mit einer Adresse (Kontakt) */
+    history(address: string): Promise<MailHistory>;
+    /** Passwort des eigenen Postfachs (zum Kopieren für die Webmail-Anmeldung) */
+    password(): Promise<{ address: string; password: string }>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;

@@ -46,3 +46,4 @@ export * from './work';
 export * from './dashboards';
 export * from './integrations';
 export * from './mailbox-address';
+export * from './mail-dashboard';

@@ -37,6 +37,8 @@ services:
       PORT: "3000"
       JMAP_SERVER_URL: https://${CMX_MAIL_HOST:-mail.invalid}
       APP_NAME: CMX Webmail
+      # „Angemeldet bleiben“ (30 Tage, verschlüsseltes Cookie) – sonst fragt das Webmail bei jedem Öffnen (15.12.2026)
+      LOGIN_SHOW_REMEMBER_ME: "true"
       COOKIE_SECURE: "true"
       TRUSTED_PROXY_DEPTH: "1"
       # keine Telemetrie, keine Update-Abfragen, keine Inhalte Dritter

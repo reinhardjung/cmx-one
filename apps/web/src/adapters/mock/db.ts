@@ -6,7 +6,7 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
+import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, VaultFolder, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -125,6 +125,7 @@ export interface DbState {
   counters: { inventory: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
+  vaultFolders?: (VaultFolder & { ownerUserId: string })[];
   /** Ende-zu-Ende-Tresor je Benutzer (nur verpackter Schlüssel) */
   vaultE2E?: Record<string, import('@cmx/contracts').VaultE2ESetup>;
   /** Passwörter der Zugangsdaten (nie Teil des Datensatzes, nur über reveal) */
