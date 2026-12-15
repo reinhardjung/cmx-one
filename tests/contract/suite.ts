@@ -340,6 +340,16 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Dateien: Typfilter mit Mehrfachauswahl (15.12.2026)', () => {
+    it('„dokument,bild“ liefert genau Dokumente und Bilder', async () => {
+      const n = async (kind: string) => (await api.files.list({ page: 1, pageSize: 200, filters: { kind } })).total;
+      const doc = await n('dokument');
+      const img = await n('bild');
+      expect(await n('dokument,bild')).toBe(doc + img);
+      expect(await n('dokument,bild,video')).toBe((await api.files.list({ page: 1, pageSize: 200 })).total);
+    });
+  });
+
   describe('Dateien: Ordner und Verschieben (Altversion CMX Files)', () => {
     it('Ordner anlegen, Unterordner, eindeutige Namen, verschieben, nur leere löschen, keine Kreise', async () => {
       const file = (await api.files.list({ page: 1, pageSize: 50 })).items[0]!;

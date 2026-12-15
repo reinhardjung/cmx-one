@@ -49,8 +49,7 @@ const AREAS: { key: FileArea | null; label: string; icon: LucideIcon }[] = [
 const AREA_LABEL: Record<FileArea, string> = { files: 'Allgemein', images: 'Bilder', videos: 'Videos', projects: 'Projekte', support: 'Support', emails: 'E-Mails', business: 'Business', office: 'Office', dms: 'Allgemein' };
 /** Typ der Datei (Bilder und Videos sind Typen, keine eigenen Bereiche mehr) */
 type Kind = 'dokument' | 'bild' | 'video';
-const KINDS: { key: Kind | null; label: string; icon: LucideIcon }[] = [
-  { key: null, label: 'Alle', icon: Layers },
+const KINDS: { key: Kind; label: string; icon: LucideIcon }[] = [
   { key: 'dokument', label: 'Dokumente', icon: FileText },
   { key: 'bild', label: 'Bilder', icon: Image },
   { key: 'video', label: 'Videos', icon: FileVideo },
@@ -147,7 +146,10 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const lookupLabel = useLookupLabel();
   const start = START[pageKey] ?? { area: null, kind: null };
   const [area, setArea] = useState<FileArea | null>(start.area);
-  const [kind, setKind] = useState<Kind | null>(start.kind);
+  // Typ: Mehrfachauswahl als Symbol-Gruppe (15.12.2026); keiner oder alle gewählt = alle Typen
+  const [kinds, setKinds] = useState<Kind[]>(start.kind ? [start.kind] : []);
+  const toggleKind = (k: Kind) => setKinds((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]));
+  const kindFilter = kinds.length && kinds.length < KINDS.length ? KINDS.filter((t) => kinds.includes(t.key)).map((t) => t.key).join(',') : '';
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -219,7 +221,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
     },
   ];
   const pickRef = useRef<HTMLInputElement>(null);
-  const filters: Record<string, string> = { ...(area ? { area } : {}), ...(folder ? { folder } : {}), ...(kind ? { kind } : {}) };
+  const filters: Record<string, string> = { ...(area ? { area } : {}), ...(folder ? { folder } : {}), ...(kindFilter ? { kind: kindFilter } : {}) };
   return (
     <FileDropArea onFiles={upload} isDisabled={!canUpload}>
       <input
@@ -247,7 +249,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         rowLabel={(f) => f.name}
         baseFilters={Object.keys(filters).length ? filters : undefined}
         search={search}
-        reloadKey={`${k}-${area ?? 'all'}-${folder ?? 'root'}-${kind ?? 'all'}`}
+        reloadKey={`${k}-${area ?? 'all'}-${folder ?? 'root'}-${kindFilter || 'all'}`}
         defaultView={start.kind === 'bild' || start.kind === 'video' ? 'grid' : 'list'}
         overview={() => fileStats(k)}
         headerActions={
@@ -276,27 +278,6 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
             ) : null}
           </>
         }
-        above={
-          <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Dateityp" data-testid="file-kinds">
-            <span className="text-sm text-[var(--muted)] mr-1">Typ</span>
-            {KINDS.map((t) => {
-              const active = kind === t.key;
-              return (
-                <button
-                  key={t.label}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setKind(t.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 h-8 text-sm border transition-colors ${active ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)] border-transparent font-semibold' : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--default)]'}`}
-                  data-testid={`file-kind-${t.key ?? 'all'}`}
-                >
-                  {t.key ? <t.icon size={14} aria-hidden /> : null}
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-        }
         asideStart={(ctx) => {
           selectedRef.current = ctx.selected;
           return (
@@ -310,7 +291,30 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         defaultSort={{ field: 'modifiedAt', direction: 'desc' }}
         // ältere Fassung aus der Liste (noch nicht neu geladen) überschreibt die gerade gespeicherte nicht
         onOpen={(f) => setDetail((d) => (d && d.id === f.id && d.version > f.version ? d : f))}
-        toolbarEnd={<IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />}
+        toolbarEnd={
+          <>
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Dateityp (mehrere wählbar)" data-testid="file-kinds">
+              {KINDS.map((t) => {
+                const on = kinds.includes(t.key);
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={t.label}
+                    title={on ? `${t.label} ausblenden` : `Nur ${t.label} zeigen (mehrere wählbar)`}
+                    onClick={() => toggleKind(t.key)}
+                    className={`grid size-8 place-items-center rounded-full transition-colors ${on ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]'}`}
+                    data-testid={`file-kind-${t.key}`}
+                  >
+                    <t.icon size={16} aria-hidden />
+                  </button>
+                );
+              })}
+            </div>
+            <IconButton icon={Plug} label="WebDAV-Zugang" variant="outline" onPress={() => setDav(true)} data-testid="tb-webdav" />
+          </>
+        }
         emptyTitle={search ? 'Keine Treffer' : 'Noch keine Dateien'}
         emptyDescription={search ? `Nichts gefunden für „${search}“.` : 'Dateien einfach hierher ziehen.'}
         renderCard={(f) => (

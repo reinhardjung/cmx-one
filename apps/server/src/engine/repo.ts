@@ -155,6 +155,11 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
     if (typeof v !== 'string' || !v.trim()) continue;
     const e = exprs[k];
     if (!e) throw new ApiError('validation', `Unbekannter Filter „${k}“.`);
+    if (def.anyOfFilters?.includes(k)) {
+      params.push(v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
+      (orKeys.has(k) ? anyOf : where).push(`lower(coalesce(${e}, '')) = ANY($${params.length}::text[])`);
+      continue;
+    }
     params.push(likeParam(v.trim()));
     (orKeys.has(k) ? anyOf : where).push(`coalesce(${e}, '') ILIKE $${params.length} ESCAPE '\\'`);
   }

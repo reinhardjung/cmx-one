@@ -782,7 +782,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     size: 'lpad(t.size_bytes::text, 15, \'0\')',
     tags: lookupSetLabels('file_tag', 'file_id'),
     folder: `coalesce(t.folder_id::text, 'root')`,
-    // Einheitliche Dateien-Seite (15.12.2026): Typfilter und „ohne Zuordnung“
+    // Einheitliche Dateien-Seite (15.12.2026): Typfilter (Mehrfachauswahl, s. anyOfFilters) und „ohne Zuordnung“
     kind: `(CASE WHEN t.mime_type LIKE 'image/%' THEN 'bild' WHEN t.mime_type LIKE 'video/%' THEN 'video' ELSE 'dokument' END)`,
     linked: `(CASE WHEN EXISTS (SELECT 1 FROM file_link l WHERE l.file_id = t.id) THEN 'ja' ELSE 'nein' END)`,
     modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
@@ -792,6 +792,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     // 6.4 Volltext: erkannter Text der aktuellen Inhaltsversion (OCR/Textextraktion)
     content: `(SELECT ft.content FROM file_text ft WHERE ft.file_id = t.id AND ft.revision = t.revision)`,
   },
+  anyOfFilters: ['kind'],
   searchKeys: ['name', 'correspondent', 'description', 'content'],
   titleExpr: 't.name',
   title: (f) => f.name,

@@ -88,6 +88,8 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
   customFieldsModule?: 'contacts' | 'articles';
   /** Filter-/Sortier-/Suchschlüssel → SQL-Textausdruck über Alias `t`. Skalare Felder sind automatisch enthalten. */
   listExpr?: Record<string, string>;
+  /** Filter mit Mehrfachauswahl: Wert „a,b“ = Ausdruck ist genau a oder b (z. B. Dateityp, 15.12.2026) */
+  anyOfFilters?: string[];
   searchKeys: string[];
   /** SQL-Ausdruck für Titel (Suche, Papierkorb) */
   titleExpr: string;

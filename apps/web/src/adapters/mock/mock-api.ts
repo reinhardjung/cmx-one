@@ -287,6 +287,8 @@ interface ResourceOpts<T extends RecordMeta, I> {
   title: (t: T, db: DbState) => string;
   text?: (t: T, key: string, db: DbState) => string;
   searchKeys: string[];
+  /** wie Backend: Filter mit Mehrfachauswahl („a,b“ = genau a oder b) */
+  anyOfFilters?: string[];
   validate?: (input: I, existing: T | null, db: DbState) => FieldError[];
   prepare?: (input: I, existing: T | null, db: DbState) => Partial<T>;
   /** Folgeänderungen innerhalb derselben Transaktion (z. B. Zuordnungen synchronisieren). */
@@ -716,6 +718,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const anyOf: [string, string][] = [];
         for (const [k, v] of Object.entries(q.filters ?? {})) {
           if (!v?.trim()) continue;
+          if (o.anyOfFilters?.includes(k)) {
+            const set = v.split(',').map((x) => norm(x.trim())).filter(Boolean);
+            items = items.filter((r) => set.includes(text(r, k)));
+            continue;
+          }
           const needle = norm(v.trim());
           if (orKeys.has(k)) anyOf.push([k, needle]);
           else items = items.filter((r) => text(r, k).includes(needle));
@@ -1161,6 +1168,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
 
   const files = resource<FileRecord, Omit<FileRecord, keyof RecordMeta>>({
     entity: 'file',
+    anyOfFilters: ['kind'],
     coll: 'files',
     module: 'files',
     title: (f) => f.name,
