@@ -363,10 +363,12 @@ export function ArticleEditor({ id }: { id: string }) {
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
           <SectionCard title="Stammdaten" icon={Database}>
-            {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz */}
+            {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz.
+                15.12.2026: Beschriftung „Art“ ausnahmsweise links auf derselben Zeile. */}
             <div className="space-y-3">
               <RadioGroup
                 label="Art"
+                inlineLabel
                 value={d.kind}
                 onChange={(v) => set({ kind: v })}
                 isDisabled={ro}

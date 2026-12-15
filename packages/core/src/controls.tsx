@@ -475,11 +475,13 @@ export interface RadioGroupProps<V extends string> {
   orientation?: 'horizontal' | 'vertical';
   className?: string;
   isDisabled?: boolean;
+  /** Beschriftung links auf derselben Zeile statt darüber (z. B. Art im Artikel, 15.12.2026) */
+  inlineLabel?: boolean;
 }
 
-export function RadioGroup<V extends string>({ label, value, onChange, options, orientation = 'horizontal', className, isDisabled }: RadioGroupProps<V>) {
+export function RadioGroup<V extends string>({ label, value, onChange, options, orientation = 'horizontal', className, isDisabled, inlineLabel }: RadioGroupProps<V>) {
   return (
-    <HRadioGroup value={value} onChange={(v) => onChange(v as V)} orientation={orientation} className={cx('flex flex-col gap-2', className)} isDisabled={isDisabled}>
+    <HRadioGroup value={value} onChange={(v) => onChange(v as V)} orientation={orientation} className={cx(inlineLabel ? 'flex flex-row flex-wrap items-center gap-x-6 gap-y-2' : 'flex flex-col gap-2', className)} isDisabled={isDisabled}>
       <Label className="cmx-label mb-0">{label}</Label>
       <div className={cx('flex gap-x-4 gap-y-2', orientation === 'horizontal' ? 'flex-row flex-wrap' : 'flex-col')}>
         {options.map((o) => (
