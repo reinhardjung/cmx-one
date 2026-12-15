@@ -97,6 +97,8 @@ export interface DataTableProps<T> {
   deleteDisabled?: boolean;
   /** Spalten per Drag & Drop am Spaltenkopf umordnen (14.12.2026); neue Reihenfolge inkl. ausgeblendeter Spalten */
   onColumnStateChange?: (s: ColumnState[]) => void;
+  /** Spalten nur verschiebbar, solange das Schloss oben offen ist (15.12.2026); Standard: verschiebbar */
+  columnsMovable?: boolean;
 }
 
 export function DataTable<T>({
@@ -126,10 +128,12 @@ export function DataTable<T>({
   deleteSelectedLabel,
   deleteDisabled,
   onColumnStateChange,
+  columnsMovable = true,
 }: DataTableProps<T>) {
   const narrow = useIsNarrow();
   // Spalten verschieben: Kopf anfassen, ziehen; während des Ziehens feine Trennlinien, Ziel als farbige Linie
   const [dragCol, setDragCol] = useState<string | null>(null);
+  const canMoveCols = !!onColumnStateChange && columnsMovable;
   const [dropAt, setDropAt] = useState<{ key: string; after: boolean } | null>(null);
   const moveColumn = (from: string, to: string, after: boolean) => {
     if (!onColumnStateChange || from === to) return;
@@ -221,10 +225,11 @@ export function DataTable<T>({
                     }}
                   >
                     <span
-                      draggable={!!onColumnStateChange}
-                      className={onColumnStateChange ? 'inline-block cursor-grab active:cursor-grabbing' : 'inline-block'}
-                      title={onColumnStateChange ? 'Spalte ziehen, um sie zu verschieben' : undefined}
+                      draggable={canMoveCols}
+                      className={canMoveCols ? 'inline-block cursor-grab active:cursor-grabbing' : 'inline-block'}
+                      title={canMoveCols ? 'Spalte ziehen, um sie zu verschieben' : undefined}
                       onDragStart={(e) => {
+                        if (!canMoveCols) return e.preventDefault();
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData('application/x-cmx-column', def.key);
                         setDragCol(def.key);

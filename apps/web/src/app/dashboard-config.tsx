@@ -281,10 +281,11 @@ export function useTileDrag(full: string) {
   };
 }
 
-/** Schloss im Kopf einer Listenseite – nur sichtbar, solange darüber Übersichtskacheln stehen. */
-export function OverviewLockButton() {
+/** Schloss im Kopf einer Seite – nur sichtbar, solange darüber Übersichtskacheln stehen; `always` = immer
+ *  (Listen: offen = Kacheln und Spalten verschiebbar, 15.12.2026). */
+export function OverviewLockButton({ always }: { always?: boolean } = {}) {
   const { strips } = useDashboardConfig();
-  return strips > 0 ? <DashboardLockButton /> : null;
+  return always || strips > 0 ? <DashboardLockButton /> : null;
 }
 
 /** Kachel mit × oben rechts (Original: DashboardTile). `transient` = Datensatz-Karte, meldet sich beim Verlassen ab. */

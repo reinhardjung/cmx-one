@@ -37,7 +37,7 @@ import { PAGE_TEXT } from '../../app/nav';
 import { useRoute } from '../../app/router';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
 import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
-import { OverviewLockButton } from '../../app/dashboard-config';
+import { OverviewLockButton, useDashboardConfig } from '../../app/dashboard-config';
 import { InlineChoice } from './InlineChoice';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
@@ -306,6 +306,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     }
   }
 
+  // Spalten nur bei offenem Schloss verschieben (15.12.2026)
+  const layoutUnlocked = useDashboardConfig().editing;
   const overviewOn = p.overview !== false && !p.hideHeader && !p.headerIcon;
   const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
   const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
@@ -395,7 +397,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
 
   return (
     <div data-testid={`page-${p.pageKey}`}>
-      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write && !p.addActions?.length ? p.onNew : undefined} addActions={write ? p.addActions : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton /></>} />}
+      {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write && !p.addActions?.length ? p.onNew : undefined} addActions={write ? p.addActions : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton always /></>} />}
       {overview.view}
       {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
@@ -414,6 +416,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         columns={columns}
         columnState={columnState}
         onColumnStateChange={(s) => void updatePrefs({ listColumns: { ...prefs.listColumns, [p.listKey]: s } })}
+        columnsMovable={layoutUnlocked}
         rows={data.items}
         total={data.total}
         rowKey={(r) => r.id}
