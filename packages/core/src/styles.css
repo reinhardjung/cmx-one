@@ -265,6 +265,8 @@
      dann lässt sich eine breite Tabelle mit der Maus nicht seitlich verschieben. Gilt für alle DataTables. */
   .cmx-table-scroll {
     overflow-x: auto;
+    /* Am Rand der Tabelle nicht an die Seite weiterreichen (Shift+Mausrad, Trackpad) – nur die Tabelle scrollt */
+    overscroll-behavior-x: contain;
     scrollbar-width: auto;
     scrollbar-color: color-mix(in oklab, var(--muted) 45%, transparent) transparent;
   }

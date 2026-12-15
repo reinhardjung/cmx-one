@@ -625,7 +625,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Inhalt + Footer */}
       <div className="min-h-0 min-w-0 flex flex-col col-span-full lg:col-span-1">
-        <main id="main" tabIndex={-1} className="relative flex-1 min-h-0 overflow-y-auto px-4 md:px-6 py-5 md:py-6 outline-none" data-testid="main">
+        <main id="main" tabIndex={-1} className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 md:px-6 py-5 md:py-6 outline-none" data-testid="main">
           {children}
         </main>
         <footer className="h-11 shrink-0 flex items-center justify-between gap-2 px-3 md:px-6 border-t border-[var(--border)] bg-[var(--cmx-chrome)]">
