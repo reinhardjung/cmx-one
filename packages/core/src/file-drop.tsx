@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Button } from './controls';
-import { FileText, Upload, X } from './icons';
+import { ActionMenu } from './feedback';
+import { FileText, Link as LinkIcon, Upload, X } from './icons';
 import { cx } from './util';
 
 export interface UploadItem {
@@ -25,6 +26,7 @@ export function FileDrop({
   isDisabled,
   compact,
   children,
+  onLinkExisting,
 }: {
   onFiles: (files: File[]) => void;
   accept?: string;
@@ -35,6 +37,8 @@ export function FileDrop({
   isDisabled?: boolean;
   compact?: boolean;
   children?: ReactNode;
+  /** Gesetzt: „Datei auswählen“ fragt „Neue Datei hochladen“ oder „Vorhandene verknüpfen“ (15.12.2026) */
+  onLinkExisting?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -68,9 +72,22 @@ export function FileDrop({
             <p className="text-xs text-[var(--muted)] mb-3">{hint}</p>
           </>
         )}
-        <Button size="sm" onPress={() => inputRef.current?.click()} isDisabled={isDisabled}>
-          Datei auswählen
-        </Button>
+        {onLinkExisting ? (
+          <ActionMenu
+            label="Datei auswählen"
+            trigger={<span>Datei auswählen</span>}
+            triggerClassName="inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--default)] cursor-pointer"
+            testId="file-choose"
+            actions={[
+              { key: 'upload', label: 'Neue Datei hochladen', icon: Upload, isDisabled, onAction: () => inputRef.current?.click() },
+              { key: 'link', label: 'Vorhandene verknüpfen', icon: LinkIcon, onAction: onLinkExisting },
+            ]}
+          />
+        ) : (
+          <Button size="sm" onPress={() => inputRef.current?.click()} isDisabled={isDisabled}>
+            Datei auswählen
+          </Button>
+        )}
         <input
           ref={inputRef}
           type="file"

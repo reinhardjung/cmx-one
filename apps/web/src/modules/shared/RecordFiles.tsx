@@ -1,5 +1,5 @@
 import type { FileArea, FileRecord } from '@cmx/contracts';
-import { FileDrop, FileText, formatBytes, IconButton, SectionCard, X, type UploadItem, Link as Link2Icon } from '@cmx/core';
+import { FileDrop, FileText, formatBytes, IconButton, SectionCard, X, type UploadItem } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -49,6 +49,8 @@ export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateie
   }, [api, fileIds]);
   const { uploads, start, cancel } = useUploads((f) => onChange([...fileIds, f.id]), { links: link ? [link] : [] });
   const canUpload = can('files.write') && !disabled;
+  const canLink = !disabled && can('files.read');
+  const [linking, setLinking] = useState(false);
   return (
     <SectionCard title={title} icon={FileText}>
       {files.length ? (
@@ -64,24 +66,23 @@ export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateie
           ))}
         </ul>
       ) : null}
-      <FileDrop onFiles={start} uploads={uploads} onCancel={cancel} isDisabled={!canUpload} compact hint="PDF, PNG, JPG, CSV oder XML hier ablegen" />
-      {!disabled && can('files.read') ? <LinkExistingFile exclude={fileIds} onPick={(id) => onChange([...fileIds, id])} /> : null}
+      {/* „Datei auswählen“ fragt: neue hochladen oder vorhandene verknüpfen (15.12.2026) – kein eigener Link mehr */}
+      <FileDrop onFiles={start} uploads={uploads} onCancel={cancel} isDisabled={!canUpload} compact hint="PDF, PNG, JPG, CSV oder XML hier ablegen" onLinkExisting={canLink ? () => setLinking(true) : undefined} />
+      {canLink && linking ? <LinkExistingFile exclude={fileIds} onPick={(id) => onChange([...fileIds, id])} onClose={() => setLinking(false)} /> : null}
     </SectionCard>
   );
 }
 
-/** Altversion: vorhandene Datei aus CMX Files verknüpfen (Suche nach Name). */
-function LinkExistingFile({ exclude, onPick }: { exclude: string[]; onPick: (id: string) => void }) {
+/** Altversion: vorhandene Datei aus CMX Files verknüpfen (Suche nach Name); geöffnet über „Datei auswählen“. */
+function LinkExistingFile({ exclude, onPick, onClose }: { exclude: string[]; onPick: (id: string) => void; onClose: () => void }) {
   const { api } = useApp();
-  const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<FileRecord[]>([]);
   // Pfeiltasten wählen einen Treffer, Enter verknüpft ihn (15.12.2026)
   const [active, setActive] = useState(0);
   useEffect(() => setActive(0), [hits]);
-  const pick = (f: FileRecord) => (onPick(f.id), setOpen(false), setQ(''));
+  const pick = (f: FileRecord) => (onPick(f.id), onClose(), setQ(''));
   useEffect(() => {
-    if (!open) return;
     let alive = true;
     const t = setTimeout(() => {
       api.files.list({ page: 1, pageSize: 20, search: q.trim() || undefined, sort: { field: 'modifiedAt', direction: 'desc' } }).then(
@@ -93,19 +94,13 @@ function LinkExistingFile({ exclude, onPick }: { exclude: string[]; onPick: (id:
       alive = false;
       clearTimeout(t);
     };
-  }, [api, open, q, exclude]);
-  if (!open)
-    return (
-      <button type="button" className="mt-2 inline-flex items-center gap-1.5 text-sm text-[var(--accent)]" onClick={() => setOpen(true)} data-testid="link-file-open">
-        <Link2Icon size={14} aria-hidden /> Vorhandene Datei verknüpfen
-      </button>
-    );
+  }, [api, q, exclude]);
   return (
     <div className="mt-2 space-y-1" data-testid="link-file">
       <input className="cmx-field h-9 min-h-9 w-full" placeholder="Datei suchen …" aria-label="Datei suchen" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.stopPropagation();
-            setOpen(false);
+            onClose();
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             if (hits.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
@@ -135,7 +130,7 @@ function LinkExistingFile({ exclude, onPick }: { exclude: string[]; onPick: (id:
         ))}
         {!hits.length ? <li className="px-2.5 py-1.5 text-sm text-[var(--muted)]">Keine passende Datei.</li> : null}
       </ul>
-      <button type="button" className="text-xs text-[var(--muted)]" onClick={() => setOpen(false)}>
+      <button type="button" className="text-xs text-[var(--muted)]" onClick={() => onClose()}>
         Schliessen
       </button>
     </div>
