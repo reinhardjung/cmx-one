@@ -209,8 +209,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     sort: query.sort,
     filters: { ...dataFilters, ...(p.baseFilters ?? {}) },
     ...(p.search?.trim() ? { search: p.search.trim() } : {}),
-    // ohne Archiv (z. B. Artikel, 15.12.2026): früher archivierte Einträge bleiben sichtbar
-    ...(p.noArchive ? { includeArchived: true } : stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
+    ...(stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),
   };
   const columns: ColumnDef<T>[] = useMemo(

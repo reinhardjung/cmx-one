@@ -132,8 +132,6 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       service={api.articles}
       columns={columns}
       rowLabel={(a) => a.title}
-      // Artikel ohne Bestand/Archiv (Entscheid 15.12.2026): keine Spalte „Bestand“, kein „Archivieren“
-      noArchive
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
