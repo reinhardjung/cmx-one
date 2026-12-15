@@ -1,6 +1,6 @@
 import type { SystemDataImportResult, SystemDataSummary } from '@cmx/contracts';
-import { AlertTriangle, Button, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, Trash2, Upload } from '@cmx/core';
-import { useRef, useState } from 'react';
+import { AlertTriangle, Button, cx, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, Trash2, Upload } from '@cmx/core';
+import { useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
@@ -12,6 +12,8 @@ import { KpiTiles } from '../shared/ModuleOverview';
  * und Demo-Daten auf derselben Installation. Benutzer, Rechte, Einstellungen und Tresore bleiben immer erhalten.
  */
 const CONFIRM = 'ALLES LÖSCHEN';
+const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+const isZip = (f: File) => /\.zip$/i.test(f.name) || f.type === 'application/zip' || f.type === 'application/x-zip-compressed';
 
 export function SystemDataPage() {
   const { api } = useApp();
@@ -23,6 +25,17 @@ export function SystemDataPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [last, setLast] = useState<SystemDataImportResult | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+
+  /** Auswahl oder Ablage auf der Import-Kachel: nur ZIP-Dateien, danach Rückfrage Ersetzen/Ergänzen */
+  const choose = (f: File | undefined) => {
+    if (!f) return;
+    if (!isZip(f)) {
+      notify.error('Keine ZIP-Datei', `${f.name} kann nicht importiert werden. Bitte eine ZIP-Datei aus dem Export verwenden.`);
+      return;
+    }
+    setPending(f);
+  };
 
   const exportZip = async () => {
     setBusy('export');
@@ -99,8 +112,27 @@ export function SystemDataPage() {
             ZIP herunterladen
           </Button>
         </SectionCard>
-        <SectionCard title="Importieren" icon={Upload}>
-          <p className="text-sm text-[var(--muted)]">Spielt eine ZIP-Datei aus diesem Bereich ein. Vor dem Import wirst Du gefragt, ob alles ersetzt oder nur ergänzt werden soll.</p>
+        <div
+          data-testid="sysdata-import-drop"
+          data-drop-over={over || undefined}
+          onDragOver={(e) => {
+            if (busy || !hasFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            setOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+          }}
+          onDrop={(e) => {
+            if (busy || !hasFiles(e)) return;
+            e.preventDefault();
+            setOver(false);
+            choose(e.dataTransfer.files?.[0]);
+          }}
+        >
+        <SectionCard title="Importieren" icon={Upload} className={cx('h-full transition-shadow', over && 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]')}>
+          <p className="text-sm text-[var(--muted)]">Spielt eine ZIP-Datei aus diesem Bereich ein – auswählen oder einfach auf diese Kachel ziehen. Vor dem Import wirst Du gefragt, ob alles ersetzt oder nur ergänzt werden soll.</p>
           <input
             ref={input}
             type="file"
@@ -109,7 +141,7 @@ export function SystemDataPage() {
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
-              if (f) setPending(f);
+              choose(f);
             }}
             data-testid="sysdata-file"
           />
@@ -123,6 +155,7 @@ export function SystemDataPage() {
             </p>
           ) : null}
         </SectionCard>
+        </div>
         <SectionCard title="Alle Daten löschen" icon={Trash2}>
           <p className="text-sm text-[var(--muted)]">Entfernt alle Arbeitsdaten (Kontakte, Belege, Projekte, Server, Dateien …). Benutzer, Rechte, Einstellungen und Tresore bleiben. Vorher exportieren!</p>
           <Button className="mt-4" variant="danger-soft" icon={Trash2} onPress={() => setAskDelete(true)} isDisabled={!!busy} data-testid="sysdata-delete">
