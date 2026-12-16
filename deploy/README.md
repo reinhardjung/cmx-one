@@ -324,6 +324,16 @@ automatisch zurück). Ohne die Variablen unten wird der Schritt übersprungen. E
 Neue Version live stellen: `npm run release X.Y.Z` – den Rest erledigt die Pipeline. Ist ein Test rot, wird weder
 gebaut noch umgestellt.
 
+## Live stellen ohne Pipeline
+
+Wenn die GitLab-Pipeline nicht laufen kann (z. B. keine CI-Minuten): Version taggen und pushen (`vX.Y.Z`, package.json
+mit derselben Version), dann auf dem Server:
+
+    cd /opt/cmx-one && sudo deploy/cmx.sh release X.Y.Z
+
+Holt den Stand vX.Y.Z von GitLab, baut die Abbilder auf dem Server und ruft `update` auf (Sicherung, Umstellung,
+bei Fehlern zurück). Die Tests der Pipeline laufen dabei nicht – nur Stände freigeben, deren Pipeline auf main grün war.
+
 ## Aktualisieren
 
 Release-Betrieb:

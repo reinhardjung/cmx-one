@@ -5,6 +5,7 @@
 #                     im Release-Betrieb (CMX_REGISTRY + CMX_VERSION) fertige Abbilder laden statt bauen
 #   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
 #                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
+#   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitLab holen, Abbilder hier bauen, dann update
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
 #   doctor            Installation prüfen (DNS, HTTPS, Container, Dienste) mit konkreten Hinweisen, ändert nichts
@@ -159,6 +160,30 @@ need_env() {
 }
 
 case "${1:-}" in
+  release)
+    load_env
+    release_mode || { echo "release nur im Release-Betrieb (CMX_REGISTRY und CMX_VERSION in deploy/.env)." >&2; exit 1; }
+    new="${2:?Version angeben, z. B.: deploy/cmx.sh release 1.2.0}"; new="${new#v}"
+    [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Version: $new" >&2; exit 1; }
+    src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
+    echo "Stand v$new holen …"
+    git clone -q --depth 1 --branch "v$new" "${CMX_GIT_URL:-https://gitlab.com/cmx-one/base.git}" "$src" 2>/dev/null \
+      || { echo "Tag v$new nicht gefunden – abgebrochen, nichts verändert." >&2; exit 1; }
+    pv="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$src/package.json")"
+    [[ "$pv" == "$new" ]] || { echo "package.json hat Version $pv, nicht $new – abgebrochen." >&2; exit 1; }
+    imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
+    for t in "${imgs[@]}"; do
+      echo "Abbild $t bauen …"
+      docker build -q --target "$t" -f "$src/deploy/Dockerfile" -t "${CMX_REGISTRY}$t:$new" "$src" >/dev/null \
+        || { echo "Bauen von $t fehlgeschlagen – abgebrochen, nichts verändert." >&2; exit 1; }
+    done
+    # Betriebsskript der neuen Version übernehmen – nur wenn es selbst schon „release“ kennt (ältere Tags nicht)
+    if grep -q '^  release)' "$src/deploy/cmx.sh"; then
+      cp "$src/deploy/cmx.sh" "$PWD/cmx.sh.next" && chmod +x "$PWD/cmx.sh.next" && mv "$PWD/cmx.sh.next" "$PWD/cmx.sh"
+    fi
+    rm -rf "$src"; trap - EXIT
+    exec bash "$PWD/cmx.sh" update "$new"
+    ;;
   init)
     umask 077
     mkdir -p secrets
