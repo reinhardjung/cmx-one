@@ -243,7 +243,8 @@ case "${1:-}" in
     # 1. Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
     imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
     echo "1/4 Abbilder von Version $new laden …"
-    for i in "${imgs[@]}"; do docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
+    # Lokal gebaute Abbilder (deploy/cmx.sh build, ohne Pipeline) werden direkt verwendet
+    for i in "${imgs[@]}"; do docker image inspect "${CMX_REGISTRY}$i:$new" >/dev/null 2>&1 || docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
     # 2. Sicherung des laufenden Stands (inkl. Export der Zusatzdienste, dauert einige Minuten)
     echo "2/4 Sicherung von Version $old (einige Minuten) …"
     bak="$(bash "$PWD/cmx.sh" backup | sed -n 's/^Sicherung: \(.*\) (.*)$/\1/p')"
