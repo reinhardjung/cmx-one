@@ -13,7 +13,7 @@ Prüfungen passend zur Änderung wählen, nicht pauschal alles. Im Abschlussberi
 - **Nur Oberfläche** (Texte, Layout, Farben, Abstände, Komponenten ohne Logik): `npm run typecheck` und die E2E-Tests der betroffenen Ansicht (`npx playwright test -g "<Modul oder Ansicht>"`). Scheitern visuelle Referenzen (`tests/e2e/visual.spec.ts`) wegen der gewollten Änderung: **nicht anpassen oder „reparieren“**, sondern die betroffenen Bilder melden und auf Freigabe warten; erst danach Referenzen neu erzeugen (`--update-snapshots`, nur für diese Tests).
 - **Frontend-Logik** (Zustände, Formulare, Validierung, Adapter): `npm run typecheck`, `npm test` und die E2E-Tests des Moduls.
 - **Backend, Datenbank, Migrationen, Rechte, Anmeldung, Tresor, Integrationen**: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run check:contracts` und die E2E-Tests des Moduls gegen das Backend.
-- **Betrieb** (`deploy/`, `.gitlab-ci.yml`): Syntaxprüfung (`bash -n`, YAML) und ein Probelauf des betroffenen Befehls; keine App-Testsuiten.
+- **Betrieb** (`deploy/`, `.github/workflows/`): Syntaxprüfung (`bash -n`, YAML) und ein Probelauf des betroffenen Befehls; keine App-Testsuiten.
 - **Volle Suite** (alle obigen inkl. `test:e2e`, `test:e2e:backend`, `test:e2e:oidc`) nur auf ausdrückliche Anweisung oder vor einem Release-Tag `vX.Y.Z`. Die vollständigen E2E- und Server-Suiten nie gleichzeitig starten.
 - **Fehlschläge:** Nach höchstens zwei erfolglosen Behebungsversuchen am selben Test stoppen und berichten (Test, Fehlermeldung, Vermutung), statt weiter zu probieren. Fehlschläge in Bereichen, die der Auftrag nicht berührt, nur melden, nicht beheben.
 

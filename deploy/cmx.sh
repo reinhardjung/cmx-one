@@ -5,7 +5,7 @@
 #                     im Release-Betrieb (CMX_REGISTRY + CMX_VERSION) fertige Abbilder laden statt bauen
 #   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
 #                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
-#   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitLab holen, Abbilder hier bauen, dann update
+#   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitHub holen, Abbilder hier bauen, dann update
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
 #   doctor            Installation prüfen (DNS, HTTPS, Container, Dienste) mit konkreten Hinweisen, ändert nichts
@@ -78,7 +78,7 @@ version() {
   git rev-parse --short HEAD 2>/dev/null || cat ../VERSION 2>/dev/null || echo latest
 }
 
-# Release-Betrieb: fertige Abbilder aus der Registry (CMX_REGISTRY, z. B. registry.gitlab.com/cmx-one/base/)
+# Release-Betrieb: fertige Abbilder aus der Registry (CMX_REGISTRY, z. B. ghcr.io/reinhardjung/cmx-one/)
 release_mode() { [[ -n "${CMX_REGISTRY:-}" ]]; }
 
 # Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
@@ -87,7 +87,7 @@ set_env() {
   else printf '%s=%s\n' "$1" "$2" >> .env; fi
 }
 
-# Betriebsdateien (deploy/) auf den Stand von Version $1 bringen: mit git per Tag, sonst Archiv aus GitLab.
+# Betriebsdateien (deploy/) auf den Stand von Version $1 bringen: mit git per Tag, sonst Archiv von GitHub.
 # deploy/.env, deploy/secrets und deploy/backups sind nicht im Repository und bleiben unberührt.
 fetch_deploy() {
   local tag="v$1"
@@ -95,9 +95,9 @@ fetch_deploy() {
     git -C .. fetch --quiet --tags origin || { echo "git fetch fehlgeschlagen." >&2; return 1; }
     git -C .. -c advice.detachedHead=false checkout --quiet "$tag" || { echo "git checkout $tag fehlgeschlagen." >&2; return 1; }
   else
-    local api="${CMX_RELEASE_API:-https://gitlab.com/api/v4/projects/cmx-one%2Fbase}"
+    local arc="${CMX_RELEASE_ARCHIVE:-https://codeload.github.com/reinhardjung/cmx-one/tar.gz/refs/tags}/$tag"
     local tmp src; tmp="$(mktemp -d)"
-    curl -fsSL "$api/repository/archive.tar.gz?sha=$tag&path=deploy" | tar -xz -C "$tmp" \
+    curl -fsSL "$arc" | tar -xz -C "$tmp" --wildcards '*/deploy/*' \
       || { rm -rf "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
     src="$(find "$tmp" -mindepth 1 -maxdepth 3 -type d -name deploy | head -1)"
     [[ -n "$src" && -f "$src/cmx.sh" ]] || { rm -rf "$tmp"; echo "Archiv für $tag unvollständig." >&2; return 1; }
@@ -109,7 +109,7 @@ fetch_deploy() {
     rm -rf "$tmp"
     # Branding für Pocket ID (Logo, Anmeldebild, Standard-Avatar) passend zur Version
     tmp="$(mktemp -d)"
-    if curl -fsSL "$api/repository/archive.tar.gz?sha=$tag&path=assets/branding" | tar -xz -C "$tmp" 2>/dev/null; then
+    if curl -fsSL "$arc" | tar -xz -C "$tmp" --wildcards '*/assets/branding/*' 2>/dev/null; then
       src="$(find "$tmp" -mindepth 1 -maxdepth 4 -type d -path '*/assets/branding' | head -1)"
       if [[ -n "$src" ]]; then mkdir -p ../assets/branding && cp -R "$src/." ../assets/branding/; fi
     fi
@@ -169,7 +169,7 @@ case "${1:-}" in
     [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Version: $new" >&2; exit 1; }
     src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
     echo "Stand v$new holen …"
-    git clone -q --depth 1 --branch "v$new" "${CMX_GIT_URL:-https://gitlab.com/cmx-one/base.git}" "$src" 2>/dev/null \
+    git clone -q --depth 1 --branch "v$new" "${CMX_GIT_URL:-https://github.com/reinhardjung/cmx-one.git}" "$src" 2>/dev/null \
       || { echo "Tag v$new nicht gefunden – abgebrochen, nichts verändert." >&2; exit 1; }
     pv="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$src/package.json")"
     [[ "$pv" == "$new" ]] || { echo "package.json hat Version $pv, nicht $new – abgebrochen." >&2; exit 1; }

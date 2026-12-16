@@ -1,0 +1,115 @@
+# CMX One – Tests (GitHub Actions). Laufen bei jedem Push auf main, in Pull Requests und vor jedem Release
+# (release.yml ruft diesen Ablauf auf). Öffentliches Repository: Actions-Minuten sind kostenlos.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run check:contracts
+      - run: npm test
+
+  server-tests:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cmx
+          POSTGRES_DB: cmx_dev
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U cmx" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CMX_TEST_PG_URL: postgres://cmx@postgres:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('package-lock.json') }}
+      # einige Server-Tests erzeugen Testzertifikate mit openssl (fehlt im slim-Abbild)
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run test:server
+
+  # Klicktests im Browser. Abbild passend zu @playwright/test 1.65.1 (Browser vorinstalliert).
+  # Visuelle Referenzbilder entstehen auf macOS und weichen unter Linux ab → hier ausgelassen (CMX_SKIP_VISUAL).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    env:
+      CMX_SKIP_VISUAL: "1"
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npx playwright test --workers=2
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-test-results
+          path: test-results/
+          retention-days: 7
+
+  e2e-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cmx
+          POSTGRES_DB: cmx_dev
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U cmx" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CMX_TEST_PG_URL: postgres://cmx@postgres:5432
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run test:e2e:backend
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-backend-test-results
+          path: test-results/
+          retention-days: 7

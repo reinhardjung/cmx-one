@@ -1,0 +1,83 @@
+# CMX One – Release: Tag vX.Y.Z → Tests → Abbilder nach ghcr.io → automatisch live stellen.
+# Abbilder: ghcr.io/reinhardjung/cmx-one/<app|web|backup>:<X.Y.Z> und :latest (öffentlich, wie das Repository).
+#
+# Live stellen nur, wenn im Repository unter Settings → Secrets and variables → Actions diese Secrets gesetzt sind:
+#   CMX_DEPLOY_HOST         Serveradresse
+#   CMX_DEPLOY_USER         SSH-Benutzer (root oder Benutzer mit sudo ohne Passwort)
+#   CMX_DEPLOY_SSH_KEY      privater Schlüssel nur für dieses Deployment
+#   CMX_DEPLOY_KNOWN_HOSTS  Ausgabe von `ssh-keyscan <host>` (schützt vor einem falschen Server)
+# optional als Variables: CMX_DEPLOY_PATH (Standard /opt/cmx-one), CMX_DEPLOY_PORT (Standard 22).
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  images:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version prüfen
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)"
+          [ "$PKG_VERSION" = "$VERSION" ] || { echo "package.json hat Version $PKG_VERSION, Tag ist $GITHUB_REF_NAME" >&2; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Abbilder bauen und hochladen
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for target in app web backup; do
+            docker buildx build --platform linux/amd64 --target "$target" -f deploy/Dockerfile \
+              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              -t "$IMAGE/$target:$VERSION" -t "$IMAGE/$target:latest" --push .
+          done
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      HOST: ${{ secrets.CMX_DEPLOY_HOST }}
+      USER_: ${{ secrets.CMX_DEPLOY_USER }}
+      KEY: ${{ secrets.CMX_DEPLOY_SSH_KEY }}
+      KNOWN: ${{ secrets.CMX_DEPLOY_KNOWN_HOSTS }}
+      DPATH: ${{ vars.CMX_DEPLOY_PATH || '/opt/cmx-one' }}
+      PORT: ${{ vars.CMX_DEPLOY_PORT || '22' }}
+    steps:
+      - name: Live stellen
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER_" ] || [ -z "$KEY" ] || [ -z "$KNOWN" ]; then
+            echo "::notice::Deploy-Secrets fehlen – Abbilder sind gebaut, live stellen auf dem Server: sudo deploy/cmx.sh update ${GITHUB_REF_NAME#v}"
+            exit 0
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh -i ~/.ssh/id_deploy -p "$PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes "$USER_@$HOST" \
+            "cd '$DPATH' && if [ \"\$(id -u)\" = 0 ]; then deploy/cmx.sh update '$VERSION'; else sudo -n deploy/cmx.sh update '$VERSION'; fi"
+          rm -f ~/.ssh/id_deploy

@@ -10,7 +10,7 @@ Ubuntu 22.04/24.04 oder Debian 12, amd64, mindestens 2 GB RAM (empfohlen 4 GB). 
 Server legen: App (z. B. `one.beispiel.ch`) und Anmeldung (z. B. `login.beispiel.ch`). Dann als root:
 
 ```sh
-curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
 ```
 
 **Zugang zuerst, in einem Durchlauf:** Auf einem frischen Server (Anmeldung wie geliefert, root oder ubuntu mit
@@ -71,7 +71,7 @@ Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niem
 ## Erstinstallation (manuell, aus dem Quellcode)
 
 ```sh
-git clone git@gitlab.com:cmx-one/base.git /opt/cmx-one && cd /opt/cmx-one
+git clone https://github.com/reinhardjung/cmx-one.git /opt/cmx-one && cd /opt/cmx-one
 deploy/cmx.sh init        # Secrets in deploy/secrets/, deploy/.env aus Vorlage
 $EDITOR deploy/.env       # Adresse, Pocket ID (Issuer, Client-ID), Proxy-Modus
 deploy/cmx.sh up          # bauen, Migrationen, starten
@@ -300,79 +300,56 @@ Legt den Client an bzw. gleicht ihn ab, gibt die Gruppen frei und speichert das 
 
 ## Release-Betrieb (fertige Abbilder statt Bauen auf dem Server)
 
-Bei jedem Git-Tag `vX.Y.Z` baut GitLab CI (`.gitlab-ci.yml`) die Abbilder `app`, `web` und `backup` und legt
-sie in der Container-Registry des Projekts ab (`registry.gitlab.com/cmx-one/base/<abbild>:X.Y.Z` und `:latest`).
-Der Tag muss zur Version in `package.json` passen, sonst bricht der Lauf ab. Neue Version veröffentlichen:
+Code und Pipeline liegen auf GitHub: https://github.com/reinhardjung/cmx-one (öffentlich, AGPL-3.0).
+Bei jedem Push auf `main` und in Pull Requests laufen die Tests (`.github/workflows/ci.yml`). Bei jedem Git-Tag
+`vX.Y.Z` laufen die Tests, danach werden die Abbilder `app`, `web` und `backup` gebaut und in die GitHub-Registry
+gelegt (`ghcr.io/reinhardjung/cmx-one/<abbild>:X.Y.Z` und `:latest`), danach wird live gestellt
+(`.github/workflows/release.yml`). Der Tag muss zur Version in `package.json` passen. Neue Version veröffentlichen:
 
 ```sh
 npm run release 1.2.0   # prüft Stand und Nummer, fragt nach, setzt Version, committet, taggt v1.2.0, pusht
 ```
 
+Ohne lokales Node: auf GitHub unter **Releases → Draft a new release** einen neuen Tag `vX.Y.Z` anlegen – vorher
+muss `package.json` auf `main` dieselbe Version tragen.
+
 Auf dem Server in `deploy/.env`:
 
 ```sh
-CMX_REGISTRY=registry.gitlab.com/cmx-one/base/
+CMX_REGISTRY=ghcr.io/reinhardjung/cmx-one/
 CMX_VERSION=1.2.0
 ```
 
-Dann lädt `deploy/cmx.sh up` die Abbilder dieser Version, statt sie zu bauen. Ohne die beiden Werte bleibt
-alles wie bisher (Bauen aus dem Quellcode). Die Abbilder enthalten keine Secrets; für öffentliches Laden ohne
-Anmeldung muss das GitLab-Projekt öffentlich sein (Einstellungen → Allgemein → Sichtbarkeit, Container-Registry
-„Alle mit Zugriff“).
+Die Abbilder enthalten keine Secrets und sind öffentlich (GitHub → Profil → Packages → Paket → Package settings →
+Visibility „Public“, falls ein Paket nach dem ersten Bau privat ist).
 
-## Automatisch live stellen (GitLab → Server per SSH)
+## Automatisch live stellen (GitHub → Server per SSH)
 
-Bei jedem Release-Tag `vX.Y.Z` läuft die Pipeline: Tests → Abbilder bauen → `deploy-production`. Der letzte Schritt
-meldet sich per SSH auf dem Server an und führt `deploy/cmx.sh update X.Y.Z` aus (Sicherung, Umstellung, bei Fehlern
-automatisch zurück). Ohne die Variablen unten wird der Schritt übersprungen. Einmalig einrichten:
+Nach grünen Tests und gebauten Abbildern meldet sich der Schritt `deploy` per SSH auf dem Server an und führt
+`deploy/cmx.sh update X.Y.Z` aus (Sicherung, Umstellung, bei Fehlern automatisch zurück; als Nicht-root per
+`sudo -n`). Ohne die Secrets wird nur gebaut. Einmalig einrichten:
 
-1. Eigenen Schlüssel nur für das Deployment erzeugen (auf dem eigenen Rechner, nicht auf dem Server):
-   `ssh-keygen -t ed25519 -N "" -C gitlab-deploy -f cmx-deploy`
-2. Öffentlichen Teil `cmx-deploy.pub` auf dem Server beim Benutzer, der `deploy/cmx.sh` ausführen darf (Docker-Rechte),
-   in `~/.ssh/authorized_keys` eintragen.
+1. Eigenen Schlüssel nur für das Deployment erzeugen (auf dem eigenen Rechner):
+   `ssh-keygen -t ed25519 -N "" -C github-deploy -f cmx-deploy`
+2. `cmx-deploy.pub` auf dem Server beim Deploy-Benutzer in `~/.ssh/authorized_keys` eintragen.
 3. Serverschlüssel festhalten: `ssh-keyscan -p 22 <server> > known_hosts`
-4. GitLab → Einstellungen → CI/CD → Variablen (jeweils „Geschützt“; Schlüssel und known_hosts als Typ „Datei“):
+4. GitHub → Repository → Settings → Secrets and variables → Actions → **New repository secret**:
    `CMX_DEPLOY_HOST`, `CMX_DEPLOY_USER`, `CMX_DEPLOY_SSH_KEY` (Inhalt von `cmx-deploy`),
-   `CMX_DEPLOY_KNOWN_HOSTS` (Inhalt von `known_hosts`); optional `CMX_DEPLOY_PATH` (Standard `/opt/cmx-one`) und
-   `CMX_DEPLOY_PORT` (Standard 22).
-5. GitLab → Einstellungen → Repository → Geschützte Tags: `v*` schützen (nur Maintainer), sonst sehen
-   Tag-Pipelines die geschützten Variablen nicht.
-6. Danach die lokale Datei `cmx-deploy` löschen; der Schlüssel liegt nur noch in GitLab.
-
-Neue Version live stellen: `npm run release X.Y.Z` – den Rest erledigt die Pipeline. Ist ein Test rot, wird weder
-gebaut noch umgestellt.
-
-## Eigener CI-Runner (Tests, Abbilder, Deploy)
-
-Alle Pipeline-Jobs tragen den Tag `cmx` und laufen auf einem eigenen Runner, nicht auf den gitlab.com-Runnern
-(deren Gratisminuten reichen für die E2E-Tests nicht). Einmalig auf dem Server:
-
-1. GitLab → cmx-one/base → Settings → CI/CD → Runners → **New project runner**: Tag `cmx`, „Run untagged jobs“ aus.
-   Das angezeigte Token (`glrt-…`) kopieren.
-2. Auf dem Server:
-   ```bash
-   sudo docker run -d --name gitlab-runner --restart always \
-     -v /opt/gitlab-runner/config:/etc/gitlab-runner \
-     -v /var/run/docker.sock:/var/run/docker.sock gitlab/gitlab-runner:latest
-   sudo docker exec -it gitlab-runner gitlab-runner register --url https://gitlab.com \
-     --executor docker --docker-image alpine:3.20 --docker-privileged \
-     --docker-volumes /certs/client --docker-memory 12g --description cmx-one-server
-   ```
-   Der Register-Befehl fragt nach dem Token: einfügen (so landet es nicht in der Shell-Historie).
-3. In `/opt/gitlab-runner/config/config.toml` `concurrent = 3` setzen, dann `sudo docker restart gitlab-runner`.
-4. Settings → CI/CD → Runners: „Instance runners“ ausschalten.
-
-Hinweis: `--docker-privileged` braucht der Abbild-Bau (docker-in-docker). Damit haben Pipeline-Jobs
-weitgehende Rechte auf dem Server – nur vertrauenswürdige Commits (eigene Branches, geschützte Tags).
+   `CMX_DEPLOY_KNOWN_HOSTS` (Inhalt von `known_hosts`). Optional unter „Variables“: `CMX_DEPLOY_PATH`
+   (Standard `/opt/cmx-one`), `CMX_DEPLOY_PORT` (Standard 22).
+5. Settings → Environments → `production`: optional „Required reviewers“ (Freigabe per Klick vor dem Live-Stellen).
+6. Settings → Rules → Rulesets: `main` schützen (Pull Request und grüne Tests nötig) und Tags `v*` nur für
+   Administratoren erlauben.
+7. Danach die lokale Datei `cmx-deploy` löschen.
 
 ## Live stellen ohne Pipeline
 
-Wenn die GitLab-Pipeline nicht laufen kann (z. B. keine CI-Minuten): Version taggen und pushen (`vX.Y.Z`, package.json
+Wenn die Pipeline nicht laufen kann: Version taggen und pushen (`vX.Y.Z`, package.json
 mit derselben Version), dann auf dem Server:
 
     cd /opt/cmx-one && sudo deploy/cmx.sh release X.Y.Z
 
-Holt den Stand vX.Y.Z von GitLab, baut die Abbilder auf dem Server und ruft `update` auf (Sicherung, Umstellung,
+Holt den Stand vX.Y.Z von GitHub, baut die Abbilder auf dem Server und ruft `update` auf (Sicherung, Umstellung,
 bei Fehlern zurück). Die Tests der Pipeline laufen dabei nicht – nur Stände freigeben, deren Pipeline auf main grün war.
 
 ## Aktualisieren
@@ -384,7 +361,7 @@ deploy/cmx.sh update 1.3.0
 ```
 
 Ablauf: neue Abbilder laden (fehlen sie, bricht das Update ab, ohne etwas zu verändern) → Sicherung →
-Betriebsdateien `deploy/` auf den Tag `v1.3.0` (mit git per `checkout`, sonst Archiv von GitLab; `.env`,
+Betriebsdateien `deploy/` auf den Tag `v1.3.0` (mit git per `checkout`, sonst Archiv von GitHub; `.env`,
 `secrets/` und `backups/` bleiben unberührt) → starten und auf gesunde Container warten. Startet die neue
 Version nicht sauber, stellt `update` die vorherige Version wieder her und nennt die Sicherung für `restore`,
 falls Migrationen die Datenbank schon umgestellt haben.

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # CMX One – Installation auf einem frischen VPS (Ubuntu 22.04/24.04 oder Debian 12, amd64), als root:
 #
-#   curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
 #
 # Ablauf: System prüfen → Zugang absichern (eigener Benutzer mit SSH-Schlüssel; root und Passwort werden erst
 # gesperrt, wenn die Anmeldung mit dem Schlüssel nachweislich klappt, siehe unten) → Domains abfragen und DNS prüfen → Grundhärtung (Updates, automatische
 # Sicherheitsupdates, Firewall, SSH nur mit Schlüssel falls vorhanden, Swap) → Docker → CMX One (fertige
-# Abbilder aus der GitLab-Registry) mit Pocket ID für die Anmeldung → tägliche Sicherung.
+# Abbilder aus der GitHub-Registry ghcr.io) mit Pocket ID für die Anmeldung → tägliche Sicherung.
 # Erneut ausführbar: vorhandene Konfiguration und Secrets bleiben erhalten.
 #
 # Ohne Rückfragen (z. B. automatisierte Bereitstellung):
@@ -22,9 +22,10 @@ exec </dev/null
 set -E
 trap 'echo "${red:-}✗ Abbruch in Zeile $LINENO: $BASH_COMMAND${off:-}" >&2' ERR
 
-PROJECT="cmx-one/base"
-GITLAB="https://gitlab.com"
-REGISTRY="registry.gitlab.com/$PROJECT/"
+PROJECT="reinhardjung/cmx-one"
+RAW="https://raw.githubusercontent.com/$PROJECT"
+API="https://api.github.com/repos/$PROJECT"
+REGISTRY="ghcr.io/$PROJECT/"
 DIR="${CMX_DIR:-/opt/cmx-one}"
 YES="${CMX_YES:-0}"
 
@@ -172,7 +173,7 @@ set_env() {  # set_env <datei> <schlüssel> <wert>
 # ---------------------------------------------------------------------------------------------------------
 banner
 step "System prüfen"
-[[ $EUID -eq 0 ]] || die "Bitte als root ausführen: curl -fsSL $GITLAB/$PROJECT/-/raw/main/install.sh | sudo bash"
+[[ $EUID -eq 0 ]] || die "Bitte als root ausführen: curl -fsSL $RAW/main/install.sh | sudo bash"
 umask_old="$(umask)"; umask 077; : >>"$LOG"; umask "$umask_old"
 echo "=== $(date -Is) install.sh" >>"$LOG"
 [[ -r /etc/os-release ]] || die "Unbekanntes Betriebssystem."
@@ -311,7 +312,7 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     # Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
     src="${BASH_SOURCE[0]:-}"
     if [[ -f "$src" && "$(readlink -f -- "$src")" != /usr/local/bin/cmx-install ]]; then install -m 755 -- "$src" /usr/local/bin/cmx-install
-    elif [[ ! -f "$src" ]]; then curl -fsSL "$GITLAB/$PROJECT/-/raw/main/install.sh" -o /usr/local/bin/cmx-install && chmod 755 /usr/local/bin/cmx-install; fi
+    elif [[ ! -f "$src" ]]; then curl -fsSL "$RAW/main/install.sh" -o /usr/local/bin/cmx-install && chmod 755 /usr/local/bin/cmx-install; fi
   else
     step "Zugang absichern"
   fi
@@ -520,16 +521,16 @@ step "CMX One herunterladen"
 version="${CMX_VERSION:-}"
 if [[ -z "$version" && $fresh -eq 0 ]]; then version="$(sed -n 's/^CMX_VERSION=//p' "$DIR/deploy/.env")"; fi
 if [[ -z "$version" ]]; then
-  version="$(curl -fsS "$GITLAB/api/v4/projects/${PROJECT/\//%2F}/repository/tags?order_by=version&sort=desc&per_page=50" \
-    | python3 -c 'import json,re,sys; print(next(t["name"][1:] for t in json.load(sys.stdin) if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])))')" \
-    || die "Neueste Version nicht ermittelbar (GitLab erreichbar?)."
+  version="$(curl -fsS "$API/tags?per_page=100" \
+    | python3 -c 'import json,re,sys; v=[tuple(map(int,t["name"][1:].split("."))) for t in json.load(sys.stdin) if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])]; print(".".join(map(str,max(v))))')" \
+    || die "Neueste Version nicht ermittelbar (GitHub erreichbar?)."
 fi
 version="${version#v}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Ungültige Version: $version"
 
-# Direkt nach einem Release baut GitLab die Abbilder noch (ca. 2–3 Minuten): bis zu 15 Minuten darauf warten
+# Direkt nach einem Release baut GitHub die Abbilder noch (Tests + Bau, ca. 20–30 Minuten): bis zu 15 Minuten darauf warten
 image_ready() {  # image_ready <abbild> – Manifest der Version in der Registry vorhanden?
-  local t; t="$(curl -fsS "$GITLAB/jwt/auth?service=container_registry&scope=repository:$PROJECT/$1:pull" \
+  local t; t="$(curl -fsS "https://ghcr.io/token?scope=repository:$PROJECT/$1:pull" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')" || return 1
   curl -fsSI -o /dev/null -H "Authorization: Bearer $t" \
     -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
@@ -537,10 +538,10 @@ image_ready() {  # image_ready <abbild> – Manifest der Version in der Registry
 }
 wait_images() {
   local i
-  for i in $(seq 1 45); do
+  for i in $(seq 1 120); do
     if image_ready app && image_ready web; then return 0; fi
-    (( i == 45 )) && { echo "Abbilder für Version $version sind nicht in der Registry (Pipeline in GitLab prüfen)."; return 1; }
-    echo "Abbilder für $version werden noch gebaut – warte ($i/45) …"
+    (( i == 120 )) && { echo "Abbilder für Version $version sind nicht in der Registry (Actions auf GitHub prüfen)."; return 1; }
+    echo "Abbilder für $version werden noch gebaut – warte ($i/120) …"
     sleep 20
   done
 }
@@ -548,7 +549,7 @@ spin "Abbilder v$version in der Registry" wait_images
 
 fetch() {  # fetch <pfad im Repository> <ziel> – Ordner aus dem Archiv der Version holen
   local tmp; tmp="$(mktemp -d)"
-  curl -fsSL "$GITLAB/api/v4/projects/${PROJECT/\//%2F}/repository/archive.tar.gz?sha=v$version&path=$1" | tar -xz -C "$tmp" \
+  curl -fsSL "https://codeload.github.com/$PROJECT/tar.gz/refs/tags/v$version" | tar -xz -C "$tmp" --wildcards "*/$1/*" \
     || { rm -rf "$tmp"; die "Download von $1 (v$version) fehlgeschlagen."; }
   local src; src="$(find "$tmp" -mindepth 1 -maxdepth 4 -type d -path "*/$1" | head -1)"
   [[ -n "$src" ]] || { rm -rf "$tmp"; die "$1 nicht im Archiv von v$version."; }

@@ -429,7 +429,7 @@ function newer(a: string, b: string): boolean {
   return false;
 }
 
-/** Neueste veröffentlichte Version (GitLab-Tags), einmal je Sitzung abgefragt; ohne Netz einfach keine Angabe */
+/** Neueste veröffentlichte Version (GitHub-Tags), einmal je Sitzung abgefragt; ohne Netz einfach keine Angabe */
 function useLatestVersion(): string | null {
   const [latest, setLatest] = useState<string | null>(() => {
     try {
@@ -441,7 +441,7 @@ function useLatestVersion(): string | null {
   useEffect(() => {
     if (latest) return;
     let alive = true;
-    fetch('https://gitlab.com/api/v4/projects/cmx-one%2Fbase/repository/tags?per_page=20&order_by=updated')
+    fetch('https://api.github.com/repos/reinhardjung/cmx-one/tags?per_page=100')
       .then((r) => (r.ok ? r.json() : []))
       .then((tags: { name: string }[]) => {
         const v = tags.map((t) => t.name.replace(/^v/, '')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort((a, b) => (newer(a, b) ? 1 : newer(b, a) ? -1 : 0)).pop();

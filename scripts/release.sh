@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Neue Version veröffentlichen: npm run release <X.Y.Z>
 # Prüft Stand und Nummer, setzt die Version in package.json/package-lock.json, committet, taggt vX.Y.Z und
-# pusht. Der Tag startet in GitLab den Bau der Release-Abbilder (.gitlab-ci.yml).
+# pusht. Der Tag startet auf GitHub Tests, Bau der Abbilder und Live-Stellen (.github/workflows/release.yml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,9 +19,9 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 [[ "$branch" == "main" ]] || die "Releases nur von main (aktuell: $branch)."
 [[ -z "$(git status --porcelain)" ]] || die "Es gibt nicht committete Änderungen – zuerst committen oder verwerfen (git status)."
 
-git fetch --quiet --tags origin || die "GitLab nicht erreichbar (git fetch)."
+git fetch --quiet --tags origin || die "GitHub nicht erreichbar (git fetch)."
 git rev-parse -q --verify "refs/tags/v$new" >/dev/null && die "Tag v$new existiert bereits."
-[[ "$(git rev-list --count HEAD..origin/main)" == "0" ]] || die "GitLab hat neuere Commits – zuerst: git pull"
+[[ "$(git rev-list --count HEAD..origin/main)" == "0" ]] || die "GitHub hat neuere Commits – zuerst: git pull"
 
 echo "Version $cur → $new"
 echo "Hinweis: vor einem Release die volle Testsuite laufen lassen (siehe AGENTS.md)."
