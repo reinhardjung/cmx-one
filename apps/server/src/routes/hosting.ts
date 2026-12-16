@@ -16,10 +16,13 @@ import {
   hostingDomain,
   parsePublicKeys,
   prepareIssues,
+  type DnsCheck,
+  type DnsStatus,
   type HostingRun,
   type HostingRunKind,
   type HostingServerOption,
   type HostingStep,
+  type InstanceDns,
   type InstanceHosting,
   type ServerHosting,
   type ServerPrepareInput,
@@ -45,7 +48,7 @@ const PLUGIN = '/plugin-api/cmx-one';
 const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export const ADMIN_USER = 'cloudmeister';
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup'] as const;
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check'] as const;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 /** Testersatz: Abfrage-Pause und Skriptordner */
@@ -140,7 +143,7 @@ async function runOf(db: Db, where: 'server_id' | 'instance_id', id: string, kin
     return runOf(db, where, id, kinds);
   }
   const steps = (await db.query('SELECT step, state, msg FROM hosting_run_step WHERE run_id = $1 ORDER BY position', [r.id])).rows as HostingStep[];
-  return { id: r.id, kind: r.kind, target: r.target, state: r.state, steps, error: r.error, startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at) };
+  return { id: r.id, kind: r.kind, target: r.target, state: r.state, steps, error: r.error, waitingDns: r.waiting_dns === true, startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at) };
 }
 
 async function startRun(db: Db, actor: Actor, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
@@ -305,6 +308,38 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
   }
 }
 
+const DNS_STATUS: DnsStatus[] = ['ok', 'teilweise', 'falsch', 'fehlt', 'fehler'];
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const HOST = /^[a-z0-9.-]{1,253}$/i;
+const ips = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string' && IPV4.test(v)).slice(0, 20) : []);
+const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.round(x) : null);
+/** Ausgabe von „cmx-instance dns“ prüfen und auf den Vertrag abbilden (nichts ungeprüft durchreichen) */
+export function parseDns(x: Record<string, unknown>): InstanceDns | null {
+  if (x.ok !== true || typeof x.domain !== 'string' || !Array.isArray(x.checks)) return null;
+  const st = (v: unknown): DnsStatus => (DNS_STATUS.includes(v as DnsStatus) ? (v as DnsStatus) : 'fehler');
+  const checks: DnsCheck[] = x.checks.filter(isRecord).slice(0, 11).map((c) => ({
+    domain: typeof c.domain === 'string' && HOST.test(c.domain) ? c.domain : '',
+    expected: typeof c.expected === 'string' && IPV4.test(c.expected) ? c.expected : '',
+    status: st(c.status),
+    zone: typeof c.zone === 'string' && HOST.test(c.zone) ? c.zone : '',
+    ttl: num(c.ttl) ?? 0,
+    authoritative: (Array.isArray(c.authoritative) ? c.authoritative : []).filter(isRecord).slice(0, 13).map((a) => ({
+      ns: typeof a.ns === 'string' && HOST.test(a.ns) ? a.ns : '',
+      ip: typeof a.ip === 'string' && IPV4.test(a.ip) ? a.ip : '',
+      a: ips(a.a),
+      cname: typeof a.cname === 'string' && HOST.test(a.cname) ? a.cname : null,
+      ok: a.ok === true,
+      ...(typeof a.note === 'string' ? { note: a.note.slice(0, 120) } : {}),
+    })),
+    public: (Array.isArray(c.public) ? c.public : []).filter(isRecord).slice(0, 5).map((p) => ({
+      resolver: typeof p.resolver === 'string' && IPV4.test(p.resolver) ? p.resolver : '',
+      a: ips(p.a),
+      ttlRest: num(p.ttl_rest),
+    })),
+  }));
+  return { domain: x.domain, expected: typeof x.expected === 'string' && IPV4.test(x.expected) ? x.expected : '', status: st(x.status), checks, checkedAt: new Date().toISOString() };
+}
+
 export function parseState(text: string): { version: string; os: string; capabilities: string[] } | null {
   let x: unknown;
   try {
@@ -333,6 +368,7 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
     const ok = res.code === 0 && res.result?.ok === true;
     const error = ok ? null : typeof res.result?.error === 'string' ? res.result.error : 'Auftrag mit Fehler beendet.';
     await finishRun(db, runId, ok ? 'ok' : 'fail', error);
+    if (!ok && res.result?.state === 'wartet-auf-dns') await db.query('UPDATE hosting_run SET waiting_dns = true WHERE id = $1', [runId]);
     if (ok && body.action === 'create') {
       await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${inst.domain})`);
@@ -390,7 +426,8 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const b = await req.body();
     if (!isRecord(b) || Object.keys(b).some((k) => !['ipv6', 'username', 'password', 'publicKeys', 'fingerprint'].includes(k))) throw new ApiError('validation', 'Ungültige Angaben.');
     const input: ServerPrepareInput = {
-      ipv6: typeof b.ipv6 === 'string' ? b.ipv6.trim() : '',
+      // nur IPv4 (Entscheid des Inhabers): eine IPv6 wird nicht mehr angenommen
+      ipv6: '',
       username: typeof b.username === 'string' ? b.username.trim() : '',
       password: typeof b.password === 'string' ? b.password : '',
       publicKeys: typeof b.publicKeys === 'string' ? b.publicKeys : '',
@@ -547,6 +584,19 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
       active.delete(runId);
     }
     return instanceHosting(i.id);
+  });
+
+  /** DNS beim zuständigen Nameserver (cmx-dns-check auf dem Server); ändert nichts */
+  r.get('/api/v1/instances/:id/hosting/dns', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'instances.read');
+    const i = await instanceRow(req.params.id!);
+    const t = await target(i);
+    const out = await job(t.cfg, t.hostId, t.fingerprint, { action: 'dns', domain: i.domain }, 120_000);
+    const res = parseLines(out.stdout).result;
+    const dns = res ? parseDns(res) : null;
+    if (!dns) throw new ApiError('unavailable', typeof res?.error === 'string' ? res.error : 'DNS-Prüfung nicht lesbar.');
+    return dns;
   });
 
   r.get('/api/v1/instances/:id/hosting/status', async (req) => {

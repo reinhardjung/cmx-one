@@ -4402,7 +4402,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           { step: 'connect', state: 'ok', msg: `Host-Schlüssel ${MOCK_HOST_FP} bestätigt` },
           { step: 'keys', state: 'ok', msg },
         ];
-        const plan: [string, string][] = [['upload', 'Skripte übertragen'], ['os', 'Ubuntu 24.04'], ['resources', '2 vCPU, 4 GB RAM, 80 GB Disk'], ['user', 'Benutzer cloudmeister mit sudo'], ['firewall', 'ufw: nur 22, 80, 443'], ['docker', 'Docker mit Compose'], ['caddy', 'Caddy läuft (HTTPS automatisch)'], ['mariadb', 'MariaDB läuft (intern)'], ['monitoring', 'Beszel ok; Wazuh ok; PatchMon ok'], ['lockout_test', 'cloudmeister mit Schlüssel und sudo bestätigt'], ['ssh_harden', 'Kennwort- und Root-Login abgeschaltet.'], ['state_read', 'Bereit: astro, wordpress']];
+        const plan: [string, string][] = [['upload', 'Skripte übertragen'], ['os', 'Ubuntu 24.04'], ['resources', '2 vCPU, 4 GB RAM, 80 GB Disk'], ['network', 'Nur IPv4, Resolver 9.9.9.9 (Ausweich 1.1.1.1)'], ['user', 'Benutzer cloudmeister mit sudo'], ['firewall', 'ufw: nur 22, 80, 443'], ['docker', 'Docker mit Compose'], ['caddy', 'Caddy läuft (HTTPS automatisch)'], ['mariadb', 'MariaDB läuft (intern)'], ['monitoring', 'Beszel ok; Wazuh ok; PatchMon ok'], ['lockout_test', 'cloudmeister mit Schlüssel und sudo bestätigt'], ['ssh_harden', 'Kennwort- und Root-Login abgeschaltet.'], ['state_read', 'Bereit: astro, wordpress']];
         h.runs.push({ id: uuid(), serverId, instanceId: null, kind: 'bootstrap', target: s.name, state: 'running', steps: steps(input.password ? `${keys} Schlüssel eingetragen (${input.username}, cloudmeister)` : 'Schlüssel bereits eingetragen'), pending: plan.map(([step, msg]) => ({ step, state: 'ok', msg })), error: null, startedAt: now(), finishedAt: null });
         audit('server', serverId, 'update', 'Server vorbereiten gestartet (simuliert)');
         db.persist();
@@ -4430,7 +4430,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const { i, h } = instanceTarget(id);
         if (h.runs.some((r) => r.serverId === i.serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
         const names = [i.domain, ...(options?.aliases ?? [])].join(', ');
-        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'DNS zeigt auf diesen Server' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }], error: null, startedAt: now(), finishedAt: null });
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'Alle Namen zeigen auf den Server (zuständige Nameserver)' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'settle', state: 'ok', msg: 'Wartezeit vorbei' }, { step: 'cert', state: 'ok', msg: 'Zertifikat von Let\'s Encrypt (vorher Staging)' }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }], error: null, startedAt: now(), finishedAt: null });
         db.persist();
         return this.instance(id);
       },
@@ -4441,6 +4441,30 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }], pending: [], error: null, startedAt: now(), finishedAt: now() });
         db.persist();
         return this.instance(id);
+      },
+      async dns(id) {
+        await gate('instances.read', 'read');
+        const { i } = instanceTarget(id);
+        // simuliert: zuständige Nameserver aktuell, ein öffentlicher Resolver hat noch den alten Stand im Cache
+        const ip = db.state.collections.servers.find((x) => x.id === i.serverId)?.ipAddress || '203.0.113.10';
+        const zone = i.domain.split('.').slice(-2).join('.');
+        const check = {
+          domain: i.domain,
+          expected: ip,
+          status: 'ok' as const,
+          zone,
+          ttl: 3600,
+          authoritative: [
+            { ns: `ns1.${zone}`, ip: '192.0.2.53', a: [ip], cname: null, ok: true },
+            { ns: `ns2.${zone}`, ip: '192.0.2.54', a: [ip], cname: null, ok: true },
+          ],
+          public: [
+            { resolver: '9.9.9.9', a: [ip], ttlRest: 1840 },
+            { resolver: '1.1.1.1', a: [ip], ttlRest: 2210 },
+            { resolver: '8.8.8.8', a: ['198.51.100.7'], ttlRest: 910 },
+          ],
+        };
+        return { domain: i.domain, expected: ip, status: 'ok', checks: [check], checkedAt: now() };
       },
       async remove(id, confirm) {
         await hsAdmin('instances.write');

@@ -22,7 +22,8 @@ Im Abbild liegen die Skripte unter `/app/hosting` (`CMX_HOSTING_DIR` überschrei
 ## 2. Ablauf „Server vorbereiten“
 
 1. **Eingabe** im Modul Server: Name nach „Domain · Typ“ (z. B. `kunde.ch · Hosting`), IPv4 (Feld „Öffentliche IP“,
-   Pflicht). Im Dialog „Server vorbereiten“: IPv6 (optional), Benutzer (meist `root`), Kennwort, SSH-Public-Keys
+   Pflicht). **Nur IPv4**: CMX-Server arbeiten nie mit IPv6 (Entscheid des Inhabers, 16.12.2026). Im Dialog
+   „Server vorbereiten“: Benutzer (meist `root`), Kennwort, SSH-Public-Keys
    (einer pro Zeile, werden geprüft).
 2. **Erstverbindung** mit Kennwort im Termix-Plugin. Der Host-Key-Fingerabdruck wird angezeigt und muss bestätigt
    werden. Er wird gespeichert und bei jeder weiteren Verbindung geprüft; ein geänderter Schlüssel bricht ab.
@@ -47,6 +48,7 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
 
 - **System**: Ubuntu 24.04, Debian 12 als Fallback; andere Systeme brechen sauber ab. Warnung bei weniger als 2 vCPU,
   4 GB RAM, 40 GB Disk oder belegten Ports 80/443.
+- **Netzwerk**: nur IPv4 (IPv6 per sysctl aus), Resolver 9.9.9.9 mit 1.1.1.1 als Ausweich.
 - **Zugang**: `cloudmeister` mit sudo, ufw nur 22/80/443, fail2ban für SSH, sshd-Härtung erst nach dem Aussperr-Test.
 - **Grundeinrichtung**: nur Sicherheitsupdates automatisch (`unattended-upgrades`), Zeitzone Europe/Zurich,
   Hostname, 2 GB Swap falls keiner da ist, Docker mit Compose. Podman ist vorbereitet: CMX spricht nur über
@@ -103,7 +105,8 @@ sudo cmx-instance remove blog.kunde.ch --confirm
 sudo cmx-instance wp blog.kunde.ch -- plugin list
 ```
 
-`create` prüft vorher, ob Domain und Aliase per DNS (A/AAAA) auf diesen Server zeigen. `remove` macht vorher ein
+`create` prüft vorher beim zuständigen Nameserver, ob Domain und Aliase (A, nur IPv4) auf diesen Server zeigen
+(siehe Abschnitt 8). `remove` macht vorher ein
 Backup und bricht ohne Backup ab. Das Skript selbst nur bei Bedarf von Hand:
 
 ```bash
@@ -154,3 +157,72 @@ jeweiligen Oberfläche anlegen, Name „Domain · Typ“.
 | 12 | Überwachung | Beszel, Wazuh, PatchMon, Termix | Server erscheint mit Namen „test.example.ch · Hosting“ (Uptime Kuma und Beszel-Eintrag siehe „Offen“) |
 | 13 | „Vom Server entfernen“ (Domain eingeben) | CMX | `ls /srv/cmx/backups/wp.test.example.ch/` (VPS) zeigt die Sicherung; Site, Container, DB weg |
 | 14 | Setup-Protokoll | CMX → Business → Dateien | Datei „Setup-Protokoll …“ dem Server zugeordnet, ohne Kennwort |
+
+## 8. DNS-Prüfung (zuständiger Nameserver, nur IPv4)
+
+Ein normaler Resolver liefert nach einer DNS-Änderung bis zum Ablauf der TTL den alten Stand aus seinem Cache.
+Deshalb fragt `cmx-dns-check` die **zuständigen (autoritativen) Nameserver** der Domain direkt. Die haben keinen
+Cache. Geprüft wird nur der A-Eintrag (IPv4); AAAA wird nicht geprüft.
+
+```bash
+# [VPS]
+cmx-dns-check kunde.ch 203.0.113.10
+cmx-dns-check one.kunde.ch 203.0.113.10 --json
+```
+
+Ablauf:
+
+1. Zone suchen: von der Domain schrittweise nach oben, bis NS-Einträge da sind (`one.kunde.ch` → `kunde.ch`).
+   Gegenprobe der Nameserver mit `dig +trace` (Delegation ab den Root-Servern, ohne Cache); weichen sie ab, gilt
+   die Delegation.
+2. Jeden zuständigen Nameserver einzeln ohne Rekursion fragen (`dig +norecurse A <domain> @<ns>`); CNAME-Ketten
+   werden bis zum Ziel verfolgt (auch in andere Zonen).
+3. Ergebnis (Exit-Code in Klammern):
+   - `ok` (0): alle zuständigen Nameserver liefern genau die erwartete IP
+   - `teilweise` (2): nur ein Teil (Änderung läuft noch durch die Nameserver)
+   - `falsch` (3): keiner liefert sie; die gefundenen IPs stehen in der Ausgabe
+   - `fehlt` (4): kein A-Eintrag
+4. Nur zur Info: Antwort und Rest-TTL von 9.9.9.9, 1.1.1.1 und 8.8.8.8 (wie lange diese den alten Stand noch haben).
+
+Vor jeder Prüfung leert das Skript den lokalen Cache (`resolvectl flush-caches`). Das Bootstrap-Skript (Schritt
+„Netzwerk“) setzt 9.9.9.9 als System-Resolver mit 1.1.1.1 als Ausweich, schaltet IPv6 ab
+(`/etc/sysctl.d/90-cmx-ipv4-only.conf`) und installiert `dnsutils`.
+
+**In `cmx-instance create`:**
+
+1. Alle Namen (Domain und Aliase) mit `cmx-dns-check` prüfen. `falsch` oder `fehlt`: Abbruch mit Meldung, welche
+   IP gefunden und welche erwartet wurde. `teilweise`: bis 10 Minuten warten, alle 30 Sekunden neu prüfen.
+2. Nach `ok` 60 Sekunden warten (`CMX_DNS_SETTLE` in `/srv/cmx/bin/versions.env`), weil Let's Encrypt über eigene
+   Resolver prüft, die noch den alten Stand haben können.
+3. Zuerst ein Zertifikat von **Let's Encrypt Staging** holen (kein Rate-Limit), danach das echte. Schlägt die
+   Validierung fehl: neuer Versuch nach 2, 5 und 10 Minuten.
+4. Klappt es nicht: Die Caddy-Site wird wieder entfernt, die Instanz steht auf **„Wartet auf DNS“**
+   (`/srv/cmx/<typ>/<domain>/.state`). In CMX heisst der Knopf dann „Erneut prüfen“; er startet `create` neu
+   (idempotent). Hat die Domain schon ein gültiges echtes Zertifikat, entfallen Wartezeit und Staging.
+
+Testbetrieb nur mit Staging: in `/srv/cmx/bin/versions.env` `CMX_ACME_STAGING_ONLY=1` setzen [VPS]; dann bleibt das
+Staging-Zertifikat aktiv (Browser warnen, das ist gewollt).
+
+Einzeln prüfen, ohne etwas zu ändern:
+
+```bash
+# [VPS]
+sudo cmx-instance dns kunde.ch --aliases www.kunde.ch
+```
+
+**In CMX** (Instanz-Editor, Karte „Auf dem Server“): Zeile „DNS“ mit LED (grün `ok`, orange `teilweise`, rot
+`falsch`/`fehlt`) und Knopf „DNS prüfen“. „Details“ zeigt die zuständigen Nameserver mit ihrer Antwort und darunter
+die öffentlichen Resolver mit Rest-TTL. Liegt die TTL über 300 Sekunden, steht dort: „Deine TTL ist hoch. Setz sie
+vor einem Umzug auf 300 Sekunden, dann geht es schneller.“
+
+### Abnahme DNS (auf dem Test-VPS)
+
+| # | Schritt | Wo | Erwartung |
+|---|---------|----|-----------|
+| D1 | Domain zeigt auf den Server, `cmx-instance create` | CMX | DNS `ok`, Zertifikat ausgestellt (zuerst Staging, dann echt) |
+| D2 | A-Record frisch ändern, öffentliche Resolver haben noch die alte IP | VPS: `cmx-dns-check` | trotzdem `ok` (zuständiger Nameserver) |
+| D3 | Domain zeigt auf eine fremde IP | CMX | `falsch` mit gefundener IP, keine Zertifikatsanfrage |
+| D4 | Domain ohne A-Eintrag | CMX | `fehlt` |
+| D5 | Subdomain `one.kunde.ch` und ein CNAME | VPS: `cmx-dns-check` | korrekt aufgelöst |
+| D6 | Port 80/443 kurz in der ufw sperren, dann wieder öffnen | VPS | Validierung schlägt fehl, Wiederholung nach 2 Minuten klappt |
+| D7 | `CMX_ACME_STAGING_ONLY=1`, Instanz anlegen | VPS | Zertifikat von „(STAGING) …“ |

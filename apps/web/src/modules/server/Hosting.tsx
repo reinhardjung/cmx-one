@@ -2,7 +2,7 @@
  * Hosting-Server (Entscheid 16.12.2026): „Server vorbereiten“ im Server-Editor und Anlegen/Entfernen von Instanzen
  * über cmx-instance – je Schritt eine Zeile mit LED (grau, läuft, grün, rot) und Live-Fortschritt.
  */
-import { prepareIssues, type HostingRun, type HostingStep, type InstanceHosting, type ServerHosting } from '@cmx/contracts';
+import { DNS_HIGH_TTL, prepareIssues, type DnsStatus, type HostingRun, type HostingStep, type InstanceDns, type InstanceHosting, type ServerHosting } from '@cmx/contracts';
 import { Button, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField } from '@cmx/core';
 import { Spinner } from '@heroui/react';
 import { useEffect, useState } from 'react';
@@ -18,6 +18,7 @@ const STEP_TEXT: Record<string, string> = {
   resources: 'Ressourcen',
   user: 'Benutzer cloudmeister',
   packages: 'Pakete',
+  network: 'Netzwerk (nur IPv4)',
   updates: 'Sicherheitsupdates',
   firewall: 'Firewall',
   fail2ban: 'fail2ban',
@@ -37,6 +38,8 @@ const STEP_TEXT: Record<string, string> = {
   ssh_harden: 'SSH härten',
   state_read: 'Status lesen',
   dns: 'DNS prüfen',
+  settle: 'Warten auf DNS',
+  cert: 'Zertifikat',
   files: 'Verzeichnisse',
   db: 'Datenbank',
   container: 'Container',
@@ -132,7 +135,7 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
   const running = h.run?.state === 'running';
 
   const openForm = () => {
-    setForm({ ipv6: h.ipv6, username: sshUser && sshUser !== 'cloudmeister' ? sshUser : 'root', password: '', publicKeys: '' });
+    setForm({ ipv6: '', username: sshUser && sshUser !== 'cloudmeister' ? sshUser : 'root', password: '', publicKeys: '' });
     setErrors({});
     setOpen(true);
   };
@@ -170,7 +173,7 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
         <p className="text-[var(--muted)]">
           Astro und WordPress nebeneinander. CMX richtet den Server über Termix ein und spricht danach nur über <code>cmx-instance</code> mit ihm.
         </p>
-        {h.capabilities.length || h.os || h.ipv6 ? (
+        {h.capabilities.length || h.os ? (
           <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-xs">
             {h.capabilities.length ? (
               <>
@@ -185,12 +188,6 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
                   {h.os}
                   {h.bootstrapVersion ? ` · Bootstrap ${h.bootstrapVersion}` : ''}
                 </dd>
-              </>
-            ) : null}
-            {h.ipv6 ? (
-              <>
-                <dt className="text-[var(--muted)]">IPv6</dt>
-                <dd className="font-mono">{h.ipv6}</dd>
               </>
             ) : null}
           </dl>
@@ -222,9 +219,8 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
       >
         <div className="space-y-3 text-sm">
           <p className="text-[var(--muted)]">
-            {name || 'Ohne Name'} · {ipAddress || 'IPv4 fehlt'}
+            {name || 'Ohne Name'} · {ipAddress || 'IPv4 fehlt'} · nur IPv4
           </p>
-          <TextField label="IPv6 (optional)" value={form.ipv6} onChange={(v) => setForm({ ...form, ipv6: v })} error={errors.ipv6} data-testid="hosting-ipv6" />
           <TextField label="Benutzer" required value={form.username} onChange={(v) => setForm({ ...form, username: v.trim() })} error={errors.username} hint="Meist root." data-testid="hosting-username" />
           <TextField
             label="Kennwort"
@@ -279,6 +275,114 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
 
 const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', rollback: 'Rollback', backup: 'Backup', remove: 'Entfernen' };
 
+const DNS_LED: Record<DnsStatus, string> = { ok: 'bg-[var(--success)]', teilweise: 'bg-[var(--warning)]', falsch: 'bg-[var(--danger)]', fehlt: 'bg-[var(--danger)]', fehler: 'bg-[var(--danger)]' };
+const DNS_TEXT: Record<DnsStatus, string> = {
+  ok: 'Zeigt auf den Server',
+  teilweise: 'Änderung läuft noch durch die Nameserver',
+  falsch: 'Zeigt auf eine andere IP',
+  fehlt: 'Kein A-Eintrag',
+  fehler: 'Prüfung nicht möglich',
+};
+const fmtTtl = (s: number | null) => (s === null ? '–' : s >= 3600 ? `${Math.round(s / 360) / 10} h` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
+
+/** DNS beim zuständigen Nameserver: LED, Details mit Nameservern und öffentlichen Resolvern (nur Info) */
+function DnsPanel({ instanceId, disabled }: { instanceId: string; disabled: boolean }) {
+  const { api } = useApp();
+  const [dns, setDns] = useState<InstanceDns | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [details, setDetails] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    try {
+      setDns(await api.hosting.dns(instanceId));
+    } catch (e) {
+      notify.error('DNS-Prüfung nicht möglich', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const highTtl = dns?.checks.some((c) => c.ttl > DNS_HIGH_TTL);
+  return (
+    <div className="space-y-2" data-testid="instance-dns" data-status={dns?.status ?? 'offen'}>
+      <div className="flex items-center gap-2">
+        <span className={`size-2.5 rounded-full shrink-0 ${dns ? DNS_LED[dns.status] : LED.pending}`} role="img" aria-label={dns ? DNS_TEXT[dns.status] : 'nicht geprüft'} />
+        <span className="font-medium w-44 shrink-0">DNS</span>
+        <span className="text-xs text-[var(--muted)] min-w-0 flex-1">
+          {dns ? `${DNS_TEXT[dns.status]} (${dns.expected}, zuständige Nameserver)` : 'Noch nicht geprüft. Gefragt wird der zuständige Nameserver, ohne Cache.'}
+        </span>
+        {dns ? (
+          <Button size="sm" variant="ghost" onPress={() => setDetails(!details)} data-testid="instance-dns-details">
+            {details ? 'Weniger' : 'Details'}
+          </Button>
+        ) : null}
+        <Button size="sm" isPending={busy} isDisabled={disabled} onPress={() => void check()} data-testid="instance-dns-check">
+          DNS prüfen
+        </Button>
+      </div>
+      {dns && highTtl ? (
+        <p className="text-xs text-[var(--warning)]" data-testid="instance-dns-ttl">
+          Deine TTL ist hoch. Setz sie vor einem Umzug auf 300 Sekunden, dann geht es schneller.
+        </p>
+      ) : null}
+      {dns && details ? (
+        <div className="space-y-3" data-testid="instance-dns-table">
+          {dns.checks.map((c) => (
+            <div key={c.domain} className="space-y-1">
+              <p className="text-xs font-medium">
+                {c.domain} · Zone {c.zone || '–'} · TTL {fmtTtl(c.ttl)}
+              </p>
+              <table className="w-full text-xs">
+                <thead className="text-[var(--muted)] text-left">
+                  <tr>
+                    <th className="font-normal py-1 w-6" />
+                    <th className="font-normal py-1">Zuständiger Nameserver</th>
+                    <th className="font-normal py-1">Antwort</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.authoritative.map((a) => (
+                    <tr key={a.ns} className="border-t border-[var(--border)]">
+                      <td className="py-1">
+                        <span className={`inline-block size-2 rounded-full ${a.ok ? DNS_LED.ok : DNS_LED.falsch}`} role="img" aria-label={a.ok ? 'stimmt' : 'stimmt nicht'} />
+                      </td>
+                      <td className="py-1 font-mono">{a.ns}</td>
+                      <td className="py-1 font-mono">
+                        {a.a.length ? a.a.join(', ') : 'kein Eintrag'}
+                        {a.cname ? ` (CNAME ${a.cname})` : ''}
+                        {a.note ? ` – ${a.note}` : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="w-full text-xs">
+                <thead className="text-[var(--muted)] text-left">
+                  <tr>
+                    <th className="font-normal py-1 w-6" />
+                    <th className="font-normal py-1">Öffentlicher Resolver (nur Info)</th>
+                    <th className="font-normal py-1">Antwort</th>
+                    <th className="font-normal py-1 text-right">Noch im Cache</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.public.map((p) => (
+                    <tr key={p.resolver} className="border-t border-[var(--border)]">
+                      <td className="py-1" />
+                      <td className="py-1 font-mono">{p.resolver}</td>
+                      <td className="py-1 font-mono">{p.a.length ? p.a.join(', ') : '–'}</td>
+                      <td className="py-1 text-right tabular-nums">{fmtTtl(p.ttlRest)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Instanz auf dem Server anlegen (cmx-instance create) und entfernen (mit Backup, Bestätigung über die Domain) */
 export function InstanceHostingCard({ instanceId, domain, type, dirty }: { instanceId: string; domain: string; type: string; dirty: boolean }) {
   const { api, session } = useApp();
@@ -304,7 +408,17 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
     }
   };
   return (
-    <SectionCard title="Auf dem Server" icon={Rocket} actions={h.run ? <StatusChip tone={h.run.state === 'ok' ? 'success' : h.run.state === 'running' ? 'accent' : 'danger'} dot>{KIND_TEXT[h.run.kind]}</StatusChip> : null}>
+    <SectionCard
+      title="Auf dem Server"
+      icon={Rocket}
+      actions={
+        h.run ? (
+          <StatusChip tone={h.run.waitingDns ? 'warning' : h.run.state === 'ok' ? 'success' : h.run.state === 'running' ? 'accent' : 'danger'} dot>
+            {h.run.waitingDns ? 'Wartet auf DNS' : KIND_TEXT[h.run.kind]}
+          </StatusChip>
+        ) : null
+      }
+    >
       <div className="space-y-3 text-sm" data-testid="instance-hosting">
         {h.removalRequestedAt ? (
           <p className="text-xs text-[var(--warning)]" data-testid="instance-removal-requested">
@@ -313,11 +427,12 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
         ) : null}
         {!h.serverReady ? <p className="text-[var(--muted)]">Wähle einen Server mit Status „Bereit“.</p> : null}
         {h.run ? <HostingSteps run={h.run} /> : null}
-        {h.run?.error && !running ? <p className="text-xs text-[var(--danger)]">{h.run.error}</p> : null}
+        {h.run?.error && !running ? <p className={`text-xs ${h.run.waitingDns ? 'text-[var(--warning)]' : 'text-[var(--danger)]'}`}>{h.run.error}</p> : null}
+        {h.serverReady && domain ? <DnsPanel instanceId={instanceId} disabled={dirty} /> : null}
         {admin ? (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId), 'Anlegen gestartet')} data-testid="instance-provision">
-              Auf Server anlegen
+            <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId), h.run?.waitingDns ? 'Prüfung gestartet' : 'Anlegen gestartet')} data-testid="instance-provision">
+              {h.run?.waitingDns && !running ? 'Erneut prüfen' : 'Auf Server anlegen'}
             </Button>
             {cap === 'astro' ? (
               <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => void act(() => api.hosting.rollback(instanceId), 'Rollback ausgeführt')} data-testid="instance-rollback">

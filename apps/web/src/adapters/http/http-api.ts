@@ -456,6 +456,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       instance: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting`),
       provision: (id, options) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/create`, options ?? {}),
       rollback: (id) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/rollback`, {}),
+      dns: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting/dns`),
       remove: (id, confirm) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/remove`, { confirm }),
     },
     serverAccess: {

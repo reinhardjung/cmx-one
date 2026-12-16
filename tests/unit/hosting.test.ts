@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hostingDomain, isIpv4, isIpv6, parsePublicKeys, prepareIssues } from '@cmx/contracts';
-import { parseLines, parseState } from '../../apps/server/src/routes/hosting';
+import { parseDns, parseLines, parseState } from '../../apps/server/src/routes/hosting';
 // @ts-expect-error – Plugin-Modul ohne Typen
 import { jobScript, keysScript, parsePoll, pollScript, uploadScript, validateJob, validateKeys, validatePoll, validateUpload } from '../../deploy/termix-plugin/backend.mjs';
 
@@ -90,5 +90,59 @@ describe('Hosting – Skripte', () => {
   it('Syntax aller Skripte in deploy/hosting', () => {
     const dir = resolve(__dirname, '../../deploy/hosting');
     for (const f of readdirSync(dir)) execFileSync('bash', ['-n', resolve(dir, f)]);
+  });
+});
+
+describe('Hosting – DNS-Prüfung (nur IPv4)', () => {
+  it('Plugin: Auftrag dns nur mit gültiger Domain, Aliases geprüft', () => {
+    expect(() => validateJob({ ...base, action: 'dns' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'dns', domain: 'kunde.ch', aliases: ['x;rm'] })).toThrow();
+    const script = jobScript(validateJob({ ...base, action: 'dns', domain: 'kunde.ch', aliases: ['www.kunde.ch'] }));
+    expect(script).toContain('cmx-instance dns');
+    expect(script).toContain('--aliases');
+    expect(script).not.toContain('CMX_JOB_STARTED');
+    syntax(script);
+  });
+
+  it('parseDns übernimmt nur geprüfte Werte', () => {
+    const d = parseDns({
+      ok: true,
+      domain: 'kunde.ch',
+      expected: '203.0.113.10',
+      status: 'teilweise',
+      checks: [
+        {
+          domain: 'kunde.ch',
+          expected: '203.0.113.10',
+          status: 'teilweise',
+          zone: 'kunde.ch',
+          ttl: 3600,
+          authoritative: [
+            { ns: 'ns1.provider.ch', ip: '192.0.2.1', a: ['203.0.113.10'], cname: null, ok: true },
+            { ns: 'ns2.provider.ch', ip: '192.0.2.2', a: ['198.51.100.7', '<script>'], cname: null, ok: false },
+          ],
+          public: [{ resolver: '9.9.9.9', a: ['198.51.100.7'], ttl_rest: 1840 }],
+        },
+      ],
+    });
+    expect(d?.status).toBe('teilweise');
+    expect(d?.checks[0]!.authoritative[1]!.a).toEqual(['198.51.100.7']);
+    expect(d?.checks[0]!.public[0]).toEqual({ resolver: '9.9.9.9', a: ['198.51.100.7'], ttlRest: 1840 });
+    expect(parseDns({ ok: true, domain: 'x.ch', checks: [{ status: 'quatsch' }] })?.checks[0]!.status).toBe('fehler');
+    expect(parseDns({ ok: false, error: 'x' })).toBeNull();
+  });
+
+  it('cmx-dns-check lehnt IPv6 und ungültige Domains ab', () => {
+    const bin = resolve(__dirname, '../../deploy/hosting/cmx-dns-check');
+    const run = (...a: string[]) => {
+      try {
+        execFileSync('bash', [bin, ...a], { stdio: 'pipe' });
+        return 0;
+      } catch (e) {
+        return (e as { status: number }).status;
+      }
+    };
+    expect(run('kunde.ch', '2001:db8::1', '--json')).toBe(1);
+    expect(run('kunde ch', '203.0.113.10', '--json')).toBe(1);
   });
 });

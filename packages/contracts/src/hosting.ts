@@ -21,6 +21,8 @@ export interface HostingRun {
   state: 'running' | 'ok' | 'fail' | 'interrupted';
   steps: HostingStep[];
   error: string | null;
+  /** Anlegen endete mit „Wartet auf DNS“: DNS oder Zertifikat noch nicht bereit, „Erneut prüfen“ setzt fort */
+  waitingDns?: boolean;
   startedAt: IsoDateTime;
   finishedAt: IsoDateTime | null;
 }
@@ -59,6 +61,44 @@ export interface InstanceHosting {
   /** von der KI angefragtes Entfernen wartet auf Bestätigung durch einen Menschen */
   removalRequestedAt: IsoDateTime | null;
 }
+
+/** DNS-Prüfung beim zuständigen Nameserver (cmx-dns-check), nur IPv4 */
+export type DnsStatus = 'ok' | 'teilweise' | 'falsch' | 'fehlt' | 'fehler';
+export interface DnsNameserverAnswer {
+  ns: string;
+  ip: string;
+  a: string[];
+  cname: string | null;
+  ok: boolean;
+  note?: string;
+}
+export interface DnsPublicAnswer {
+  resolver: string;
+  a: string[];
+  /** Sekunden, die der öffentliche Resolver den Stand noch im Cache hält */
+  ttlRest: number | null;
+}
+export interface DnsCheck {
+  domain: string;
+  expected: string;
+  status: DnsStatus;
+  zone: string;
+  /** TTL beim zuständigen Nameserver (Sekunden) */
+  ttl: number;
+  authoritative: DnsNameserverAnswer[];
+  public: DnsPublicAnswer[];
+}
+export interface InstanceDns {
+  domain: string;
+  /** öffentliche IPv4 des Servers */
+  expected: string;
+  /** schlechtester Stand über alle Namen der Instanz */
+  status: DnsStatus;
+  checks: DnsCheck[];
+  checkedAt: IsoDateTime;
+}
+/** Ab dieser TTL (Sekunden) rät CMX, sie vor einem Umzug zu senken */
+export const DNS_HIGH_TTL = 300;
 
 /** Name nach dem Schema „Domain · Typ“ */
 export const HOSTING_NAME_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63} · \S.{0,60}$/;

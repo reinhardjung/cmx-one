@@ -28,7 +28,6 @@ test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt b
   await expect(dlg).toContainText('Kennwort für die Erstanmeldung eingeben.');
   await dlg.getByTestId('hosting-keys').fill(KEY);
   await dlg.getByTestId('hosting-password').fill('Erst-Kennwort-123');
-  await dlg.getByTestId('hosting-ipv6').fill('2001:db8::10');
   await dlg.getByTestId('hosting-prepare-run').click();
   const confirm = page.getByTestId('hosting-confirm');
   await expect(confirm.getByTestId('hosting-fingerprint')).toContainText('SHA256:');
@@ -42,7 +41,7 @@ test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt b
   await expect(card.getByTestId('hosting-step-ssh_harden')).toHaveAttribute('data-state', 'ok');
   await expect(card.getByTestId('hosting-capabilities')).toHaveText('astro, wordpress');
   await expect(card).toContainText('Bereit');
-  await expect(card).toContainText('2001:db8::10');
+  await expect(card.getByTestId('hosting-step-network')).toHaveAttribute('data-state', 'ok');
   // Kennwort taucht nirgends auf
   await expect(page.locator('body')).not.toContainText('Erst-Kennwort-123');
   // zweiter Lauf ohne Kennwort möglich
@@ -65,6 +64,12 @@ test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit 
   await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
   if (BACKEND) return; // Testserver ohne Termix: Anlegen auf dem Server nur im Mock
   const card = page.getByTestId('instance-hosting');
+  // DNS beim zuständigen Nameserver: LED grün, Details mit Nameservern und öffentlichen Resolvern, Hinweis bei hoher TTL
+  await card.getByTestId('instance-dns-check').click();
+  await expect(card.getByTestId('instance-dns')).toHaveAttribute('data-status', 'ok');
+  await expect(card.getByTestId('instance-dns-ttl')).toContainText('Deine TTL ist hoch');
+  await card.getByTestId('instance-dns-details').click();
+  await expect(card.getByTestId('instance-dns-table')).toContainText('9.9.9.9');
   await card.getByTestId('instance-provision').click();
   await expect(card.getByTestId('hosting-step-dns')).toBeVisible();
   await expect(card.getByTestId('hosting-step-proxy')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });

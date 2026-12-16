@@ -90,7 +90,7 @@ describe('Hosting-Server vorbereiten', () => {
     expect(started.state).toBe('started');
     const done = await until(() => api.hosting.get(server.id), (h) => h.run?.state !== 'running');
     expect(done.run?.error).toBeNull();
-    expect(done).toMatchObject({ state: 'ready', capabilities: ['astro', 'wordpress'], os: 'ubuntu 24.04', bootstrapVersion: '1.0.0', ipv6: '2001:db8::10', fingerprint: fp(f.serverKey.hex) });
+    expect(done).toMatchObject({ state: 'ready', capabilities: ['astro', 'wordpress'], os: 'ubuntu 24.04', bootstrapVersion: '1.0.0', ipv6: '', fingerprint: fp(f.serverKey.hex) });
     expect(done.run!.steps.map((x) => [x.step, x.state])).toEqual([
       ['connect', 'ok'],
       ['keys', 'ok'],

@@ -87,7 +87,7 @@ import type {
 import type { Session } from './identity';
 import type { HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
-import type { HostingServerOption, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
+import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
@@ -163,6 +163,8 @@ export interface CmxApi {
     /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
     provision(instanceId: Id, options?: { aliases?: string[]; php?: string }): Promise<InstanceHosting>;
     rollback(instanceId: Id): Promise<InstanceHosting>;
+    /** DNS aller Namen der Instanz beim zuständigen Nameserver prüfen (über SSH, ändert nichts) */
+    dns(instanceId: Id): Promise<InstanceDns>;
     /** Entfernen mit Backup; nur ein Mensch bestätigt (confirm = Domain der Instanz) */
     remove(instanceId: Id, confirm: string): Promise<InstanceHosting>;
   };
