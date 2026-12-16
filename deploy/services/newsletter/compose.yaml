@@ -1,0 +1,65 @@
+# Newsletter (16.12.2026, Regel 60): Listmonk unter news.<Domain> mit eigener Datenbank.
+# Verwaltung (/admin) mit Anmeldung über Pocket ID (OIDC, Gruppe cmx_admin); öffentlich bleiben nur Anmelde-,
+# Abmelde- und Archivseiten. CMX spricht intern mit http://listmonk:9000 (API-Benutzer „cmx“, von setup.sh angelegt).
+# Versand über Stalwart (newsletter@<Domain>), eingerichtet von services/setup.sh.
+services:
+  listmonk:
+    # Feste Version (16.12.2026). Vor einem Update die Release-Notes lesen; --upgrade läuft bei jedem Start.
+    image: ${CMX_LISTMONK_IMAGE:-listmonk/listmonk:v6.2.0}
+    restart: unless-stopped
+    command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && exec ./listmonk --config ''"]
+    env_file: secrets/listmonk.env
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__host: listmonk-db
+      LISTMONK_db__port: "5432"
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    depends_on:
+      listmonk-db: { condition: service_healthy }
+    volumes: [listmonk_uploads:/listmonk/uploads]
+    # Einrichtung nur vom Server selbst (services/newsletter/listmonk.py); von aussen über Caddy (news.<Domain>)
+    ports:
+      - "127.0.0.1:${CMX_LISTMONK_LOCAL_PORT:-19000}:9000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [internal, newsletter]
+  listmonk-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: secrets/listmonk-db.env
+    volumes: [listmonk_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "listmonk", "-d", "listmonk"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [newsletter]
+  # CMX: Listen und Abonnenten über den API-Benutzer (leer = noch nicht eingerichtet)
+  app:
+    environment:
+      CMX_LISTMONK_URL: ${CMX_LISTMONK_URL:-}
+      CMX_LISTMONK_USER: ${CMX_LISTMONK_USER:-}
+      CMX_LISTMONK_TOKEN_FILE: /run/secrets/listmonk_api_token
+      CMX_LISTMONK_PUBLIC_URL: https://${CMX_NEWSLETTER_HOST:-news.invalid}
+      CMX_NEWSLETTER_HOST: ${CMX_NEWSLETTER_HOST:-}
+    secrets: [listmonk_api_token]
+  web:
+    environment:
+      CMX_NEWSLETTER_HOST: ${CMX_NEWSLETTER_HOST:-news.invalid}
+    volumes:
+      - ./services/newsletter/site.caddy:/etc/caddy/sites/10-newsletter.caddy:ro
+secrets:
+  listmonk_api_token: { file: ./secrets/listmonk_api_token }
+volumes:
+  listmonk_db:
+  listmonk_uploads:
+networks:
+  newsletter:
+    internal: true

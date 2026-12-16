@@ -5,6 +5,7 @@
 export {
   Activity,
   Cctv,
+  Newspaper,
   Laptop,
   MonitorPlay,
   Wifi,

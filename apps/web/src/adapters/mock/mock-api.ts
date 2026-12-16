@@ -314,6 +314,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     permissions: permissionsForRole(db.controls.role),
   });
 
+  // Newsletter-Simulation (Listmonk nicht angebunden): drei Listen, Abonnements je E-Mail im Speicher
+  const NL_LISTS = [
+    { id: 1, name: 'RZ Berlin', optin: 'double' as const, type: 'public' as const, subscriberCount: 0 },
+    { id: 2, name: 'RZ Zürich', optin: 'double' as const, type: 'public' as const, subscriberCount: 0 },
+    { id: 3, name: 'Kunden-Info', optin: 'single' as const, type: 'private' as const, subscriberCount: 0 },
+  ];
+  const nlSubs = new Map<string, { lists: { id: number; name: string; status: 'unconfirmed' | 'confirmed' | 'unsubscribed' }[] }>();
+  const nlState = (id: string) => {
+    const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
+    if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+    const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.includes('@'))?.value.trim().toLowerCase() ?? null;
+    const sub = email ? nlSubs.get(email) : undefined;
+    return { configured: false, simulated: true, url: '', email, status: sub ? ('enabled' as const) : null, lists: sub?.lists ?? [], available: NL_LISTS };
+  };
   async function gate(perm: `${ModuleKey}.${string}` | null, kind: 'read' | 'write') {
     await sleep(db.controls.latency);
     if (!db.controls.signedIn) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
@@ -4412,6 +4426,40 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('settings.manage', 'read');
         audit('video', 'events', 'export', 'Aufnahmen abgerufen (simuliert)');
         return simulatedVideoEvents(new Date()).filter((e) => (!f.cameraId || e.cameraId === f.cameraId) && (!f.label || e.label === f.label));
+      },
+    },
+    // Newsletter (Listmonk, 16.12.2026) – Testdaten: drei Listen, Abonnements je E-Mail im Speicher
+    newsletter: {
+      async overview() {
+        await gate('settings.manage', 'read');
+        const subs = [...nlSubs.values()];
+        return {
+          configured: false, simulated: true, url: '',
+          lists: NL_LISTS.map((l) => ({ ...l, subscriberCount: subs.filter((s) => s.lists.some((x) => x.id === l.id && x.status !== 'unsubscribed')).length })),
+          campaigns: [
+            { id: 2, name: 'Dezember-News RZ Berlin', status: 'finished', sent: 412, views: 188, clicks: 41, at: '2026-12-02T08:00:00Z' },
+            { id: 3, name: 'Wartungsfenster Januar', status: 'draft', sent: 0, views: 0, clicks: 0, at: null },
+          ],
+          subscribers: subs.length,
+          unsubscribed: subs.reduce((n, s) => n + s.lists.filter((l) => l.status === 'unsubscribed').length, 0),
+          blocklisted: 0,
+        };
+      },
+      async contact(id) {
+        await gate('contacts.read', 'read');
+        return nlState(id);
+      },
+      async setContact(id, input) {
+        await gate('contacts.write', 'write');
+        const st = nlState(id);
+        if (!st.email) throw new ApiError('validation', 'Der Kontakt hat keine E-Mail-Adresse.');
+        if (input.listIds.some((x) => !NL_LISTS.some((l) => l.id === x))) throw new ApiError('validation', 'Unbekannte Liste.');
+        const cur = nlSubs.get(st.email)?.lists ?? [];
+        const keep = cur.filter((l) => l.status === 'unsubscribed' || input.listIds.includes(l.id));
+        const add = input.listIds.filter((x) => !cur.some((l) => l.id === x)).map((x) => ({ id: x, name: NL_LISTS.find((l) => l.id === x)!.name, status: 'unconfirmed' as const }));
+        nlSubs.set(st.email, { lists: [...keep, ...add] });
+        audit('contact', id, 'update', 'Newsletter-Listen geändert (simuliert)');
+        return nlState(id);
       },
     },
     // G08: Display (ScreenTinker) – Testdaten; offline → Benachrichtigung; Befehle nur Administration

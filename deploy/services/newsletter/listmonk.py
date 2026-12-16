@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""
+Listmonk nach dem Start einrichten (16.12.2026, Regel 60). Aufruf aus deploy/ durch services/newsletter/bootstrap.sh,
+wiederholbar. Spricht nur mit http://127.0.0.1:<CMX_LISTMONK_LOCAL_PORT> (nicht von aussen erreichbar).
+
+1. Token des API-Benutzers „cmx“ sichern: Listmonk legt ihn beim ersten Start an (LISTMONK_ADMIN_API_USER) und
+   schreibt das Token einmalig ins Protokoll; es landet in secrets/listmonk_api_token (für CMX).
+2. Einstellungen: Adresse (news.<Domain>), Absender newsletter@<Domain> über Stalwart (SMTP 587, STARTTLS),
+   Anmeldung über Pocket ID (OIDC, neue Konten als Super Admin – nur cmx_admin kommt durch Pocket ID),
+   List-Unsubscribe-Kopfzeile.
+Gibt nie Passwörter oder Tokens aus.
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+S = Path('secrets')
+
+
+def env():
+    out = {}
+    for line in Path('.env').read_text().splitlines():
+        m = re.match(r'^([A-Z0-9_]+)=(.*)$', line.strip())
+        if m:
+            out[m.group(1)] = m.group(2).strip().strip('"')
+    return out
+
+
+E = env()
+BASE = E.get('CMX_BASE_DOMAIN', '')
+P = E.get('COMPOSE_PROJECT_NAME', 'cmx-one')
+LOCAL = f"http://127.0.0.1:{E.get('CMX_LISTMONK_LOCAL_PORT', '19000')}"
+
+
+def ok(m):
+    print(f'✓ {m}')
+
+
+def fail(m):
+    print(f'✗ {m}')
+
+
+def read(name):
+    p = S / name
+    return p.read_text().strip() if p.is_file() else ''
+
+
+def write(name, value):
+    p = S / name
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        f.write(value)
+
+
+def wait(seconds=180):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(LOCAL + '/health', timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(3)
+    return False
+
+
+def api(method, path, body=None):
+    auth = base64.b64encode(f"cmx:{read('listmonk_api_token')}".encode()).decode()
+    req = urllib.request.Request(LOCAL + '/api' + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={'Authorization': f'Basic {auth}', 'Content-Type': 'application/json', 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read() or b'null').get('data')
+
+
+def token_from_logs():
+    """Token des API-Benutzers aus dem Protokoll des ersten Starts (export LISTMONK_ADMIN_API_TOKEN="…")."""
+    try:
+        out = subprocess.run(['docker', 'logs', f'{P}-listmonk-1'], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    m = re.findall(r'LISTMONK_ADMIN_API_TOKEN="([^"]+)"', out.stdout + out.stderr)
+    return m[-1] if m else ''
+
+
+def main():
+    if not BASE:
+        fail('CMX_BASE_DOMAIN fehlt in deploy/.env'); return 1
+    if not wait():
+        fail('Listmonk startet nicht (./cmx.sh logs listmonk)'); return 1
+    restart_app = False
+    if not read('listmonk_api_token'):
+        t = token_from_logs()
+        if not t:
+            fail('Token des API-Benutzers „cmx“ nicht gefunden (nur beim allerersten Start im Protokoll). '
+                 'In Listmonk unter Admin → Benutzer einen API-Benutzer „cmx“ (Super Admin) anlegen und das Token in '
+                 'deploy/secrets/listmonk_api_token ablegen.')
+            return 1
+        write('listmonk_api_token', t)
+        (S / 'listmonk_api_token').chmod(0o644)  # Docker-Secret für die App (wie die übrigen Schlüssel)
+        restart_app = True
+        ok('Listmonk: API-Benutzer „cmx“ für CMX')
+    try:
+        api('GET', '/lists?per_page=1')
+    except urllib.error.HTTPError as e:
+        fail(f'Listmonk lehnt den API-Benutzer ab (HTTP {e.code})'); return 1
+
+    errors = 0
+    try:
+        s = api('GET', '/settings')
+        s['app.root_url'] = f'https://news.{BASE}'
+        s['app.from_email'] = f'Newsletter <newsletter@{BASE}>'
+        s['privacy.unsubscribe_header'] = True
+        pw = read('stalwart_newsletter_password')
+        if pw:
+            smtp = (s.get('smtp') or [{}])[0]
+            smtp.update({'name': 'Stalwart', 'enabled': True, 'host': 'stalwart', 'port': 587, 'auth_protocol': 'login',
+                         'username': f'newsletter@{BASE}', 'password': pw, 'tls_type': 'STARTTLS',
+                         # intern über den Dienstnamen; das Zertifikat lautet auf mail.<Domain>
+                         'tls_skip_verify': True, 'hello_hostname': f'mail.{BASE}'})
+            smtp.setdefault('max_conns', 5); smtp.setdefault('max_msg_retries', 2); smtp.setdefault('idle_timeout', '15s')
+            smtp.setdefault('wait_timeout', '5s'); smtp.setdefault('msg_retry_delay', '5s'); smtp.setdefault('email_headers', [])
+            s['smtp'] = [smtp] + [dict(x, enabled=False) for x in (s.get('smtp') or [])[1:]]
+        else:
+            fail('Versand: Passwort für newsletter@ fehlt (zuerst services/mail/bootstrap.sh)'); errors += 1
+        sec = read('newsletter_oidc_secret')
+        if sec:
+            roles = api('GET', '/roles/users') or []
+            admin = next((r for r in roles if str(r.get('name', '')).lower() == 'super admin'), roles[0] if roles else None)
+            s['security.oidc'] = {**(s.get('security.oidc') or {}), 'enabled': True, 'provider_url': f'https://login.{BASE}',
+                                  'provider_name': 'CMX One', 'client_id': 'cmx-newsletter', 'client_secret': sec,
+                                  'auto_create_users': True, 'default_user_role_id': admin.get('id') if admin else None}
+        api('PUT', '/settings', s)
+        ok(f'Listmonk: https://news.{BASE}, Absender newsletter@{BASE}, Anmeldung über Pocket ID')
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as e:
+        fail(f'Listmonk-Einstellungen nicht gesetzt: {e}'); errors += 1
+    if restart_app:
+        subprocess.run(['./cmx.sh', 'compose', 'up', '-d', '--force-recreate', 'app'], capture_output=True)
+        ok('CMX neu gestartet (Newsletter angebunden)')
+    return 1 if errors else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

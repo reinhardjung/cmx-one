@@ -162,6 +162,7 @@ export const LIST_TILES: Record<string, [string, string][]> = {
   'remote-support': [],
   meetings: [],
   video: [],
+  newsletter: [],
   displays: [],
   backup: [],
   websites: [],

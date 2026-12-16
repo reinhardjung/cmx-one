@@ -160,6 +160,24 @@ Herunterfahren und Shell-Befehle bleiben in ScreenTinker, ein Token der Stufe �
 Ein/Aus-Zustand meldet die API nicht; CMX zeigt ihn als „nicht gemeldet“. Offline-Bildschirme werden beim Öffnen der
 Seite als Benachrichtigung gemeldet. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste.
 
+## Newsletter (Listmonk)
+
+Listmonk unter `news.<Domain>` (Dienst `newsletter`, gehört zum Standard, sobald `mail` eingerichtet ist; abschalten mit
+`CMX_NO_NEWSLETTER=1`). Aufgabenteilung (Regel 60): CMX führt die Kontakte und ordnet sie am Kontakt (Karte
+„Newsletter“) Listen zu; Listmonk führt Listen, Einwilligungen, Abmeldungen und Kampagnen.
+
+- DNS: A-Eintrag `news.<Domain>` auf den Server.
+- Einrichten bzw. nachrüsten: `sudo services/setup.sh` (legt Datenbank, Pocket-ID-Client `cmx-newsletter`,
+  Absender `newsletter@<Domain>` in Stalwart und den API-Benutzer `cmx` an). Danach nur Listmonk erneut:
+  `sudo bash services/newsletter/bootstrap.sh`.
+- Das Token des API-Benutzers schreibt Listmonk **nur beim allerersten Start** ins Protokoll; das Skript legt es in
+  `secrets/listmonk_api_token` ab. Fehlt es (z. B. Datenbank schon vorhanden), in Listmonk unter Admin → Benutzer einen
+  API-Benutzer `cmx` (Super Admin) anlegen und das Token dort ablegen, dann `sudo ./cmx.sh up`.
+- Verwaltung: `https://news.<Domain>/admin`, die Anmeldeseite leitet direkt zu Pocket ID (nur `cmx_admin`);
+  Formular mit Passwort über `/admin/login?local=1` (Benutzer `admin`, Passwort in `secrets/listmonk_admin_password`).
+- Versand über Stalwart (intern `stalwart:587`, STARTTLS). Vor der ersten Kampagne in Listmonk unter Einstellungen → SMTP
+  „Test“ ausführen.
+
 ## Überwachung (Beszel und Uptime Kuma)
 
 In `deploy/.env` die Ursprünge und Zugänge eintragen, danach `deploy/cmx.sh up`:

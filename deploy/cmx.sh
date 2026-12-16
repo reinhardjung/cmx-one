@@ -62,6 +62,8 @@ compose() {
     [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
     # Mail: Platzhalter für den Zugang der automatischen Postfächer (von stalwart.py setup gefüllt)
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
+    # Newsletter: Platzhalter für das Token des API-Benutzers (von services/newsletter/listmonk.py gefüllt)
+    if [[ "$svc" == "newsletter" && ! -e secrets/listmonk_api_token && -d secrets ]]; then (umask 077; : > secrets/listmonk_api_token); fi
   done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
@@ -339,7 +341,7 @@ case "${1:-}" in
     echo; echo "DNS und HTTPS"
     hosts="one login"
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git) hosts+=" $sv";; mail) hosts+=" mail webmail";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
     for h in $hosts; do
       a="$(dns_a "$h.$base")"
@@ -372,6 +374,7 @@ case "${1:-}" in
       chk "Postfach je Benutzer (${CMX_MAIL_ADDRESS_SCHEME:-vorname}@${CMX_BASE_DOMAIN:-…})" stalwart_provision.json "cd $PWD && sudo bash services/mail/bootstrap.sh && sudo ./cmx.sh up"
       if [[ -s secrets/stalwart013_admin_password && ! -e secrets/stalwart_migrated ]]; then fail "Postfächer aus Stalwart 0.13 noch nicht übernommen"; hint "cd $PWD && sudo python3 services/mail/stalwart.py migrate"; fi
     fi
+    [[ " ${CMX_SERVICES:-} " == *" newsletter "* ]] && chk "Newsletter (Listmonk, Token für CMX)" listmonk_api_token "cd $PWD && sudo bash services/newsletter/bootstrap.sh"
     [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && sudo services/setup.sh"
     [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && sudo services/setup.sh"
     if [[ " ${CMX_SERVICES:-} " == *" meet "* ]]; then [[ -n "${CMX_MEET_URL:-}" ]] && pass "MiroTalk ($CMX_MEET_URL)" || { fail "MiroTalk-Adresse fehlt"; hint "cd $PWD && sudo services/setup.sh"; }; fi

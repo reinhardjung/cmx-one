@@ -1,0 +1,25 @@
+# Listmonk (Newsletter) unter news.<Domain> ohne Schranke: Anmelde-, Abmelde- und Archivseiten sind öffentlich,
+# die Verwaltung (/admin) meldet über Pocket ID an (OIDC, nur cmx_admin).
+# Automatische Anmeldung (16.12.2026): auf /admin/login sendet ein Skript das Formular „Mit CMX One anmelden“ ab
+# (Listmonk startet OIDC nur per POST /auth/oidc). Passwort-Formular über ?local=1; keine Schleife (30 s Sperre).
+{$CMX_NEWSLETTER_HOST} {
+	encode zstd gzip
+	header -Server
+	# Werbe-/Startseite gibt es nicht: / führt in die Verwaltung
+	redir / /admin 302
+	# Die CSP von Listmonk erlaubt nur Skripte vom eigenen Host: das Skript kommt als Datei von hier
+	handle /cmx-sso.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `(function(){if(!/^\/admin\/login\/?$/.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var k="cmxSso",t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;var n=0,go=function(){var f=document.querySelector('form[action*="/auth/oidc"]');if(f){sessionStorage.setItem(k,String(Date.now()));f.submit();return}if(++n<50)setTimeout(go,100)};if(document.readyState==="loading")addEventListener("DOMContentLoaded",go);else go()})()`
+	}
+	route {
+		@login path /admin/login /admin/login/
+		replace @login {
+			"</head>" `<script src="/cmx-sso.js"></script></head>`
+		}
+		reverse_proxy listmonk:9000 {
+			header_up Accept-Encoding identity
+		}
+	}
+}

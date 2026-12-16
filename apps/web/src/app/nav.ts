@@ -2,6 +2,7 @@ import type { ModuleKey } from '@cmx/contracts';
 import {
   Activity,
   Cctv,
+  Newspaper,
   Laptop,
   Terminal,
   RefreshCw,
@@ -52,6 +53,8 @@ export interface NavItem {
   perm?: ModuleKey;
   /** externes Ziel (z. B. Webmail): öffnet in einem eigenen, benannten Tab, der wiederverwendet wird */
   external?: () => string | null;
+  /** nur für die Administration sichtbar (z. B. Newsletter, 16.12.2026) */
+  adminOnly?: boolean;
 }
 
 /** Webmail der Installation: webmail.<Basisdomain> (one.example.ch → webmail.example.ch); lokal ohne Domain keine Angabe */
@@ -108,7 +111,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
-  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files, vault, credentials] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }] },
   {
     key: 'projects',
     label: 'Projekte',
@@ -234,6 +237,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   keys: { title: 'SSH-Keys', subtitle: 'Deine Public SSH Keys hochladen und bei Deinen Servern zuordnen.' },
   credentials: { title: 'Zugangsdaten', subtitle: 'Zugangsdaten für Server und Instanzen – verschlüsselt gespeichert, sichtbar für Besitzer, Administration und gezielt Freigegebene. Jeder Passwortabruf wird protokolliert.' },
   backup: { title: 'Backup', subtitle: 'Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher.' },
+  newsletter: { title: 'Newsletter', subtitle: 'Listmonk · Listen, Einwilligungen und Kampagnen.' },
   video: { title: 'Video', subtitle: 'Frigate · Kameras, Live-Standbilder und Aufnahmen. Wiedergabe und Einrichtung in Frigate.' },
   monitoring: { title: 'Monitor', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
   displays: { title: 'Displays', subtitle: 'Deine Bildschirme auf einen Blick – Inhalte und Zeitpläne in ScreenTinker.' },

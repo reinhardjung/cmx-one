@@ -158,3 +158,12 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await dlg.getByTestId('backup-path').getByRole('button', { name: 'Dateiablage' }).click();
   await expect(entries).toHaveCount(2);
 });
+
+test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagnen, nur Administration', async ({ page }) => {
+  await boot(page, 'newsletter?module=business');
+  await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
+  await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
+  await expect(page.getByTestId('newsletter-campaigns')).toContainText('Versendet');
+  await boot(page, 'newsletter?module=business', { role: 'member' });
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+});

@@ -18,6 +18,7 @@ export * from './alert-rules';
 export * from './monitor';
 export * from './remote-support';
 export * from './backup';
+export * from './newsletter';
 export * from './terminal';
 export * from './platform';
 export * from './server-access';

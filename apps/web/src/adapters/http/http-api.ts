@@ -518,6 +518,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       snapshot: (id) => call('GET', `/video/cameras/${encodeURIComponent(id)}/snapshot`),
       events: (f = {}) => call('GET', `/video/events?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`),
     },
+    newsletter: {
+      overview: () => call('GET', '/newsletter/overview'),
+      contact: (id) => call('GET', `/newsletter/contacts/${encodeURIComponent(id)}`),
+      setContact: (id, input) => call('PUT', `/newsletter/contacts/${encodeURIComponent(id)}`, input),
+    },
     displays: {
       config: () => call('GET', '/displays/config'),
       list: () => call('GET', '/displays'),

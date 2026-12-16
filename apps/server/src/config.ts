@@ -58,6 +58,18 @@ export interface ServerConfig {
   screenTinker: ScreenTinkerConfig | null;
   /** Modul „Websites“: Forgejo (Repos aus Vorlage, Registry); null = nicht angebunden */
   forgejo: ForgejoConfig | null;
+  /** Newsletter: Listmonk (16.12.2026); null = nicht angebunden */
+  listmonk: ListmonkConfig | null;
+}
+
+export interface ListmonkConfig {
+  /** Ursprung für Abfragen, z. B. http://listmonk:9000 (intern) */
+  url: string;
+  /** API-Benutzer und Token von Listmonk (Authorization: token user:token) */
+  user: string;
+  token: string;
+  /** Adresse der Listmonk-Oberfläche für den Browser ('' = keine Verweise) */
+  publicUrl: string;
 }
 
 export interface ScreenTinkerConfig {
@@ -294,6 +306,15 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
   const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
   if (!/^[a-z0-9.-]{1,253}$/i.test(rdInternal)) throw new ConfigError('CMX_RUSTDESK_INTERNAL muss ein Hostname sein.');
+  // Newsletter: Listmonk mit API-Benutzer (von services/setup.sh angelegt)
+  const lmUrl = serviceOrigin(e.CMX_LISTMONK_URL, env === 'production');
+  if (lmUrl === null) throw new ConfigError('CMX_LISTMONK_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://listmonk:9000).');
+  const lmUser = (e.CMX_LISTMONK_USER ?? '').trim();
+  const lmToken = (secret(e, 'CMX_LISTMONK_TOKEN') ?? '').trim();
+  // ohne Token (Dienst gestartet, Einrichtung noch nicht gelaufen): nicht angebunden statt Startfehler
+  if (lmUrl && lmToken && !lmUser) throw new ConfigError('Für Listmonk ist CMX_LISTMONK_USER erforderlich.');
+  if (lmUser && !/^[a-z0-9._-]{3,64}$/i.test(lmUser)) throw new ConfigError('CMX_LISTMONK_USER muss ein Benutzername sein.');
+  const listmonk: ListmonkConfig | null = lmUrl && lmToken ? { url: lmUrl, user: lmUser, token: lmToken, publicUrl: publicLink(e.CMX_LISTMONK_PUBLIC_URL, 'CMX_LISTMONK_PUBLIC_URL', lmUrl, env === 'production') } : null;
   // Modul „Websites“: Forgejo
   const fgUrl = serviceOrigin(e.CMX_FORGEJO_URL, env === 'production');
   if (fgUrl === null) throw new ConfigError('CMX_FORGEJO_URL muss ein https-Ursprung sein, z. B. https://git.cloudmeister.one.');
@@ -340,6 +361,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     frigate,
     screenTinker,
     forgejo,
+    listmonk,
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }
@@ -357,12 +379,13 @@ export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
   display: 'CMX_DISPLAY_HOST',
   mail: 'CMX_MAIL_HOST',
   webmail: 'CMX_WEBMAIL_HOST',
+  newsletter: 'CMX_NEWSLETTER_HOST',
 };
 const SERVICE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /** Nur reine Hostnamen (kein Schema, Pfad, Port); Platzhalter *.invalid gelten als nicht eingerichtet. */
 /** Einstiegspfad je Dienst: Mail-Symbol im Footer führt in die Verwaltung von Stalwart, nicht zur Konto-Anmeldung (16.12.2026). */
-const SERVICE_PATH: Partial<Record<IntegrationServiceKey, string>> = { mail: '/admin' };
+const SERVICE_PATH: Partial<Record<IntegrationServiceKey, string>> = { mail: '/admin', newsletter: '/admin' };
 
 export function loadServiceLinks(e: NodeJS.ProcessEnv): Partial<Record<IntegrationServiceKey, string>> {
   const out: Partial<Record<IntegrationServiceKey, string>> = {};

@@ -20,6 +20,7 @@ import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { MailPage, WebmailLogin } from './modules/mail/Mail';
+import { NewsletterPage } from './modules/newsletter/Newsletter';
 import { VideoPage } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
 import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
@@ -83,6 +84,8 @@ const ROUTES: Record<string, RouteDef> = {
   meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },
   // Video unter System (16.12.2026): eine Seite; alte Adressen (Live, Kameras, Aufnahmen) zeigen dieselbe Seite
   video: { render: () => <VideoPage /> },
+  // Newsletter (Listmonk, 16.12.2026): Business, nur Administration
+  newsletter: { adminOnly: true, render: () => <NewsletterPage /> },
   'nvr-live': { render: () => <VideoPage /> },
   'nvr-cameras': { render: () => <VideoPage /> },
   'nvr-recordings': { render: () => <VideoPage /> },

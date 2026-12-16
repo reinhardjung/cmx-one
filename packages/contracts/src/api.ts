@@ -7,6 +7,7 @@ import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
+import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
 import type { DisplayCommand, DisplayCommandResult, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
@@ -580,6 +581,13 @@ export interface CmxApi {
     cameras(): Promise<VideoCamera[]>;
     snapshot(cameraId: string): Promise<VideoSnapshot>;
     events(filter?: { cameraId?: string; label?: string }): Promise<VideoEvent[]>;
+  };
+  /** Newsletter (Listmonk, 16.12.2026): Übersicht nur Administration; Listen je Kontakt mit Kontaktrechten */
+  newsletter: {
+    overview(): Promise<NewsletterOverview>;
+    contact(contactId: Id): Promise<NewsletterContact>;
+    /** Listen eines Kontakts setzen: neue Listen „Bestätigung offen“ (Double-Opt-in), Abmeldungen bleiben bestehen */
+    setContact(contactId: Id, input: NewsletterContactInput): Promise<NewsletterContact>;
   };
   /** G08 Display (ScreenTinker, Phase 6) – nur Administration, Befehle protokolliert */
   displays: {

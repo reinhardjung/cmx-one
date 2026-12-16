@@ -348,6 +348,15 @@ def setup():
     except JmapError as e:
         fail(f'Systemkonto cmx@{BASE} nicht angelegt: {e}'); errors += 1
 
+    # Absender des Newsletters newsletter@<Domain> (Listmonk versendet darüber, 16.12.2026)
+    if not read('stalwart_newsletter_password'):
+        write('stalwart_newsletter_password', password())
+    try:
+        ensure_user(j, existing, did, 'newsletter', read('stalwart_newsletter_password'), 'Newsletter (Listmonk)')
+        ok(f'Newsletter-Absender newsletter@{BASE}')
+    except JmapError as e:
+        fail(f'Newsletter-Absender newsletter@{BASE} nicht angelegt: {e}'); errors += 1
+
     # Postfach je CMX-Benutzer (15.12.2026): die App legt bei der ersten Anmeldung selbst ein Postfach an.
     # Sie bekommt dafür den Verwaltungszugang (nur im internen Docker-Netz erreichbar) und die Passwörter der hier
     # angelegten Postfächer, damit sie das bestehende Postfach des Administrators übernimmt statt ein zweites anzulegen.

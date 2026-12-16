@@ -53,6 +53,8 @@ export const INTEGRATION_SERVICES = [
   { key: 'display', label: 'Digital Signage', integration: 'ScreenTinker' },
   { key: 'mail', label: 'Mailserver-Verwaltung', integration: 'Stalwart' },
   { key: 'webmail', label: 'Webmail', integration: 'Bulwark' },
+  // Newsletter (16.12.2026): Symbol neben der Stalwart-Verwaltung
+  { key: 'newsletter', label: 'Newsletter', integration: 'Listmonk' },
 ] as const;
 export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 

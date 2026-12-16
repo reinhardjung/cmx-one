@@ -4,6 +4,7 @@
  * Zeitgrenze, ohne Weiterleitungen und liefert nur feste Ergebniscodes (keine Fremdtexte).
  */
 import { screenTinkerClient } from '../display/screentinker';
+import { listmonkClient } from '../newsletter/listmonk';
 import { frigateClient } from '../video/frigate';
 import type { PlatformServiceKey, PlatformServiceState } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
@@ -194,5 +195,7 @@ export function installationServices(config: ServerConfig, db: Queryable): Servi
   if (config.frigate) out.push({ key: 'frigate', name: 'Frigate (Video)', endpoint: config.frigate.url, check: () => fromSource(() => frigateClient(config.frigate!).cameraConfig(true)) });
   // Phase 6: ScreenTinker – Geräteliste mit dem API-Token, nur lesend
   if (config.screenTinker) out.push({ key: 'screentinker', name: 'ScreenTinker (Display)', endpoint: config.screenTinker.url, check: () => fromSource(() => screenTinkerClient(config.screenTinker!).devices()) });
+  // Newsletter: Listmonk – Listen mit dem API-Benutzer, nur lesend
+  if (config.listmonk) out.push({ key: 'listmonk', name: 'Listmonk (Newsletter)', endpoint: config.listmonk.url, check: () => fromSource(() => listmonkClient(config.listmonk!).lists()) });
   return out;
 }

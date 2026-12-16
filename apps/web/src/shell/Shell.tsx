@@ -270,7 +270,7 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
   const { settings, session, api, prefs } = useApp();
   const pct = settings.storageQuotaBytes ? (settings.storageUsedBytes / settings.storageQuotaBytes) * 100 : 0;
   const roleText = { admin: 'Admin', member: 'Mitarbeitende', readonly: 'Nur lesen' }[session.user.role];
-  const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`));
+  const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
   // Unterseite mit eigenem Navigationspunkt (z. B. monitoring/beszel) markiert genau diesen, sonst zählt die erste Pfadebene
   const current = items.some((i) => i.path === activePath) ? activePath : activePath.split('/')[0];
   return (

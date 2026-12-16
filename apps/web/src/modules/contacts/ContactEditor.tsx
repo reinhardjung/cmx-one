@@ -68,6 +68,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { MailHistoryCard } from '../mail/MailHistory';
+import { NewsletterCard } from '../newsletter/Newsletter';
 import { AddressMap, AddressStreetField, useGeoInfo } from './AddressGeo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
@@ -589,6 +590,8 @@ export function ContactEditor({ id }: { id: string }) {
               ) : null}
             </SectionCard>
           </div>
+          {/* Newsletter (Listmonk, 16.12.2026): Listen am Kontakt, sofort gespeichert */}
+          {ed.record ? <NewsletterCard contactId={ed.record.id} ro={ro} /> : null}
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
           <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">

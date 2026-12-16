@@ -43,6 +43,8 @@ dns_a() {
 
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
+# Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
+[[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
 set_env CMX_SERVICES "\"$SERVICES\""
 # Sicherungsdienst (Kopia) gehört zum Standard; S3-Zugang und Repository-Passwort trägt man in CMX unter Backup ein
 if ! grep -q '^CMX_KOPIA=' .env; then set_env CMX_KOPIA 1; fi
@@ -83,6 +85,13 @@ if has mail; then
   [[ -s secrets/bulwark_admin_password ]] || (umask 077; rnd 24 > secrets/bulwark_admin_password)
   [[ -s secrets/bulwark.env ]] || (umask 077; printf 'SESSION_SECRET=%s\nADMIN_PASSWORD=%s\n' "$(rnd 32)" "$(cat secrets/bulwark_admin_password)" > secrets/bulwark.env)
 fi
+if has newsletter; then
+  set_env CMX_NEWSLETTER_HOST "news.$BASE"; set_env CMX_LISTMONK_URL http://listmonk:9000; set_env CMX_LISTMONK_USER cmx
+  # Datenbank und erster Administrator (nur beim ersten Start); der API-Benutzer „cmx“ entsteht dabei mit
+  [[ -s secrets/listmonk-db.env ]] || (umask 077; LP="$(rnd 24)"; printf 'POSTGRES_DB=listmonk\nPOSTGRES_USER=listmonk\nPOSTGRES_PASSWORD=%s\n' "$LP" > secrets/listmonk-db.env
+    rnd 24 > secrets/listmonk_admin_password
+    printf 'LISTMONK_db__password=%s\nLISTMONK_ADMIN_USER=admin\nLISTMONK_ADMIN_PASSWORD=%s\nLISTMONK_ADMIN_API_USER=cmx\n' "$LP" "$(cat secrets/listmonk_admin_password)" > secrets/listmonk.env)
+fi
 if has fleet; then
   set_env CMX_FLEET_HOST "fleet.$BASE"
   [[ -s secrets/fleet-db.env ]] || (umask 077; FP="$(rnd 24)"; printf 'MYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\n' "$FP" "$(rnd 24)" > secrets/fleet-db.env
@@ -92,7 +101,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in stalwart_provision.json display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
@@ -120,6 +129,12 @@ if has display; then
     --no-backchannel --secret-file secrets/display_oidc_secret
   (umask 077; printf 'OIDC_PROVIDERS=pocketid\nOIDC_POCKETID_ISSUER=https://login.%s\nOIDC_POCKETID_CLIENT_ID=cmx-display\nOIDC_POCKETID_CLIENT_SECRET=%s\nOIDC_POCKETID_NAME=Mit CMX One anmelden\nOIDC_POCKETID_ASSUME_EMAIL_VERIFIED=true\n' \
     "$BASE" "$(cat secrets/display_oidc_secret)" > secrets/display-oidc.env)
+fi
+if has newsletter; then
+  # Listmonk: Verwaltung mit Anmeldung über Pocket ID (nur cmx_admin, Konto wird beim ersten Mal angelegt)
+  printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://news.$BASE" --client-id cmx-newsletter --name "Newsletter (Listmonk)" \
+    --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://news.$BASE/auth/oidc" --launch "https://news.$BASE/admin" \
+    --no-backchannel --secret-file secrets/newsletter_oidc_secret
 fi
 if has git; then
   # Forgejo: Anmeldung über Pocket ID für Administratoren (cmx_admin → Forgejo-Admin) und Kunden (cmx_git)
@@ -210,6 +225,9 @@ if has fleet; then bash services/fleet/bootstrap.sh </dev/null || true; fi
 
 # ------------------------------------------------------------------ Stalwart: Zertifikat und Hostname
 if has mail; then bash services/mail/bootstrap.sh </dev/null || { echo "✗ Mail nicht vollständig eingerichtet (services/mail/bootstrap.sh erneut ausführen)"; FAILED+=" mail"; }; fi
+
+# ------------------------------------------------------------------ Listmonk: Token für CMX, Versand, Anmeldung (nach Mail)
+if has newsletter; then bash services/newsletter/bootstrap.sh </dev/null || { echo "✗ Newsletter nicht vollständig eingerichtet (services/newsletter/bootstrap.sh erneut ausführen)"; FAILED+=" newsletter"; }; fi
 
 # ------------------------------------------------------------------ Wazuh: Agent auf dem eigenen Server
 if has wazuh; then bash services/wazuh/agent.sh </dev/null || true; fi
