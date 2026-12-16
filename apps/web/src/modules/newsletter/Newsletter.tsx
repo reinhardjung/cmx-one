@@ -101,8 +101,11 @@ export function NewsletterPage() {
 }
 
 /** Karte am Kontakt: Listen an- und abwählen (sofort gespeichert); Abmeldungen aus Listmonk gesperrt */
+const HISTORY_TEXT = { view: 'geöffnet', click: 'Link geklickt', bounce: 'nicht zustellbar' } as const;
+
 export function NewsletterCard({ contactId, ro }: { contactId: string; ro: boolean }) {
   const { api } = useApp();
+  const fmt = useFormat();
   const { value, setValue, status } = useLoad<NewsletterContact>(() => api.newsletter.contact(contactId), [api, contactId]);
   const [busy, setBusy] = useState(false);
   if (status !== 'ready' || !value || (!value.configured && !value.simulated)) return null;
@@ -153,6 +156,21 @@ export function NewsletterCard({ contactId, ro }: { contactId: string; ro: boole
               <p className="text-sm text-[var(--muted)]">Noch keine Listen in Listmonk.</p>
             )}
             {value.lists.some((l) => l.status === 'unsubscribed') ? <p className="mt-2 text-xs text-[var(--muted)]">Abgemeldete Listen lassen sich nur durch die Person selbst wieder abonnieren.</p> : null}
+            {value.history.length ? (
+              <div className="mt-3 border-t border-[var(--separator)] pt-2" data-testid="newsletter-history">
+                <p className="text-xs font-medium mb-1">Verlauf</p>
+                <ul className="space-y-1 text-xs">
+                  {value.history.slice(0, 10).map((h, i) => (
+                    <li key={`${h.at}-${i}`} className="flex gap-2 min-w-0">
+                      <span className="text-[var(--muted)] whitespace-nowrap">{fmt.dateTime(h.at)}</span>
+                      <span className="truncate" title={h.detail || undefined}>
+                        {HISTORY_TEXT[h.kind]} · {h.campaign || 'Kampagne'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </>
         )}
       </div>

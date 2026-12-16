@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, loadServiceLinks } from '../../apps/server/src/config';
 import { planLists, sqlEmail } from '../../apps/server/src/newsletter/listmonk';
 import { contactEmail } from '../../apps/server/src/routes/newsletter';
+import { splitName, wantsContact } from '../../apps/server/src/newsletter/sync';
 
 const ch = (value: string, isDefault = false) => ({ id: value, type: 'email' as const, value, isDefault }) as never;
 
@@ -30,5 +31,20 @@ describe('Newsletter (Listmonk)', () => {
     const base = { CMX_DATABASE_URL: 'postgres://x', NODE_ENV: 'production', CMX_PUBLIC_ORIGIN: 'https://one.example.ch', CMX_OIDC_ISSUER: 'https://login.example.ch', CMX_OIDC_CLIENT_ID: 'c', CMX_OIDC_CLIENT_SECRET: 's', CMX_INSTANCE_KEY: Buffer.alloc(32).toString('base64'), CMX_LISTMONK_URL: 'http://listmonk:9000' };
     expect(loadConfig(base as never).listmonk).toBeNull();
     expect(loadConfig({ ...base, CMX_LISTMONK_USER: 'cmx', CMX_LISTMONK_TOKEN: 'abc' } as never).listmonk).toMatchObject({ url: 'http://listmonk:9000', user: 'cmx' });
+  });
+});
+
+describe('Newsletter-Abgleich', () => {
+  it('teilt Namen in Vor- und Nachname, ohne Namen der Teil vor dem @', () => {
+    expect(splitName('Anna Maria Muster', 'a@example.ch')).toEqual({ firstName: 'Anna Maria', lastName: 'Muster' });
+    expect(splitName('', 'peter@example.ch')).toEqual({ firstName: '', lastName: 'peter' });
+    expect(splitName('Muster', 'm@example.ch')).toEqual({ firstName: '', lastName: 'Muster' });
+  });
+  it('übernimmt nur aktive Abonnenten mit mindestens einem Abonnement', () => {
+    const s = (status: 'enabled' | 'blocklisted', subs: ('confirmed' | 'unsubscribed')[]) =>
+      ({ id: 1, email: 'a@example.ch', name: '', contactId: null, attribs: {}, status, lists: subs.map((x, i) => ({ id: i, name: 'L', status: x })) });
+    expect(wantsContact(s('enabled', ['confirmed']))).toBe(true);
+    expect(wantsContact(s('enabled', ['unsubscribed']))).toBe(false);
+    expect(wantsContact(s('blocklisted', ['confirmed']))).toBe(false);
   });
 });

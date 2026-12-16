@@ -326,7 +326,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
     const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.includes('@'))?.value.trim().toLowerCase() ?? null;
     const sub = email ? nlSubs.get(email) : undefined;
-    return { configured: false, simulated: true, url: '', email, status: sub ? ('enabled' as const) : null, lists: sub?.lists ?? [], available: NL_LISTS };
+    const history = sub?.lists.some((l) => l.id === 1) ? [{ kind: 'view' as const, campaign: 'Dezember-News RZ Berlin', at: '2026-12-02T09:14:00Z', detail: '' }] : [];
+    return { configured: false, simulated: true, url: '', email, status: sub ? ('enabled' as const) : null, lists: sub?.lists ?? [], available: NL_LISTS, history };
   };
   async function gate(perm: `${ModuleKey}.${string}` | null, kind: 'read' | 'write') {
     await sleep(db.controls.latency);

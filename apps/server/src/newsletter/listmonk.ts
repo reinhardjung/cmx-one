@@ -4,7 +4,7 @@
  * hinzufügen/entfernen – nie „bestätigt“ setzen, nie eine Abmeldung oder Sperre aufheben.
  * Jede Abfrage mit Zeitgrenze, ohne Weiterleitungen, mit begrenzter Antwortgrösse.
  */
-import type { NewsletterCampaign, NewsletterList, NewsletterSubscriberStatus, NewsletterSubscriptionStatus } from '@cmx/contracts';
+import type { NewsletterCampaign, NewsletterHistoryItem, NewsletterList, NewsletterSubscriberStatus, NewsletterSubscriptionStatus } from '@cmx/contracts';
 import type { ListmonkConfig } from '../config';
 
 export class ListmonkFailure extends Error {
@@ -35,6 +35,9 @@ export interface ListmonkSubscriber {
   id: number;
   email: string;
   name: string;
+  /** CMX-Kontakt, falls verknüpft (attribs.cmx_contact_id) */
+  contactId: string | null;
+  attribs: Record<string, unknown>;
   status: NewsletterSubscriberStatus;
   lists: { id: number; name: string; status: NewsletterSubscriptionStatus }[];
 }
@@ -45,7 +48,7 @@ export const sqlEmail = (email: string) => `subscribers.email = '${email.toLower
 export class ListmonkClient {
   constructor(private readonly c: ListmonkConfig) {}
 
-  private async request(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<unknown> {
+  private async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
     let res: Response;
     try {
       res = await (listmonkHooks.fetch ?? fetch)(`${this.c.url}/api${path}`, {
@@ -122,6 +125,34 @@ export class ListmonkClient {
     return toSubscriber(d as Row);
   }
 
+  /** alle Abonnenten (für den Abgleich), höchstens `max` */
+  async all(max = 20_000): Promise<ListmonkSubscriber[]> {
+    const out: ListmonkSubscriber[] = [];
+    for (let page = 1; out.length < max; page++) {
+      const { results, total } = await this.results(`/subscribers?per_page=500&page=${page}&order_by=id&order=ASC`);
+      out.push(...results.map(toSubscriber));
+      if (!results.length || out.length >= total) break;
+    }
+    return out.slice(0, max);
+  }
+
+  /** Name, E-Mail und Zusatzangaben ändern (Listen bleiben unverändert) */
+  async patch(id: number, p: { name?: string; email?: string; attribs?: Record<string, unknown> }): Promise<void> {
+    await this.request('PATCH', `/subscribers/${id}`, p);
+  }
+
+  /** Verlauf: geöffnete Kampagnen, Klicks (Datenauszug des Abonnenten) und Bounces, neueste zuerst */
+  async history(id: number, limit = 30): Promise<NewsletterHistoryItem[]> {
+    const out: NewsletterHistoryItem[] = [];
+    const ex = (await this.request('GET', `/subscribers/${id}/export`).catch(() => null)) as Row | null;
+    const camp = (r: Row) => str(r.campaign, 200) || str(r.subject, 200) || str((r.campaign as Row | undefined)?.name, 200);
+    for (const v of Array.isArray(ex?.campaign_views) ? (ex!.campaign_views as Row[]) : []) out.push({ kind: 'view', campaign: camp(v), at: str(v.created_at, 40), detail: '' });
+    for (const c of Array.isArray(ex?.link_clicks) ? (ex!.link_clicks as Row[]) : []) out.push({ kind: 'click', campaign: camp(c), at: str(c.created_at, 40), detail: str(c.url, 300) });
+    const b = (await this.request('GET', `/subscribers/${id}/bounces`).catch(() => null)) as unknown;
+    for (const x of Array.isArray(b) ? (b as Row[]) : []) out.push({ kind: 'bounce', campaign: camp(x), at: str(x.created_at, 40), detail: str(x.type, 20) });
+    return out.filter((h) => h.at).sort((a, c) => c.at.localeCompare(a.at)).slice(0, limit);
+  }
+
   async addLists(id: number, listIds: number[]): Promise<void> {
     if (listIds.length) await this.request('PUT', '/subscribers/lists', { ids: [id], action: 'add', target_list_ids: listIds, status: 'unconfirmed' });
   }
@@ -132,10 +163,14 @@ export class ListmonkClient {
 
 function toSubscriber(s: Row): ListmonkSubscriber {
   const lists = Array.isArray(s.lists) ? (s.lists as Row[]) : [];
+  const attribs = s.attribs && typeof s.attribs === 'object' && !Array.isArray(s.attribs) ? (s.attribs as Record<string, unknown>) : {};
+  const cid = typeof attribs.cmx_contact_id === 'string' && /^[0-9a-f-]{36}$/i.test(attribs.cmx_contact_id) ? attribs.cmx_contact_id : null;
   return {
     id: num(s.id),
     email: str(s.email, 320),
     name: str(s.name),
+    contactId: cid,
+    attribs,
     status: STATUS.includes(s.status as NewsletterSubscriberStatus) ? (s.status as NewsletterSubscriberStatus) : 'enabled',
     lists: lists.map((l) => ({
       id: num(l.id),

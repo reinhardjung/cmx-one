@@ -50,9 +50,10 @@ export function registerNewsletterRoutes(r: Router, { db, config }: AppDeps): vo
   };
   const state = async (c: Contact): Promise<NewsletterContact> => {
     const email = contactEmail(c);
-    if (!lm) return { ...base, email, status: null, lists: [], available: [] };
+    if (!lm) return { ...base, email, status: null, lists: [], available: [], history: [] };
     const [available, sub] = await live(() => Promise.all([lm.lists(), email ? lm.byEmail(email) : Promise.resolve(null)]));
-    return { ...base, email, status: sub?.status ?? null, lists: sub?.lists ?? [], available };
+    const history = sub ? await lm.history(sub.id).catch(() => []) : [];
+    return { ...base, email, status: sub?.status ?? null, lists: sub?.lists ?? [], available, history };
   };
 
   r.get('/api/v1/newsletter/contacts/:id', async (req): Promise<NewsletterContact> => {

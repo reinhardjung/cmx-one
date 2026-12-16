@@ -16,6 +16,7 @@ import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
 import { startAddressSyncWorker } from './dav/address-sync';
+import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
 import { startSystemDocuments } from './pdf/system-docs';
@@ -56,6 +57,8 @@ async function main(): Promise<void> {
   const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
   // 1.12 Adressbücher mit Stalwart abgleichen (CardDAV)
   const stopDav = config.env === 'test' || process.env.CMX_CARDDAV_WORKER === '0' ? () => undefined : startAddressSyncWorker(db, ring, (m) => console.log(m));
+  // Newsletter (Listmonk): Selbstanmeldungen → Kontakte, Name/E-Mail → Listmonk (alle 10 Minuten)
+  const stopNews = config.env === 'test' || !config.listmonk || process.env.CMX_NEWSLETTER_WORKER === '0' ? () => undefined : startNewsletterSyncWorker(db, config.listmonk, (m) => console.log(m));
   // Phase 6 (G25): Termine mit dem eigenen Stalwart-Kalender abgleichen (CalDAV)
   const stopCal = config.env === 'test' || process.env.CMX_CALDAV_WORKER === '0' ? () => undefined : startCalendarSyncWorker(db, ring, (m) => console.log(m));
   // 6.4 Texterkennung (OCR) und Textextraktion für die Volltextsuche
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
   const stopMonitoring = config.env === 'test' ? () => undefined : startMonitoringWorker(db, config.monitoring, (m) => console.log(m));
   const stop = () => {
     stopCal();
+    stopNews();
     stopReminders();
     stopTrash();
     stopMonitoring();

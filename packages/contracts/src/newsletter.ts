@@ -52,6 +52,14 @@ export interface NewsletterOverview extends NewsletterConfig {
   blocklisted: number;
 }
 
+/** Verlauf eines Abonnenten: geöffnet, geklickt (Adresse in detail), Bounce (Art in detail) */
+export interface NewsletterHistoryItem {
+  kind: 'view' | 'click' | 'bounce';
+  campaign: string;
+  at: string;
+  detail: string;
+}
+
 /** Stand eines Kontakts in Listmonk (über die Standard-E-Mail des Kontakts) */
 export interface NewsletterContact extends NewsletterConfig {
   email: string | null;
@@ -60,6 +68,8 @@ export interface NewsletterContact extends NewsletterConfig {
   lists: { id: number; name: string; status: NewsletterSubscriptionStatus }[];
   /** alle Listen zur Auswahl */
   available: NewsletterList[];
+  /** Kampagnenverlauf (neueste zuerst) */
+  history: NewsletterHistoryItem[];
 }
 
 export interface NewsletterContactInput {
