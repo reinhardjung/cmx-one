@@ -170,3 +170,24 @@ test('G33: Mitglieder sehen „Papierkorb leeren“ nicht', async ({ page }) => 
   await expect(page.getByTestId('trash-row')).toHaveCount(1);
   await expect(page.getByTestId('trash-empty')).toHaveCount(0);
 });
+
+test('Dateityp mit drei Zuständen (16.12.2026): nur, ausser, neutral – „nur Bilder“ und „ausser Bilder“ ergeben zusammen alle', async ({ page }) => {
+  await boot(page, 'files?module=business');
+  await waitList(page);
+  const total = async () => Number(((await page.getByTestId('page-summary').textContent()) ?? '').match(/von (\d+)/)?.[1] ?? -1);
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  const all = await total();
+  const bild = page.getByTestId('file-kind-bild');
+  await bild.click();
+  await expect(bild).toHaveAttribute('data-state', 'on');
+  await expect(page.getByTestId('file-kinds')).toHaveAttribute('title', 'Nur Bilder');
+  await expect.poll(total).not.toBe(all);
+  const only = await total();
+  await bild.click();
+  await expect(bild).toHaveAttribute('data-state', 'ex');
+  await expect(page.getByTestId('file-kinds')).toHaveAttribute('title', 'Alles ausser Bilder');
+  await expect.poll(total).toBe(all - only);
+  await bild.click();
+  await expect(bild).toHaveAttribute('data-state', 'off');
+  await expect.poll(total).toBe(all);
+});

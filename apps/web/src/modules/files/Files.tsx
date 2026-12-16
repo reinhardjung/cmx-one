@@ -54,6 +54,22 @@ const KINDS: { key: Kind; label: string; icon: LucideIcon }[] = [
   { key: 'bild', label: 'Bilder', icon: Image },
   { key: 'video', label: 'Videos', icon: FileVideo },
 ];
+type KindMode = 'on' | 'ex';
+/** Filterwert für den Server: „nur“-Typen haben Vorrang; sonst alle ausser den ausgeschlossenen; leer = alle */
+function kindFilterOf(state: Partial<Record<Kind, KindMode>>): string {
+  const all = KINDS.map((t) => t.key);
+  const on = all.filter((k) => state[k] === 'on');
+  const shown = on.length ? on : all.filter((k) => state[k] !== 'ex');
+  if (shown.length === all.length) return '';
+  return shown.length ? shown.join(',') : 'keiner';
+}
+const kindSummary = (state: Partial<Record<Kind, KindMode>>): string => {
+  const on = KINDS.filter((t) => state[t.key] === 'on');
+  const ex = KINDS.filter((t) => state[t.key] === 'ex');
+  if (on.length) return `Nur ${on.map((t) => t.label).join(' und ')}`;
+  if (ex.length) return `Alles ausser ${ex.map((t) => t.label).join(' und ')}`;
+  return 'Alle Typen';
+};
 /** Alte Seiten (Lesezeichen, Navigation früherer Versionen) öffnen die gleiche Seite mit passendem Filter */
 const START: Record<string, { area: FileArea | null; kind: Kind | null }> = {
   images: { area: null, kind: 'bild' },
@@ -146,10 +162,18 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const lookupLabel = useLookupLabel();
   const start = START[pageKey] ?? { area: null, kind: null };
   const [area, setArea] = useState<FileArea | null>(start.area);
-  // Typ: Mehrfachauswahl als Symbol-Gruppe (15.12.2026); keiner oder alle gewählt = alle Typen
-  const [kinds, setKinds] = useState<Kind[]>(start.kind ? [start.kind] : []);
-  const toggleKind = (k: Kind) => setKinds((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]));
-  const kindFilter = kinds.length && kinds.length < KINDS.length ? KINDS.filter((t) => kinds.includes(t.key)).map((t) => t.key).join(',') : '';
+  // Typ: Symbol-Gruppe mit drei Zuständen je Typ (16.12.2026): 1. Klick „nur“, 2. Klick „ausser“, 3. Klick neutral
+  const [kindState, setKindState] = useState<Partial<Record<Kind, KindMode>>>(start.kind ? { [start.kind]: 'on' } : {});
+  const cycleKind = (k: Kind) =>
+    setKindState((cur) => {
+      const next = { ...cur };
+      const s = cur[k];
+      if (!s) next[k] = 'on';
+      else if (s === 'on') next[k] = 'ex';
+      else delete next[k];
+      return next;
+    });
+  const kindFilter = kindFilterOf(kindState);
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -293,21 +317,23 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         onOpen={(f) => setDetail((d) => (d && d.id === f.id && d.version > f.version ? d : f))}
         toolbarEnd={
           <>
-            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label="Dateityp (mehrere wählbar)" data-testid="file-kinds">
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5" role="group" aria-label={`Dateityp: ${kindSummary(kindState)}`} title={kindSummary(kindState)} data-testid="file-kinds">
               {KINDS.map((t) => {
-                const on = kinds.includes(t.key);
+                const s = kindState[t.key];
                 return (
                   <button
                     key={t.key}
                     type="button"
-                    aria-pressed={on}
-                    aria-label={t.label}
-                    title={on ? `${t.label} ausblenden` : `Nur ${t.label} zeigen (mehrere wählbar)`}
-                    onClick={() => toggleKind(t.key)}
-                    className={`grid size-8 place-items-center rounded-full transition-colors ${on ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]'}`}
+                    aria-pressed={s === 'on' ? true : s === 'ex' ? 'mixed' : false}
+                    aria-label={s === 'on' ? `Nur ${t.label}` : s === 'ex' ? `Ausser ${t.label}` : t.label}
+                    title={s === 'on' ? `Nur ${t.label} – Klick: ausser ${t.label}` : s === 'ex' ? `Ausser ${t.label} – Klick: zurücksetzen` : `${t.label} – Klick: nur ${t.label}`}
+                    onClick={() => cycleKind(t.key)}
+                    className={`relative grid size-8 place-items-center rounded-full transition-colors ${s === 'on' ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)]' : s === 'ex' ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]'}`}
+                    data-state={s ?? 'off'}
                     data-testid={`file-kind-${t.key}`}
                   >
                     <t.icon size={16} aria-hidden />
+                    {s === 'ex' ? <span aria-hidden className="pointer-events-none absolute left-1.5 right-1.5 top-1/2 h-[1.5px] -rotate-[35deg] bg-[var(--danger)]" /> : null}
                   </button>
                 );
               })}
