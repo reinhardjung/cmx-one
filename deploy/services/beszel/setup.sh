@@ -4,9 +4,8 @@
 set -euo pipefail
 umask 077
 : "${BASE:?}" "${ADMIN_EMAIL:?}" "${HOSTNAME_FQDN:?}"
-NET="cmx-one_internal"
+. services/lib.sh
 set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
-ic() { docker run --rm -i --network "$NET" curlimages/curl:8.11.1 "$@"; }
 js() { python3 -c "
 import json,sys
 try:
@@ -15,7 +14,7 @@ except Exception:
     print('')"; }
 ok() { echo "✓ $*"; }
 B=http://beszel:8090; AP="$(cat secrets/beszel_admin_password)"; RP="$(cat secrets/beszel_readonly_password)"
-for i in $(seq 1 90); do ic -fsS -o /dev/null "$B/api/health" 2>/dev/null && break; [[ $i == 90 ]] && { echo "✗ Beszel antwortet nicht"; exit 1; }; sleep 2; done
+wait_for beszel "$WAIT" ic -fsS -o /dev/null "$B/api/health" || exit 1
 ST=$(ic -fsS -X POST "$B/api/collections/_superusers/auth-with-password" -H 'Content-Type: application/json' -d "{\"identity\":\"$ADMIN_EMAIL\",\"password\":\"$AP\"}" | js 'd["token"]')
 U=$(ic -fsS -X POST "$B/api/collections/users/auth-with-password" -H 'Content-Type: application/json' -d "{\"identity\":\"$ADMIN_EMAIL\",\"password\":\"$AP\"}")
 AID=$(echo "$U" | js 'd["record"]["id"]'); UT=$(echo "$U" | js 'd["token"]')

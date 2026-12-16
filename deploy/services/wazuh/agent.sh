@@ -2,6 +2,7 @@
 # Wazuh-Agent auf dem eigenen Server (Paket aus dem offiziellen Repository, Version passend zum Manager, gehalten).
 set -uo pipefail
 V=4.14.11-1; S=secrets/wazuh
+. services/lib.sh
 # Gruppe <Domain> (wie in Uptime Kuma und PatchMon): eigener Agent in der Wazuh-Gruppe mit dem Namen der Basisdomain. Läuft am Ende (auch wenn der Agent schon lief).
 wz_group() {
   G="$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env | tail -1)"; M=cmx-one-wazuh-manager-1
@@ -33,7 +34,8 @@ if dpkg -s wazuh-agent >/dev/null 2>&1; then
     rm -rf /var/ossec
   fi
 fi
-for i in $(seq 1 90); do (exec 3<>/dev/tcp/127.0.0.1/1515) 2>/dev/null && break; sleep 4; done
+# Manager nimmt Agenten an (Port 1515); Wazuh braucht beim ersten Start länger (CMX_WAIT_TIMEOUT_WAZUH)
+wait_for wazuh-manager "$WAIT_WAZUH" bash -c '(exec 3<>/dev/tcp/127.0.0.1/1515)' || exit 1
 if ! dpkg -s wazuh-agent >/dev/null 2>&1; then
   # Schlüssel immer frisch holen (Wazuh hat ihn gewechselt) und die Quelle immer mit genau diesem Schlüssel eintragen;
   # ein älterer Eintrag ohne bzw. mit anderem signed-by liess apt die Signatur nicht prüfen (NO_PUBKEY)

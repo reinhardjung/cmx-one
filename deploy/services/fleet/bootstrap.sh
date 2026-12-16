@@ -2,15 +2,15 @@
 # FleetDM nach dem Start: Administrator (Admin-E-Mail), Enroll-Secret, fleetd auf dem eigenen Server.
 set -uo pipefail
 . ./.env
+. services/lib.sh
 H="https://${CMX_FLEET_HOST}"; I=http://fleet:8080
-ic() { docker run --rm -i --network cmx-one_internal curlimages/curl:8.11.1 "$@" </dev/null; }
 js() { python3 -c "
 import json,sys
 try:
     d=json.load(sys.stdin); print($1)
 except Exception:
     print('')"; }
-for i in $(seq 1 90); do ic -fsS -o /dev/null "$I/healthz" 2>/dev/null && break; sleep 2; done
+wait_for fleet "$WAIT" ic -fsS -o /dev/null "$I/healthz" || exit 1
 [[ -s secrets/fleet_admin_password ]] || (umask 077; printf 'Cmx%s.9!' "$(openssl rand -hex 16)" > secrets/fleet_admin_password)
 P="$(cat secrets/fleet_admin_password)"; E="${CMX_ADMIN_EMAIL:?CMX_ADMIN_EMAIL fehlt}"
 body=$(python3 -c 'import json,sys;e,p,u=sys.argv[1:];print(json.dumps({"admin":{"admin":True,"email":e,"name":"CMX Administrator","password":p,"password_confirmation":p},"org_info":{"org_name":"CMX One"},"server_url":u}))' "$E" "$P" "$H")

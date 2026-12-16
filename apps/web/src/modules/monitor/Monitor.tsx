@@ -133,6 +133,8 @@ export function MonitorDashboard() {
   const main = o ? o.tiles.filter((t) => t.detail) : [];
   const others = o ? o.tiles.filter((t) => !t.detail) : [];
   const active = o ? o.tiles.filter((t) => t.health !== 'off') : [];
+  const notSetUp = o ? o.tiles.length - active.length : 0;
+  const greenCount = active.filter((t) => t.health === 'ok').length;
   const attention = [...active].filter((t) => t.health === 'critical' || t.health === 'warning').sort((a, b) => rank[a.health] - rank[b.health]);
   return (
     <div data-testid="page-monitoring">
@@ -176,7 +178,7 @@ export function MonitorDashboard() {
               ))}
             </div>
             <div className="grid gap-5 mb-5 lg:grid-cols-2">
-              <Panel id="health" title="Gesamtlage" description={`${active.length} eingerichtete Dienste · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
+              <Panel id="health" title="Gesamtlage" description={`${greenCount} grün${notSetUp ? ` · ${notSetUp} nicht eingerichtet` : ''} · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
                 <HealthChart tiles={active} />
               </Panel>
               <Panel id="attention" title="Benötigt Aufmerksamkeit" description={attention.length ? `${attention.length} ${attention.length === 1 ? 'Dienst fällt' : 'Dienste fallen'} auf.` : 'Keine Warnungen aus den eingebundenen Diensten.'}>
@@ -192,7 +194,9 @@ export function MonitorDashboard() {
                       <Check size={24} />
                     </span>
                     <strong className="text-[13px]">Alles im grünen Bereich</strong>
-                    <p className="mt-2 text-[11px] text-[var(--muted)]">Alle Dienste melden keine Probleme.</p>
+                    <p className="mt-2 text-[11px] text-[var(--muted)]" data-testid="monitor-attention-note">
+                      {notSetUp ? `Alle eingerichteten Dienste melden keine Probleme. ${notSetUp} ${notSetUp === 1 ? 'Dienst ist' : 'Dienste sind'} nicht eingerichtet.` : 'Alle Dienste melden keine Probleme.'}
+                    </p>
                   </div>
                 )}
               </Panel>

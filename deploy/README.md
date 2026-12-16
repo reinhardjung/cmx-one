@@ -40,6 +40,24 @@ der eigene Server ist jeweils eingebunden und alle Dienste werden in Uptime Kuma
 dem ersten Administrator ein; sonst als root aus `deploy/`: `services/setup.sh` (wiederholbar, Secrets nur unter
 `deploy/secrets/`, nie ausgegeben). Auswahl über `CMX_SERVICES` in `deploy/.env`.
 
+Ablauf und Robustheit von `services/setup.sh`:
+
+- **Vorabprüfung:** RAM (≥ 8 GB), freier Speicher (≥ 20 GB), CPU (≥ 4 Kerne), Docker, Auflösung des Hostnamens.
+  Ist der Hostname nicht auflösbar, zeigt das Skript die Zeile für `/etc/hosts`. Es trägt sie nur nach Bestätigung
+  ein und legt dann eine Sicherung daneben. Der Server arbeitet nur mit IPv4
+  (`/etc/sysctl.d/90-cmx-ipv4-only.conf`).
+- **Abbilder vor dem Start laden** (`./cmx.sh pull-images`): drei gleichzeitig, je Abbild bis zu 5 Versuche mit
+  wachsender Pause. Fehlt danach ein Abbild, wird nur der betroffene Dienst in diesem Lauf übersprungen
+  (`deploy/.cmx-missing-images`). Fehlt ein Abbild der Grundinstallation, bricht das Skript ab.
+- **Warteschleifen mit Zeitlimit:** `CMX_WAIT_TIMEOUT` (Standard 120 s), `CMX_WAIT_TIMEOUT_WAZUH` (600 s),
+  `CMX_CURL_TIMEOUT` (10 s je Aufruf). Vorher wird geprüft, ob der Container existiert und läuft. Bei einem Abbruch
+  gibt das Skript den Dienst, den Containerstatus und die letzten Logzeilen aus (Zeilen mit Geheimnissen ausgeblendet).
+- **Zusammenfassung** am Ende: OK, übersprungen, Fehler oder abgewählt je Dienst. Exit 1, wenn etwas fehlt.
+- **Optionale Dienste abwählen:** `CMX_SERVICES_OFF="video fleet display meet"` in `deploy/.env`. Das wirkt nur bei
+  Diensten, die noch keinen Container haben; bestehende Installationen verlieren also keinen Dienst.
+- `./cmx.sh doctor` zeigt je Dienst „nicht eingerichtet“, „Abbild fehlt“, „gestoppt“, „ungesund“ oder ✓, jeweils mit
+  dem passenden Befehl.
+
 | Dienst | Adresse | Anmeldung | eigener Server |
 |---|---|---|---|
 | Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` (E-Mail darf unverifiziert sein, Zugang regelt die Gruppe) | – |

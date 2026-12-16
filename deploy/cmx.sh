@@ -6,6 +6,8 @@
 #   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
 #                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
 #   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitHub holen, Abbilder hier bauen, dann update
+#   pull-images       Abbilder aller aktiven Dienste laden (begrenzt parallel, je Abbild bis zu 5 Versuche);
+#                     fehlende stehen danach in deploy/.cmx-missing-images („Dienst Abbild“), Exit 1 bei Fehlern
 #   down              stoppen (Daten bleiben in den Volumes)
 #   status            Container, Gesundheit, Version
 #   doctor            Installation prüfen (DNS, HTTPS, Container, Dienste) mit konkreten Hinweisen, ändert nichts
@@ -59,6 +61,8 @@ compose() {
   # Phase 7: Zusatzdienste der Installation (deploy/services/<name>), Liste in CMX_SERVICES, z. B. "gate uptime beszel"
   local svc
   for svc in ${CMX_SERVICES:-}; do
+    # Dienste ohne Abbild lässt services/setup.sh für diesen Lauf aus (CMX_SKIP_SERVICES); bestehende Container bleiben
+    [[ " ${CMX_SKIP_SERVICES:-} " == *" $svc "* ]] && continue
     [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
     # Mail: Platzhalter für den Zugang der automatischen Postfächer (von stalwart.py setup gefüllt)
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
@@ -222,7 +226,7 @@ case "${1:-}" in
       echo "Docker-Netz $CMX_PROXY_NETWORK angelegt – den Proxy-Container damit verbinden."
     fi
     if release_mode; then
-      CMX_TAG="$(version)" compose pull
+      "$0" pull-images || true
       CMX_TAG="$(version)" compose up -d --no-build
     else
       CMX_TAG="$(version)" compose up -d --build
@@ -313,6 +317,39 @@ case "${1:-}" in
     echo "  deploy/cmx.sh restore ${3:?}" >&2
     exit 1
     ;;
+  pull-images)
+    load_env
+    out=.cmx-missing-images; par="${CMX_PULL_PARALLEL:-3}"
+    tmp="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"; exit 130' INT TERM
+    # nur Abbilder aus einer Registry; selbst gebaute (build:) entstehen beim Start
+    list="$(CMX_TAG="$(version)" compose config --format json | python3 -c 'import json,sys
+for n,s in json.load(sys.stdin)["services"].items():
+    if s.get("image") and not s.get("build"): print(n, s["image"])')"
+    pull_one() {
+      local img="$1" i
+      for i in 1 2 3 4 5; do
+        docker pull -q "$img" >/dev/null 2>&1 && return 0
+        ((i < 5)) && { echo "  … $img: Versuch $i gescheitert, neuer Versuch in $((i * ${CMX_PULL_PAUSE:-5})) s"; sleep $((i * ${CMX_PULL_PAUSE:-5})); }
+      done
+      # Laden dauerhaft gescheitert: eine schon vorhandene Fassung genügt (bestehende Installation)
+      docker image inspect "$img" >/dev/null 2>&1 && { echo "  ! $img nicht aktualisiert, vorhandene Fassung bleibt"; return 0; }
+      return 1
+    }
+    n=0; total=0
+    while read -r svc img; do
+      [[ -n "$img" ]] || continue
+      total=$((total + 1))
+      ( if pull_one "$img"; then :; else echo "$svc $img" > "$tmp/$svc"; fi ) &
+      n=$((n + 1)); if ((n >= par)); then wait; n=0; fi   # in Gruppen zu $par Abbildern
+    done <<< "$list"
+    wait
+    cat "$tmp"/* 2>/dev/null | sort > "$out" || true; rm -rf "$tmp"; trap - INT TERM
+    miss="$(wc -l < "$out" | tr -d ' ')"
+    if ((miss)); then
+      echo "✗ Abbilder: $((total - miss)) von $total geladen, $miss fehlen:"; sed 's/^/    /' "$out"; exit 1
+    fi
+    echo "✓ Abbilder: alle $total geladen"
+    ;;
   down) load_env; compose down ;;
   status)
     load_env
@@ -355,6 +392,29 @@ case "${1:-}" in
     fi
     ((dns_missing)) && hint "Beim Domain-Anbieter eintragen: *.$base → A → $ip"
     ((https_bad && !dns_missing)) && hint "DNS stimmt, Zertifikat fehlt noch: sudo $PWD/cmx.sh compose restart web, 2 Minuten warten, dann erneut doctor"
+    echo; echo "Dienste (Container)"
+    # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
+    cfg="$(compose config --format json 2>/dev/null || echo '{}')"
+    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git; do
+      [[ -f "services/$sv/compose.yaml" ]] || continue
+      if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
+        echo "  – $sv nicht eingerichtet"; [[ " ${CMX_SERVICES_OFF:-} " == *" $sv "* ]] || hint "einrichten: cd $PWD && sudo services/setup.sh"; continue
+      fi
+      problem=""; cmd=""
+      for unit in $(awk '/^services:/{f=1;next} /^[^ #]/{f=0} f && /^  [A-Za-z0-9_.-]+:/{u=$1;sub(/:.*/,"",u)} f && u && /^    image:/{print u; u=""}' "services/$sv/compose.yaml"); do
+        img="$(printf '%s' "$cfg" | U="$unit" python3 -c 'import json,os,sys; print(json.load(sys.stdin).get("services",{}).get(os.environ["U"],{}).get("image",""))' 2>/dev/null)"
+        c="$(docker ps -a --filter label=com.docker.compose.project=cmx-one --filter "label=com.docker.compose.service=$unit" --format '{{.Names}}' | head -1)"
+        if [[ -n "$img" ]] && ! docker image inspect "$img" >/dev/null 2>&1; then problem="Abbild fehlt ($img)"; cmd="sudo $PWD/cmx.sh pull-images && sudo $PWD/cmx.sh up"; break; fi
+        if [[ -z "$c" ]]; then problem="Container $unit fehlt"; cmd="cd $PWD && sudo services/setup.sh"; break; fi
+        st="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$c")"
+        case "$st" in
+          "running unhealthy"*) problem="$unit ungesund"; cmd="sudo $PWD/cmx.sh logs $unit"; break ;;
+          running*) ;;
+          *) problem="$unit gestoppt (${st% *})"; cmd="sudo $PWD/cmx.sh up   (Ursache: sudo $PWD/cmx.sh logs $unit)"; break ;;
+        esac
+      done
+      if [[ -z "$problem" ]]; then pass "$sv"; else fail "$sv: $problem"; hint "$cmd"; fi
+    done
     echo; echo "Dienste eingerichtet"
     if [[ -z "${CMX_SERVICES:-}" ]]; then fail "Zusatzdienste noch nie eingerichtet"; hint "cd $PWD && sudo services/setup.sh"; fi
     chk() { if [[ -s "secrets/$2" ]]; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }

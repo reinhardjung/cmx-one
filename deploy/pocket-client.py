@@ -192,13 +192,16 @@ def sync_admins(api, name, gid):
         api('PUT', f'/users/{u["id"]}/user-groups', {'userGroupIds': sorted(set(current) | {gid})})
         print(f'{u["username"]} → {name}')
         added += 1
-    print(f'Administratoren abgeglichen ({added} neu in {name}).')
+    total = len(api('GET', '/user-groups/' + gid).get('users') or [])
+    print(f'Administratoren abgeglichen: {added} neu, {total} Mitglied(er) in {name}.')
+    warn_empty(name, total)
 
 
 def verify_emails(api, name, gid):
     """E-Mail der Mitglieder der Admin-Gruppe als bestätigt markieren (nur wer eine E-Mail hat; ändert sonst nichts)."""
     done = 0
-    for m in (api('GET', '/user-groups/' + gid).get('users') or []):
+    members = api('GET', '/user-groups/' + gid).get('users') or []
+    for m in members:
         u = api('GET', '/users/' + m['id'])
         if u.get('emailVerified') or not u.get('email') or u['username'].startswith('static-api-user'):
             continue
@@ -209,7 +212,15 @@ def verify_emails(api, name, gid):
         body['emailVerified'] = True
         api('PUT', '/users/' + u['id'], body)
         done += 1
-    print(f'E-Mail bestätigt: {done} Mitglied(er) von {name}.')
+    print(f'{name}: {len(members)} Mitglied(er), davon {done} E-Mail neu als bestätigt markiert.')
+    warn_empty(name, len(members))
+
+
+def warn_empty(name, total):
+    """Deutliche Warnung bei leerer Admin-Gruppe. Macht niemanden automatisch zum Administrator."""
+    if total == 0:
+        print(f'!!! WARNUNG: Die Gruppe {name} ist leer – niemand kann CMX One und die Dienste verwalten.', file=sys.stderr)
+        print(f'!!! In Pocket ID unter Benutzergruppen → {name} die Administratoren von Hand aufnehmen.', file=sys.stderr)
 
 
 def upload_branding(api, folder):

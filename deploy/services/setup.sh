@@ -8,12 +8,13 @@ umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
 SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git}"
-HOSTNAME_FQDN="$(hostname -f)"
-NET="cmx-one_internal"
+HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
+. services/lib.sh
 rnd() { openssl rand -hex "${1:-24}"; }
 set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
-has() { [[ " $SERVICES " == *" $1 "* ]]; }
-ic() { docker run --rm -i --network "$NET" curlimages/curl:8.11.1 "$@"; }
+SKIPPED=""   # Dienste, deren Abbild fehlt: werden in diesem Lauf nicht eingerichtet
+DOWN=""      # Dienste, deren Container nicht laufen: werden nicht weiter eingerichtet
+has() { [[ " $SERVICES " == *" $1 "* && " $SKIPPED " != *" $1 "* && " $DOWN " != *" $1 "* ]]; }
 js() { python3 -c "
 import json,sys
 try:
@@ -21,7 +22,39 @@ try:
 except Exception:
     print('')"; }
 ok() { echo "✓ $*"; }
+warn() { echo "! $*"; }
 FAILED=""
+# Abbruch mit Ctrl+C: Hinweis, dass ein neuer Lauf sicher ist (Secrets, Clients, Daten bleiben)
+trap 'echo; echo "✗ Abgebrochen – services/setup.sh kann jederzeit erneut laufen, Vorhandenes bleibt erhalten"; exit 130' INT TERM
+
+# ------------------------------------------------------------------ Vorabprüfung
+echo "== Vorabprüfung"
+command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "✗ Docker läuft nicht (systemctl status docker)"; exit 1; }
+ram_gb=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0) / 1024 / 1024 ))
+disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
+cpus="$(nproc 2>/dev/null || echo 1)"
+((ram_gb >= 8)) && ok "RAM: ${ram_gb} GB" || warn "RAM: nur ${ram_gb} GB – für alle Dienste (v. a. Wazuh) mindestens 8 GB empfohlen"
+((disk_gb >= 20)) && ok "Speicherplatz frei: ${disk_gb} GB" || warn "Speicherplatz: nur ${disk_gb} GB frei – mindestens 20 GB empfohlen"
+((cpus >= 4)) && ok "CPU: $cpus Kerne" || warn "CPU: nur $cpus Kern(e) – mindestens 4 empfohlen"
+# Hostname muss auflösbar sein (sonst meldet sudo „unable to resolve host“ und manche Dienste starten langsam)
+hn="$(hostname)"
+if getent hosts "$hn" >/dev/null 2>&1; then ok "Hostname $hn auflösbar"
+else
+  fix="127.0.1.1 $HOSTNAME_FQDN $hn"; [[ "$HOSTNAME_FQDN" == "$hn" ]] && fix="127.0.1.1 $hn"
+  warn "Hostname $hn ist nicht auflösbar. Behebung, Zeile in /etc/hosts eintragen: $fix"
+  # nur interaktiv fragen (im Installer läuft das Skript ohne Terminal: dann bleibt es beim Hinweis)
+  if [[ -t 0 && -t 1 ]]; then
+    read -r -p "  Jetzt in /etc/hosts eintragen? [j/N] " a || a=""
+    if [[ "$a" =~ ^[jJyY] ]]; then cp -p /etc/hosts "/etc/hosts.cmx-$(date +%Y%m%d%H%M%S)"; echo "$fix" >> /etc/hosts; ok "/etc/hosts ergänzt (Sicherung daneben)"; fi
+  fi
+fi
+# CMX-Server arbeiten nur mit IPv4 (Entscheid): Abbilder und Zertifikate nie über abbrechende IPv6-Verbindungen laden
+if [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" != "1" ]]; then
+  printf 'net.ipv6.conf.all.disable_ipv6=1\nnet.ipv6.conf.default.disable_ipv6=1\nnet.ipv6.conf.lo.disable_ipv6=1\n' > /etc/sysctl.d/90-cmx-ipv4-only.conf
+  sysctl -q -p /etc/sysctl.d/90-cmx-ipv4-only.conf >/dev/null 2>&1 || true
+  grep -q '^precedence ::ffff:0:0/96 100' /etc/gai.conf 2>/dev/null || echo 'precedence ::ffff:0:0/96 100' >> /etc/gai.conf
+  ok "Netz: nur IPv4 (IPv6 abgeschaltet, /etc/sysctl.d/90-cmx-ipv4-only.conf)"
+else ok "Netz: nur IPv4"; fi
 # dig für die DNS-Prüfung am Zwischenspeicher vorbei (ältere Installationen haben es nicht)
 command -v dig >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bind9-dnsutils >/dev/null 2>&1 || true
 # IPv4 eines Namens frisch vom zuständigen Nameserver der Domain (an jedem Zwischenspeicher vorbei: lokaler Resolver,
@@ -45,6 +78,18 @@ dns_a() {
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
 [[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
+# Optionale Dienste einzeln abwählen: CMX_SERVICES_OFF="video fleet display meet" in deploy/.env. Wirkt nur bei
+# Diensten, die noch nie eingerichtet wurden (ohne Container) – eine bestehende Installation verliert so keinen Dienst.
+for off in ${CMX_SERVICES_OFF:-}; do
+  case "$off" in video|fleet|display|meet|newsletter|patchmon|wazuh|mail) ;; *) warn "CMX_SERVICES_OFF: $off ist nicht abwählbar"; continue ;; esac
+  [[ " $SERVICES " == *" $off "* ]] || continue
+  cfgs="$(docker ps -a --filter label=com.docker.compose.project=cmx-one --format '{{.Label "com.docker.compose.project.config_files"}}' 2>/dev/null || true)"
+  if [[ "$cfgs" == *"services/$off/compose.yaml"* ]]; then
+    warn "$off ist schon eingerichtet und bleibt (aus CMX_SERVICES_OFF entfernen oder Dienst von Hand stilllegen)"; continue
+  fi
+  SERVICES=" $SERVICES "; SERVICES="${SERVICES/ $off / }"; SERVICES="$(echo $SERVICES)"
+  ok "$off abgewählt (CMX_SERVICES_OFF)"
+done
 set_env CMX_SERVICES "\"$SERVICES\""
 # Sicherungsdienst (Kopia) gehört zum Standard; S3-Zugang und Repository-Passwort trägt man in CMX unter Backup ein
 if ! grep -q '^CMX_KOPIA=' .env; then set_env CMX_KOPIA 1; fi
@@ -104,6 +149,25 @@ fi
 for f in stalwart_provision.json display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
+
+# ------------------------------------------------------------------ Abbilder laden (vor jedem Start)
+# Begrenzt parallel, je Abbild bis zu 5 Versuche mit wachsender Pause. Fehlt ein Abbild, wird nur der betroffene Dienst
+# in diesem Lauf ausgelassen; fehlt eines der Grundinstallation, bricht die Einrichtung ab.
+echo "== Abbilder laden"
+export CMX_SERVICES="$SERVICES"
+./cmx.sh pull-images </dev/null || true
+# eigene Container eines Dienstes: Einträge mit eigenem Abbild (app/web werden in den Dienstdateien nur ergänzt)
+units() { awk '/^services:/{f=1;next} /^[^ #]/{f=0} f && /^  [A-Za-z0-9_.-]+:/{u=$1;sub(/:.*/,"",u)} f && u && /^    image:/{print u; u=""}' "services/$1/compose.yaml" 2>/dev/null; }
+core_missing=""
+while read -r unit img; do
+  [[ -n "$unit" ]] || continue
+  owner=""; for sv in $SERVICES; do units "$sv" | grep -qx "$unit" && { owner="$sv"; break; }; done
+  if [[ -n "$owner" ]]; then [[ " $SKIPPED " == *" $owner "* ]] || SKIPPED+=" $owner"; echo "✗ $owner wird nicht eingerichtet: Abbild $img fehlt"
+  else core_missing+=" $img"; fi
+done < .cmx-missing-images
+[[ -z "$core_missing" ]] || { echo "✗ Abbilder der Grundinstallation fehlen:$core_missing – Netz prüfen, dann services/setup.sh erneut"; exit 1; }
+export CMX_SKIP_SERVICES="$SKIPPED"
+
 # Wazuh braucht Zertifikate und Zugänge, bevor Compose die Dienstdateien liest
 if has wazuh; then bash services/wazuh/prepare.sh </dev/null || { echo "✗ Wazuh: Vorbereitung fehlgeschlagen"; FAILED+=" wazuh"; }; fi
 
@@ -207,9 +271,16 @@ fi
 echo "== Dienste starten"
 if ./cmx.sh up >/dev/null; then ok "Dienste gestartet: $SERVICES"
 else
-  echo "✗ Nicht alle Dienste gestartet – die übrigen werden trotzdem eingerichtet. Prüfen: ./cmx.sh status / ./cmx.sh logs <dienst>"
-  FAILED+=" start"
+  echo "✗ Nicht alle Dienste gestartet – betroffene werden ausgelassen, die übrigen eingerichtet"
 fi
+# Dienste, deren Container nicht laufen, nicht weiter einrichten (sonst wartet die Einrichtung vergeblich)
+for sv in $SERVICES; do
+  has "$sv" || continue
+  for unit in $(units "$sv"); do
+    st="$(container_state "$unit")"
+    case "$st" in running*) ;; *) wait_report "$unit" "nicht gestartet"; DOWN+=" $sv"; FAILED+=" $sv"; break ;; esac
+  done
+done
 
 # ------------------------------------------------------------------ Beszel: Lesebenutzer, Agent, eigener Server
 if has beszel; then
@@ -218,10 +289,10 @@ if has beszel; then
 fi
 
 # ------------------------------------------------------------------ PatchMon: Dienst-Administrator, eigener Server per Agent
-if has patchmon; then bash services/patchmon/bootstrap.sh </dev/null || true; fi
+if has patchmon; then bash services/patchmon/bootstrap.sh </dev/null || { echo "✗ PatchMon nicht vollständig eingerichtet"; FAILED+=" patchmon"; }; fi
 
 # ------------------------------------------------------------------ FleetDM: Administrator, eigener Server per fleetd
-if has fleet; then bash services/fleet/bootstrap.sh </dev/null || true; fi
+if has fleet; then bash services/fleet/bootstrap.sh </dev/null || { echo "✗ FleetDM nicht vollständig eingerichtet"; FAILED+=" fleet"; }; fi
 
 # ------------------------------------------------------------------ Stalwart: Zertifikat und Hostname
 if has mail; then bash services/mail/bootstrap.sh </dev/null || { echo "✗ Mail nicht vollständig eingerichtet (services/mail/bootstrap.sh erneut ausführen)"; FAILED+=" mail"; }; fi
@@ -230,7 +301,7 @@ if has mail; then bash services/mail/bootstrap.sh </dev/null || { echo "✗ Mail
 if has newsletter; then bash services/newsletter/bootstrap.sh </dev/null || { echo "✗ Newsletter nicht vollständig eingerichtet (services/newsletter/bootstrap.sh erneut ausführen)"; FAILED+=" newsletter"; }; fi
 
 # ------------------------------------------------------------------ Wazuh: Agent auf dem eigenen Server
-if has wazuh; then bash services/wazuh/agent.sh </dev/null || true; fi
+if has wazuh; then bash services/wazuh/agent.sh </dev/null || { echo "✗ Wazuh-Agent nicht eingerichtet"; FAILED+=" wazuh"; }; fi
 # Wazuh: neue Indexer-Benutzer (cmx-reader für den Bereich Monitoring) in die laufende Sicherheitskonfiguration übernehmen
 if has wazuh && [[ -e secrets/wazuh/reload_users ]]; then
   C=/usr/share/wazuh-indexer/config/certs
@@ -246,7 +317,7 @@ if has display && ! grep -q '^CMX_SCREENTINKER_TOKEN=st_' .env; then
   [[ -s secrets/screentinker_admin_password ]] || (umask 077; rnd 24 > secrets/screentinker_admin_password)
   SP="$(cat secrets/screentinker_admin_password)"; T=http://screentinker:3001/api
   CMX_ST_DISABLE_REGISTRATION=false ./cmx.sh compose up -d screentinker >/dev/null 2>&1
-  for i in $(seq 1 60); do ic -fsS -o /dev/null http://screentinker:3001/ 2>/dev/null && break; sleep 2; done
+  wait_for screentinker "$WAIT" ic -fsS -o /dev/null http://screentinker:3001/ || true
   J=$(ic -sS -X POST "$T/auth/register" -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$SP\",\"name\":\"CMX Administrator\"}" | js 'd.get("token","")')
   [[ -n "$J" ]] || J=$(ic -sS -X POST "$T/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$SP\"}" | js 'd.get("token","")')
   TK=$(ic -sS -X POST "$T/tokens" -H "Authorization: Bearer $J" -H 'Content-Type: application/json' -d '{"name":"cmx-one","scope":"write"}' | js 'd.get("token","")')
@@ -260,7 +331,7 @@ if has display; then ./cmx.sh compose up -d screentinker >/dev/null 2>&1; ok "Sc
 # ScreenTinker übernimmt ein Konto mit Passwort nie per SSO (sso_error=account_exists_local). Das Administratorkonto
 # braucht kein Passwort (CMX arbeitet mit dem Token), daher Passwort entfernen: „Mit CMX One anmelden“ übernimmt es dann.
 if has display && [[ -s secrets/display_oidc_secret ]]; then
-  for i in $(seq 1 30); do ic -fsS -o /dev/null http://screentinker:3001/ 2>/dev/null && break; sleep 2; done
+  wait_for screentinker "$WAIT" ic -fsS -o /dev/null http://screentinker:3001/ || true
   n=$(./cmx.sh compose exec -T -e E="$ADMIN_EMAIL" screentinker node -e '
 const path = require("path"); const { Database } = require("/app/server/db/sqlite-driver");
 const db = new Database(process.env.DB_PATH || path.join(process.env.DATA_DIR || "/data", "db", "remote_display.db"));
@@ -291,7 +362,7 @@ if has uptime; then
   [[ "${CMX_TERMIX:-0}" == "1" ]] && add_t "Termix" "${CMX_TERMIX_HOST:-}"
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
   add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"; add_t "ScreenTinker" "${CMX_DISPLAY_HOST:-}"
-  for i in $(seq 1 60); do ic -fsS -o /dev/null http://uptime-kuma:3001/ 2>/dev/null && break; sleep 2; done
+  wait_for uptime-kuma "$WAIT" ic -fsS -o /dev/null http://uptime-kuma:3001/ || FAILED+=" uptime"
   KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e G="$BASE" -e HOOK="${CMX_PUBLIC_ORIGIN}/api/v1/monitoring/uptime-kuma" -e HOOKKEY="$(tr -d '\n' < secrets/uptime-kuma_cmx_alarm_key)" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });
 const emit = (...a) => Promise.race([new Promise(r => s.emit(...a, r)), new Promise(r => setTimeout(() => r({ ok: false, msg: "timeout " + a[0] }), 15000))]);
@@ -334,7 +405,7 @@ s.on("connect", async () => {
 });
 setTimeout(() => fail("timeout"), 300000);' </dev/null | tail -1 || true)
   if [[ "$KK" == uk* ]]; then printf '%s' "$KK" > secrets/kuma_api_key; set_env CMX_UPTIME_KUMA_URL http://uptime-kuma:3001; set_env CMX_UPTIME_KUMA_API_KEY_FILE /run/secrets/kuma_api_key; fi
-  [[ "$KK" == uk* || "$KK" == ok ]] && ok "Uptime Kuma: Monitore abgeglichen" || echo "✗ Uptime Kuma nicht eingerichtet"
+  [[ "$KK" == uk* || "$KK" == ok ]] && ok "Uptime Kuma: Monitore abgeglichen" || { echo "✗ Uptime Kuma nicht eingerichtet"; FAILED+=" uptime"; }
 fi
 
 # ------------------------------------------------------------------ Pocket-ID-Administratoren → Admin-Gruppe (nächtlich)
@@ -418,7 +489,7 @@ UNIT
 fi
 
 # ------------------------------------------------------------------ Forgejo (Modul „Websites“): Tokens, Vorlage, Runner
-if has git; then bash services/git/setup.sh </dev/null || echo "✗ Forgejo nicht vollständig eingerichtet (services/git/setup.sh erneut ausführen)"; fi
+if has git; then bash services/git/setup.sh </dev/null || { echo "✗ Forgejo nicht vollständig eingerichtet (services/git/setup.sh erneut ausführen)"; FAILED+=" git"; }; fi
 
 # ------------------------------------------------------------------ eigener Server in CMX (Zuordnung für Beszel)
 # Name wie in Beszel („Domain · Typ“), damit die Zuordnung über den Namen greift (Beszel kennt nur den Unix-Socket)
@@ -484,7 +555,17 @@ else echo "✗ Neustart nicht vollständig – ./cmx.sh status prüfen"; FAILED+
 if ./cmx.sh compose restart web >/dev/null 2>&1; then ok "Caddy neu gestartet – Zertifikate aller Adressen werden jetzt geholt (1–2 Minuten)"
 else echo "✗ Caddy (web) nicht neu gestartet"; FAILED+=" web"; fi
 python3 services/install-report.py mail || echo "✗ Übersicht an den Betreiber nicht versendet"
-if [[ -n "${FAILED// /}" ]]; then
-  echo "✗ Unvollständig:${FAILED} – Hinweise oben, danach services/setup.sh erneut ausführen (wiederholbar)"
+# ------------------------------------------------------------------ Zusammenfassung
+echo; echo "== Zusammenfassung"
+for sv in $SERVICES; do
+  if [[ " $SKIPPED " == *" $sv "* ]]; then echo "  übersprungen  $sv (Abbild fehlt)"
+  elif [[ " $FAILED " == *" $sv "* ]]; then echo "  Fehler        $sv"
+  else echo "  OK            $sv"; fi
+done
+for off in ${CMX_SERVICES_OFF:-}; do [[ " $SERVICES " == *" $off "* ]] || echo "  abgewählt     $off"; done
+other=""; for f in $FAILED; do [[ " $SERVICES " == *" $f "* ]] || other+=" $f"; done
+[[ -z "$other" ]] || echo "  Fehler        Grundinstallation:$other"
+if [[ -n "${FAILED// /}" || -n "${SKIPPED// /}" ]]; then
+  echo "✗ Unvollständig – Hinweise oben, danach services/setup.sh erneut ausführen (wiederholbar)"
   exit 1
 fi
