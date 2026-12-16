@@ -172,7 +172,7 @@ describe('Hosting-Server vorbereiten', () => {
     await expect(api.hosting.provision(inst.id)).rejects.toMatchObject({ code: 'validation' });
     await api.hosting.prepare(server.id, input);
     await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
-    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready');
+    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
     const cmds = vps(f, { jobOutput: [line('dns', 'ok', 'DNS zeigt auf diesen Server'), line('proxy', 'ok', 'HTTPS für kunde.example.ch'), JSON.stringify({ ok: true, domain: 'kunde.example.ch', type: 'astro' })] });
     await api.hosting.provision(inst.id, { aliases: ['www.kunde.example.ch'] });
     const h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
