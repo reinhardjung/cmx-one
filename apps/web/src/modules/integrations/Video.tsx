@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
+import { KpiTiles } from '../shared/ModuleOverview';
 
 const REFRESH_MS = 5000;
 
@@ -91,21 +92,54 @@ function Still({ camera }: { camera: VideoCamera }) {
   );
 }
 
-export function VideoLive() {
+/* ------------------------------------------------------------------------------- Video (eine Seite) */
+/**
+ * Video unter System (16.12.2026, Regel 59): eine Seite statt Dashboard, Live, Kameras und Aufnahmen –
+ * Kennzahlen, Live-Standbilder mit den Kameraangaben, darunter die Aufnahmen mit Filter.
+ */
+export function VideoPage() {
   const { api } = useApp();
-  const { cfg, data } = useVideo(() => api.video.cameras(), []);
+  const fmt = useFormat();
+  const [cameraId, setCameraId] = useState<string | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
+  const { cfg, data: cams } = useVideo(() => api.video.cameras(), []);
+  const events = useLoad(() => api.video.events({ cameraId: cameraId ?? undefined, label: label ?? undefined }), [api, cameraId, label]);
+  const all = useLoad(() => api.video.events({}), [api]);
+  const camLabel = (id: string) => cams.value?.find((c) => c.id === id)?.label ?? id;
+  const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
+  const list = cams.value ?? [];
+  const online = list.filter((c) => c.state === 'online').length;
+  const today = new Date().toDateString();
+  const todayCount = (all.value ?? []).filter((e) => new Date(e.startedAt).toDateString() === today).length;
+  const last = list.filter((c) => c.lastDetectionAt).sort((a, b) => b.lastDetectionAt!.localeCompare(a.lastDetectionAt!))[0];
+  // alte Adresse „Aufnahmen“ (#/nvr-recordings) springt zur Liste
+  useEffect(() => {
+    if (window.location.hash.startsWith('#/nvr-recordings')) document.getElementById('aufnahmen')?.scrollIntoView();
+  }, [events.status]);
   return (
-    <VideoFrame pageKey="nvr-live" cfg={cfg}>
+    <VideoFrame pageKey="video" cfg={cfg}>
       <Guard>
-        {data.status === 'loading' ? (
+        {cams.status === 'loading' ? (
           <LoadingState rows={4} />
-        ) : data.status === 'error' ? (
-          <ErrorState message={data.error} onRetry={data.reload} />
+        ) : cams.status === 'error' ? (
+          <ErrorState message={errorMessage(cams.error)} onRetry={cams.reload} />
         ) : (
           <>
+            <KpiTiles
+              scope="video-page"
+              label="Video"
+              testId="video-kpis"
+              items={[
+                { key: 'cameras', label: 'Kameras', value: list.length, hint: 'in Frigate eingerichtet' },
+                { key: 'online', label: 'Online', value: `${online} von ${list.length}`, hint: online < list.length ? `${list.length - online} offline` : 'alle erreichbar' },
+                { key: 'today', label: 'Erkennungen heute', value: todayCount, hint: 'aus den letzten Ereignissen' },
+                { key: 'last', label: 'Letzte Erkennung', value: last ? last.lastDetectionLabel ?? '—' : 'keine', hint: last?.lastDetectionAt ? `${last.label} · ${fmt.dateTime(last.lastDetectionAt)}` : '—' },
+              ]}
+            />
+            <h2 className="text-[15px] font-semibold mb-1">Live</h2>
             <p className="mb-3 text-xs text-[var(--muted)]">Standbilder werden alle {REFRESH_MS / 1000} Sekunden erneuert. Ein Klick öffnet die Kamera in Frigate.</p>
-            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))]">
-              {(data.value ?? []).map((c) => (
+            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] mb-6">
+              {list.map((c) => (
                 <article key={c.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-tile">
                   {cfg?.frigateUrl ? (
                     <a href={frigateLink(cfg.frigateUrl, frigateCameraPath(c.name))} target="_blank" rel="noopener noreferrer" aria-label={`${c.label} in Frigate öffnen`}>
@@ -114,129 +148,66 @@ export function VideoLive() {
                   ) : (
                     <Still camera={c} />
                   )}
-                  <div className="flex items-center gap-2 px-3 py-2">
-                    <strong className="text-sm">{c.label}</strong>
-                    <StatusChip tone={c.state === 'online' ? 'success' : 'danger'} dot>
-                      {c.state === 'online' ? 'Online' : 'Offline'}
-                    </StatusChip>
-                    <span className="ml-auto">
-                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateCameraPath(c.name)} label="Frigate" />
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-            {!data.value?.length ? <p className="text-sm text-[var(--muted)]">Keine Kameras vorhanden.</p> : null}
-          </>
-        )}
-      </Guard>
-    </VideoFrame>
-  );
-}
-
-/* ------------------------------------------------------------------------------- Kameras */
-export function VideoCameras() {
-  const { api } = useApp();
-  const fmt = useFormat();
-  const { cfg, data } = useVideo(() => api.video.cameras(), []);
-  return (
-    <VideoFrame pageKey="nvr-cameras" cfg={cfg}>
-      <Guard>
-        {data.status === 'loading' ? (
-          <LoadingState rows={4} />
-        ) : data.status === 'error' ? (
-          <ErrorState message={data.error} onRetry={data.reload} />
-        ) : (
-          <div className="cmx-card cmx-table-scroll">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Kameras</caption>
-              <thead>
-                <tr className="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
-                  <th className="p-3 font-medium">Name</th>
-                  <th className="p-3 font-medium">Status</th>
-                  <th className="p-3 font-medium">Erkennung</th>
-                  <th className="p-3 font-medium">Letzte Erkennung</th>
-                  <th className="p-3 font-medium sr-only">Frigate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data.value ?? []).map((c) => (
-                  <tr key={c.id} className="border-b border-[var(--separator)] last:border-0" data-testid="camera-row">
-                    <td className="p-3 font-medium">{c.label}</td>
-                    <td className="p-3">
+                  <div className="px-3 py-2 space-y-1" data-testid="camera-row">
+                    <div className="flex items-center gap-2">
+                      <strong className="text-sm">{c.label}</strong>
                       <StatusChip tone={c.state === 'online' ? 'success' : 'danger'} dot>
                         {c.state === 'online' ? 'Online' : 'Offline'}
                       </StatusChip>
-                    </td>
-                    <td className="p-3" data-testid="camera-detect">
-                      {c.detect ? 'an' : 'aus'}
-                    </td>
-                    <td className="p-3 text-[var(--muted)]">{c.lastDetectionAt ? `${c.lastDetectionLabel} · ${fmt.dateTime(c.lastDetectionAt)}` : '—'}</td>
-                    <td className="p-3 text-right">
-                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateCameraPath(c.name)} />
-                    </td>
-                  </tr>
+                      <span className="ml-auto">
+                        <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateCameraPath(c.name)} label="Frigate" />
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--muted)]">
+                      Erkennung <span data-testid="camera-detect">{c.detect ? 'an' : 'aus'}</span>
+                      {c.lastDetectionAt ? ` · zuletzt ${c.lastDetectionLabel} · ${fmt.dateTime(c.lastDetectionAt)}` : ''}
+                    </p>
+                  </div>
+                </article>
+              ))}
+              {!list.length ? <p className="text-sm text-[var(--muted)]">Keine Kameras vorhanden.</p> : null}
+            </div>
+            <h2 id="aufnahmen" className="text-[15px] font-semibold mb-3 scroll-mt-4">
+              Aufnahmen
+            </h2>
+            <div className="flex flex-wrap gap-3 mb-4 items-end">
+              <SelectField searchable label="Kamera" value={cameraId} onChange={setCameraId} options={list.map((c) => ({ value: c.id, label: c.label }))} placeholder="Alle Kameras" className="w-56" data-testid="video-filter-camera" />
+              <SelectField label="Typ" value={label} onChange={setLabel} options={VIDEO_EVENT_LABELS.map((l) => ({ value: l, label: l }))} placeholder="Alle Typen" className="w-48" data-testid="video-filter-label" />
+              {cameraId || label ? (
+                <Button variant="ghost" onPress={() => (setCameraId(null), setLabel(null))}>
+                  Filter zurücksetzen
+                </Button>
+              ) : null}
+            </div>
+            {events.status === 'loading' ? (
+              <LoadingState rows={4} />
+            ) : events.status === 'error' ? (
+              <ErrorState message={errorMessage(events.error)} onRetry={events.reload} />
+            ) : (
+              <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+                {(events.value ?? []).map((e: VideoEvent) => (
+                  <article key={e.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-event">
+                    {e.thumbnail ? (
+                      <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
+                    ) : (
+                      <div className="w-full aspect-video grid place-items-center bg-[var(--default)] text-sm text-[var(--muted)]">Kein Vorschaubild</div>
+                    )}
+                    <div className="p-3 text-sm space-y-1">
+                      <div className="flex items-center gap-2">
+                        <strong>{e.label}</strong>
+                        <span className="text-[var(--muted)]">· {camLabel(e.cameraId)}</span>
+                      </div>
+                      <div className="text-xs text-[var(--muted)]">
+                        {fmt.dateTime(e.startedAt)} · {duration(e.durationSeconds)}
+                      </div>
+                      <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateEventPath(e.id)} label="In Frigate abspielen" />
+                    </div>
+                  </article>
                 ))}
-              </tbody>
-            </table>
-            {!data.value?.length ? <p className="p-4 text-sm text-[var(--muted)]">Keine Kameras vorhanden.</p> : null}
-            <p className="p-3 text-xs text-[var(--muted)] border-t border-[var(--border)]">Zonen, Erkennung und Aufbewahrung richtest Du in Frigate ein.</p>
-          </div>
-        )}
-      </Guard>
-    </VideoFrame>
-  );
-}
-
-/* ------------------------------------------------------------------------------- Aufnahmen */
-export function VideoRecordings() {
-  const { api } = useApp();
-  const fmt = useFormat();
-  const [cameraId, setCameraId] = useState<string | null>(null);
-  const [label, setLabel] = useState<string | null>(null);
-  const cams = useLoad(() => api.video.cameras(), [api]);
-  const { cfg, data } = useVideo(() => api.video.events({ cameraId: cameraId ?? undefined, label: label ?? undefined }), [cameraId, label]);
-  const camLabel = (id: string) => cams.value?.find((c) => c.id === id)?.label ?? id;
-  const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
-  return (
-    <VideoFrame pageKey="nvr-recordings" cfg={cfg}>
-      <Guard>
-        <div className="flex flex-wrap gap-3 mb-4 items-end">
-          <SelectField searchable label="Kamera" value={cameraId} onChange={setCameraId} options={(cams.value ?? []).map((c) => ({ value: c.id, label: c.label }))} placeholder="Alle Kameras" className="w-56" data-testid="video-filter-camera" />
-          <SelectField label="Typ" value={label} onChange={setLabel} options={VIDEO_EVENT_LABELS.map((l) => ({ value: l, label: l }))} placeholder="Alle Typen" className="w-48" data-testid="video-filter-label" />
-          {cameraId || label ? (
-            <Button variant="ghost" onPress={() => (setCameraId(null), setLabel(null))}>
-              Filter zurücksetzen
-            </Button>
-          ) : null}
-        </div>
-        {data.status === 'loading' ? (
-          <LoadingState rows={4} />
-        ) : data.status === 'error' ? (
-          <ErrorState message={errorMessage(data.error)} onRetry={data.reload} />
-        ) : (
-          <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-            {(data.value ?? []).map((e: VideoEvent) => (
-              <article key={e.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-event">
-                {e.thumbnail ? (
-                  <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
-                ) : (
-                  <div className="w-full aspect-video grid place-items-center bg-[var(--default)] text-sm text-[var(--muted)]">Kein Vorschaubild</div>
-                )}
-                <div className="p-3 text-sm space-y-1">
-                  <div className="flex items-center gap-2">
-                    <strong>{e.label}</strong>
-                    <span className="text-[var(--muted)]">· {camLabel(e.cameraId)}</span>
-                  </div>
-                  <div className="text-xs text-[var(--muted)]">
-                    {fmt.dateTime(e.startedAt)} · {duration(e.durationSeconds)}
-                  </div>
-                  <FrigateButton base={cfg?.frigateUrl ?? ''} path={frigateEventPath(e.id)} label="In Frigate abspielen" />
-                </div>
-              </article>
-            ))}
-            {!data.value?.length ? <p className="text-sm text-[var(--muted)]">Keine Ereignisse gefunden.</p> : null}
-          </div>
+                {!events.value?.length ? <p className="text-sm text-[var(--muted)]">Keine Ereignisse gefunden.</p> : null}
+              </div>
+            )}
+          </>
         )}
       </Guard>
     </VideoFrame>

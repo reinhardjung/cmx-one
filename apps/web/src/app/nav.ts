@@ -16,7 +16,6 @@ import {
   CreditCard,
   Files,
   FolderKanban,
-  FolderOpen,
   Globe,
   LockKeyhole,
   LayoutDashboard,
@@ -166,19 +165,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // Bereich „Backup“ aufgelöst (16.12.2026): eine Seite „Backup“ (Kennzahlen und Sicherungen) unter System
-  {
-    key: 'video',
-    label: 'Video',
-    heading: 'NVR',
-    icon: Video,
-    group: 2,
-    items: [
-      dash,
-      { key: 'nvr-live', label: 'Live', icon: Video, path: 'nvr-live' },
-      { key: 'nvr-cameras', label: 'Kameras', icon: Monitor, path: 'nvr-cameras' },
-      { key: 'nvr-recordings', label: 'Aufnahmen', icon: FolderOpen, path: 'nvr-recordings' },
-    ],
-  },
+  // Bereich „Video“ aufgelöst (16.12.2026): eine Seite „Video“ (Kennzahlen, Live, Aufnahmen) unter System
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, contacts, articles, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, servers, instances] },
   // Bereich Monitor (13.12.2026, bis 15.12.2026 „Monitoring“): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
@@ -206,11 +193,11 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration – vorerst nur „Daten“
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system' };
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system' };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */
@@ -247,9 +234,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   keys: { title: 'SSH-Keys', subtitle: 'Deine Public SSH Keys hochladen und bei Deinen Servern zuordnen.' },
   credentials: { title: 'Zugangsdaten', subtitle: 'Zugangsdaten für Server und Instanzen – verschlüsselt gespeichert, sichtbar für Besitzer, Administration und gezielt Freigegebene. Jeder Passwortabruf wird protokolliert.' },
   backup: { title: 'Backup', subtitle: 'Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher.' },
-  'nvr-live': { title: 'Live', subtitle: 'Standbilder aller Kameras, laufend erneuert. Wiedergabe und Einrichtung in Frigate.' },
-  'nvr-cameras': { title: 'Kameras', subtitle: 'Status und Erkennung Deiner Kameras.' },
-  'nvr-recordings': { title: 'Aufnahmen', subtitle: 'Letzte Ereignisse mit Vorschaubild – Wiedergabe in Frigate.' },
+  video: { title: 'Video', subtitle: 'Frigate · Kameras, Live-Standbilder und Aufnahmen. Wiedergabe und Einrichtung in Frigate.' },
   monitoring: { title: 'Monitor', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
   displays: { title: 'Displays', subtitle: 'Deine Bildschirme auf einen Blick – Inhalte und Zeitpläne in ScreenTinker.' },
   assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },

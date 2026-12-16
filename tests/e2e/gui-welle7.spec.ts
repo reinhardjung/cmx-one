@@ -57,8 +57,9 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
   await expect(page.getByText(/Jeder Passwortabruf wird protokolliert/)).toBeVisible();
 });
 
-test('G04 Video: Live-Standbilder erneuert, Kameras, Aufnahmen mit Filter; nur Administration', async ({ page }) => {
-  await boot(page, 'nvr-live?module=video');
+test('G04 Video (eine Seite unter System): Kennzahlen, Live-Standbilder mit Kameraangaben, Aufnahmen mit Filter', async ({ page }) => {
+  await boot(page, 'video?module=system');
+  await expect(page.getByTestId('video-kpis')).toContainText('Kameras');
   await expect(page.getByText('Testdaten · Frigate nicht angebunden')).toBeVisible();
   const tiles = page.getByTestId('video-tile');
   await expect(tiles).toHaveCount(4);
@@ -68,18 +69,19 @@ test('G04 Video: Live-Standbilder erneuert, Kameras, Aufnahmen mit Filter; nur A
   await expect(tiles.filter({ hasText: 'Garten' })).toContainText('Offline');
   // kein Videostrom durch CMX
   await expect(page.locator('video')).toHaveCount(0);
-  await page.goto('/#/nvr-cameras?module=video');
   const rows = page.getByTestId('camera-row');
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: 'Lager' }).getByTestId('camera-detect')).toHaveText('aus');
   await expect(rows.filter({ hasText: 'Eingang' })).toContainText('Person');
-  await page.goto('/#/nvr-recordings?module=video');
   await expect(page.getByTestId('video-event')).toHaveCount(8);
   await selectOption(page, 'video-filter-camera', 'Eingang');
   await expect(page.getByTestId('video-event')).toHaveCount(3);
   await selectOption(page, 'video-filter-label', 'Fahrzeug');
   await expect(page.getByTestId('video-event')).toHaveCount(1);
   await expect(page.getByTestId('video-event')).toContainText('In Frigate abspielen');
+  // alte Adressen und Bereich „Video“ führen auf dieselbe Seite unter System
+  await page.goto('/#/nvr-recordings?module=video');
+  await expect(page.getByTestId('page-video')).toBeVisible();
 });
 
 test('G04/G08 für Mitglieder gesperrt', async ({ page }) => {

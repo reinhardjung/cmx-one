@@ -20,7 +20,7 @@ import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { MailPage, WebmailLogin } from './modules/mail/Mail';
-import { VideoCameras, VideoLive, VideoRecordings } from './modules/integrations/Video';
+import { VideoPage } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
 import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
 import { AppointmentEditor } from './modules/projects/Appointments';
@@ -81,9 +81,11 @@ const ROUTES: Record<string, RouteDef> = {
   'webmail-login': { render: () => <WebmailLogin /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },
   meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },
-  'nvr-live': { render: () => <VideoLive /> },
-  'nvr-cameras': { render: () => <VideoCameras /> },
-  'nvr-recordings': { render: () => <VideoRecordings /> },
+  // Video unter System (16.12.2026): eine Seite; alte Adressen (Live, Kameras, Aufnahmen) zeigen dieselbe Seite
+  video: { render: () => <VideoPage /> },
+  'nvr-live': { render: () => <VideoPage /> },
+  'nvr-cameras': { render: () => <VideoPage /> },
+  'nvr-recordings': { render: () => <VideoPage /> },
   displays: { render: () => <DisplaysPage /> },
   // nur Administration (Entscheid 15.12.2026)
   monitoring: { perm: 'servers', adminOnly: true, render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },

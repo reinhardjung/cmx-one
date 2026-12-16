@@ -150,7 +150,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
     ],
   },
   fleet: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'devices.cloudmeister.one' }] },
-  frigate: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'nvr-cameras?module=video', facts: [{ label: 'Adresse', value: 'video.cloudmeister.one' }] },
+  frigate: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'video?module=system', facts: [{ label: 'Adresse', value: 'video.cloudmeister.one' }] },
   display: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'displays?module=display', facts: [{ label: 'Adresse', value: 'display.cloudmeister.one' }] },
   mail: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'mail.cloudmeister.one' }] },
   meet: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'meetings?module=meeting', facts: [{ label: 'Adresse', value: 'meet.cloudmeister.one' }] },

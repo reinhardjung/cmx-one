@@ -66,7 +66,7 @@ const ROUTE: Partial<Record<MonitorSourceKey, string>> = {
   beszel: 'servers?module=server',
   backup: 'backup?module=system',
   alarms: 'tickets?module=tickets',
-  frigate: 'nvr-cameras?module=video',
+  frigate: 'video?module=system',
   display: 'displays?module=display',
   meet: 'meetings?module=meeting',
 };

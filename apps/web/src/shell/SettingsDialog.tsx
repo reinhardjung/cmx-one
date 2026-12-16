@@ -64,7 +64,6 @@ const MODULE_TEXT: Record<string, string> = {
   server: 'Dein Bereich für Server, Instanzen und wiederverwendbare Snippets.',
   meeting: 'Der Arbeitsbereich für Besprechungen.',
   system: 'Systemverwaltung: Daten und Sicherungen (Backup). Die Einrichtung der Sicherung gehört hierher.',
-  video: 'Dein Video-Arbeitsbereich.',
   display: 'Der Display-Arbeitsbereich.',
   shop: 'Dein Shop mit den zugehörigen Websites.',
 };
