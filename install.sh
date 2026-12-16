@@ -39,9 +39,10 @@ if [[ -t 1 && -z "${NO_COLOR:-}" && "${CMX_PLAIN:-0}" != "1" && "${TERM:-dumb}" 
 locale -a 2>/dev/null | grep -qix 'c.utf-\?8' && export LC_ALL=C.UTF-8
 if [[ $FANCY == 1 ]]; then
   col() { printf '\e[38;5;%sm' "$1"; }
-  # Lesbar auf dunklen und blauen Terminals: Hervorhebungen orange (manche Profile zeichnen Fett rot), Nebentexte und
-  # Vorgaben in hellem, leuchtendem Gelb statt Grau (Grau ging auf blauem Hintergrund unter, 15.12.2026)
-  bold=$'\e[1m'"$(col 214)"; dim="$(col 229)"; off=$'\e[0m'
+  # Lesbar auf dunklen und blauen Terminals: Nebentexte und Vorgaben in hellem, leuchtendem Gelb statt Grau (Grau ging
+  # auf blauem Hintergrund unter, 15.12.2026). Hervorhebungen türkis (16.12.2026) in der Grundfarbe Cyan (ANSI 36):
+  # die zeigt jedes Terminal, auch ohne 256 Farben – das Orange (38;5;214) erschien dort grau
+  bold=$'\e[1;36m'; dim="$(col 229)"; off=$'\e[0m'
   green="$(col 42)"; yellow="$(col 214)"; red="$(col 203)"; cyan="$(col 45)"; violet="$(col 135)"; pink="$(col 205)"; grey=$'\e[0m'"$(col 229)"
 else
   bold=''; dim=''; off=''; green=''; yellow=''; red=''; cyan=''; violet=''; pink=''; grey=''
