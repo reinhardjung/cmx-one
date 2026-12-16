@@ -1292,7 +1292,11 @@ test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', a
   await expect(page.getByTestId('inventory-editor')).toBeVisible();
   const pick = async (testId: string, label: string) => {
     await page.getByTestId(testId).getByRole('combobox').click();
-    await page.getByRole('option', { name: label, exact: true }).click();
+    // Liste wird gegen den Server beim Öffnen neu geladen: auf den Eintrag warten, dann per Tastatur wählen
+    // (ein Klick traf im Backend-Lauf wiederholt einen gerade ersetzten Eintrag)
+    await page.getByTestId(testId).getByRole('combobox').fill(label);
+    await expect(page.getByRole('option', { name: label, exact: true })).toBeVisible();
+    await page.keyboard.press('Enter');
   };
   await pick('inv-categoryId', 'Server');
   await page.getByTestId('inv-subcategoryId').getByRole('combobox').click();

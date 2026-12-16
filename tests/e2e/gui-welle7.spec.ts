@@ -160,6 +160,7 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
 });
 
 test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagnen, nur Administration', async ({ page }) => {
+  mockOnly(); // Testserver ohne Listmonk; Listen und Kampagnen kommen hier aus den Testdaten
   await boot(page, 'newsletter?module=business');
   await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
   await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
