@@ -254,23 +254,23 @@ export function ProjectsList() {
       onNew={() => navigate(href('projects/new', mod))}
       baseFilters={Object.keys(base).length ? base : undefined}
       reloadKey={`${group}-${mine}-${k}`}
-      toolbarStart={
-        <>
+      headerActions={
+        <span className="flex flex-wrap items-center gap-3">
+          <OnlyMine value={mine} onChange={setMine} />
           {groups.length ? (
             <SelectField searchable
-              label="Gruppe"
+              aria-label="Gruppe"
               value={group || 'all'}
               onChange={(v) => setGroup(!v || v === 'all' ? '' : v)}
               allowEmpty={false}
               options={[{ value: 'all', label: 'Alle Gruppen' }, ...groups.map((g) => ({ value: g.id, label: g.label }))]}
-              className="w-full sm:w-56"
+              className="w-52"
               data-testid="project-group-filter"
             />
           ) : null}
-        </>
+        </span>
       }
       stockLabel="Bestand"
-      toolbarEnd={<OnlyMine value={mine} onChange={setMine} />}
       views={views}
       renderCard={(p) => (
         <span className="block min-w-0">
@@ -647,7 +647,7 @@ export function TasksPage() {
       baseFilters={Object.keys(base).length ? base : undefined}
       reloadKey={`${mine}-${k}`}
       stockLabel="Bestand"
-      toolbarEnd={<OnlyMine value={mine} onChange={setMine} />}
+      headerActions={<OnlyMine value={mine} onChange={setMine} />}
       views={views}
       defaultSort={{ field: 'dueDate', direction: 'asc' }}
       renderCard={(t) => (
@@ -1356,8 +1356,7 @@ export function SupportOverview() {
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-support">
-      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<OverviewLockButton />} />
-      <SelectField searchable aria-label="Gruppe" className="w-52 mb-4" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={ticketGroups.map((g) => ({ value: g.id, label: g.label }))} />
+      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<><SelectField searchable aria-label="Gruppe" className="w-52" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={ticketGroups.map((g) => ({ value: g.id, label: g.label }))} /><OverviewLockButton /></>} />
       {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );

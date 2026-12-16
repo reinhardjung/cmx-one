@@ -535,7 +535,7 @@ export function TimePage() {
         defaultSort={{ field: 'date', direction: 'desc' }}
         noDuplicate
         noArchive
-        toolbarStart={
+        headerActions={
           <span data-testid="filter-only-mine">
             <SwitchField label="Nur meine" checked={mine} onChange={setMine} />
           </span>
