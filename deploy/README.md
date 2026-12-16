@@ -340,7 +340,7 @@ Alle Pipeline-Jobs tragen den Tag `cmx` und laufen auf einem eigenen Runner, nic
      --executor docker --docker-image alpine:3.20 --docker-privileged \
      --docker-volumes /certs/client --docker-memory 12g --description cmx-one-server
    ```
-   Beim Register-Befehl das Token einfügen (wird nicht angezeigt, nicht in die Shell-Historie).
+   Der Register-Befehl fragt nach dem Token: einfügen (so landet es nicht in der Shell-Historie).
 3. In `/opt/gitlab-runner/config/config.toml` `concurrent = 3` setzen, dann `sudo docker restart gitlab-runner`.
 4. Settings → CI/CD → Runners: „Instance runners“ ausschalten.
 
