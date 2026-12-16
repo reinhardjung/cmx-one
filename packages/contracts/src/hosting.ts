@@ -109,6 +109,6 @@ export function prepareIssues(server: { name: string; ipAddress: string }, input
   if (input.password && input.password.length > 1024) e.push({ field: 'password', message: 'Kennwort zu lang.' });
   const k = parsePublicKeys(input.publicKeys);
   for (const m of k.errors) e.push({ field: 'publicKeys', message: m });
-  if (!k.errors.length && !k.keys.length) e.push({ field: 'publicKeys', message: 'Mindestens einen öffentlichen Schlüssel eingeben.' });
+  if (firstLogin && !k.errors.length && !k.keys.length) e.push({ field: 'publicKeys', message: 'Mindestens einen öffentlichen Schlüssel eingeben.' });
   return e;
 }

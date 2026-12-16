@@ -128,6 +128,7 @@ export {
   RotateCcw,
   Save,
   Search,
+  Rocket,
   Server,
   Siren,
   ServerCog,

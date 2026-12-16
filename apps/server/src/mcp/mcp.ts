@@ -275,13 +275,93 @@ export const TOOLS: Tool[] = [
     run: async (a, { call }) =>
       call('POST', `/api/v1/websites/${uuid(a.id, 'id')}/deploys`, { body: { commit: str(a.commit, 'commit', 64), intentHash: str(a.intentHash, 'intentHash', 128), requestKey: `mcp-${randomUUID()}` } }),
   },
+  /* Hosting-Server (16.12.2026): vorbereiten, Instanzen anlegen, ausliefern, Rollback, Status; Entfernen nur anfragen */
+  {
+    name: 'prepare_server',
+    title: 'Server vorbereiten (fortsetzen)',
+    description:
+      'Startet cmx-host-bootstrap.sh erneut bzw. setzt einen abgebrochenen Lauf fort. Nur für Server, deren Erstanmeldung bereits in CMX One erfolgt ist (das Kennwort gibt nur ein Mensch in der Oberfläche ein). Fortschritt mit server_hosting_status abfragen.',
+    scope: 'deploy',
+    annotations: { destructiveHint: false, idempotentHint: true },
+    inputSchema: { type: 'object', properties: { serverId: { type: 'string' } }, required: ['serverId'], additionalProperties: false },
+    run: async (a, { call }) => {
+      const id = uuid(a.serverId, 'serverId');
+      const h = (await call('GET', `/api/v1/servers/${id}/hosting`)) as { ipv6: string };
+      const s = (await call('GET', `/api/v1/servers/${id}`)) as { sshUser: string };
+      return call('POST', `/api/v1/servers/${id}/hosting/prepare`, { body: { ipv6: h.ipv6, username: s.sshUser || 'root', publicKeys: '' } });
+    },
+  },
+  {
+    name: 'server_hosting_status',
+    title: 'Hosting-Status eines Servers',
+    description: 'Zustand (none/running/ready/failed), capabilities und Schritte des letzten Vorbereitungslaufs.',
+    scope: 'read',
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: 'object', properties: { serverId: { type: 'string' } }, required: ['serverId'], additionalProperties: false },
+    run: async (a, { call }) => call('GET', `/api/v1/servers/${uuid(a.serverId, 'serverId')}/hosting`),
+  },
+  {
+    name: 'create_instance_on_server',
+    title: 'Instanz auf dem Server anlegen',
+    description: 'Legt die Instanz (Typ Astro oder WordPress, Domain und Server am Datensatz) mit cmx-instance create an. Vorher zeigt die Domain per DNS auf den Server. Fortschritt mit instance_hosting_status.',
+    scope: 'deploy',
+    annotations: { idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { instanceId: { type: 'string' }, aliases: { type: 'array', items: { type: 'string' }, maxItems: 10 }, php: { type: 'string', description: 'nur WordPress, z. B. 8.3' } },
+      required: ['instanceId'],
+      additionalProperties: false,
+    },
+    run: async (a, { call }) =>
+      call('POST', `/api/v1/instances/${uuid(a.instanceId, 'instanceId')}/hosting/create`, { body: { ...(Array.isArray(a.aliases) ? { aliases: a.aliases.map((x) => str(x, 'aliases', 253)) } : {}), ...(a.php !== undefined ? { php: str(a.php, 'php', 5) } : {}) } }),
+  },
+  {
+    name: 'deploy_instance',
+    title: 'Astro-Instanz ausliefern',
+    description: 'Holt das Build-Artefakt (.tar.zst aus der Forgejo-Registry) und liefert es mit cmx-instance deploy ohne Ausfall aus. Nur nach Freigabe durch den Menschen.',
+    scope: 'deploy',
+    annotations: { destructiveHint: true },
+    inputSchema: { type: 'object', properties: { instanceId: { type: 'string' }, artifact: { type: 'string' } }, required: ['instanceId', 'artifact'], additionalProperties: false },
+    run: async (a, { call }) => call('POST', `/api/v1/instances/${uuid(a.instanceId, 'instanceId')}/hosting/deploy`, { body: { artifact: str(a.artifact, 'artifact', 2048) } }),
+  },
+  {
+    name: 'rollback_instance',
+    title: 'Astro-Instanz zurücksetzen',
+    description: 'Schaltet auf das vorherige der letzten 5 Releases zurück (cmx-instance rollback). Nur nach Freigabe durch den Menschen.',
+    scope: 'deploy',
+    annotations: { destructiveHint: true },
+    inputSchema: { type: 'object', properties: { instanceId: { type: 'string' } }, required: ['instanceId'], additionalProperties: false },
+    run: async (a, { call }) => call('POST', `/api/v1/instances/${uuid(a.instanceId, 'instanceId')}/hosting/rollback`, { body: {} }),
+  },
+  {
+    name: 'instance_hosting_status',
+    title: 'Status einer Instanz auf dem Server',
+    description: 'Letzter Auftrag (Anlegen, Ausliefern, Rollback, Entfernen) mit Schritten; mit live=true zusätzlich cmx-instance status vom Server.',
+    scope: 'read',
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: 'object', properties: { instanceId: { type: 'string' }, live: { type: 'boolean' } }, required: ['instanceId'], additionalProperties: false },
+    run: async (a, { call }) => {
+      const id = uuid(a.instanceId, 'instanceId');
+      const run = await call('GET', `/api/v1/instances/${id}/hosting`);
+      return a.live === true ? { run, server: await call('GET', `/api/v1/instances/${id}/hosting/status`) } : run;
+    },
+  },
+  {
+    name: 'request_instance_removal',
+    title: 'Entfernen einer Instanz anfragen',
+    description: 'Entfernt NICHT selbst: legt eine Anfrage an, die ein Mensch in CMX One bestätigen muss (Backup, dann Entfernen).',
+    scope: 'write',
+    inputSchema: { type: 'object', properties: { instanceId: { type: 'string' } }, required: ['instanceId'], additionalProperties: false },
+    run: async (a, { call }) => call('POST', `/api/v1/instances/${uuid(a.instanceId, 'instanceId')}/hosting/remove-request`, { body: {} }),
+  }
 ];
 
 export const INSTRUCTIONS =
   'CMX One ist die Verwaltung von Cloudmeister: Kontakte (Kunden), Belege (Offerten, Rechnungen mit Schweizer QR-Rechnung), Projekte, Tickets, Zeiterfassung, Server, Instanzen und Astro-Websites. ' +
   'Vor dem Anlegen die Felder mit describe_resource prüfen und Kunden/Server mit list_records suchen statt IDs zu raten. ' +
   'Rechnungen nur als Entwurf anlegen; Nummer, Bankverbindung und QR-Teil ergänzt CMX, versendet wird in CMX One. ' +
-  'Auslieferungen nur nach preview_website_deploy und Freigabe des Menschen. Löschen ist über diese Schnittstelle nicht möglich.';
+  'Auslieferungen nur nach preview_website_deploy und Freigabe des Menschen. Löschen ist über diese Schnittstelle nicht möglich; Instanzen vom Server entfernen nur per request_instance_removal (ein Mensch bestätigt). ' +
+  'Das Kennwort der Erstanmeldung eines Servers gibt nur ein Mensch in CMX One ein.';
 
 /* ------------------------------------------------------------------ JSON-RPC */
 type Json = Record<string, unknown>;
