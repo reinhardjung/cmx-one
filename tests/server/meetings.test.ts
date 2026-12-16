@@ -109,4 +109,19 @@ describe('Videokonferenzen (MiroTalk)', () => {
     expect((await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0).toBe(before + 1);
     await expect(ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 2)], note: '' }, late.version)).rejects.toMatchObject({ code: 'validation' });
   });
+
+  it('Neustart (16.12.2026): beendetes Meeting im selben Raum, Gästelink bleibt; fremde Räume nicht übernehmbar', async () => {
+    const { srv, idp } = await setupOidc();
+    srv.config.meetUrl = 'https://meet.example.invalid';
+    const ada = await loginAs(srv, idp, 'ada', 'cmx_admin', 'Ada Muster');
+    const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
+    const m = await ada.api.meetings.save(null, { title: 'Kundengespräch', plannedAt: null, contactIds: [], note: '' });
+    await ada.api.meetings.start(m.id);
+    await ada.api.meetings.end(m.id, '', (await ada.api.meetings.get(m.id)).version);
+    const again = await ada.api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id });
+    expect(again.id).not.toBe(m.id);
+    expect(again.room).toBe(m.room);
+    expect(again.inviteUrl).toBe(m.inviteUrl);
+    await expect(ben.api.meetings.save(null, { title: 'X', plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id })).rejects.toMatchObject({ code: 'not_found' });
+  });
 });

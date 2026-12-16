@@ -54,6 +54,8 @@ export interface MeetingInput {
   note: string;
   /** abrechenbarer Artikel (optional) */
   articleId?: Id | null;
+  /** Nur beim Anlegen (16.12.2026): Raum dieses eigenen Meetings übernehmen – Neustart mit gleichem Gästelink */
+  reuseRoomOf?: Id | null;
 }
 
 export interface MeetingInviteInput {

@@ -229,7 +229,7 @@ export function MeetingsList() {
       open={!!askRestart}
       onClose={() => setAskRestart(null)}
       title="Meeting neu starten?"
-      description={askRestart ? `„${askRestart.title}“ ist beendet. Mit gleichem Titel und gleichen Teilnehmenden neu starten und gleich teilnehmen?` : undefined}
+      description={askRestart ? `„${askRestart.title}“ ist beendet. Im selben Raum neu starten und gleich teilnehmen? Der Link für Gäste bleibt gültig.` : undefined}
       testId="meeting-restart-dialog"
       footer={
         <>
@@ -265,10 +265,11 @@ export function MeetingsList() {
       notify.error('Meeting nicht beendet', errorMessage(e));
     }
   }
-  /** Beendete Konferenz neu starten: gleicher Titel und gleiche Teilnehmende, eigener Eintrag (Dauer bleibt je Sitzung erhalten) */
+  /** Beendete Konferenz neu starten: gleicher Titel, gleiche Teilnehmende und derselbe Raum (Gästelink bleibt, 16.12.2026),
+   *  eigener Eintrag (Dauer bleibt je Sitzung erhalten) */
   async function restart(m: Meeting) {
     try {
-      const n = await api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: m.contactIds, note: '', ...(m.articleId ? { articleId: m.articleId } : {}) });
+      const n = await api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: m.contactIds, note: '', reuseRoomOf: m.id, ...(m.articleId ? { articleId: m.articleId } : {}) });
       await api.meetings.start(n.id);
       navigate(href('meeting-call', mod, { id: n.id }));
     } catch (e) {
@@ -510,7 +511,7 @@ export function MeetingEditor({ id }: { id: string }) {
         extraActions={
           <>
             {!ended ? <IconButton icon={Video} label={rec?.state === 'running' ? 'Beitreten' : 'Jetzt starten'} onPress={() => void start()} isDisabled={ro} data-testid="meeting-start" /> : null}
-            <IconButton icon={Copy} label="Link für Gäste kopieren" onPress={() => rec && void copyInvite(rec.inviteUrl)} isDisabled={!rec?.inviteUrl || ended} data-testid="meeting-copy" />
+            <IconButton icon={Copy} label="Link für Gäste kopieren" onPress={() => rec && void copyInvite(rec.inviteUrl)} isDisabled={!rec?.inviteUrl} data-testid="meeting-copy" />
             <IconButton icon={Mail} label="Per E-Mail einladen" onPress={() => setInviteOpen(true)} isDisabled={!rec || ended || ro || !cfg?.configured || dirty} data-testid="meeting-invite" />
           </>
         }

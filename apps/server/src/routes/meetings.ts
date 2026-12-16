@@ -96,6 +96,7 @@ function readInput(b: unknown): MeetingInput {
     contactIds: Array.isArray(b.contactIds) ? b.contactIds.map((x) => String(x).toLowerCase()) : [],
     note: typeof b.note === 'string' ? b.note : '',
     articleId: typeof b.articleId === 'string' && UUID_RE.test(b.articleId) ? b.articleId.toLowerCase() : null,
+    reuseRoomOf: typeof b.reuseRoomOf === 'string' && UUID_RE.test(b.reuseRoomOf) ? b.reuseRoomOf.toLowerCase() : null,
   };
 }
 
@@ -150,7 +151,9 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
       let endedInfo: { started: Date; minutes: number; info: string } | null = null;
       if (!mid) {
         mid = randomUUID();
-        await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note, article_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [mid, actor.user.id, input.title, `cmx-${randomBytes(16).toString('hex')}`, input.plannedAt, input.note, input.articleId ?? null]);
+        // Neustart (16.12.2026): Raum eines eigenen Meetings übernehmen, damit der Gästelink bleibt
+        const room = input.reuseRoomOf ? (await own(tx, actor, input.reuseRoomOf)).room : `cmx-${randomBytes(16).toString('hex')}`;
+        await tx.query('INSERT INTO video_meeting (id, owner_user_id, title, room, planned_at, note, article_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [mid, actor.user.id, input.title, room, input.plannedAt, input.note, input.articleId ?? null]);
         await audit(tx, actor, 'meeting', mid, 'create', `Meeting „${input.title}“ angelegt`);
       } else {
         const m = await own(tx, actor, mid, true);

@@ -291,6 +291,12 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.meetings.start(m.id))).toBe('validation');
       expect(await code(api.meetings.save(m.id, { title: 'P', plannedAt: null, contactIds: [], note: '' }, ended.version))).toBe('validation');
       expect(await code(api.meetings.invite(m.id, { recipients: [{ email: 'kein-mail', name: '' }], message: '' }))).toBe('validation');
+      // Neustart (16.12.2026): neuer Eintrag im selben Raum, Gästelink bleibt
+      const again = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id });
+      expect(again.id).not.toBe(m.id);
+      expect(again.room).toBe(m.room);
+      expect(again.inviteUrl).toBe(ended.inviteUrl);
+      await api.meetings.remove(again.id);
       expect((await api.meetings.list()).map((x) => x.id)).toContain(m.id);
       await api.meetings.remove(m.id);
       expect(await code(api.meetings.get(m.id))).toBe('not_found');

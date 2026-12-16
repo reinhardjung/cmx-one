@@ -3864,7 +3864,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         meetingContacts(input.contactIds);
         const at = now();
         if (!id) {
-          const room = `cmx-${uuid().replace(/-/g, '')}`;
+          // Neustart (16.12.2026): Raum eines eigenen Meetings übernehmen (wie Backend)
+          const room = input.reuseRoomOf ? ownMeeting(input.reuseRoomOf).room : `cmx-${uuid().replace(/-/g, '')}`;
           const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
           meetingsOf().push(m);
           audit('meeting', m.id, 'create', `Meeting „${m.title}“ angelegt`);
