@@ -1,0 +1,362 @@
+/**
+ * Hosting-Server (Entscheid 16.12.2026): „Server vorbereiten“ im Server-Editor und Anlegen/Entfernen von Instanzen
+ * über cmx-instance – je Schritt eine Zeile mit LED (grau, läuft, grün, rot) und Live-Fortschritt.
+ */
+import { prepareIssues, type HostingRun, type HostingStep, type InstanceHosting, type ServerHosting } from '@cmx/contracts';
+import { Button, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField } from '@cmx/core';
+import { Spinner } from '@heroui/react';
+import { useEffect, useState } from 'react';
+import { useApp, useCan } from '../../app/context';
+import { errorMessage } from '../../app/hooks';
+
+const STEP_TEXT: Record<string, string> = {
+  connect: 'Erstverbindung',
+  keys: 'Schlüssel eintragen',
+  upload: 'Skripte übertragen',
+  preflight: 'Vorprüfung',
+  os: 'Betriebssystem',
+  resources: 'Ressourcen',
+  user: 'Benutzer cloudmeister',
+  packages: 'Pakete',
+  updates: 'Sicherheitsupdates',
+  firewall: 'Firewall',
+  fail2ban: 'fail2ban',
+  basics: 'Zeitzone und Hostname',
+  swap: 'Swap',
+  docker: 'Docker',
+  dirs: 'Verzeichnisse',
+  helpers: 'Hilfsbefehle',
+  networks: 'Docker-Netze',
+  caddy: 'Caddy',
+  mariadb: 'MariaDB',
+  wpimage: 'WordPress-Image',
+  backup: 'Backup',
+  monitoring: 'Überwachung',
+  state: 'state.json',
+  lockout_test: 'Aussperr-Schutz',
+  ssh_harden: 'SSH härten',
+  state_read: 'Status lesen',
+  dns: 'DNS prüfen',
+  files: 'Verzeichnisse',
+  db: 'Datenbank',
+  container: 'Container',
+  proxy: 'Caddy-Site',
+  unpack: 'Auspacken',
+  switch: 'Umschalten',
+  rollback: 'Rollback',
+  error: 'Fehler',
+  done: 'Abschluss',
+};
+const LED: Record<HostingStep['state'] | 'pending', string> = {
+  pending: 'bg-[var(--muted)] opacity-40',
+  running: 'bg-[var(--accent)] animate-pulse',
+  ok: 'bg-[var(--success)]',
+  warn: 'bg-[var(--warning)]',
+  fail: 'bg-[var(--danger)]',
+};
+const LED_LABEL: Record<HostingStep['state'] | 'pending', string> = { pending: 'offen', running: 'läuft', ok: 'erledigt', warn: 'Warnung', fail: 'Fehler' };
+
+/** Fortschritt eines Laufs: pro Schritt eine Zeile mit LED; läuft = Spinner */
+export function HostingSteps({ run }: { run: HostingRun }) {
+  const steps = run.steps.filter((s) => s.step !== 'done');
+  return (
+    <ul className="text-sm" data-testid="hosting-steps" aria-live="polite">
+      {steps.map((s) => (
+        <li key={s.step} className="flex items-center gap-2 py-1.5 border-b border-[var(--border)] last:border-b-0" data-testid={`hosting-step-${s.step}`} data-state={s.state}>
+          <span className={`size-2.5 rounded-full shrink-0 ${LED[s.state]}`} role="img" aria-label={LED_LABEL[s.state]} />
+          <span className="font-medium w-44 shrink-0 truncate">{STEP_TEXT[s.step] ?? s.step}</span>
+          <span className="text-xs text-[var(--muted)] min-w-0 flex-1 [overflow-wrap:anywhere]">{s.msg}</span>
+          {s.state === 'running' ? <Spinner size="sm" aria-label="läuft" /> : null}
+        </li>
+      ))}
+      {run.state === 'running' && !steps.some((s) => s.state === 'running') ? (
+        <li className="flex items-center gap-2 py-1.5">
+          <span className={`size-2.5 rounded-full shrink-0 ${LED.pending}`} aria-hidden />
+          <span className="text-[var(--muted)]">Nächster Schritt …</span>
+          <Spinner size="sm" aria-label="läuft" />
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+/** Abfragen, solange ein Lauf läuft */
+function usePolling<T extends { run: HostingRun | null } | null>(load: () => Promise<T>, deps: unknown[]): [T | null, () => void, string | null] {
+  const [value, setValue] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      try {
+        const v = await load();
+        if (!alive) return;
+        setValue(v);
+        setError(null);
+        if (v?.run?.state === 'running') timer = setTimeout(run, 1500);
+      } catch (e) {
+        if (alive) setError(errorMessage(e));
+      }
+    };
+    void run();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, tick]);
+  return [value, () => setTick((n) => n + 1), error];
+}
+
+const STATE_CHIP: Record<ServerHosting['state'], { tone: 'success' | 'warning' | 'danger' | 'neutral' | 'accent'; text: string }> = {
+  none: { tone: 'neutral', text: 'Nicht vorbereitet' },
+  running: { tone: 'accent', text: 'Wird vorbereitet' },
+  ready: { tone: 'success', text: 'Bereit' },
+  failed: { tone: 'danger', text: 'Fehlgeschlagen' },
+};
+
+export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }: { serverId: string; name: string; ipAddress: string; sshUser: string; dirty: boolean }) {
+  const { api, session } = useApp();
+  const can = useCan();
+  const admin = session.user.role === 'admin' && can('servers.write');
+  const [h, reload] = usePolling<ServerHosting>(() => api.hosting.get(serverId), [api, serverId]);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ ipv6: '', username: 'root', password: '', publicKeys: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!h || !h.configured) return null;
+  const firstLogin = !h.fingerprint || h.state === 'none';
+  const chip = STATE_CHIP[h.state];
+  const running = h.run?.state === 'running';
+
+  const openForm = () => {
+    setForm({ ipv6: h.ipv6, username: sshUser && sshUser !== 'cloudmeister' ? sshUser : 'root', password: '', publicKeys: '' });
+    setErrors({});
+    setOpen(true);
+  };
+  const close = () => {
+    setOpen(false);
+    setConfirm(null);
+    setForm((f) => ({ ...f, password: '' }));
+  };
+  const start = async (fingerprint?: string) => {
+    const issues = prepareIssues({ name, ipAddress }, form, firstLogin);
+    if (issues.length) {
+      setErrors(Object.fromEntries(issues.map((i) => [i.field, i.message])));
+      if (issues.some((i) => i.field === 'name' || i.field === 'ipAddress')) notify.error('Server vorbereiten', issues.find((i) => i.field === 'name' || i.field === 'ipAddress')!.message);
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.hosting.prepare(serverId, { ...form, ...(fingerprint ? { fingerprint } : {}) });
+      if (r.state === 'confirm') setConfirm(r.fingerprint);
+      else {
+        close();
+        notify.success('Vorbereitung gestartet');
+        reload();
+      }
+    } catch (e) {
+      notify.error('Server vorbereiten', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SectionCard title="Hosting" icon={Rocket} actions={<StatusChip tone={chip.tone} dot>{chip.text}</StatusChip>}>
+      <div className="space-y-3 text-sm" data-testid="server-hosting" data-state={h.state}>
+        <p className="text-[var(--muted)]">
+          Astro und WordPress nebeneinander. CMX richtet den Server über Termix ein und spricht danach nur über <code>cmx-instance</code> mit ihm.
+        </p>
+        {h.capabilities.length || h.os || h.ipv6 ? (
+          <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-xs">
+            {h.capabilities.length ? (
+              <>
+                <dt className="text-[var(--muted)]">Fähigkeiten</dt>
+                <dd data-testid="hosting-capabilities">{h.capabilities.join(', ')}</dd>
+              </>
+            ) : null}
+            {h.os ? (
+              <>
+                <dt className="text-[var(--muted)]">System</dt>
+                <dd>
+                  {h.os}
+                  {h.bootstrapVersion ? ` · Bootstrap ${h.bootstrapVersion}` : ''}
+                </dd>
+              </>
+            ) : null}
+            {h.ipv6 ? (
+              <>
+                <dt className="text-[var(--muted)]">IPv6</dt>
+                <dd className="font-mono">{h.ipv6}</dd>
+              </>
+            ) : null}
+          </dl>
+        ) : null}
+        {h.run ? <HostingSteps run={h.run} /> : null}
+        {h.run?.error && h.run.state !== 'running' ? <p className="text-xs text-[var(--danger)]" data-testid="hosting-error">{h.run.error}</p> : null}
+        {h.run && h.run.state !== 'running' ? <p className="text-xs text-[var(--muted)]">Setup-Protokoll liegt in Dateien beim Server.</p> : null}
+        {admin ? (
+          <Button size="sm" variant="primary" onPress={openForm} isDisabled={dirty || running} data-testid="hosting-prepare">
+            {h.state === 'none' ? 'Server vorbereiten' : 'Erneut vorbereiten'}
+          </Button>
+        ) : null}
+      </div>
+      <Dialog
+        open={open && !confirm}
+        onClose={close}
+        title="Server vorbereiten"
+        testId="hosting-prepare-dialog"
+        footer={
+          <>
+            <Button variant="ghost" onPress={close}>
+              Abbrechen
+            </Button>
+            <Button variant="primary" isPending={busy} onPress={() => void start()} data-testid="hosting-prepare-run">
+              Server vorbereiten
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p className="text-[var(--muted)]">
+            {name || 'Ohne Name'} · {ipAddress || 'IPv4 fehlt'}
+          </p>
+          <TextField label="IPv6 (optional)" value={form.ipv6} onChange={(v) => setForm({ ...form, ipv6: v })} error={errors.ipv6} data-testid="hosting-ipv6" />
+          <TextField label="Benutzer" required value={form.username} onChange={(v) => setForm({ ...form, username: v.trim() })} error={errors.username} hint="Meist root." data-testid="hosting-username" />
+          <TextField
+            label="Kennwort"
+            type="password"
+            required={firstLogin}
+            value={form.password}
+            onChange={(v) => setForm({ ...form, password: v })}
+            error={errors.password}
+            hint={firstLogin ? 'Nur für die Erstanmeldung, wird nie gespeichert.' : 'Leer lassen: CMX nutzt den bereits eingetragenen Schlüssel.'}
+            autoComplete="new-password"
+            data-testid="hosting-password"
+          />
+          <TextArea
+            label="SSH-Public-Keys"
+            required
+            rows={4}
+            value={form.publicKeys}
+            onChange={(v) => setForm({ ...form, publicKeys: v })}
+            error={errors.publicKeys}
+            hint="Einer pro Zeile. Der Schlüssel von CMX kommt automatisch dazu."
+            data-testid="hosting-keys"
+          />
+        </div>
+      </Dialog>
+      <Dialog
+        open={!!confirm}
+        onClose={close}
+        title="Host-Schlüssel bestätigen"
+        testId="hosting-confirm"
+        footer={
+          <>
+            <Button variant="ghost" onPress={close}>
+              Abbrechen
+            </Button>
+            <Button variant="primary" isPending={busy} onPress={() => void start(confirm!)} data-testid="hosting-confirm-run">
+              Fingerabdruck stimmt
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-sm">
+          <p>Erster Kontakt mit diesem Server. Stimmt der Fingerabdruck mit dem Host-Schlüssel des Servers überein?</p>
+          <code className="block break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="hosting-fingerprint">
+            {confirm}
+          </code>
+          <p className="text-xs text-[var(--muted)]">Auf dem Server (z. B. Konsole des Providers) prüfen mit: for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</p>
+        </div>
+      </Dialog>
+    </SectionCard>
+  );
+}
+
+const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', rollback: 'Rollback', backup: 'Backup', remove: 'Entfernen' };
+
+/** Instanz auf dem Server anlegen (cmx-instance create) und entfernen (mit Backup, Bestätigung über die Domain) */
+export function InstanceHostingCard({ instanceId, domain, type, dirty }: { instanceId: string; domain: string; type: string; dirty: boolean }) {
+  const { api, session } = useApp();
+  const can = useCan();
+  const admin = session.user.role === 'admin' && can('instances.write');
+  const [h, reload] = usePolling<InstanceHosting>(() => api.hosting.instance(instanceId), [api, instanceId]);
+  const [busy, setBusy] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const cap = type.trim().toLowerCase();
+  if (!h || !['astro', 'wordpress'].includes(cap)) return null;
+  const running = h.run?.state === 'running';
+  const act = async (fn: () => Promise<InstanceHosting>, done: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      notify.success(done);
+      reload();
+    } catch (e) {
+      notify.error('Auftrag nicht gestartet', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SectionCard title="Auf dem Server" icon={Rocket} actions={h.run ? <StatusChip tone={h.run.state === 'ok' ? 'success' : h.run.state === 'running' ? 'accent' : 'danger'} dot>{KIND_TEXT[h.run.kind]}</StatusChip> : null}>
+      <div className="space-y-3 text-sm" data-testid="instance-hosting">
+        {h.removalRequestedAt ? (
+          <p className="text-xs text-[var(--warning)]" data-testid="instance-removal-requested">
+            Der KI-Zugang hat das Entfernen angefragt. Erst nach deiner Bestätigung wird entfernt (mit Backup).
+          </p>
+        ) : null}
+        {!h.serverReady ? <p className="text-[var(--muted)]">Wähle einen Server mit Status „Bereit“.</p> : null}
+        {h.run ? <HostingSteps run={h.run} /> : null}
+        {h.run?.error && !running ? <p className="text-xs text-[var(--danger)]">{h.run.error}</p> : null}
+        {admin ? (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId), 'Anlegen gestartet')} data-testid="instance-provision">
+              Auf Server anlegen
+            </Button>
+            {cap === 'astro' ? (
+              <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => void act(() => api.hosting.rollback(instanceId), 'Rollback ausgeführt')} data-testid="instance-rollback">
+                Rollback
+              </Button>
+            ) : null}
+            <Button size="sm" variant="danger" isDisabled={dirty || running || !h.serverReady} onPress={() => (setConfirmText(''), setRemoveOpen(true))} data-testid="instance-remove">
+              Vom Server entfernen
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <Dialog
+        open={removeOpen}
+        onClose={() => setRemoveOpen(false)}
+        title="Instanz vom Server entfernen"
+        testId="instance-remove-dialog"
+        footer={
+          <>
+            <Button variant="ghost" onPress={() => setRemoveOpen(false)}>
+              Abbrechen
+            </Button>
+            <Button
+              variant="danger"
+              isPending={busy}
+              isDisabled={confirmText !== domain}
+              onPress={() => void act(() => api.hosting.remove(instanceId, confirmText), 'Entfernen gestartet').then(() => setRemoveOpen(false))}
+              data-testid="instance-remove-run"
+            >
+              Mit Backup entfernen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p>Vorher wird ein Backup nach /srv/cmx/backups gemacht. Danach sind Website, Container und Datenbank auf dem Server weg.</p>
+          <TextField label={`Zum Bestätigen „${domain}“ eingeben`} value={confirmText} onChange={setConfirmText} data-testid="instance-remove-confirm" />
+        </div>
+      </Dialog>
+    </SectionCard>
+  );
+}

@@ -1,5 +1,5 @@
 // CMX One – Termix-Plugin (Backend). Abgeleitet vom CMX-Server-Plugin der Altversion (AGPL-3.0-only).
-// Nur Snippet-Ausführung über den vorhandenen Dienst sessions.live; keine eigenen SSH-Verbindungen, keine Geheimnisse.
+// Snippet-Ausführung über sessions.live, Serveraufträge über ctx.ssh (CMX-Schlüssel), Hosting-Vorbereitung (einmaliges Kennwort, nie gespeichert).
 // Ein einziges Modul (wie Altversion): Termix lädt es bei Plugin-Updates neu; ein importiertes Hilfsmodul bliebe im
 // Node-Cache auf dem alten Stand.
 import { readFile } from 'node:fs/promises';
@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export async function activate(ctx) {
-  const router = ctx.http.router({ bodyLimit: '64kb' });
+  // 96 KB: Hosting-Skripte werden Base64-kodiert übertragen (je Datei ein Aufruf)
+  const router = ctx.http.router({ bodyLimit: '96kb' });
   // Bindung an den CMX-Connector (von deploy/cmx.sh termix-setup im privaten Plugin-Datenordner abgelegt)
   const binding = async () => JSON.parse(await readFile(join(await ctx.files.dataDir(), 'connector.json'), 'utf8'));
   createExecutions(ctx, binding, router);
   createHostAccess(ctx, binding, router);
+  createHosting(ctx, binding, router);
   // Rücksprung zu CMX One für das Frontend (keine Geheimnisse)
   router.get('/config', async (req, res) => {
     try {
@@ -610,4 +612,247 @@ export function siteScript(p) {
     'rm -f "$q/$n.container.cmx-prev" "$e/$n.env.cmx-prev"',
     'printf \'CMX_SITE_LIVE:%s\\n\' "$rel"',
   ].join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hosting-Server vorbereiten (Entscheid 16.12.2026, Option A): Die Erstanmeldung mit Kennwort läuft hier im Plugin.
+// CMX reicht das Kennwort genau einmal im Request durch; es wird weder gespeichert noch protokolliert noch in einer
+// Antwort oder Fehlermeldung zurückgegeben. Danach arbeitet alles mit dem CMX-Schlüssel als „cloudmeister“.
+// Lange Abläufe laufen auf dem Server losgelöst (setsid) und schreiben JSON-Zeilen in eine Logdatei; CMX fragt ab.
+export const ADMIN_USER = 'cloudmeister';
+const PUBKEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,1000}={0,2}( [^\x00-\x1f\x7f]{0,200})?$/;
+const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
+const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup'];
+const JOB_DIR = '/var/lib/cmx-jobs';
+const UP_DIR = '/tmp/cmx-hosting';
+const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
+const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.zst$/;
+
+const hbad = (reason = 'invalid_hosting') => Object.assign(new Error(reason), { status: 422, reason });
+function hostingBase(p, keys) {
+  if (!p || typeof p !== 'object' || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', ...keys].includes(k))) throw hbad();
+  if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !FP.test(p.fingerprint || ''))) throw hbad();
+  return p;
+}
+
+/** Schritt 1–2: Kennwort-Erstanmeldung; Schlüssel für Login-Benutzer und cloudmeister eintragen (idempotent) */
+export function validateKeys(p) {
+  hostingBase(p, ['username', 'password', 'keys']);
+  if (!SSH_USER.test(p.username || '') || typeof p.password !== 'string' || !p.password || p.password.length > 1024) throw hbad();
+  if (!Array.isArray(p.keys) || !p.keys.length || p.keys.length > 20 || p.keys.some((k) => typeof k !== 'string' || !PUBKEY.test(k))) throw hbad('invalid_keys');
+  return p;
+}
+export function keysScript(p) {
+  const keys = Buffer.from([...new Set(p.keys)].join('\n') + '\n').toString('base64');
+  const inner = [
+    'set -eu',
+    `K=$(printf %s ${shQuote(keys)} | base64 -d)`,
+    'add() { h=$1; u=$2; mkdir -p "$h/.ssh"; touch "$h/.ssh/authorized_keys"; printf "%s\\n" "$K" | while read -r k; do [ -z "$k" ] || grep -qxF "$k" "$h/.ssh/authorized_keys" || printf "%s\\n" "$k" >> "$h/.ssh/authorized_keys"; done; chmod 700 "$h/.ssh"; chmod 600 "$h/.ssh/authorized_keys"; chown -R "$u:$u" "$h/.ssh"; }',
+    `id ${ADMIN_USER} >/dev/null 2>&1 || useradd -m -s /bin/bash ${ADMIN_USER}`,
+    `usermod -aG sudo ${ADMIN_USER}`,
+    `printf '%s ALL=(ALL) NOPASSWD:ALL\\n' ${ADMIN_USER} > /etc/sudoers.d/90-cmx-${ADMIN_USER}; chmod 440 /etc/sudoers.d/90-cmx-${ADMIN_USER}`,
+    `add "$(getent passwd ${ADMIN_USER} | cut -d: -f6)" ${ADMIN_USER}`,
+    `add "$(getent passwd ${p.username} | cut -d: -f6)" ${p.username}`,
+  ].join('\n');
+  // root direkt, andere Benutzer brauchen sudo ohne Rückfrage (sonst Abbruch mit klarer Meldung)
+  return `${p.username === 'root' ? '' : 'sudo -n '}sh -c ${shQuote(inner)} && printf 'CMX_KEYS_OK\\n'`;
+}
+
+/** Übertragen einer der festen Dateien */
+export function validateUpload(p) {
+  hostingBase(p, ['file', 'content']);
+  if (!HOSTING_FILES.includes(p.file) || typeof p.content !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.content) || p.content.length > 90_000) throw hbad();
+  return p;
+}
+export const uploadScript = (p) =>
+  ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
+
+/** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'rollback', 'status', 'backup', 'remove'];
+export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'backup', 'remove'];
+const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_MANAGER|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+export function validateJob(p) {
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm']);
+  if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
+  const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
+  if (p.action === 'bootstrap') {
+    if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
+    if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 10 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_LINE.test(x)))) throw hbad();
+  }
+  if (['create', 'deploy', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');
+  if (p.action === 'create') {
+    if (!['astro', 'wordpress'].includes(p.type)) throw hbad();
+    if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
+    if (p.php !== undefined && !/^8\.[1-4]$/.test(p.php)) throw hbad();
+  }
+  if (p.action === 'deploy' && (!HOSTING_ARTIFACT.test(p.artifact || '') || !TOKEN.test(p.token || ''))) throw hbad('invalid_artifact');
+  if (p.action === 'remove' && p.confirm !== true) throw hbad('confirm_required');
+  return p;
+}
+export const jobId = (p) => (p.action === 'bootstrap' ? 'bootstrap' : p.action + '-' + p.domain.replaceAll('.', '_'));
+
+/** Befehl als root (Inhalt des losgelösten Laufs bzw. des kurzen Aufrufs) – nur aus geprüften Werten */
+export function jobBody(p) {
+  const bin = '/srv/cmx/bin/cmx-instance';
+  switch (p.action) {
+    case 'test':
+      return "printf 'CMX_SUDO_OK\\n'";
+    case 'state':
+      return 'cat /srv/cmx/state.json';
+    case 'harden':
+      return `bash ${UP_DIR}/cmx-host-bootstrap.sh --harden`;
+    case 'rollback':
+      return `${bin} rollback astro ${shQuote(p.domain)}`;
+    case 'status':
+      return `${bin} status${p.domain ? ' ' + shQuote(p.domain) : ''}`;
+    case 'bootstrap': {
+      const env = p.monitor?.length ? Buffer.from(p.monitor.join('\n') + '\n').toString('base64') : '';
+      return [
+        env ? `(umask 077; printf %s ${shQuote(env)} | base64 -d > ${UP_DIR}/monitor.env)` : '',
+        `bash ${UP_DIR}/cmx-host-bootstrap.sh --name ${shQuote(p.name)} --hostname ${shQuote(p.hostname)}${env ? ` --monitor-env ${UP_DIR}/monitor.env` : ''}`,
+      ].filter(Boolean).join('\n');
+    }
+    case 'create':
+      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}`;
+    case 'deploy':
+      // nur lesendes Paket-Token, nie als Programmargument (curl-Konfigurationsdatei)
+      return [
+        'a=$(mktemp -d /var/tmp/cmx-art.XXXXXX)',
+        `(umask 077; printf 'header = "Authorization: token %s"\\n' ${shQuote(p.token)} > "$a/curl.cfg")`,
+        `curl -fsSL --proto =https --max-time 300 --config "$a/curl.cfg" -o "$a/site.tar.zst" ${shQuote(p.artifact)} || { echo '{"ok":false,"error":"Artefakt nicht geladen"}'; exit 152; }`,
+        'shred -u "$a/curl.cfg" 2>/dev/null || unlink "$a/curl.cfg"',
+        `${bin} deploy astro ${shQuote(p.domain)} "$a/site.tar.zst"; rc=$?`,
+        'unlink "$a/site.tar.zst"; rmdir "$a"; exit $rc',
+      ].join('\n');
+    case 'backup':
+      return `${bin} backup ${shQuote(p.domain)}`;
+    case 'remove':
+      return `${bin} remove ${shQuote(p.domain)} --confirm`;
+  }
+  throw hbad();
+}
+export function jobScript(p) {
+  const body = jobBody(p);
+  if (!LONG_ACTIONS.includes(p.action)) return `sudo -n bash -c ${shQuote(body)}`;
+  const f = `${JOB_DIR}/${jobId(p)}`;
+  // losgelöst als root; läuft derselbe Auftrag noch, nicht doppelt starten (Neustart nach Abbruch setzt fort)
+  const runner = [`mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`, `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`, `: > ${f}.log; printf '' > ${f}.rc`, `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; echo $? > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`, 'echo CMX_JOB_STARTED'].join('\n');
+  return `sudo -n bash -c ${shQuote(runner)}`;
+}
+export function validatePoll(p) {
+  hostingBase(p, ['job', 'offset']);
+  if (!/^(bootstrap|(create|deploy|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  return p;
+}
+export const pollScript = (p) => {
+  const f = `${JOB_DIR}/${p.job}`;
+  return `sudo -n bash -c ${shQuote(`if [ -s ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo "@@STATE running"; elif [ -s ${f}.rc ]; then echo "@@STATE done $(cat ${f}.rc)"; else echo "@@STATE none"; fi; tail -c +${p.offset + 1} ${f}.log 2>/dev/null | head -c 262144`)}`;
+};
+/** erste Zeile „@@STATE …“, danach die neue Ausgabe */
+export function parsePoll(text, offset) {
+  const nl = text.indexOf('\n');
+  const head = (nl < 0 ? text : text.slice(0, nl)).trim();
+  const m = /^@@STATE (running|none|done (\d+))$/.exec(head);
+  if (!m) return null;
+  const output = nl < 0 ? '' : text.slice(nl + 1);
+  return { state: m[1].startsWith('done') ? 'done' : m[1], exit_code: m[2] !== undefined ? Number(m[2]) : null, output, offset: offset + Buffer.byteLength(output) };
+}
+
+export function createHosting(ctx, binding, router) {
+  const failure = (status, reason, extra) => Object.assign(new Error(reason), { status, reason }, extra);
+  async function connector(req, run) {
+    const config = await binding();
+    if (req.userId !== config.user_id || req.body?.installation !== config.installation) throw failure(403, 'connector_only');
+    return run(config);
+  }
+  // nie Inhalte aus dem Request (Kennwort, Token) in Antwort oder Protokoll
+  const respond = (res, promise) =>
+    promise.then(
+      (out) => res.json(out),
+      (error) => res.status(error.status || 503).json({ reason: error.reason || 'host_unavailable', ...(error.observed ? { fingerprint: error.observed } : {}) }),
+    );
+  async function hostOf(hostId, config) {
+    const host = await ctx.ssh.resolveHost(hostId);
+    if (!host || host.userId !== config.user_id || !String(host.notes || '').startsWith('CMX One ' + config.installation + '/')) throw failure(404, 'host_missing');
+    return host;
+  }
+  async function exec(host, command, expected, timeoutMs) {
+    const guard = hostKeyGuard(expected);
+    try {
+      return await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-hosting', prompt: { hostKeySocket: guard.ws } });
+    } catch (error) {
+      const observed = guard.observed();
+      if (observed && observed !== expected) throw failure(409, expected ? 'host_key_changed' : 'host_key_unconfirmed', { observed });
+      const text = String(error?.message || '');
+      if (/authentication|auth methods|permission denied/i.test(text)) throw failure(422, 'access_denied');
+      if (/timed out|timeout/i.test(text)) throw failure(504, 'timeout');
+      throw failure(503, 'unreachable');
+    }
+  }
+  // alle Aufträge nach der Erstanmeldung: CMX-Schlüssel als cloudmeister
+  const asAdmin = (host) => ({ ...host, username: ADMIN_USER, overrideCredentialUsername: true });
+
+  router.post('/hosting/keys', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateKeys(req.body);
+        const host = await hostOf(p.host_id, config);
+        // einmalige Anmeldung mit Kennwort: nur im Speicher dieses Aufrufs
+        const once = { ...host, username: p.username, authType: 'password', password: p.password, credentialId: null, key: null };
+        try {
+          const out = await exec(once, keysScript(p), p.fingerprint, 60_000);
+          if (out.code !== 0 || !String(out.stdout).includes('CMX_KEYS_OK')) throw failure(422, 'keys_failed');
+        } catch (error) {
+          if (error.reason === 'host_key_unconfirmed') return { state: 'confirm', fingerprint: error.observed };
+          throw error;
+        } finally {
+          once.password = '';
+          req.body.password = '';
+        }
+        await ctx.audit.record({ action: 'cmx_hosting_keys', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ keys: p.keys.length }), success: true });
+        return { state: 'ok', fingerprint: p.fingerprint };
+      }),
+    ),
+  );
+
+  router.post('/hosting/upload', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateUpload(req.body);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), uploadScript(p), p.fingerprint, 60_000);
+        if (out.code !== 0) throw failure(422, 'upload_failed');
+        return { sha256: String(out.stdout).trim().slice(0, 64) };
+      }),
+    ),
+  );
+
+  router.post('/hosting/job', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateJob(req.body);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, LONG_ACTIONS.includes(p.action) ? 60_000 : 300_000);
+        await ctx.audit.record({ action: 'cmx_hosting_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain ?? null, exit_code: out.code }), success: out.code === 0 });
+        const scrub = (t) => (p.token ? String(t).split(p.token).join('***') : String(t));
+        return { job: LONG_ACTIONS.includes(p.action) ? jobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-8192) };
+      }),
+    ),
+  );
+
+  router.post('/hosting/poll', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validatePoll(req.body);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), pollScript(p), p.fingerprint, 30_000);
+        const r = parsePoll(String(out.stdout), p.offset);
+        if (!r) throw failure(503, 'poll_failed');
+        return r;
+      }),
+    ),
+  );
 }

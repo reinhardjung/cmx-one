@@ -812,6 +812,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
             WHEN 'project' THEN (SELECT name FROM project WHERE id = l.entity_id)
             WHEN 'ticket' THEN (SELECT coalesce(number, subject) FROM ticket WHERE id = l.entity_id)
             WHEN 'inventory' THEN (SELECT name FROM inventory_item WHERE id = l.entity_id)
+            WHEN 'server' THEN (SELECT name FROM server WHERE id = l.entity_id)
             ELSE 'Übergabe' END AS title
            FROM file_link l WHERE l.file_id = ANY($1::uuid[])`,
         [recs.map((f) => f.id)],
@@ -847,7 +848,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
   },
 };
 
-const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover):([0-9a-f-]{36})$/i;
+const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover|server):([0-9a-f-]{36})$/i;
 export async function writeFileLinks(tx: import('./db/pool').Tx, fileId: string, links: unknown): Promise<void> {
   if (links === undefined) return;
   if (!Array.isArray(links) || links.some((l) => typeof l !== 'string' || !LINK_RE.test(l))) throw new ApiError('validation', 'Ungültige Dateiverknüpfung.', [{ field: 'links', message: 'Ungültige Verknüpfung.' }]);

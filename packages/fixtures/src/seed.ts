@@ -410,6 +410,8 @@ export const bankAccounts: BankAccount[] = [
 export const transactions: PaymentTransaction[] = [];
 
 /* ---------------------------------------------------------------- Server & Instanzen */
+/** Hosting (16.12.2026): Demo-Server mit Status „Bereit“ für Astro und WordPress (Bergwerk Apps) */
+export const HOSTING_READY_SERVERS = [{ id: sid(7, 2), capabilities: ['astro', 'wordpress'], os: 'ubuntu 24.04', version: '1.0.0' }];
 const server = (n: number, name: string, status: Server['status'], ram: number, disk: number, contactId: string): Server => ({
   ...meta(sid(7, n)),
   name,

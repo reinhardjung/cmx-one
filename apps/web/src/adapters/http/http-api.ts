@@ -449,6 +449,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       deploy: (id, commit, intentHash, requestKey) => call('POST', `/websites/${encodeURIComponent(id)}/deploys`, { commit, intentHash, requestKey }),
       cancel: (id) => call('POST', `/website-deploys/${encodeURIComponent(id)}/cancel`),
     },
+    hosting: {
+      get: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/hosting`),
+      prepare: (serverId, input) => call('POST', `/servers/${encodeURIComponent(serverId)}/hosting/prepare`, input),
+      readyServers: (type) => call('GET', `/hosting/servers?type=${encodeURIComponent(type)}`),
+      instance: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting`),
+      provision: (id, options) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/create`, options ?? {}),
+      rollback: (id) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/rollback`, {}),
+      remove: (id, confirm) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/remove`, { confirm }),
+    },
     serverAccess: {
       get: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/cmx-access`),
       verify: (serverId, fingerprint) => call('POST', `/servers/${encodeURIComponent(serverId)}/cmx-access/verify`, fingerprint ? { fingerprint } : {}),

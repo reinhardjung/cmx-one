@@ -37,6 +37,7 @@ import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, UserField } from '../shared/fields';
 import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
+import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -222,6 +223,7 @@ export function ServerEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
+          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
@@ -305,6 +307,22 @@ export function InstanceEditor({ id }: { id: string }) {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
   const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
+  const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
+  const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    if (!hostingType) return setReadyServers(null);
+    let alive = true;
+    api.hosting.readyServers(hostingType).then((r) => alive && setReadyServers(r), () => alive && setReadyServers(null));
+    return () => {
+      alive = false;
+    };
+  }, [api, hostingType]);
+  const serverOptions = (readyServers ?? servers).map((s) => ({ value: s.id, label: s.name }));
+  if (readyServers && ed.draft?.serverId && !readyServers.some((s) => s.id === ed.draft.serverId)) {
+    const cur = servers.find((s) => s.id === ed.draft.serverId);
+    if (cur) serverOptions.push({ value: cur.id, label: `${cur.name} (nicht bereit)` });
+  }
   const ro = !can('instances.write');
   const [runs, setRuns] = useState(0);
   // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
@@ -356,7 +374,7 @@ export function InstanceEditor({ id }: { id: string }) {
           <SectionCard title="Instanz" icon={Boxes}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
-              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} isDisabled={ro} data-testid="field-server" />
+              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
               {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
               <SelectField searchable
                 label="Instanztyp"
@@ -398,6 +416,7 @@ export function InstanceEditor({ id }: { id: string }) {
             </SectionCard>
           ) : null}
           {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>
         <div className="space-y-4">

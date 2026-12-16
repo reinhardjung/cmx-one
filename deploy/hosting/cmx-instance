@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# CMX One – /srv/cmx/bin/cmx-instance: die einzige Schnittstelle von CMX zu den Instanzen eines Hosting-Servers.
+# Läuft AUF DEM VPS als root (sudo). Jeder Befehl ist idempotent und schreibt am Ende genau eine JSON-Zeile
+# {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-host-bootstrap.sh).
+#
+#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns]
+#   cmx-instance deploy astro <domain> <archiv.tar.zst>
+#   cmx-instance rollback astro <domain>
+#   cmx-instance status [<domain>]
+#   cmx-instance backup <domain>
+#   cmx-instance remove <domain> --confirm
+#   cmx-instance wp <domain> -- <wp-cli-argumente …>
+set -uo pipefail
+export LC_ALL=C
+CMX=/srv/cmx
+KEEP_RELEASES=5
+. "$CMX/bin/versions.env" 2>/dev/null || true
+
+esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; s=${s//$'\t'/ }; printf '%s' "$s"; }
+emit() { printf '{"step":"%s","state":"%s","msg":"%s"}\n' "$1" "$2" "$(esc "${3:-}")"; }
+ok() { printf '{"ok":true%s}\n' "${1:+,$1}"; exit 0; }
+fail() { printf '{"ok":false,"error":"%s"}\n' "$(esc "$1")"; exit 1; }
+[ "$(id -u)" -eq 0 ] || fail "Muss als root laufen (sudo)."
+
+DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+valid_domain() { [[ "$1" =~ $DOMAIN_RE ]] && [ ${#1} -le 253 ]; }
+slug() { printf '%s' "$1" | tr '.-' '__'; }
+type_of() { if [ -d "$CMX/astro/$1" ]; then echo astro; elif [ -d "$CMX/wordpress/$1" ]; then echo wordpress; fi; }
+lock() { exec 8>"$CMX/.instance-$1.lock"; flock -w 600 8 || fail "Instanz $1 ist gesperrt."; }
+caddy_reload() {
+  docker exec cmx-caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || return 1
+  docker exec cmx-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1
+}
+# Site-Datei atomar schreiben; lehnt Caddy ab, alte Fassung wiederherstellen
+write_site() {
+  local d=$1 content=$2 f="$CMX/proxy/sites/$1.caddy"
+  [ -f "$f" ] && cp -p "$f" "$f.bak"
+  printf '%s\n' "$content" >"$f.new" && mv -f "$f.new" "$f"
+  if ! caddy_reload; then
+    if [ -f "$f.bak" ]; then mv -f "$f.bak" "$f"; else rm -f "$f"; fi
+    caddy_reload
+    return 1
+  fi
+  rm -f "$f.bak"
+}
+server_ips() { { curl -4fsS --max-time 5 https://api.ipify.org; echo; curl -6fsS --max-time 5 https://api64.ipify.org; echo; hostname -I | tr ' ' '\n'; } 2>/dev/null | sort -u; }
+check_dns() {
+  local d=$1 ips resolved
+  ips=$(server_ips)
+  resolved=$( { dig +short A "$d"; dig +short AAAA "$d"; } 2>/dev/null | grep -E '^[0-9a-f.:]+$')
+  [ -n "$resolved" ] || return 1
+  for r in $resolved; do grep -qxF "$r" <<<"$ips" || return 1; done
+}
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+# ------------------------------------------------------------------------------------------------------ create
+create)
+  type=${1:-}; domain=${2:-}; shift 2 2>/dev/null || true
+  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; *) fail "Unbekannte Option $1" ;; esac; done
+  [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
+  valid_domain "$domain" || fail "Ungültige Domain."
+  names="$domain"
+  for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=", $a"; done
+  [[ "$php" =~ ^8\.[1-4]$ ]] || fail "PHP 8.1–8.4."
+  existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
+  lock "$domain"
+  emit dns running "DNS prüfen"
+  if [ "$skipdns" -eq 0 ]; then
+    for n in ${names//,/ }; do check_dns "$n" || { emit dns fail "$n zeigt nicht auf diesen Server."; fail "DNS: $n zeigt nicht auf diesen Server."; }; done
+  fi
+  emit dns ok "DNS zeigt auf diesen Server"
+  if [ "$type" = astro ]; then
+    emit files running "Verzeichnisse"
+    install -d -m 755 "$CMX/astro/$domain" "$CMX/astro/$domain/releases"
+    if [ ! -e "$CMX/astro/$domain/current" ]; then
+      install -d -m 755 "$CMX/astro/$domain/releases/0-leer"
+      printf '<!doctype html><meta charset="utf-8"><title>%s</title><p>Bald online.</p>\n' "$domain" >"$CMX/astro/$domain/releases/0-leer/index.html"
+      ln -sfn "releases/0-leer" "$CMX/astro/$domain/current"
+    fi
+    emit files ok "Verzeichnisse bereit"
+    emit proxy running "Caddy-Site"
+    write_site "$domain" "$names {
+	import cmx_headers
+	root * /srv/astro/$domain/current
+	encode zstd gzip
+	try_files {path} {path}/ {path}.html
+	file_server
+	handle_errors {
+		rewrite * /404.html
+		file_server
+	}
+}" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
+    emit proxy ok "HTTPS für $names"
+    ok "\"domain\":\"$domain\",\"type\":\"astro\""
+  fi
+  # WordPress: eigener Container, eigenes Netz, eigene DB mit eigenem Benutzer, CPU-/RAM-Grenzen
+  dir="$CMX/wordpress/$domain"; s=$(slug "$domain"); net="cmx-wp-$s"
+  emit files running "Verzeichnisse"
+  install -d -m 750 "$dir"
+  install -d -m 755 -o 33 -g 33 "$dir/html"
+  if [ ! -s "$dir/.env" ]; then
+    umask 077
+    pw=$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)
+    printf 'WORDPRESS_DB_HOST=cmx-mariadb\nWORDPRESS_DB_NAME=wp_%s\nWORDPRESS_DB_USER=wp_%s\nWORDPRESS_DB_PASSWORD=%s\n' "${s:0:40}" "${s:0:24}" "$pw" >"$dir/.env"
+    umask 022
+  fi
+  chmod 600 "$dir/.env"
+  emit files ok "Verzeichnisse bereit"
+  emit db running "Datenbank"
+  . "$dir/.env"; . "$CMX/db/.env"
+  MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot <<SQL || { emit db fail "Datenbank nicht angelegt."; fail "Datenbank nicht angelegt."; }
+CREATE DATABASE IF NOT EXISTS \`$WORDPRESS_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
+ALTER USER '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
+GRANT ALL PRIVILEGES ON \`$WORDPRESS_DB_NAME\`.* TO '$WORDPRESS_DB_USER'@'%';
+FLUSH PRIVILEGES;
+SQL
+  emit db ok "Eigene Datenbank und eigener Benutzer"
+  emit container running "Container"
+  docker network inspect "$net" >/dev/null 2>&1 || docker network create --internal "$net" >/dev/null
+  # Caddy erreicht den PHP-FPM-Container nur über das eigene Netz der Instanz
+  docker network connect "$net" cmx-caddy 2>/dev/null || true
+  cat >"$dir/compose.yaml" <<EOF
+# Instanz $domain – von cmx-instance verwaltet
+services:
+  wp:
+    image: cmx/wordpress:${WP_VERSION:-6.8}-php$php
+    container_name: cmx-wp-$s
+    restart: unless-stopped
+    env_file: .env
+    volumes: ["./html:/var/www/html"]
+    networks: [inst, cmx-db]
+    cpus: "1.0"
+    mem_limit: 768m
+    pids_limit: 256
+    security_opt: ["no-new-privileges:true"]
+networks:
+  inst: { name: $net, external: true }
+  cmx-db: { external: true }
+EOF
+  docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" up -d --quiet-pull >/dev/null || { emit container fail "Container startet nicht."; fail "Container startet nicht."; }
+  emit container ok "Container cmx-wp-$s"
+  # Caddy sieht /srv/cmx/wordpress read-only (statische Dateien), PHP läuft nur im Container der Instanz.
+  emit proxy running "Caddy-Site"
+  write_site "$domain" "$names {
+	import cmx_headers
+	root * /srv/wordpress/$domain/html
+	encode zstd gzip
+	@blocked path /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php
+	respond @blocked 403
+	php_fastcgi cmx-wp-$s:9000 {
+		root /var/www/html
+	}
+}" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
+  emit proxy ok "HTTPS für $names"
+  ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"container\":\"cmx-wp-$s\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ deploy
+deploy)
+  [ "${1:-}" = astro ] || fail "Nur Astro wird ausgeliefert."
+  domain=${2:-}; archive=${3:-}
+  valid_domain "$domain" || fail "Ungültige Domain."
+  [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt (zuerst create)."
+  [ -f "$archive" ] || fail "Archiv fehlt."
+  lock "$domain"
+  # absolute Pfade, „..“ und Links ablehnen
+  tar --zstd -tvf "$archive" >/tmp/cmx-list.$$ 2>/dev/null || fail "Archiv nicht lesbar."
+  if awk '{print $NF}' /tmp/cmx-list.$$ | grep -qE '^/|(^|/)\.\.(/|$)' || grep -qE '^[lhbcp]' /tmp/cmx-list.$$; then rm -f /tmp/cmx-list.$$; fail "Archiv enthält unerlaubte Pfade oder Links."; fi
+  rm -f /tmp/cmx-list.$$
+  sum=$(sha256sum "$archive" | cut -c1-12)
+  rel="$(date -u +%Y%m%d%H%M%S)-$sum"
+  base="$CMX/astro/$domain/releases"
+  cur=$(readlink "$CMX/astro/$domain/current" 2>/dev/null || true)
+  # gleiches Archiv schon aktiv: nichts zu tun
+  case "$cur" in *-"$sum") ok "\"domain\":\"$domain\",\"release\":\"${cur#releases/}\",\"unchanged\":true" ;; esac
+  emit unpack running "Auspacken"
+  install -d -m 755 "$base/.tmp-$rel"
+  tar --zstd -xf "$archive" -C "$base/.tmp-$rel" --no-same-owner --no-same-permissions || { rm -rf "$base/.tmp-$rel"; fail "Auspacken fehlgeschlagen."; }
+  [ -f "$base/.tmp-$rel/index.html" ] || { rm -rf "$base/.tmp-$rel"; fail "index.html fehlt im Archiv."; }
+  chmod -R a+rX,go-w "$base/.tmp-$rel"
+  mv "$base/.tmp-$rel" "$base/$rel"
+  emit unpack ok "Release $rel"
+  # Umschalten ohne Ausfall: Symlink atomar ersetzen
+  ln -sfn "releases/$rel" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
+  emit switch ok "Aktiv"
+  ls -1 "$base" | grep -v '^0-leer$' | grep -v '^\.' | sort | head -n -"$KEEP_RELEASES" | while read -r old; do [ "releases/$old" = "$(readlink "$CMX/astro/$domain/current")" ] || rm -rf "${base:?}/$old"; done
+  ok "\"domain\":\"$domain\",\"release\":\"$rel\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ rollback
+rollback)
+  [ "${1:-}" = astro ] || fail "Rollback nur für Astro."
+  domain=${2:-}; valid_domain "$domain" || fail "Ungültige Domain."
+  [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt."
+  lock "$domain"
+  cur=$(basename "$(readlink "$CMX/astro/$domain/current")")
+  prev=$(ls -1 "$CMX/astro/$domain/releases" | grep -v '^\.' | grep -v '^0-leer$' | sort | awk -v c="$cur" '$0<c' | tail -1)
+  [ -n "$prev" ] || fail "Kein früheres Release vorhanden."
+  ln -sfn "releases/$prev" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
+  ok "\"domain\":\"$domain\",\"release\":\"$prev\",\"previous\":\"$cur\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ status
+status)
+  one() {
+    local d=$1 t; t=$(type_of "$d")
+    [ -n "$t" ] || { printf '{"domain":"%s","exists":false}' "$d"; return; }
+    if [ "$t" = astro ]; then
+      printf '{"domain":"%s","type":"astro","exists":true,"release":"%s","releases":%s}' "$d" "$(basename "$(readlink "$CMX/astro/$d/current")")" "$(ls -1 "$CMX/astro/$d/releases" | grep -vc '^\.')"
+    else
+      local s; s=$(slug "$d")
+      printf '{"domain":"%s","type":"wordpress","exists":true,"container":"%s"}' "$d" "$(docker inspect -f '{{.State.Status}}' "cmx-wp-$s" 2>/dev/null || echo missing)"
+    fi
+  }
+  if [ -n "${1:-}" ]; then valid_domain "$1" || fail "Ungültige Domain."; ok "\"instance\":$(one "$1")"; fi
+  list=""
+  for d in $(ls -1 "$CMX/astro" "$CMX/wordpress" 2>/dev/null | grep -E "$DOMAIN_RE" | sort -u); do list+="$(one "$d"),"; done
+  ok "\"proxy\":\"$(docker inspect -f '{{.State.Status}}' cmx-caddy 2>/dev/null || echo missing)\",\"instances\":[${list%,}]"
+  ;;
+# ------------------------------------------------------------------------------------------------------ backup
+backup)
+  domain=${1:-}; valid_domain "$domain" || fail "Ungültige Domain."
+  out=$("$CMX/bin/cmx-backup" "$domain") || fail "Backup fehlgeschlagen: $out"
+  ok "\"domain\":\"$domain\",\"file\":\"$(esc "$out")\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ remove
+remove)
+  domain=${1:-}; [ "${2:-}" = --confirm ] || fail "Entfernen nur mit --confirm."
+  valid_domain "$domain" || fail "Ungültige Domain."
+  t=$(type_of "$domain")
+  [ -n "$t" ] || { rm -f "$CMX/proxy/sites/$domain.caddy"; caddy_reload; ok "\"domain\":\"$domain\",\"removed\":false"; }
+  lock "$domain"
+  emit backup running "Backup vor dem Entfernen"
+  bk=$("$CMX/bin/cmx-backup" "$domain") || { emit backup fail "Backup fehlgeschlagen"; fail "Backup fehlgeschlagen, nichts entfernt."; }
+  emit backup ok "$bk"
+  rm -f "$CMX/proxy/sites/$domain.caddy"; caddy_reload
+  if [ "$t" = wordpress ]; then
+    s=$(slug "$domain"); dir="$CMX/wordpress/$domain"
+    . "$dir/.env"; . "$CMX/db/.env"
+    docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" down -v >/dev/null 2>&1
+    docker network disconnect "cmx-wp-$s" cmx-caddy 2>/dev/null; docker network rm "cmx-wp-$s" >/dev/null 2>&1
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$WORDPRESS_DB_NAME\`; DROP USER IF EXISTS '$WORDPRESS_DB_USER'@'%';"
+  fi
+  rm -rf "${CMX:?}/$t/$domain"
+  ok "\"domain\":\"$domain\",\"removed\":true,\"backup\":\"$(esc "$bk")\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ wp
+wp)
+  domain=${1:-}; valid_domain "$domain" || fail "Ungültige Domain."
+  [ "$(type_of "$domain")" = wordpress ] || fail "$domain ist keine WordPress-Instanz."
+  [ "${2:-}" = -- ] || fail "Aufruf: wp <domain> -- <argumente>"
+  shift 2
+  out=$(docker exec -u 33 "cmx-wp-$(slug "$domain")" wp "$@" 2>&1); rc=$?
+  [ $rc -eq 0 ] && ok "\"output\":\"$(esc "$out")\"" || fail "$out"
+  ;;
+*) fail "Befehl: create|deploy|rollback|status|backup|remove|wp" ;;
+esac

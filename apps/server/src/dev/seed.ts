@@ -65,6 +65,10 @@ export async function seedDatabase(db: Db, opts: { env?: string } = {}): Promise
     for (const a of fx.articles) await put(tx, E.articles as never, actor, a);
     for (const k of fx.sshKeys) await put(tx, E.sshKeys as never, actor, k);
     for (const s of fx.servers) await put(tx, E.servers as never, actor, s);
+    for (const h of fx.HOSTING_READY_SERVERS) {
+      await tx.query("INSERT INTO server_hosting (server_id, state, os, bootstrap_version, ready_at) VALUES ($1, 'ready', $2, $3, now())", [h.id, h.os, h.version]);
+      for (const c of h.capabilities) await tx.query('INSERT INTO server_capability (server_id, capability) VALUES ($1, $2)', [h.id, c]);
+    }
     for (const i of fx.instances) await put(tx, E.instances as never, actor, i);
     for (const s of fx.snippets) await put(tx, E.snippets as never, actor, s);
     for (const b of fx.bankAccounts) await put(tx, E.bankAccounts as never, actor, b);

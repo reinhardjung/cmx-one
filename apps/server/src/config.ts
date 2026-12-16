@@ -60,6 +60,11 @@ export interface ServerConfig {
   forgejo: ForgejoConfig | null;
   /** Newsletter: Listmonk (16.12.2026); null = nicht angebunden */
   listmonk: ListmonkConfig | null;
+  /**
+   * Hosting-Server (16.12.2026): Werte zum Anbinden der Agenten (Beszel, Wazuh, PatchMon) beim Vorbereiten, je
+   * Zeile NAME=Wert. Gehen nur als Datei (600) auf den Server und werden dort nach dem Lauf gelöscht.
+   */
+  hostingMonitor: string[];
 }
 
 export interface ListmonkConfig {
@@ -362,6 +367,18 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     screenTinker,
     forgejo,
     listmonk,
+    hostingMonitor: (
+      [
+        ['BESZEL_KEY', secret(e, 'CMX_HOSTING_BESZEL_KEY')],
+        ['WAZUH_MANAGER', e.CMX_HOSTING_WAZUH_MANAGER],
+        ['PATCHMON_URL', e.CMX_HOSTING_PATCHMON_URL],
+        ['PATCHMON_API_ID', e.CMX_HOSTING_PATCHMON_API_ID],
+        ['PATCHMON_API_KEY', secret(e, 'CMX_HOSTING_PATCHMON_API_KEY')],
+      ] as const
+    )
+      .filter(([, v]) => !!v?.trim())
+      .map(([k, v]) => `${k}=${v!.trim()}`)
+      .filter((l) => /^[A-Z_]+=[^\x00-\x1f\x7f'"`$\\]{1,500}$/.test(l)),
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
 }

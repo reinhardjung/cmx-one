@@ -29,6 +29,8 @@ RUN apt-get update \
  && tesseract --list-langs 2>/dev/null | grep -qx deu && tesseract --list-langs 2>/dev/null | grep -qx eng
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/migrations ./migrations
+# Hosting-Server: Skripte, die CMX beim Vorbereiten über das Termix-Plugin auf den VPS überträgt
+COPY --from=build /src/deploy/hosting ./hosting
 COPY --from=build /src/package.json /tmp/root-package.json
 # Laufzeit braucht nur `pg`; Version aus dem Server-Paket übernehmen. Entwicklungs-Seed entfernen.
 COPY --from=build /src/apps/server/package.json /tmp/server-package.json
