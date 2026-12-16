@@ -135,6 +135,12 @@ export interface DbState {
   backupSettings?: import('@cmx/contracts').BackupSettings;
   /** 7.1 Snippet-Ausführungen (simuliert, ohne Termix) */
   snippetExecutions?: import('@cmx/contracts').SnippetExecution[];
+  /** Hosting-Server (simuliert): Zustand, Fähigkeiten und Läufe je Server bzw. Instanz; nie ein Kennwort */
+  hosting?: {
+    servers: Record<string, { state: import('@cmx/contracts').HostingState; ipv6: string; os: string | null; version: string | null; capabilities: string[]; keysOk: boolean }>;
+    runs: (import('@cmx/contracts').HostingRun & { serverId: string; instanceId: string | null; pending: import('@cmx/contracts').HostingStep[] })[];
+    removals: Record<string, string>;
+  };
   /** 7.3 CMX-Zugang je Server (simuliert) */
   cmxAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;
   /** Modul „Websites“ (simuliert): je Instanz Repo, Domains, Variablen, Geheimnisse (ohne Werte), Builds, Auslieferungen */

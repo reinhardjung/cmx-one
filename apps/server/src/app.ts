@@ -24,6 +24,7 @@ import { registerNewsletterRoutes } from './routes/newsletter';
 import { registerDataTransferRoutes } from './routes/data-transfer';
 import { registerGeoRoutes } from './routes/geo';
 import { registerServerAccessRoutes } from './routes/server-access';
+import { registerHostingRoutes } from './routes/hosting';
 import { registerWebsiteRoutes } from './routes/websites';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
@@ -76,6 +77,7 @@ export function createApp(deps: AppDeps) {
   registerDataTransferRoutes(router, deps);
   registerGeoRoutes(router, deps);
   registerServerAccessRoutes(router, deps);
+  registerHostingRoutes(router, deps);
   registerWebsiteRoutes(router, deps);
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);

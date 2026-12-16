@@ -3,6 +3,11 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  capabilityOf,
+  parsePublicKeys,
+  prepareIssues,
+  type HostingRun,
+  type HostingStep,
   DEPLOY_TRIGGER_TEXT,
   normalizeDomain,
   siteSlug,
@@ -571,6 +576,45 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       Object.assign(j, { state: 'succeeded', exitCode: 0, finishedAt: now(), output: j.action === 'container_start' ? 'Zustand: running|healthy\nCMX_STARTED (simuliert)' : j.action === 'waf_apply' ? 'CMX_WAF_APPLIED (simuliert)' : '' });
     }
     db.persist();
+  };
+  const hostingState = () => (db.state.hosting ??= { servers: {}, runs: [], removals: {} });
+  const hostingRunOut = (r: NonNullable<DbState['hosting']>['runs'][number]): HostingRun => ({ id: r.id, kind: r.kind, target: r.target, state: r.state, steps: r.steps, error: r.error, startedAt: r.startedAt, finishedAt: r.finishedAt });
+  /** simulierter Fortschritt: je Abruf ein Schritt (läuft → ok) */
+  const advanceRun = <R extends NonNullable<DbState['hosting']>['runs'][number]>(r: R | undefined): R | undefined => {
+    if (!r || r.state !== 'running') return r;
+    const cur = r.steps.at(-1);
+    if (cur?.state === 'running') cur.state = 'ok';
+    else if (r.pending.length) {
+      const next = r.pending.shift()!;
+      r.steps.push({ ...next, state: 'running' });
+    }
+    if (!r.pending.length && r.steps.at(-1)?.state !== 'running') {
+      Object.assign(r, { state: 'ok', finishedAt: now() });
+      const h = hostingState();
+      if (r.kind === 'bootstrap') {
+        Object.assign(h.servers[r.serverId]!, { state: 'ready', os: 'ubuntu 24.04', version: '1.0.0', capabilities: ['astro', 'wordpress'] });
+        const s = db.state.collections.servers.find((x) => x.id === r.serverId);
+        if (s) s.sshUser = 'cloudmeister';
+        audit('server', r.serverId, 'update', 'Server vorbereitet (simuliert, Setup-Protokoll in Dateien)');
+      }
+      const inst = r.instanceId ? db.state.collections.instances.find((x) => x.id === r.instanceId) : undefined;
+      if (inst && r.kind === 'create') Object.assign(inst, { status: 'active', url: `https://${inst.domain}`, installPath: `/srv/cmx/${capabilityOf(inst.application)}/${inst.domain}` });
+      if (inst && r.kind === 'remove') Object.assign(inst, { status: 'unknown', installPath: '' });
+    }
+    db.persist();
+    return r;
+  };
+  const instanceTarget = (id: Id) => {
+    const i = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
+    if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+    const h = hostingState();
+    if (!i.serverId) throw new ApiError('validation', 'Zuerst einen Server wählen.', [{ field: 'serverId', message: 'Server wählen.' }]);
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(i.domain)) throw new ApiError('validation', 'Gültige Domain eingeben, z. B. kunde.ch.', [{ field: 'domain', message: 'Gültige Domain.' }]);
+    const cap = capabilityOf(i.application);
+    if (!['astro', 'wordpress'].includes(cap)) throw new ApiError('validation', 'Typ Astro oder WordPress wählen.', [{ field: 'application', message: 'Astro oder WordPress.' }]);
+    const sh = h.servers[i.serverId];
+    if (sh?.state !== 'ready' || !sh.capabilities.includes(cap)) throw new ApiError('validation', `Der Server ist nicht bereit für ${i.application}.`, [{ field: 'serverId', message: 'Server nicht bereit.' }]);
+    return { i, h };
   };
   const hsAdmin = async (perm: 'servers.write' | 'instances.write') => {
     await gate(perm, 'write');
@@ -4319,6 +4363,88 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return siteOut(d);
         }
         throw new ApiError('not_found', 'Auslieferung nicht gefunden.');
+      },
+    },
+    /* Hosting-Server (simuliert): jeder Abruf schaltet den Lauf einen Schritt weiter (Live-Fortschritt im Test) */
+    hosting: {
+      async get(serverId) {
+        await gate('servers.read', 'read');
+        const s = db.state.collections.servers.find((x) => x.id === serverId && !x.deletedAt);
+        if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
+        const h = hostingState();
+        const run = advanceRun(h.runs.filter((r) => r.serverId === serverId && r.kind === 'bootstrap').at(-1));
+        const sh = h.servers[serverId];
+        return { configured: true, state: sh?.state ?? 'none', ipv6: sh?.ipv6 ?? '', os: sh?.os ?? null, bootstrapVersion: sh?.version ?? null, capabilities: sh?.capabilities ?? [], fingerprint: db.state.cmxAccess?.[serverId]?.fingerprint ?? null, run: run ? hostingRunOut(run) : null };
+      },
+      async prepare(serverId, input) {
+        await hsAdmin('servers.write');
+        const s = db.state.collections.servers.find((x) => x.id === serverId && !x.deletedAt);
+        if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
+        const h = hostingState();
+        const sh = (h.servers[serverId] ??= { state: 'none', ipv6: '', os: null, version: null, capabilities: [], keysOk: false });
+        const issues = prepareIssues({ name: s.name, ipAddress: s.ipAddress }, input, !sh.keysOk);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));
+        const known = db.state.cmxAccess?.[serverId]?.fingerprint;
+        if (!known && input.fingerprint !== MOCK_HOST_FP) {
+          if (input.fingerprint) throw new ApiError('conflict', 'Der Host-Schlüssel des Servers stimmt nicht mit dem bestätigten Fingerabdruck überein. Verbindung abgelehnt.');
+          return { state: 'confirm', fingerprint: MOCK_HOST_FP };
+        }
+        if (h.runs.some((r) => r.serverId === serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
+        (db.state.cmxAccess ??= {})[serverId] = { fingerprint: MOCK_HOST_FP, verifiedAt: now() };
+        const keys = parsePublicKeys(input.publicKeys).keys.length + 1;
+        Object.assign(sh, { state: 'running', ipv6: input.ipv6 ?? '', keysOk: true });
+        const steps = (msg: string): HostingStep[] => [
+          { step: 'connect', state: 'ok', msg: `Host-Schlüssel ${MOCK_HOST_FP} bestätigt` },
+          { step: 'keys', state: 'ok', msg },
+        ];
+        const plan: [string, string][] = [['upload', 'Skripte übertragen'], ['os', 'Ubuntu 24.04'], ['resources', '2 vCPU, 4 GB RAM, 80 GB Disk'], ['user', 'Benutzer cloudmeister mit sudo'], ['firewall', 'ufw: nur 22, 80, 443'], ['docker', 'Docker mit Compose'], ['caddy', 'Caddy läuft (HTTPS automatisch)'], ['mariadb', 'MariaDB läuft (intern)'], ['monitoring', 'Beszel ok; Wazuh ok; PatchMon ok'], ['lockout_test', 'cloudmeister mit Schlüssel und sudo bestätigt'], ['ssh_harden', 'Kennwort- und Root-Login abgeschaltet.'], ['state_read', 'Bereit: astro, wordpress']];
+        h.runs.push({ id: uuid(), serverId, instanceId: null, kind: 'bootstrap', target: s.name, state: 'running', steps: steps(input.password ? `${keys} Schlüssel eingetragen (${input.username}, cloudmeister)` : 'Schlüssel bereits eingetragen'), pending: plan.map(([step, msg]) => ({ step, state: 'ok', msg })), error: null, startedAt: now(), finishedAt: null });
+        audit('server', serverId, 'update', 'Server vorbereiten gestartet (simuliert)');
+        db.persist();
+        return { state: 'started', hosting: await this.get(serverId) };
+      },
+      async readyServers(type) {
+        await gate('servers.read', 'read');
+        const h = hostingState();
+        const cap = capabilityOf(type);
+        return db.state.collections.servers
+          .filter((s) => !s.deletedAt && h.servers[s.id]?.state === 'ready' && h.servers[s.id]!.capabilities.includes(cap))
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((s) => ({ id: s.id, name: s.name }));
+      },
+      async instance(id) {
+        await gate('instances.read', 'read');
+        const i = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
+        if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+        const h = hostingState();
+        const run = advanceRun(h.runs.filter((r) => r.instanceId === id).at(-1));
+        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null };
+      },
+      async provision(id, options) {
+        await hsAdmin('instances.write');
+        const { i, h } = instanceTarget(id);
+        if (h.runs.some((r) => r.serverId === i.serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
+        const names = [i.domain, ...(options?.aliases ?? [])].join(', ');
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'DNS zeigt auf diesen Server' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }], error: null, startedAt: now(), finishedAt: null });
+        db.persist();
+        return this.instance(id);
+      },
+      async rollback(id) {
+        await hsAdmin('instances.write');
+        const { i, h } = instanceTarget(id);
+        if (capabilityOf(i.application) !== 'astro') throw new ApiError('validation', 'Rollback nur für Astro-Instanzen.');
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }], pending: [], error: null, startedAt: now(), finishedAt: now() });
+        db.persist();
+        return this.instance(id);
+      },
+      async remove(id, confirm) {
+        await hsAdmin('instances.write');
+        const { i, h } = instanceTarget(id);
+        if (confirm !== i.domain) throw new ApiError('validation', `Zum Bestätigen die Domain „${i.domain}“ eingeben.`, [{ field: 'confirm', message: 'Domain eingeben.' }]);
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'remove', target: i.domain, state: 'running', steps: [], pending: [{ step: 'backup', state: 'ok', msg: `/srv/cmx/backups/${i.domain}/ (simuliert)` }], error: null, startedAt: now(), finishedAt: null });
+        delete h.removals[id];
+        db.persist();
+        return this.instance(id);
       },
     },
     serverAccess: {

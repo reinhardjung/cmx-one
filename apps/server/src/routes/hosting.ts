@@ -1,0 +1,581 @@
+/**
+ * Hosting-Server (Entscheid 16.12.2026): Server vorbereiten und Instanzen über /srv/cmx/bin/cmx-instance.
+ *
+ * Ablauf „Server vorbereiten“ (Option A, alles über das Termix-Plugin):
+ *  1. Erstanmeldung mit Kennwort im Plugin; Host-Schlüssel wird angezeigt, bestätigt, gespeichert und danach geprüft.
+ *     Das Kennwort steht nur im Request an Termix: nie in DB, Protokoll, Audit oder Fehlermeldung.
+ *  2. Eingegebene Schlüssel und CMX-Schlüssel für den Login-Benutzer und „cloudmeister“.
+ *  3. Skripte übertragen, cmx-host-bootstrap.sh losgelöst starten, JSON-Zeilen abfragen und je Schritt speichern.
+ *  4. Aussperr-Schutz: neue Verbindung als cloudmeister mit Schlüssel und sudo, erst dann sshd härten.
+ *  5. /srv/cmx/state.json lesen, capabilities speichern, Status „Bereit“, Setup-Protokoll in Dateien beim Server.
+ * Jeder Schritt ist idempotent; nach einem Abbruch setzt ein neuer Lauf fort.
+ */
+import {
+  ApiError,
+  capabilityOf,
+  hostingDomain,
+  parsePublicKeys,
+  prepareIssues,
+  type HostingRun,
+  type HostingRunKind,
+  type HostingServerOption,
+  type HostingStep,
+  type InstanceHosting,
+  type ServerHosting,
+  type ServerPrepareInput,
+  type ServerPrepareResult,
+} from '@cmx/contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { actorOf, type AppDeps } from '../app';
+import { audit } from '../audit';
+import type { ServerConfig } from '../config';
+import { withTx, type Db } from '../db/pool';
+import { requirePerm } from '../engine/repo';
+import type { Actor } from '../engine/types';
+import { isRecord, UUID_RE } from '../engine/values';
+import type { Router } from '../http/http';
+import { withTermix, type TermixConfig } from '../termix/client';
+import { insertFile, objectPath } from './files';
+import { syncServer } from './terminal';
+
+const PLUGIN = '/plugin-api/cmx-one';
+const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
+const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export const ADMIN_USER = 'cloudmeister';
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup'] as const;
+const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+
+/** Testersatz: Abfrage-Pause und Skriptordner */
+export const hostingHooks: { pollMs: number; dir?: string } = { pollMs: 2000 };
+
+/** Skripte aus deploy/hosting (im Abbild unter /app/hosting, CMX_HOSTING_DIR überschreibt) */
+export function hostingFile(name: (typeof HOSTING_FILES)[number]): Buffer {
+  const dirs = [hostingHooks.dir, process.env.CMX_HOSTING_DIR, '/app/hosting', resolve(process.cwd(), 'deploy/hosting'), resolve(process.cwd(), '../../deploy/hosting')].filter(Boolean) as string[];
+  for (const d of dirs) if (existsSync(join(d, name))) return readFileSync(join(d, name));
+  throw new ApiError('unavailable', `Skript ${name} fehlt in der Installation (CMX_HOSTING_DIR).`);
+}
+
+function requireAdmin(actor: Actor, perm: 'servers.write' | 'instances.write') {
+  requirePerm(actor, perm);
+  if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+}
+const termixOf = (config: ServerConfig): TermixConfig => {
+  const c = config.termix;
+  if (!c?.credentialId || !c.publicKey) throw new ApiError('unavailable', 'Termix mit CMX-Zugang ist nicht eingerichtet (deploy/cmx.sh termix-setup).');
+  return c;
+};
+
+type PluginError = ApiError & { reason?: string; status?: number };
+const REASON_TEXT: Record<string, string> = {
+  access_denied: 'Anmeldung abgelehnt (Benutzer, Kennwort oder Schlüssel).',
+  host_key_changed: 'Der Host-Schlüssel des Servers stimmt nicht mit dem bestätigten Fingerabdruck überein. Verbindung abgelehnt.',
+  unreachable: 'Server nicht erreichbar.',
+  timeout: 'Zeitüberschreitung beim Verbinden.',
+  keys_failed: 'Schlüssel konnten nicht eingetragen werden (root oder sudo ohne Rückfrage nötig).',
+  upload_failed: 'Skript konnte nicht übertragen werden.',
+  invalid_keys: 'Ungültiger öffentlicher Schlüssel.',
+  confirm_required: 'Entfernen braucht eine Bestätigung.',
+};
+/** Fehlermeldung ohne Request-Inhalte (Kennwort, Token) */
+const pluginText = (e: unknown) => {
+  const reason = (e as PluginError).reason ?? '';
+  return REASON_TEXT[reason] ?? (e instanceof ApiError ? e.message : 'Termix-Auftrag fehlgeschlagen.');
+};
+async function plugin<R>(cfg: TermixConfig, path: string, body: Record<string, unknown>, timeoutMs = 90_000): Promise<R> {
+  try {
+    return await withTermix(cfg, (api) => api<R>('POST', `${PLUGIN}${path}`, { installation: cfg.installation, ...body }, timeoutMs));
+  } catch (e) {
+    const err = new ApiError((e as PluginError).reason === 'host_key_changed' ? 'conflict' : e instanceof ApiError ? e.code : 'unavailable', pluginText(e)) as PluginError;
+    err.reason = (e as PluginError).reason;
+    throw err;
+  }
+}
+
+/* -------------------------------------------------------------------------------------------- Fortschritt */
+/** JSON-Zeilen {"step","state","msg"} bzw. das Ergebnis {"ok",…} aus der Ausgabe lesen */
+export function parseLines(text: string): { steps: HostingStep[]; result: Record<string, unknown> | null } {
+  const steps: HostingStep[] = [];
+  let result: Record<string, unknown> | null = null;
+  for (const line of text.split('\n')) {
+    const t = line.trim();
+    if (!t.startsWith('{')) continue;
+    let x: unknown;
+    try {
+      x = JSON.parse(t);
+    } catch {
+      continue;
+    }
+    if (!isRecord(x)) continue;
+    if (typeof x.step === 'string' && /^[a-z0-9_]{1,40}$/.test(x.step) && ['running', 'ok', 'fail', 'warn'].includes(x.state as string))
+      steps.push({ step: x.step, state: x.state as HostingStep['state'], msg: typeof x.msg === 'string' ? x.msg.slice(0, 2000) : '' });
+    else if (typeof x.ok === 'boolean') result = x;
+  }
+  return { steps, result };
+}
+
+async function setStep(db: Db, runId: string, s: HostingStep) {
+  await db.query(
+    `INSERT INTO hosting_run_step (run_id, step, position, state, msg)
+     VALUES ($1, $2, (SELECT coalesce(max(position) + 1, 0) FROM hosting_run_step WHERE run_id = $1), $3, $4)
+     ON CONFLICT (run_id, step) DO UPDATE SET state = $3, msg = $4`,
+    [runId, s.step, s.state, s.msg],
+  );
+}
+async function finishRun(db: Db, runId: string, state: 'ok' | 'fail', error: string | null) {
+  await db.query('UPDATE hosting_run SET state = $2, error = $3, finished_at = now() WHERE id = $1', [runId, state, error?.slice(0, 2000) ?? null]);
+}
+
+/** in diesem Prozess laufende Aufträge; ein „running“ ohne Eintrag hier wurde unterbrochen (Neustart von CMX) */
+const active = new Set<string>();
+
+async function runOf(db: Db, where: 'server_id' | 'instance_id', id: string, kinds?: HostingRunKind[]): Promise<HostingRun | null> {
+  const r = (await db.query(`SELECT * FROM hosting_run WHERE ${where} = $1 ${kinds ? 'AND kind = ANY($2)' : ''} ORDER BY started_at DESC LIMIT 1`, kinds ? [id, kinds] : [id])).rows[0];
+  if (!r) return null;
+  if (r.state === 'running' && !active.has(r.id)) {
+    await db.query("UPDATE hosting_run SET state = 'interrupted', error = 'Unterbrochen (CMX neu gestartet). Erneut starten setzt fort.', finished_at = now() WHERE id = $1 AND state = 'running'", [r.id]);
+    if (r.kind === 'bootstrap') await db.query("UPDATE server_hosting SET state = 'failed', updated_at = now() WHERE server_id = $1 AND state = 'running'", [r.server_id]);
+    return runOf(db, where, id, kinds);
+  }
+  const steps = (await db.query('SELECT step, state, msg FROM hosting_run_step WHERE run_id = $1 ORDER BY position', [r.id])).rows as HostingStep[];
+  return { id: r.id, kind: r.kind, target: r.target, state: r.state, steps, error: r.error, startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at) };
+}
+
+async function startRun(db: Db, actor: Actor, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
+  const id = randomUUID();
+  try {
+    await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor.user.id]);
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') {
+      // läuft im Prozess wirklich noch? sonst als unterbrochen markieren und neu starten
+      await runOf(db, 'server_id', serverId);
+      try {
+        await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor.user.id]);
+      } catch {
+        throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
+      }
+    } else throw e;
+  }
+  active.add(id);
+  return id;
+}
+
+/** Losgelösten Auftrag auf dem Server abfragen, bis er fertig ist; Schritte laufend speichern */
+async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: string, runId: string, job: string): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string }> {
+  let offset = 0;
+  let rest = '';
+  let text = '';
+  let result: Record<string, unknown> | null = null;
+  let errors = 0;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, hostingHooks.pollMs));
+    let p: { state: 'running' | 'done' | 'none'; exit_code: number | null; output: string; offset: number };
+    try {
+      p = await plugin(cfg, '/hosting/poll', { host_id: hostId, fingerprint, job, offset }, 45_000);
+      errors = 0;
+    } catch (e) {
+      if ((e as PluginError).reason === 'host_key_changed' || ++errors > 10) throw e;
+      continue;
+    }
+    offset = p.offset;
+    text += p.output;
+    const lines = (rest + p.output).split('\n');
+    rest = lines.pop() ?? '';
+    const parsed = parseLines(lines.join('\n'));
+    for (const s of parsed.steps) await setStep(db, runId, s);
+    if (parsed.result) result = parsed.result;
+    if (p.state === 'done' || p.state === 'none') {
+      const last = parseLines(rest);
+      for (const s of last.steps) await setStep(db, runId, s);
+      return { code: p.state === 'done' ? p.exit_code : null, result: last.result ?? result, text };
+    }
+  }
+}
+
+type Job = { job: string | null; exit_code: number; stdout: string; stderr: string };
+const job = (cfg: TermixConfig, hostId: number, fingerprint: string, body: Record<string, unknown>, timeoutMs?: number) => plugin<Job>(cfg, '/hosting/job', { host_id: hostId, fingerprint, ...body }, timeoutMs);
+
+/* -------------------------------------------------------------------------------------------- Server vorbereiten */
+interface ServerRow {
+  id: string;
+  name: string;
+  hostname: string;
+  ip_address: string | null;
+  ssh_port: number;
+  ssh_user: string;
+  access_fingerprint: string | null;
+}
+
+/** Protokoll aus den Schritten als Textdatei in Dateien, dem Server zugeordnet */
+async function storeProtocol(db: Db, config: ServerConfig, actor: Actor, server: ServerRow, run: HostingRun | null, extra: string) {
+  if (!run) return;
+  const lines = [
+    `CMX One – Setup-Protokoll ${server.name}`,
+    `Lauf ${run.id}, Start ${run.startedAt}, Ende ${new Date().toISOString()}`,
+    `Zustand: ${run.state}${run.error ? ` (${run.error})` : ''}`,
+    '',
+    ...run.steps.map((s) => `[${s.state.toUpperCase().padEnd(4)}] ${s.step.padEnd(14)} ${s.msg}`),
+    '',
+    extra,
+  ];
+  const content = Buffer.from(lines.join('\n') + '\n');
+  const key = randomUUID();
+  const path = objectPath(config.storageDir, key);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content, { mode: 0o600, flag: 'wx' });
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+  await withTx(db, async (tx) => {
+    await insertFile(tx, actor, {
+      name: `Setup-Protokoll ${server.name.replace(/[\\/:*?"<>|]/g, '-')} ${stamp}.txt`,
+      mime: 'text/plain',
+      size: content.length,
+      sha256: createHash('sha256').update(content).digest(),
+      key,
+      area: 'files',
+      folderId: null,
+      links: [`server:${server.id}`],
+      summary: `Setup-Protokoll für ${server.name} abgelegt`,
+    });
+  });
+}
+
+async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, actor: Actor, server: ServerRow, hostId: number, fingerprint: string, runId: string) {
+  const fail = async (step: string, msg: string) => {
+    await setStep(db, runId, { step, state: 'fail', msg });
+    await finishRun(db, runId, 'fail', msg);
+    await db.query("UPDATE server_hosting SET state = 'failed', updated_at = now() WHERE server_id = $1", [server.id]);
+  };
+  try {
+    // 3. Skripte übertragen (Prüfsumme muss übereinstimmen)
+    await setStep(db, runId, { step: 'upload', state: 'running', msg: 'Skripte übertragen' });
+    for (const f of HOSTING_FILES) {
+      const content = hostingFile(f);
+      const r = await plugin<{ sha256: string }>(cfg, '/hosting/upload', { host_id: hostId, fingerprint, file: f, content: content.toString('base64') });
+      if (r.sha256 !== createHash('sha256').update(content).digest('hex')) return await fail('upload', `Prüfsumme von ${f} stimmt nicht.`);
+    }
+    await setStep(db, runId, { step: 'upload', state: 'ok', msg: 'Skripte übertragen' });
+    const hostname = DOMAIN_RE.test(server.hostname) ? server.hostname : hostingDomain(server.name)!;
+    const started = await job(cfg, hostId, fingerprint, { action: 'bootstrap', name: server.name, hostname, ...(config.hostingMonitor.length ? { monitor: config.hostingMonitor } : {}) });
+    if (started.exit_code !== 0 || !started.job) return await fail('upload', 'Bootstrap liess sich nicht starten.');
+    const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
+    if (res.code !== 0) return await finishRun(db, runId, 'fail', 'Bootstrap mit Fehler beendet.').then(() => db.query("UPDATE server_hosting SET state = 'failed', updated_at = now() WHERE server_id = $1", [server.id]));
+
+    // 4. Aussperr-Schutz: zweite, neue Verbindung als cloudmeister mit Schlüssel und sudo
+    await setStep(db, runId, { step: 'lockout_test', state: 'running', msg: `Anmeldung als ${ADMIN_USER} mit Schlüssel und sudo prüfen` });
+    let okSudo = false;
+    try {
+      const t = await job(cfg, hostId, fingerprint, { action: 'test' }, 30_000);
+      okSudo = t.exit_code === 0 && t.stdout.includes('CMX_SUDO_OK');
+    } catch {
+      okSudo = false;
+    }
+    if (!okSudo) {
+      await setStep(db, runId, { step: 'ssh_harden', state: 'fail', msg: 'Nicht gehärtet: Kennwort-Login bleibt aktiv.' });
+      return await fail('lockout_test', `Anmeldung als ${ADMIN_USER} mit Schlüssel oder sudo fehlgeschlagen.`);
+    }
+    await setStep(db, runId, { step: 'lockout_test', state: 'ok', msg: `${ADMIN_USER} mit Schlüssel und sudo bestätigt` });
+    const h = await job(cfg, hostId, fingerprint, { action: 'harden' }, 120_000);
+    for (const s of parseLines(h.stdout).steps) if (s.step !== 'done') await setStep(db, runId, s);
+    if (h.exit_code !== 0) return await fail('ssh_harden', parseLines(h.stdout).steps.find((s) => s.state === 'fail')?.msg || 'SSH-Härtung fehlgeschlagen; Kennwort-Login bleibt aktiv.');
+
+    // 5. state.json lesen und speichern
+    await setStep(db, runId, { step: 'state_read', state: 'running', msg: 'state.json lesen' });
+    const st = await job(cfg, hostId, fingerprint, { action: 'state' }, 30_000);
+    const state = parseState(st.stdout);
+    if (!state) return await fail('state_read', '/srv/cmx/state.json fehlt oder ist ungültig.');
+    await withTx(db, async (tx) => {
+      await tx.query("UPDATE server_hosting SET state = 'ready', os = $2, bootstrap_version = $3, ready_at = now(), updated_at = now() WHERE server_id = $1", [server.id, state.os, state.version]);
+      await tx.query('DELETE FROM server_capability WHERE server_id = $1', [server.id]);
+      for (const c of state.capabilities) await tx.query('INSERT INTO server_capability (server_id, capability) VALUES ($1, $2)', [server.id, c]);
+      // ab jetzt verbindet sich alles als cloudmeister
+      await tx.query("UPDATE server SET ssh_user = $2, os = CASE WHEN os = '' THEN $3 ELSE os END, updated_at = now() WHERE id = $1", [server.id, ADMIN_USER, state.os]);
+      await audit(tx, actor, 'server', server.id, 'update', `Server vorbereitet (Bootstrap ${state.version}, ${state.capabilities.join(', ') || 'keine Fähigkeiten'})`);
+    });
+    await setStep(db, runId, { step: 'state_read', state: 'ok', msg: `Bereit: ${state.capabilities.join(', ')}` });
+    await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER }).catch(() => undefined);
+    await finishRun(db, runId, 'ok', null);
+  } catch (e) {
+    await fail('error', pluginText(e)).catch(() => undefined);
+  } finally {
+    active.delete(runId);
+    const run = await runOf(db, 'server_id', server.id, ['bootstrap']).catch(() => null);
+    await storeProtocol(db, config, actor, server, run, `Host-Schlüssel ${fingerprint}`).catch(() => undefined);
+  }
+}
+
+export function parseState(text: string): { version: string; os: string; capabilities: string[] } | null {
+  let x: unknown;
+  try {
+    x = JSON.parse(text.trim());
+  } catch {
+    return null;
+  }
+  if (!isRecord(x) || typeof x.bootstrap_version !== 'string' || !/^[0-9A-Za-z.+-]{1,32}$/.test(x.bootstrap_version) || !Array.isArray(x.capabilities)) return null;
+  const caps = x.capabilities.filter((c): c is string => typeof c === 'string' && /^[a-z0-9-]{1,40}$/.test(c));
+  return { version: x.bootstrap_version, os: typeof x.os === 'string' ? x.os.slice(0, 80) : '', capabilities: [...new Set(caps)] };
+}
+
+/* -------------------------------------------------------------------------------------------- Instanzaufträge */
+interface InstanceRow {
+  id: string;
+  server_id: string | null;
+  domain: string;
+  application: string;
+}
+
+async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>) {
+  try {
+    const started = await job(cfg, hostId, fingerprint, body);
+    if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
+    const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
+    const ok = res.code === 0 && res.result?.ok === true;
+    const error = ok ? null : typeof res.result?.error === 'string' ? res.result.error : 'Auftrag mit Fehler beendet.';
+    await finishRun(db, runId, ok ? 'ok' : 'fail', error);
+    if (ok && body.action === 'create') {
+      await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
+      await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${inst.domain})`);
+    }
+    if (ok && body.action === 'remove') {
+      await db.query("UPDATE instance SET status = 'unknown', install_path = '', updated_at = now() WHERE id = $1", [inst.id]);
+      await db.query('DELETE FROM instance_removal_request WHERE instance_id = $1', [inst.id]);
+      await audit(db, actor, 'instance', inst.id, 'update', `Instanz vom Server entfernt (Backup: ${String(res.result?.backup ?? '').slice(0, 300)})`);
+    }
+    if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
+  } catch (e) {
+    await setStep(db, runId, { step: 'error', state: 'fail', msg: pluginText(e) }).catch(() => undefined);
+    await finishRun(db, runId, 'fail', pluginText(e)).catch(() => undefined);
+  } finally {
+    active.delete(runId);
+  }
+}
+
+/* -------------------------------------------------------------------------------------------- Routen */
+export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void {
+  async function serverRow(id: string): Promise<ServerRow> {
+    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Server nicht gefunden.');
+    const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
+    return s;
+  }
+  async function hostingOf(serverId: string): Promise<ServerHosting> {
+    const s = await serverRow(serverId);
+    const h = (await db.query('SELECT state, host(ipv6_address) AS ipv6, os, bootstrap_version FROM server_hosting WHERE server_id = $1', [serverId])).rows[0];
+    const run = await runOf(db, 'server_id', serverId, ['bootstrap']);
+    const h2 = run ? (await db.query('SELECT state FROM server_hosting WHERE server_id = $1', [serverId])).rows[0] : h;
+    const caps = (await db.query('SELECT capability FROM server_capability WHERE server_id = $1 ORDER BY capability', [serverId])).rows.map((x) => x.capability as string);
+    return {
+      configured: !!(config.termix?.credentialId && config.termix.publicKey),
+      state: (h2?.state ?? 'none') as ServerHosting['state'],
+      ipv6: h?.ipv6 ?? '',
+      os: h?.os ?? null,
+      bootstrapVersion: h?.bootstrap_version ?? null,
+      capabilities: caps,
+      fingerprint: s.access_fingerprint,
+      run,
+    };
+  }
+
+  r.get('/api/v1/servers/:id/hosting', async (req) => {
+    requirePerm(actorOf(req), 'servers.read');
+    return hostingOf(req.params.id!);
+  });
+
+  r.post('/api/v1/servers/:id/hosting/prepare', async (req): Promise<ServerPrepareResult> => {
+    const actor = actorOf(req);
+    requireAdmin(actor, 'servers.write');
+    const cfg = termixOf(config);
+    const server = await serverRow(req.params.id!);
+    const b = await req.body();
+    if (!isRecord(b) || Object.keys(b).some((k) => !['ipv6', 'username', 'password', 'publicKeys', 'fingerprint'].includes(k))) throw new ApiError('validation', 'Ungültige Angaben.');
+    const input: ServerPrepareInput = {
+      ipv6: typeof b.ipv6 === 'string' ? b.ipv6.trim() : '',
+      username: typeof b.username === 'string' ? b.username.trim() : '',
+      password: typeof b.password === 'string' ? b.password : '',
+      publicKeys: typeof b.publicKeys === 'string' ? b.publicKeys : '',
+      fingerprint: typeof b.fingerprint === 'string' ? b.fingerprint : undefined,
+    };
+    // Erstanmeldung mit Kennwort nur, solange der CMX-Schlüssel noch nicht bestätigt eingetragen ist
+    const known = (await db.query("SELECT 1 FROM hosting_run_step s JOIN hosting_run r ON r.id = s.run_id WHERE r.server_id = $1 AND s.step = 'keys' AND s.state = 'ok' LIMIT 1", [server.id])).rowCount! > 0;
+    const firstLogin = !known || !!input.password;
+    const issues = prepareIssues({ name: server.name, ipAddress: server.ip_address ?? '' }, input, !known);
+    if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));
+    if (input.fingerprint !== undefined && !FP_RE.test(input.fingerprint)) throw new ApiError('validation', 'Ungültiger Fingerabdruck.');
+    const keys = parsePublicKeys(input.publicKeys).keys;
+    if (!keys.includes(cfg.publicKey!)) keys.push(cfg.publicKey!);
+    // bereits bestätigter Schlüssel gilt; ein abweichender bestätigter Wert wird nicht still übernommen
+    if (server.access_fingerprint && input.fingerprint && input.fingerprint !== server.access_fingerprint) throw new ApiError('conflict', REASON_TEXT.host_key_changed!);
+    const expected = server.access_fingerprint ?? input.fingerprint ?? null;
+
+    await db.query(
+      `INSERT INTO server_hosting (server_id, ipv6_address) VALUES ($1, NULLIF($2, '')::inet)
+       ON CONFLICT (server_id) DO UPDATE SET ipv6_address = NULLIF($2, '')::inet, updated_at = now()`,
+      [server.id, input.ipv6 ?? ''],
+    );
+    // Termix-Eintrag (Ordner nach „Domain · Typ“); Benutzer der Erstanmeldung
+    const hostId = await syncServer(db, cfg, { ...server, ssh_user: server.ssh_user || input.username });
+
+    let fingerprint = expected;
+    if (firstLogin) {
+      let res: { state: 'ok' | 'confirm'; fingerprint: string | null };
+      try {
+        res = await plugin(cfg, '/hosting/keys', { host_id: hostId, fingerprint: expected, username: input.username, password: input.password, keys }, 90_000);
+      } finally {
+        input.password = '';
+      }
+      if (res.state === 'confirm') {
+        if (!res.fingerprint || !FP_RE.test(res.fingerprint)) throw new ApiError('unavailable', 'Termix lieferte keinen gültigen Fingerabdruck.');
+        return { state: 'confirm', fingerprint: res.fingerprint };
+      }
+      fingerprint = expected;
+    }
+    if (!fingerprint) throw new ApiError('validation', 'Host-Schlüssel ist noch nicht bestätigt.');
+    if (!server.access_fingerprint) await db.query('UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1', [server.id, fingerprint]);
+
+    const runId = await startRun(db, actor, server.id, null, 'bootstrap', server.name);
+    await db.query("UPDATE server_hosting SET state = 'running', updated_at = now() WHERE server_id = $1", [server.id]);
+    await setStep(db, runId, { step: 'connect', state: 'ok', msg: `Host-Schlüssel ${fingerprint} bestätigt` });
+    await setStep(db, runId, { step: 'keys', state: 'ok', msg: firstLogin ? `${keys.length} Schlüssel eingetragen (${input.username}, ${ADMIN_USER})` : 'Schlüssel bereits eingetragen' });
+    await audit(db, actor, 'server', server.id, 'update', `Server vorbereiten gestartet (Host-Schlüssel ${fingerprint})`);
+    void runBootstrap(db, config, cfg, actor, { ...server, access_fingerprint: fingerprint }, hostId, fingerprint, runId);
+    return { state: 'started', hosting: await hostingOf(server.id) };
+  });
+
+  r.get('/api/v1/hosting/servers', async (req): Promise<HostingServerOption[]> => {
+    requirePerm(actorOf(req), 'servers.read');
+    const type = capabilityOf(req.query.get('type') ?? '');
+    if (!/^[a-z0-9-]{1,40}$/.test(type)) return [];
+    const rows = await db.query(
+      `SELECT s.id, s.name FROM server s JOIN server_hosting h ON h.server_id = s.id AND h.state = 'ready'
+        JOIN server_capability c ON c.server_id = s.id AND c.capability = $1
+       WHERE s.deleted_at IS NULL ORDER BY s.name`,
+      [type],
+    );
+    return rows.rows.map((x) => ({ id: x.id, name: x.name }));
+  });
+
+  /* Instanzen */
+  async function instanceRow(id: string): Promise<InstanceRow> {
+    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+    const i = (await db.query('SELECT id, server_id, domain, application FROM instance WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+    return i;
+  }
+  async function instanceHosting(id: string): Promise<InstanceHosting> {
+    const i = await instanceRow(id);
+    const ready = i.server_id ? !!(await db.query("SELECT 1 FROM server_hosting WHERE server_id = $1 AND state = 'ready'", [i.server_id])).rowCount : false;
+    const req = (await db.query('SELECT requested_at FROM instance_removal_request WHERE instance_id = $1', [id])).rows[0];
+    return { serverReady: ready, run: await runOf(db, 'instance_id', id), removalRequestedAt: iso(req?.requested_at) };
+  }
+  /** Server bereit, Typ in den capabilities, Host-Schlüssel bestätigt */
+  async function target(i: InstanceRow) {
+    const cfg = termixOf(config);
+    if (!i.server_id) throw new ApiError('validation', 'Zuerst einen Server wählen.', [{ field: 'serverId', message: 'Server wählen.' }]);
+    if (!DOMAIN_RE.test(i.domain)) throw new ApiError('validation', 'Gültige Domain eingeben, z. B. kunde.ch.', [{ field: 'domain', message: 'Gültige Domain.' }]);
+    const type = capabilityOf(i.application);
+    if (!['astro', 'wordpress'].includes(type)) throw new ApiError('validation', 'Typ Astro oder WordPress wählen.', [{ field: 'application', message: 'Astro oder WordPress.' }]);
+    const s = await serverRow(i.server_id);
+    const ok = (await db.query("SELECT 1 FROM server_hosting h JOIN server_capability c ON c.server_id = h.server_id AND c.capability = $2 WHERE h.server_id = $1 AND h.state = 'ready'", [s.id, type])).rowCount;
+    if (!ok) throw new ApiError('validation', `Der Server ist nicht bereit für ${i.application}.`, [{ field: 'serverId', message: 'Server nicht bereit.' }]);
+    if (!s.access_fingerprint) throw new ApiError('validation', 'Host-Schlüssel des Servers ist nicht bestätigt.');
+    const link = (await db.query('SELECT host_id FROM server_termix_link WHERE server_id = $1', [s.id])).rows[0];
+    const hostId = link?.host_id ?? (await syncServer(db, cfg, s));
+    return { cfg, s, type, hostId: hostId as number, fingerprint: s.access_fingerprint };
+  }
+  async function startInstance(req: Parameters<Parameters<Router['post']>[1]>[0], kind: HostingRunKind, body: (i: InstanceRow, type: string) => Record<string, unknown>) {
+    const actor = actorOf(req);
+    requireAdmin(actor, 'instances.write');
+    const i = await instanceRow(req.params.id!);
+    const t = await target(i);
+    const runId = await startRun(db, actor, t.s.id, i.id, kind, i.domain);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type));
+    return instanceHosting(i.id);
+  }
+
+  r.get('/api/v1/instances/:id/hosting', async (req) => {
+    requirePerm(actorOf(req), 'instances.read');
+    return instanceHosting(req.params.id!);
+  });
+
+  r.post('/api/v1/instances/:id/hosting/create', async (req) => {
+    const b = await req.body();
+    const aliases = isRecord(b) && Array.isArray(b.aliases) ? b.aliases.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : [];
+    const php = isRecord(b) && typeof b.php === 'string' && b.php ? b.php : undefined;
+    if (aliases.length > 10 || aliases.some((a) => !DOMAIN_RE.test(a))) throw new ApiError('validation', 'Ungültiger Alias.', [{ field: 'aliases', message: 'Domains, z. B. www.kunde.ch.' }]);
+    if (php && !/^8\.[1-4]$/.test(php)) throw new ApiError('validation', 'PHP 8.1–8.4.', [{ field: 'php', message: 'PHP 8.1–8.4.' }]);
+    return startInstance(req, 'create', (i, type) => ({ action: 'create', type, domain: i.domain, ...(aliases.length ? { aliases } : {}), ...(php && type === 'wordpress' ? { php } : {}) }));
+  });
+
+  /** Astro-Auslieferung: Push → Forgejo-Build → CMX holt das Artefakt → cmx-instance deploy */
+  r.post('/api/v1/instances/:id/hosting/deploy', async (req) => {
+    const b = await req.body();
+    const artifact = isRecord(b) && typeof b.artifact === 'string' ? b.artifact : '';
+    const fg = config.forgejo;
+    if (!fg?.packageToken) throw new ApiError('unavailable', 'Forgejo mit Paket-Token ist nicht eingerichtet.');
+    let ok = false;
+    try {
+      const u = new URL(artifact);
+      ok = u.protocol === 'https:' && u.origin === new URL(fg.url).origin && /\/api\/packages\/[^/]+\/generic\/[^/]+\/[^/]+\/[^/]+\.tar\.zst$/.test(u.pathname) && !u.search && !u.hash;
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new ApiError('validation', 'Artefakt aus der Forgejo-Registry (…/generic/<paket>/<version>/<datei>.tar.zst) angeben.', [{ field: 'artifact', message: 'Ungültiges Artefakt.' }]);
+    return startInstance(req, 'deploy', (i, type) => {
+      if (type !== 'astro') throw new ApiError('validation', 'Ausliefern nur für Astro-Instanzen.');
+      return { action: 'deploy', domain: i.domain, artifact, token: fg.packageToken };
+    });
+  });
+
+  r.post('/api/v1/instances/:id/hosting/rollback', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor, 'instances.write');
+    const i = await instanceRow(req.params.id!);
+    const t = await target(i);
+    if (t.type !== 'astro') throw new ApiError('validation', 'Rollback nur für Astro-Instanzen.');
+    const runId = await startRun(db, actor, t.s.id, i.id, 'rollback', i.domain);
+    try {
+      const out = await job(t.cfg, t.hostId, t.fingerprint, { action: 'rollback', domain: i.domain });
+      const res = parseLines(out.stdout).result;
+      const ok = out.exit_code === 0 && res?.ok === true;
+      await setStep(db, runId, { step: 'rollback', state: ok ? 'ok' : 'fail', msg: ok ? `Aktiv: ${String(res?.release ?? '')}` : String(res?.error ?? 'Rollback fehlgeschlagen.') });
+      await finishRun(db, runId, ok ? 'ok' : 'fail', ok ? null : String(res?.error ?? 'Rollback fehlgeschlagen.'));
+      if (ok) await audit(db, actor, 'instance', i.id, 'update', `Rollback auf ${String(res?.release ?? '').slice(0, 100)}`);
+    } catch (e) {
+      await finishRun(db, runId, 'fail', pluginText(e));
+    } finally {
+      active.delete(runId);
+    }
+    return instanceHosting(i.id);
+  });
+
+  r.get('/api/v1/instances/:id/hosting/status', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'instances.read');
+    const i = await instanceRow(req.params.id!);
+    const t = await target(i);
+    const out = await job(t.cfg, t.hostId, t.fingerprint, { action: 'status', domain: i.domain }, 60_000);
+    const res = parseLines(out.stdout).result;
+    if (!res) throw new ApiError('unavailable', 'Status nicht lesbar.');
+    return res;
+  });
+
+  /** KI (MCP) fragt nur an; entfernt wird erst nach Bestätigung durch einen Menschen in CMX One */
+  r.post('/api/v1/instances/:id/hosting/remove-request', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'instances.write');
+    const i = await instanceRow(req.params.id!);
+    await db.query('INSERT INTO instance_removal_request (instance_id, requested_by) VALUES ($1, $2) ON CONFLICT (instance_id) DO NOTHING', [i.id, actor.user.id]);
+    await audit(db, actor, 'instance', i.id, 'update', `Entfernen angefragt (${i.domain}) – wartet auf Bestätigung`);
+    return instanceHosting(i.id);
+  });
+
+  r.post('/api/v1/instances/:id/hosting/remove', async (req) => {
+    const b = await req.body();
+    // KI-Zugang und KI-Assistent rufen ohne Browsersitzung auf: dort nie entfernen
+    if (!req.sessionId) throw new ApiError('forbidden', 'Entfernen bestätigt nur ein Mensch in CMX One.');
+    const i = await instanceRow(req.params.id!);
+    if (!isRecord(b) || b.confirm !== i.domain) throw new ApiError('validation', `Zum Bestätigen die Domain „${i.domain}“ eingeben.`, [{ field: 'confirm', message: 'Domain eingeben.' }]);
+    return startInstance(req, 'remove', (x) => ({ action: 'remove', domain: x.domain, confirm: true }));
+  });
+}

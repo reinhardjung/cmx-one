@@ -87,6 +87,7 @@ import type {
 import type { Session } from './identity';
 import type { HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
+import type { HostingServerOption, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
@@ -150,6 +151,20 @@ export interface CmxApi {
     get(serverId: Id): Promise<ServerAccess>;
     /** ohne Fingerabdruck: liefert beim ersten Kontakt den Fingerabdruck zur Bestätigung */
     verify(serverId: Id, fingerprint?: string): Promise<ServerAccessCheck>;
+  };
+  /** Hosting-Server: vorbereiten (Bootstrap) und Instanzen über cmx-instance (Entscheid 16.12.2026) */
+  hosting: {
+    get(serverId: Id): Promise<ServerHosting>;
+    /** ohne bestätigten Fingerabdruck: liefert beim ersten Kontakt den Fingerabdruck zur Bestätigung */
+    prepare(serverId: Id, input: ServerPrepareInput): Promise<ServerPrepareResult>;
+    /** Server mit Status „Bereit“, die den Typ (Nachschlagetabelle „Instanztypen“) in den capabilities haben */
+    readyServers(type: string): Promise<HostingServerOption[]>;
+    instance(instanceId: Id): Promise<InstanceHosting>;
+    /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
+    provision(instanceId: Id, options?: { aliases?: string[]; php?: string }): Promise<InstanceHosting>;
+    rollback(instanceId: Id): Promise<InstanceHosting>;
+    /** Entfernen mit Backup; nur ein Mensch bestätigt (confirm = Domain der Instanz) */
+    remove(instanceId: Id, confirm: string): Promise<InstanceHosting>;
   };
   /** Modul „Websites“: Astro-Websites aus Forgejo-Repos, ausgeliefert über den CMX-Zugang */
   websites: {
