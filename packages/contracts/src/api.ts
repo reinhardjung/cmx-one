@@ -551,6 +551,8 @@ export interface CmxApi {
     history(address: string): Promise<MailHistory>;
     /** Passwort des eigenen Postfachs (zum Kopieren für die Webmail-Anmeldung) */
     password(): Promise<{ address: string; password: string }>;
+    /** Einmal-Adresse, die im Webmail direkt anmeldet (Bulwark-Übergabe); not_found, wenn nicht eingerichtet */
+    webmailLogin(): Promise<{ url: string }>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;

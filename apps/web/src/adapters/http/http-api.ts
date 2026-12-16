@@ -434,6 +434,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: (refresh) => call('GET', `/mailbox/overview${refresh ? '?refresh=1' : ''}`),
       history: (address) => call('GET', `/mailbox/history?address=${encodeURIComponent(address)}`),
       password: () => call('GET', '/mailbox/password'),
+      webmailLogin: () => call('GET', '/mailbox/webmail-login'),
     },
     systemStatus: () => call('GET', '/system/status'),
     websites: {

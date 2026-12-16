@@ -31,12 +31,27 @@ autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BA
 	reverse_proxy stalwart:8080
 }
 
-# Webmail (Bulwark): eigene Anmeldung mit Postfach und Passwort, daher ohne Schranke. Push kommt als Server-Sent
-# Events, daher ohne Pufferung weiterreichen.
+# Webmail (Bulwark) ohne Schranke. Push kommt als Server-Sent Events, daher ohne Pufferung weiterreichen.
+# Automatische Anmeldung (16.12.2026): die Anmeldeseite leitet zu CMX (#/webmail-login); CMX stellt für das eigene
+# Postfach ein Einmal-Token aus und schickt zurück an /api/auth/impersonate. Formular mit Passwort über /login?local=1;
+# keine erneute Weiterleitung innert 30 s (keine Schleife).
 {$CMX_WEBMAIL_HOST} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy webmail:3000 {
-		flush_interval -1
+	# Bulwark erlaubt nur Skripte vom eigenen Host (CSP mit Nonce): das Skript kommt daher als Datei von hier
+	handle /cmx-sso.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `(function(){var k="cmxSso",go=function(){if(!/^\/([a-z]{2}(-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("{$CMX_PUBLIC_ORIGIN}/#/webmail-login")};["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()`
+	}
+	route {
+		@page not path /api/* /_next/* /cmx-sso.js *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+		replace @page {
+			"</head>" `<script src="/cmx-sso.js"></script></head>`
+		}
+		reverse_proxy webmail:3000 {
+			header_up Accept-Encoding identity
+			flush_interval -1
+		}
 	}
 }

@@ -19,7 +19,7 @@ import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
-import { MailPage } from './modules/mail/Mail';
+import { MailPage, WebmailLogin } from './modules/mail/Mail';
 import { VideoCameras, VideoLive, VideoRecordings } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
 import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
@@ -77,6 +77,8 @@ const ROUTES: Record<string, RouteDef> = {
   trash: { render: () => <TrashPage /> },
   // Mail-Dashboard (15.12.2026): Übersicht des eigenen Postfachs, Webmail auf Knopfdruck
   mail: { render: () => <MailPage /> },
+  // Webmail-Anmeldung über CMX (16.12.2026): Ziel der Weiterleitung von der Anmeldeseite des Webmails
+  'webmail-login': { render: () => <WebmailLogin /> },
   'meeting-call': { perm: 'contacts', render: () => <MeetingCall /> },
   meetings: { perm: 'contacts', render: (id) => (id ? <MeetingEditor id={id} key={id} /> : <MeetingsList />) },
   'nvr-live': { render: () => <VideoLive /> },

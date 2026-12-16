@@ -32,6 +32,9 @@ services:
     env_file:
       - path: secrets/bulwark.env
         required: false
+      # Anmeldung über CMX ohne Passwort (16.12.2026, von stalwart.py setup geschrieben)
+      - path: secrets/bulwark-sso.env
+        required: false
     environment:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
@@ -68,6 +71,7 @@ services:
       CMX_MAIL_HOST: ${CMX_MAIL_HOST:-mail.invalid}
       CMX_WEBMAIL_HOST: ${CMX_WEBMAIL_HOST:-webmail.invalid}
       CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
+      CMX_PUBLIC_ORIGIN: ${CMX_PUBLIC_ORIGIN:-https://invalid}
     volumes:
       - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
 secrets:

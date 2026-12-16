@@ -1,10 +1,10 @@
 import { MAIL_TILE_ITEMS, MAX_VIP_MAILS, normalizeVip, vipMailIssue, type MailOverview, type MailSummary, type VipMail, type VipStatus } from '@cmx/contracts';
 import { Button, Copy, Dialog, ExternalLink, IconButton, Plus, RefreshCw, SimulatedBadge, Star, TextField, notify, useFormat, PageHeader } from '@cmx/core';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
-import { openWebmail } from '../../app/nav';
+import { openWebmail, webmailUrl } from '../../app/nav';
 import { href } from '../../app/router';
 import { useModuleOverview, type OverviewTileDef } from '../shared/ModuleOverview';
 import { Mail as MailIcon } from '@cmx/core';
@@ -216,6 +216,36 @@ const LISTS: OverviewTileDef[] = [
   { key: 'sent-list', label: 'Zuletzt gesendet', hint: 'Letzte 7 Tage', icon: MailIcon, render: () => <MailRows sent items={useMail().o?.sentItems ?? []} empty="Nichts gesendet." /> },
   { key: 'senders', label: 'Häufigste Absender', hint: 'Letzte 7 Tage', icon: MailIcon, render: () => <TopSenders /> },
 ];
+
+/**
+ * Anmeldung im Webmail ohne Passwort (16.12.2026): Die Anmeldeseite des Webmails leitet hierher (Caddy, services/mail/site.caddy);
+ * CMX holt eine Einmal-Adresse für das eigene Postfach und geht damit zurück ins Webmail. Ohne Einrichtung oder bei
+ * einem Fehler: Anmeldeformular des Webmails (?local=1, keine erneute Weiterleitung).
+ */
+export function WebmailLogin() {
+  const { api } = useApp();
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    api.mailbox.webmailLogin().then(
+      (r) => !off && window.location.replace(r.url),
+      (e) => {
+        if (off) return;
+        const base = webmailUrl();
+        if (base) window.location.replace(`${base}/login?local=1`);
+        else setError(errorMessage(e));
+      },
+    );
+    return () => {
+      off = true;
+    };
+  }, [api]);
+  return (
+    <div data-testid="page-webmail-login">
+      <PageHeader title="Webmail" subtitle={error ?? 'Du wirst im Webmail angemeldet …'} />
+    </div>
+  );
+}
 
 export function MailPage() {
   const { api, prefs } = useApp();

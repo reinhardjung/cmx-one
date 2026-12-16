@@ -185,6 +185,9 @@ def bootstrap():
     return True
 
 
+SSO_ISSUER = 'cmx-one'
+
+
 def admin():
     return Jmap(LOCAL, read('stalwart_admin_user'), read('stalwart_admin_password'))
 
@@ -348,6 +351,20 @@ def setup():
     # Postfach je CMX-Benutzer (15.12.2026): die App legt bei der ersten Anmeldung selbst ein Postfach an.
     # Sie bekommt dafür den Verwaltungszugang (nur im internen Docker-Netz erreichbar) und die Passwörter der hier
     # angelegten Postfächer, damit sie das bestehende Postfach des Administrators übernimmt statt ein zweites anzulegen.
+    # Webmail ohne zweite Anmeldung (16.12.2026): CMX stellt nach der Anmeldung über Pocket ID ein einmaliges,
+    # kurzlebiges Token (HS256) für das eigene Postfach aus; Bulwark (/api/auth/impersonate) meldet damit über den
+    # Verwaltungszugang von Stalwart („postfach%admin“) mit einem befristeten App-Passwort an. Die Anmeldung von
+    # Mail-Apps (IMAP/SMTP mit Passwort) bleibt unverändert.
+    if not read('webmail_sso_secret'):
+        write('webmail_sso_secret', password() + password())
+    sso = read('webmail_sso_secret')
+    env_sso = (f'BULWARK_JWT_AUTH_SECRET={sso}\nBULWARK_JWT_AUTH_ISSUER={SSO_ISSUER}\n'
+               f"BULWARK_STALWART_MASTER_USER={read('stalwart_admin_user')}\nBULWARK_STALWART_MASTER_PASSWORD={read('stalwart_admin_password')}\n")
+    if read('bulwark-sso.env') != env_sso.strip():
+        write('bulwark-sso.env', env_sso)
+        (S / 'bulwark-sso.env').chmod(0o600)
+        compose('up', '-d', '--force-recreate', 'webmail', check=False)
+        ok('Webmail: Anmeldung über CMX (ohne Passwort) eingerichtet')
     try:
         adopt = {}
         if user and user != boot_user and read(f'stalwart_mail_{user}_password'):
@@ -359,6 +376,7 @@ def setup():
             'domain': BASE, 'imapHost': E.get('CMX_MAIL_HOST', f'mail.{BASE}'), 'imapPort': 993,
             'webmailUrl': f"https://{E.get('CMX_WEBMAIL_HOST', f'webmail.{BASE}')}",
             'scheme': E.get('CMX_MAIL_ADDRESS_SCHEME', 'vorname') or 'vorname', 'adopt': adopt,
+            'webmailSso': {'secret': sso, 'issuer': SSO_ISSUER},
         }
         f = S / 'stalwart_provision.json'
         f.write_text(json.dumps(prov))

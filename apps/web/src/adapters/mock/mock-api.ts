@@ -3815,6 +3815,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!m.passwordConfigured) throw new ApiError('not_found', 'Für dich ist kein Postfach mit Passwort hinterlegt.');
         return { address: m.username, password: 'simuliert-geheim' };
       },
+      async webmailLogin() {
+        await gate(null, 'read');
+        throw new ApiError('not_found', 'Automatische Webmail-Anmeldung ist nicht eingerichtet.');
+      },
     },
     meetings: {
       async config() {

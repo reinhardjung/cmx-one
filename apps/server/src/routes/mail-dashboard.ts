@@ -13,7 +13,9 @@ import {
 import { actorOf, type AppDeps } from '../app';
 import { decField } from '../auth/keys';
 import type { Db } from '../db/pool';
+import { createHmac, randomUUID } from 'node:crypto';
 import { requirePerm } from '../engine/repo';
+import { loadMailProvision } from '../mail/provision';
 import type { Actor } from '../engine/types';
 import type { Router } from '../http/http';
 import { imapString, type ImapSession } from '../mail/imap';
@@ -269,7 +271,7 @@ async function readHistory(db: Db, actor: Actor, address: string): Promise<MailH
 const cache = new Map<string, { key: string; at: number; data: MailOverview }>();
 const inflight = new Map<string, Promise<MailOverview>>();
 
-export function registerMailDashboardRoutes(r: Router, { db }: AppDeps): void {
+export function registerMailDashboardRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/mailbox/overview', async (req): Promise<MailOverview> => {
     const actor = actorOf(req);
     const uid = actor.user.id;
@@ -314,6 +316,18 @@ export function registerMailDashboardRoutes(r: Router, { db }: AppDeps): void {
     return { address: row.username as string, password: decField(await ring.userKey(db, actor.user.id), ...PWD(actor.user.id), row.password) };
   });
 
+  // Webmail ohne zweite Anmeldung (16.12.2026): kurzlebiges, einmaliges Übergabe-Token für Bulwark
+  // (/api/auth/impersonate). Nur für das eigene Postfach und nur auf der Domain des eigenen Mailservers.
+  r.get('/api/v1/mailbox/webmail-login', async (req): Promise<{ url: string }> => {
+    const actor = actorOf(req);
+    const prov = await loadMailProvision(config.mailProvisionFile ?? undefined);
+    if (!prov?.webmailSso) throw new ApiError('not_found', 'Automatische Webmail-Anmeldung ist nicht eingerichtet.');
+    const row = (await db.query('SELECT username FROM user_mailbox WHERE user_id = $1', [actor.user.id])).rows[0];
+    const mailbox = String(row?.username ?? '').trim().toLowerCase();
+    if (!mailbox || !mailbox.endsWith(`@${prov.domain}`) || /[%:\s]/.test(mailbox)) throw new ApiError('not_found', 'Für dich ist kein Postfach auf dem eigenen Mailserver hinterlegt.');
+    return { url: `${prov.webmailUrl}/api/auth/impersonate?token=${encodeURIComponent(webmailToken(prov.webmailSso, mailbox, actor.user.id))}` };
+  });
+
   r.get('/api/v1/me/ticket-signals', async (req): Promise<TicketSignal[]> => {
     const actor = actorOf(req);
     requirePerm(actor, 'tickets.read');
@@ -333,4 +347,11 @@ export function registerMailDashboardRoutes(r: Router, { db }: AppDeps): void {
     ).rows;
     return rows.map((x) => ({ id: x.id, number: x.number, subject: x.subject, system: x.system, priority: x.priority, createdAt: (x.created_at as Date).toISOString() }));
   });
+}
+
+/** HS256-Token für Bulwark: iss, iat, exp (≤ 300 s), jti (einmalig), mailbox */
+export function webmailToken(sso: { secret: string; issuer: string }, mailbox: string, actorId: string, at = Math.floor(Date.now() / 1000)): string {
+  const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const body = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ iss: sso.issuer, iat: at, exp: at + 120, jti: randomUUID(), mailbox, actor_user_id: actorId })}`;
+  return `${body}.${createHmac('sha256', sso.secret).update(body).digest('base64url')}`;
 }
