@@ -8,7 +8,10 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await page.getByTestId('filter-email').fill('bergwerk');
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row')).toContainText('Kim Berger');
-  await page.getByTestId('filter-email').fill('');
+  // Escape leert das Filterfeld (16.12.2026)
+  await page.getByTestId('filter-email').press('Escape');
+  await expect(page.getByTestId('filter-email')).toHaveValue('');
+  await expect(page.getByTestId('page-summary')).toHaveText('1–12 von 12 Einträgen');
   // Original: Typ als Auswahl im Spaltenkopf (statt Reitern)
   await page.getByTestId('filter-kind').selectOption('organisation');
   await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');

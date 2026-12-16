@@ -200,6 +200,13 @@ export function DataTable<T>({
   const labelOf = (r: T) => rowLabel?.(r) ?? rowKey(r);
 
   const setFilter = (key: string, v: string) => onQueryChange({ ...query, page: 1, filters: { ...query.filters, [key]: v } });
+  /** Escape leert ein gefülltes Filterfeld im Tabellenkopf (16.12.2026); leer läuft Escape normal weiter */
+  const escClearFilter = (e: { key: string; preventDefault(): void; stopPropagation(): void }, key: string) => {
+    if (e.key !== 'Escape' || !query.filters[key]) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setFilter(key, '');
+  };
   const toggleSort = (key: string) => {
     const cur = query.sort?.field === key ? query.sort.direction : undefined;
     onQueryChange({ ...query, sort: cur === 'asc' ? { field: key, direction: 'desc' } : cur === 'desc' ? undefined : { field: key, direction: 'asc' } });
@@ -304,6 +311,7 @@ export function DataTable<T>({
                     {def.filter === 'date' ? (
                       <DateField
                         compact
+                        clearOnEscape
                         className="mt-2"
                         aria-label={`${def.label} filtern`}
                         value={query.filters[def.key] ?? ''}
@@ -316,6 +324,7 @@ export function DataTable<T>({
                         className="cmx-field mt-2 h-9 min-h-9"
                         value={query.filters[def.key] ?? ''}
                         onChange={(e) => setFilter(def.key, e.target.value)}
+                        onKeyDown={(e) => escClearFilter(e, def.key)}
                         data-testid={`filter-${def.key}`}
                       >
                         <option value="">{def.filterEmptyLabel ?? 'Alle'}</option>
@@ -334,6 +343,7 @@ export function DataTable<T>({
                         className="cmx-field mt-2 h-9 min-h-9"
                         value={query.filters[def.key] ?? ''}
                         onChange={(e) => setFilter(def.key, e.target.value)}
+                        onKeyDown={(e) => escClearFilter(e, def.key)}
                         data-testid={`filter-${def.key}`}
                       />
                     ) : (

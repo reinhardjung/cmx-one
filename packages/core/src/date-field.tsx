@@ -48,6 +48,8 @@ const display = (iso: string, pattern: DateFormatPattern) => (iso ? formatDatePa
 const placeholderOf = (p: DateFormatPattern) => (p === 'yyyy-MM-dd' ? 'JJJJ-MM-TT' : p === 'dd.MM.yy' ? 'TT.MM.JJ' : 'TT.MM.JJJJ');
 
 export interface DateFieldProps {
+  /** Escape leert das Feld (Filter im Tabellenkopf, 16.12.2026) */
+  clearOnEscape?: boolean;
   label?: ReactNode;
   value: string;
   onChange: (iso: string) => void;
@@ -68,7 +70,7 @@ export interface DateFieldProps {
   'data-testid'?: string;
 }
 
-export function DateField({ label, value, onChange, error, hint, required, disabled, labelAction, className, compact, due, ...rest }: DateFieldProps) {
+export function DateField({ clearOnEscape, label, value, onChange, error, hint, required, disabled, labelAction, className, compact, due, ...rest }: DateFieldProps) {
   const { datePattern } = useFormat();
   const id = useId();
   const inputId = `d${id}`;
@@ -181,6 +183,12 @@ export function DateField({ label, value, onChange, error, hint, required, disab
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();
+            } else if (e.key === 'Escape' && clearOnEscape && (text !== '' || value !== '')) {
+              e.preventDefault();
+              e.stopPropagation();
+              setText('');
+              setInvalid(false);
+              emit('');
             }
           }}
         />
