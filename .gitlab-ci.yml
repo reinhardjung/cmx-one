@@ -141,4 +141,4 @@ deploy-production:
     - |
       ssh -i ~/.ssh/id_deploy -p "${CMX_DEPLOY_PORT:-22}" -o StrictHostKeyChecking=yes -o BatchMode=yes \
         "${CMX_DEPLOY_USER:?CMX_DEPLOY_USER fehlt}@${CMX_DEPLOY_HOST}" \
-        "cd '${CMX_DEPLOY_PATH:-/opt/cmx-one}' && deploy/cmx.sh update '$VERSION'"
+        "cd '${CMX_DEPLOY_PATH:-/opt/cmx-one}' && if [ \"\$(id -u)\" = 0 ]; then deploy/cmx.sh update '$VERSION'; else sudo -n deploy/cmx.sh update '$VERSION'; fi"
