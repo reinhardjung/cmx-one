@@ -55,6 +55,13 @@ const KINDS: { key: Kind; label: string; icon: LucideIcon }[] = [
   { key: 'video', label: 'Videos', icon: FileVideo },
 ];
 type KindMode = 'on' | 'ex';
+const SEARCH_CONTENT_KEY = 'cmx:files-search-content';
+/** Treffer nur über den Inhalt (Name, Korrespondent, Beschreibung enthalten den Suchtext nicht) → Marke „im Inhalt“ */
+const foundInContentOnly = (f: FileRecord, q: string) => {
+  const t = q.trim().toLocaleLowerCase('de-CH');
+  if (!t) return false;
+  return ![f.name, f.correspondent ?? '', f.description ?? ''].some((x) => x.toLocaleLowerCase('de-CH').includes(t));
+};
 /** Filterwert für den Server: „nur“-Typen haben Vorrang; sonst alle ausser den ausgeschlossenen; leer = alle */
 function kindFilterOf(state: Partial<Record<Kind, KindMode>>): string {
   const all = KINDS.map((t) => t.key);
@@ -176,6 +183,16 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const kindFilter = kindFilterOf(kindState);
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
+  // „Auch im Inhalt suchen“ (16.12.2026): Symbol im Suchfeld, je Browser gemerkt; aus = nur im Dateinamen
+  const [inContent, setInContentState] = useState(() => (typeof localStorage === 'undefined' ? true : localStorage.getItem(SEARCH_CONTENT_KEY) !== '0'));
+  const setInContent = (v: boolean) => {
+    setInContentState(v);
+    try {
+      localStorage.setItem(SEARCH_CONTENT_KEY, v ? '1' : '0');
+    } catch {
+      /* privater Modus */
+    }
+  };
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchText), 300);
     return () => clearTimeout(t);
@@ -212,6 +229,11 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       render: (f) => (
         <span className="inline-flex items-center gap-2 min-w-0" {...dragProps(f)}>
           <span className="truncate">{f.name}</span>
+          {search && inContent && foundInContentOnly(f, search) ? (
+            <span className="shrink-0 rounded-full bg-[var(--cmx-icon-tile)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]" data-testid="file-hit-content">
+              im Inhalt
+            </span>
+          ) : null}
         </span>
       ),
     },
@@ -245,7 +267,7 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
     },
   ];
   const pickRef = useRef<HTMLInputElement>(null);
-  const filters: Record<string, string> = { ...(area ? { area } : {}), ...(folder ? { folder } : {}), ...(kindFilter ? { kind: kindFilter } : {}) };
+  const filters: Record<string, string> = { ...(area ? { area } : {}), ...(folder ? { folder } : {}), ...(kindFilter ? { kind: kindFilter } : {}), ...(search && !inContent ? { name: search } : {}) };
   return (
     <FileDropArea onFiles={upload} isDisabled={!canUpload}>
       <input
@@ -272,8 +294,8 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
         columns={columns}
         rowLabel={(f) => f.name}
         baseFilters={Object.keys(filters).length ? filters : undefined}
-        search={search}
-        reloadKey={`${k}-${area ?? 'all'}-${folder ?? 'root'}-${kindFilter || 'all'}`}
+        search={inContent ? search : ''}
+        reloadKey={`${k}-${inContent ? 'c' : 'n'}-${area ?? 'all'}-${folder ?? 'root'}-${kindFilter || 'all'}`}
         defaultView={start.kind === 'bild' || start.kind === 'video' ? 'grid' : 'list'}
         overview={() => fileStats(k)}
         headerActions={
@@ -282,18 +304,34 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
               <span className="sr-only">Alle Dateien durchsuchen</span>
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden />
               <input
-                className="cmx-field h-10 w-full pl-9 pr-8 text-sm"
-                placeholder="Alle Dateien durchsuchen (Name, Inhalt, Kontakt, Projekt)"
+                className="cmx-field h-10 w-full pl-9 pr-16 text-sm"
+                placeholder={inContent ? 'Alle Dateien durchsuchen (Name, Inhalt, Kontakt, Projekt)' : 'Dateinamen durchsuchen'}
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setSearchText(''))}
                 data-testid="files-search"
               />
-              {searchText ? (
-                <button type="button" aria-label="Suche leeren" onClick={() => setSearchText('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]">
-                  <X size={14} aria-hidden />
+              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-pressed={inContent}
+                  aria-label="Auch im Inhalt suchen"
+                  title={inContent ? 'Sucht auch im Inhalt (Text in Dokumenten und Bildern) – Klick: nur im Namen' : 'Sucht nur im Namen – Klick: auch im Inhalt'}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setInContent(!inContent);
+                  }}
+                  className={`grid size-7 place-items-center rounded-full transition-colors ${inContent ? 'bg-[var(--cmx-icon-tile)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]'}`}
+                  data-testid="files-search-content"
+                >
+                  <FileText size={15} aria-hidden />
                 </button>
-              ) : null}
+                {searchText ? (
+                  <button type="button" aria-label="Suche leeren" onClick={() => setSearchText('')} className="grid size-7 place-items-center text-[var(--muted)] hover:text-[var(--foreground)]">
+                    <X size={14} aria-hidden />
+                  </button>
+                ) : null}
+              </span>
             </label>
             {canUpload ? (
               <Button variant="outline" icon={Upload} onPress={() => pickRef.current?.click()} data-testid="files-upload">

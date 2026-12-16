@@ -191,3 +191,15 @@ test('Dateityp mit drei Zuständen (16.12.2026): nur, ausser, neutral – „nur
   await expect(bild).toHaveAttribute('data-state', 'off');
   await expect.poll(total).toBe(all);
 });
+
+test('Dateisuche (16.12.2026): Symbol „Auch im Inhalt suchen“ schaltet auf reine Namenssuche und bleibt gemerkt', async ({ page }) => {
+  await boot(page, 'files?module=business');
+  await waitList(page);
+  const sw = page.getByTestId('files-search-content');
+  await expect(sw).toHaveAttribute('aria-pressed', 'true');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('files-search')).toHaveAttribute('placeholder', 'Dateinamen durchsuchen');
+  await page.reload();
+  await expect(page.getByTestId('files-search-content')).toHaveAttribute('aria-pressed', 'false');
+});
