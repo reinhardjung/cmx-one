@@ -4,10 +4,13 @@
 # Keine Secrets im Abbild (.dockerignore); die Registry-Anmeldung nutzt nur das kurzlebige Job-Token.
 stages: [test, release, deploy]
 
+# Läufer (16.12.2026): eigener GitLab-Runner auf dem CMX-Server (Tag „cmx“, Docker-Executor, privileged für dind),
+# Einrichtung in deploy/README.md, „Eigener CI-Runner“. Keine gitlab.com-Minuten mehr.
+
 # Tests (15.12.2026): laufen bei jedem Push auf main, in Merge Requests und vor jedem Release-Bau.
 # Ein Release-Tag baut die Abbilder nur, wenn alle Tests grün sind.
 .node:
-  tags: [saas-linux-small-amd64]
+  tags: [cmx]
   image: node:22-bookworm-slim
   cache:
     key:
@@ -85,7 +88,7 @@ release-images:
   stage: release
   # GitLab-eigene Runner (privilegiert, Docker-in-Docker möglich). Der eigene Runner „my-home-cmxone“ läuft
   # bewusst nicht privilegiert; dort startet Docker-in-Docker nicht.
-  tags: [saas-linux-small-amd64]
+  tags: [cmx]
   image: docker:27
   services: [docker:27-dind]
   variables:
@@ -124,7 +127,7 @@ release-images:
 #   CMX_DEPLOY_PORT         optional, Standard 22
 deploy-production:
   stage: deploy
-  tags: [saas-linux-small-amd64]
+  tags: [cmx]
   image: alpine:3.20
   needs: [release-images]
   resource_group: production

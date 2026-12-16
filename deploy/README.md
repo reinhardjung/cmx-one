@@ -324,6 +324,29 @@ automatisch zurück). Ohne die Variablen unten wird der Schritt übersprungen. E
 Neue Version live stellen: `npm run release X.Y.Z` – den Rest erledigt die Pipeline. Ist ein Test rot, wird weder
 gebaut noch umgestellt.
 
+## Eigener CI-Runner (Tests, Abbilder, Deploy)
+
+Alle Pipeline-Jobs tragen den Tag `cmx` und laufen auf einem eigenen Runner, nicht auf den gitlab.com-Runnern
+(deren Gratisminuten reichen für die E2E-Tests nicht). Einmalig auf dem Server:
+
+1. GitLab → cmx-one/base → Settings → CI/CD → Runners → **New project runner**: Tag `cmx`, „Run untagged jobs“ aus.
+   Das angezeigte Token (`glrt-…`) kopieren.
+2. Auf dem Server:
+   ```bash
+   sudo docker run -d --name gitlab-runner --restart always \
+     -v /opt/gitlab-runner/config:/etc/gitlab-runner \
+     -v /var/run/docker.sock:/var/run/docker.sock gitlab/gitlab-runner:latest
+   sudo docker exec -it gitlab-runner gitlab-runner register --url https://gitlab.com \
+     --executor docker --docker-image alpine:3.20 --docker-privileged \
+     --docker-volumes /certs/client --docker-memory 12g --description cmx-one-server
+   ```
+   Beim Register-Befehl das Token einfügen (wird nicht angezeigt, nicht in die Shell-Historie).
+3. In `/opt/gitlab-runner/config/config.toml` `concurrent = 3` setzen, dann `sudo docker restart gitlab-runner`.
+4. Settings → CI/CD → Runners: „Instance runners“ ausschalten.
+
+Hinweis: `--docker-privileged` braucht der Abbild-Bau (docker-in-docker). Damit haben Pipeline-Jobs
+weitgehende Rechte auf dem Server – nur vertrauenswürdige Commits (eigene Branches, geschützte Tags).
+
 ## Live stellen ohne Pipeline
 
 Wenn die GitLab-Pipeline nicht laufen kann (z. B. keine CI-Minuten): Version taggen und pushen (`vX.Y.Z`, package.json
