@@ -606,11 +606,19 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_OLLAMA 1
   set_env .env CMX_TERMIX 1
   set_env .env CMX_TERMIX_HOST "term.$base"
+  set_env .env CMX_TERMIX_SITE_ADDRESS "term.$base"
   set_env .env CMX_RUSTDESK 1
   set_env .env CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
   set_env .env CMX_RUSTDESK_HOST "remote.$base"
   chmod 600 .env
   ok "deploy/.env angelegt"
+fi
+# Reparatur (16.12.2026): frühere Installer setzten die Termix-Site-Adresse nicht; Caddy holte dann ein Zertifikat
+# für die Vorlage term.cloudmeister.one statt für term.<Basisdomain>.
+th="$(sed -n 's/^CMX_TERMIX_HOST=//p' .env)"; ts="$(sed -n 's/^CMX_TERMIX_SITE_ADDRESS=//p' .env)"
+if [[ -n "$th" && "$ts" == "term.cloudmeister.one" && "$th" != "$ts" ]]; then
+  set_env .env CMX_TERMIX_SITE_ADDRESS "$th"
+  ok "Termix-Adresse auf $th korrigiert"
 fi
 spin "Secrets erzeugen (deploy/secrets/)" ./cmx.sh init
 
