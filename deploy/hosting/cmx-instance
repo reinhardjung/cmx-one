@@ -7,6 +7,7 @@
 #   cmx-instance deploy astro <domain> <archiv.tar.zst>
 #   cmx-instance rollback astro <domain>
 #   cmx-instance status [<domain>]
+#   cmx-instance dns <domain> [--aliases a.ch,b.ch]      (DNS-Prüfung beim zuständigen Nameserver, ändert nichts)
 #   cmx-instance backup <domain>
 #   cmx-instance remove <domain> --confirm
 #   cmx-instance wp <domain> -- <wp-cli-argumente …>
@@ -20,6 +21,8 @@ esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; s=${s//$'\t'/ }
 emit() { printf '{"step":"%s","state":"%s","msg":"%s"}\n' "$1" "$2" "$(esc "${3:-}")"; }
 ok() { printf '{"ok":true%s}\n' "${1:+,$1}"; exit 0; }
 fail() { printf '{"ok":false,"error":"%s"}\n' "$(esc "$1")"; exit 1; }
+# Abbruch mit klarem Status „Wartet auf DNS“ (CMX zeigt „Erneut prüfen“); nichts bleibt halb im Proxy
+fail_dns() { printf '{"ok":false,"state":"wartet-auf-dns","error":"%s"}\n' "$(esc "$1")"; exit 1; }
 [ "$(id -u)" -eq 0 ] || fail "Muss als root laufen (sudo)."
 
 DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
@@ -43,13 +46,105 @@ write_site() {
   fi
   rm -f "$f.bak"
 }
-server_ips() { { curl -4fsS --max-time 5 https://api.ipify.org; echo; curl -6fsS --max-time 5 https://api64.ipify.org; echo; hostname -I | tr ' ' '\n'; } 2>/dev/null | sort -u; }
-check_dns() {
-  local d=$1 ips resolved
-  ips=$(server_ips)
-  resolved=$( { dig +short A "$d"; dig +short AAAA "$d"; } 2>/dev/null | grep -E '^[0-9a-f.:]+$')
-  [ -n "$resolved" ] || return 1
-  for r in $resolved; do grep -qxF "$r" <<<"$ips" || return 1; done
+# Nur IPv4 (Entscheid des Inhabers). Öffentliche IPv4 dieses Servers; in versions.env fest setzbar (CMX_SERVER_IPV4).
+server_ipv4() {
+  [ -n "${CMX_SERVER_IPV4:-}" ] && { echo "$CMX_SERVER_IPV4"; return; }
+  local ip; ip=$(curl -4fsS --max-time 5 https://api.ipify.org 2>/dev/null)
+  [ -n "$ip" ] || ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/,"",$4); print $4; exit}')
+  echo "$ip"
+}
+DNS_CHECK="$CMX/bin/cmx-dns-check"
+# Alle Namen einer Instanz prüfen; „teilweise“ bis zu 10 Minuten abwarten (alle 30 s), sonst Abbruch mit klarer Meldung
+dns_gate() {
+  local names=$1 ip n out st waited found
+  ip=$(server_ipv4); [ -n "$ip" ] || fail "Öffentliche IPv4 des Servers nicht ermittelt."
+  for n in $names; do
+    waited=0
+    while :; do
+      out=$("$DNS_CHECK" "$n" "$ip" --json 2>/dev/null); st=$(jq -r '.status // "fehler"' <<<"$out" 2>/dev/null)
+      found=$(jq -r '[.authoritative[]?.a[]?] | unique | join(", ")' <<<"$out" 2>/dev/null)
+      case "$st" in
+        ok) emit dns running "$n zeigt auf $ip (zuständige Nameserver)"; break ;;
+        teilweise)
+          [ $waited -ge 600 ] && { emit dns fail "$n: noch nicht alle Nameserver aktuell"; fail_dns "DNS: $n ist nach 10 Minuten noch nicht bei allen zuständigen Nameservern auf $ip."; }
+          emit dns running "$n: erst ein Teil der Nameserver zeigt auf $ip, warte (${waited} s von 600 s)"
+          sleep 30; waited=$((waited + 30)) ;;
+        falsch) emit dns fail "$n zeigt auf $found, erwartet $ip"; fail_dns "DNS: $n zeigt auf $found, erwartet wird $ip." ;;
+        fehlt) emit dns fail "$n hat keinen A-Eintrag"; fail_dns "DNS: Für $n gibt es keinen A-Eintrag. Erwartet wird $ip." ;;
+        *) emit dns fail "$n: DNS-Prüfung nicht möglich"; fail_dns "DNS: Prüfung für $n nicht möglich ($(jq -r '.error // "unbekannt"' <<<"$out" 2>/dev/null))." ;;
+      esac
+    done
+  done
+  emit dns ok "Alle Namen zeigen auf $ip"
+}
+
+# ------------------------------------------------------------------- Zertifikat: erst Staging, dann echt, mit Wiederholung
+ACME_STAGING=https://acme-staging-v02.api.letsencrypt.org/directory
+ACME_PROD=https://acme-v02.api.letsencrypt.org/directory
+issuer_of() { openssl s_client -connect 127.0.0.1:443 -servername "$1" </dev/null 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null; }
+has_cert() { # name staging|prod
+  local i; i=$(issuer_of "$1")
+  if [ "$2" = staging ]; then [[ "$i" == *STAGING* ]]; else [ -n "$i" ] && [[ "$i" != *STAGING* ]] && [[ "$i" != *"Caddy Local"* ]]; fi
+}
+wait_certs() { # names kind sekunden
+  local n t=0 all
+  while :; do
+    all=1; for n in $1; do has_cert "$n" "$2" || { all=0; break; }; done
+    [ $all -eq 1 ] && return 0
+    [ $t -ge "$3" ] && return 1
+    sleep 5; t=$((t + 5))
+  done
+}
+# Site mit fester CA schreiben, auf Zertifikate warten; schlägt die Validierung fehl: neu nach 2, 5 und 10 Minuten
+cert_phase() { # domain names kind body
+  local d=$1 names=$2 kind=$3 body=$4 ca label pause
+  if [ "$kind" = staging ]; then ca=$ACME_STAGING; label="Let's Encrypt Staging"; else ca=$ACME_PROD; label="Let's Encrypt"; fi
+  write_site "$d" "${names// /, } {
+	tls {
+		ca $ca
+	}
+$body
+}" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
+  emit cert running "$label: Zertifikat anfordern"
+  wait_certs "$names" "$kind" 90 && { emit cert running "$label: Zertifikat ausgestellt"; return 0; }
+  for pause in 120 300 600; do
+    emit cert running "$label: Validierung fehlgeschlagen, neuer Versuch in $((pause / 60)) Minuten"
+    sleep "$pause"
+    docker exec cmx-caddy caddy reload --force --config /etc/caddy/Caddyfile >/dev/null 2>&1
+    wait_certs "$names" "$kind" 90 && { emit cert running "$label: Zertifikat ausgestellt"; return 0; }
+  done
+  return 1
+}
+# Proxy-Site und HTTPS. Bereits gültiges echtes Zertifikat: nur Site schreiben (idempotent, kein Warten).
+publish_site() { # domain names body type
+  local d=$1 names=$2 body=$3 t=$4 n all=1
+  for n in $names; do has_cert "$n" prod || all=0; done
+  if [ $all -eq 0 ]; then
+    emit settle running "Warte ${CMX_DNS_SETTLE:-60} s, bis auch die Resolver von Let's Encrypt den neuen Stand haben"
+    sleep "${CMX_DNS_SETTLE:-60}"
+    emit settle ok "Wartezeit vorbei"
+    cert_phase "$d" "$names" staging "$body" || {
+      rm -f "$CMX/proxy/sites/$d.caddy"; caddy_reload
+      echo wartet-auf-dns >"$CMX/$t/$d/.state"
+      emit cert fail "Staging-Zertifikat nicht ausgestellt"
+      fail_dns "Let's Encrypt (Staging) konnte $names nicht validieren. Instanz wartet auf DNS."
+    }
+    if [ "${CMX_ACME_STAGING_ONLY:-0}" = 1 ]; then
+      echo staging >"$CMX/$t/$d/.state"
+      emit cert ok "Nur Staging (Testbetrieb): Zertifikat ausgestellt"
+      emit proxy ok "HTTPS (Staging) für ${names// /, }"
+      return 0
+    fi
+  fi
+  cert_phase "$d" "$names" prod "$body" || {
+    rm -f "$CMX/proxy/sites/$d.caddy"; caddy_reload
+    echo wartet-auf-dns >"$CMX/$t/$d/.state"
+    emit cert fail "Zertifikat nicht ausgestellt"
+    fail_dns "Let's Encrypt konnte $names nicht validieren. Instanz wartet auf DNS."
+  }
+  echo bereit >"$CMX/$t/$d/.state"
+  emit cert ok "Zertifikat von Let's Encrypt"
+  emit proxy ok "HTTPS für ${names// /, }"
 }
 
 cmd=${1:-}; shift || true
@@ -62,15 +157,12 @@ create)
   [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   valid_domain "$domain" || fail "Ungültige Domain."
   names="$domain"
-  for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=", $a"; done
+  for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
   [[ "$php" =~ ^8\.[1-4]$ ]] || fail "PHP 8.1–8.4."
   existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
   lock "$domain"
-  emit dns running "DNS prüfen"
-  if [ "$skipdns" -eq 0 ]; then
-    for n in ${names//,/ }; do check_dns "$n" || { emit dns fail "$n zeigt nicht auf diesen Server."; fail "DNS: $n zeigt nicht auf diesen Server."; }; done
-  fi
-  emit dns ok "DNS zeigt auf diesen Server"
+  emit dns running "DNS beim zuständigen Nameserver prüfen"
+  if [ "$skipdns" -eq 0 ]; then dns_gate "$names"; else emit dns ok "DNS-Prüfung übersprungen"; fi
   if [ "$type" = astro ]; then
     emit files running "Verzeichnisse"
     install -d -m 755 "$CMX/astro/$domain" "$CMX/astro/$domain/releases"
@@ -80,9 +172,9 @@ create)
       ln -sfn "releases/0-leer" "$CMX/astro/$domain/current"
     fi
     emit files ok "Verzeichnisse bereit"
+    printf '%s\n' $names >"$CMX/astro/$domain/.names"
     emit proxy running "Caddy-Site"
-    write_site "$domain" "$names {
-	import cmx_headers
+    publish_site "$domain" "$names" "	import cmx_headers
 	root * /srv/astro/$domain/current
 	encode zstd gzip
 	try_files {path} {path}/ {path}.html
@@ -90,9 +182,7 @@ create)
 	handle_errors {
 		rewrite * /404.html
 		file_server
-	}
-}" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
-    emit proxy ok "HTTPS für $names"
+	}" astro
     ok "\"domain\":\"$domain\",\"type\":\"astro\""
   fi
   # WordPress: eigener Container, eigenes Netz, eigene DB mit eigenem Benutzer, CPU-/RAM-Grenzen
@@ -143,18 +233,16 @@ EOF
   docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" up -d --quiet-pull >/dev/null || { emit container fail "Container startet nicht."; fail "Container startet nicht."; }
   emit container ok "Container cmx-wp-$s"
   # Caddy sieht /srv/cmx/wordpress read-only (statische Dateien), PHP läuft nur im Container der Instanz.
+  printf '%s\n' $names >"$dir/.names"
   emit proxy running "Caddy-Site"
-  write_site "$domain" "$names {
-	import cmx_headers
+  publish_site "$domain" "$names" "	import cmx_headers
 	root * /srv/wordpress/$domain/html
 	encode zstd gzip
 	@blocked path /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php
 	respond @blocked 403
 	php_fastcgi cmx-wp-$s:9000 {
 		root /var/www/html
-	}
-}" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
-  emit proxy ok "HTTPS für $names"
+	}" wordpress
   ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"container\":\"cmx-wp-$s\""
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
@@ -199,6 +287,28 @@ rollback)
   [ -n "$prev" ] || fail "Kein früheres Release vorhanden."
   ln -sfn "releases/$prev" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
   ok "\"domain\":\"$domain\",\"release\":\"$prev\",\"previous\":\"$cur\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ dns
+dns)
+  domain=${1:-}; shift 2>/dev/null || true
+  valid_domain "$domain" || fail "Ungültige Domain."
+  aliases=""
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
+  t=$(type_of "$domain")
+  if [ -n "$t" ] && [ -s "$CMX/$t/$domain/.names" ] && [ -z "$aliases" ]; then names=$(tr '\n' ' ' <"$CMX/$t/$domain/.names")
+  else names="$domain"; for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
+  fi
+  ip=$(server_ipv4); [ -n "$ip" ] || fail "Öffentliche IPv4 des Servers nicht ermittelt."
+  list="" worst=ok
+  for n in $names; do
+    out=$("$DNS_CHECK" "$n" "$ip" --json 2>/dev/null)
+    jq -e '.status' >/dev/null 2>&1 <<<"$out" || out=$(jq -nc --arg d "$n" --arg e "$ip" '{domain:$d, expected:$e, status:"fehler", authoritative:[], public:[]}')
+    st=$(jq -r .status <<<"$out")
+    case "$worst/$st" in ok/teilweise) worst=teilweise ;; ok/falsch|ok/fehlt|ok/fehler|teilweise/falsch|teilweise/fehlt|teilweise/fehler) worst=$st ;; esac
+    list+="$out,"
+  done
+  state=""; [ -n "$t" ] && state=$(cat "$CMX/$t/$domain/.state" 2>/dev/null)
+  ok "\"domain\":\"$domain\",\"expected\":\"$ip\",\"status\":\"$worst\",\"instance_state\":\"$(esc "$state")\",\"checks\":[${list%,}]"
   ;;
 # ------------------------------------------------------------------------------------------------------ status
 status)
@@ -253,5 +363,5 @@ wp)
   out=$(docker exec -u 33 "cmx-wp-$(slug "$domain")" wp "$@" 2>&1); rc=$?
   [ $rc -eq 0 ] && ok "\"output\":\"$(esc "$out")\"" || fail "$out"
   ;;
-*) fail "Befehl: create|deploy|rollback|status|backup|remove|wp" ;;
+*) fail "Befehl: create|deploy|rollback|status|dns|backup|remove|wp" ;;
 esac

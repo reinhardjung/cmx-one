@@ -623,7 +623,7 @@ export const ADMIN_USER = 'cloudmeister';
 const PUBKEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,1000}={0,2}( [^\x00-\x1f\x7f]{0,200})?$/;
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup'];
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check'];
 const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
@@ -669,7 +669,7 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'rollback', 'status', 'backup', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'rollback', 'status', 'dns', 'backup', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'backup', 'remove'];
 const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_MANAGER|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
@@ -682,6 +682,10 @@ export function validateJob(p) {
   }
   if (['create', 'deploy', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');
+  if (p.action === 'dns') {
+    if (!dom(p.domain)) throw hbad('invalid_domain');
+    if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
+  }
   if (p.action === 'create') {
     if (!['astro', 'wordpress'].includes(p.type)) throw hbad();
     if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
@@ -707,6 +711,8 @@ export function jobBody(p) {
       return `${bin} rollback astro ${shQuote(p.domain)}`;
     case 'status':
       return `${bin} status${p.domain ? ' ' + shQuote(p.domain) : ''}`;
+    case 'dns':
+      return `${bin} dns ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
     case 'bootstrap': {
       const env = p.monitor?.length ? Buffer.from(p.monitor.join('\n') + '\n').toString('base64') : '';
       return [

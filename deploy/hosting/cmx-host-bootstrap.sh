@@ -144,10 +144,28 @@ step user "Benutzer $ADMIN_USER" s_user
 
 s_packages() {
   apt-get update -qq
-  apt-get install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades jq zstd tar cron dnsutils >/dev/null
+  apt-get install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades jq zstd tar cron dnsutils openssl >/dev/null
   echo "Grundpakete installiert"
 }
 step packages "Pakete installieren" s_packages
+
+# Nur IPv4 (Entscheid des Inhabers): IPv6 ganz aus, sonst brechen z. B. Image-Downloads über IPv6 ab.
+# Resolver: 9.9.9.9, Ausweich 1.1.1.1 (systemd-resolved). Vor den Docker-Schritten, damit alle Downloads IPv4 nehmen.
+s_network() {
+  printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' >/etc/sysctl.d/90-cmx-ipv4-only.conf
+  sysctl -q --system >/dev/null 2>&1 || sysctl -q -p /etc/sysctl.d/90-cmx-ipv4-only.conf >/dev/null
+  grep -q '^precedence ::ffff:0:0/96' /etc/gai.conf 2>/dev/null || echo 'precedence ::ffff:0:0/96  100' >>/etc/gai.conf
+  if systemctl is-active -q systemd-resolved 2>/dev/null; then
+    install -d -m 755 /etc/systemd/resolved.conf.d
+    printf '[Resolve]\nDNS=9.9.9.9\nFallbackDNS=1.1.1.1\n' >/etc/systemd/resolved.conf.d/90-cmx.conf
+    systemctl restart systemd-resolved
+    resolvectl flush-caches 2>/dev/null || true
+    echo "Nur IPv4, Resolver 9.9.9.9 (Ausweich 1.1.1.1)"
+  else
+    echo "Nur IPv4 (systemd-resolved läuft nicht, Resolver unverändert)"
+  fi
+}
+step network "Netzwerk: nur IPv4, Resolver" s_network
 
 s_updates() {
   # nur Sicherheitsupdates automatisch
@@ -221,14 +239,15 @@ s_dirs() {
 step dirs "Verzeichnisse" s_dirs
 
 s_helpers() {
-  # cmx-instance und Backup-Skript liegen neben diesem Skript (von CMX übertragen)
+  # cmx-instance, Backup-Skript und DNS-Prüfung liegen neben diesem Skript (von CMX übertragen)
   local here; here=$(dirname "$(readlink -f "$0")")
-  for f in cmx-instance cmx-backup; do
+  for f in cmx-instance cmx-backup cmx-dns-check; do
     [ -f "$here/$f" ] || { echo "$f fehlt neben dem Bootstrap-Skript."; return 1; }
     cmp -s "$here/$f" "$CMX/bin/$f" 2>/dev/null || install -m 750 "$here/$f" "$CMX/bin/$f"
   done
-  printf 'CADDY_IMAGE=%s\nMARIADB_IMAGE=%s\nWP_VERSION=%s\nPHP_VERSION=%s\nWP_CLI_VERSION=%s\n' "$CADDY_IMAGE" "$MARIADB_IMAGE" "$WP_VERSION" "$PHP_VERSION" "$WP_CLI_VERSION" >"$CMX/bin/versions.env"
+  printf 'CADDY_IMAGE=%s\nMARIADB_IMAGE=%s\nWP_VERSION=%s\nPHP_VERSION=%s\nWP_CLI_VERSION=%s\nCMX_DNS_SETTLE=%s\nCMX_ACME_STAGING_ONLY=%s\n' "$CADDY_IMAGE" "$MARIADB_IMAGE" "$WP_VERSION" "$PHP_VERSION" "$WP_CLI_VERSION" "${CMX_DNS_SETTLE:-60}" "${CMX_ACME_STAGING_ONLY:-0}" >"$CMX/bin/versions.env"
   ln -sf "$CMX/bin/cmx-instance" /usr/local/bin/cmx-instance
+  ln -sf "$CMX/bin/cmx-dns-check" /usr/local/bin/cmx-dns-check
   echo "cmx-instance installiert"
 }
 step helpers "Hilfsbefehle" s_helpers

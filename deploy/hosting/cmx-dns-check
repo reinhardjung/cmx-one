@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# CMX One – /srv/cmx/bin/cmx-dns-check: Zeigt eine Domain auf diesen Server? Läuft AUF DEM VPS.
+#
+#   cmx-dns-check <domain> <erwartete-ipv4> [--json]
+#
+# Fragt die zuständigen (autoritativen) Nameserver direkt – ohne Cache, deshalb gilt eine DNS-Änderung sofort.
+# Öffentliche Resolver (9.9.9.9, 1.1.1.1, 8.8.8.8) werden nur zur Info mit Rest-TTL angezeigt.
+# Nur IPv4 (Entscheid des Inhabers: CMX-Server arbeiten nie mit IPv6, AAAA wird nicht geprüft).
+#
+# Ergebnis: ok | teilweise | falsch | fehlt   (Exit 0 | 2 | 3 | 4; 1 = Aufruf- oder Abfragefehler)
+set -uo pipefail
+export LC_ALL=C
+
+domain=${1:-}; expected=${2:-}; json=0
+[ "${3:-}" = --json ] && json=1
+DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+IPV4_RE='^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
+err() { if [ $json -eq 1 ]; then jq -nc --arg e "$1" '{error:$e}'; else echo "Fehler: $1" >&2; fi; exit 1; }
+[[ "$domain" =~ $DOMAIN_RE ]] && [ ${#domain} -le 253 ] || err "Ungültige Domain."
+[[ "$expected" =~ $IPV4_RE ]] || err "Erwartet wird eine IPv4-Adresse."
+command -v dig >/dev/null || err "dig fehlt (Paket dnsutils)."
+command -v jq >/dev/null || { json=0; err "jq fehlt."; }
+
+# Lokaler Cache darf nichts verfälschen (der System-Resolver wird nur für die Adressen der Nameserver gebraucht)
+resolvectl flush-caches >/dev/null 2>&1 || true
+D="dig -4 +time=3 +tries=2"
+
+# Zone mit NS-Einträgen suchen: von der Domain schrittweise nach oben
+ns_of() { $D +noall +answer NS "$1" 2>/dev/null | awk -v z="$1." 'tolower($1)==z && $4=="NS"{print tolower($5)}' | sort -u; }
+# Gegenprobe ohne Cache: Delegation über +trace von den Root-Servern
+ns_trace() { $D +trace +nodnssec NS "$1" 2>/dev/null | awk -v z="$1." 'tolower($1)==z && $4=="NS"{print tolower($5)}' | sort -u; }
+zone_of() {
+  local z=$1 ns
+  while :; do
+    ns=$(ns_of "$z")
+    [ -n "$ns" ] && { printf '%s\n' "$z"; return 0; }
+    [[ "$z" == *.*.* ]] || return 1
+    z=${z#*.}
+  done
+}
+auth_ns() {
+  local z=$1 a b
+  a=$(ns_of "$z"); b=$(ns_trace "$z")
+  # Weicht die Antwort des Resolvers von der Delegation ab, gilt die Delegation (sie kommt nicht aus einem Cache)
+  if [ -n "$b" ] && [ "$a" != "$b" ]; then printf '%s\n' "$b"; else printf '%s\n' "${a:-$b}"; fi
+}
+
+# A-Einträge eines Namens bei einem Nameserver ohne Rekursion; CNAME-Ketten werden verfolgt (max. 8 Glieder)
+# Ausgabe: Zeilen "A <ip> <ttl>" bzw. "CNAME <ziel>"
+query_ns() { $D +norecurse +noall +answer A "$1" "@$2" 2>/dev/null | awk '$4=="A"{print "A",$5,$2} $4=="CNAME"{print "CNAME",tolower($5)}'; }
+ns_ip() { $D +short A "$1" 2>/dev/null | grep -E "$IPV4_RE" | head -1; }
+resolve_auth() { # name depth -> A-Zeilen (ip ttl), autoritativ über alle Nameserver der Zone des Namens
+  local name=${1%.} depth=$2 z ns ip out
+  [ "$depth" -gt 8 ] && return 0
+  z=$(zone_of "$name") || return 0
+  for ns in $(auth_ns "$z"); do
+    ip=$(ns_ip "$ns"); [ -n "$ip" ] || continue
+    out=$(query_ns "$name" "$ip")
+    if grep -q '^A ' <<<"$out"; then grep '^A ' <<<"$out" | awk '{print $2,$3}'; return 0; fi
+    local c; c=$(awk '$1=="CNAME"{print $2}' <<<"$out" | tail -1)
+    [ -n "$c" ] && { resolve_auth "$c" $((depth + 1)); return 0; }
+  done
+}
+
+zone=$(zone_of "$domain") || err "Keine zuständigen Nameserver für $domain gefunden."
+nslist=$(auth_ns "$zone")
+[ -n "$nslist" ] || err "Keine zuständigen Nameserver für $domain gefunden."
+
+auth='[]'; total=0; good=0; empty=0; ttl=0
+for ns in $nslist; do
+  total=$((total + 1))
+  ip=$(ns_ip "$ns")
+  ips='' cname='' note=''
+  if [ -z "$ip" ]; then note="Nameserver nicht erreichbar"
+  else
+    out=$(query_ns "$domain" "$ip")
+    cname=$(awk '$1=="CNAME"{print $2}' <<<"$out" | tail -1)
+    if grep -q '^A ' <<<"$out"; then lines=$(grep '^A ' <<<"$out" | awk '{print $2,$3}')
+    elif [ -n "$cname" ]; then lines=$(resolve_auth "$cname" 1)
+    else lines=''
+    fi
+    ips=$(awk '{print $1}' <<<"$lines" | sed '/^$/d' | sort -u)
+    t=$(awk 'NF{print $2}' <<<"$lines" | sort -n | head -1); [ -n "$t" ] && [ "$t" -gt "$ttl" ] && ttl=$t
+  fi
+  # „ok“ nur, wenn genau die erwartete IP kommt: eine zusätzliche fremde IP würde Besucher (und Let's Encrypt) woandershin schicken
+  okns=false
+  if [ "$ips" = "$expected" ]; then okns=true; good=$((good + 1)); elif [ -z "$ips" ]; then empty=$((empty + 1)); fi
+  auth=$(jq -c --arg ns "${ns%.}" --arg ip "${ip:-}" --arg c "${cname%.}" --arg n "$note" --argjson ok $okns --arg a "$ips" \
+    '. + [{ns:$ns, ip:$ip, a:($a|split("\n")|map(select(.!=""))), cname:(if $c=="" then null else $c end), ok:$ok} + (if $n=="" then {} else {note:$n} end)]' <<<"$auth")
+done
+
+if [ "$good" -eq "$total" ]; then status=ok
+elif [ "$good" -gt 0 ]; then status=teilweise
+elif [ "$empty" -eq "$total" ]; then status=fehlt
+else status=falsch
+fi
+
+# Nur zur Info: was öffentliche Resolver noch im Cache haben und wie lange
+pub='[]'
+for r in 9.9.9.9 1.1.1.1 8.8.8.8; do
+  out=$($D +noall +answer A "$domain" "@$r" 2>/dev/null | awk '$4=="A"{print $5,$2}')
+  a=$(awk '{print $1}' <<<"$out" | sed '/^$/d' | sort -u)
+  rest=$(awk 'NF{print $2}' <<<"$out" | sort -n | head -1)
+  pub=$(jq -c --arg r "$r" --arg a "$a" --arg t "${rest:-}" '. + [{resolver:$r, a:($a|split("\n")|map(select(.!=""))), ttl_rest:(if $t=="" then null else ($t|tonumber) end)}]' <<<"$pub")
+done
+
+result=$(jq -nc --arg d "$domain" --arg e "$expected" --arg s "$status" --arg z "$zone" --argjson ttl "$ttl" --argjson auth "$auth" --argjson pub "$pub" \
+  '{domain:$d, expected:$e, status:$s, zone:$z, ttl:$ttl, authoritative:$auth, public:$pub}')
+if [ $json -eq 1 ]; then printf '%s\n' "$result"
+else
+  jq -r '"\(.domain) → erwartet \(.expected): \(.status)  (Zone \(.zone), TTL \(.ttl) s)",
+    (.authoritative[] | "  \(if .ok then "✓" else "✗" end) \(.ns): \(if (.a|length)>0 then (.a|join(", ")) else "kein Eintrag" end)\(if .cname then " (CNAME \(.cname))" else "" end)\(if .note then " – \(.note)" else "" end)"),
+    "  Öffentliche Resolver (nur Info):",
+    (.public[] | "    \(.resolver): \(if (.a|length)>0 then (.a|join(", ")) else "–" end)\(if .ttl_rest then " (noch \(.ttl_rest) s)" else "" end)")' <<<"$result"
+fi
+case $status in ok) exit 0 ;; teilweise) exit 2 ;; falsch) exit 3 ;; fehlt) exit 4 ;; esac
