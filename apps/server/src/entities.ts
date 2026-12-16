@@ -86,7 +86,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { decField, encField } from './auth/keys';
@@ -312,7 +312,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -359,6 +359,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
   normalize: (a) => {
     a.variants = a.variants.map(withVariantCost);
+    Object.assign(a, normalizeArticleBilling(a));
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),

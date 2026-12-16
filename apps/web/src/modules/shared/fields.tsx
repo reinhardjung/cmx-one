@@ -36,9 +36,12 @@ export function LookupField({
   disabled,
   testId,
   parentId,
+  kind,
   quiet,
   manageTable,
 }: {
+  /** Artikelkategorien (16.12.2026): nur Werte dieser Art (und solche ohne Art) anbieten. */
+  kind?: string;
   /** Beschriftung öffnet die Nachschlagetabelle dieses Typs (Werte hinzufügen/bearbeiten, 15.12.2026) */
   manageTable?: boolean;
   /** Altversion Inventar: nur Werte dieser Kategorie (und solche ohne Kategorie) anbieten. */
@@ -64,7 +67,12 @@ export function LookupField({
     const p = lookups.find((l) => l.id === id)?.parentId ?? null;
     return !p || p === parentId || chosen.has(id);
   };
-  const options = [...active.filter((o) => inCategory(o.id)), ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
+  const ofKind = (id: string) => {
+    if (kind === undefined) return true;
+    const k = lookups.find((l) => l.id === id)?.category ?? null;
+    return !k || k === kind || chosen.has(id);
+  };
+  const options = [...active.filter((o) => inCategory(o.id) && ofKind(o.id)), ...lookups.filter((l) => l.type === type && !l.active && chosen.has(l.id)).map((l) => ({ id: l.id, label: `${l.label} (inaktiv)` }))];
   const can = useCan();
   const [tableOpen, setTableOpen] = useState(false);
   const shownLabel =

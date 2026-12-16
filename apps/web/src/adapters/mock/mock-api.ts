@@ -226,6 +226,9 @@ import {
   type GrantEntity,
   type GrantLevel,
   isStatusLookup,
+  isKindLookup,
+  normalizeArticleBilling,
+  LOOKUP_KIND_TEXT,
   resolveStatus,
   STATUS_CATEGORY_TEXT,
   type StatusLookupType,
@@ -1032,7 +1035,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...(sanitizeRichText(a.description).length > RICH_TEXT_MAX ? [{ field: 'description', message: 'Beschreibung ist zu lang.' }] : []),
       ...(a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100) ? [{ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' }] : []),
     ],
-    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description) }),
+    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) }),
   });
 
   /** Zugeordnete Bankzahlungen eines Belegs (wie Backend decorate; Zahlungen im Papierkorb zählen nicht). */
@@ -1291,6 +1294,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   /** Status-Tabellen: Grundbedeutung Pflicht und gültig; andere Tabellen: keine (wie Backend). */
   const statusCategory = (type: string, category: unknown): string | null => {
+    if (isKindLookup(type)) {
+      // Artikelkategorie: Art (Produkt/Dienstleistung) oder ohne Zuordnung für beide
+      if (category === undefined || category === null || category === '') return null;
+      if (typeof category !== 'string' || !(category in LOOKUP_KIND_TEXT[type])) throw new ApiError('validation', 'Bitte Produkt oder Dienstleistung wählen.');
+      return category;
+    }
     if (!isStatusLookup(type)) {
       if (category !== undefined && category !== null) throw new ApiError('validation', 'Eine Grundbedeutung gibt es nur bei Status-Tabellen.');
       return null;

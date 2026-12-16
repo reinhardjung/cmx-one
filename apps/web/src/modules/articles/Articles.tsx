@@ -1,5 +1,5 @@
 import { sourceHref } from './source-href';
-import { DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
   Archive,
@@ -188,6 +188,8 @@ export function ArticleEditor({ id }: { id: string }) {
     number: '',
     description: '',
     kind: 'product',
+    billing: 'once',
+    billingUnit: null,
     currency: moduleDefaultCurrency(settings, 'articles'),
     vatPercent: null,
     active: true,
@@ -383,7 +385,17 @@ export function ArticleEditor({ id }: { id: string }) {
                 label="Art"
                 inlineLabel
                 value={d.kind}
-                onChange={(v) => set({ kind: v })}
+                // Kategorien der anderen Art fallen weg; Marke gibt es nur bei Produkten
+                onChange={(v) =>
+                  set({
+                    kind: v,
+                    categoryIds: d.categoryIds.filter((c) => {
+                      const k = lookups.find((l) => l.id === c)?.category;
+                      return !k || k === v;
+                    }),
+                    ...(v === 'service' ? { brandId: null } : {}),
+                  })
+                }
                 isDisabled={ro}
                 options={[
                   { value: 'product', label: 'Produkt' },
@@ -400,9 +412,31 @@ export function ArticleEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Klassifikation" icon={Tags}>
             <div className="space-y-3">
-              <LookupField label="Kategorien" type="article.category" multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
-              <LookupField label="Typen" type="article.type" multiple value={d.typeIds} onChange={(v) => set({ typeIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-              <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+              <LookupField label="Kategorien" type="article.category" kind={d.kind} multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
+              {/* 16.12.2026: Abrechnung ersetzt die Typen; Abo je Monat/Jahr, nach Aufwand je Stunde */}
+              <div className="grid gap-3 grid-cols-2 items-start">
+                <SelectField
+                  label="Abrechnung"
+                  value={d.billing}
+                  onChange={(v) => v && set(normalizeArticleBilling({ billing: v, billingUnit: d.billingUnit }))}
+                  options={(Object.keys(ARTICLE_BILLING_TEXT) as ArticleBilling[]).map((k) => ({ value: k, label: ARTICLE_BILLING_TEXT[k] }))}
+                  isDisabled={ro}
+                  data-testid="field-article-billing"
+                />
+                {ARTICLE_BILLING_UNITS[d.billing].length ? (
+                  <SelectField
+                    label="Je"
+                    value={d.billingUnit ?? ARTICLE_BILLING_UNITS[d.billing][0]!}
+                    onChange={(v) => v && set({ billingUnit: v })}
+                    options={ARTICLE_BILLING_UNITS[d.billing].map((k) => ({ value: k, label: ARTICLE_BILLING_UNIT_TEXT[k] }))}
+                    isDisabled={ro || ARTICLE_BILLING_UNITS[d.billing].length < 2}
+                    data-testid="field-article-billing-unit"
+                  />
+                ) : null}
+              </div>
+              {d.kind === 'product' ? (
+                <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+              ) : null}
             </div>
           </SectionCard>
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}

@@ -96,6 +96,8 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['project.status', ['Geplant', 'In Arbeit', 'Abgeschlossen', 'Pausiert']],
   ['project.taskStatus', ['Offen', 'In Arbeit', 'Abgeschlossen']],
   ['project.ticketStatus', ['Offen', 'In Bearbeitung', 'Wartet', 'Abgeschlossen']],
+  // Artikelkategorien je Art (16.12.2026)
+  ['article.category', ['Hardware', 'Software', 'Büromaterial', 'Beratung', 'Programmierung', 'Schulung', 'Wartung', 'Administration']],
 ];
 const LEVEL_TEXT: Record<string, string> = {
   A: 'Sehr guter Kunde',
@@ -109,6 +111,9 @@ export const lk$ = (type: LookupType, label: string) => lookups.find((l) => l.ty
 // Altversion: Grundbedeutung der Status (Reihenfolge wie oben)
 for (const [type, cats] of [['project.status', ['planned', 'in_progress', 'done', 'on_hold']], ['project.taskStatus', ['open', 'in_progress', 'done']], ['project.ticketStatus', ['open', 'in_progress', 'waiting', 'closed']]] as const)
   lookups.filter((l) => l.type === type).forEach((l, i) => (l.category = cats[i]));
+// Artikelkategorien: Art (ohne Zuordnung = für beide)
+const ARTICLE_CATEGORY_KIND: Record<string, 'product' | 'service'> = { Hardware: 'product', Software: 'product', Büromaterial: 'product', Beratung: 'service', Programmierung: 'service', Schulung: 'service', Support: 'service', Wartung: 'service', Administration: 'service' };
+lookups.filter((l) => l.type === 'article.category' && ARTICLE_CATEGORY_KIND[l.label]).forEach((l) => (l.category = ARTICLE_CATEGORY_KIND[l.label]));
 /** Konfigurierter Startstatus zu einer Grundbedeutung */
 const st$ = (type: 'project.status' | 'project.taskStatus' | 'project.ticketStatus', category: string) => lookups.find((l) => l.type === type && l.category === category)!.id;
 // Altversion: Unterkategorien gehören zu einer Kategorie
@@ -294,6 +299,8 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   number,
   description: plainTextToHtml(desc),
   kind,
+  billing: unit === 'Stunde' ? 'effort' : unit === 'Monat' ? 'subscription' : 'once',
+  billingUnit: unit === 'Stunde' ? 'hour' : unit === 'Monat' ? 'month' : null,
   currency: 'CHF',
   vatPercent: null,
   active: true,

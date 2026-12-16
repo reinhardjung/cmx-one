@@ -69,6 +69,26 @@ export const STATUS_CATEGORY_TEXT = {
 export type StatusLookupType = keyof typeof STATUS_CATEGORY_TEXT;
 export const isStatusLookup = (t: string): t is StatusLookupType => t in STATUS_CATEGORY_TEXT;
 
+/** Artikel (16.12.2026): Kategorien gehören zu einer Art (Produkt oder Dienstleistung); ohne Zuordnung gelten sie für beide. */
+export const LOOKUP_KIND_TEXT = {
+  'article.category': { product: 'Produkt', service: 'Dienstleistung' },
+} as const;
+export type KindLookupType = keyof typeof LOOKUP_KIND_TEXT;
+export const isKindLookup = (t: string): t is KindLookupType => t in LOOKUP_KIND_TEXT;
+
+/** Artikel-Abrechnung (16.12.2026) ersetzt die Typen: einmalig, Abo (Monat/Jahr) oder nach Aufwand (Stunde). */
+export const ARTICLE_BILLING_TEXT: Record<import('./domain').ArticleBilling, string> = { once: 'Einmalig', subscription: 'Abo', effort: 'Nach Aufwand' };
+export const ARTICLE_BILLING_UNIT_TEXT: Record<import('./domain').ArticleBillingUnit, string> = { month: 'Monat', year: 'Jahr', hour: 'Stunde' };
+/** zulässige Einheiten je Abrechnung; die erste ist der Standard */
+/** Abrechnung vereinheitlichen: unbekannt → einmalig, Einheit passend zur Abrechnung (Server und Mock gleich). */
+export function normalizeArticleBilling<T extends { billing?: unknown; billingUnit?: unknown }>(a: T): { billing: import('./domain').ArticleBilling; billingUnit: import('./domain').ArticleBillingUnit | null } {
+  const billing = a.billing === 'subscription' || a.billing === 'effort' ? a.billing : 'once';
+  const units = ARTICLE_BILLING_UNITS[billing];
+  const billingUnit = units.length ? (units.includes(a.billingUnit as never) ? (a.billingUnit as import('./domain').ArticleBillingUnit) : units[0]!) : null;
+  return { billing, billingUnit };
+}
+export const ARTICLE_BILLING_UNITS: Record<import('./domain').ArticleBilling, readonly import('./domain').ArticleBillingUnit[]> = { once: [], subscription: ['month', 'year'], effort: ['hour'] };
+
 /**
  * Konfigurierten Status und Grundbedeutung zusammenführen (gleich in Backend und Mock):
  * - gewählter Status (statusId) bestimmt die Grundbedeutung,

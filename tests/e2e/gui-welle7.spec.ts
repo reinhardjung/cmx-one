@@ -171,3 +171,26 @@ test('Newsletter für Mitglieder gesperrt', async ({ page }) => {
   await boot(page, 'newsletter?module=business', { role: 'member' });
   await expect(page.getByTestId('state-forbidden')).toBeVisible();
 });
+
+test('Artikel (16.12.2026): Kategorien je Art, Abrechnung statt Typen, Marke nur bei Produkten', async ({ page }) => {
+  await boot(page, 'articles/new?module=business');
+  await expect(page.getByTestId('article-editor')).toBeVisible();
+  await expect(page.getByText('Typen', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Marke', { exact: true })).toBeVisible();
+  const cats = page.getByTestId('field-article-categories').getByRole('combobox');
+  await cats.click();
+  await expect(page.getByRole('option', { name: 'Hardware', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Beratung', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('radio', { name: 'Dienstleistung' }).check({ force: true });
+  await expect(page.getByText('Marke', { exact: true })).toHaveCount(0);
+  await cats.click();
+  await expect(page.getByRole('option', { name: 'Beratung', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Hardware', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('field-article-billing-unit')).toHaveCount(0);
+  await selectOption(page, 'field-article-billing', 'Abo');
+  await expect(page.getByTestId('field-article-billing-unit')).toContainText('Monat');
+  await selectOption(page, 'field-article-billing', 'Nach Aufwand');
+  await expect(page.getByTestId('field-article-billing-unit')).toContainText('Stunde');
+});

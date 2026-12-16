@@ -1,4 +1,4 @@
-import { isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
+import { isKindLookup, LOOKUP_KIND_TEXT, isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
 import { ArrowDown, ArrowUp, Button, Checkbox, cx, Dialog, IconButton, notify, Pagination, Save, StatusChip, SwitchField, Trash2, Users } from '@cmx/core';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -358,6 +358,17 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                                   data-testid="lookup-category"
                                 >
                                   {Object.entries(STATUS_CATEGORY_TEXT[type]).map(([k, l]) => (
+                                    <option key={k} value={k}>
+                                      {l}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : null}
+                              {isKindLookup(type) ? (
+                                // Artikelkategorien (16.12.2026): gehören zu Produkt oder Dienstleistung, ohne Zuordnung zu beiden
+                                <select className="cmx-field h-8 min-h-8 text-xs max-w-40" aria-label={`Art von ${v.label}`} value={v.category ?? ''} disabled={!write || busy} onChange={(e) => void run(() => api.lookups.update(v.id, { category: e.target.value || null }), 'Art zugeordnet')} data-testid="lookup-kind">
+                                  <option value="">für beide</option>
+                                  {Object.entries(LOOKUP_KIND_TEXT[type]).map(([k, l]) => (
                                     <option key={k} value={k}>
                                       {l}
                                     </option>

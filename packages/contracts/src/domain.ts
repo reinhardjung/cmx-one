@@ -264,6 +264,8 @@ export interface ContactDuplicateGroup {
  * ======================================================================================= */
 
 export type ArticleKind = 'product' | 'service';
+export type ArticleBilling = 'once' | 'subscription' | 'effort';
+export type ArticleBillingUnit = 'month' | 'year' | 'hour';
 export type VariantStatus = 'available' | 'limited' | 'unavailable' | 'discontinued';
 
 export interface ArticleVariant {
@@ -300,6 +302,10 @@ export interface Article extends RecordMeta {
   number: string;
   description: string;
   kind: ArticleKind;
+  /** Abrechnung (16.12.2026, ersetzt die Typen in der Maske) */
+  billing: ArticleBilling;
+  /** Abo: month|year, nach Aufwand: hour, einmalig: null */
+  billingUnit: ArticleBillingUnit | null;
   currency: string;
   /** G13: Standard-MWST-Satz in %; wird in Belegpositionen übernommen (dort änderbar). null = Standardsatz der Belege. */
   vatPercent: number | null;

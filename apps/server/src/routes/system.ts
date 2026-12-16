@@ -12,7 +12,7 @@ import {
   currenciesFor,
   type CountryModule,
   ENTITY_LABEL,
-  HOURLY_RATE_RE, LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT,
+  HOURLY_RATE_RE, LOOKUP_DESCRIBED, LOOKUP_TYPES, isStatusLookup, STATUS_CATEGORY_TEXT, isKindLookup, LOOKUP_KIND_TEXT,
   normalizeLookupLabel,
   type ContactInput,
   type CustomFieldDefinition,
@@ -134,6 +134,12 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   });
   /** Status-Tabellen: Grundbedeutung Pflicht und gültig; andere Tabellen: keine. */
   function statusCategory(type: string, category: unknown): string | null {
+    if (isKindLookup(type)) {
+      // Artikelkategorie: Art (Produkt/Dienstleistung) oder ohne Zuordnung für beide
+      if (category === undefined || category === null || category === '') return null;
+      if (typeof category !== 'string' || !(category in LOOKUP_KIND_TEXT[type])) throw new ApiError('validation', 'Bitte Produkt oder Dienstleistung wählen.');
+      return category;
+    }
     if (!isStatusLookup(type)) {
       if (category !== undefined && category !== null) throw new ApiError('validation', 'Eine Grundbedeutung gibt es nur bei Status-Tabellen.');
       return null;
