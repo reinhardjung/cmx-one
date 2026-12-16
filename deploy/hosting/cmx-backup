@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# CMX One – /srv/cmx/bin/cmx-backup: Backup einer WordPress-Instanz (DB-Dump und wp-content) bzw. einer Astro-Instanz
+# (aktives Release) nach /srv/cmx/backups/<domain>/. Läuft AUF DEM VPS als root. Gibt den Pfad der Sicherung aus.
+#   cmx-backup <domain>     eine Instanz
+#   cmx-backup --all        alle Instanzen (Cron, täglich), behält je Instanz 14 Sicherungen
+set -euo pipefail
+CMX=/srv/cmx
+KEEP=14
+slug() { printf '%s' "$1" | tr '.-' '__'; }
+
+one() {
+  local d=$1 ts out t
+  ts=$(date -u +%Y%m%d%H%M%S)
+  install -d -m 700 "$CMX/backups/$d"
+  if [ -d "$CMX/wordpress/$d" ]; then
+    t="$CMX/backups/$d/.tmp-$ts"; install -d -m 700 "$t"
+    # shellcheck disable=SC1091
+    . "$CMX/wordpress/$d/.env"
+    MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" | zstd -q -o "$t/db.sql.zst"
+    tar --zstd -cf "$t/wp-content.tar.zst" -C "$CMX/wordpress/$d/html" wp-content
+    out="$CMX/backups/$d/$ts"; mv "$t" "$out"
+  elif [ -d "$CMX/astro/$d" ]; then
+    out="$CMX/backups/$d/$ts.tar.zst"
+    tar --zstd -chf "$out" -C "$CMX/astro/$d" current
+  else
+    echo "Instanz $d nicht gefunden." >&2; return 1
+  fi
+  chmod -R go-rwx "$out"
+  ls -1 "$CMX/backups/$d" | grep -v '^\.' | sort | head -n -"$KEEP" | while read -r old; do rm -rf "${CMX:?}/backups/$d/$old"; done
+  echo "$out"
+}
+
+if [ "${1:-}" = --all ]; then
+  for d in $(ls -1 "$CMX/wordpress" "$CMX/astro" 2>/dev/null | grep -E '^[a-z0-9.-]+\.[a-z]{2,63}$' | sort -u); do one "$d" || echo "Backup $d fehlgeschlagen" >&2; done
+else
+  [[ "${1:-}" =~ ^[a-z0-9.-]+\.[a-z]{2,63}$ ]] || { echo "Domain fehlt." >&2; exit 2; }
+  one "$1"
+fi
