@@ -22,7 +22,7 @@ Diese Anleitung zeigt, wie ein Partner CMX One auf einem eigenen, neuen Server (
 Der Installationsbefehl für einen neuen Server:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
+curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 ```
 
 > [!NOTE] Neueste Version
@@ -127,7 +127,7 @@ ssh root@<IP-des-Servers>
 ### Installationsskript starten
 
 ```
-curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
+curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 ```
 
 Das Skript zeigt oben eine Leiste mit 11 Schritten und führt durch alle Fragen.
