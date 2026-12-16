@@ -101,13 +101,15 @@ const files: NavItem = { key: 'files', label: 'Dateien', icon: Files, path: 'fil
 const projects: NavItem = { key: 'projects', label: 'Projekte', icon: FolderKanban, path: 'projects', perm: 'projects' };
 const servers: NavItem = { key: 'servers', label: 'Server', icon: Server, path: 'servers', perm: 'servers' };
 const instances: NavItem = { key: 'instances', label: 'Instanzen', icon: Boxes, path: 'instances', perm: 'instances' };
+const vault: NavItem = { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' };
+const credentials: NavItem = { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' };
 const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, path: 'calendar', perm: 'tasks' };
 
 export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
-  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files, vault, credentials] },
   {
     key: 'projects',
     label: 'Projekte',
@@ -137,20 +139,7 @@ export const MODULES: ModuleDef[] = [
       contacts,
     ],
   },
-  {
-    key: 'files',
-    label: 'Dateien',
-    heading: 'Dateien',
-    icon: FolderOpen,
-    group: 1,
-    items: [
-      dash,
-      files,
-      // eine Dateien-Seite mit Bereichen und Typfilter (15.12.2026); alte Seiten öffnen sie mit passendem Filter
-      { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' },
-      { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' },
-    ],
-  },
+  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien, Tresor und Zugangsdaten stehen in Business; alte Links → Business
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
   {
     key: 'meeting',
@@ -158,7 +147,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault', perm: 'vault' }],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, vault, credentials],
   },
   {
     key: 'server',
@@ -171,7 +160,7 @@ export const MODULES: ModuleDef[] = [
       contacts,
       servers,
       instances,
-      { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' },
+      credentials,
       { key: 'snippets', label: 'Snippets', icon: Code, path: 'snippets', perm: 'snippets' },
       { key: 'keys', label: 'SSH-Keys', icon: ServerCog, path: 'keys', perm: 'sshkeys' },
     ],
@@ -222,7 +211,7 @@ export const MODULES: ModuleDef[] = [
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets' };
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business' };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */

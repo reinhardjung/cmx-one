@@ -1172,7 +1172,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'files',
     module: 'files',
     title: (f) => f.name,
-    href: (f) => `#/files?module=files&id=${f.id}`,
+    href: (f) => `#/files?module=business&id=${f.id}`,
     searchKeys: ['name', 'correspondent', 'description', 'content'],
     text: (f, k, st) =>
       k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),

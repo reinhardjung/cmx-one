@@ -310,7 +310,7 @@ function General({ d, extras }: { d: StartData; extras: ReactNode }) {
         <Metric id="contacts" label="Kontakte" value={d.contacts.length} detail="Personen und Organisationen" icon={Users} onPress={() => go('contacts', 'start')} />
         <Metric id="receipts" label="Belege" value={d.receipts} detail="Erfasste Belege und Referenzen" icon={Receipt} onPress={() => go('receipts', 'business')} />
         <Metric id="articles" label="Artikel" value={d.articles.length} detail="Artikel im Bestand" icon={Package} onPress={() => go('articles', 'business')} />
-        <Metric id="files" label="Dateien" value={d.files.length} detail="Dateien in Deinen Ablagen" icon={Files} onPress={() => go('files', 'files')} />
+        <Metric id="files" label="Dateien" value={d.files.length} detail="Dateien in Deinen Ablagen" icon={Files} onPress={() => go('files', 'business')} />
         <Metric id="tickets" label="Tickets" value={d.tickets.length} detail="Erfasste Support-Anfragen" icon={TicketIcon} onPress={() => go('tickets', 'tickets')} />
       </div>
       <div className="grid gap-5 lg:grid-cols-2 mb-5" data-testid="overview-cards-original">
@@ -770,7 +770,7 @@ function FilesTab({ d }: { d: StartData }) {
   const files = d.files;
   const recent = files.slice(0, 6);
   const sum = (xs: FileRecord[]) => xs.reduce((s, f) => s + (f.sizeBytes || 0), 0);
-  const go = () => navigate(href('files', 'files'));
+  const go = () => navigate(href('files', 'business'));
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-3 mb-5">

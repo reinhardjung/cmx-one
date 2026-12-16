@@ -796,7 +796,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
   searchKeys: ['name', 'correspondent', 'description', 'content'],
   titleExpr: 't.name',
   title: (f) => f.name,
-  href: (id) => `#/files?module=files&id=${id}`,
+  href: (id) => `#/files?module=business&id=${id}`,
   async decorate(recs, { tx }) {
     if (!recs.length) return;
     const r = await tx.query('SELECT file_id, entity_type, entity_id FROM file_link WHERE file_id = ANY($1::uuid[]) ORDER BY entity_type, entity_id', [recs.map((f) => f.id)]);
