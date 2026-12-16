@@ -308,6 +308,10 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d; /# CMX PROMPT/{N;d;}' "$brc"
     printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$brc"
     chown "$boot_user:$grp" "$brc"
+    # derselbe Prompt für root (sudo -i, Konsole beim Anbieter)
+    rbrc=/root/.bashrc; touch "$rbrc"
+    sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d' "$rbrc"
+    printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$rbrc"
     printf '%s\n%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" "$key_file" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
     # Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
     src="${BASH_SOURCE[0]:-}"
