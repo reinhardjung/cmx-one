@@ -361,13 +361,16 @@ export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
 const SERVICE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /** Nur reine Hostnamen (kein Schema, Pfad, Port); Platzhalter *.invalid gelten als nicht eingerichtet. */
+/** Einstiegspfad je Dienst: Mail-Symbol im Footer führt in die Verwaltung von Stalwart, nicht zur Konto-Anmeldung (16.12.2026). */
+const SERVICE_PATH: Partial<Record<IntegrationServiceKey, string>> = { mail: '/admin' };
+
 export function loadServiceLinks(e: NodeJS.ProcessEnv): Partial<Record<IntegrationServiceKey, string>> {
   const out: Partial<Record<IntegrationServiceKey, string>> = {};
   for (const [key, name] of Object.entries(SERVICE_HOST_ENV) as [IntegrationServiceKey, string][]) {
     const host = (e[name] ?? '').trim().toLowerCase();
     if (!host || host.endsWith('.invalid')) continue;
     if (!SERVICE_HOST_RE.test(host)) throw new ConfigError(`${name} muss ein reiner Hostname sein (z. B. uptime.example.ch).`);
-    out[key] = `https://${host}`;
+    out[key] = `https://${host}${SERVICE_PATH[key] ?? ''}`;
   }
   return out;
 }

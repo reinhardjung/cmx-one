@@ -51,8 +51,8 @@ export const INTEGRATION_SERVICES = [
   { key: 'meet', label: 'Videokonferenz', integration: 'MiroTalk' },
   { key: 'video', label: 'Videoüberwachung', integration: 'Frigate' },
   { key: 'display', label: 'Digital Signage', integration: 'ScreenTinker' },
-  { key: 'mail', label: 'Mail & Kalender', integration: 'Stalwart' },
-  { key: 'webmail', label: 'Webmail', integration: 'Roundcube' },
+  { key: 'mail', label: 'Mailserver-Verwaltung', integration: 'Stalwart' },
+  { key: 'webmail', label: 'Webmail', integration: 'Bulwark' },
 ] as const;
 export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 

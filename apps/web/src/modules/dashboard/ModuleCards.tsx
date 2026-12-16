@@ -386,7 +386,7 @@ function LastBackupBody() {
           return (
             <div data-testid="backup-state" data-state="none">
               <Empty>Noch keine Sicherung gelaufen.</Empty>
-              <Button size="sm" variant="ghost" onPress={() => navigate(href('backup', 'backup'))}>
+              <Button size="sm" variant="ghost" onPress={() => navigate(href('backup', 'system'))}>
                 Sicherung einrichten <ArrowRight size={14} aria-hidden />
               </Button>
             </div>
@@ -406,7 +406,7 @@ function LastBackupBody() {
               {plural(o.snapshots.length, 'Snapshot', 'Snapshots')}
               {o.schedule ? ` · Zeitplan: ${o.schedule}` : ''}
             </p>
-            <Button size="sm" variant="ghost" onPress={() => navigate(href('backup', 'backup'))}>
+            <Button size="sm" variant="ghost" onPress={() => navigate(href('backup', 'system'))}>
               Zur Sicherung <ArrowRight size={14} aria-hidden />
             </Button>
           </div>

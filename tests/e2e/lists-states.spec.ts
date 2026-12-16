@@ -100,7 +100,7 @@ test('Validierung und Konflikt beim Speichern', async ({ page, context }) => {
 
 test('Backup: Dienstausfall zeigt verständlichen Fehler statt „Failed to fetch“', async ({ page }) => {
   mockOnly(); // Ausfall über die Mock-Steuerung; das Backend liefert eine echte Übersicht (Test „Kopia-Sicherung“)
-  await boot(page, 'backup?module=backup', { servicesDown: true });
+  await boot(page, 'backup?module=system', { servicesDown: true });
   await expect(page.getByTestId('state-error')).toContainText('Sicherungsdienst nicht erreichbar');
   await expect(page.getByText('Failed to fetch')).toHaveCount(0);
 });

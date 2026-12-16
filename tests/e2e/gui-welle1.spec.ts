@@ -2285,7 +2285,7 @@ test('Entscheid 04.12.: Benutzer unten links nur als Avatar, Name und Rolle als 
 });
 
 test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern; Geheimnisse nie angezeigt', async ({ page }) => {
-  await boot(page, 'backup?module=backup');
+  await boot(page, 'backup?module=system');
   // Einstellungen seit 15.12.2026 im Einstellungsdialog (Reiter „Sicherung“)
   await page.getByTestId('backup-open-settings').click();
   const box = page.getByTestId('settings-dialog').getByTestId('backup-settings');

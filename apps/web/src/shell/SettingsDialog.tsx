@@ -52,7 +52,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   meeting: ['calendar', 'mailbox', 'signals'],
   tickets: ['tickets', 'signals'],
   server: ['sms', 'ai'],
-  backup: ['backup'],
+  system: ['backup'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -63,7 +63,7 @@ const MODULE_TEXT: Record<string, string> = {
   files: 'Deine gemeinsame Bibliothek für Dateien, Bilder und Videos.',
   server: 'Dein Bereich für Server, Instanzen und wiederverwendbare Snippets.',
   meeting: 'Der Arbeitsbereich für Besprechungen.',
-  backup: 'Der Bereich für Sicherungen. Die Einrichtung der Sicherungswerkzeuge gehört zu diesem Arbeitsbereich.',
+  system: 'Systemverwaltung: Daten und Sicherungen (Backup). Die Einrichtung der Sicherung gehört hierher.',
   video: 'Dein Video-Arbeitsbereich.',
   display: 'Der Display-Arbeitsbereich.',
   shop: 'Dein Shop mit den zugehörigen Websites.',

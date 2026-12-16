@@ -165,8 +165,7 @@ export const MODULES: ModuleDef[] = [
       { key: 'keys', label: 'SSH-Keys', icon: ServerCog, path: 'keys', perm: 'sshkeys' },
     ],
   },
-  // nur Administration (Entscheid 15.12.2026)
-  { key: 'backup', label: 'Backup', heading: 'Backup', icon: Archive, group: 2, adminOnly: true, items: [dash, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
+  // Bereich „Backup“ aufgelöst (16.12.2026): eine Seite „Backup“ (Kennzahlen und Sicherungen) unter System
   {
     key: 'video',
     label: 'Video',
@@ -207,11 +206,11 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration – vorerst nur „Daten“
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business' };
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system' };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */

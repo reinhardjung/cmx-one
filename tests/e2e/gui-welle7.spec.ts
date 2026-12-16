@@ -119,7 +119,7 @@ test('G08 Display: Kennzahlen, offline meldet sich, Gerätedaten, Bildschirm ein
 
 test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen (nur Administration)', async ({ page }) => {
   mockOnly(); // Testserver ohne Sicherungsdienst; der Ablauf mit echtem Kopia ist im Servertest abgedeckt
-  await boot(page, 'backup?module=backup');
+  await boot(page, 'backup?module=system');
   await page.getByTestId('backup-open-settings').click();
   const box = page.getByTestId('settings-dialog').getByTestId('backup-settings');
   await box.getByTestId('backup-endpoint').fill('https://s3.example.ch');

@@ -129,7 +129,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
     health: 'ok',
     headline: 'Gesichert vor 7 h',
     figure: '7 h', caption: 'seit der letzten Sicherung',
-    route: 'backup?module=backup',
+    route: 'backup?module=system',
     detail: true,
     facts: [
       { label: 'Letzte Sicherung', value: ago(7).replace(/\.\d{4},/, ''), health: 'ok' },
