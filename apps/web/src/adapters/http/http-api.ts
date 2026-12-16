@@ -55,8 +55,21 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     }
     if (res.status === 204) return undefined as T;
     const data = (await res.json().catch(() => null)) as { code?: ApiErrorCode; message?: string; fieldErrors?: { field: string; message: string }[] } | null;
-    if (!res.ok) throw errorFrom(res.status, data);
+    if (!res.ok) {
+      const err = errorFrom(res.status, data);
+      if (err.code === 'unauthenticated' && path !== '/session' && path !== '/session/logout') sessionExpired();
+      throw err;
+    }
     return data as T;
+  }
+
+  /** Sitzung abgelaufen (16.12.2026): einmal zur Anmeldung weiterleiten, danach zurück an dieselbe Stelle.
+   *  Vorher blieb nur „Sitzung abgelaufen“ mit „Erneut versuchen“ stehen – ohne Weg zur Anmeldung. */
+  let redirecting = false;
+  function sessionExpired() {
+    if (redirecting || opts.fetch) return; // in Tests mit eigenem fetch nicht umleiten
+    redirecting = true;
+    navigate(`${opts.baseUrl ?? ''}/auth/login${typeof location !== 'undefined' && location.hash ? `?returnTo=${encodeURIComponent(location.hash)}` : ''}`);
   }
 
   /** Upload als Rohdaten-Stream: im Browser per XHR (Fortschritt + Abbruch), sonst per fetch. */
@@ -152,7 +165,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
         return new Promise(() => {});
       },
       logout: async () => {
-        const r = await call<{ redirect?: string | null } | undefined>('POST', '/session/logout');
+        // Abgelaufene Sitzung: Abmelden scheitert am Server, trotzdem zur Anmeldung (sonst tut der Knopf nichts)
+        const r = await call<{ redirect?: string | null } | undefined>('POST', '/session/logout').catch(() => undefined);
         // Zentrale Abmeldung bei Pocket ID, falls angeboten; sonst zurück zur Anmeldung.
         // Danach nicht weiterlaufen: eine weitere Navigation der App würde die Abmeldung bei Pocket ID abbrechen.
         navigate(r?.redirect ?? `${opts.baseUrl ?? ''}/`);
