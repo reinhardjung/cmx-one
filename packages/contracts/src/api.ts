@@ -499,7 +499,8 @@ export interface CmxApi {
     edit(id: Id, text: string): Promise<RecordComment>;
     remove(id: Id): Promise<void>;
   };
-  search(q: string): Promise<SearchHit[]>;
+  /** `entity`: nur in diesem Modul suchen („nur hier suchen“, 16.12.2026) */
+  search(q: string, entity?: SearchHit['entity']): Promise<SearchHit[]>;
   audit(entity?: string, entityId?: Id): Promise<AuditEntry[]>;
   /** Altversion CMX Files: Ordner je Bereich mit Unterordnern; Löschen nur leer. */
   folders: {

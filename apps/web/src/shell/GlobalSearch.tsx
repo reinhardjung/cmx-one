@@ -15,6 +15,10 @@ const POLL_MS = 1500;
 const COMMAND_RE = /^(bitte|erstell|leg|lege|schreib|mach|starte?|erfass|füg|füge|trag|ändere?|änder|setz|send|schick|plane?|buch|zeig|such|finde?|wie|was|welche[rsmn]?|wer|wo|wann|warum|gib|hol|neue[rsn]?|neu)\b/i;
 const looksLikeCommand = (t: string) => COMMAND_RE.test(t.trim()) || t.trim().split(/\s+/).length >= 5 || t.includes('?');
 
+/** Gruppentitel in der Mehrzahl (Treffer liefern die Einzahl, z. B. „Kontakt“) */
+const PLURAL: Record<string, string> = { Kontakt: 'Kontakte', Beleg: 'Belege', Projekt: 'Projekte', Aufgabe: 'Aufgaben', Ticket: 'Tickets', Datei: 'Dateien', Instanz: 'Instanzen', Zugangsdaten: 'Zugangsdaten', Snippet: 'Snippets', 'SSH-Key': 'SSH-Keys' };
+const plural = (l: string) => PLURAL[l] ?? l;
+
 type Row = { kind: 'ai' } | { kind: 'hit'; hit: SearchHit };
 
 /**
@@ -28,6 +32,8 @@ export function GlobalSearch() {
   const id = useId();
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
+  // „nur hier suchen“ (16.12.2026): Suche auf ein Modul eingegrenzt; ✕ oder leeres Feld hebt es auf
+  const [only, setOnly] = useState<{ entity: SearchHit['entity']; label: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(0);
@@ -66,12 +72,13 @@ export function GlobalSearch() {
   useEffect(() => {
     if (q.trim().length < 2) {
       setHits([]);
+      if (!q.trim()) setOnly(null);
       return;
     }
     let alive = true;
     setBusy(true);
     const t = setTimeout(() => {
-      api.search(q).then(
+      api.search(q, only?.entity).then(
         (h) => alive && (setHits(h), setErr(''), setActive(0), setBusy(false)),
         (e) => alive && (setErr(errorMessage(e)), setBusy(false)),
       );
@@ -80,7 +87,7 @@ export function GlobalSearch() {
       alive = false;
       clearTimeout(t);
     };
-  }, [q, api]);
+  }, [q, api, only]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -167,13 +174,17 @@ export function GlobalSearch() {
   const term = q.trim();
   const showAi = aiReady && term.length >= 2;
   const aiFirst = showAi && looksLikeCommand(term);
-  const rows: Row[] = [...(aiFirst ? [{ kind: 'ai' } as Row] : []), ...hits.map((hit) => ({ kind: 'hit', hit }) as Row), ...(showAi && !aiFirst ? [{ kind: 'ai' } as Row] : [])];
+  // Treffer nach Modul gruppiert (Reihenfolge des ersten Auftretens), damit sofort klar ist, woher sie kommen
+  const order = [...new Set(hits.map((h) => h.entity))];
+  const grouped = order.flatMap((e) => hits.filter((h) => h.entity === e));
+  const rows: Row[] = [...(aiFirst ? [{ kind: 'ai' } as Row] : []), ...grouped.map((hit) => ({ kind: 'hit', hit }) as Row), ...(showAi && !aiFirst ? [{ kind: 'ai' } as Row] : [])];
 
   const go = (h: SearchHit) => {
     navigate(h.href);
     setOpen(false);
     setMobileOpen(false);
     setQ('');
+    setOnly(null);
   };
   const pick = (r: Row | undefined) => (r ? (r.kind === 'ai' ? ask(term) : go(r.hit)) : undefined);
 
@@ -250,10 +261,39 @@ export function GlobalSearch() {
               {err}
             </li>
           ) : null}
-          {rows.map((r, i) =>
-            r.kind === 'ai' ? (
-              aiRow(i)
-            ) : (
+          {only ? (
+            <li role="presentation" className="flex items-center gap-2 px-3 pt-1.5 pb-1 text-xs text-[var(--muted)]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--cmx-icon-tile)] px-2 py-0.5 text-[var(--accent)]" data-testid="search-scope">
+                nur {only.label}
+                <button type="button" aria-label="Wieder in allen Modulen suchen" onMouseDown={(e) => e.preventDefault()} onClick={() => setOnly(null)} data-testid="search-scope-clear">
+                  <X size={12} aria-hidden />
+                </button>
+              </span>
+            </li>
+          ) : null}
+          {rows.map((r, i) => {
+            if (r.kind === 'ai') return aiRow(i);
+            const prev = rows[i - 1];
+            const first = !prev || prev.kind !== 'hit' || prev.hit.entity !== r.hit.entity;
+            const groupHead =
+              first && !only ? (
+                <li key={`g-${r.hit.entity}`} role="presentation" className="flex items-center justify-between gap-2 px-3 pt-2 pb-0.5 text-xs text-[var(--muted)]" data-testid="search-group">
+                  <span>{plural(r.hit.subtitle)}</span>
+                  {order.length > 1 ? (
+                    <button
+                      type="button"
+                      className="text-[var(--accent)] hover:underline"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setOnly({ entity: r.hit.entity, label: plural(r.hit.subtitle) })}
+                      data-testid={`search-only-${r.hit.entity}`}
+                    >
+                      nur hier suchen
+                    </button>
+                  ) : null}
+                </li>
+              ) : null;
+            return [
+              groupHead,
               <li
                 key={`${r.hit.entity}-${r.hit.id}`}
                 id={`${id}-h${i}`}
@@ -265,10 +305,9 @@ export function GlobalSearch() {
                 onClick={() => go(r.hit)}
               >
                 <span className="truncate text-sm font-medium min-w-0">{r.hit.title}</span>
-                <span className="text-xs text-[var(--muted)] shrink-0">{r.hit.subtitle}</span>
-              </li>
-            ),
-          )}
+              </li>,
+            ];
+          })}
           {!err && busy && !hits.length ? <li className="px-3 py-2 text-sm text-[var(--muted)]">Suche …</li> : null}
           {!err && !busy && !hits.length ? <li className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer für „{q}“</li> : null}
         </ul>

@@ -3358,7 +3358,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         });
       },
     },
-    async search(q) {
+    async search(q, only) {
       await gate(null, 'read');
       const s = norm(q.trim());
       if (s.length < 2) return [];
@@ -3367,6 +3367,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       for (const e of entityRegistry) {
         if (!can(u, `${e.module}.read`)) continue;
         if (e.entity === 'handover' || e.entity === 'device' || e.entity === 'transaction' || e.entity === 'bankaccount') continue;
+        if (only && e.entity !== only) continue;
         for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) {
           if (r.deletedAt || !e.may(r, 'read')) continue;
           if (e.searchKeys.some((k) => e.text(r, k).includes(s))) {

@@ -203,3 +203,18 @@ test('Dateisuche (16.12.2026): Symbol „Auch im Inhalt suchen“ schaltet auf r
   await page.reload();
   await expect(page.getByTestId('files-search-content')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('Globale Suche (16.12.2026): Treffer nach Modul gruppiert, „nur hier suchen“ grenzt ein, ✕ hebt es auf', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('global-search').fill('Berg');
+  const groups = page.getByTestId('search-group');
+  await expect(groups.first()).toBeVisible();
+  expect(await groups.count()).toBeGreaterThan(1);
+  await page.getByTestId('search-only-contact').click();
+  await expect(page.getByTestId('search-scope')).toContainText('nur Kontakte');
+  await expect(groups).toHaveCount(0);
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await page.getByTestId('search-scope-clear').click();
+  await expect(page.getByTestId('search-scope')).toHaveCount(0);
+  await expect(groups.first()).toBeVisible();
+});

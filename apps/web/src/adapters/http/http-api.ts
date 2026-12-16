@@ -391,7 +391,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       edit: (id, text) => call('PATCH', `/comments/${id}`, { text }),
       remove: async (id) => void (await call('DELETE', `/comments/${id}`)),
     },
-    search: (q) => call('GET', `/search?q=${encodeURIComponent(q)}`),
+    search: (q, entity) => call('GET', `/search?q=${encodeURIComponent(q)}${entity ? `&entity=${encodeURIComponent(entity)}` : ''}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
     trash: { list: () => call('GET', '/trash'), restore: (e, id) => call('POST', `/trash/${e}/${id}/restore`), purge: (e, id) => call('DELETE', `/trash/${e}/${id}`), empty: () => call('DELETE', '/trash') },
     folders: {

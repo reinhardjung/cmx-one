@@ -467,9 +467,12 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const actor = actorOf(req);
     const term = (req.query.get('q') ?? '').trim().slice(0, 100);
     if (term.length < 2) return [];
+    // „nur hier suchen“ (16.12.2026): optional ein Modul; unbekannte Werte → keine Treffer
+    const only = req.query.get('entity');
+    if (only && !SEARCHABLE.includes(only)) return [];
     const like = `%${term.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
     const hits: SearchHit[] = [];
-    for (const name of SEARCHABLE) {
+    for (const name of only ? [only] : SEARCHABLE) {
       const def = byEntity.get(name)!;
       if (!can(actor.user, `${def.module}.read` as never)) continue;
       const exprs = listExpressions(def as never);
