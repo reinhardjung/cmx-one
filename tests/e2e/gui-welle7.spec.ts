@@ -177,17 +177,21 @@ test('Artikel (16.12.2026): Kategorien je Art, Abrechnung statt Typen, Marke nur
   await expect(page.getByTestId('article-editor')).toBeVisible();
   await expect(page.getByText('Typen', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Marke', { exact: true })).toBeVisible();
+  // gezielt suchen (lange Listen zeigen nicht alle Einträge auf einmal)
   const cats = page.getByTestId('field-article-categories').getByRole('combobox');
-  await cats.click();
-  await expect(page.getByRole('option', { name: 'Hardware', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Beratung', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  const offered = async (label: string) => {
+    await cats.fill(label);
+    const n = await page.getByRole('option', { name: label, exact: true }).count();
+    await cats.fill('');
+    await page.keyboard.press('Escape');
+    return n;
+  };
+  await expect.poll(() => offered('Hardware')).toBe(1);
+  expect(await offered('Beratung')).toBe(0);
   await page.getByRole('radio', { name: 'Dienstleistung' }).check({ force: true });
   await expect(page.getByText('Marke', { exact: true })).toHaveCount(0);
-  await cats.click();
-  await expect(page.getByRole('option', { name: 'Beratung', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Hardware', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect.poll(() => offered('Beratung')).toBe(1);
+  expect(await offered('Hardware')).toBe(0);
   await expect(page.getByTestId('field-article-billing-unit')).toHaveCount(0);
   await selectOption(page, 'field-article-billing', 'Abo');
   await expect(page.getByTestId('field-article-billing-unit')).toContainText('Monat');
