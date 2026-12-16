@@ -26,7 +26,15 @@ jobs:
           path: ~/.npm
           key: npm-${{ hashFiles('package-lock.json') }}
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - run: npm run typecheck
+      # Fehler zusätzlich als Anmerkungen ausgeben (öffentlich lesbar, auch ohne Anmeldung)
+      - name: Typprüfung
+        shell: bash
+        run: |
+          set +e
+          npm run typecheck 2>&1 | tee /tmp/tsc.txt
+          ec=${PIPESTATUS[0]}
+          grep -E "error TS" /tmp/tsc.txt | head -30 | sed 's/^/::error::/'
+          exit $ec
       - run: npm run check:contracts
       - run: npm test
 

@@ -14,7 +14,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 60_000,
-  reporter: [['list']],
+  reporter: process.env.GITHUB_ACTIONS ? [['list'], ['github']] : [['list']],
   expect: { timeout: 10_000 },
   use: {
     baseURL: 'http://localhost:5174',

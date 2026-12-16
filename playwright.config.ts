@@ -12,7 +12,8 @@ export default defineConfig({
   workers: 4,
   retries: 0,
   timeout: 60_000,
-  reporter: [['list']],
+  // in CI zusätzlich als GitHub-Anmerkungen (öffentlich lesbar, auch ohne Anmeldung)
+  reporter: process.env.GITHUB_ACTIONS ? [['list'], ['github']] : [['list']],
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
   expect: { timeout: 10_000, toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled' } },
   use: {
