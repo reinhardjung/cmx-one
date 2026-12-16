@@ -565,7 +565,8 @@ function useTaskData(reloadKey: unknown) {
 function TaskFilterBar({ projects, filters, setFilters }: { projects: Project[]; filters: TaskFilters; setFilters: (f: TaskFilters) => void }) {
   const { session } = useApp();
   return (
-    <div className="flex flex-wrap items-center gap-3 mb-4" role="group" aria-label="Filter">
+    // im Seitenkopf links neben dem Schloss (16.12.2026), keine eigene Zeile
+    <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Filter">
       <OnlyMine value={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} />
       <SelectField searchable aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
     </div>
@@ -1052,9 +1053,8 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-calendar">
-      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} actions={<OverviewLockButton />} />
+      <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} actions={<><TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} /><OverviewLockButton /></>} />
       {overview.view}
-      <TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
           <IconButton icon={ChevronLeft} label="Zurück" onPress={() => shift(-1)} size="sm" />
