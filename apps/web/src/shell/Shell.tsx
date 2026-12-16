@@ -635,7 +635,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {session.user.role === 'admin' ? <FooterServices /> : null}
             <VersionInfo admin={session.user.role === 'admin'} />
             {/* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */}
-            <a href="https://gitlab.com/cmx-one/base" target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-[var(--muted)] hover:underline whitespace-nowrap" data-testid="app-source">
+            <a href="https://github.com/reinhardjung/cmx-one" target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-[var(--muted)] hover:underline whitespace-nowrap" data-testid="app-source">
               Quellcode (AGPL)
             </a>
           </div>
