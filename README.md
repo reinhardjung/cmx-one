@@ -1,12 +1,27 @@
-# CMX One Next
+# CMX One
 
-Neuaufbau von CMX One: Kontakte, Artikel, Belege, Zahlungen, Projekte/Aufgaben/Tickets, Dateien/Tresor, Server/Instanzen
-und Portal in einer Anwendung – React 19 + HeroUI 3 im Browser, Node.js + PostgreSQL 16 auf dem Server, Anmeldung über
-Pocket ID. Ziel ist der Funktionsumfang der Altversion (`/Volumes/Daten/VPS/cmx-one`); der Abgleich Punkt für Punkt
-steht in [`docs/ALT-NEU-ABGLEICH.md`](docs/ALT-NEU-ABGLEICH.md).
+**Die Business-Plattform auf dem eigenen Server.** Kontakte, Artikel, Belege und Zahlungen, Projekte, Aufgaben und
+Tickets, Dateien und Tresor, Kalender, Videokonferenzen, E-Mail, Server und Websites – in einer Anwendung, auf deinem
+eigenen Server, mit deinen Daten. Freie Software unter der AGPL-3.0.
 
-**Stand 04.12.2026:** Fachmodule vollständig mit Backend; Integrationen weitgehend umgesetzt (siehe unten). Lokal im
-Probebetrieb unter https://one.cmx.local (OrbStack). Kein produktives Deployment ohne Freigabe.
+## Installation
+
+Auf einem frischen Ubuntu- oder Debian-Server (als root):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
+```
+
+Der Installer fragt nach Domain und Administrator, richtet Docker, HTTPS, Anmeldung (Pocket ID) und tägliche
+Sicherung ein. Betrieb, Updates und Wiederherstellung: [`deploy/README.md`](deploy/README.md).
+
+## Technik
+
+React 19 + HeroUI 3 im Browser, Node.js + PostgreSQL 16 auf dem Server, Anmeldung über Pocket ID (OIDC).
+Tests und Releases laufen über GitHub Actions; jede Version `vX.Y.Z` wird getestet, als Abbild in
+`ghcr.io/reinhardjung/cmx-one` veröffentlicht und kann mit `deploy/cmx.sh update X.Y.Z` eingespielt werden.
+
+Die folgenden Abschnitte richten sich an Entwicklerinnen und Entwickler.
 
 ## Funktionsstand
 
