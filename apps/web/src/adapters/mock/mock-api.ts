@@ -270,7 +270,7 @@ import { MockDb, type Collections, type DbState, type MockAddressBook } from './
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
-import { USER_ADMIN, users } from '@cmx/fixtures';
+import { HOSTING_READY_SERVERS, USER_ADMIN, users } from '@cmx/fixtures';
 
 /** Vollständige Länderauswahl aller Fachbereiche (ältere gespeicherte Mockdaten ohne Auswahl → Anfangsauswahl). */
 const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', string[]>> | undefined) => ({
@@ -577,7 +577,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     }
     db.persist();
   };
-  const hostingState = () => (db.state.hosting ??= { servers: {}, runs: [], removals: {} });
+  const hostingState = () =>
+    (db.state.hosting ??= {
+      servers: Object.fromEntries(HOSTING_READY_SERVERS.map((h) => [h.id, { state: 'ready' as const, ipv6: '', os: h.os, version: h.version, capabilities: [...h.capabilities], keysOk: true }])),
+      runs: [],
+      removals: {},
+    });
   const hostingRunOut = (r: NonNullable<DbState['hosting']>['runs'][number]): HostingRun => ({ id: r.id, kind: r.kind, target: r.target, state: r.state, steps: r.steps, error: r.error, startedAt: r.startedAt, finishedAt: r.finishedAt });
   /** simulierter Fortschritt: je Abruf ein Schritt (läuft → ok) */
   const advanceRun = <R extends NonNullable<DbState['hosting']>['runs'][number]>(r: R | undefined): R | undefined => {

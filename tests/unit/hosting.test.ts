@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { hostingDomain, isIpv4, isIpv6, parsePublicKeys, prepareIssues } from '@cmx/contracts';
+import { parseLines, parseState } from '../../apps/server/src/routes/hosting';
+// @ts-expect-error – Plugin-Modul ohne Typen
+import { jobScript, keysScript, parsePoll, pollScript, uploadScript, validateJob, validateKeys, validatePoll, validateUpload } from '../../deploy/termix-plugin/backend.mjs';
+
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl inhaber@mac';
+const base = { installation: 'x', host_id: 1, fingerprint: null };
+const syntax = (script: string) => execFileSync('bash', ['-n', '-c', script]);
+
+describe('Hosting – Eingaben', () => {
+  it('Name „Domain · Typ“, IPv4 Pflicht, IPv6 optional, Schlüssel je Zeile, Kennwort nur bei Erstanmeldung', () => {
+    expect(hostingDomain('kunde.ch · Hosting')).toBe('kunde.ch');
+    expect(hostingDomain('Web 1')).toBeNull();
+    expect(isIpv4('203.0.113.10')).toBe(true);
+    expect(isIpv4('203.0.113.256')).toBe(false);
+    for (const ok of ['2001:db8::10', '::1', 'fe80::1:2:3:4', '2001:0db8:0000:0000:0000:0000:0000:0001']) expect(isIpv6(ok)).toBe(true);
+    for (const bad of ['2001:db8:::1', '1:2:3:4:5:6:7:8:9', '12345::', 'abc', '1.2.3.4']) expect(isIpv6(bad)).toBe(false);
+    expect(parsePublicKeys(`${KEY}\n\n${KEY}\nssh-rsa kaputt`)).toEqual({ keys: [KEY], errors: ['Zeile 4: kein gültiger öffentlicher SSH-Schlüssel.'] });
+    expect(parsePublicKeys('-----BEGIN OPENSSH PRIVATE KEY-----').errors).toHaveLength(1);
+    const server = { name: 'kunde.ch · Hosting', ipAddress: '203.0.113.10' };
+    expect(prepareIssues(server, { username: 'root', password: 'x', publicKeys: KEY }, true)).toEqual([]);
+    expect(prepareIssues(server, { username: 'root', publicKeys: '' }, false)).toEqual([]);
+    expect(prepareIssues(server, { username: 'root', publicKeys: KEY }, true).map((e) => e.field)).toEqual(['password']);
+    expect(prepareIssues({ name: 'Web 1', ipAddress: '' }, { username: 'Root!', password: 'x', publicKeys: '', ipv6: 'x' }, true).map((e) => e.field)).toEqual(['name', 'ipAddress', 'ipv6', 'username', 'publicKeys']);
+  });
+});
+
+describe('Hosting – Fortschritt und state.json', () => {
+  it('liest JSON-Zeilen und Ergebnis, ignoriert Fremdes', () => {
+    const out = ['Reading package lists...', '{"step":"os","state":"running","msg":"Betriebssystem prüfen"}', '{"step":"os","state":"ok","msg":"Ubuntu 24.04"}', '{"step":"x;rm","state":"ok"}', '{"ok":true,"domain":"kunde.ch"}', '{kaputt'].join('\n');
+    expect(parseLines(out)).toEqual({ steps: [{ step: 'os', state: 'running', msg: 'Betriebssystem prüfen' }, { step: 'os', state: 'ok', msg: 'Ubuntu 24.04' }], result: { ok: true, domain: 'kunde.ch' } });
+    expect(parseState('{"bootstrap_version":"1.0.0","os":"ubuntu 24.04","capabilities":["astro","wordpress","Böse Sache"],"proxy":"running"}')).toEqual({ version: '1.0.0', os: 'ubuntu 24.04', capabilities: ['astro', 'wordpress'] });
+    expect(parseState('nicht json')).toBeNull();
+    expect(parseState('{"capabilities":[]}')).toBeNull();
+  });
+});
+
+describe('Hosting – Termix-Plugin', () => {
+  it('Erstanmeldung: Schlüssel geprüft, Kennwort nie im Befehl, gültiges Shell-Skript', () => {
+    const p = validateKeys({ ...base, username: 'root', password: 'Geheim!123', keys: [KEY] });
+    const s = keysScript(p) as string;
+    expect(s).not.toContain('Geheim');
+    expect(s).toContain('CMX_KEYS_OK');
+    expect(s).not.toContain('sudo -n');
+    expect(keysScript(validateKeys({ ...p, username: 'ubuntu' }))).toContain('sudo -n sh -c');
+    syntax(s);
+    for (const bad of [{ keys: ['ssh-ed25519 AAAA; rm -rf /'] }, { username: 'root;id' }, { password: '' }, { keys: [] }, { extra: 1 }]) expect(() => validateKeys({ ...p, ...bad })).toThrow();
+  });
+
+  it('Aufträge nur aus geprüften Werten; Entfernen nur mit confirm; Token nie als Argument', () => {
+    expect(() => validateUpload({ ...base, file: '../../etc/passwd', content: 'YQ==' })).toThrow();
+    syntax(uploadScript(validateUpload({ ...base, file: 'cmx-instance', content: Buffer.from('#!/bin/sh\n').toString('base64') })));
+    const boot = jobScript(validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['BESZEL_KEY=abc'] })) as string;
+    syntax(boot);
+    expect(boot).toContain('setsid');
+    expect(boot).toContain('CMX_JOB_RUNNING');
+    expect(() => validateJob({ ...base, action: 'bootstrap', name: "x'; rm -rf / #", hostname: 'kunde.ch' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['EVIL=1'] })).toThrow();
+    const create = jobScript(validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'blog.kunde.ch', aliases: ['www.blog.kunde.ch'], php: '8.3' })) as string;
+    syntax(create);
+    expect(create).toContain('/srv/cmx/bin/cmx-instance create wordpress');
+    expect(() => validateJob({ ...base, action: 'create', type: 'joomla', domain: 'kunde.ch' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch;id' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'remove', domain: 'kunde.ch' })).toThrow();
+    syntax(jobScript(validateJob({ ...base, action: 'remove', domain: 'kunde.ch', confirm: true })));
+    const token = 'T'.repeat(30);
+    const deploy = jobScript(validateJob({ ...base, action: 'deploy', domain: 'kunde.ch', artifact: 'https://git.example.ch/api/packages/org/generic/kunde/abc123/site.tar.zst', token })) as string;
+    syntax(deploy);
+    expect(deploy).toContain('--config "$a/curl.cfg"');
+    expect(deploy).not.toMatch(new RegExp(`curl[^\\n]*${token}`));
+    expect(() => validateJob({ ...base, action: 'deploy', domain: 'kunde.ch', artifact: 'http://evil/x.tar.zst', token })).toThrow();
+    expect(() => validateJob({ ...base, action: 'shell' })).toThrow();
+    for (const a of ['test', 'state', 'harden', 'status']) syntax(jobScript(validateJob({ ...base, action: a })));
+  });
+
+  it('Fortschritt abfragen: Zustand und neue Ausgabe ab Versatz', () => {
+    syntax(pollScript(validatePoll({ ...base, job: 'create-kunde_ch', offset: 10 })));
+    expect(() => validatePoll({ ...base, job: '../x', offset: 0 })).toThrow();
+    expect(parsePoll('@@STATE running\n{"a":1}\n', 5)).toEqual({ state: 'running', exit_code: null, output: '{"a":1}\n', offset: 13 });
+    expect(parsePoll('@@STATE done 1\n', 0)).toMatchObject({ state: 'done', exit_code: 1 });
+    expect(parsePoll('Müll', 0)).toBeNull();
+  });
+});
+
+describe('Hosting – Skripte', () => {
+  it('Syntax aller Skripte in deploy/hosting', () => {
+    const dir = resolve(__dirname, '../../deploy/hosting');
+    for (const f of readdirSync(dir)) execFileSync('bash', ['-n', resolve(dir, f)]);
+  });
+});

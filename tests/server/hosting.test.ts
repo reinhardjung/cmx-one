@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import type { TermixConfig } from '../../apps/server/src/termix/client';
+import { hostingHooks } from '../../apps/server/src/routes/hosting';
+import { objectPath } from '../../apps/server/src/routes/files';
+import { startFakeTermix, type FakeTermix } from './fake-termix';
+import { Client, startServer } from './helpers';
+
+/**
+ * Hosting-Server (16.12.2026): Erstanmeldung mit Kennwort (nie gespeichert), Host-Schlüssel bestätigen, Bootstrap mit
+ * Live-Schritten, Aussperr-Schutz vor der Härtung, state.json → „Bereit“, Setup-Protokoll; Instanz anlegen/entfernen.
+ */
+const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
+const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
+const USER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl inhaber@mac';
+hostingHooks.pollMs = 5;
+hostingHooks.dir = resolve(__dirname, '../../deploy/hosting');
+
+let fake: FakeTermix | null = null;
+afterEach(async () => {
+  await fake?.close();
+  fake = null;
+});
+const fp = (hex: string) => 'SHA256:' + createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64').replace(/=+$/, '');
+const line = (step: string, state: string, msg: string) => JSON.stringify({ step, state, msg });
+const STATE = JSON.stringify({ bootstrap_version: '1.0.0', os: 'ubuntu 24.04', capabilities: ['astro', 'wordpress'], proxy: 'running', runtime: { engine: 'docker', version: '27' }, instances: [] });
+
+/** simulierter VPS: antwortet auf die festen Abläufe des Plugins */
+function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCode?: number } = {}) {
+  const commands: string[] = [];
+  let polls = 0;
+  const output = opts.jobOutput ?? [line('os', 'running', 'Betriebssystem prüfen'), line('os', 'ok', 'Ubuntu 24.04'), line('docker', 'ok', 'Docker 27 mit Compose'), line('done', 'ok', 'Fertig')];
+  f.execHandler.fn = (cmd) => {
+    commands.push(cmd);
+    if (cmd.includes('CMX_KEYS_OK')) return { stdout: 'CMX_KEYS_OK\n', code: 0 };
+    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
+    if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
+    if (cmd.includes('@@STATE')) {
+      polls++;
+      const half = Math.ceil(output.length / 2);
+      if (polls === 1) return { stdout: '@@STATE running\n' + output.slice(0, half).join('\n') + '\n', code: 0 };
+      return { stdout: `@@STATE done ${opts.jobCode ?? 0}\n` + output.slice(half).join('\n') + '\n', code: 0 };
+    }
+    if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
+    if (cmd.includes('CMX_SUDO_OK')) return opts.sudo === false ? { stdout: '', stderr: 'sudo: a password is required', code: 1 } : { stdout: 'CMX_SUDO_OK\n', code: 0 };
+    if (cmd.includes('--harden')) return { stdout: [line('ssh_harden', 'running', 'SSH härten'), line('ssh_harden', 'ok', 'Kennwort- und Root-Login abgeschaltet.'), line('done', 'ok', 'Fertig')].join('\n') + '\n', code: 0 };
+    if (cmd.includes('cat /srv/cmx/state.json')) return { stdout: STATE + '\n', code: 0 };
+    return { stdout: '', stderr: 'unerwartet', code: 99 };
+  };
+  return commands;
+}
+
+async function setup() {
+  fake = await startFakeTermix({ connector: CONNECTOR, installation: 'one.example.ch' });
+  const termix: TermixConfig = { url: fake.url, publicUrl: 'https://term.example.ch', username: CONNECTOR.username, password: CONNECTOR.password, userId: CONNECTOR.userId, shareRoleId: 7, installation: 'one.example.ch', credentialId: 5, publicKey: PUB };
+  const s = await startServer({ termix, hostingMonitor: ['BESZEL_KEY=ssh-ed25519 AAAAbeszel'] });
+  const c = new Client(s.url);
+  await c.login();
+  const api = c.api();
+  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '' } });
+  return { s, c, api, server, f: fake };
+}
+const until = async <T,>(load: () => Promise<T>, ok: (v: T) => boolean) => {
+  for (let i = 0; i < 400; i++) {
+    const v = await load();
+    if (ok(v)) return v;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('Zeitüberschreitung');
+};
+
+describe('Hosting-Server vorbereiten', () => {
+  it('Erstanmeldung, Host-Schlüssel bestätigen, Live-Schritte, Aussperr-Schutz, „Bereit“, Protokoll – Kennwort nirgends gespeichert', async () => {
+    const { s, api, server, f } = await setup();
+    const cmds = vps(f);
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: `${USER_KEY}\n\n`, ipv6: '2001:db8::10' };
+    // Eingaben prüfen
+    await expect(api.hosting.prepare(server.id, { ...input, publicKeys: 'kein schlüssel' })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.hosting.prepare(server.id, { ...input, password: '' })).rejects.toMatchObject({ code: 'validation' });
+    // 1. Fingerabdruck zur Bestätigung, nichts gestartet
+    const first = await api.hosting.prepare(server.id, input);
+    expect(first).toEqual({ state: 'confirm', fingerprint: fp(f.serverKey.hex) });
+    expect((await api.hosting.get(server.id)).run).toBeNull();
+    // falscher Fingerabdruck wird abgelehnt
+    await expect(api.hosting.prepare(server.id, { ...input, fingerprint: 'SHA256:' + 'A'.repeat(43) })).rejects.toBeTruthy();
+    // 2. bestätigt → Lauf startet
+    const started = await api.hosting.prepare(server.id, { ...input, fingerprint: first.state === 'confirm' ? first.fingerprint : '' });
+    expect(started.state).toBe('started');
+    const done = await until(() => api.hosting.get(server.id), (h) => h.run?.state !== 'running');
+    expect(done.run?.error).toBeNull();
+    expect(done).toMatchObject({ state: 'ready', capabilities: ['astro', 'wordpress'], os: 'ubuntu 24.04', bootstrapVersion: '1.0.0', ipv6: '2001:db8::10', fingerprint: fp(f.serverKey.hex) });
+    expect(done.run!.steps.map((x) => [x.step, x.state])).toEqual([
+      ['connect', 'ok'],
+      ['keys', 'ok'],
+      ['upload', 'ok'],
+      ['os', 'ok'],
+      ['docker', 'ok'],
+      ['done', 'ok'],
+      ['lockout_test', 'ok'],
+      ['ssh_harden', 'ok'],
+      ['state_read', 'ok'],
+    ]);
+    // Reihenfolge: Aussperr-Test vor der Härtung; Schlüssel (eigene + CMX) für root und cloudmeister
+    const iTest = cmds.findIndex((x) => x.includes('CMX_SUDO_OK'));
+    const iHarden = cmds.findIndex((x) => x.includes('--harden'));
+    expect(iTest).toBeGreaterThan(-1);
+    expect(iHarden).toBeGreaterThan(iTest);
+    const keysCmd = cmds.find((x) => x.includes('CMX_KEYS_OK'))!;
+    const keys = Buffer.from(/K=\$\(printf %s '\\''([A-Za-z0-9+/=]+)'\\''/.exec(keysCmd)?.[1] ?? /printf %s '([A-Za-z0-9+/=]+)'/.exec(keysCmd)![1]!, 'base64').toString();
+    expect(keys).toContain(USER_KEY);
+    expect(keys).toContain(PUB);
+    expect(keysCmd).toContain('cloudmeister');
+    // Agenten-Werte nur als Datei
+    expect(cmds.find((x) => x.includes('cmx-host-bootstrap.sh --name'))).toContain('monitor.env');
+    // Kennwort genau einmal an Termix, nie in der Datenbank oder im Protokoll
+    expect(f.loginPassword.seen).toEqual([f.loginPassword.value, f.loginPassword.value]);
+    const dump = JSON.stringify((await s.db.query("SELECT * FROM audit_log")).rows) + JSON.stringify((await s.db.query('SELECT * FROM hosting_run_step')).rows) + JSON.stringify((await s.db.query('SELECT * FROM hosting_run')).rows);
+    expect(dump).not.toContain(f.loginPassword.value);
+    expect(cmds.join('\n')).not.toContain(f.loginPassword.value);
+    // Server: cloudmeister, Setup-Protokoll in Dateien beim Server
+    expect((await api.servers.get(server.id)).sshUser).toBe('cloudmeister');
+    const file = (await s.db.query("SELECT f.name, f.storage_key FROM file f JOIN file_link l ON l.file_id = f.id AND l.entity_type = 'server' AND l.entity_id = $1", [server.id])).rows[0];
+    expect(file?.name).toMatch(/^Setup-Protokoll test\.example\.ch · Hosting/);
+    const text = await readFile(objectPath(s.config.storageDir, file.storage_key), 'utf8');
+    expect(text).toContain('[OK  ] ssh_harden');
+    expect(text).not.toContain(f.loginPassword.value);
+    // Auswahl im Modul Instanzen
+    expect(await api.hosting.readyServers('WordPress')).toEqual([{ id: server.id, name: 'test.example.ch · Hosting' }]);
+    expect(await api.hosting.readyServers('Shopware')).toEqual([]);
+
+    // zweiter Lauf ohne Kennwort (idempotent): keine neue Erstanmeldung
+    const again = await api.hosting.prepare(server.id, { username: 'root', publicKeys: '' });
+    expect(again.state).toBe('started');
+    await until(() => api.hosting.get(server.id), (h) => h.run?.state !== 'running');
+    expect(f.loginPassword.seen).toHaveLength(2);
+    expect((await api.hosting.get(server.id)).state).toBe('ready');
+  });
+
+  it('Aussperr-Schutz: ohne sudo als cloudmeister wird nicht gehärtet, Schritt rot, Status fehlgeschlagen', async () => {
+    const { api, server, f } = await setup();
+    const cmds = vps(f, { sudo: false });
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    const h = await until(() => api.hosting.get(server.id), (x) => x.run?.state !== 'running');
+    expect(h.state).toBe('failed');
+    expect(h.run!.steps.find((x) => x.step === 'lockout_test')?.state).toBe('fail');
+    expect(h.run!.steps.find((x) => x.step === 'ssh_harden')).toMatchObject({ state: 'fail', msg: expect.stringContaining('Kennwort-Login bleibt aktiv') });
+    expect(cmds.some((x) => x.includes('--harden'))).toBe(false);
+    expect(await api.hosting.readyServers('Astro')).toEqual([]);
+  });
+
+  it('falsches Kennwort: verständliche Meldung ohne Kennwort, nichts gestartet', async () => {
+    const { api, server, f } = await setup();
+    vps(f);
+    const input = { username: 'root', password: 'falsch-geheim-999', publicKeys: USER_KEY };
+    const c1 = await api.hosting.prepare(server.id, input);
+    expect(c1.state).toBe('confirm');
+    const err = await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) }).catch((e) => e);
+    expect(String(err?.message)).toContain('Anmeldung abgelehnt');
+    expect(String(err?.message)).not.toContain('falsch-geheim-999');
+    expect((await api.hosting.get(server.id)).run).toBeNull();
+  });
+
+  it('Instanz anlegen nur auf bereitem Server, Entfernen nur mit Domain und nicht über den KI-Zugang', async () => {
+    const { api, server, f } = await setup();
+    vps(f);
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    const inst = await api.instances.save({ data: { name: 'Kunde', status: 'unknown', serverId: server.id, domain: 'kunde.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    await expect(api.hosting.provision(inst.id)).rejects.toMatchObject({ code: 'validation' });
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready');
+    const cmds = vps(f, { jobOutput: [line('dns', 'ok', 'DNS zeigt auf diesen Server'), line('proxy', 'ok', 'HTTPS für kunde.example.ch'), JSON.stringify({ ok: true, domain: 'kunde.example.ch', type: 'astro' })] });
+    await api.hosting.provision(inst.id, { aliases: ['www.kunde.example.ch'] });
+    const h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    expect(h.run).toMatchObject({ kind: 'create', state: 'ok' });
+    expect(h.run!.steps.map((x) => x.step)).toEqual(['dns', 'proxy']);
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toContain("create astro '\\''kunde.example.ch'\\'' --aliases '\\''www.kunde.example.ch'\\''");
+    expect(await api.instances.get(inst.id)).toMatchObject({ status: 'active', url: 'https://kunde.example.ch', installPath: '/srv/cmx/astro/kunde.example.ch' });
+    // Entfernen: Domain zur Bestätigung
+    await expect(api.hosting.remove(inst.id, 'falsch.example.ch')).rejects.toMatchObject({ code: 'validation' });
+  });
+});

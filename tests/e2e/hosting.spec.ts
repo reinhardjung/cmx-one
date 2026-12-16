@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+import { BACKEND, boot, selectOption } from './helpers';
+
+/**
+ * Hosting-Server (Entscheid 16.12.2026): Server vorbereiten mit Erstanmeldung, Host-Schlüssel bestätigen und
+ * Live-Fortschritt (LED je Schritt); Instanzen nur auf Servern mit Status „Bereit“ und passendem Typ.
+ */
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl inhaber@mac';
+
+test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt bis „Bereit“', async ({ page }) => {
+  // Testserver ohne Termix: die Karte erscheint nur mit eingerichtetem CMX-Zugang
+  test.skip(BACKEND, 'Hosting braucht Termix');
+  test.slow();
+  await boot(page, 'servers/new?module=server');
+  await page.getByTestId('field-name').fill('test.example.ch · Hosting');
+  await page.getByLabel('Öffentliche IP').fill('203.0.113.10');
+  await page.getByTestId('editor-save').click();
+  await expect(page).toHaveURL(/#\/servers\/[0-9a-f-]+/);
+  const card = page.getByTestId('server-hosting');
+  await expect(card).toHaveAttribute('data-state', 'none');
+  await card.getByTestId('hosting-prepare').click();
+  const dlg = page.getByTestId('hosting-prepare-dialog');
+  await expect(dlg.getByTestId('hosting-username')).toHaveValue('root');
+  // Schlüssel werden geprüft, Kennwort ist Pflicht
+  await dlg.getByTestId('hosting-keys').fill('kein schlüssel');
+  await dlg.getByTestId('hosting-prepare-run').click();
+  await expect(dlg).toContainText('Zeile 1: kein gültiger öffentlicher SSH-Schlüssel.');
+  await expect(dlg).toContainText('Kennwort für die Erstanmeldung eingeben.');
+  await dlg.getByTestId('hosting-keys').fill(KEY);
+  await dlg.getByTestId('hosting-password').fill('Erst-Kennwort-123');
+  await dlg.getByTestId('hosting-ipv6').fill('2001:db8::10');
+  await dlg.getByTestId('hosting-prepare-run').click();
+  const confirm = page.getByTestId('hosting-confirm');
+  await expect(confirm.getByTestId('hosting-fingerprint')).toContainText('SHA256:');
+  await confirm.getByTestId('hosting-confirm-run').click();
+  await expect(page.getByText('Vorbereitung gestartet').last()).toBeVisible();
+  // Live: ein Schritt läuft (Spinner), danach alle grün
+  await expect(card.getByTestId('hosting-step-connect')).toHaveAttribute('data-state', 'ok');
+  await expect(card.locator('[data-state="running"]').first()).toBeVisible();
+  await expect(card).toHaveAttribute('data-state', 'ready', { timeout: 40_000 });
+  await expect(card.getByTestId('hosting-step-lockout_test')).toHaveAttribute('data-state', 'ok');
+  await expect(card.getByTestId('hosting-step-ssh_harden')).toHaveAttribute('data-state', 'ok');
+  await expect(card.getByTestId('hosting-capabilities')).toHaveText('astro, wordpress');
+  await expect(card).toContainText('Bereit');
+  await expect(card).toContainText('2001:db8::10');
+  // Kennwort taucht nirgends auf
+  await expect(page.locator('body')).not.toContainText('Erst-Kennwort-123');
+  // zweiter Lauf ohne Kennwort möglich
+  await card.getByTestId('hosting-prepare').click();
+  await expect(page.getByTestId('hosting-prepare-dialog')).toContainText('Leer lassen: CMX nutzt den bereits eingetragenen Schlüssel.');
+});
+
+test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit Live-Fortschritt, Entfernen mit Bestätigung', async ({ page }) => {
+  test.slow();
+  await boot(page, 'instances/new?module=server');
+  await page.getByTestId('field-name').fill('Blog Kunde');
+  await selectOption(page, 'field-application', 'WordPress');
+  // nur der vorbereitete Server „Bergwerk Apps“ steht zur Wahl
+  await page.getByTestId('field-server').getByRole('combobox').first().click();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('option', { name: 'Bergwerk Apps', exact: true })).toBeVisible();
+  await page.getByRole('option', { name: 'Bergwerk Apps', exact: true }).click();
+  await page.getByTestId('field-domain').fill('blog.kunde.example.ch');
+  await page.getByTestId('editor-save').click();
+  await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
+  if (BACKEND) return; // Testserver ohne Termix: Anlegen auf dem Server nur im Mock
+  const card = page.getByTestId('instance-hosting');
+  await card.getByTestId('instance-provision').click();
+  await expect(card.getByTestId('hosting-step-dns')).toBeVisible();
+  await expect(card.getByTestId('hosting-step-proxy')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  await expect(card.getByTestId('hosting-step-db')).toHaveAttribute('data-state', 'ok');
+  await card.getByTestId('instance-remove').click();
+  const dlg = page.getByTestId('instance-remove-dialog');
+  await expect(dlg.getByTestId('instance-remove-run')).toBeDisabled();
+  await dlg.getByTestId('instance-remove-confirm').fill('blog.kunde.example.ch');
+  await dlg.getByTestId('instance-remove-run').click();
+  await expect(card.getByTestId('hosting-step-backup')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+});

@@ -54,6 +54,8 @@ export interface FakeTermix {
   execEnv: Record<string, string>;
   /** CMX-Schlüssel beim Server eingetragen? */
   authorized: { value: boolean };
+  /** Hosting: Kennwort der Erstanmeldung (nur einmaliger Aufruf mit authType „password“) und gesehene Kennwörter */
+  loginPassword: { value: string; seen: string[] };
   /** 7.4: Antworten des „Servers“ steuern statt lokaler Shell (null = lokale Shell) */
   execHandler: { fn: ((command: string) => { stdout: string; stderr?: string; code: number } | null) | null };
   /** native Termix-Sitzung des Browser-Benutzers (lokale sh) öffnen */
@@ -77,6 +79,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
   const serverKey = { hex: 'ab'.repeat(51) };
   const execEnv: Record<string, string> = {};
   const authorized = { value: true };
+  const loginPassword = { value: 'Erst-Kennwort-123', seen: [] as string[] };
   const execHandler: FakeTermix['execHandler'] = { fn: null };
   const routes: { path: string; handlers: Handler[] }[] = [];
   let nextHost = 1;
@@ -122,7 +125,11 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
             if (!stored) hostKeys.set(host.id, serverKey.hex);
           }
         }
-        if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
+        if (host.authType === 'password') {
+          const pw = String((host as FakeHost & { password?: string }).password ?? '');
+          loginPassword.seen.push(pw);
+          if (pw !== loginPassword.value) throw new Error('All configured authentication methods failed');
+        } else if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
         const handled = execHandler.fn?.(command);
         if (handled) return { stdout: handled.stdout, stderr: handled.stderr ?? '', code: handled.code, truncated: false, timedOut: false };
         return new Promise((resolve) => {
@@ -250,6 +257,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     serverKey,
     execEnv,
     authorized,
+    loginPassword,
     execHandler,
     openSession(user, hostId) {
       const id = 'sess-' + randomBytes(4).toString('hex');
