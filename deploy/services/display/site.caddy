@@ -7,5 +7,16 @@
 	respond @register "Registrierung geschlossen" 403
 	# keine Werbe-Startseite: direkt in die Verwaltung (zusätzlich zu DISABLE_HOMEPAGE)
 	redir / /app 302
-	reverse_proxy screentinker:3001
+	# Automatische Anmeldung (16.12.2026, wie PatchMon): die Anmeldeseite #/login leitet direkt zu Pocket ID
+	# (/api/auth/oidc/pocketid/start). Keine Weiterleitung, wenn die Seite ein Ergebnis trägt (#/login?…: Sitzung
+	# oder sso_error), mit ?local=1 (lokales Formular) oder innert 30 s nach dem letzten Versuch (keine Schleife).
+	route {
+		@page not path /api/* /socket.io/* /player/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+		replace @page {
+			"</head>" `<script id="cmx-sso">(function(){var k="cmxSso",go=function(){if(location.hash!=="#/login"&&location.hash!=="#/login/"||/[?&]local=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("/api/auth/oidc/pocketid/start")};addEventListener("hashchange",go);["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});go()})()</script></head>`
+		}
+		reverse_proxy screentinker:3001 {
+			header_up Accept-Encoding identity
+		}
+	}
 }
