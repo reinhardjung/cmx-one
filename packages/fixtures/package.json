@@ -1,9 +1,10 @@
 {
   "name": "@cmx/fixtures",
   "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
-  "description": "Deterministische synthetische Testdaten (keine echten Personen) f\u00fcr Mock-Adapter, Entwicklungsdatenbank und Tests.",
+  "description": "Deterministische synthetische Testdaten (keine echten Personen) für Mock-Adapter, Entwicklungsdatenbank und Tests.",
   "exports": {
     ".": "./src/seed.ts",
     "./camt": "./src/camt.ts"

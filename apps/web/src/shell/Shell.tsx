@@ -634,6 +634,10 @@ export function Shell({ children }: { children: ReactNode }) {
             {/* Dienste-Symbole nur für die Administration; alle anderen sehen nur Papierkorb und Version (15.12.2026) */}
             {session.user.role === 'admin' ? <FooterServices /> : null}
             <VersionInfo admin={session.user.role === 'admin'} />
+            {/* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */}
+            <a href="https://gitlab.com/cmx-one/base" target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-[var(--muted)] hover:underline whitespace-nowrap" data-testid="app-source">
+              Quellcode (AGPL)
+            </a>
           </div>
         </footer>
       </div>
