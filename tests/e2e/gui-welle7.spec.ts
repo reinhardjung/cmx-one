@@ -164,6 +164,9 @@ test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagn
   await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
   await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
   await expect(page.getByTestId('newsletter-campaigns')).toContainText('Versendet');
+});
+// eigener Test: boot() übernimmt Rollen nur beim ersten Aufruf einer Browser-Sitzung
+test('Newsletter für Mitglieder gesperrt', async ({ page }) => {
   await boot(page, 'newsletter?module=business', { role: 'member' });
   await expect(page.getByTestId('state-forbidden')).toBeVisible();
 });

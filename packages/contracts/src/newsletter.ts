@@ -4,7 +4,6 @@
  * - Listmonk führt Listen, Einwilligung (Double-Opt-in), Abmeldungen, Bounces, Kampagnen und Versand.
  * Abmeldung und Sperre in Listmonk haben Vorrang: CMX meldet nie erneut an.
  */
-import type { Id } from './common';
 
 export type NewsletterSubscriptionStatus = 'unconfirmed' | 'confirmed' | 'unsubscribed';
 export type NewsletterSubscriberStatus = 'enabled' | 'disabled' | 'blocklisted';
