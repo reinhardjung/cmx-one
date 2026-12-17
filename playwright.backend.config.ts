@@ -10,6 +10,7 @@ process.env.CMX_E2E_BACKEND = '1';
 export default defineConfig({
   testDir: 'tests/e2e',
   testIgnore: ['visual.spec.ts'],
+  globalSetup: './tests/e2e/warmup.backend.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,
