@@ -1,4 +1,4 @@
-import { SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -357,17 +357,35 @@ export function InstanceEditor({ id }: { id: string }) {
   const [createKey] = useState(() => crypto.randomUUID());
   const [creatingSite, setCreatingSite] = useState(false);
   const back = () => navigate(href('instances', mod));
+  // Fehler der Website-Anlage am Feld (Name, Domain), damit klar ist, was fehlt (17.12.2026)
+  const [siteErrors, setSiteErrors] = useState<Record<string, string>>({});
   const createWebsite = async () => {
     const x = ed.draft;
     setCreatingSite(true);
+    setSiteErrors({});
+    // Server noch nicht bereit: kein Hindernis fürs Speichern, nur Hinweis (ausgeliefert wird erst nach „Server vorbereiten“)
+    const notReady = !!(readyServers && x.serverId && !readyServers.some((r) => r.id === x.serverId));
+    const readyHint = notReady ? 'Der gewählte Server ist noch nicht bereit – im Server-Editor „Server vorbereiten“.' : undefined;
     try {
       const w = await api.websites.create({ name: x.name, domain: x.domain, contactId: x.contactId, serverId: x.serverId, siteType }, createKey);
       if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
-      else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
+      else notify.success('Website angelegt', [w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : '', readyHint ?? ''].filter(Boolean).join(' ') || undefined);
       leaveGuard.markSaved();
       navigate(href(`instances/${w.instanceId}`, mod), { replace: true });
     } catch (e) {
-      notify.error('Website nicht angelegt', errorMessage(e));
+      const errs = isApiError(e) ? e.fieldErrors : [];
+      setSiteErrors(Object.fromEntries(errs.map((f) => [f.field, f.message])));
+      const reasons = errs.length ? errs.map((f) => f.message).join(' ') : errorMessage(e);
+      // Ohne Name lässt sich gar nichts speichern; sonst die Instanz trotzdem sichern und die Website später nachholen
+      if (!x.name.trim()) {
+        notify.error('Nicht gespeichert', [reasons, readyHint].filter(Boolean).join(' '));
+        return;
+      }
+      const saved = await ed.save();
+      if (saved) {
+        notify.warning('Instanz gespeichert, Website noch nicht angelegt', `${reasons} Im Instanz-Editor unter „Website“ nachholen.`);
+        navigate(href(`instances/${saved.id}`, mod), { replace: true });
+      }
     } finally {
       setCreatingSite(false);
     }
@@ -422,7 +440,7 @@ export function InstanceEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
         <div className="space-y-4">
           <SectionCard title="Instanz" icon={Boxes}>
-            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
               <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
               {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
@@ -438,7 +456,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 data-testid="field-application"
               />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} data-testid="field-domain" />
+              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
               <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
               <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
               <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
@@ -465,7 +483,7 @@ export function InstanceEditor({ id }: { id: string }) {
               </p>
             </SectionCard>
           ) : null}
-          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} instance={ed.record} onCreated={ed.reload} /> : null}
           {ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>

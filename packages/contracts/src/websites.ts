@@ -79,6 +79,8 @@ export interface WebsiteCreateInput {
   serverId: Id | null;
   domain: string;
   siteType: SiteType;
+  /** bestehende Instanz (Typ Astro, noch ohne Website) nachträglich zur Website machen (17.12.2026) */
+  instanceId?: Id | null;
 }
 
 export interface WebsiteEnvVar {
