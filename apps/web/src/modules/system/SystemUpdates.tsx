@@ -1,39 +1,44 @@
-import type { SystemUpdateOverview, SystemUpdateRelease, SystemUpdateRun } from '@cmx/contracts';
-import { Button, CircleArrowUp, Dialog, ErrorState, LoadingState, notify, PageHeader, RefreshCw, SectionCard, StatusChip, useFormat } from '@cmx/core';
-import { useEffect, useState } from 'react';
+import type { SystemServiceUpdate, SystemUpdateOverview, SystemUpdateRun } from '@cmx/contracts';
+import { Button, CircleArrowUp, Dialog, ErrorState, LoadingState, notify, PageHeader, RefreshCw, RotateCcw, SectionCard, StatusChip, useFormat } from '@cmx/core';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { href, navigate } from '../../app/router';
 import { KpiTiles } from '../shared/ModuleOverview';
 
 declare const __CMX_VERSION__: string;
 
 /**
- * System → Updates (Entscheid 17.12.2026, nur Administration): veröffentlichte Versionen von GitHub, Version wählen
- * (Spalte „Installieren“; Kachel „Neueste“ = Latest) und Update auslösen. Der Server führt `deploy/cmx.sh update`
- * aus: Sicherung, Umstellung, bei Fehlern zurück. Kein automatisches Ausrollen.
+ * System → Updates (Entscheid 17.12.2026, nur Administration): CMX One und alle Zusatzdienste.
+ * Übersicht: Kacheln (CMX One), laufender bzw. letzter Lauf, Liste aller Dienste → Klick öffnet die Seite des
+ * Dienstes mit seinen Versionen (Spalte „Installieren“). Kachel „Neueste“ = CMX One auf die neueste Version.
+ * Der Server sichert vorher, prüft danach, geht bei Absturz sofort zurück und überwacht eine Stunde (Fallback).
+ * Kein automatisches Ausrollen – jedes Update löst die Administration selbst aus.
  */
-const RUN_TEXT: Record<SystemUpdateRun['state'], string> = { requested: 'Wartet auf Server', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen', unclear: 'Ergebnis unklar' };
-const RUN_TONE = { requested: 'accent', running: 'accent', succeeded: 'success', failed: 'danger', unclear: 'warning' } as const;
+const RUN_TEXT: Record<SystemUpdateRun['state'], string> = { requested: 'Wartet auf Server', running: 'Läuft', succeeded: 'Erfolgreich', watching: 'Wird überwacht', failed: 'Fehlgeschlagen', unclear: 'Ergebnis unklar' };
+const RUN_TONE = { requested: 'accent', running: 'accent', succeeded: 'success', watching: 'warning', failed: 'danger', unclear: 'warning' } as const;
+const HEALTH = { healthy: ['Läuft', 'success'], starting: ['Startet', 'warning'], crashed: ['Abgestürzt', 'danger'], stopped: ['Gestoppt', 'danger'] } as const;
+const HIST_TEXT = { ok: 'erfolgreich', running: 'läuft', watching: 'wird überwacht', rolled_back: 'automatisch zurück', restored: 'zurückgesetzt' } as const;
 const active = (r: SystemUpdateRun | null | undefined) => r?.state === 'requested' || r?.state === 'running';
 
+const num = (v: string) => v.replace(/^v/, '').split('.').map(Number);
 function older(a: string, b: string): boolean {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
+  const pa = num(a);
+  const pb = num(b);
   for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
   return false;
 }
+const newest = (s: SystemServiceUpdate) => s.versions[0]?.version ?? null;
+const hasNewer = (s: SystemServiceUpdate) => !!s.installed && !!newest(s) && older(s.installed, newest(s)!);
 
-export function SystemUpdatesPage() {
+/** Übersicht laden und während eines Laufs alle 3 s nachfragen (die App startet beim CMX-Update kurz neu) */
+function useUpdates() {
   const { api } = useApp();
-  const fmt = useFormat();
-  const { value, setValue, status, error, reload } = useLoad<SystemUpdateOverview>(() => api.systemUpdates.overview(), [api]);
-  const [ask, setAsk] = useState<SystemUpdateRelease | null>(null);
-  const [busy, setBusy] = useState(false);
+  const load = useLoad<SystemUpdateOverview>(() => api.systemUpdates.overview(), [api]);
   const [offline, setOffline] = useState(false);
-
-  // Während des Updates alle 3 s nachfragen; startet die App neu, ist sie kurz nicht erreichbar
-  const running = active(value?.run);
+  const running = active(load.value?.run);
+  const { setValue } = load;
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => {
@@ -44,13 +49,26 @@ export function SystemUpdatesPage() {
     }, 3000);
     return () => clearInterval(t);
   }, [api, running, setValue]);
+  return { ...load, offline, running };
+}
 
-  const start = async (r: SystemUpdateRelease) => {
+type Ask = { target: 'cmx'; version: string } | { target: SystemServiceUpdate; version: string; restore?: false } | { target: SystemServiceUpdate; restore: true };
+const isRestore = (a: Ask | null): a is { target: SystemServiceUpdate; restore: true } => !!a && 'restore' in a && a.restore === true;
+
+export function SystemUpdatesPage({ id }: { id?: string }) {
+  const { api } = useApp();
+  const { value: v, setValue, status, error, reload, offline, running } = useUpdates();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const start = async (a: Ask) => {
     setBusy(true);
     try {
-      setValue(await api.systemUpdates.start(r.version));
+      if (a.target === 'cmx') setValue(await api.systemUpdates.start((a as { version: string }).version));
+      else if (isRestore(a)) setValue(await api.systemUpdates.startService(a.target.key, null, true));
+      else setValue(await api.systemUpdates.startService(a.target.key, (a as { version: string }).version));
       setAsk(null);
-      notify.success(`Update auf ${r.version} ausgelöst`, 'Der Server sichert zuerst und installiert dann die Version.');
+      notify.success('Update ausgelöst', 'Der Server sichert zuerst und führt den Auftrag dann aus.');
     } catch (e) {
       notify.error('Update nicht möglich', errorMessage(e));
     } finally {
@@ -58,15 +76,17 @@ export function SystemUpdatesPage() {
     }
   };
 
-  const v = value;
-  const canInstall = (r: SystemUpdateRelease) => !!v?.available && !active(v.run) && r.version !== v.installed;
-  const latest = v?.releases[0] ?? null;
-  const latestNewer = !!v && !!latest && older(v.installed, latest.version);
-  const loaded = String(__CMX_VERSION__);
+  const free = !!v?.available && !active(v.run);
+  const svc = id && id !== 'cmx' ? v?.services.find((s) => s.key === id) : undefined;
+  const back = () => navigate(href('system-updates', 'system'));
 
   return (
     <div data-testid="page-system-updates" className="space-y-4">
-      <PageHeader title="Updates" iconSlot={<DashboardSettingsButton rootId="system-updates" />} subtitle="Veröffentlichte Versionen von CMX One installieren – mit Sicherung vorher, bei Fehlern zurück." />
+      {!id ? (
+        <PageHeader title="Updates" iconSlot={<DashboardSettingsButton rootId="system-updates" />} subtitle="CMX One und Zusatzdienste aktualisieren – mit Sicherung vorher, Prüfung danach und Rückweg bei Fehlern." />
+      ) : (
+        <PageHeader title={id === 'cmx' ? 'CMX One' : (svc?.label ?? id)} onTitle={back} iconSlot={<DashboardSettingsButton rootId={`system-updates-${id}`} />} subtitle={id === 'cmx' ? 'Veröffentlichte Versionen von CMX One (GitHub).' : svc ? `Abbild ${svc.repo}` : undefined} />
+      )}
       {status === 'loading' ? <LoadingState rows={3} /> : null}
       {status === 'error' ? <ErrorState title="Updates nicht verfügbar" message={error} onRetry={reload} /> : null}
       {status === 'ready' && v ? (
@@ -77,131 +97,359 @@ export function SystemUpdatesPage() {
               <p className="mt-1 text-sm text-[var(--muted)]">{v.unavailableReason}</p>
             </div>
           ) : null}
-          <KpiTiles
-            scope="system-updates"
-            label="Updates"
-            testId="updates-summary"
-            items={[
-              { key: 'installed', label: 'Installiert', value: v.installed, hint: 'läuft auf diesem Server' },
-              {
-                key: 'latest',
-                label: 'Neueste',
-                value: v.latest ?? '–',
-                hint: !v.latest ? (v.releasesError ?? 'keine Versionen gefunden') : latestNewer ? (canInstall(latest!) ? 'Klicken, um sie zu installieren' : 'neuer als die installierte') : 'installiert – aktuell',
-                testId: 'updates-latest',
-                onPress: latest && latestNewer && canInstall(latest) ? () => setAsk(latest) : undefined,
-              },
-              {
-                key: 'last',
-                label: 'Letztes Update',
-                value: v.run ? RUN_TEXT[v.run.state] : 'keines',
-                hint: v.run ? `${v.run.from ? `${v.run.from} → ` : ''}${v.run.version}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : v.run.startedAt ? ` · seit ${fmt.dateTime(v.run.startedAt)}` : ''}` : 'über CMX One',
-              },
-            ]}
-          />
-
-          {v.run ? (
-            <SectionCard title={`Update auf ${v.run.version}`} icon={CircleArrowUp}>
-              <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="updates-run">
-                <StatusChip tone={RUN_TONE[v.run.state]}>{RUN_TEXT[v.run.state]}</StatusChip>
-                <span className="text-[var(--muted)]">
-                  {v.run.from ? `von ${v.run.from}` : ''}
-                  {v.run.startedAt ? ` · gestartet ${fmt.dateTime(v.run.startedAt)}` : ''}
-                  {v.run.finishedAt ? ` · beendet ${fmt.dateTime(v.run.finishedAt)}` : ''}
-                </span>
-                {offline && running ? <span className="text-[var(--muted)]">CMX One startet neu …</span> : null}
-                {v.installed !== loaded && !running ? (
-                  <Button size="sm" icon={RefreshCw} onPress={() => window.location.reload()} data-testid="updates-reload">
-                    Seite neu laden ({v.installed})
-                  </Button>
-                ) : null}
-              </div>
-              {v.run.state === 'requested' ? <p className="mt-3 text-sm text-[var(--muted)]">Der Update-Dienst des Servers übernimmt den Auftrag in wenigen Sekunden. Die Sicherung vorher dauert einige Minuten.</p> : null}
-              {v.run.log ? (
-                <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-[var(--surface-2,var(--hover))] p-3 text-xs leading-relaxed whitespace-pre-wrap" data-testid="updates-log">
-                  {v.run.log}
-                </pre>
-              ) : null}
-            </SectionCard>
-          ) : null}
-
-          {v.releasesError && v.releases.length ? <p className="text-sm text-[var(--muted)]">{v.releasesError}</p> : null}
-          <div className="cmx-card overflow-hidden">
-            <table className="cmx-table" aria-label="Versionen" data-testid="updates-releases">
-              <thead>
-                <tr>
-                  <th>Version</th>
-                  <th>Veröffentlicht</th>
-                  <th>Änderungen</th>
-                  <th>Installieren</th>
-                </tr>
-              </thead>
-              <tbody>
-                {v.releases.length ? (
-                  v.releases.map((r) => (
-                    <tr key={r.version} data-testid="updates-release">
-                      <td className="cmx-primary-cell whitespace-nowrap">
-                        <a href={r.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                          {r.version}
-                        </a>
-                      </td>
-                      <td className="whitespace-nowrap">{r.publishedAt ? fmt.date(r.publishedAt.slice(0, 10)) : '–'}</td>
-                      <td className="text-[var(--muted)]">
-                        <span className="line-clamp-2" title={r.notes}>
-                          {r.notes || '–'}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {r.version === v.installed ? (
-                          <StatusChip tone="success">Installiert</StatusChip>
-                        ) : (
-                          <Button size="sm" variant="ghost" icon={CircleArrowUp} isDisabled={!canInstall(r)} onPress={() => setAsk(r)} data-testid="updates-install">
-                            {older(r.version, v.installed) ? 'Zurück auf diese' : 'Installieren'}
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={4} className="text-[var(--muted)]">
-                      {v.releasesError ?? 'Keine veröffentlichten Versionen gefunden.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <Dialog
-            open={!!ask}
-            onClose={() => !busy && setAsk(null)}
-            title={ask ? `CMX One ${ask.version} installieren?` : ''}
-            description={ask ? `Installiert ist ${v.installed}.` : undefined}
-            testId="updates-confirm"
-            footer={
-              <>
-                <Button onPress={() => setAsk(null)} isDisabled={busy}>
-                  Abbrechen
-                </Button>
-                <Button variant="primary" icon={CircleArrowUp} onPress={() => ask && void start(ask)} isPending={busy} data-testid="updates-confirm-start">
-                  Installieren
-                </Button>
-              </>
-            }
-          >
-            <div className="space-y-3 text-sm">
-              <p>Der Server sichert zuerst Datenbank und Dateien (einige Minuten), installiert dann Version {ask?.version} und startet CMX One neu. Startet sie nicht sauber, kehrt er zu {v.installed} zurück.</p>
-              {ask && older(ask.version, v.installed) ? (
-                <p>
-                  <b>Ältere Version:</b> Nur das Programm geht zurück, alle Daten bleiben. Daten auf eine ältere Sicherung zurücksetzen geht nur auf der Kommandozeile.
-                </p>
-              ) : null}
-              <p className="text-[var(--muted)]">CMX One ist während des Neustarts kurz nicht erreichbar.</p>
-            </div>
-          </Dialog>
+          {!id ? <Overview v={v} free={free} onAsk={setAsk} /> : id === 'cmx' ? <CmxTiles v={v} free={free} onAsk={setAsk} /> : svc ? <ServiceTiles s={svc} free={free} onAsk={setAsk} /> : null}
+          {v.run && (!id || v.run.target === id) ? <RunCard run={v.run} v={v} offline={offline} running={running} /> : null}
+          {!id ? (
+            <ServiceList v={v} />
+          ) : id === 'cmx' ? (
+            <CmxVersions v={v} free={free} onAsk={setAsk} />
+          ) : svc ? (
+            <ServiceVersions s={svc} free={free} onAsk={setAsk} />
+          ) : (
+            <ErrorState title="Dienst nicht gefunden" message="Dieser Dienst ist auf diesem Server nicht eingerichtet." onRetry={back} />
+          )}
+          <ConfirmDialog ask={ask} v={v} busy={busy} onClose={() => !busy && setAsk(null)} onStart={(a) => void start(a)} />
         </>
       ) : null}
     </div>
+  );
+}
+
+function cmxLatestTile(v: SystemUpdateOverview, free: boolean, onAsk: (a: Ask) => void) {
+  const latestNewer = !!v.latest && older(v.installed, v.latest);
+  return {
+    key: 'latest',
+    label: 'Neueste',
+    value: v.latest ?? '–',
+    hint: !v.latest ? (v.releasesError ?? 'keine Versionen gefunden') : latestNewer ? (free ? 'Klicken, um sie zu installieren' : 'neuer als die installierte') : 'installiert – aktuell',
+    testId: 'updates-latest',
+    onPress: v.latest && latestNewer && free ? () => onAsk({ target: 'cmx', version: v.latest! }) : undefined,
+  };
+}
+
+function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; onAsk: (a: Ask) => void }) {
+  const fmt = useFormat();
+  const newer = v.services.filter(hasNewer).length + (v.latest && older(v.installed, v.latest) ? 1 : 0);
+  return (
+    <KpiTiles
+      scope="system-updates"
+      label="Updates"
+      testId="updates-summary"
+      items={[
+        { key: 'installed', label: 'CMX One', value: v.installed, hint: 'installiert auf diesem Server' },
+        cmxLatestTile(v, free, onAsk),
+        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten` },
+        {
+          key: 'last',
+          label: 'Letztes Update',
+          value: v.run ? RUN_TEXT[v.run.state] : 'keines',
+          hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${v.run.version}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
+        },
+      ]}
+    />
+  );
+}
+
+/** Liste aller Dienste: CMX One zuerst; Klick auf die Zeile öffnet die Versionen des Dienstes */
+function ServiceList({ v }: { v: SystemUpdateOverview }) {
+  const open = (key: string) => navigate(href(`system-updates/${key}`, 'system'));
+  const latestNewer = !!v.latest && older(v.installed, v.latest);
+  return (
+    <div className="cmx-card overflow-hidden">
+      <table className="cmx-table" aria-label="Dienste" data-testid="updates-services">
+        <thead>
+          <tr>
+            <th>Dienst</th>
+            <th>Installiert</th>
+            <th>Getestet</th>
+            <th>Neueste</th>
+            <th>Zustand</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="cursor-pointer" onClick={() => open('cmx')} data-testid="updates-service" data-key="cmx">
+            <td className="cmx-primary-cell">CMX One</td>
+            <td>{v.installed}</td>
+            <td>–</td>
+            <td>{v.latest ?? '–'}</td>
+            <td>{latestNewer ? <StatusChip tone="accent">Update verfügbar</StatusChip> : <StatusChip tone="success">Aktuell</StatusChip>}</td>
+          </tr>
+          {v.services.map((s) => (
+            <tr key={s.key} className="cursor-pointer" onClick={() => open(s.key)} data-testid="updates-service" data-key={s.key}>
+              <td className="cmx-primary-cell">{s.label}</td>
+              <td>
+                {s.installed || 'Digest'}
+                {s.override ? <span className="ml-2 text-xs text-[var(--muted)]">gewählt</span> : null}
+              </td>
+              <td>{s.tested || '–'}</td>
+              <td title={s.versionsError ?? undefined}>{newest(s) ?? '–'}</td>
+              <td>
+                {s.watchUntil ? (
+                  <StatusChip tone="warning">Überwacht</StatusChip>
+                ) : s.health !== 'healthy' ? (
+                  <StatusChip tone={HEALTH[s.health][1]}>{HEALTH[s.health][0]}</StatusChip>
+                ) : hasNewer(s) ? (
+                  <StatusChip tone="accent">Update verfügbar</StatusChip>
+                ) : (
+                  <StatusChip tone="success">Aktuell</StatusChip>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CmxTiles({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; onAsk: (a: Ask) => void }) {
+  return <KpiTiles scope="system-updates-cmx" label="CMX One" items={[{ key: 'installed', label: 'Installiert', value: v.installed, hint: 'läuft auf diesem Server' }, cmxLatestTile(v, free, onAsk)]} />;
+}
+
+function CmxVersions({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; onAsk: (a: Ask) => void }) {
+  const fmt = useFormat();
+  return (
+    <>
+      {v.releasesError && v.releases.length ? <p className="text-sm text-[var(--muted)]">{v.releasesError}</p> : null}
+      <div className="cmx-card overflow-hidden">
+        <table className="cmx-table" aria-label="Versionen" data-testid="updates-releases">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Veröffentlicht</th>
+              <th>Änderungen</th>
+              <th>Installieren</th>
+            </tr>
+          </thead>
+          <tbody>
+            {v.releases.length ? (
+              v.releases.map((r) => (
+                <tr key={r.version} data-testid="updates-release">
+                  <td className="cmx-primary-cell whitespace-nowrap">
+                    <a href={r.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      {r.version}
+                    </a>
+                  </td>
+                  <td className="whitespace-nowrap">{r.publishedAt ? fmt.date(r.publishedAt.slice(0, 10)) : '–'}</td>
+                  <td className="text-[var(--muted)]">
+                    <span className="line-clamp-2" title={r.notes}>
+                      {r.notes || '–'}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {r.version === v.installed ? (
+                      <StatusChip tone="success">Installiert</StatusChip>
+                    ) : (
+                      <Button size="sm" variant="ghost" icon={CircleArrowUp} isDisabled={!free} onPress={() => onAsk({ target: 'cmx', version: r.version })} data-testid="updates-install">
+                        {older(r.version, v.installed) ? 'Zurück auf diese' : 'Installieren'}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={4} className="text-[var(--muted)]">
+                  {v.releasesError ?? 'Keine veröffentlichten Versionen gefunden.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolean; onAsk: (a: Ask) => void }) {
+  const fmt = useFormat();
+  const last = s.history[0];
+  const top = newest(s);
+  return (
+    <KpiTiles
+      scope="system-updates-service"
+      label={s.label}
+      items={[
+        { key: 'installed', label: 'Installiert', value: s.installed || 'Digest', hint: `${HEALTH[s.health][0]}${s.override ? ' · von Hand gewählt' : ''}` },
+        {
+          key: 'tested',
+          label: 'Getestet',
+          value: s.tested || '–',
+          hint: s.override && free ? 'Klicken, um zur getesteten Version zu wechseln' : 'mit dieser CMX-Version',
+          testId: 'updates-tested',
+          onPress: s.override && free ? () => onAsk({ target: s, version: 'tested' }) : undefined,
+        },
+        { key: 'latest', label: 'Neueste', value: top ?? '–', hint: s.versionsError ?? (top && hasNewer(s) ? 'beim Hersteller verfügbar' : 'installiert – aktuell') },
+        {
+          key: 'last',
+          label: 'Letztes Update',
+          value: last ? last.to : 'keines',
+          hint: s.watchUntil
+            ? `von ${last?.from || '?'} · wird überwacht bis ${fmt.dateTime(s.watchUntil)}`
+            : last
+              ? `von ${last.from || '?'} · ${HIST_TEXT[last.state]} · ${fmt.dateTime(last.at)}${s.canRestore && free ? ' · Klicken: Programm und Daten zurück' : ''}`
+              : 'über CMX One',
+          testId: 'updates-restore',
+          onPress: s.canRestore && free ? () => onAsk({ target: s, restore: true }) : undefined,
+        },
+      ]}
+    />
+  );
+}
+
+function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolean; onAsk: (a: Ask) => void }) {
+  const prev = s.history[0]?.to === s.installed ? s.history[0]?.from : undefined;
+  return (
+    <>
+      {s.versionsError && s.versions.length ? <p className="text-sm text-[var(--muted)]">{s.versionsError}</p> : null}
+      <div className="cmx-card overflow-hidden">
+        <table className="cmx-table" aria-label="Versionen" data-testid="updates-versions">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Hinweis</th>
+              <th>Installieren</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.versions.length ? (
+              s.versions.map((x) => (
+                <tr key={x.version} data-testid="updates-version">
+                  <td className="cmx-primary-cell whitespace-nowrap">{x.version}</td>
+                  <td className="space-x-2 whitespace-nowrap">
+                    {x.tested ? <StatusChip tone="success">Mit CMX One getestet</StatusChip> : null}
+                    {x.major ? <StatusChip tone="warning">Neue Hauptversion</StatusChip> : null}
+                    {prev && x.version === prev ? <StatusChip>Vorherige</StatusChip> : null}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {x.version === s.installed ? (
+                      <StatusChip tone="success">Installiert</StatusChip>
+                    ) : (
+                      <Button size="sm" variant="ghost" icon={CircleArrowUp} isDisabled={!free} onPress={() => onAsk({ target: s, version: x.version })} data-testid="updates-install">
+                        {s.installed && older(x.version, s.installed) ? 'Zurück auf diese' : 'Installieren'}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={3} className="text-[var(--muted)]">
+                  {s.versionsError ?? 'Keine Versionen gefunden.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: SystemUpdateOverview; offline: boolean; running: boolean }) {
+  const fmt = useFormat();
+  const loaded = String(__CMX_VERSION__);
+  const title = run.action === 'restore' ? `${run.targetLabel}: zurück auf den Stand vor dem Update` : `${run.targetLabel}${run.version ? ` ${run.version === 'tested' ? 'getestete Version' : run.version}` : ''}`;
+  return (
+    <SectionCard title={title} icon={run.action === 'restore' ? RotateCcw : CircleArrowUp}>
+      <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="updates-run">
+        <StatusChip tone={RUN_TONE[run.state]}>{RUN_TEXT[run.state]}</StatusChip>
+        <span className="text-[var(--muted)]">
+          {run.from ? `von ${run.from}` : ''}
+          {run.startedAt ? ` · gestartet ${fmt.dateTime(run.startedAt)}` : ''}
+          {run.finishedAt ? ` · beendet ${fmt.dateTime(run.finishedAt)}` : ''}
+        </span>
+        {offline && running ? <span className="text-[var(--muted)]">CMX One startet neu …</span> : null}
+        {run.target === 'cmx' && v.installed !== loaded && !running ? (
+          <Button size="sm" icon={RefreshCw} onPress={() => window.location.reload()} data-testid="updates-reload">
+            Seite neu laden ({v.installed})
+          </Button>
+        ) : null}
+      </div>
+      {run.state === 'requested' ? <p className="mt-3 text-sm text-[var(--muted)]">Der Update-Dienst des Servers übernimmt den Auftrag in wenigen Sekunden. Die Sicherung vorher dauert einige Minuten.</p> : null}
+      {run.log ? (
+        <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-[var(--surface-2,var(--hover))] p-3 text-xs leading-relaxed whitespace-pre-wrap" data-testid="updates-log">
+          {run.log}
+        </pre>
+      ) : null}
+    </SectionCard>
+  );
+}
+
+function ConfirmDialog({ ask, v, busy, onClose, onStart }: { ask: Ask | null; v: SystemUpdateOverview; busy: boolean; onClose: () => void; onStart: (a: Ask) => void }) {
+  const fmt = useFormat();
+  let title = '';
+  let body: ReactNode = null;
+  let action = 'Installieren';
+  if (ask?.target === 'cmx') {
+    const version = (ask as { version: string }).version;
+    title = `CMX One ${version} installieren?`;
+    body = (
+      <>
+        <p>Der Server sichert zuerst Datenbank und Dateien (einige Minuten), installiert dann Version {version} und startet CMX One neu. Startet sie nicht sauber, kehrt er zu {v.installed} zurück.</p>
+        {older(version, v.installed) ? (
+          <p>
+            <b>Ältere Version:</b> Nur das Programm geht zurück, alle Daten bleiben. Daten auf eine ältere Sicherung zurücksetzen geht nur auf der Kommandozeile.
+          </p>
+        ) : null}
+        <p className="text-[var(--muted)]">CMX One ist während des Neustarts kurz nicht erreichbar.</p>
+      </>
+    );
+  } else if (isRestore(ask)) {
+    const last = ask.target.history[0];
+    title = `${ask.target.label} zurücksetzen?`;
+    action = 'Zurücksetzen';
+    body = (
+      <>
+        <p>
+          Programm und Daten von {ask.target.label} gehen zurück auf den Stand vor dem Update{last ? ` vom ${fmt.dateTime(last.at)} (Version ${last.from || '?'})` : ''}.
+        </p>
+        <p>
+          <b>Alles, was {ask.target.label} seither gespeichert hat, geht verloren.</b>
+        </p>
+      </>
+    );
+  } else if (ask) {
+    const s = ask.target as SystemServiceUpdate;
+    const raw = (ask as { version: string }).version;
+    const ver = raw === 'tested' ? s.tested : raw;
+    const info = s.versions.find((x) => x.version === ver);
+    const was = s.installed || 'die bisherige Version';
+    title = `${s.label} ${ver} installieren?`;
+    body = (
+      <>
+        <p>
+          Der Server hält {s.label} kurz an und sichert seine Daten, startet dann Version {ver} und prüft sie. Stürzt sie ab, kommt sofort {was} mit den gesicherten Daten zurück.
+        </p>
+        <p>Läuft sie nach 10 Minuten noch nicht gesund, wird sie eine Stunde überwacht. Wird sie in dieser Zeit nicht gesund, kommt {was} automatisch zurück.</p>
+        {info?.major ? (
+          <p>
+            <b>Neue Hauptversion:</b> Vorher die Hinweise des Herstellers lesen – manche Hauptversionen brauchen zusätzliche Schritte.
+          </p>
+        ) : null}
+        {!info?.tested && raw !== 'tested' ? <p className="text-[var(--muted)]">Diese Version ist nicht mit CMX One getestet{s.tested ? ` (getestet: ${s.tested})` : ''}.</p> : null}
+      </>
+    );
+  }
+  const restore = isRestore(ask);
+  return (
+    <Dialog
+      open={!!ask}
+      onClose={onClose}
+      title={title}
+      testId="updates-confirm"
+      footer={
+        <>
+          <Button onPress={onClose} isDisabled={busy}>
+            Abbrechen
+          </Button>
+          <Button variant={restore ? 'danger' : 'primary'} icon={restore ? RotateCcw : CircleArrowUp} onPress={() => ask && onStart(ask)} isPending={busy} data-testid="updates-confirm-start">
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">{body}</div>
+    </Dialog>
   );
 }

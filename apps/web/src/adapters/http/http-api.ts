@@ -422,6 +422,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     systemUpdates: {
       overview: () => call('GET', '/system/updates'),
       start: (version) => call('POST', '/system/updates', { version }),
+      startService: (key, version, restore) => call('POST', `/system/updates/services/${encodeURIComponent(key)}`, restore ? { restore: true } : { version }),
     },
     integrations: { status: () => call('GET', '/integrations/status') },
     weather: {

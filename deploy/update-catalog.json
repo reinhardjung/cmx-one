@@ -1,0 +1,23 @@
+{
+  "_": "System → Updates (17.12.2026): Zusatzdienste, die sich in CMX One einzeln aktualisieren lassen. images: Compose-Dienst + Variable in deploy/.env, über die das Abbild gewählt wird (eine Version für alle Abbilder eines Eintrags). data: Compose-Dienste, die für die Sicherung kurz angehalten werden und deren Volumes vor dem Update gesichert werden (ausser skip). Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur mit CMX-Releases.",
+  "services": [
+    { "key": "pocketid", "label": "Pocket ID", "images": [{ "service": "pocket-id", "env": "CMX_POCKETID_IMAGE" }], "data": ["pocket-id"] },
+    { "key": "stalwart", "label": "Stalwart (Mailserver)", "images": [{ "service": "stalwart", "env": "CMX_STALWART_IMAGE" }], "data": ["stalwart"] },
+    { "key": "webmail", "label": "Bulwark (Webmail)", "images": [{ "service": "webmail", "env": "CMX_WEBMAIL_IMAGE" }], "data": ["webmail"] },
+    { "key": "listmonk", "label": "Listmonk (Newsletter)", "images": [{ "service": "listmonk", "env": "CMX_LISTMONK_IMAGE" }], "data": ["listmonk", "listmonk-db"] },
+    { "key": "uptime", "label": "Uptime Kuma", "images": [{ "service": "uptime-kuma", "env": "CMX_UPTIME_IMAGE" }], "data": ["uptime-kuma"] },
+    { "key": "beszel", "label": "Beszel", "images": [{ "service": "beszel", "env": "CMX_BESZEL_IMAGE" }, { "service": "beszel-agent", "env": "CMX_BESZEL_AGENT_IMAGE" }], "data": ["beszel", "beszel-agent"], "skip": ["beszel_socket"] },
+    { "key": "patchmon", "label": "PatchMon", "images": [{ "service": "patchmon", "env": "CMX_PATCHMON_IMAGE" }], "data": ["patchmon", "patchmon-db"] },
+    { "key": "wazuh", "label": "Wazuh", "images": [{ "service": "wazuh-manager", "env": "CMX_WAZUH_MANAGER_IMAGE" }, { "service": "wazuh-indexer", "env": "CMX_WAZUH_INDEXER_IMAGE" }, { "service": "wazuh-dashboard", "env": "CMX_WAZUH_DASHBOARD_IMAGE" }], "data": ["wazuh-manager", "wazuh-indexer", "wazuh-dashboard"], "skip": ["wazuh_indexer_data", "wazuh_logs"] },
+    { "key": "fleet", "label": "FleetDM", "images": [{ "service": "fleet", "env": "CMX_FLEET_IMAGE" }], "data": ["fleet", "fleet-db"] },
+    { "key": "termix", "label": "Termix", "images": [{ "service": "termix", "env": "CMX_TERMIX_IMAGE" }], "data": ["termix"] },
+    { "key": "meet", "label": "MiroTalk (Meetings)", "images": [{ "service": "mirotalk", "env": "CMX_MEET_IMAGE" }], "data": [] },
+    { "key": "rustdesk", "label": "RustDesk (Fernwartung)", "images": [{ "service": "rustdesk-hbbs", "env": "CMX_RUSTDESK_IMAGE" }, { "service": "rustdesk-hbbr", "env": "CMX_RUSTDESK_IMAGE" }], "data": ["rustdesk-hbbs", "rustdesk-hbbr"] },
+    { "key": "display", "label": "ScreenTinker (Display)", "images": [{ "service": "screentinker", "env": "CMX_DISPLAY_IMAGE" }], "data": ["screentinker"] },
+    { "key": "frigate", "label": "Frigate (Video)", "images": [{ "service": "frigate", "env": "CMX_FRIGATE_IMAGE" }], "data": ["frigate"], "skip": ["frigate_media"] },
+    { "key": "forgejo", "label": "Forgejo (Websites)", "images": [{ "service": "forgejo", "env": "CMX_FORGEJO_IMAGE" }], "data": ["forgejo"] },
+    { "key": "runner", "label": "Forgejo Runner", "images": [{ "service": "gitrunner", "env": "CMX_FORGEJO_RUNNER_IMAGE" }], "data": ["gitrunner"] },
+    { "key": "ollama", "label": "Ollama (KI)", "images": [{ "service": "ollama", "env": "CMX_OLLAMA_IMAGE" }], "data": ["ollama"], "skip": ["ollama"] },
+    { "key": "gate", "label": "Schranke (oauth2-proxy)", "images": [{ "service": "gate", "env": "CMX_GATE_IMAGE" }], "data": [] }
+  ]
+}

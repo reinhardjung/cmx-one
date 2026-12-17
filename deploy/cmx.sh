@@ -6,7 +6,9 @@
 #   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
 #                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
 #   update-run        (Update-Dienst, systemd cmx-update.service) Auftrag aus CMX One (System → Updates) ausführen:
-#                     update/inbox/request = Versionsnummer → update <version>; Zustand update/state, Protokoll update/update.log
+#                     CMX One (update <version>) oder ein Zusatzdienst (update-services.py, Katalog update-catalog.json);
+#                     Zustand update/state, Protokoll update/update.log
+#   update-watch      (cmx-update-watch.timer, alle 5 Min.) Fallback nach Dienst-Updates, Stand nach update/services.json
 #   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitHub holen, Abbilder hier bauen, dann update
 #   pull-images       Abbilder aller aktiven Dienste laden (begrenzt parallel, je Abbild bis zu 5 Versuche);
 #                     fehlende stehen danach in deploy/.cmx-missing-images („Dienst Abbild“), Exit 1 bei Fehlern
@@ -75,8 +77,27 @@ Unit=cmx-update.service
 [Install]
 WantedBy=multi-user.target
 UNIT
-  systemctl daemon-reload && systemctl enable --now cmx-update.path >/dev/null 2>&1 \
+  cat > /etc/systemd/system/cmx-update-watch.service <<UNIT
+[Unit]
+Description=CMX One: Dienst-Updates überwachen (Fallback) und Stand der Dienste für CMX One
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$PWD
+ExecStart=/bin/bash $PWD/cmx.sh update-watch
+UNIT
+  cat > /etc/systemd/system/cmx-update-watch.timer <<'UNIT'
+[Unit]
+Description=CMX One: Dienst-Updates alle 5 Minuten überwachen
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload && systemctl enable --now cmx-update.path cmx-update-watch.timer >/dev/null 2>&1 \
     && date -u +%Y-%m-%dT%H:%M:%SZ > update/host-ready \
+    && { python3 update-services.py snapshot >/dev/null 2>&1 || true; } \
     || echo "WARNUNG: Update-Dienst (cmx-update.path) nicht eingerichtet – Updates nur auf der Kommandozeile." >&2
 }
 
@@ -353,30 +374,57 @@ case "${1:-}" in
     update_dirs
     req=update/inbox/request
     [[ -e "$req" || -L "$req" ]] || exit 0
-    # Auftrag kommt aus dem App-Container: nur eine reguläre Datei, nur eine Versionsnummer, Inhalt nie ausgeben
-    v=''
-    if [[ -f "$req" && ! -L "$req" ]]; then v="$(head -c 32 "$req" | head -n 1 | tr -d '\r\n[:space:]')"; fi
+    # Auftrag kommt aus dem App-Container: nur eine reguläre Datei, eine Zeile, streng geprüft, Inhalt nie ausgeben.
+    #   X.Y.Z | cmx X.Y.Z        CMX One auf Version X.Y.Z
+    #   svc <dienst> <tag>       Zusatzdienst auf Version <tag> („tested“ = mit CMX One getestete Version)
+    #   restore <dienst>         Zusatzdienst: Programm und Daten auf den Stand vor dem letzten Update
+    line=''
+    if [[ -f "$req" && ! -L "$req" ]]; then line="$(head -c 120 "$req" | head -n 1 | tr -d '\r')"; fi
     rm -f "$req"
+    read -r w1 w2 w3 w4 <<<"$line" || true
     now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
     put_state() { local t; t="$(mktemp update/.state.XXXXXX)"; printf '%s\n' "$@" > "$t"; chmod 644 "$t"; mv -f "$t" update/state; }
     log=update/update.log
-    rm -f "$log"
-    from="$(version)"; started="$(now)"
-    if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    rm -f "$log" update/.result
+    started="$(now)"
+    semver='^[0-9]+\.[0-9]+\.[0-9]+$'; key='^[a-z0-9-]{1,32}$'; tag='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+    target=''; action=''; v=''
+    if [[ -z "${w2:-}" && "${w1:-}" =~ $semver ]]; then target=cmx; action=update; v="$w1"
+    elif [[ "${w1:-}" == cmx && "${w2:-}" =~ $semver && -z "${w3:-}" ]]; then target=cmx; action=update; v="$w2"
+    elif [[ "${w1:-}" == svc && "${w2:-}" =~ $key && "${w3:-}" =~ $tag && -z "${w4:-}" ]]; then target="$w2"; action=update; v="$w3"
+    elif [[ "${w1:-}" == restore && "${w2:-}" =~ $key && -z "${w3:-}" ]]; then target="$w2"; action=restore
+    fi
+    if [[ -z "$target" ]]; then
       echo "Ungültiger Update-Auftrag – nichts verändert." > "$log"; chmod 644 "$log"
-      put_state state=failed version= "from=$from" "started=$started" "finished=$(now)" exit=2
+      put_state state=failed target= action= version= from= "started=$started" "finished=$(now)" exit=2
       exit 0
     fi
-    put_state state=running "version=$v" "from=$from" "started=$started"
+    from=''; [[ "$target" == cmx ]] && from="$(version)"
+    put_state state=running "target=$target" "action=$action" "version=$v" "from=$from" "started=$started"
     : > "$log"; chmod 644 "$log"
-    echo "Update von $from auf $v, ausgelöst in CMX One ($started)" >> "$log"
-    # Ältere Version: nur das Programm zurück (CMX_YES=1), Daten bleiben; mit Daten nur auf der Kommandozeile
     rc=0
-    CMX_YES=1 bash "$PWD/cmx.sh" update "$v" >> "$log" 2>&1 </dev/null || rc=$?
-    if [[ $rc -eq 0 ]]; then st=succeeded; else st=failed; fi
-    put_state "state=$st" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
+    if [[ "$target" == cmx ]]; then
+      echo "Update von $from auf $v, ausgelöst in CMX One ($started)" >> "$log"
+      # Ältere Version: nur das Programm zurück (CMX_YES=1), Daten bleiben; mit Daten nur auf der Kommandozeile
+      CMX_YES=1 bash "$PWD/cmx.sh" update "$v" >> "$log" 2>&1 </dev/null || rc=$?
+    elif [[ "$action" == restore ]]; then
+      python3 update-services.py restore "$target" >> "$log" 2>&1 </dev/null || rc=$?
+    else
+      python3 update-services.py apply "$target" "$v" >> "$log" 2>&1 </dev/null || rc=$?
+    fi
+    if [[ $rc -ne 0 ]]; then st=failed; elif [[ -f update/.result ]] && [[ "$(cat update/.result)" == watching ]]; then st=watching; else st=succeeded; fi
+    put_state "state=$st" "target=$target" "action=$action" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
     exit 0
     ;;
+  # Überwachung nach Dienst-Updates (Fallback nach 1 Stunde) und Stand der Dienste für CMX One (cmx-update-watch.timer)
+  update-watch)
+    load_env
+    update_dirs
+    [[ -f update-catalog.json ]] || exit 0
+    python3 update-services.py watch >> update/watch.log 2>&1 </dev/null || true
+    tail -n 500 update/watch.log > update/watch.log.tmp 2>/dev/null && mv -f update/watch.log.tmp update/watch.log; chmod 644 update/watch.log 2>/dev/null || true
+    ;;
+  record-images) load_env; record_images ;;
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"

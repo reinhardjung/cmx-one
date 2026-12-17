@@ -3837,7 +3837,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!o.releases.some((r) => r.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht.`);
         if (version === o.installed) throw new ApiError('conflict', `Version ${version} ist bereits installiert.`);
         if (o.run?.state === 'requested' || o.run?.state === 'running') throw new ApiError('conflict', `Es läuft bereits ein Update auf ${o.run.version}.`);
-        mockUpdateRun = { state: 'requested', version, from: o.installed, startedAt: null, finishedAt: null, log: '' };
+        mockUpdateRun = { state: 'requested', target: 'cmx', targetLabel: 'CMX One', action: 'update', version, from: o.installed, startedAt: null, finishedAt: null, log: '' };
+        return mockUpdates();
+      },
+      async startService(key: string, version: string | null, restore?: boolean) {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const o = mockUpdates();
+        const svc = o.services.find((x) => x.key === key);
+        if (!svc) throw new ApiError('not_found', 'Dienst nicht gefunden.');
+        if (o.run?.state === 'requested' || o.run?.state === 'running') throw new ApiError('conflict', `Es läuft bereits ein Update (${o.run.targetLabel}).`);
+        if (restore && !svc.canRestore) throw new ApiError('conflict', `Für ${svc.label} gibt es keine Sicherung vom letzten Update.`);
+        const v = version === 'tested' ? svc.tested : (version ?? '');
+        if (!restore && !svc.versions.some((x) => x.version === v)) throw new ApiError('validation', `Version ${v} ist für ${svc.label} nicht verfügbar.`);
+        mockUpdateRun = { state: 'requested', target: key, targetLabel: svc.label, action: restore ? 'restore' : 'update', version: restore ? '' : v, from: svc.installed, startedAt: null, finishedAt: null, log: '' };
         return mockUpdates();
       },
     },
@@ -4845,5 +4857,29 @@ function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
   const vs = [`${a}.${b}.${c + 2}`, `${a}.${b}.${c + 1}`, installed, ...(c > 0 ? [`${a}.${b}.${c - 1}`] : []), ...(c > 1 ? [`${a}.${b}.${c - 2}`] : [])];
   const day = 86_400_000;
   const releases = vs.map((version, i) => ({ version, publishedAt: new Date(Date.now() - (i + 1) * 2 * day).toISOString(), notes: `Änderungen in Version ${version}.`, url: `https://github.com/reinhardjung/cmx-one/releases/tag/v${version}` }));
-  return { installed, latest: releases[0]!.version, releases, releasesError: null, available: true, unavailableReason: null, run: mockUpdateRun };
+  const svc = (key: string, label: string, repo: string, tags: string[], installedTag: string, extra: Partial<import('@cmx/contracts').SystemServiceUpdate> = {}): import('@cmx/contracts').SystemServiceUpdate => ({
+    key,
+    label,
+    repo,
+    installed: installedTag,
+    tested: installedTag,
+    override: false,
+    health: 'healthy',
+    versions: tags.map((v) => ({ version: v, tested: v === installedTag, major: v.replace(/^v/, '').split('.')[0] !== installedTag.replace(/^v/, '').split('.')[0] })),
+    versionsError: null,
+    watchUntil: null,
+    history: [],
+    canRestore: false,
+    ...extra,
+  });
+  const services = [
+    svc('pocketid', 'Pocket ID', 'pocketid/pocket-id', ['v2.20.0', 'v2.19.2', 'v2.19.1', 'v2.19.0'], 'v2.19.1'),
+    svc('stalwart', 'Stalwart (Mailserver)', 'stalwartlabs/stalwart', ['v1.3.0', 'v1.2.5', 'v1.2.4', 'v1.2.3'], 'v1.2.4', {
+      history: [{ at: new Date(Date.now() - 3 * day).toISOString(), from: 'v1.2.3', to: 'v1.2.4', state: 'ok', backup: 'stalwart-20261214-101500' }],
+      canRestore: true,
+    }),
+    svc('wazuh', 'Wazuh', 'wazuh/wazuh-manager', ['5.0.0', '4.14.12', '4.14.11', '4.14.10'], '4.14.11'),
+    svc('uptime', 'Uptime Kuma', 'louislam/uptime-kuma', ['2.5.6', '2.5.5'], '2.5.6'),
+  ];
+  return { installed, latest: releases[0]!.version, releases, releasesError: null, available: true, unavailableReason: null, run: mockUpdateRun, services };
 }

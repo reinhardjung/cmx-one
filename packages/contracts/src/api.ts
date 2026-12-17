@@ -554,6 +554,11 @@ export interface CmxApi {
     overview(): Promise<SystemUpdateOverview>;
     /** Update auf diese Version auslösen (Server führt `deploy/cmx.sh update` aus, mit Sicherung vorher) */
     start(version: string): Promise<SystemUpdateOverview>;
+    /**
+     * Zusatzdienst auf eine Version (Tag des Abbilds; „tested“ = mit CMX One getestete Version) bzw. mit
+     * restore=true Programm und Daten zurück auf den Stand vor dem letzten Update
+     */
+    startService(key: string, version: string | null, restore?: boolean): Promise<SystemUpdateOverview>;
   };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
@@ -659,10 +664,14 @@ export interface SystemUpdateRelease {
   notes: string;
   url: string;
 }
-export type SystemUpdateRunState = 'requested' | 'running' | 'succeeded' | 'failed' | 'unclear';
+export type SystemUpdateRunState = 'requested' | 'running' | 'succeeded' | 'watching' | 'failed' | 'unclear';
 /** Letzter bzw. laufender Update-Lauf auf dem Server */
 export interface SystemUpdateRun {
   state: SystemUpdateRunState;
+  /** 'cmx' oder Schlüssel des Zusatzdienstes */
+  target: string;
+  targetLabel: string;
+  action: 'update' | 'restore';
   version: string;
   from: string | null;
   startedAt: string | null;
@@ -680,6 +689,38 @@ export interface SystemUpdateOverview {
   available: boolean;
   unavailableReason: string | null;
   run: SystemUpdateRun | null;
+  /** Zusatzdienste dieser Installation (Stand vom Update-Dienst des Servers, alle 5 Minuten) */
+  services: SystemServiceUpdate[];
+}
+export interface SystemServiceVersion {
+  version: string;
+  /** mit der installierten CMX-Version getestet (Vorgabe in deren Compose-Dateien) */
+  tested: boolean;
+  /** andere Hauptversion als die installierte */
+  major: boolean;
+}
+export type SystemServiceUpdateState = 'ok' | 'running' | 'watching' | 'rolled_back' | 'restored';
+export interface SystemServiceUpdate {
+  key: string;
+  label: string;
+  /** Abbild ohne Tag, z. B. stalwartlabs/stalwart */
+  repo: string;
+  /** installierter Tag ('' = nur Digest) */
+  installed: string;
+  /** getesteter Tag laut installierter CMX-Version */
+  tested: string;
+  /** andere als die getestete Version gewählt */
+  override: boolean;
+  health: 'healthy' | 'starting' | 'crashed' | 'stopped';
+  /** neueste zuerst, höchstens 15 */
+  versions: SystemServiceVersion[];
+  versionsError: string | null;
+  /** Fallback-Überwachung läuft bis */
+  watchUntil: string | null;
+  /** letzte Updates (neueste zuerst) */
+  history: { at: string; from: string; to: string; state: SystemServiceUpdateState; backup: string | null }[];
+  /** Sicherung vom letzten Update vorhanden → Programm und Daten zurück möglich */
+  canRestore: boolean;
 }
 export interface SystemDataImportResult {
   mode: 'replace' | 'merge';

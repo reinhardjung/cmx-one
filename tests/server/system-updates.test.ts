@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseReleases, parseState } from '../../apps/server/src/routes/system-updates';
+import { parseReleases, parseRequest, parseState, pickVersions, registryHooks, registryOf, registryTags, resetTagCache } from '../../apps/server/src/routes/system-updates';
 import { Client, startServer } from './helpers';
 
 /** System → Updates (17.12.2026): Versionen von GitHub, Auftrag an den Update-Dienst des Servers */
@@ -20,6 +20,8 @@ const env = { ...process.env };
 const dirs: string[] = [];
 afterEach(async () => {
   process.env = { ...env };
+  delete registryHooks.fetch;
+  resetTagCache();
   while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true });
 });
 
@@ -66,7 +68,7 @@ describe('System → Updates', () => {
     expect(o).toMatchObject({ installed: '1.0.23', latest: '1.0.24', available: true, run: null, releasesError: null });
     const after = await admin.api().systemUpdates.start('1.0.24');
     expect(after.run).toMatchObject({ state: 'requested', version: '1.0.24', from: '1.0.23' });
-    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('1.0.24\n');
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('cmx 1.0.24\n');
     // zweiter Auftrag, solange einer wartet: abgelehnt
     await expect(admin.api().systemUpdates.start('1.0.22')).rejects.toMatchObject({ code: 'conflict' });
     // Dienst hat übernommen und läuft
@@ -100,5 +102,98 @@ describe('System → Updates', () => {
     await member.login('member');
     await expect(member.api().systemUpdates.overview()).rejects.toMatchObject({ code: 'forbidden' });
     await expect(member.api().systemUpdates.start('1.0.24')).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
+const SERVICES = {
+  at: '2026-12-17T20:00:00Z',
+  services: [
+    { key: 'stalwart', label: 'Stalwart (Mailserver)', repo: 'stalwartlabs/stalwart', tag: 'v1.2.4', tested: 'v1.2.4', override: false, health: 'healthy', history: [], watchUntil: null },
+    {
+      key: 'patchmon', label: 'PatchMon', repo: 'ghcr.io/patchmon/patchmon-server', tag: '2.1.7', tested: '2.1.6', override: true, health: 'healthy', watchUntil: null,
+      history: [{ at: '2026-12-17T19:00:00Z', from: '2.1.6', to: '2.1.7', state: 'ok', backup: 'patchmon-20261217-190000', backupOk: true }],
+    },
+    { key: '../evil', label: 'x', repo: 'x', tag: '1', tested: '1', override: false },
+  ],
+};
+
+/** Registry-Ersatz: Docker Hub (Liste) und GHCR (Token-Anmeldung, zwei Seiten) */
+function fakeRegistry(): string[] {
+  const seen: string[] = [];
+  registryHooks.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    seen.push(url);
+    const auth = new Headers(init?.headers).get('Authorization');
+    if (url.startsWith('https://hub.docker.com/v2/repositories/stalwartlabs/stalwart/tags')) return Response.json({ results: ['latest', 'v1.3.0', 'v1.2.5', 'v1.2.4', 'v1.2.5-alpine', 'v0.9.0', '1.2.6'].map((name) => ({ name })) });
+    if (url.startsWith('https://ghcr.io/token')) return Response.json({ token: 'anon' });
+    if (url.startsWith('https://ghcr.io/v2/patchmon/patchmon-server/tags/list')) {
+      if (auth !== 'Bearer anon') return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:patchmon/patchmon-server:pull"' } });
+      if (url.includes('last=')) return Response.json({ tags: ['2.1.7', '2.2.0'] });
+      return Response.json({ tags: ['2.1.5', '2.1.6', 'edge'] }, { headers: { link: '</v2/patchmon/patchmon-server/tags/list?n=1000&last=edge>; rel="next"' } });
+    }
+    return new Response('nope', { status: 404 });
+  }) as typeof fetch;
+  return seen;
+}
+
+describe('System → Updates: Zusatzdienste', () => {
+  it('Registry und Versionsauswahl', async () => {
+    expect(registryOf('stalwartlabs/stalwart')).toEqual({ host: 'docker.io', path: 'stalwartlabs/stalwart' });
+    expect(registryOf('redis')).toEqual({ host: 'docker.io', path: 'library/redis' });
+    expect(registryOf('ghcr.io/patchmon/patchmon-server')).toEqual({ host: 'ghcr.io', path: 'patchmon/patchmon-server' });
+    fakeRegistry();
+    expect(await registryTags('ghcr.io/patchmon/patchmon-server')).toEqual(['2.1.5', '2.1.6', 'edge', '2.1.7', '2.2.0']);
+    const v = pickVersions(['latest', 'v1.3.0', 'v1.2.5', 'v1.2.4', 'v1.2.5-alpine', 'v0.9.0', '1.2.6', 'v2.0.0'], 'v1.2.4', 'v1.2.4');
+    expect(v.map((x) => x.version)).toEqual(['v2.0.0', 'v1.3.0', 'v1.2.5', 'v1.2.4', 'v0.9.0']);
+    expect(v.find((x) => x.version === 'v2.0.0')).toMatchObject({ major: true, tested: false });
+    expect(v.find((x) => x.version === 'v1.2.4')).toMatchObject({ major: false, tested: true });
+    expect(parseRequest('svc stalwart v1.2.5\n', '1.0.23')).toMatchObject({ target: 'stalwart', action: 'update', version: 'v1.2.5' });
+    expect(parseRequest('restore patchmon', '1.0.23')).toMatchObject({ target: 'patchmon', action: 'restore' });
+    expect(parseRequest('svc ../x 1', '1.0.23')).toBeNull();
+  });
+
+  it('zeigt die Dienste vom Server und legt Aufträge ab', async () => {
+    const { dir, admin } = await setup();
+    fakeRegistry();
+    await writeFile(join(dir, 'services.json'), JSON.stringify(SERVICES));
+    const api = admin.api();
+    const o = await api.systemUpdates.overview();
+    expect(o.services.map((x) => x.key)).toEqual(['stalwart', 'patchmon']);
+    const st = o.services[0]!;
+    expect(st).toMatchObject({ installed: 'v1.2.4', tested: 'v1.2.4', health: 'healthy', canRestore: false, versionsError: null });
+    expect(st.versions.map((x) => x.version)).toEqual(['v1.3.0', 'v1.2.5', 'v1.2.4', 'v0.9.0']);
+    const pm = o.services[1]!;
+    expect(pm).toMatchObject({ installed: '2.1.7', tested: '2.1.6', override: true, canRestore: true });
+    expect(pm.versions.map((x) => x.version)).toEqual(['2.2.0', '2.1.7', '2.1.6', '2.1.5']);
+
+    await expect(api.systemUpdates.startService('stalwart', 'v1.2.4')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.systemUpdates.startService('stalwart', 'v9.9.9')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.systemUpdates.startService('stalwart', null, true)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.systemUpdates.startService('nope', 'v1')).rejects.toMatchObject({ code: 'not_found' });
+
+    const after = await api.systemUpdates.startService('stalwart', 'v1.2.5');
+    expect(after.run).toMatchObject({ state: 'requested', target: 'stalwart', targetLabel: 'Stalwart (Mailserver)', version: 'v1.2.5' });
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('svc stalwart v1.2.5\n');
+    await expect(api.systemUpdates.startService('patchmon', 'tested')).rejects.toMatchObject({ code: 'conflict' });
+
+    await rm(join(dir, 'inbox', 'request'));
+    await api.systemUpdates.startService('patchmon', 'tested');
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('svc patchmon tested\n');
+    await rm(join(dir, 'inbox', 'request'));
+    await api.systemUpdates.startService('patchmon', null, true);
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('restore patchmon\n');
+  });
+
+  it('Registry nicht erreichbar: nur die getestete Version wählbar', async () => {
+    const { dir, admin } = await setup();
+    registryHooks.fetch = (async () => {
+      throw new TypeError('offline');
+    }) as typeof fetch;
+    await writeFile(join(dir, 'services.json'), JSON.stringify(SERVICES));
+    const o = await admin.api().systemUpdates.overview();
+    expect(o.services[1]!.versions).toEqual([]);
+    expect(o.services[1]!.versionsError).toMatch(/nicht abrufbar/);
+    await admin.api().systemUpdates.startService('patchmon', 'tested');
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('svc patchmon tested\n');
   });
 });

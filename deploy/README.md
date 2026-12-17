@@ -357,6 +357,17 @@ zurück; ältere Version: nur das Programm, Daten bleiben). Zustand und Protokol
 darf er nur in `inbox`. Der Dienst richtet sich bei `up` und nach jedem erfolgreichen `update` selbst ein (Release-Betrieb,
 Linux mit systemd) – auf bestehenden Servern also nach dem ersten Update von Hand auf eine Version mit dieser Seite.
 
+**Zusatzdienste** (Stalwart, Pocket ID, Wazuh …, Katalog `deploy/update-catalog.json`) aktualisiert dieselbe Seite
+einzeln: Auftrag `svc <dienst> <tag>` → `deploy/update-services.py apply` lädt das Abbild, hält den Dienst an, sichert
+seine Volumes nach `deploy/backups/updates/<dienst>-<zeit>/` (die letzten 3 je Dienst bleiben), setzt die Abbild-Variable
+in `deploy/.env` (z. B. `CMX_STALWART_IMAGE`; „tested“ entfernt sie wieder → Vorgabe der CMX-Version) und startet ihn.
+Stürzt er ab, kommen Programm und Daten sofort zurück. Läuft er nach 10 Minuten noch nicht gesund, überwacht
+`cmx-update-watch.timer` (alle 5 Minuten, `deploy/cmx.sh update-watch`) bis 1 Stunde nach dem Update und spielt danach
+automatisch zurück, wenn er nie gesund lief. `restore <dienst>` setzt Programm und Daten auf den Stand vor dem letzten
+Update zurück. Der Stand aller Dienste steht in `deploy/update/services.json` (für CMX One, nur lesend); verfügbare
+Versionen liest CMX One direkt aus der Registry des Abbilds. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
+mit CMX-Releases.
+
 ## Live stellen ohne Pipeline
 
 Wenn die Pipeline nicht laufen kann: Version taggen und pushen (`vX.Y.Z`, package.json

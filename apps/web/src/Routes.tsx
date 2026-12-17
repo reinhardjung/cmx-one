@@ -81,7 +81,7 @@ const ROUTES: Record<string, RouteDef> = {
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
-  'system-updates': { adminOnly: true, render: () => <SystemUpdatesPage /> },
+  'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
   assistant: { render: () => <AssistantPage /> },
   trash: { render: () => <TrashPage /> },
   // Mail-Dashboard (15.12.2026): Übersicht des eigenen Postfachs, Webmail auf Knopfdruck

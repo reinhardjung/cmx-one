@@ -3,7 +3,7 @@
 # Passwörter, Zertifikate und erzeugte Konfiguration liegen unter secrets/wazuh/ (services/wazuh/bootstrap.sh).
 services:
   wazuh-manager:
-    image: wazuh/wazuh-manager:4.14.11
+    image: ${CMX_WAZUH_MANAGER_IMAGE:-wazuh/wazuh-manager:4.14.11}
     hostname: wazuh.manager
     restart: unless-stopped
     ulimits:
@@ -46,7 +46,7 @@ services:
       internal:
         aliases: [wazuh.manager]
   wazuh-indexer:
-    image: wazuh/wazuh-indexer:4.14.11
+    image: ${CMX_WAZUH_INDEXER_IMAGE:-wazuh/wazuh-indexer:4.14.11}
     hostname: wazuh.indexer
     restart: unless-stopped
     environment:
@@ -67,7 +67,7 @@ services:
       internal:
         aliases: [wazuh.indexer]
   wazuh-dashboard:
-    image: wazuh/wazuh-dashboard:4.14.11
+    image: ${CMX_WAZUH_DASHBOARD_IMAGE:-wazuh/wazuh-dashboard:4.14.11}
     hostname: wazuh.dashboard
     restart: unless-stopped
     env_file: secrets/wazuh/dashboard.env

@@ -1,4 +1,4 @@
-import { ApiError, type SystemUpdateOverview, type SystemUpdateRelease, type SystemUpdateRun } from '@cmx/contracts';
+import { ApiError, type SystemServiceUpdate, type SystemServiceVersion, type SystemUpdateOverview, type SystemUpdateRelease, type SystemUpdateRun } from '@cmx/contracts';
 import { lstat, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
@@ -15,6 +15,11 @@ import type { Router } from '../http/http';
  * <updateDir>/inbox/request ab; der Update-Dienst des Servers (systemd cmx-update.path → deploy/cmx.sh update-run,
  * als root) prüft die Nummer, führt `deploy/cmx.sh update X.Y.Z` aus (Sicherung, Umstellung, bei Fehler zurück) und
  * schreibt Zustand (state) und Protokoll (update.log) in <updateDir>, das für die App nur lesbar ist.
+ *
+ * Zusatzdienste (Stalwart, Pocket ID, Wazuh …): Stand je Dienst schreibt der Server alle 5 Minuten nach
+ * <updateDir>/services.json (deploy/update-services.py, Katalog deploy/update-catalog.json). Verfügbare Versionen liest
+ * die App aus der Registry des Abbilds (Docker Hub, GHCR, Quay, Forgejo). Auftrag „svc <dienst> <tag>“ bzw.
+ * „restore <dienst>“: Sicherung des Dienstes, neue Version, Prüfung, bei Absturz sofort zurück; Fallback nach 1 Stunde.
  */
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const RELEASES_URL = 'https://api.github.com/repos/reinhardjung/cmx-one/releases?per_page=50';
@@ -62,10 +67,110 @@ export function parseState(text: string, log: string, now = Date.now()): SystemU
     if (i > 0) v[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   if (!v.state) return null;
-  let state: SystemUpdateRun['state'] = v.state === 'running' ? 'running' : v.state === 'succeeded' ? 'succeeded' : 'failed';
+  let state: SystemUpdateRun['state'] = v.state === 'running' ? 'running' : v.state === 'succeeded' ? 'succeeded' : v.state === 'watching' ? 'watching' : 'failed';
   const startedAt = v.started || null;
   if (state === 'running' && startedAt && now - Date.parse(startedAt) > STALE_MS) state = 'unclear';
-  return { state, version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
+  const target = v.target || 'cmx';
+  return { state, target, targetLabel: target === 'cmx' ? 'CMX One' : target, action: v.action === 'restore' ? 'restore' : 'update', version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
+}
+
+/** Auftrag in inbox/request (Format wie deploy/cmx.sh update-run) → wartender Lauf */
+export function parseRequest(text: string, installed: string): SystemUpdateRun | null {
+  const w = text.trim().split(/\s+/);
+  const base = { state: 'requested' as const, startedAt: null, finishedAt: null, log: '' };
+  if (w.length === 1 && VERSION_RE.test(w[0]!)) return { ...base, target: 'cmx', targetLabel: 'CMX One', action: 'update', version: w[0]!, from: installed };
+  if (w[0] === 'cmx' && w.length === 2 && VERSION_RE.test(w[1]!)) return { ...base, target: 'cmx', targetLabel: 'CMX One', action: 'update', version: w[1]!, from: installed };
+  if (w[0] === 'svc' && w.length === 3 && KEY_RE.test(w[1]!) && TAG_RE.test(w[2]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'update', version: w[2]!, from: null };
+  if (w[0] === 'restore' && w.length === 2 && KEY_RE.test(w[1]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'restore', version: '', from: null };
+  return null;
+}
+
+// ---------------------------------------------------------------- Zusatzdienste: Versionen aus der Registry
+const KEY_RE = /^[a-z0-9-]{1,32}$/;
+const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SEMVER_TAG = /^(v?)(\d+)\.(\d+)\.(\d+)$/;
+const TAGS_MS = 3600_000;
+export const registryHooks: { fetch?: typeof fetch } = {};
+const tagCache = new Map<string, { at: number; tags: string[]; error: string | null }>();
+export const resetTagCache = () => tagCache.clear();
+
+/** Abbild „stalwartlabs/stalwart“, „ghcr.io/x/y“ → Registry und Pfad */
+export function registryOf(repo: string): { host: string; path: string } {
+  const parts = repo.split('/');
+  if (parts.length > 1 && /[.:]/.test(parts[0]!)) return { host: parts[0]!, path: parts.slice(1).join('/') };
+  return { host: 'docker.io', path: parts.length === 1 ? `library/${parts[0]}` : repo };
+}
+
+async function getJson(url: string, headers: Record<string, string> = {}): Promise<{ res: Response; json: unknown }> {
+  const res = await (registryHooks.fetch ?? fetch)(url, { headers: { Accept: 'application/json', 'User-Agent': 'cmx-one', ...headers }, signal: AbortSignal.timeout(10_000) });
+  const json = res.ok ? await res.json().catch(() => null) : (await res.body?.cancel().catch(() => undefined), null);
+  return { res, json };
+}
+
+/** Tags eines Abbilds (Docker Hub: neueste 100; sonst OCI-Registry mit anonymem Token, bis 5 Seiten) */
+export async function registryTags(repo: string): Promise<string[]> {
+  const { host, path } = registryOf(repo);
+  if (host === 'docker.io') {
+    const { res, json } = await getJson(`https://hub.docker.com/v2/repositories/${path}/tags?page_size=100&ordering=last_updated`);
+    if (!res.ok) throw new Error(`Docker Hub antwortet mit ${res.status}`);
+    return ((json as { results?: { name?: unknown }[] })?.results ?? []).map((r) => String(r.name ?? ''));
+  }
+  let url: string | null = `https://${host}/v2/${path}/tags/list?n=1000`;
+  let auth: Record<string, string> = {};
+  const tags: string[] = [];
+  for (let page = 0; url && page < 5; page++) {
+    let { res, json } = await getJson(url, auth);
+    if (res.status === 401 && !auth.Authorization) {
+      const ch = res.headers.get('www-authenticate') ?? '';
+      const realm = /realm="([^"]+)"/.exec(ch)?.[1];
+      if (!realm || !realm.startsWith('https://')) throw new Error(`${host}: Anmeldung nicht möglich`);
+      const q = new URLSearchParams();
+      const service = /service="([^"]+)"/.exec(ch)?.[1];
+      if (service) q.set('service', service);
+      q.set('scope', /scope="([^"]+)"/.exec(ch)?.[1] ?? `repository:${path}:pull`);
+      const t = await getJson(`${realm}?${q}`);
+      const token = (t.json as { token?: string; access_token?: string } | null)?.token ?? (t.json as { access_token?: string } | null)?.access_token;
+      if (!token) throw new Error(`${host}: kein Zugangstoken`);
+      auth = { Authorization: `Bearer ${token}` };
+      ({ res, json } = await getJson(url, auth));
+    }
+    if (!res.ok) throw new Error(`${host} antwortet mit ${res.status}`);
+    tags.push(...(((json as { tags?: unknown[] })?.tags ?? []) as unknown[]).map(String));
+    const next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1];
+    url = next ? new URL(next, `https://${host}`).toString() : null;
+  }
+  return tags;
+}
+
+const semParts = (t: string) => SEMVER_TAG.exec(t)?.slice(2, 5).map(Number) ?? null;
+
+/** Versionen für die Auswahl: nur x.y.z (gleiche „v“-Schreibweise wie installiert), neueste zuerst, höchstens 15 */
+export function pickVersions(tags: string[], installed: string, tested: string): SystemServiceVersion[] {
+  const ref = installed || tested;
+  const prefix = SEMVER_TAG.exec(ref)?.[1] ?? (tags.some((t) => /^v\d/.test(t)) ? 'v' : '');
+  const major = semParts(ref)?.[0];
+  const list = [...new Set(tags)].filter((t) => SEMVER_TAG.test(t) && SEMVER_TAG.exec(t)![1] === prefix);
+  list.sort((a, b) => {
+    const pa = semParts(a)!;
+    const pb = semParts(b)!;
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pb[i]! - pa[i]!;
+    return 0;
+  });
+  const top = list.slice(0, 15);
+  for (const keep of [tested, installed]) if (keep && SEMVER_TAG.test(keep) && !top.includes(keep) && list.includes(keep)) top.push(keep);
+  return top.map((version) => ({ version, tested: version === tested, major: major !== undefined && semParts(version)![0] !== major }));
+}
+
+interface HostService {
+  key: string;
+  label: string;
+  repo: string;
+  tag: string;
+  tested: string;
+  override: boolean;
+  health?: string;
+  watchUntil?: string | null;
+  history?: { at: string; from: string; to: string; state: string; backup?: string; backupOk?: boolean }[];
 }
 
 async function readTail(path: string, max: number): Promise<string> {
@@ -103,6 +208,55 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     return cache;
   }
 
+  async function tagsOf(repo: string) {
+    const c = tagCache.get(repo);
+    if (c && Date.now() - c.at < (c.error ? 5 * 60_000 : TAGS_MS)) return c;
+    let v: { at: number; tags: string[]; error: string | null };
+    try {
+      v = { at: Date.now(), tags: await registryTags(repo), error: null };
+    } catch (e) {
+      v = { at: Date.now(), tags: c?.tags ?? [], error: `Versionen nicht abrufbar (${e instanceof Error ? e.message : 'unbekannt'}).` };
+    }
+    tagCache.set(repo, v);
+    return v;
+  }
+
+  async function hostServices(): Promise<HostService[]> {
+    if (!config.updateDir) return [];
+    try {
+      const j = JSON.parse(await readFile(join(config.updateDir, 'services.json'), 'utf8')) as { services?: HostService[] };
+      return (j.services ?? []).filter((x) => x && KEY_RE.test(String(x.key)));
+    } catch {
+      return [];
+    }
+  }
+
+  async function services(): Promise<SystemServiceUpdate[]> {
+    const list = await hostServices();
+    return Promise.all(
+      list.map(async (h) => {
+        const t = h.repo ? await tagsOf(h.repo) : { tags: [], error: 'Abbild unbekannt.' };
+        const health = (['healthy', 'starting', 'crashed', 'stopped'] as const).find((x) => x === h.health) ?? 'stopped';
+        const history = (h.history ?? []).map((x) => ({ at: String(x.at), from: String(x.from ?? ''), to: String(x.to ?? ''), state: (['ok', 'running', 'watching', 'rolled_back', 'restored'] as const).find((s) => s === x.state) ?? 'ok', backup: x.backupOk ? String(x.backup ?? '') || null : null }));
+        return {
+          key: h.key,
+          label: String(h.label ?? h.key),
+          repo: String(h.repo ?? ''),
+          installed: String(h.tag ?? ''),
+          tested: String(h.tested ?? ''),
+          override: !!h.override,
+          health,
+          versions: pickVersions(t.tags, String(h.tag ?? ''), String(h.tested ?? '')),
+          versionsError: t.error,
+          watchUntil: h.watchUntil ?? null,
+          history,
+          // nur das letzte Update, solange es nicht schon zurückgesetzt wurde (wie deploy/update-services.py restore)
+          canRestore: !!history[0]?.backup && (history[0].state === 'ok' || history[0].state === 'watching'),
+        };
+      }),
+    );
+  }
+
   async function overview(): Promise<SystemUpdateOverview> {
     const rel = await releases();
     const dir = config.updateDir;
@@ -115,10 +269,22 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     if (dir) {
       const state = await readFile(join(dir, 'state'), 'utf8').catch(() => '');
       run = parseState(state, state ? await readTail(join(dir, 'update.log'), LOG_BYTES) : '');
-      const req = (await readFile(join(dir, 'inbox', 'request'), 'utf8').catch(() => '')).trim();
-      if (VERSION_RE.test(req) && run?.state !== 'running') run = { state: 'requested', version: req, from: installed(), startedAt: null, finishedAt: null, log: '' };
+      const req = parseRequest(await readFile(join(dir, 'inbox', 'request'), 'utf8').catch(() => ''), installed());
+      if (req && run?.state !== 'running') run = req;
     }
-    return { installed: installed(), latest: rel.releases[0]?.version ?? null, releases: rel.releases, releasesError: rel.error, available, unavailableReason, run };
+    const svc = available ? await services() : [];
+    if (run && run.target !== 'cmx') run.targetLabel = svc.find((x) => x.key === run!.target)?.label ?? run.target;
+    return { installed: installed(), latest: rel.releases[0]?.version ?? null, releases: rel.releases, releasesError: rel.error, available, unavailableReason, run, services: svc };
+  }
+
+  /** Auftrag für den Update-Dienst ablegen (atomar), nur wenn nichts läuft */
+  async function request(cur: SystemUpdateOverview, line: string) {
+    if (!cur.available || !config.updateDir) throw new ApiError('conflict', cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.');
+    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Update (${cur.run.targetLabel}).`);
+    const inbox = join(config.updateDir, 'inbox');
+    const tmp = join(inbox, `.request-${process.pid}`);
+    await writeFile(tmp, `${line}\n`, { mode: 0o600 });
+    await rename(tmp, join(inbox, 'request'));
   }
 
   r.get('/api/v1/system/updates', async (req) => {
@@ -133,15 +299,33 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     const version = typeof b?.version === 'string' ? b.version.trim().replace(/^v/, '') : '';
     if (!VERSION_RE.test(version)) throw new ApiError('validation', 'Ungültige Version (erwartet z. B. 1.2.0).');
     const cur = await overview();
-    if (!cur.available || !config.updateDir) throw new ApiError('conflict', cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.');
-    if (version === cur.installed) throw new ApiError('conflict', `Version ${version} ist bereits installiert.`);
-    if (!cur.releases.some((x) => x.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht.`);
-    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Update auf ${cur.run.version}.`);
-    const inbox = join(config.updateDir, 'inbox');
-    const tmp = join(inbox, `.request-${process.pid}`);
-    await writeFile(tmp, `${version}\n`, { mode: 0o600 });
-    await rename(tmp, join(inbox, 'request'));
+    if (cur.available && version === cur.installed) throw new ApiError('conflict', `Version ${version} ist bereits installiert.`);
+    if (cur.available && !cur.releases.some((x) => x.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht.`);
+    await request(cur, `cmx ${version}`);
     await audit(db, actor, 'settings', 'system', 'update', `Update von CMX One ${cur.installed} auf ${version} ausgelöst`);
+    return overview();
+  });
+
+  r.post('/api/v1/system/updates/services/:key', async (req) => {
+    const actor = actorOf(req);
+    admin(actor);
+    const key = String(req.params.key ?? '');
+    const b = (await req.body()) as { version?: unknown; restore?: unknown } | null;
+    const cur = await overview();
+    const svc = KEY_RE.test(key) ? cur.services.find((x) => x.key === key) : undefined;
+    if (!svc) throw new ApiError(cur.available ? 'not_found' : 'conflict', cur.available ? 'Dienst nicht gefunden.' : (cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.'));
+    if (b?.restore === true) {
+      if (!svc.canRestore) throw new ApiError('conflict', `Für ${svc.label} gibt es keine Sicherung vom letzten Update.`);
+      await request(cur, `restore ${key}`);
+      await audit(db, actor, 'settings', 'system', 'update', `${svc.label}: Programm und Daten auf den Stand vor dem letzten Update zurückgesetzt`);
+      return overview();
+    }
+    const v = typeof b?.version === 'string' ? b.version.trim() : '';
+    const tested = v === 'tested' || (!!svc.tested && v === svc.tested);
+    if (!tested && !svc.versions.some((x) => x.version === v)) throw new ApiError('validation', `Version ${v || '–'} ist für ${svc.label} nicht verfügbar.`);
+    if (v === svc.installed && !(tested && svc.override)) throw new ApiError('conflict', `${svc.label} ${v} ist bereits installiert.`);
+    await request(cur, `svc ${key} ${tested ? 'tested' : v}`);
+    await audit(db, actor, 'settings', 'system', 'update', `Update von ${svc.label} ${svc.installed || '–'} auf ${tested ? svc.tested || 'getestete Version' : v} ausgelöst`);
     return overview();
   });
 }

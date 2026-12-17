@@ -2,7 +2,7 @@
 # Fleet meldet selbst an (Administrator mit der Admin-E-Mail, Passwort in secrets/fleet_admin_password).
 services:
   fleet:
-    image: fleetdm/fleet:v4.89.0   # beim Einrichten Tag prüfen
+    image: ${CMX_FLEET_IMAGE:-fleetdm/fleet:v4.89.0}   # beim Einrichten Tag prüfen
     restart: unless-stopped
     command: sh -c "/usr/bin/fleet prepare db --no-prompt && exec /usr/bin/fleet serve"
     env_file: secrets/fleet.env

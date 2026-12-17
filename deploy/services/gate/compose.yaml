@@ -2,7 +2,7 @@
 # Caddy fragt je Anfrage per forward_auth nach (Snippet cmx_gate in site.caddy); ein Cookie gilt für alle Subdomains.
 services:
   gate:
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+    image: ${CMX_GATE_IMAGE:-quay.io/oauth2-proxy/oauth2-proxy:v7.15.5}
     restart: unless-stopped
     env_file: secrets/gate.env
     environment:
