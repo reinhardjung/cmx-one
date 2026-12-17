@@ -166,7 +166,7 @@ function SourceLabel({ url }: { url?: string | null }) {
   const h = sourceHref(url);
   if (!h) return <>Bezugsquelle /URL</>;
   return (
-    <a href={h} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--accent)] hover:underline" title={`${h} im neuen Tab öffnen`} onClick={(e) => e.stopPropagation()} data-testid="supplier-source-link">
+    <a href={h} tabIndex={-1} target="_blank" rel="noopener noreferrer" className="hover:text-[var(--accent)] hover:underline" title={`${h} im neuen Tab öffnen`} onClick={(e) => e.stopPropagation()} data-testid="supplier-source-link">
       Bezugsquelle /URL
     </a>
   );

@@ -348,7 +348,7 @@ function RateField({ value, onChange, error, hint, disabled }: { value: number |
     <NumberField
       label={
         <span className="inline-flex items-center gap-1">
-          <button type="button" className="hover:text-[var(--accent)] hover:underline cursor-pointer" title="Stundensätze in den Nachschlagetabellen bearbeiten" onClick={() => openLookupTables('time.hourlyRate')}>
+          <button type="button" tabIndex={-1} className="hover:text-[var(--accent)] hover:underline cursor-pointer" title="Stundensätze in den Nachschlagetabellen bearbeiten" onClick={() => openLookupTables('time.hourlyRate')}>
             Satz pro Stunde
           </button>
         </span>

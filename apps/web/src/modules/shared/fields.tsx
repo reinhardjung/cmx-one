@@ -79,6 +79,7 @@ export function LookupField({
     manageTable && can('lookups.read') ? (
       <button
         type="button"
+        tabIndex={-1}
         className="cursor-pointer hover:text-[var(--accent)]"
         title="Nachschlagetabelle öffnen (Werte hinzufügen, umbenennen)"
         onClick={(e) => {
@@ -148,7 +149,7 @@ export const activeContactOption = (c: Contact, value: string | null) => c.id ==
 /** Label „Kontakt“ (beim Überfahren als Link erkennbar): öffnet die Kontaktübersicht in einem neuen Tab (dort neu anlegen, danach hier wählen) */
 export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; cat?: string }) {
   return (
-    <a href={href('contacts', 'start', cat ? { cat } : {})} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Kontakte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
+    <a href={href('contacts', 'start', cat ? { cat } : {})} tabIndex={-1} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Kontakte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
       {label}
     </a>
   );
@@ -234,7 +235,7 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled, tes
   return (
     <SearchSelect
       label={
-        <a href={href('projects', 'projects')} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Projekte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()} data-testid={`${testId}-list-link`}>
+        <a href={href('projects', 'projects')} tabIndex={-1} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Projekte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()} data-testid={`${testId}-list-link`}>
           {label}
         </a>
       }
@@ -412,11 +413,12 @@ export function ParticipantsField({ participantIds, onChange, disabled }: { part
 /** Nachschlagetabellen beim Typ öffnen (Shell hört auf das Ereignis) */
 export const openLookupTables = (type: LookupType) => window.dispatchEvent(new CustomEvent('cmx:open-lookups', { detail: type }));
 
-/** Feld-Label als Link: Klick öffnet die Nachschlagetabelle des Felds (z. B. Einheiten), dort direkt erfassen. */
+/** Feld-Label als Link: Klick öffnet die Nachschlagetabelle des Felds (z. B. Einheiten), dort direkt erfassen. Labels sind nie Tab-Stopps – Tab geht von Feld zu Feld (17.12.2026). */
 export function LookupLabel({ type, children }: { type: LookupType; children: ReactNode }) {
   return (
     <button
       type="button"
+      tabIndex={-1}
       className="hover:text-[var(--accent)] hover:underline cursor-pointer"
       title="Werte in den Nachschlagetabellen bearbeiten"
       onMouseDown={(e) => e.preventDefault()}
