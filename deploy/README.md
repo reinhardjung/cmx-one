@@ -251,7 +251,7 @@ Das Volume `rustdesk_data` enthält den privaten Serverschlüssel; `deploy/cmx.s
 ## Terminal (Termix)
 
 `CMX_TERMIX=1` und `CMX_TERMIX_HOST=term.<domain>` (DNS auf den Server) in `deploy/.env`, dann `deploy/cmx.sh up` und
-einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.10.5 (auf Digest festgelegt) unter eigener Adresse und richtet
+einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.12.1 (auf Digest festgelegt) unter eigener Adresse und richtet
 ein: Pocket-ID-Client `cmx-termix` (nur Gruppe Administration, Secret in `secrets/termix_oidc_secret`), Notfall-
 Administrator `cmx-admin` (Passwort in `secrets/termix_admin`; Registrierung nur während der Ersteinrichtung kurz offen),
 Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix-plugin`, schreibgeschützt eingebunden).
@@ -367,6 +367,17 @@ automatisch zurück, wenn er nie gesund lief. `restore <dienst>` setzt Programm 
 Update zurück. Der Stand aller Dienste steht in `deploy/update/services.json` (für CMX One, nur lesend); verfügbare
 Versionen liest CMX One direkt aus der Registry des Abbilds. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
 mit CMX-Releases.
+
+**Ein CMX-Release ist ein getestetes Paket:** Die Vorgaben `${CMX_X_IMAGE:-…}` in den Compose-Dateien sind die mit dieser
+CMX-Version getesteten Dienst-Versionen (Spalte „Getestet“). `deploy/cmx.sh update` bringt sie automatisch mit: Vor dem
+Start entfernt `update-services.py align` von Hand gewählte Versionen, die nicht neuer sind als die neue Vorgabe (neuere
+bleiben, z. B. eine einzeln getestete Hauptversion); `prepare` lädt für jeden Dienst, dessen Version sich ändert, das
+Abbild, hält ihn an und sichert seine Volumes (wie oben). Danach startet alles mit `compose up --wait`. Klappt das,
+setzt `settle` den Verlauf auf erledigt (noch nicht gesunde Dienste überwacht der Fallback 1 Stunde). Scheitert der
+Start, spielt `unprepare` die Daten dieser Dienste zurück, und CMX One geht mit den alten Betriebsdateien samt alten
+Dienst-Versionen zurück. Neue Versionen der Dienste sucht jeden Montag `.github/workflows/service-versions.yml`
+(`scripts/check-service-versions.py`) und hält sie im Issue „Neue Versionen der Zusatzdienste“ fest – ausgerollt wird
+nichts: kleine Updates im Repo anheben, testen, zuerst auf dem Testserver, dann Release; Hauptversionen einzeln testen.
 
 ## Live stellen ohne Pipeline
 

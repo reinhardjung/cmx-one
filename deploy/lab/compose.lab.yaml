@@ -78,7 +78,7 @@ services:
     networks: [internal]
 
   screentinker:
-    image: ${CMX_DISPLAY_IMAGE:-ghcr.io/screentinker/screentinker:3.2.6}
+    image: ${CMX_DISPLAY_IMAGE:-ghcr.io/screentinker/screentinker:3.3.2}
     restart: unless-stopped
     environment:
       SELF_HOSTED: "true"

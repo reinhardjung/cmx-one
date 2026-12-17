@@ -238,7 +238,7 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
   async function tagsOf(repo: string) {
     const c = tagCache.get(repo);
     if (c && Date.now() - c.at < (c.error ? 5 * 60_000 : TAGS_MS)) return c;
-    let v: { at: number; tags: string[]; error: string | null };
+    let v: { at: number; tags: RegistryTag[]; error: string | null };
     try {
       v = { at: Date.now(), tags: await registryTags(repo), error: null };
     } catch (e) {

@@ -2,7 +2,7 @@
 # Ohne Schranke, weil die Agenten der Server /api/v1/hosts/* erreichen müssen. Der eigene Server ist per Agent eingebunden.
 services:
   patchmon:
-    image: ${CMX_PATCHMON_IMAGE:-ghcr.io/patchmon/patchmon-server:2.1.6}
+    image: ${CMX_PATCHMON_IMAGE:-ghcr.io/patchmon/patchmon-server:2.1.8}
     restart: unless-stopped
     env_file: secrets/patchmon.env
     environment:

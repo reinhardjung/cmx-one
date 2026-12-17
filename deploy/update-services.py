@@ -12,6 +12,15 @@ deploy/cmx.sh (update-run, update-watch). Katalog: deploy/update-catalog.json.
   update-services.py watch                 Überwachung: gesund → erledigt; nach 1 Stunde nie gesund → zurück
                                            (Programm und Daten; in der Zeit ist nichts Neues entstanden)
 
+Beim Update von CMX One (deploy/cmx.sh _finish-update, Betriebsdateien der neuen Version sind schon da):
+  update-services.py align                 von Hand gewählte Versionen entfernen, die nicht neuer sind als die
+                                           neu getestete Vorgabe (sonst bliebe der Dienst auf dem alten Stand)
+  update-services.py prepare               Dienste, deren Version sich ändert: neues Abbild laden, anhalten, Daten
+                                           sichern (Start übernimmt cmx.sh mit „compose up --wait“)
+  update-services.py settle                nach erfolgreichem Start: gesund → erledigt, sonst Überwachung (1 Stunde)
+  update-services.py unprepare             CMX-Update gescheitert: Dienste anhalten, Daten zurückspielen; Start
+                                           mit den Betriebsdateien der alten Version (cmx.sh _rollback)
+
 Ausgaben gehen ins Protokoll (update/update.log); Exit 0 = erledigt bzw. in Überwachung, 1 = fehlgeschlagen.
 """
 import fcntl
@@ -296,18 +305,20 @@ def backup(entry, cfg, st):
     return d, meta
 
 
-def restore_from(entry, cfg, d):
+def restore_from(entry, cfg, d, env_key='env', start=True):
     meta = json.load(open(os.path.join(d, 'meta.json')))
     say(f"    zurück auf {meta['tag']} (Sicherung {os.path.basename(d)})")
     svcs = stop_services(entry, cfg)
+    env = meta.get(env_key) or meta['env']
     for i in entry['images']:
-        env_set(i['env'], meta['env'].get(i['env']) or None)
+        env_set(i['env'], env.get(i['env']) or None)
     top = cfg.get('volumes', {})
     for src in meta.get('volumes', []):
         name = top.get(src, {}).get('name') or src
         say(f'    Volume {src} einspielen …')
         run(['docker', 'run', '--rm', '-v', f'{name}:/v', '-v', f'{os.path.abspath(d)}:/o:ro', 'alpine:3.20', 'sh', '-c', f'find /v -mindepth 1 -delete && tar -C /v -xzf /o/{src}.tgz'])
-    compose('up', '-d', '--no-deps', *svcs)
+    if start:
+        compose('up', '-d', '--no-deps', *svcs)
     return meta
 
 
@@ -437,6 +448,133 @@ def watch_cmd():
     return 0
 
 
+# ---------------------------------------------------------------- mit dem Update von CMX One
+PREPARED = f'{UPD}/cmx-prepared.json'
+ALIGNED = f'{UPD}/cmx-aligned.json'   # von align entfernte Werte (für den Rückweg)
+SEMVER = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
+
+
+def not_newer(tag, default_tag):
+    """True, wenn die gewählte Version nicht neuer ist als die neue Vorgabe (gleiches Schema, sonst False)"""
+    if tag == default_tag:
+        return True
+    a, b = SEMVER.match(tag or ''), SEMVER.match(default_tag or '')
+    if not a or not b:
+        return False
+    return tuple(map(int, a.groups())) <= tuple(map(int, b.groups()))
+
+
+def align():
+    """Von Hand gewählte Versionen, die die neue CMX-Version eingeholt hat, entfernen → getestete Vorgabe gilt"""
+    defaults = compose_defaults()
+    removed = {}
+    for key, entry in catalog().items():
+        for i in entry['images']:
+            cur = env_get(i['env'])
+            default = defaults.get(i['env'])
+            if not cur or not default:
+                continue
+            (r1, t1), (r2, t2) = split_image(cur), split_image(default)
+            if r1 == r2 and not_newer(t1, t2):
+                removed[i['env']] = cur
+                env_set(i['env'], None)
+                say(f"    {entry['label']}: gewählte Version {t1 or cur} entfernt – getestete Vorgabe {t2} gilt")
+            elif r1 == r2:
+                say(f"    {entry['label']}: bleibt auf der gewählten Version {t1} (neuer als getestet {t2})")
+    jsave(ALIGNED, removed)
+    return 0
+
+
+def running_images(entry):
+    """Dienst → Abbild des laufenden Containers (nur Dienste, die gerade laufen)"""
+    out = {}
+    for c in containers([i['service'] for i in entry['images']]):
+        if (c.get('State') or '').lower() == 'running' and c.get('Service') and c.get('Image'):
+            out[c['Service']] = c['Image']
+    return out
+
+
+def prepare():
+    cfg = compose_config()
+    prepared = []
+    for key, entry in catalog().items():
+        st = state_of(entry, cfg)
+        if not st:
+            continue
+        now = running_images(entry)
+        if not all(i['service'] in now for i in st['images']):
+            continue  # angehalten oder noch nie gestartet: compose up startet ihn wie bisher
+        change = [i for i in st['images'] if now[i['service']] != i['image']]
+        if not change:
+            continue
+        old_tag = split_image(now[st['images'][0]['service']])[1]
+        say(f"    {entry['label']}: {old_tag or '?'} → {st['tag']}")
+        for img in dict.fromkeys(i['image'] for i in change):
+            if run(['docker', 'pull', '--quiet', img], check=False, capture=True).returncode != 0:
+                say(f'    Abbild {img} nicht ladbar.')
+                jsave(PREPARED, prepared)
+                return 1
+        stop_services(entry, cfg)
+        d, meta = backup(entry, cfg, dict(st, tag=old_tag, images=[dict(i, image=now[i['service']]) for i in st['images']]))
+        # einzeln zurücksetzen (Kachel „Letztes Update“): alte Abbilder fest wählen; ganzes CMX-Update zurück:
+        # Werte wie vorher (die Betriebsdateien der alten Version bringen deren Vorgabe mit)
+        aligned = jload(ALIGNED, {})
+        meta['envBefore'] = {k: aligned.get(k, v) for k, v in meta['env'].items()}
+        meta['env'] = {i['env']: now[i['service']] for i in st['images']}
+        with open(os.path.join(d, 'meta.json'), 'w') as f:
+            json.dump(meta, f, indent=1)
+        at = now_iso()
+        history_add(key, {'at': at, 'from': old_tag, 'to': st['tag'], 'backup': os.path.basename(d), 'state': 'running'})
+        prepared.append({'key': key, 'at': at, 'backup': d})
+        jsave(PREPARED, prepared)
+        say(f'      gesichert: {d}')
+    jsave(PREPARED, prepared)
+    return 0
+
+
+def settle():
+    cat = catalog()
+    watch = jload(f'{UPD}/watch.json', {})
+    for p in jload(PREPARED, []):
+        entry = cat.get(p['key'])
+        if not entry:
+            continue
+        h, _ = health(entry)
+        if h == 'healthy':
+            history_update(p['key'], p['at'], state='ok')
+        else:
+            watch[p['key']] = {'at': p['at'], 'until': datetime.fromtimestamp(time.time() + WATCH_SECONDS, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'backup': p['backup']}
+            history_update(p['key'], p['at'], state='watching')
+            say(f"    {entry['label']}: noch nicht gesund – Überwachung bis {watch[p['key']]['until']}")
+    jsave(f'{UPD}/watch.json', watch)
+    for f in (PREPARED, ALIGNED):
+        if os.path.exists(f):
+            os.remove(f)
+    return 0
+
+
+def unprepare():
+    cat = catalog()
+    rc = 0
+    # entfernte Wahl wiederherstellen (die vorbereiteten Dienste setzt restore_from unten genauso)
+    for env, val in jload(ALIGNED, {}).items():
+        env_set(env, val)
+    for p in jload(PREPARED, []):
+        entry = cat.get(p['key'])
+        if not entry or not os.path.isdir(p['backup']):
+            continue
+        try:
+            restore_from(entry, compose_config(), p['backup'], env_key='envBefore', start=False)
+            history_update(p['key'], p['at'], state='rolled_back')
+        except Exception as e:  # noqa: BLE001
+            say(f"    {entry['label']}: Daten nicht zurückgespielt ({e}) – Sicherung {p['backup']}")
+            rc = 1
+    for f in (PREPARED, ALIGNED):
+        if os.path.exists(f):
+            os.remove(f)
+    return rc
+
+
 def main(argv):
     # Abbild-Variablen nur aus deploy/.env (cmx.sh liest sie bei jedem Aufruf neu); geerbte Werte würden eine
     # entfernte Zeile („getestete Version“) überdecken
@@ -456,6 +594,8 @@ def main(argv):
             rc = watch_cmd()
         elif cmd == 'snapshot':
             rc = 0
+        elif cmd in ('align', 'prepare', 'settle', 'unprepare') and len(argv) == 2:
+            rc = {'align': align, 'prepare': prepare, 'settle': settle, 'unprepare': unprepare}[cmd]()
         else:
             print(__doc__)
             return 2

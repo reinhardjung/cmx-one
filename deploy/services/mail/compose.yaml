@@ -5,7 +5,7 @@
 services:
   stalwart:
     # Feste Version. Vor einem Update die Release-Notes lesen (Stalwart migriert zwischen Hauptversionen nicht selbst).
-    image: ${CMX_STALWART_IMAGE:-stalwartlabs/stalwart:v1.2.4}
+    image: ${CMX_STALWART_IMAGE:-stalwartlabs/stalwart:v1.3.1}
     restart: unless-stopped
     init: true
     # STALWART_RECOVERY_ADMIN nur während der Ersteinrichtung (stalwart.py setup), danach leer
@@ -26,7 +26,7 @@ services:
   # Webmail: Bulwark (Mail, Kalender, Kontakte, Dateien über JMAP). Anmeldung mit Postfach und Passwort.
   # Der Browser spricht JMAP direkt mit mail.<Domain> (CORS in Stalwart erlaubt, siehe stalwart.py).
   webmail:
-    image: ${CMX_WEBMAIL_IMAGE:-ghcr.io/bulwarkmail/webmail:1.22.2}
+    image: ${CMX_WEBMAIL_IMAGE:-ghcr.io/bulwarkmail/webmail:1.23.0}
     restart: unless-stopped
     depends_on: [stalwart]
     env_file:
@@ -47,6 +47,8 @@ services:
       # keine Telemetrie, keine Update-Abfragen, keine Inhalte Dritter
       BULWARK_TELEMETRY: "off"
       BULWARK_UPDATE_CHECK: "off"
+      # ab 1.23.0: tägliche Lizenz-Rückmeldung an den Hersteller ebenfalls aus
+      BULWARK_LICENSE_SYNC: "off"
       NO_THIRD_PARTY_TRAFFIC: "true"
       TZ: ${CMX_TZ:-Europe/Zurich}
     volumes:

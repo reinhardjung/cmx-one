@@ -429,14 +429,28 @@ case "${1:-}" in
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
+    # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
+    # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
+    svc_ok=1
+    if [[ -f update-catalog.json && -f update-services.py ]]; then
+      echo "    Zusatzdienste auf die getesteten Versionen von $new …"
+      update_dirs
+      python3 update-services.py align && python3 update-services.py prepare || svc_ok=0
+      # .env neu lesen (align kann Zeilen entfernt haben; exportierte Werte würden sie sonst überdecken)
+      unset $(compgen -v | grep -E '^CMX_[A-Z0-9_]+_IMAGE$') 2>/dev/null || true
+      load_env
+    fi
     record_images
-    if compose up -d --no-build --wait; then
+    if [[ $svc_ok == 1 ]] && compose up -d --no-build --wait; then
       compose ps
+      [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
       update_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
+      # Daten der vorbereiteten Zusatzdienste zurück; ihre alten Versionen kommen mit den Betriebsdateien von $old
+      [[ -f update-services.py ]] && { python3 update-services.py unprepare || echo "WARNUNG: Daten der Zusatzdienste nicht vollständig zurück." >&2; }
       fetch_deploy "$old" || echo "WARNUNG: Betriebsdateien von $old nicht wiederhergestellt." >&2
       set_env CMX_VERSION "$old"
       exec bash "$PWD/cmx.sh" _rollback "$old" "$bak"

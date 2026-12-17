@@ -2,7 +2,7 @@
 # Schranke (cmx_gate), eigene Kuma-Anmeldung ist abgeschaltet (setup.sh); CMX liest intern /metrics mit API-Schlüssel.
 services:
   uptime-kuma:
-    image: ${CMX_UPTIME_IMAGE:-louislam/uptime-kuma:2.5.6}
+    image: ${CMX_UPTIME_IMAGE:-louislam/uptime-kuma:2.5.13}
     restart: unless-stopped
     environment:
       TZ: ${CMX_TZ:-Europe/Zurich}

@@ -2,7 +2,7 @@
 # eigenen Server (Host-Netz, nur Unix-Socket, Docker nur lesend). CMX liest mit dem Lesebenutzer (CMX_BESZEL_*).
 services:
   beszel:
-    image: ${CMX_BESZEL_IMAGE:-henrygd/beszel:0.21.1}
+    image: ${CMX_BESZEL_IMAGE:-henrygd/beszel:0.21.2}
     restart: unless-stopped
     env_file: secrets/beszel.env
     environment:
@@ -16,7 +16,7 @@ services:
       - beszel_socket:/beszel_socket
     networks: [internal]
   beszel-agent:
-    image: ${CMX_BESZEL_AGENT_IMAGE:-henrygd/beszel-agent:0.21.1}
+    image: ${CMX_BESZEL_AGENT_IMAGE:-henrygd/beszel-agent:0.21.2}
     restart: unless-stopped
     network_mode: host
     env_file: secrets/beszel-agent.env
