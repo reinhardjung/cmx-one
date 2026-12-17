@@ -29,7 +29,7 @@ import {
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField } from '../shared/fields';
 import { RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -181,6 +181,7 @@ export function ArticleEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const units = useLookups('article.unit');
+  const createLookup = useCreateLookup();
   const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
     title: '',
     number: '',
@@ -299,7 +300,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   <FormGrid cols={5}>
                     <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
-                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} />
+                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('article.unit')} />
                     <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
                     <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
@@ -368,7 +369,7 @@ export function ArticleEditor({ id }: { id: string }) {
                 return (
                   <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} />
+                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
                     </div>
