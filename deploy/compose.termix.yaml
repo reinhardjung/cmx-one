@@ -22,7 +22,8 @@ services:
       # geprüfter Plugin-Code nur lesend; nie Entwicklermodus
       - ./termix-plugin:/app/dist/plugins/cmx-one:ro
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:30001/health"]
+      # ab Termix 26.12 ohne wget im Abbild, dafür „termix-health“; wget bleibt für ältere Versionen (Rückweg)
+      test: ["CMD-SHELL", "termix-health 2>/dev/null || wget -q -O /dev/null http://localhost:30001/health"]
       interval: 10s
       timeout: 5s
       retries: 30
