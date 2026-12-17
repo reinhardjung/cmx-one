@@ -4,7 +4,6 @@ import {
   formatPostalAddress,
   HANDOVER_KIND_TEXT,
   INVENTORY_PART_STATUSES,
-  isApiError,
   pickBillingAddress,
   type HandoverKind,
   type InventoryDevice,
@@ -54,7 +53,7 @@ import { DateField,
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
@@ -403,7 +402,7 @@ export function InventoryEditor({ id }: { id: string }) {
               </p>
             ) : null}
           </SectionCard>
-        {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} onChanged={ed.reload} /> : null}
+        {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} /> : null}
       </div>
       <div className="space-y-4 min-w-0">
           <SectionCard title="Zuordnung" icon={MapPin}>
@@ -639,8 +638,12 @@ export function InventoryUsagePage() {
         title="Im Einsatz"
         subtitle="Welcher Kunde und welcher Mitarbeiter welches Gerät hat – verliehen, verkauft oder zugewiesen."
         icon={UserCheck}
+        // Regel 54: Suche und Auswahl, die die ganze Seite filtern, stehen oben rechts links neben dem Schloss
         actions={
           <>
+            <div className="w-72">
+              <TextField aria-label="Suchen" value={q} onChange={setQ} placeholder="Kunde, Mitarbeiter, Gerät, Seriennummer" data-testid="usage-search" />
+            </div>
             <SelectField aria-label="Empfänger" value={who} onChange={(v) => v && setWho(v)} allowEmpty={false} options={[{ value: 'all', label: 'Kunden und Mitarbeiter' }, { value: 'contact', label: 'Nur Kunden' }, { value: 'user', label: 'Nur Mitarbeiter' }]} data-testid="usage-who" />
             <OverviewLockButton />
           </>
@@ -656,9 +659,6 @@ export function InventoryUsagePage() {
           { key: 'staff', label: 'Mitarbeiter', value: items ? new Set(all.filter((i) => i.assignedToUserId).map((i) => i.assignedToUserId)).size : '…', hint: 'mit Geräten' },
         ]}
       />
-      <div className="mb-4 max-w-md">
-        <TextField aria-label="Suchen" value={q} onChange={setQ} placeholder="Kunde, Mitarbeiter, Gerät oder Seriennummer" data-testid="usage-search" />
-      </div>
       {error ? (
         <ErrorState message={error} onRetry={reload} />
       ) : !items ? (
@@ -707,9 +707,7 @@ export function InventoryHandoversPage() {
   const userName = useUserName();
   const contacts = useContactOptions();
   const { addFn, registerNew } = useRegisterNew();
-  const [edit, setEdit] = useState<InventoryHandover | 'new' | null>(null);
   const [pdf, setPdf] = useState<InventoryHandover | null>(null);
-  const [k, setK] = useState(0);
   const recipient = (h: InventoryHandover) => [contacts.find((c) => c.value === h.contactId)?.label ?? '', h.userId ? userName(h.userId) : ''].filter(Boolean).join(' · ');
   const columns: ColumnDef<InventoryHandover>[] = [
     { key: 'kind', label: 'Art', width: 120, primary: true, filter: 'select', filterOptions: Object.values(HANDOVER_KIND_TEXT).map((x) => ({ value: x, label: x })), render: (h) => <StatusChip tone={KIND_TONE[h.kind]}>{HANDOVER_KIND_TEXT[h.kind]}</StatusChip> },
@@ -733,122 +731,177 @@ export function InventoryHandoversPage() {
         service={api.handovers}
         columns={columns}
         rowLabel={(h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`}
-        onOpen={(h) => setEdit(h)}
-        onNew={() => setEdit('new')}
+        onOpen={(h) => navigate(href(`inventory-handovers/${h.id}`, 'inventory'))}
+        onNew={() => navigate(href('inventory-handovers/new', 'inventory'))}
         registerNew={registerNew}
-        reloadKey={k}
         extraRowActions={(h) => [{ key: 'pdf', label: 'Übergabeprotokoll (PDF)', icon: FileText, onAction: () => setPdf(h) }]}
       />
-      <HandoverDialog value={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} onPdf={(h) => setPdf(h)} />
       <HandoverPdf handover={pdf} onClose={() => setPdf(null)} />
     </div>
   );
 }
 
-export function HandoverDialog({ value, preset, onClose, onSaved, onPdf }: { value: InventoryHandover | 'new' | null; preset?: Partial<InventoryHandoverInput>; onClose: () => void; onSaved: (h: InventoryHandover) => void; onPdf: (h: InventoryHandover) => void }) {
+/** Korb des Scanners im Browser (geleert, sobald eine Übergabe aus dem Korb gespeichert ist) */
+export const SCAN_BASKET_KEY = 'cmx-inventory-scan';
+
+/**
+ * Neue Übergabe mit Vorgaben öffnen (aus Scanner oder Geräte-Editor). `back` ist die Seite, zu der Zurück,
+ * Abbrechen und das Schliessen des Protokolls führen; `fromScan` leert nach dem Speichern den Korb.
+ */
+export function handoverHref(preset: Partial<InventoryHandoverInput>, opts: { back?: string; fromScan?: boolean } = {}): string {
+  const q: Record<string, string> = {};
+  if (preset.kind) q.kind = preset.kind;
+  if (preset.itemIds?.length) q.items = preset.itemIds.join(',');
+  if (preset.deviceId) q.set = preset.deviceId;
+  if (preset.contactId) q.contact = preset.contactId;
+  if (opts.back) q.back = opts.back;
+  if (opts.fromScan) q.scan = '1';
+  return href('inventory-handovers/new', 'inventory', q);
+}
+
+/**
+ * Übergabe bearbeiten als Seite wie Geräte und Sets (Regel 33), kein Dialog: links Art, Termine und die Geräte,
+ * rechts Zuordnung (Kunde, Mitarbeiter, ausführende Person) und das Übergabeprotokoll.
+ */
+export function HandoverEditor({ id }: { id: string }) {
   const { api, session } = useApp();
+  const can = useCan();
+  const route = useRoute();
+  const p = route.params;
+  const backPath = p.get('back') ?? 'inventory-handovers';
+  const fromScan = p.get('scan') === '1';
+  const ed = useEditor<InventoryHandover, InventoryHandoverInput>(api.handovers as never, id, () => ({
+    kind: (p.get('kind') as HandoverKind | null) ?? 'issue',
+    deviceId: p.get('set'),
+    itemIds: p.get('items')?.split(',').filter(Boolean) ?? [],
+    contactId: p.get('contact'),
+    userId: null,
+    plannedDate: todayIso(),
+    actualDate: todayIso(),
+    performedByUserId: session.user.id,
+    accessories: '',
+    note: '',
+  }));
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [devices, setDevices] = useState<InventoryDevice[]>([]);
   const [q, setQ] = useState('');
-  const empty = (): InventoryHandoverInput => ({ kind: 'issue', deviceId: null, itemIds: [], contactId: null, userId: null, plannedDate: todayIso(), actualDate: todayIso(), performedByUserId: session.user.id, accessories: '', note: '', ...preset });
-  const [d, setD] = useState<InventoryHandoverInput>(empty);
-  const [err, setErr] = useState('');
+  const [pdf, setPdf] = useState<InventoryHandover | null>(null);
   useEffect(() => {
-    if (!value) return;
-    setErr('');
-    setQ('');
     listAll(api.inventory, {}).then(setItems, () => undefined);
     listAll(api.devices, {}).then(setDevices, () => undefined);
-    if (value === 'new') setD(empty());
-    else {
-      const { kind, deviceId, itemIds, contactId, userId, plannedDate, actualDate, performedByUserId, accessories, note } = value;
-      setD({ kind, deviceId, itemIds, contactId, userId: userId ?? null, plannedDate, actualDate, performedByUserId, accessories, note });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, api]);
+  }, [api]);
+  const ro = !can('inventory.write');
+  const back = () => navigate(`#/${backPath}${backPath.includes('?') ? '&' : '?'}module=inventory`);
+  if (ed.status === 'loading') return <LoadingState rows={8} />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diese Übergabe" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+  const d = ed.draft;
+  const set = ed.update;
+  const verb = HANDOVER_KIND_TEXT[d.kind];
   const needle = q.trim().toLowerCase();
   const shown = items
     .filter((i) => d.itemIds.includes(i.id) || !needle || `${i.inventoryNumber} ${i.name} ${i.serialNumber}`.toLowerCase().includes(needle))
     .sort((a, b) => Number(d.itemIds.includes(b.id)) - Number(d.itemIds.includes(a.id)));
-  const verb = HANDOVER_KIND_TEXT[d.kind];
+  const errors = Object.values(ed.fieldErrors);
   return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={`${verb} erfassen`}
-      size="lg"
-      testId="handover-dialog"
-      footer={
-        <>
-          {value && value !== 'new' ? (
-            <Button icon={Printer} onPress={() => onPdf(value)}>
-              Protokoll
-            </Button>
-          ) : null}
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button
-            variant="primary"
-            data-testid="handover-save"
-            onPress={async () => {
-              try {
-                const saved = await api.handovers.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                notify.success(`${verb} gespeichert`);
-                onSaved(saved);
-                onPdf(saved);
-              } catch (e) {
-                const fe = isApiError(e) ? e.fieldErrors.map((f) => f.message) : [];
-                setErr(fe.length ? fe.join(' ') : errorMessage(e));
-              }
-            }}
-          >
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <RadioGroup
-        label="Art"
-        value={d.kind}
-        onChange={(v) => setD({ ...d, kind: v, ...(v !== 'issue' ? { userId: null } : {}) })}
-        options={[
-          { value: 'issue', label: 'Ausgabe (verleihen)' },
-          { value: 'sale', label: 'Verkauf' },
-          { value: 'return', label: 'Rückgabe' },
-        ]}
+    <div className="pb-6" data-testid="handover-editor">
+      <EditorHeader
+        title={ed.isNew ? `${verb} erfassen` : `${verb} ${ed.record?.actualDate ?? ed.record?.plannedDate ?? ''}`.trim()}
+        subtitle="Übergaben"
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory-handovers/new', 'inventory'), { force: true })}
+        addLabel="Übergabe erfassen"
+        dirty={ed.dirty}
+        onBack={back}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onSave={ro ? undefined : async () => {
+          const s = await ed.save();
+          if (!s) return;
+          if (fromScan) {
+            try {
+              localStorage.removeItem(SCAN_BASKET_KEY);
+            } catch {
+              /* privater Modus */
+            }
+          }
+          // Protokoll gleich nach dem Speichern zeigen; Schliessen führt zurück
+          setPdf(s);
+        }}
+        saving={ed.saving}
       />
-      <FormGrid cols={2} className="mt-3">
-        <SelectField
-          searchable
-          label="Set"
-          value={d.deviceId}
-          onChange={(v) => setD({ ...d, deviceId: v, itemIds: v ? [...new Set([...d.itemIds, ...(devices.find((x) => x.id === v)?.componentIds ?? [])])] : d.itemIds })}
-          options={devices.map((x) => ({ value: x.id, label: `${x.setNumber} ${x.name}` }))}
-          data-testid="handover-device"
-        />
-        <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => setD({ ...d, contactId: v })} testId="handover-contact" />
-        {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId} onChange={(v) => setD({ ...d, userId: v })} /> : <div />}
-        <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => setD({ ...d, performedByUserId: v })} />
-        <DateField label="Geplanter Termin" value={d.plannedDate ?? ''} onChange={(v) => setD({ ...d, plannedDate: v || null })} />
-        <DateField label="Tatsächlicher Termin" value={d.actualDate ?? ''} onChange={(v) => setD({ ...d, actualDate: v || null })} />
-        <TextField label="Zubehör" value={d.accessories} onChange={(v) => setD({ ...d, accessories: v })} />
-      </FormGrid>
-      <div className="mt-4 mb-2 flex items-center justify-between gap-3">
-        <h3 className="font-semibold">Geräte ({d.itemIds.length})</h3>
-        <div className="w-64">
-          <TextField aria-label="Geräte suchen" value={q} onChange={setQ} placeholder="Nummer, Name, Seriennummer" />
+      {errors.length ? (
+        <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="handover-error">
+          {errors.join(' ')}
+        </p>
+      ) : null}
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Übergabe" icon={ArrowLeftRight}>
+            <RadioGroup
+              label="Art"
+              value={d.kind}
+              onChange={(v) => set({ kind: v, ...(v !== 'issue' ? { userId: null } : {}) })}
+              isDisabled={ro}
+              options={[
+                { value: 'issue', label: 'Ausgabe (verleihen)' },
+                { value: 'sale', label: 'Verkauf' },
+                { value: 'return', label: 'Rückgabe' },
+              ]}
+            />
+            <FormGrid cols={3} className="mt-3">
+              <SelectField
+                searchable
+                label="Set"
+                value={d.deviceId}
+                onChange={(v) => set({ deviceId: v, itemIds: v ? [...new Set([...d.itemIds, ...(devices.find((x) => x.id === v)?.componentIds ?? [])])] : d.itemIds })}
+                options={devices.map((x) => ({ value: x.id, label: `${x.setNumber} ${x.name}` }))}
+                isDisabled={ro}
+                data-testid="handover-device"
+              />
+              <DateField label="Geplanter Termin" value={d.plannedDate ?? ''} onChange={(v) => set({ plannedDate: v || null })} disabled={ro} />
+              <DateField label="Tatsächlicher Termin" value={d.actualDate ?? ''} onChange={(v) => set({ actualDate: v || null })} disabled={ro} />
+            </FormGrid>
+            <TextField label="Zubehör" className="mt-3" value={d.accessories} onChange={(v) => set({ accessories: v })} disabled={ro} />
+            <TextArea label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} />
+            <p className="mt-2 text-xs text-[var(--muted)]">Mit dem tatsächlichen Termin wird der Status gesetzt: Ausgabe → verliehen, Verkauf → verkauft, Rückgabe → Lager. Gestohlen, verloren, defekt, in Reparatur und entsorgt bleiben.</p>
+          </SectionCard>
+          <SectionCard title={`Geräte (${d.itemIds.length})`} icon={Package}>
+            <TextField aria-label="Geräte suchen" value={q} onChange={setQ} placeholder="Nummer, Name, Seriennummer" />
+            <ul className="mt-2" data-testid="handover-items">
+              {shown.map((i, n) => (
+                <li key={i.id} className={`flex items-center gap-3 py-1.5 ${n < shown.length - 1 ? 'border-b border-[var(--separator)]' : ''}`}>
+                  <div className="flex-1 min-w-0">
+                    <Checkbox label={`${i.inventoryNumber} · ${i.name}`} checked={d.itemIds.includes(i.id)} isDisabled={ro} onChange={(v) => set({ itemIds: v ? [...d.itemIds, i.id] : d.itemIds.filter((x) => x !== i.id) })} />
+                  </div>
+                  <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
+        </div>
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Zuordnung" icon={MapPin}>
+            <div className="space-y-3">
+              <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
+              {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
+              <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
+            </div>
+          </SectionCard>
+          {ed.record ? (
+            <SectionCard title="Übergabeprotokoll" icon={FileText} actions={<Button size="sm" icon={Printer} onPress={() => setPdf(ed.record)} data-testid="handover-protocol">Drucken</Button>}>
+              <p className="text-sm text-[var(--muted)]">Protokoll als PDF zum Unterschreiben bei der Übergabe.</p>
+            </SectionCard>
+          ) : null}
         </div>
       </div>
-      <ul className="space-y-1 max-h-56 overflow-auto">
-        {shown.map((i) => (
-          <li key={i.id}>
-            <Checkbox label={`${i.inventoryNumber} · ${i.name} (${PART_STATUS[i.partStatus].label})`} checked={d.itemIds.includes(i.id)} onChange={(v) => setD({ ...d, itemIds: v ? [...d.itemIds, i.id] : d.itemIds.filter((x) => x !== i.id) })} />
-          </li>
-        ))}
-      </ul>
-      <TextArea label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => setD({ ...d, note: v })} />
-      <p className="mt-2 text-xs text-[var(--muted)]">Mit dem tatsächlichen Termin wird der Status gesetzt: Ausgabe → verliehen, Verkauf → verkauft, Rückgabe → Lager. Gestohlen, verloren, defekt, in Reparatur und entsorgt bleiben.</p>
-      {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
-    </Dialog>
+      <HandoverPdf
+        handover={pdf}
+        onClose={() => {
+          setPdf(null);
+          // nach dem Speichern einer neuen Übergabe zurück zur Ausgangsseite (Scanner, Gerät, Liste)
+          if (ed.isNew) back();
+        }}
+      />
+    </div>
   );
 }
 
@@ -856,22 +909,21 @@ export function HandoverDialog({ value, preset, onClose, onSaved, onPdf }: { val
  * G21: Ausgaben, Verkäufe und Rückgaben eines Geräts im Editor – an wen, seit wann – mit „Ausgeben“ bzw.
  * „Zurücknehmen“ (verliehen oder verkauft). Der Status folgt der Übergabe mit tatsächlichem Termin (O6).
  */
-function ItemHandoversCard({ item, ro, dirty, onChanged }: { item: InventoryItem; ro: boolean; dirty: boolean; onChanged: () => void }) {
+function ItemHandoversCard({ item, ro, dirty }: { item: InventoryItem; ro: boolean; dirty: boolean }) {
   const { api } = useApp();
   const fmt = useFormat();
   const contacts = useContactOptions();
   const userName = useUserName();
   const [rows, setRows] = useState<InventoryHandover[] | null>(null);
-  const [edit, setEdit] = useState<InventoryHandover | 'new' | null>(null);
-  const [pdf, setPdf] = useState<InventoryHandover | null>(null);
-  const [k, setK] = useState(0);
   useEffect(() => {
     listAll(api.handovers, {}).then(
       (r) => setRows(r.filter((h) => h.itemIds.includes(item.id)).sort((a, b) => (b.actualDate ?? b.plannedDate ?? '').localeCompare(a.actualDate ?? a.plannedDate ?? ''))),
       () => setRows([]),
     );
-  }, [api, item.id, k]);
+  }, [api, item.id]);
   const out = item.partStatus === 'lent' || item.partStatus === 'sold';
+  // Übergaben öffnen als Seite (Regel 33); Zurück führt wieder zu diesem Gerät
+  const back = `inventory/${item.id}`;
   const name = (h: InventoryHandover) => [contacts.find((c) => c.value === h.contactId)?.label, h.userId ? userName(h.userId) : ''].filter(Boolean).join(' · ') || '–';
   return (
     <SectionCard
@@ -879,7 +931,7 @@ function ItemHandoversCard({ item, ro, dirty, onChanged }: { item: InventoryItem
       icon={ArrowLeftRight}
       actions={
         ro ? null : (
-          <Button size="sm" icon={out ? Undo2 : ArrowLeftRight} onPress={() => (dirty ? notify.info('Bitte zuerst speichern', 'Ungespeicherte Änderungen würden sonst mit dem neuen Status kollidieren.') : setEdit('new'))} data-testid="inv-handover">
+          <Button size="sm" icon={out ? Undo2 : ArrowLeftRight} onPress={() => (dirty ? notify.info('Bitte zuerst speichern', 'Ungespeicherte Änderungen würden sonst mit dem neuen Status kollidieren.') : navigate(handoverHref({ kind: out ? 'return' : 'issue', itemIds: [item.id], contactId: out ? item.contactId : null }, { back })))} data-testid="inv-handover">
             {out ? 'Zurücknehmen' : 'Ausgeben'}
           </Button>
         )
@@ -894,7 +946,7 @@ function ItemHandoversCard({ item, ro, dirty, onChanged }: { item: InventoryItem
           {rows.map((h, n) => (
             <li key={h.id} className={`flex items-center gap-3 px-1 py-1.5 text-sm ${n < rows.length - 1 ? 'border-b border-[var(--separator)]' : ''}`} data-testid="inv-handover-row">
               <StatusChip tone={KIND_TONE[h.kind]}>{HANDOVER_KIND_TEXT[h.kind]}</StatusChip>
-              <button type="button" className="flex-1 min-w-0 truncate text-left hover:underline" onClick={() => setEdit(h)}>
+              <button type="button" className="flex-1 min-w-0 truncate text-left hover:underline" onClick={() => navigate(href(`inventory-handovers/${h.id}`, 'inventory', { back }))}>
                 {h.kind === 'return' ? 'von' : 'an'} {name(h)}
               </button>
               <span className="text-[var(--muted)] whitespace-nowrap">{h.actualDate ? fmt.date(h.actualDate) : `geplant ${fmt.date(h.plannedDate)}`}</span>
@@ -902,14 +954,6 @@ function ItemHandoversCard({ item, ro, dirty, onChanged }: { item: InventoryItem
           ))}
         </ul>
       )}
-      <HandoverDialog
-        value={edit}
-        preset={{ kind: out ? 'return' : 'issue', itemIds: [item.id], contactId: out ? item.contactId : null, userId: null, actualDate: todayIso() }}
-        onClose={() => setEdit(null)}
-        onSaved={() => (setEdit(null), setK((x) => x + 1), onChanged())}
-        onPdf={(h) => setPdf(h)}
-      />
-      <HandoverPdf handover={pdf} onClose={() => setPdf(null)} />
     </SectionCard>
   );
 }

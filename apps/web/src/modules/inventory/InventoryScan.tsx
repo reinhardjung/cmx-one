@@ -1,4 +1,4 @@
-import { inventoryCodeFromScan, type HandoverKind, type InventoryDevice, type InventoryHandover, type InventoryHandoverInput, type InventoryItem, type InventoryPartStatus } from '@cmx/contracts';
+import { inventoryCodeFromScan, type HandoverKind, type InventoryDevice, type InventoryHandoverInput, type InventoryItem, type InventoryPartStatus } from '@cmx/contracts';
 import {
   ArrowLeftRight,
   Button,
@@ -25,7 +25,7 @@ import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
-import { HandoverDialog, HandoverPdf, itemLabel, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './Inventory';
+import { handoverHref, itemLabel, SCAN_BASKET_KEY, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './Inventory';
 import { LabelSheet, type InventoryLabel } from './InventoryLabels';
 
 /**
@@ -33,7 +33,7 @@ import { LabelSheet, type InventoryLabel } from './InventoryLabels';
  * Alles Gescannte sammelt sich im Korb (bleibt im Browser erhalten, auch wenn der QR-Code CMX mit der normalen
  * Kamera-App jedes Mal neu öffnet). Danach alle zusammen ausgeben, verkaufen, zurücknehmen oder einen Status setzen.
  */
-const BASKET_KEY = 'cmx-inventory-scan';
+const BASKET_KEY = SCAN_BASKET_KEY;
 const readBasket = (): string[] => {
   try {
     const v = JSON.parse(localStorage.getItem(BASKET_KEY) ?? '[]');
@@ -68,8 +68,8 @@ export function InventoryScanPage() {
   const [sets, setSets] = useState<InventoryDevice[]>([]);
   const [k, setK] = useState(0);
   const [input, setInput] = useState('');
-  const [handover, setHandover] = useState<{ kind: HandoverKind } | null>(null);
-  const [pdf, setPdf] = useState<InventoryHandover | null>(null);
+  // Übergabe aus dem Korb: eigene Seite (Regel 33), danach zurück zum Scanner mit leerem Korb
+  const setHandover = ({ kind }: { kind: HandoverKind }) => navigate(handoverHref(preset(kind), { back: 'inventory-scan', fromScan: true }));
   const [statusOpen, setStatusOpen] = useState(false);
   const [labels, setLabels] = useState<InventoryLabel[] | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -261,14 +261,6 @@ export function InventoryScanPage() {
         </SectionCard>
       </div>
 
-      <HandoverDialog
-        value={handover ? 'new' : null}
-        preset={handover ? preset(handover.kind) : undefined}
-        onClose={() => setHandover(null)}
-        onSaved={() => (setHandover(null), done())}
-        onPdf={(h) => setPdf(h)}
-      />
-      <HandoverPdf handover={pdf} onClose={() => setPdf(null)} />
       <StatusDialog open={statusOpen} items={basketItems} onClose={() => setStatusOpen(false)} onDone={() => (setStatusOpen(false), done())} />
       <LabelSheet open={!!labels} labels={labels ?? []} onClose={() => setLabels(null)} />
     </div>

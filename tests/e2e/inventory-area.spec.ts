@@ -41,13 +41,15 @@ test('Inventar: Scanner sammelt Codes und verkauft sie gemeinsam; Im Einsatz zei
   await basket.getByRole('button', { name: 'GIBTSNICHT aus dem Korb entfernen' }).click();
   await expect(basket).toContainText('Korb · 2 Geräte');
   // Verkauf ohne Kunde wird abgewiesen, mit Kunde gespeichert
+  // Übergabe als eigene Seite (Regel 33), kein Dialog
   await page.getByTestId('scan-sale').click();
-  const dlg = page.getByTestId('handover-dialog');
-  await expect(dlg).toContainText('Verkauf erfassen');
-  await page.getByTestId('handover-save').click();
-  await expect(dlg.getByRole('alert')).toContainText('Kunden');
+  const editor = page.getByTestId('handover-editor');
+  await expect(editor).toContainText('Verkauf erfassen');
+  await expect(editor.getByTestId('handover-items')).toContainText('Netzteil 65 W');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('handover-error')).toContainText('Kunden');
   await selectOption(page, 'handover-contact', 'Bergwerk Studio');
-  await page.getByTestId('handover-save').click();
+  await page.getByTestId('editor-save').click();
   await expect(page.getByTestId('handover-pdf')).toContainText('Lieferschein');
   await page.getByTestId('handover-pdf').getByRole('button', { name: 'Schliessen' }).first().click();
   await expect(basket).toContainText('Noch nichts gescannt');

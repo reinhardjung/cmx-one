@@ -12,7 +12,7 @@ import { AssistantPage } from './modules/assistant/Assistant';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
 import { CredentialsPage } from './modules/server/Credentials';
-import { InventoryEditor, InventoryHandoversPage, InventoryPage, InventorySetEditor, InventorySetsPage, InventoryUsagePage } from './modules/inventory/Inventory';
+import { HandoverEditor, InventoryEditor, InventoryHandoversPage, InventoryPage, InventorySetEditor, InventorySetsPage, InventoryUsagePage } from './modules/inventory/Inventory';
 import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
@@ -46,7 +46,7 @@ const ROUTES: Record<string, RouteDef> = {
   // Bereich Inventar (17.12.2026)
   'inventory-sets': { perm: 'inventory', render: (id) => (id ? <InventorySetEditor id={id} key={id} /> : <InventorySetsPage />) },
   'inventory-usage': { perm: 'inventory', render: () => <InventoryUsagePage /> },
-  'inventory-handovers': { perm: 'inventory', render: () => <InventoryHandoversPage /> },
+  'inventory-handovers': { perm: 'inventory', render: (id) => (id ? <HandoverEditor id={id} key={id} /> : <InventoryHandoversPage />) },
   'inventory-scan': { perm: 'inventory', render: () => <InventoryScanPage /> },
   files: files('files'),
   images: files('images'),

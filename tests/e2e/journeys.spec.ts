@@ -55,12 +55,12 @@ test('J2 Kontakt und Beleg: Aussteller und Rechnungsadresse im PDF', async ({ pa
 test('J3 Geräteausgabe mit Übergabeprotokoll und Rückgabe', async ({ page }) => {
   await boot(page, 'inventory-handovers?module=inventory');
   await page.getByTestId('page-add').click();
-  const dlg = page.getByTestId('handover-dialog');
+  const dlg = page.getByTestId('handover-editor');
   await page.getByTestId('handover-device').getByRole('combobox').click();
   await page.getByRole('option', { name: /^DV-\d{2}-0001 Arbeitsplatz Toni$/ }).click();
   await dlg.getByLabel('Tatsächlicher Termin').fill('2026-11-26');
   await dlg.getByRole('radio', { name: 'Rückgabe' }).check({ force: true });
-  await page.getByTestId('handover-save').click();
+  await page.getByTestId('editor-save').click();
   await expect(page.getByTestId('handover-pdf')).toContainText('Übergabeprotokoll');
   await expect(page.getByTestId('handover-pdf')).toContainText('INV-00001');
   await page.getByTestId('handover-pdf').getByRole('button', { name: 'Schliessen' }).first().click();
