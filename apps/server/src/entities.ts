@@ -302,6 +302,12 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     // R05 „Das bin ich“ ist benutzergebunden (user_self_contact)
     if (input.isMe) await tx.query('INSERT INTO user_self_contact (user_id, contact_id) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET contact_id = EXCLUDED.contact_id', [actor.user.id, rec.id]);
     else await tx.query('DELETE FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, rec.id]);
+    // Benutzername = Name des „Das bin ich“-Kontakts (17.12.2026); ohne Verknüpfung gilt bei der nächsten Anmeldung wieder Pocket ID
+    await tx.query(
+      `UPDATE app_user u SET display_name = left(${contactNameSql('c')}, 200) FROM user_self_contact s JOIN contact c ON c.id = s.contact_id
+       WHERE s.contact_id = $1 AND u.id = s.user_id AND nullif(trim(${contactNameSql('c')}), '') IS NOT NULL`,
+      [rec.id],
+    );
   },
   duplicate: (d) => {
     d.isOwnCompany = false;

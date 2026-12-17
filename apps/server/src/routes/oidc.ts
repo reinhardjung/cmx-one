@@ -8,6 +8,7 @@ import { OidcClient, OidcError, randomToken, roleFromGroups, type IdClaims } fro
 import { deriveKey, open, seal } from '../auth/seal';
 import { clearCookies, createSession, permissionsFor, revokeSession, sessionCookies } from '../auth/session';
 import { withTx } from '../db/pool';
+import { contactNameSql } from '../entities';
 import { readBody, RawResponse, type Router } from '../http/http';
 import { safeReturnTo } from './auth';
 
@@ -91,6 +92,12 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
         )
       ).rows[0];
       if (!u.active) return null;
+      // Name aus dem „Das bin ich“-Kontakt, sonst aus Pocket ID (17.12.2026)
+      const self = String((await tx.query(`SELECT ${contactNameSql('c')} AS n FROM user_self_contact s JOIN contact c ON c.id = s.contact_id AND c.deleted_at IS NULL WHERE s.user_id = $1`, [u.id])).rows[0]?.n ?? '').trim();
+      if (self && self !== u.display_name) {
+        await tx.query('UPDATE app_user SET display_name = $2 WHERE id = $1', [u.id, self.slice(0, 200)]);
+        u.display_name = self.slice(0, 200);
+      }
       const s = await createSession(tx, config, u.id, 'oidc', ua, req.ip);
       const enc = tokenKey ? seal(tokenKey, idToken, s.id) : null;
       await tx.query('UPDATE user_session SET id_token_enc = $2, oidc_sid = $3 WHERE id = $1', [s.id, enc, claims.sid ?? null]);
@@ -102,7 +109,7 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
     // Zugänge der Installation in den Tresor des Administrators (ohne die Anmeldung aufzuhalten)
     // Postfach je Benutzer (15.12.2026): beim ersten Login automatisch in Stalwart anlegen, ohne die Anmeldung aufzuhalten
     void loadMailProvision(config.mailProvisionFile ?? undefined)
-      .then((cfg) => provisionMailbox(db, config.instanceKey, cfg, { id: result.userId, displayName: result.displayName, email: result.email, role }))
+      .then((cfg) => provisionMailbox(db, config.instanceKey, cfg, { id: result.userId, displayName: displayName(claims), email: result.email, role }))
       .then((a) => a && log(`[mail] Postfach ${a} bereitgestellt`), (e) => log(`[mail] Postfach nicht angelegt: ${(e as Error).message}`));
     if (role === 'admin') void importInstallNotes(db, config, result.userId).then((n) => n && log(`[install] ${n} Zugänge in den Tresor übernommen`), (e) => log(`[install] Tresor-Import fehlgeschlagen: ${(e as Error).message}`));
     return new RawResponse(302, { Location: st.return_to, 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);

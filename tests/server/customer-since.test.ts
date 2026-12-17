@@ -38,3 +38,21 @@ describe('Kunde seit', () => {
     expect((await api.contacts.get(org)).customerSince).toBe('2026-12-03');
   });
 });
+
+/** Benutzername = Name des „Das bin ich“-Kontakts (17.12.2026) */
+describe('Benutzername aus „Das bin ich“', () => {
+  it('Vor- und Nachname des „Das bin ich“-Kontakts erscheinen in der Benutzerliste', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    let full = await api.contacts.get(sid(3, 1));
+    for (let n = 1; n <= 12 && !full.isMe; n++) full = await api.contacts.get(sid(3, n)).catch(() => full);
+    const { id, version, ...rest } = full;
+    expect(full.isMe).toBe(true);
+    await api.contacts.save({ id, expectedVersion: version, data: { ...rest, firstName: 'Reinhard', lastName: 'Jung' } as never });
+    const me = (await api.auth.session())!.user;
+    const users = await api.users.list();
+    expect(users.find((u: { id: string }) => u.id === me.id)?.displayName).toBe('Reinhard Jung');
+  });
+});
