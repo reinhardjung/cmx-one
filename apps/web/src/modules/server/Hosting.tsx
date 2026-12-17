@@ -170,8 +170,9 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
   return (
     <SectionCard title="Hosting" icon={Rocket} actions={<StatusChip tone={chip.tone} dot>{chip.text}</StatusChip>}>
       <div className="space-y-3 text-sm" data-testid="server-hosting" data-state={h.state}>
-        <p className="text-[var(--muted)]">
-          Astro und WordPress nebeneinander. CMX richtet den Server über Termix ein und spricht danach nur über <code>cmx-instance</code> mit ihm.
+        {/* Erklärung nur als Tooltip (Entscheid 17.12.2026) */}
+        <p className="text-[var(--muted)] cursor-help w-fit" title="CMX richtet den Server über Termix ein und spricht danach nur über cmx-instance mit ihm." data-testid="server-hosting-intro">
+          Astro und WordPress nebeneinander.
         </p>
         {h.capabilities.length || h.os ? (
           <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-xs">

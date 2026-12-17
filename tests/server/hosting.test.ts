@@ -182,7 +182,8 @@ describe('Hosting-Server vorbereiten', () => {
     expect(h.run).toMatchObject({ kind: 'create', state: 'ok' });
     expect(h.run!.steps.map((x) => x.step)).toEqual(['dns', 'proxy']);
     expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create astro \S*kunde\.example\.ch\S* --aliases \S*www\.kunde\.example\.ch/);
-    expect(await api.instances.get(inst.id)).toMatchObject({ status: 'active', url: 'https://kunde.example.ch', installPath: '/srv/cmx/astro/kunde.example.ch' });
+    // Lauf ist „ok“, bevor die Instanz nachgeführt ist: darauf warten (wackelte auf CI)
+    expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ status: 'active', url: 'https://kunde.example.ch', installPath: '/srv/cmx/astro/kunde.example.ch' });
     // Entfernen: Domain zur Bestätigung
     await expect(api.hosting.remove(inst.id, 'falsch.example.ch')).rejects.toMatchObject({ code: 'validation' });
   });

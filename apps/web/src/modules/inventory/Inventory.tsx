@@ -18,6 +18,7 @@ import { defaultOverviewTiles, KpiTiles, statTile, useModuleOverview } from '../
 import { DateField,
   ArrowLeftRight,
   Button,
+  IconButton,
   Receipt,
   Cpu,
   Layers,
@@ -60,6 +61,7 @@ import { ContactField, LookupField, useContactOptions, UserField } from '../shar
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { LabelSheet, QrSvg, labelUrl, type InventoryLabel } from './InventoryLabels';
 
 /**
@@ -286,6 +288,8 @@ export function InventoryEditor({ id }: { id: string }) {
     deviceId: null,
   }));
   const [tagInput, setTagInput] = useState('');
+  const [labelOpen, setLabelOpen] = useState(false);
+  const lookupLabel = useLookupLabel();
   const ro = !can('inventory.write');
   const back = () => navigate(href('inventory', mod));
   if (ed.status === 'loading') return <LoadingState rows={8} />;
@@ -304,6 +308,39 @@ export function InventoryEditor({ id }: { id: string }) {
         subtitle="Geräte"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory/new', mod), { force: true })}
         addLabel="Gerät: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Gerät"
+            readOnly={ro}
+            canDelete={can('inventory.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                <IconButton icon={QrCode} label="QR-Etikett drucken" isDisabled={!ed.record} onPress={() => setLabelOpen(true)} data-testid="inv-label-action" />
+                {!ro ? (
+                  <IconButton
+                    icon={ArrowLeftRight}
+                    label="Übergabe erfassen"
+                    isDisabled={!ed.record || ed.dirty}
+                    onPress={() => {
+                      const r = ed.record!;
+                      const out = r.partStatus === 'lent' || r.partStatus === 'sold';
+                      navigate(handoverHref({ kind: out ? 'return' : 'issue', itemIds: [r.id], contactId: out ? r.contactId : null }, { back: `inventory/${r.id}` }));
+                    }}
+                    data-testid="inv-handover-action"
+                  />
+                ) : null}
+              </>
+            }
+            onDuplicate={(rid) => api.inventory.duplicate(rid)}
+            onArchive={(rid, a) => api.inventory.setArchived(rid, a)}
+            onRemove={(rid, v) => api.inventory.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`inventory/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="inv"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
@@ -313,6 +350,7 @@ export function InventoryEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
+      <LabelSheet open={labelOpen && !!ed.record} labels={ed.record ? [itemLabel(ed.record, lookupLabel)] : []} onClose={() => setLabelOpen(false)} />
       {/* einheitlich mit Kontakten und Projekten (15.12.2026): links die Hauptkarten, rechts Zuordnung und Dateien;
           jede Karte mit Symbol und Titel */}
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
@@ -497,6 +535,7 @@ export function InventorySetEditor({ id }: { id: string }) {
   const ed = useEditor<InventoryDevice, InventoryDeviceInput & { setNumber?: string }>(api.devices as never, id, () => ({ name: '', description: '', componentIds: [] }));
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [q, setQ] = useState('');
+  const [labelOpen, setLabelOpen] = useState(false);
   useEffect(() => void listAll(api.inventory, {}).then(setItems, () => undefined), [api, ed.record?.version]);
   const ro = !can('inventory.write');
   const back = () => navigate(href('inventory-sets', 'inventory'));
@@ -517,6 +556,35 @@ export function InventorySetEditor({ id }: { id: string }) {
         subtitle="Sets"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory-sets/new', 'inventory'), { force: true })}
         addLabel="Set: neu zusammenstellen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Set"
+            readOnly={ro}
+            canDelete={can('inventory.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                <IconButton icon={QrCode} label="QR-Etikett drucken" isDisabled={!ed.record} onPress={() => setLabelOpen(true)} data-testid="set-label-action" />
+                {!ro ? (
+                  <IconButton
+                    icon={ArrowLeftRight}
+                    label="Übergabe erfassen"
+                    isDisabled={!ed.record || ed.dirty}
+                    onPress={() => navigate(handoverHref({ kind: 'issue', deviceId: ed.record!.id, itemIds: ed.record!.componentIds }, { back: `inventory-sets/${ed.record!.id}` }))}
+                    data-testid="set-handover-action"
+                  />
+                ) : null}
+              </>
+            }
+            onDuplicate={(rid) => api.devices.duplicate(rid)}
+            onArchive={(rid, a) => api.devices.setArchived(rid, a)}
+            onRemove={(rid, v) => api.devices.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`inventory-sets/${nid}`, 'inventory'))}
+            onDone={back}
+            testIdPrefix="set"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
@@ -526,6 +594,7 @@ export function InventorySetEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
+      <LabelSheet open={labelOpen && !!ed.record} labels={ed.record ? [setLabel(ed.record)] : []} onClose={() => setLabelOpen(false)} />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Allgemein" icon={Layers}>
@@ -810,6 +879,20 @@ export function HandoverEditor({ id }: { id: string }) {
         subtitle="Übergaben"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory-handovers/new', 'inventory'), { force: true })}
         addLabel="Übergabe erfassen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Übergabe"
+            readOnly={ro}
+            canDelete={can('inventory.delete')}
+            dirty={ed.dirty}
+            exports={<IconButton icon={FileText} label="Übergabeprotokoll als PDF" isDisabled={!ed.record || ed.dirty} onPress={() => setPdf(ed.record)} data-testid="handover-protocol-action" />}
+            onRemove={(rid, v) => api.handovers.remove(rid, v)}
+            onDuplicated={() => undefined}
+            onDone={back}
+            testIdPrefix="handover"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}

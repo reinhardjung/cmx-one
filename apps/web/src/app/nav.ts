@@ -170,7 +170,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail' }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, vault, credentials],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, vault, credentials],
   },
   {
     key: 'server',

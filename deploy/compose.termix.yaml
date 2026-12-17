@@ -37,6 +37,8 @@ services:
   web:
     environment:
       CMX_TERMIX_SITE_ADDRESS: ${CMX_TERMIX_SITE_ADDRESS:-${CMX_TERMIX_HOST:?CMX_TERMIX_HOST fehlt}}
+      # einzige Seite, die Termix einbetten darf („In CMX One öffnen“)
+      CMX_TERMIX_FRAME_ANCESTOR: ${CMX_PUBLIC_ORIGIN:?CMX_PUBLIC_ORIGIN fehlt}
     volumes:
       - ./Caddyfile.termix:/etc/caddy/sites/termix.caddy:ro
 

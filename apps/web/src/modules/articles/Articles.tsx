@@ -2,10 +2,7 @@ import { sourceHref } from './source-href';
 import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
-  Archive,
   DateField,
-  Trash2,
-  Copy,
   EditorHeader,
   ErrorState,
   ForbiddenState,
@@ -42,6 +39,7 @@ import { useState } from 'react';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
   { value: 'available', label: 'Lieferbar', tone: 'success' },
@@ -250,13 +248,23 @@ export function ArticleEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
         extraActions={
-          <>
-            {/* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
-            <IconButton icon={Receipt} label="Beleg erstellen" isDisabled={ed.isNew || !can('receipts.write')} onPress={() => navigate(href('receipts/new', 'business', { article: ed.record!.id }))} data-testid="article-create-receipt" />
-            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={async () => (await api.articles.setArchived(ed.record!.id, !ed.record!.archived), notify.success('Gespeichert'), back())} />
-            <IconButton icon={Copy} label="Artikel duplizieren" isDisabled={ed.isNew || ro} onPress={async () => navigate(href(`articles/${(await api.articles.duplicate(ed.record!.id)).id}`, mod))} />
-            {can('articles.delete') ? <IconButton icon={Trash2} label="Artikel in den Papierkorb" isDisabled={ed.isNew || ed.dirty} onPress={async () => (await api.articles.remove(ed.record!.id, ed.record!.version), invalidateArticleCache(), notify.success('In den Papierkorb verschoben'), back())} data-testid="article-trash" /> : null}
-          </>
+          <EditorActions
+            record={ed.record}
+            noun="Artikel"
+            readOnly={ro}
+            canDelete={can('articles.delete')}
+            dirty={ed.dirty}
+            actions={
+              /* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */
+              <IconButton icon={Receipt} label="Beleg erstellen" isDisabled={ed.isNew || !can('receipts.write')} onPress={() => navigate(href('receipts/new', 'business', { article: ed.record!.id }))} data-testid="article-create-receipt" />
+            }
+            onDuplicate={(rid) => api.articles.duplicate(rid)}
+            onArchive={(rid, a) => api.articles.setArchived(rid, a).then(() => invalidateArticleCache())}
+            onRemove={(rid, v) => api.articles.remove(rid, v).then(() => invalidateArticleCache())}
+            onDuplicated={(nid) => (invalidateArticleCache(), navigate(href(`articles/${nid}`, mod)))}
+            onDone={back}
+            testIdPrefix="article"
+          />
         }
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">

@@ -1,7 +1,9 @@
-import { SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
+  Activity,
   Boxes,
+  ExternalLink,
   Play,
   Server as ServerIcon,
   Button,
@@ -41,6 +43,7 @@ import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
@@ -183,6 +186,7 @@ export function ServerEditor({ id }: { id: string }) {
   }, [api]);
   const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
   const ro = !can('servers.write');
+  const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
   const back = () => navigate(href('servers', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -197,7 +201,28 @@ export function ServerEditor({ id }: { id: string }) {
         subtitle={d.hostname}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod), { force: true })}
         addLabel="Server: neu anlegen"
-        extraActions={ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Server"
+            readOnly={ro}
+            canDelete={can('servers.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                {ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+                {can('instances.write') ? <IconButton icon={Boxes} label="Instanz auf diesem Server anlegen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('instances/new', mod, { server: ed.record!.id }))} data-testid="server-new-instance" /> : null}
+                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Beszel)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/beszel', 'monitoring'))} data-testid="server-monitor" /> : null}
+              </>
+            }
+            onDuplicate={(rid) => api.servers.duplicate(rid)}
+            onArchive={(rid, a) => api.servers.setArchived(rid, a)}
+            onRemove={(rid, v) => api.servers.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`servers/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="server"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -225,21 +250,10 @@ export function ServerEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
-          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
-          <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
-            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: „Per SSH öffnen“ oben.</p>
-            <div className="flex flex-wrap gap-2">
-              {['Neustart', 'Updates prüfen'].map((a) => (
-                <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
-                  {a}
-                </Button>
-              ))}
-            </div>
-          </SectionCard>
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig" icon={Users}>
@@ -248,6 +262,18 @@ export function ServerEditor({ id }: { id: string }) {
           <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />
           {ed.record ? <LinkedCredentialsCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
+          {/* Hosting und Aktionen in der rechten Spalte (Entscheid 17.12.2026) */}
+          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
+          <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
+            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: Terminal-Symbol oben.</p>
+            <div className="flex flex-wrap gap-2">
+              {['Neustart', 'Updates prüfen'].map((a) => (
+                <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
+                  {a}
+                </Button>
+              ))}
+            </div>
+          </SectionCard>
           {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
@@ -309,7 +335,7 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
   const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
   const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
@@ -327,23 +353,42 @@ export function InstanceEditor({ id }: { id: string }) {
     if (cur) serverOptions.push({ value: cur.id, label: `${cur.name} (nicht bereit)` });
   }
   const ro = !can('instances.write');
+  const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
   // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
   const [siteType, setSiteType] = useState<SiteType>('static');
   const [createKey] = useState(() => crypto.randomUUID());
   const [creatingSite, setCreatingSite] = useState(false);
   const back = () => navigate(href('instances', mod));
+  // Fehler der Website-Anlage am Feld (Name, Domain), damit klar ist, was fehlt (17.12.2026)
+  const [siteErrors, setSiteErrors] = useState<Record<string, string>>({});
   const createWebsite = async () => {
     const x = ed.draft;
     setCreatingSite(true);
+    setSiteErrors({});
+    // Server noch nicht bereit: kein Hindernis fürs Speichern, nur Hinweis (ausgeliefert wird erst nach „Server vorbereiten“)
+    const notReady = !!(readyServers && x.serverId && !readyServers.some((r) => r.id === x.serverId));
+    const readyHint = notReady ? 'Der gewählte Server ist noch nicht bereit – im Server-Editor „Server vorbereiten“.' : undefined;
     try {
       const w = await api.websites.create({ name: x.name, domain: x.domain, contactId: x.contactId, serverId: x.serverId, siteType }, createKey);
       if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
-      else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
+      else notify.success('Website angelegt', [w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : '', readyHint ?? ''].filter(Boolean).join(' ') || undefined);
       leaveGuard.markSaved();
       navigate(href(`instances/${w.instanceId}`, mod), { replace: true });
     } catch (e) {
-      notify.error('Website nicht angelegt', errorMessage(e));
+      const errs = isApiError(e) ? e.fieldErrors : [];
+      setSiteErrors(Object.fromEntries(errs.map((f) => [f.field, f.message])));
+      const reasons = errs.length ? errs.map((f) => f.message).join(' ') : errorMessage(e);
+      // Ohne Name lässt sich gar nichts speichern; sonst die Instanz trotzdem sichern und die Website später nachholen
+      if (!x.name.trim()) {
+        notify.error('Nicht gespeichert', [reasons, readyHint].filter(Boolean).join(' '));
+        return;
+      }
+      const saved = await ed.save();
+      if (saved) {
+        notify.warning('Instanz gespeichert, Website noch nicht angelegt', `${reasons} Im Instanz-Editor unter „Website“ nachholen.`);
+        navigate(href(`instances/${saved.id}`, mod), { replace: true });
+      }
     } finally {
       setCreatingSite(false);
     }
@@ -353,6 +398,24 @@ export function InstanceEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  // Vorschläge aus der Domain (Reiny 17.12.2026): Installationsverzeichnis und URL folgen der Domain, solange man sie nicht selbst überschrieben hat
+  const setDomain = (domain: string) => {
+    const cur = ed.draft;
+    if (!cur) return;
+    const patch: Partial<InstanceInput> = { domain };
+    if (!cur.installPath || cur.installPath === suggestedInstallPath(cur.domain, cur.application)) patch.installPath = suggestedInstallPath(domain, cur.application);
+    if (!cur.url || cur.url === suggestedUrl(cur.domain)) patch.url = suggestedUrl(domain);
+    set(patch);
+  };
+  const setApplication = (application: string) => {
+    const cur = ed.draft;
+    if (!cur) return;
+    const patch: Partial<InstanceInput> = { application };
+    if (cur.installPath && cur.installPath === suggestedInstallPath(cur.domain, cur.application)) patch.installPath = suggestedInstallPath(cur.domain, application);
+    set(patch);
+  };
+  // „Website öffnen“: URL der Instanz, sonst die Domain (gespeicherter Stand)
+  const siteUrl = ed.record ? (ed.record.url.trim() || (ed.record.domain.trim() ? `https://${ed.record.domain.trim()}` : '')) || null : null;
   return (
     <div className="pb-6" data-testid="instance-editor">
       <EditorHeader
@@ -360,7 +423,28 @@ export function InstanceEditor({ id }: { id: string }) {
         subtitle={d.domain}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod), { force: true })}
         addLabel="Instanz: neu anlegen"
-        extraActions={ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Instanz"
+            readOnly={ro}
+            canDelete={can('instances.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                {ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+                <IconButton icon={ExternalLink} label="Website öffnen" isDisabled={!siteUrl} onPress={() => window.open(siteUrl!, '_blank', 'noopener,noreferrer')} data-testid="instance-open-site" />
+                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Uptime Kuma)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/uptime-kuma', 'monitoring'))} data-testid="instance-monitor" /> : null}
+              </>
+            }
+            onDuplicate={(rid) => api.instances.duplicate(rid)}
+            onArchive={(rid, a) => api.instances.setArchived(rid, a)}
+            onRemove={(rid, v) => api.instances.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`instances/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="instance"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -375,14 +459,14 @@ export function InstanceEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
         <div className="space-y-4">
           <SectionCard title="Instanz" icon={Boxes}>
-            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
+            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
               <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
               {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
               <SelectField searchable
                 label="Instanztyp"
                 value={d.application || null}
-                onChange={(v) => set({ application: v ?? '' })}
+                onChange={(v) => setApplication(v ?? '')}
                 options={[
                   ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
                   ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
@@ -392,7 +476,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 data-testid="field-application"
               />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} disabled={ro} data-testid="field-domain" />
+              <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
               <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
               <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
               <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
@@ -419,7 +503,7 @@ export function InstanceEditor({ id }: { id: string }) {
               </p>
             </SectionCard>
           ) : null}
-          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} instance={ed.record} onCreated={ed.reload} /> : null}
           {ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>
@@ -653,3 +737,16 @@ export function SshKeysPage() {
   );
 }
 
+/** Vorschlag Installationsverzeichnis aus der Domain (nur bei gültiger Domain, sonst leer): Astro/WordPress wie cmx-instance (/srv/cmx/<typ>/<domain>), sonst /srv/www/<domain>. */
+export function suggestedInstallPath(domain: string, application: string): string {
+  const d = domain.trim().toLowerCase();
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) return '';
+  const t = application.trim().toLowerCase();
+  return t === 'astro' || t === 'wordpress' ? `/srv/cmx/${t}/${d}` : `/srv/www/${d}`;
+}
+
+/** Vorschlag URL aus der Domain. */
+export function suggestedUrl(domain: string): string {
+  const d = domain.trim().toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? `https://${d}` : '';
+}

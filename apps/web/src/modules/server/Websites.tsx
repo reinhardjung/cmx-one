@@ -4,6 +4,8 @@
  * Freigabe) sowie Domains, Variablen und Geheimnisse.
  */
 import {
+  isApiError,
+  type Instance,
   DEPLOY_STATE_TEXT,
   shortCommit,
   SITE_TYPE_TEXT,
@@ -286,13 +288,56 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
 }
 
 /** Instanz-Editor einer Website: Repository, Auslieferungen, Domains/Variablen/Geheimnisse */
-export function WebsiteCards({ instanceId, dirty }: { instanceId: string; dirty: boolean }) {
+/**
+ * Instanz vom Typ Astro ohne Website (z. B. gespeichert, obwohl die Website-Anlage scheiterte): Website hier nachholen.
+ * Name, Domain, Kunde und Server kommen aus der gespeicherten Instanz (17.12.2026).
+ */
+function WebsiteMissingCard({ instance, dirty, onCreated }: { instance: Instance; dirty: boolean; onCreated: () => void }) {
+  const { api } = useApp();
+  const admin = useSiteAdmin();
+  const [siteType, setSiteType] = useState<SiteType>('static');
+  const [key] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const w = await api.websites.create({ name: instance.name, domain: instance.domain, contactId: instance.contactId, serverId: instance.serverId, siteType, instanceId: instance.id }, key);
+      if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
+      else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
+      onCreated();
+    } catch (e) {
+      notify.error('Website nicht angelegt', isApiError(e) && e.fieldErrors.length ? e.fieldErrors.map((f) => f.message).join(' ') : errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SectionCard title="Website" icon={Globe} actions={<StatusChip tone="warning">Noch nicht angelegt</StatusChip>}>
+      <div className="space-y-3 text-sm" data-testid="website-missing">
+        <p className="text-[var(--muted)]">Repo und Auslieferung fehlen noch. Name und Domain der Instanz werden übernommen.</p>
+        {admin ? (
+          <FormGrid cols={2}>
+            <SelectField label="Art" required value={siteType} onChange={(v) => v && setSiteType(v)} options={(Object.keys(SITE_TYPE_TEXT) as SiteType[]).map((k) => ({ value: k, label: SITE_TYPE_TEXT[k] }))} data-testid="website-missing-type" />
+          </FormGrid>
+        ) : null}
+        {admin ? (
+          <Button size="sm" variant="primary" onPress={() => void create()} isPending={busy} isDisabled={dirty} data-testid="website-missing-create">
+            Website anlegen
+          </Button>
+        ) : null}
+      </div>
+    </SectionCard>
+  );
+}
+
+export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { instanceId: string; dirty: boolean; instance?: Instance; onCreated?: () => void }) {
   const { api } = useApp();
   const fmt = useFormat();
   const admin = useSiteAdmin();
   const [tick, setTick] = useState(0);
   const reload = () => setTick((n) => n + 1);
-  const site = useLoad(() => api.websites.get(instanceId), [api, instanceId, tick]);
+  // keine Website zur Instanz → null (Karte „Website anlegen“)
+  const site = useLoad(() => api.websites.get(instanceId).catch((e) => (isApiError(e) && e.code === 'not_found' ? null : Promise.reject(e))), [api, instanceId, tick]);
   const deploys = useLoad(() => api.websites.deploys(instanceId), [api, instanceId, tick]);
   const [intent, setIntent] = useState<(WebsiteIntent & { commit: string; key: string }) | null>(null);
   const [busy, setBusy] = useState(false);
@@ -304,6 +349,7 @@ export function WebsiteCards({ instanceId, dirty }: { instanceId: string; dirty:
   }, [open, tick]);
   const w = site.value;
   if (site.status === 'error') return <ErrorState message={site.error} onRetry={reload} />;
+  if (!w && site.status === 'ready' && instance) return <WebsiteMissingCard instance={instance} dirty={dirty} onCreated={() => (reload(), onCreated?.())} />;
   if (!w) return <LoadingState rows={3} />;
   const preview = (commit: string) =>
     void api.websites.previewDeploy(instanceId, commit).then(

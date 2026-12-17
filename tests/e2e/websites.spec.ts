@@ -14,16 +14,25 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   if (!BACKEND) await expect(page.getByText('Bergwerk Shop', { exact: true }).first()).toBeVisible();
   // neue Website: Instanz anlegen, Typ „Astro“, Art wählen
   await page.goto('/#/instances/new?module=shop');
-  await page.getByTestId('field-name').fill('Testseite Zürich');
   await selectOption(page, 'field-application', 'Astro');
   await expect(page.getByTestId('website-new-type')).toBeVisible();
+  // ohne Name: nichts gespeichert, konkrete Gründe statt „Bitte Eingaben prüfen“ (17.12.2026)
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Name angeben').last()).toBeVisible();
+  await expect(page).toHaveURL(/#\/instances\/new/);
+  // mit Name, aber ungültiger Domain: Instanz wird trotzdem gespeichert, Website später nachholen
+  await page.getByTestId('field-name').fill('Testseite Zürich');
   await page.getByTestId('field-domain').fill('kein domain');
   await page.getByTestId('editor-save').click();
-  await expect(page.getByText('Website nicht angelegt').last()).toBeVisible();
+  await expect(page.getByText('Instanz gespeichert, Website noch nicht angelegt').last()).toBeVisible();
+  await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
+  await expect(page.getByTestId('website-missing')).toBeVisible();
   await page.getByTestId('field-domain').fill('test.example.ch');
   await selectOption(page, 'field-server', 'Bergwerk Apps');
   await page.getByTestId('editor-save').click();
-  await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
+  await expect(page.getByText('Gespeichert').last()).toBeVisible();
+  // Karte „Website anlegen“ holt die Website nach
+  await page.getByTestId('website-missing-create').click();
   await expect(page.getByTestId('website-repo')).toBeVisible();
   if (BACKEND) {
     // Testserver ohne Forgejo: Website besteht, Repo-Fehler sichtbar

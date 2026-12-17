@@ -1,9 +1,10 @@
-import { appointmentEnd, appointmentStart, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
+import { appointmentEnd, appointmentStart, eventToIcs, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
 import {
   Button,
   CalendarDays,
   Checkbox,
   DateField,
+  Download,
   EditorHeader,
   ErrorState,
   FormGrid,
@@ -21,10 +22,11 @@ import {
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
 
 /** G25: Termin als eigene Seite (wie Aufgaben): Titel, Beginn/Ende, ganztägig, Ort, Teilnehmende, Verknüpfung, Videolink, Erinnerung. */
@@ -102,6 +104,14 @@ export function AppointmentEditor({ id }: { id: string }) {
     set({ ...p, ...fix });
   };
 
+  // Termin als .ics für andere Kalender (gespeicherter Stand)
+  const downloadIcs = () => {
+    const r = ed.record;
+    if (!r) return;
+    const ics = eventToIcs({ title: r.title, description: r.description, location: r.location, allDay: r.allDay, startDate: r.startDate, startTime: r.startTime, endDate: r.endDate, endTime: r.endTime }, `${r.id}@cmx-one`, r.updatedAt);
+    downloadText(`${(r.title.trim() || 'Termin').replace(/[\\/:*?"<>|]+/g, '-')}.ics`, ics, 'text/calendar;charset=utf-8');
+  };
+
   const createMeeting = async () => {
     if (!ed.record) return;
     setMeetingBusy(true);
@@ -124,6 +134,21 @@ export function AppointmentEditor({ id }: { id: string }) {
         subtitle="Termin"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('appointments/new', mod, { return: ret, date: d.startDate }), { force: true })}
         addLabel="Termin: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Termin"
+            readOnly={ro}
+            canDelete={!ro && can('tasks.delete')}
+            dirty={ed.dirty}
+            exports={<IconButton icon={Download} label="Als Kalenderdatei (.ics) herunterladen" isDisabled={!ed.record || ed.dirty} onPress={downloadIcs} data-testid="appt-ics" />}
+            onDuplicate={(rid) => api.appointments.duplicate(rid)}
+            onRemove={(rid, v) => api.appointments.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`appointments/${nid}`, mod, ret !== 'calendar' ? { return: ret } : {}))}
+            onDone={back}
+            testIdPrefix="appt"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}

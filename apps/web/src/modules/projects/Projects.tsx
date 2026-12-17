@@ -18,6 +18,9 @@ import { DateField, Inbox, PercentField,
   FormGrid,
   Headset,
   IconButton,
+  Mail,
+  Timer,
+  Video,
   LoadingState,
   MiniProgress,
   DueDate,
@@ -53,12 +56,13 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard, type TimelineEvent } from '../shared/Comments';
 import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
 import { stripMeta, useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { InlineChoice } from '../shared/InlineChoice';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { calendarOverview, projectOverview, taskOverview, ticketOverview } from './ProjectOverview';
-import { TimeEntriesCard } from './TimeTracking';
+import { TimeEntriesCard, TimeEntryDialog } from './TimeTracking';
 import { statTile, useModuleOverview } from '../shared/ModuleOverview';
 
 /** Freigabe je Eintrag als Zahl; ohne Angabe (neuer Eintrag) voller Zugriff */
@@ -393,6 +397,26 @@ export function ProjectEditor({ id }: { id: string }) {
         title={d.name || 'Neues Projekt'}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('projects/new', mod), { force: true })}
         addLabel="Projekt: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Projekt"
+            readOnly={ro}
+            canDelete={!ro && can('projects.delete')}
+            dirty={ed.dirty}
+            actions={
+              can('contacts.write') ? (
+                <IconButton icon={Video} label="Meeting zum Projekt planen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('meetings/new', 'meeting', { title: `Meeting: ${ed.record!.name}`, ...(ed.record!.contactId ? { contact: ed.record!.contactId } : {}) }))} data-testid="project-meeting" />
+              ) : null
+            }
+            onDuplicate={(rid) => api.projects.duplicate(rid)}
+            onArchive={(rid, a) => api.projects.setArchived(rid, a)}
+            onRemove={(rid, v) => api.projects.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`projects/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="project"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -772,6 +796,8 @@ export function TaskEditor({ id }: { id: string }) {
     responsibleGroups: [],
   }));
   const projectList = useProjects();
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [timeKey, setTimeKey] = useState(0);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   useEffect(() => {
     listAll(api.tasks, {}).then(setAllTasks, () => setAllTasks([]));
@@ -800,6 +826,26 @@ export function TaskEditor({ id }: { id: string }) {
         subtitle={['Aufgabe', projectsName(d.projectId)].filter(Boolean).join(' · ')}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tasks/new', mod, d.projectId ? { project: d.projectId } : {}), { force: true })}
         addLabel="Aufgabe: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Aufgabe"
+            readOnly={ro}
+            canDelete={!ro && can('tasks.delete')}
+            dirty={ed.dirty}
+            actions={
+              can('tasks.write') ? (
+                <IconButton icon={Timer} label="Zeit erfassen" isDisabled={!ed.record || rankOf(ed.record.myAccess) < 2} onPress={() => setTimeOpen(true)} data-testid="task-log-time" />
+              ) : null
+            }
+            onDuplicate={(rid) => api.tasks.duplicate(rid)}
+            onArchive={(rid, a) => api.tasks.setArchived(rid, a)}
+            onRemove={(rid, v) => api.tasks.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`tasks/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="task"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -909,9 +955,10 @@ export function TaskEditor({ id }: { id: string }) {
             ) : null}
           </SectionCard>
           {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
-          {ed.record ? <TimeEntriesCard target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
+          {ed.record ? <TimeEntriesCard key={timeKey} target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
       </div>
+      {timeOpen && ed.record ? <TimeEntryDialog entry={null} target={{ taskId: ed.record.id }} canWrite onClose={() => setTimeOpen(false)} onSaved={() => (setTimeOpen(false), setTimeKey((k) => k + 1))} /> : null}
     </div>
   );
 
@@ -1219,6 +1266,13 @@ export function TicketEditor({ id }: { id: string }) {
     by: h.userId ? userName(h.userId) : undefined,
   }));
   const back = () => navigate(href('tickets', mod));
+  // „Per E-Mail antworten“: Verlauf auf öffentliche Antwort stellen und ins Kommentarfeld springen (Empfänger darunter)
+  const replyByMail = () => {
+    document.querySelector<HTMLElement>('[data-testid="ticket-editor"] [data-testid="comment-visibility-public"]')?.click();
+    const box = document.querySelector<HTMLElement>('[data-testid="ticket-editor"] [data-testid="comment-text"]');
+    box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box?.focus({ preventScroll: true });
+  };
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Ticket" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -1230,6 +1284,24 @@ export function TicketEditor({ id }: { id: string }) {
         title={d.subject ? `${ed.record?.number ? `${ed.record.number} · ` : ''}${d.subject}` : 'Neues Ticket'}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('tickets/new', mod), { force: true })}
         addLabel="Ticket: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Ticket"
+            readOnly={ro}
+            canDelete={!ro && can('tickets.delete')}
+            dirty={ed.dirty}
+            actions={
+              <IconButton icon={Mail} label="Per E-Mail antworten" isDisabled={!ticketMail.mail || ro || ed.dirty} onPress={replyByMail} data-testid="ticket-reply-mail" />
+            }
+            onDuplicate={(rid) => api.tickets.duplicate(rid)}
+            onArchive={(rid, a) => api.tickets.setArchived(rid, a)}
+            onRemove={(rid, v) => api.tickets.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`tickets/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="ticket"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}

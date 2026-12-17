@@ -1,5 +1,5 @@
 import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type SystemStatus } from '@cmx/contracts';
-import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Inbox, Laptop, Mail, MonitorPlay, Newspaper, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, Newspaper, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 
@@ -14,7 +14,6 @@ const ICONS: Record<string, LucideIcon> = {
   video: Cctv,
   display: MonitorPlay,
   mail: Mail,
-  webmail: Inbox,
   newsletter: Newspaper,
 };
 const SERVICE_DOT: Record<ExternalServiceStatus['state'], string> = { connected: 'bg-[var(--success)]', unavailable: 'bg-[var(--danger)]', simulated: 'bg-[var(--muted)]' };
@@ -34,11 +33,18 @@ export function FooterServices() {
     const t = setInterval(() => !document.hidden && void load(), REFRESH_MS);
     return () => clearInterval(t);
   }, [api]);
+  // 17.12.2026: Webmail (Bulwark) hat kein eigenes Symbol mehr (öffnet über „Mail“ im Menü); der Punkt beim Mailserver
+  // zeigt beide Dienste – läuft einer nicht, ist er rot.
+  const web = items.find((s) => s.key === 'webmail');
+  const worse = (a: ExternalServiceStatus['state'], b: ExternalServiceStatus['state']): ExternalServiceStatus['state'] => (a === 'unavailable' || b === 'unavailable' ? 'unavailable' : a === 'simulated' || b === 'simulated' ? 'simulated' : 'connected');
+  const shown: ExternalServiceStatus[] = items
+    .filter((s) => s.key !== 'webmail')
+    .map((s) => (s.key === 'mail' && web ? { ...s, state: worse(s.state, web.state), integration: `${s.integration} + ${web.integration}` } : s));
   return (
     <>
       <div className="flex items-center gap-0.5 overflow-x-auto" data-testid="footer-services">
         <SystemStatusButton />
-        {items.map((s) => {
+        {shown.map((s) => {
           const Icon = ICONS[s.key] ?? Activity;
           const open = () => (s.url ? window.open(s.url, '_blank', 'noopener,noreferrer') : setSel(s));
           return (

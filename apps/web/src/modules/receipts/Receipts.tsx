@@ -40,11 +40,9 @@ import {
   type LookupType,
 } from '@cmx/contracts';
 import { DateField,
-  Archive,
   Timer,
   Box,
   Button,
-  Copy,
   EditorHeader,
   ErrorState,
   FileText,
@@ -82,6 +80,7 @@ import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, 
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
@@ -470,24 +469,34 @@ export function ReceiptEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
         extraActions={
-          <>
-            {/* Original CMX One: Aktionen als Symbole in der Kopfzeile */}
-            <IconButton icon={FileText} label="Beleg als PDF herunterladen" onPress={() => pdf()} data-testid="receipt-pdf" />
-            {canDun(d, todayIso()) ? <IconButton icon={AlertTriangle} label="Mahnung als PDF herunterladen" onPress={() => pdf(true)} data-testid="receipt-dunning-pdf" /> : null}
-            <IconButton icon={Mail} label={canSend ? 'Beleg per E-Mail senden' : 'Beleg per E-Mail senden (zuerst speichern)'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
-            {!ed.isNew && !ro && ed.record?.status === 'draft' && ed.record.area === 'sales' && can('tasks.read') ? (
-              <IconButton icon={Timer} label="Arbeitszeit übernehmen" isDisabled={ed.dirty} onPress={() => setBillOpen(true)} data-testid="receipt-bill-time" />
-            ) : null}
-            {!ed.isNew && !ro ? (
+          /* Original CMX One: Aktionen als Symbole in der Kopfzeile; Reihenfolge nach Regel 69 (PDF ganz rechts) */
+          <EditorActions
+            record={ed.record}
+            noun="Beleg"
+            readOnly={ro}
+            canDelete={can('receipts.delete')}
+            dirty={ed.dirty}
+            actions={
               <>
-                <IconButton icon={Copy} label="Beleg duplizieren" isDisabled={ed.dirty} onPress={async () => navigate(href(`receipts/${(await api.receipts.duplicate(ed.record!.id)).id}`, mod))} data-testid="receipt-duplicate" />
-                <IconButton icon={Archive} label="Beleg archivieren" isDisabled={ed.dirty} onPress={async () => (await api.receipts.setArchived(ed.record!.id, true), notify.success('Archiviert'), back())} data-testid="receipt-archive" />
+                <IconButton icon={Mail} label={canSend ? 'Beleg per E-Mail senden' : 'Beleg per E-Mail senden (zuerst speichern)'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
+                {!ed.isNew && !ro && ed.record?.status === 'draft' && ed.record.area === 'sales' && can('tasks.read') ? (
+                  <IconButton icon={Timer} label="Arbeitszeit übernehmen" isDisabled={ed.dirty} onPress={() => setBillOpen(true)} data-testid="receipt-bill-time" />
+                ) : null}
               </>
-            ) : null}
-            {!ed.isNew && can('receipts.delete') ? (
-              <IconButton icon={Trash2} label="Beleg in den Papierkorb" isDisabled={ed.dirty} onPress={async () => (await api.receipts.remove(ed.record!.id, ed.record!.version), notify.success('In den Papierkorb verschoben'), back())} data-testid="receipt-trash" />
-            ) : null}
-          </>
+            }
+            exports={
+              <>
+                {canDun(d, todayIso()) ? <IconButton icon={AlertTriangle} label="Mahnung als PDF herunterladen" onPress={() => pdf(true)} data-testid="receipt-dunning-pdf" /> : null}
+                <IconButton icon={FileText} label="Beleg als PDF herunterladen" onPress={() => pdf()} data-testid="receipt-pdf" />
+              </>
+            }
+            onDuplicate={(rid) => api.receipts.duplicate(rid)}
+            onArchive={(rid, a) => api.receipts.setArchived(rid, a)}
+            onRemove={(rid, v) => api.receipts.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`receipts/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="receipt"
+          />
         }
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_320px] items-start">
