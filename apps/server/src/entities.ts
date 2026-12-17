@@ -11,6 +11,9 @@ import {
   ApiError,
   contactListName,
   HEALTH_TEXT,
+  HANDOVER_KIND_TEXT,
+  INVENTORY_PART_STATUSES,
+  INVENTORY_STICKY_STATUSES,
   PART_STATUS_TEXT,
   parsePublicSshKey,
   PRIORITY_TEXT,
@@ -633,7 +636,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
 };
 
 /* ================================================================== Inventar */
-const partStatusCol: Col = oneOf('partStatus', 'part_status', ['stock', 'lent', 'stolen', 'defective']);
+const partStatusCol: Col = oneOf('partStatus', 'part_status', INVENTORY_PART_STATUSES);
 export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
   resource: 'inventory',
   entity: 'inventory',
@@ -675,11 +678,13 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     partStatus: labelExpr('t.part_status', PART_STATUS_TEXT),
     supplier: contactNameOf('t.supplier_contact_id'),
     contact: contactNameOf('t.contact_id'),
+    assigned: userNameOf('t.assigned_to_user_id'),
+    set: `(SELECT d.set_number || ' ' || d.name FROM inventory_device d WHERE d.id = t.device_id)`,
   },
   searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
   titleExpr: `t.inventory_number || ' ' || t.name`,
   title: (i) => `${i.inventoryNumber} ${i.name}`,
-  href: (id) => `#/inventory/${id}?module=business`,
+  href: (id) => `#/inventory/${id}?module=inventory`,
   validate: (i) => {
     const e = required(!!i.name.trim(), 'name', 'Bezeichnung ist erforderlich.');
     if (i.sizeGb != null && i.sizeGb < 0) e.push({ field: 'sizeGb', message: 'Grösse muss eine positive Zahl sein.' });
@@ -695,12 +700,12 @@ export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
   entity: 'device',
   module: 'inventory',
   table: 'inventory_device',
-  cols: [text('name', 'name'), text('description', 'description')],
+  cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), text('description', 'description')],
   listExpr: { components: `(SELECT count(*)::text FROM inventory_item i WHERE i.device_id = t.id AND i.deleted_at IS NULL)` },
-  searchKeys: ['name'],
-  titleExpr: 't.name',
-  title: (d) => d.name,
-  href: (id) => `#/inventory?module=business&tab=devices&id=${id}`,
+  searchKeys: ['setNumber', 'name'],
+  titleExpr: `t.set_number || ' ' || t.name`,
+  title: (d) => `${d.setNumber} ${d.name}`,
+  href: (id) => `#/inventory-sets?module=inventory&id=${id}`,
   async decorate(recs, { tx }) {
     if (!recs.length) return;
     const r = await tx.query('SELECT id, device_id FROM inventory_item WHERE device_id = ANY($1::uuid[]) ORDER BY inventory_number COLLATE cmx_sort', [recs.map((d) => d.id)]);
@@ -730,27 +735,43 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
   entity: 'handover',
   module: 'inventory',
   table: 'inventory_handover',
-  cols: [oneOf('kind', 'kind', ['issue', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), text('note', 'note')],
+  cols: [oneOf('kind', 'kind', ['issue', 'sale', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), ref('userId', 'user_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), text('note', 'note')],
   sets: [{ f: 'itemIds', table: 'inventory_handover_item', fk: 'handover_id', vc: 'item_id', t: 'uuid' }],
   listExpr: {
-    kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' ELSE 'Rückgabe return' END)`,
+    kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' WHEN 'sale' THEN 'Verkauf sale' ELSE 'Rückgabe return' END)`,
     contact: contactNameOf('t.contact_id'),
+    user: userNameOf('t.user_id'),
     performer: userNameOf('t.performed_by_user_id'),
     items: `(SELECT count(*)::text FROM inventory_handover_item x WHERE x.handover_id = t.id)`,
     pdf: `''`,
   },
   searchKeys: ['accessories', 'note'],
-  titleExpr: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe ' ELSE 'Rückgabe ' END) || coalesce(t.actual_date, t.planned_date)::text`,
-  title: (h) => `${h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'} ${h.actualDate ?? h.plannedDate ?? ''}`.trim(),
-  href: () => '#/inventory?module=business&tab=handovers',
-  validate: (h) => (h.itemIds?.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder eine Komponente auswählen.' }]),
-  /** O6 (bestätigt): mit tatsächlichem Datum Ausgabe → verliehen, Rückgabe → Lager; gestohlen/defekt bleiben. */
+  titleExpr: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe ' WHEN 'sale' THEN 'Verkauf ' ELSE 'Rückgabe ' END) || coalesce(t.actual_date, t.planned_date)::text`,
+  title: (h) => `${HANDOVER_KIND_TEXT[h.kind] ?? 'Übergabe'} ${h.actualDate ?? h.plannedDate ?? ''}`.trim(),
+  href: () => '#/inventory-handovers?module=inventory',
+  normalize(h) {
+    if (h.userId === undefined) h.userId = null;
+  },
+  validate: (h) => {
+    const e: FieldError[] = h.itemIds?.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder ein Set auswählen.' }];
+    if (h.kind === 'sale' && !h.contactId) e.push({ field: 'contactId', message: 'Für einen Verkauf einen Kunden wählen.' });
+    return e;
+  },
+  /**
+   * O6 (bestätigt, erweitert 17.12.2026): mit tatsächlichem Datum Ausgabe → verliehen (Kunde und/oder Mitarbeiter),
+   * Verkauf → verkauft (Kunde), Rückgabe → Lager (Zuordnung leer). Gestohlen, defekt, verloren, entsorgt und
+   * in Reparatur bleiben stehen.
+   */
   async after(h, _input, _existing, { tx }) {
     if (!h.actualDate) return;
+    const status = h.kind === 'issue' ? 'lent' : h.kind === 'sale' ? 'sold' : 'stock';
+    const contact = h.kind === 'return' ? null : h.contactId;
+    const user = h.kind === 'issue' ? (h.userId ?? null) : null;
     await tx.query(
-      `UPDATE inventory_item SET part_status = $2, contact_id = $3, version = version + 1, updated_at = now()
-       WHERE id = ANY($1::uuid[]) AND part_status NOT IN ('stolen', 'defective') AND (part_status <> $2 OR contact_id IS DISTINCT FROM $3)`,
-      [h.itemIds, h.kind === 'issue' ? 'lent' : 'stock', h.kind === 'issue' ? h.contactId : null],
+      `UPDATE inventory_item SET part_status = $2, contact_id = $3, assigned_to_user_id = $4, version = version + 1, updated_at = now()
+       WHERE id = ANY($1::uuid[]) AND NOT (part_status = ANY($5::text[]))
+         AND (part_status <> $2 OR contact_id IS DISTINCT FROM $3 OR assigned_to_user_id IS DISTINCT FROM $4)`,
+      [h.itemIds, status, contact, user, INVENTORY_STICKY_STATUSES],
     );
   },
 };

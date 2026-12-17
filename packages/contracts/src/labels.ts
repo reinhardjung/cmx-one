@@ -1,9 +1,20 @@
 /**
  * Anzeigetexte fester Systemwerte. UI, Mock-Adapter und Backend (Filter/Sortierung/Suche) nutzen dieselben Texte.
  */
-import type { HealthStatus, InventoryPartStatus, PaymentStatus, ProjectStatus, ReceiptStatus, ReceiptType, SnippetScope, TaskStatus, TicketStatus } from './domain';
+import type { HandoverKind, HealthStatus, InventoryPartStatus, PaymentStatus, ProjectStatus, ReceiptStatus, ReceiptType, SnippetScope, TaskStatus, TicketStatus } from './domain';
 
-export const PART_STATUS_TEXT: Record<InventoryPartStatus, string> = { stock: 'Lager', lent: 'Verliehen', stolen: 'Gestohlen', defective: 'Defekt' };
+export const PART_STATUS_TEXT: Record<InventoryPartStatus, string> = {
+  stock: 'Lager',
+  lent: 'Verliehen',
+  sold: 'Verkauft',
+  repair: 'In Reparatur',
+  defective: 'Defekt',
+  lost: 'Verloren',
+  stolen: 'Gestohlen',
+  wiped: 'Daten gelöscht',
+  disposed: 'Entsorgt',
+};
+export const HANDOVER_KIND_TEXT: Record<HandoverKind, string> = { issue: 'Ausgabe', sale: 'Verkauf', return: 'Rückgabe' };
 export const HEALTH_TEXT: Record<HealthStatus, string> = { active: 'Aktiv', warning: 'Warnung', error: 'Fehler', unknown: 'Unbekannt' };
 export const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = { planned: 'Geplant', in_progress: 'In Arbeit', done: 'Abgeschlossen', on_hold: 'Pausiert' };
 export const TASK_STATUS_TEXT: Record<TaskStatus, string> = { open: 'Offen', in_progress: 'In Arbeit', done: 'Abgeschlossen' };
@@ -25,7 +36,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   server: 'Server',
   instance: 'Instanz',
   inventory: 'Inventar',
-  device: 'Gerät',
+  device: 'Set',
   handover: 'Übergabe',
   snippet: 'Snippet',
   sshkey: 'SSH-Key',

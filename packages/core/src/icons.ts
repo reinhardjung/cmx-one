@@ -170,5 +170,11 @@ export {
   Wallet,
   Workflow,
   X,
+  // Bereich Inventar (17.12.2026): QR-Etiketten und Scanner
+  QrCode,
+  ScanLine,
+  ScanBarcode,
+  UserCheck,
+  HandCoins,
   type LucideIcon,
 } from 'lucide-react';

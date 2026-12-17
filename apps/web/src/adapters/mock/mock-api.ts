@@ -126,6 +126,9 @@ import {
   RECEIPT_RENUMBER_STATUS,
   uniqueReceiptNumber,
   formatInventoryNumber,
+  formatSetNumber,
+  HANDOVER_KIND_TEXT,
+  INVENTORY_STICKY_STATUSES,
   PART_STATUS_TEXT,
   HEALTH_TEXT,
   PROJECT_STATUS_TEXT,
@@ -1167,9 +1170,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'inventory',
     module: 'inventory',
     title: (i) => `${i.inventoryNumber} ${i.name}`,
-    href: (i) => `#/inventory/${i.id}?module=business`,
+    href: (i) => `#/inventory/${i.id}?module=inventory`,
     searchKeys: ['inventoryNumber', 'name', 'serialNumber', 'model'],
-    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'condition' ? norm(lookupLabel(st, i.conditionId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : k === 'supplier' ? norm(contactName(st, i.supplierContactId)) : norm((i as unknown as AnyRecord)[k])),
+    text: (i, k, st) => (k === 'category' ? norm(lookupLabel(st, i.categoryId)) : k === 'condition' ? norm(lookupLabel(st, i.conditionId)) : k === 'partStatus' ? norm(PART_STATUS_TEXT[i.partStatus]) : k === 'supplier' ? norm(contactName(st, i.supplierContactId)) : k === 'contact' ? norm(contactName(st, i.contactId)) : k === 'assigned' ? norm(users.find((u) => u.id === i.assignedToUserId)?.displayName) : k === 'set' ? norm(st.collections.devices.find((d) => d.id === i.deviceId)?.name ?? '') : norm((i as unknown as AnyRecord)[k])),
     validate: (i) => {
       const e: FieldError[] = [];
       if (!i.name.trim()) e.push({ field: 'name', message: 'Bezeichnung ist erforderlich.' });
@@ -1190,22 +1193,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     entity: 'device',
     coll: 'devices',
     module: 'inventory',
-    title: (d) => d.name,
-    href: (d) => `#/inventory?module=business&tab=devices&id=${d.id}`,
-    searchKeys: ['name'],
+    title: (d) => `${d.setNumber} ${d.name}`,
+    href: (d) => `#/inventory-sets?module=inventory&id=${d.id}`,
+    searchKeys: ['setNumber', 'name'],
     validate: (d, existing, st) => {
       const e: FieldError[] = d.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       const taken = st.collections.inventory.filter((i) => d.componentIds.includes(i.id) && i.deviceId && i.deviceId !== existing?.id);
       if (taken.length) e.push({ field: 'componentIds', message: `${taken.map((t) => t.inventoryNumber).join(', ')} gehört bereits zu einem anderen Gerät.` });
       return e;
     },
-    // Komponentenzuordnung synchron halten (Teil der Transaktion)
+    // Komponentenzuordnung synchron halten (Teil der Transaktion); neue Sets erhalten eine Nummer
     prepare: (d, existing, st) => {
       const devId = existing?.id;
       for (const i of st.collections.inventory) {
         if (devId && i.deviceId === devId && !d.componentIds.includes(i.id)) i.deviceId = null;
       }
-      return {};
+      if (existing) return {};
+      st.counters.sets = (st.counters.sets ?? st.collections.devices.length) + 1;
+      return { setNumber: formatSetNumber(st.counters.sets, new Date(now()).getFullYear()) } as Partial<InventoryDevice>;
     },
     after: (dev, st) => {
       for (const i of st.collections.inventory) if (dev.componentIds.includes(i.id)) i.deviceId = dev.id;
@@ -1215,18 +1220,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     entity: 'handover',
     coll: 'handovers',
     module: 'inventory',
-    title: (h) => `${h.kind === 'issue' ? 'Ausgabe' : 'Rückgabe'} ${h.actualDate ?? h.plannedDate ?? ''}`,
-    href: () => `#/inventory?module=business&tab=handovers`,
+    title: (h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`,
+    href: () => `#/inventory-handovers?module=inventory`,
     searchKeys: ['accessories', 'note'],
-    validate: (h) => (h.itemIds.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder eine Komponente auswählen.' }]),
-    // Vorläufige Regel (OPEN-QUESTIONS): erst mit tatsächlichem Termin ändert sich der Komponentenstatus
+    validate: (h) => {
+      const e: FieldError[] = h.itemIds.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder ein Set auswählen.' }];
+      if (h.kind === 'sale' && !h.contactId) e.push({ field: 'contactId', message: 'Für einen Verkauf einen Kunden wählen.' });
+      return e;
+    },
+    // wie Server (O6, erweitert 17.12.2026): erst mit tatsächlichem Termin ändert sich der Gerätestatus
     prepare: (h, _e, st) => {
+      if (h.userId === undefined) (h as { userId: string | null }).userId = null;
       if (!h.actualDate) return {};
       for (const i of st.collections.inventory) {
         if (!h.itemIds.includes(i.id)) continue;
-        if (i.partStatus === 'stolen') continue;
-        i.partStatus = h.kind === 'issue' ? 'lent' : 'stock';
-        i.contactId = h.kind === 'issue' ? h.contactId : null;
+        if (INVENTORY_STICKY_STATUSES.includes(i.partStatus)) continue;
+        i.partStatus = h.kind === 'issue' ? 'lent' : h.kind === 'sale' ? 'sold' : 'stock';
+        i.contactId = h.kind === 'return' ? null : h.contactId;
+        i.assignedToUserId = h.kind === 'issue' ? h.userId : null;
         i.version++;
       }
       return {};

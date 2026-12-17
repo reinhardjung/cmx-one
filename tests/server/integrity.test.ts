@@ -1,4 +1,4 @@
-import { ORG, sid } from '@cmx/fixtures';
+import { ORG, sid, USER_KIM } from '@cmx/fixtures';
 import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -147,14 +147,43 @@ describe('Fachintegrität über die API', () => {
     const item = await api.inventory.get(sid(15, 1));
     const { id, version, inventoryNumber: _n, ...rest } = item;
     await api.inventory.save({ id, expectedVersion: version, data: { ...rest, partStatus: 'stolen' } as never });
-    await api.handovers.save({ data: { kind: 'issue', deviceId: null, itemIds: [sid(15, 1), sid(15, 3), sid(15, 4)], contactId: sid(3, 1), plannedDate: null, actualDate: '2026-11-27', performedByUserId: null, accessories: '', note: '' } });
+    await api.handovers.save({ data: { kind: 'issue', deviceId: null, itemIds: [sid(15, 1), sid(15, 3), sid(15, 4)], contactId: sid(3, 1), userId: null, plannedDate: null, actualDate: '2026-11-27', performedByUserId: null, accessories: '', note: '' } });
     expect((await api.inventory.get(sid(15, 1))).partStatus).toBe('stolen');
     expect((await api.inventory.get(sid(15, 4))).partStatus).toBe('defective');
     const lent = await api.inventory.get(sid(15, 3));
     expect(lent.partStatus).toBe('lent');
     expect(lent.contactId).toBe(sid(3, 1));
     // Geplante Übergabe ohne tatsächliches Datum ändert nichts
-    await api.handovers.save({ data: { kind: 'return', deviceId: null, itemIds: [sid(15, 3)], contactId: null, plannedDate: '2026-12-01', actualDate: null, performedByUserId: null, accessories: '', note: '' } });
+    await api.handovers.save({ data: { kind: 'return', deviceId: null, itemIds: [sid(15, 3)], contactId: null, userId: null, plannedDate: '2026-12-01', actualDate: null, performedByUserId: null, accessories: '', note: '' } });
     expect((await api.inventory.get(sid(15, 3))).partStatus).toBe('lent');
+  });
+  it('Bereich Inventar: Set-Nummer, Ausgabe an Mitarbeiter, Verkauf und Rückgabe', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    // Sets erhalten eine fortlaufende Nummer (QR-Etikett); Format DV-JJ-NNNN (17.12.2026)
+    const set = await api.devices.save({ data: { name: 'Arbeitsplatz Kim', description: '', componentIds: [sid(15, 3)] } });
+    expect(set.setNumber).toMatch(new RegExp(`^DV-${String(new Date().getFullYear() % 100).padStart(2, '0')}-\\d{4}$`));
+    expect(set.setNumber).not.toBe((await api.devices.get(sid(16, 1))).setNumber);
+    // Ausgabe an Mitarbeiter ohne Kunde
+    await api.handovers.save({ data: { kind: 'issue', deviceId: set.id, itemIds: [sid(15, 3)], contactId: null, userId: USER_KIM, plannedDate: null, actualDate: '2026-12-17', performedByUserId: null, accessories: '', note: '' } });
+    let i = await api.inventory.get(sid(15, 3));
+    expect(i.partStatus).toBe('lent');
+    expect(i.assignedToUserId).toBe(USER_KIM);
+    // Rückgabe leert Kunde und Mitarbeiter
+    await api.handovers.save({ data: { kind: 'return', deviceId: null, itemIds: [sid(15, 3)], contactId: null, userId: null, plannedDate: null, actualDate: '2026-12-18', performedByUserId: null, accessories: '', note: '' } });
+    i = await api.inventory.get(sid(15, 3));
+    expect([i.partStatus, i.assignedToUserId, i.contactId]).toEqual(['stock', null, null]);
+    // Verkauf braucht einen Kunden und setzt „verkauft“
+    await expect(api.handovers.save({ data: { kind: 'sale', deviceId: null, itemIds: [sid(15, 3)], contactId: null, userId: null, plannedDate: null, actualDate: '2026-12-19', performedByUserId: null, accessories: '', note: '' } })).rejects.toMatchObject({ code: 'validation' });
+    await api.handovers.save({ data: { kind: 'sale', deviceId: null, itemIds: [sid(15, 3)], contactId: sid(3, 1), userId: null, plannedDate: null, actualDate: '2026-12-19', performedByUserId: null, accessories: '', note: '' } });
+    i = await api.inventory.get(sid(15, 3));
+    expect([i.partStatus, i.contactId]).toEqual(['sold', sid(3, 1)]);
+    // neue Status lassen sich speichern; „in Reparatur“ bleibt bei einer Ausgabe stehen
+    const { id, version, inventoryNumber: _n, ...rest } = i;
+    await api.inventory.save({ id, expectedVersion: version, data: { ...rest, partStatus: 'repair' } as never });
+    await api.handovers.save({ data: { kind: 'issue', deviceId: null, itemIds: [sid(15, 3)], contactId: sid(3, 1), userId: null, plannedDate: null, actualDate: '2026-12-20', performedByUserId: null, accessories: '', note: '' } });
+    expect((await api.inventory.get(sid(15, 3))).partStatus).toBe('repair');
   });
 });

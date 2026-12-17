@@ -120,7 +120,7 @@ test('G35 Markierte über den Papierkorb im Spaltenkopf löschen, Mehrfachbearbe
 
 test('Aktionsspalte ist in allen Listen gleich breit', async ({ page }) => {
   const widths: number[] = [];
-  for (const hash of ['contacts?module=start', 'articles?module=start', 'receipts?module=start', 'inventory?module=business', 'tickets?module=tickets', 'servers?module=server']) {
+  for (const hash of ['contacts?module=start', 'articles?module=start', 'receipts?module=start', 'inventory?module=inventory', 'tickets?module=tickets', 'servers?module=server']) {
     await boot(page, hash);
     await waitList(page);
     await expect(page.getByTestId('row').first()).toBeVisible();
@@ -1288,7 +1288,7 @@ test('Altversion: Fremdbeleg mit Originalbeleg (PDF) – Herkunft folgt dem Gesc
 });
 
 test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', async ({ page }) => {
-  await boot(page, 'inventory/new?module=business');
+  await boot(page, 'inventory/new?module=inventory');
   await expect(page.getByTestId('inventory-editor')).toBeVisible();
   const pick = async (testId: string, label: string) => {
     await page.getByTestId(testId).getByRole('combobox').click();

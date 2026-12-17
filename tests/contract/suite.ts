@@ -229,7 +229,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(i.inventoryNumber).toBe('INV-00005');
     });
     it('R12: Rückgabe setzt Komponenten auf Lager', async () => {
-      await api.handovers.save({ data: { kind: 'return', deviceId: null, itemIds: [sid(15, 1)], contactId: null, plannedDate: null, actualDate: '2026-11-26', performedByUserId: null, accessories: '', note: '' } });
+      await api.handovers.save({ data: { kind: 'return', deviceId: null, itemIds: [sid(15, 1)], contactId: null, userId: null, plannedDate: null, actualDate: '2026-11-26', performedByUserId: null, accessories: '', note: '' } });
       const item = await api.inventory.get(sid(15, 1));
       expect(item.partStatus).toBe('stock');
       expect(item.contactId).toBeNull();

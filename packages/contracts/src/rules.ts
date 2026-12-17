@@ -186,6 +186,26 @@ export function suggestAllocation(remaining: number, receiptOpen: number): numbe
 
 /** Inventarnummer automatisch: INV-00001 … */
 export const formatInventoryNumber = (n: number): string => `INV-${String(n).padStart(5, '0')}`;
+/** Set-Nummer DV-JJ-NNNN (17.12.2026): Jahr der Erfassung, Nummer fortlaufend über alle Jahre, vierstellig. */
+export const formatSetNumber = (n: number, year: number): string => `DV-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
+/** Inhalt eines Inventar-QR-Etiketts: Adresse der Scan-Seite mit dem Code (öffnet CMX auch mit der normalen Handykamera). */
+export const inventoryQrUrl = (origin: string, code: string): string => `${origin.replace(/\/$/, '')}/#/inventory-scan?module=inventory&code=${encodeURIComponent(code)}`;
+/** Code aus einem Scan: QR-Adresse, reiner Code (INV-00012, DV-26-0008) oder Herstellerseriennummer. */
+export function inventoryCodeFromScan(raw: string): string {
+  const t = raw.trim();
+  const m = /[?&]code=([^&#\s]+)/.exec(t);
+  if (m) {
+    try {
+      return decodeURIComponent(m[1]!).trim();
+    } catch {
+      return m[1]!.trim();
+    }
+  }
+  const inv = /^INV[-\s]?(\d{1,8})$/i.exec(t);
+  if (inv) return `INV-${inv[1]!.padStart(5, '0')}`;
+  const dv = /^DV[-\s]*(\d{2})[-\s]*(\d{1,4})$/i.exec(t);
+  return dv ? `DV-${dv[1]}-${dv[2]!.padStart(4, '0')}` : t;
+}
 
 /** Typkürzel der Belegnummer (G18). Ältere Belege behalten ihre Nummer im Format RE-2026-0003. */
 export const RECEIPT_PREFIX: Record<Receipt['type'], string> = {

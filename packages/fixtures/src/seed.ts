@@ -693,7 +693,7 @@ export const inventory: InventoryItem[] = [
   inv(3, 'Netzteil 65 W', 'Zubehör', 'Lenovo', 'USB-C 65W', 'SN-PSU-0003', 'stock', null),
   inv(4, 'Access Point', 'Netzwerk', 'Ubiquiti', 'U6 Lite', 'SN-AP-0004', 'defective', null, { ipAddress: '192.0.2.40' }),
 ];
-export const devices: InventoryDevice[] = [{ ...meta(DEVICE_1), name: 'Arbeitsplatz Toni', description: 'Notebook mit Monitor', componentIds: [sid(15, 1), sid(15, 2)] }];
+export const devices: InventoryDevice[] = [{ ...meta(DEVICE_1), setNumber: 'DV-26-0001', name: 'Arbeitsplatz Toni', description: 'Notebook mit Monitor', componentIds: [sid(15, 1), sid(15, 2)] }];
 export const handovers: InventoryHandover[] = [
   {
     ...meta(sid(17, 1)),
@@ -701,6 +701,7 @@ export const handovers: InventoryHandover[] = [
     deviceId: DEVICE_1,
     itemIds: [sid(15, 1), sid(15, 2)],
     contactId: sid(3, 6),
+    userId: null,
     plannedDate: '2026-10-14',
     actualDate: '2026-10-15',
     performedByUserId: USER_ADMIN,

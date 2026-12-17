@@ -12,7 +12,8 @@ import { AssistantPage } from './modules/assistant/Assistant';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
 import { CredentialsPage } from './modules/server/Credentials';
-import { InventoryEditor, InventoryPage } from './modules/inventory/Inventory';
+import { InventoryEditor, InventoryHandoversPage, InventoryPage, InventorySetsPage, InventoryUsagePage } from './modules/inventory/Inventory';
+import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
 import { MeetingCall } from './modules/misc/MeetingCall';
@@ -42,6 +43,11 @@ const ROUTES: Record<string, RouteDef> = {
   receipts: { perm: 'receipts', render: (id) => (id ? <ReceiptEditor id={id} key={id} /> : <ReceiptsList />) },
   payments: { perm: 'payments', render: () => <Payments /> },
   inventory: { perm: 'inventory', render: (id) => (id ? <InventoryEditor id={id} key={id} /> : <InventoryPage />) },
+  // Bereich Inventar (17.12.2026)
+  'inventory-sets': { perm: 'inventory', render: () => <InventorySetsPage /> },
+  'inventory-usage': { perm: 'inventory', render: () => <InventoryUsagePage /> },
+  'inventory-handovers': { perm: 'inventory', render: () => <InventoryHandoversPage /> },
+  'inventory-scan': { perm: 'inventory', render: () => <InventoryScanPage /> },
   files: files('files'),
   images: files('images'),
   videos: files('videos'),

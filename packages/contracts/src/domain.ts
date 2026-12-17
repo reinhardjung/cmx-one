@@ -530,8 +530,14 @@ export interface CamtImport {
  * Inventar (R11, R12)
  * ======================================================================================= */
 
-/** Komponentenstatus (R11): Lager, verliehen, gestohlen, defekt. */
-export type InventoryPartStatus = 'stock' | 'lent' | 'stolen' | 'defective';
+/**
+ * Gerätestatus (R11, erweitert 17.12.2026 mit dem Bereich „Inventar“): Lager, verliehen, verkauft, in Reparatur,
+ * defekt, verloren, gestohlen, Daten gelöscht, entsorgt.
+ */
+export type InventoryPartStatus = 'stock' | 'lent' | 'sold' | 'repair' | 'defective' | 'lost' | 'stolen' | 'wiped' | 'disposed';
+export const INVENTORY_PART_STATUSES: readonly InventoryPartStatus[] = ['stock', 'lent', 'sold', 'repair', 'defective', 'lost', 'stolen', 'wiped', 'disposed'];
+/** Status, die eine Ausgabe, ein Verkauf oder eine Rückgabe nicht automatisch überschreibt (O6, erweitert 17.12.2026). */
+export const INVENTORY_STICKY_STATUSES: readonly InventoryPartStatus[] = ['stolen', 'defective', 'lost', 'disposed', 'repair'];
 
 export interface InventoryItem extends RecordMeta {
   /** Automatisch vergeben, z. B. INV-00012. */
@@ -570,20 +576,26 @@ export interface InventoryItem extends RecordMeta {
 }
 export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>;
 
+/** Set (bis 16.12.2026 „Gerät“): mehrere Geräte, die zusammen ausgegeben werden, z. B. ein Arbeitsplatz. */
 export interface InventoryDevice extends RecordMeta {
+  /** Automatisch vergeben, Format DV-JJ-NNNN, z. B. DV-26-0008 (steht auf dem QR-Etikett). */
+  setNumber: string;
   name: string;
   description: string;
   componentIds: Id[];
 }
-export type InventoryDeviceInput = Omit<InventoryDevice, keyof RecordMeta>;
+export type InventoryDeviceInput = Omit<InventoryDevice, keyof RecordMeta | 'setNumber'>;
 
-export type HandoverKind = 'issue' | 'return';
+/** Ausgabe (Verleih), Verkauf, Rückgabe */
+export type HandoverKind = 'issue' | 'sale' | 'return';
 
 export interface InventoryHandover extends RecordMeta {
   kind: HandoverKind;
   deviceId: Id | null;
   itemIds: Id[];
   contactId: Id | null;
+  /** Mitarbeiter als Empfänger (17.12.2026) – setzt „Zugewiesen an“ der Geräte. */
+  userId: Id | null;
   plannedDate: IsoDate | null;
   actualDate: IsoDate | null;
   performedByUserId: Id | null;

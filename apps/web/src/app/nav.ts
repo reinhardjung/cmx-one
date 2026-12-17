@@ -26,6 +26,11 @@ import {
   Mail,
   Monitor,
   Package,
+  QrCode,
+  ArrowLeftRight,
+  Layers,
+  UserCheck,
+  ScanLine,
   Receipt,
   Server,
   ServerCog,
@@ -98,7 +103,7 @@ const contacts: NavItem = { key: 'contacts', label: 'Kontakte', icon: Users, pat
 const articles: NavItem = { key: 'articles', label: 'Artikel', icon: Package, path: 'articles', perm: 'articles' };
 const receipts: NavItem = { key: 'receipts', label: 'Belege', icon: Receipt, path: 'receipts', perm: 'receipts' };
 const payments: NavItem = { key: 'payments', label: 'Zahlungen', icon: CreditCard, path: 'payments', perm: 'payments' };
-const inventory: NavItem = { key: 'inventory', label: 'Inventar', icon: Globe, path: 'inventory', perm: 'inventory' };
+const inventory: NavItem = { key: 'inventory', label: 'Geräte', icon: Laptop, path: 'inventory', perm: 'inventory' };
 const files: NavItem = { key: 'files', label: 'Dateien', icon: Files, path: 'files', perm: 'files' };
 const projects: NavItem = { key: 'projects', label: 'Projekte', icon: FolderKanban, path: 'projects', perm: 'projects' };
 const servers: NavItem = { key: 'servers', label: 'Server', icon: Server, path: 'servers', perm: 'servers' };
@@ -111,7 +116,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
-  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, inventory, projects, servers, instances, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, payments, projects, servers, instances, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }] },
   {
     key: 'projects',
     label: 'Projekte',
@@ -125,6 +130,22 @@ export const MODULES: ModuleDef[] = [
       projects,
       { key: 'tasks', label: 'Aufgaben', icon: ListChecks, path: 'tasks', perm: 'tasks' },
       { key: 'time', label: 'Zeiterfassung', icon: Timer, path: 'time', perm: 'tasks' },
+    ],
+  },
+  // Bereich „Inventar“ (17.12.2026, vorher Reiter unter Business): Geräte, Sets, wer hat was, Übergaben, Scanner
+  {
+    key: 'inventory',
+    label: 'Inventar',
+    heading: 'Inventar',
+    icon: QrCode,
+    group: 1,
+    items: [
+      inventory,
+      { key: 'inventory-sets', label: 'Sets', icon: Layers, path: 'inventory-sets', perm: 'inventory' },
+      { key: 'inventory-usage', label: 'Im Einsatz', icon: UserCheck, path: 'inventory-usage', perm: 'inventory' },
+      { key: 'inventory-handovers', label: 'Übergaben', icon: ArrowLeftRight, path: 'inventory-handovers', perm: 'inventory' },
+      { key: 'inventory-scan', label: 'Scanner', icon: ScanLine, path: 'inventory-scan', perm: 'inventory' },
+      contacts,
     ],
   },
   // G27: Tickets und Support zusammengeführt; die frühere Support-Übersicht ist das Tickets-Dashboard
@@ -210,7 +231,11 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
   payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
-  inventory: { title: 'Inventar', subtitle: 'Geräte, Komponenten und Übergaben verwalten.' },
+  inventory: { title: 'Geräte', subtitle: 'Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett.' },
+  'inventory-sets': { title: 'Sets', subtitle: 'Gebündelte Geräte, die zusammen ausgegeben werden.' },
+  'inventory-usage': { title: 'Im Einsatz', subtitle: 'Welcher Kunde und welcher Mitarbeiter welches Gerät hat.' },
+  'inventory-handovers': { title: 'Übergaben', subtitle: 'Ausgaben, Verkäufe und Rückgaben mit Übergabeprotokoll.' },
+  'inventory-scan': { title: 'Scanner', subtitle: 'QR-Etiketten scannen und gesammelt ausgeben, verkaufen oder zurücknehmen.' },
   files: { title: 'Dateien', subtitle: 'Alles an einem Ort. In Listen oder als Kacheln.' },
   images: { title: 'Bilder', subtitle: 'Motive, Entwürfe und Erinnerungen übersichtlich sammeln.' },
   videos: { title: 'Videos', subtitle: 'Aufnahmen und Clips an einem Ort.' },

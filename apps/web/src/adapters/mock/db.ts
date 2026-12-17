@@ -122,7 +122,7 @@ export interface DbState {
   addressBooks?: MockAddressBook[];
   /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */
   calendarSync?: Record<string, import('@cmx/contracts').CalendarSync>;
-  counters: { inventory: number; receipt: Record<string, number> };
+  counters: { inventory: number; sets?: number; receipt: Record<string, number> };
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
   vaultFolders?: (VaultFolder & { ownerUserId: string })[];

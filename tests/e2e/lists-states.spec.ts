@@ -166,7 +166,7 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     ['instances?module=server', 'Zuletzt geändert'],
     ['snippets?module=server', 'Bestand'],
     ['credentials?module=server', 'Bestand'],
-    ['inventory?module=business', 'Zuletzt geändert'],
+    ['inventory?module=inventory', 'Zuletzt geändert'],
     ['payments?module=business', 'Bestand'],
     ['vault?module=files', 'Verschlüsselung'],
     ['keys?module=server', 'Bestand'],
