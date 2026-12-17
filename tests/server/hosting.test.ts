@@ -62,14 +62,17 @@ async function setup() {
   const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '' } });
   return { s, c, api, server, f: fake };
 }
+// Auf langsamen CI-Rechnern (GitHub Actions) braucht ein Lauf länger als lokal: bis 30 s warten (17.12.2026)
 const until = async <T,>(load: () => Promise<T>, ok: (v: T) => boolean) => {
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 3000; i++) {
     const v = await load();
     if (ok(v)) return v;
     await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error('Zeitüberschreitung');
 };
+/** Lauf beendet: ein Lauf existiert schon, er läuft nicht mehr, und der Serverstatus ist nachgezogen (vorher Wettlauf auf CI) */
+const finished = (x: { state: string; run?: { state: string } | null }) => !!x.run && x.run.state !== 'running' && x.state !== 'running';
 
 describe('Hosting-Server vorbereiten', () => {
   it('Erstanmeldung, Host-Schlüssel bestätigen, Live-Schritte, Aussperr-Schutz, „Bereit“, Protokoll – Kennwort nirgends gespeichert', async () => {
@@ -88,7 +91,7 @@ describe('Hosting-Server vorbereiten', () => {
     // 2. bestätigt → Lauf startet
     const started = await api.hosting.prepare(server.id, { ...input, fingerprint: first.state === 'confirm' ? first.fingerprint : '' });
     expect(started.state).toBe('started');
-    const done = await until(() => api.hosting.get(server.id), (h) => h.run?.state !== 'running');
+    const done = await until(() => api.hosting.get(server.id), finished);
     expect(done.run?.error).toBeNull();
     expect(done).toMatchObject({ state: 'ready', capabilities: ['astro', 'wordpress'], os: 'ubuntu 24.04', bootstrapVersion: '1.0.0', ipv6: '', fingerprint: fp(f.serverKey.hex) });
     expect(done.run!.steps.map((x) => [x.step, x.state])).toEqual([
@@ -133,7 +136,7 @@ describe('Hosting-Server vorbereiten', () => {
     // zweiter Lauf ohne Kennwort (idempotent): keine neue Erstanmeldung
     const again = await api.hosting.prepare(server.id, { username: 'root', publicKeys: '' });
     expect(again.state).toBe('started');
-    await until(() => api.hosting.get(server.id), (h) => h.run?.state !== 'running');
+    await until(() => api.hosting.get(server.id), finished);
     expect(f.loginPassword.seen).toHaveLength(1);
     expect((await api.hosting.get(server.id)).state).toBe('ready');
   });
@@ -144,7 +147,7 @@ describe('Hosting-Server vorbereiten', () => {
     const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
     await api.hosting.prepare(server.id, input);
     await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
-    const h = await until(() => api.hosting.get(server.id), (x) => x.run?.state !== 'running');
+    const h = await until(() => api.hosting.get(server.id), finished);
     expect(h.state).toBe('failed');
     expect(h.run!.steps.find((x) => x.step === 'lockout_test')?.state).toBe('fail');
     expect(h.run!.steps.find((x) => x.step === 'ssh_harden')).toMatchObject({ state: 'fail', msg: expect.stringContaining('Kennwort-Login bleibt aktiv') });

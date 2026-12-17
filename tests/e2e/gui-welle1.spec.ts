@@ -8,8 +8,12 @@ const BERGWERK = '00000000-0003-4000-8000-000000000066';
 test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await waitList(page);
-  await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
+  // Backend auf langsamen CI-Rechnern: der erste Klick kann vor dem Aufbau der Werkzeugleiste kommen – bis zu 30 s erneut versuchen (17.12.2026)
+  await expect(async () => {
+    if (!(await dlg.isVisible())) await page.getByTestId('tb-columns').click();
+    await expect(dlg).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   // Standard: Name, Organisation, E-Mail, Video, Kategorien, Typ, Status, vCard, Bestand; 8 weitere über die Auswahl
   await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
