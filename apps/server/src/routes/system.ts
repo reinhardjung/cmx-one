@@ -105,7 +105,9 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------ Benutzer */
   r.get('/api/v1/users', async (req) => {
     actorOf(req);
-    return (await db.query('SELECT id, display_name FROM app_user WHERE active ORDER BY display_name')).rows.map((u) => ({ id: u.id, displayName: u.display_name }));
+    return (
+      await db.query('SELECT u.id, u.display_name, s.contact_id FROM app_user u LEFT JOIN user_self_contact s ON s.user_id = u.id WHERE u.active ORDER BY u.display_name')
+    ).rows.map((u) => ({ id: u.id, displayName: u.display_name, contactId: u.contact_id ?? null }));
   });
 
   /* ------------------------------------------------------------ Nachschlagewerte (R13) */

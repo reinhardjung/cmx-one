@@ -31,6 +31,8 @@ let guarded = 0;
 let savedAt = 0;
 let bypass = false;
 let pendingLeave: (() => void) | null = null;
+/** Speichern des offenen Editors für „Speichern und verlassen“ (true = gespeichert) */
+let saver: (() => Promise<boolean>) | null = null;
 const leaveListeners = new Set<() => void>();
 const emitLeave = () => leaveListeners.forEach((l) => l());
 export const leaveGuard = {
@@ -41,6 +43,16 @@ export const leaveGuard = {
   pending: () => pendingLeave,
   subscribe: (cb: () => void) => { leaveListeners.add(cb); return () => leaveListeners.delete(cb); },
   cancel: () => { pendingLeave = null; emitLeave(); },
+  setSaver: (f: () => Promise<boolean>) => { saver = f; return () => { if (saver === f) saver = null; }; },
+  canSave: () => !!saver,
+  /** Speichern; gelingt es, wie „verlassen“ weiter, sonst bleibt der Editor mit seinen Fehlermeldungen offen. */
+  saveAndLeave: async () => {
+    const f = pendingLeave;
+    const ok = saver ? await saver().catch(() => false) : false;
+    if (!ok) { pendingLeave = null; emitLeave(); return; }
+    pendingLeave = f;
+    leaveGuard.confirm();
+  },
   confirm: () => {
     const f = pendingLeave;
     pendingLeave = null;

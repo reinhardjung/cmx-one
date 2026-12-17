@@ -5,6 +5,8 @@ export const FIXED_NOW = new Date('2026-11-26T10:00:00+01:00');
 
 /** true = Lauf gegen das echte Backend (playwright.backend.config.ts) */
 export const BACKEND = process.env.CMX_E2E_BACKEND === '1';
+/** Name des angemeldeten Testbenutzers: im Backend aus dem „Das bin ich“-Kontakt der Fixtures (17.12.2026) */
+export const ME_NAME = BACKEND ? 'Toni Fischer' : 'Testbenutzer';
 
 /** Tests, die die Mock-Steuerung (Fehlerinjektion, leere Daten, Latenz) brauchen, laufen nur gegen den Mock. */
 export const mockOnly = () => test.skip(BACKEND, 'benötigt Mock-Steuerung (Fehlerinjektion/leere Daten)');

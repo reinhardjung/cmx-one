@@ -119,7 +119,23 @@ export function LookupField({
 /** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
 export function UserField({ label = 'Verantwortlicher', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
   const { users } = useApp();
-  return <SearchSelect label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
+  // Label als Link (17.12.2026): gewählte Person → ihr Kontakt, sonst die Kontaktliste; immer neuer Tab, kein Tab-Stopp
+  const contactId = users.find((u) => u.id === value)?.contactId;
+  const link = (
+    <a
+      href={contactId ? href(`contacts/${contactId}`, 'start') : href('contacts', 'start')}
+      tabIndex={-1}
+      target="_blank"
+      rel="noopener"
+      className="hover:text-[var(--accent)] hover:underline"
+      title={contactId ? 'Kontakt in neuem Tab öffnen' : 'Alle Kontakte in neuem Tab öffnen'}
+      onClick={(e) => e.stopPropagation()}
+      data-testid="field-responsible-link"
+    >
+      {label}
+    </a>
+  );
+  return <SearchSelect label={link} aria-label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
 }
 
 let contactCache: { at: number; items: Contact[] } | null = null;
