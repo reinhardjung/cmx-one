@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Neue Version veröffentlichen: npm run release <X.Y.Z>
 # Prüft Stand und Nummer, setzt die Version in package.json/package-lock.json, committet, taggt vX.Y.Z und
-# pusht. Der Tag startet auf GitHub Tests, Bau der Abbilder und Live-Stellen (.github/workflows/release.yml).
+# pusht. Der Tag startet auf GitHub Tests und Bau der Abbilder (.github/workflows/release.yml); Server werden nicht automatisch aktualisiert.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

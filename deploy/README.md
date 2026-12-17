@@ -341,24 +341,12 @@ CMX_VERSION=1.2.0
 Die Abbilder enthalten keine Secrets und sind öffentlich (GitHub → Profil → Packages → Paket → Package settings →
 Visibility „Public“, falls ein Paket nach dem ersten Bau privat ist).
 
-## Automatisch live stellen (GitHub → Server per SSH)
+## Server aktualisieren
 
-Nach grünen Tests und gebauten Abbildern meldet sich der Schritt `deploy` per SSH auf dem Server an und führt
-`deploy/cmx.sh update X.Y.Z` aus (Sicherung, Umstellung, bei Fehlern automatisch zurück; als Nicht-root per
-`sudo -n`). Ohne die Secrets wird nur gebaut. Einmalig einrichten:
+Releases werden nur auf GitHub veröffentlicht (Tests, Abbilder); kein Server wird automatisch aktualisiert
+(17.12.2026). Welcher Server ein Update bekommt, entscheidet der Inhaber; auf dem Server:
 
-1. Eigenen Schlüssel nur für das Deployment erzeugen (auf dem eigenen Rechner):
-   `ssh-keygen -t ed25519 -N "" -C github-deploy -f cmx-deploy`
-2. `cmx-deploy.pub` auf dem Server beim Deploy-Benutzer in `~/.ssh/authorized_keys` eintragen.
-3. Serverschlüssel festhalten: `ssh-keyscan -p 22 <server> > known_hosts`
-4. GitHub → Repository → Settings → Secrets and variables → Actions → **New repository secret**:
-   `CMX_DEPLOY_HOST`, `CMX_DEPLOY_USER`, `CMX_DEPLOY_SSH_KEY` (Inhalt von `cmx-deploy`),
-   `CMX_DEPLOY_KNOWN_HOSTS` (Inhalt von `known_hosts`). Optional unter „Variables“: `CMX_DEPLOY_PATH`
-   (Standard `/opt/cmx-one`), `CMX_DEPLOY_PORT` (Standard 22).
-5. Settings → Environments → `production`: optional „Required reviewers“ (Freigabe per Klick vor dem Live-Stellen).
-6. Settings → Rules → Rulesets: `main` schützen (Pull Request und grüne Tests nötig) und Tags `v*` nur für
-   Administratoren erlauben.
-7. Danach die lokale Datei `cmx-deploy` löschen.
+    cd /opt/cmx-one && sudo deploy/cmx.sh update X.Y.Z
 
 ## Live stellen ohne Pipeline
 
