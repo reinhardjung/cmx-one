@@ -293,24 +293,9 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled, tes
   );
 }
 
-/** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */
+/** Datumsfeld (Tätigkeiten/Konditionen); „heute“ per Klick auf das Label wie bei allen Datumsfeldern (Regel 66). */
 export function DateWithToday({ label, value, onChange, disabled, error }: { label: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string }) {
-  return (
-    <DateField
-      label={label}
-      value={value ?? ''}
-      onChange={(v) => onChange(v || null)}
-      disabled={disabled}
-      error={error}
-      labelAction={
-        disabled ? undefined : (
-          <button type="button" className="text-xs text-[var(--accent)] hover:underline mb-1.5" onClick={() => onChange(todayIso())}>
-            heute
-          </button>
-        )
-      }
-    />
-  );
+  return <DateField label={label} value={value ?? ''} onChange={(v) => onChange(v || null)} disabled={disabled} error={error} />;
 }
 
 export function TimeWithNow({ label, value, onChange, disabled }: { label: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {

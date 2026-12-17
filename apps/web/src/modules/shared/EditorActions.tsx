@@ -6,7 +6,7 @@ import { errorMessage } from '../../app/hooks';
 type Rec = { id: string; version?: number; archived?: boolean };
 
 /**
- * Aktionsleiste im Editor-Kopf (Regel 66, 17.12.2026) – für alle Module gleich wie bei Kontakten:
+ * Aktionsleiste im Editor-Kopf (Regel 69, 17.12.2026) – für alle Module gleich wie bei Kontakten:
  * zuerst die Modul-Aktionen (`actions`), dann Duplizieren, ggf. `afterDuplicate` (z. B. Zusammenführen),
  * Archivieren/Aus Archiv holen, In Papierkorb und ganz rechts Download/Export (`exports`).
  * Danach folgen im `EditorHeader` Abbrechen und Speichern. Nur Symbole, kein Text.

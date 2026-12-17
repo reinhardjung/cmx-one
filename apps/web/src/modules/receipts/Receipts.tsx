@@ -469,7 +469,7 @@ export function ReceiptEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
         extraActions={
-          /* Original CMX One: Aktionen als Symbole in der Kopfzeile; Reihenfolge nach Regel 66 (PDF ganz rechts) */
+          /* Original CMX One: Aktionen als Symbole in der Kopfzeile; Reihenfolge nach Regel 69 (PDF ganz rechts) */
           <EditorActions
             record={ed.record}
             noun="Beleg"
@@ -650,7 +650,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Konditionen" icon={ClipboardList}>
             <div className="space-y-3">
-              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ receiptDate: todayIso() }))} data-testid="field-receipt-date" />
+              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} data-testid="field-receipt-date" />
               <DateField
                 label="Fällig am"
                 value={d.dueDate ?? ''}
@@ -665,7 +665,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   )
                 }
               />
-              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ validUntil: todayIso() }))} /> : null}
+              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} disabled={ro} /> : null}
               <TextField
                 label="Leistungszeitraum"
                 type="month"
@@ -691,7 +691,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 ) : null}
               </div>
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
-              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ paidOn: todayIso() }))} data-testid="field-paid-on" />
+              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} disabled={ro} data-testid="field-paid-on" />
               <SelectField
                 label="Zahlungsstatus"
                 required
