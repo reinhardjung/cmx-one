@@ -4,6 +4,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
+import { href, navigate } from '../../app/router';
 import { KpiTiles } from '../shared/ModuleOverview';
 
 /**
@@ -99,8 +100,8 @@ export function SystemDataPage() {
           label="Daten"
           items={[
             { key: 'rows', label: 'Datensätze', value: value.rows.toLocaleString('de-CH'), hint: `in ${value.tables} Bereichen` },
-            { key: 'files', label: 'Dateien', value: value.files.toLocaleString('de-CH'), hint: formatBytes(value.fileBytes) },
-            { key: 'contacts', label: 'Kontakte', value: (value.counts.contact ?? value.counts.contacts ?? 0).toLocaleString('de-CH'), hint: 'im aktuellen Datenbestand' },
+            { key: 'files', label: 'Dateien', value: value.files.toLocaleString('de-CH'), hint: formatBytes(value.fileBytes), testId: 'sysdata-tile-files', onPress: () => navigate(href('files', 'business')) },
+            { key: 'contacts', label: 'Kontakte', value: (value.counts.contact ?? value.counts.contacts ?? 0).toLocaleString('de-CH'), hint: 'im aktuellen Datenbestand', testId: 'sysdata-tile-contacts', onPress: () => navigate(href('contacts', 'start')) },
             { key: 'kept', label: 'Bleibt immer', value: 'Konten', hint: 'Benutzer, Rechte, Einstellungen, Tresore' },
           ]}
         />

@@ -278,3 +278,12 @@ test('Kontakte: „CardDAV-Zugang“ wie „WebDAV-Zugang“ bei den Dateien (17
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(dlg).toHaveCount(0);
 });
+
+test('System → Daten: Kacheln „Dateien“ und „Kontakte“ öffnen das Modul (17.12.2026)', async ({ page }) => {
+  await boot(page, 'system-data?module=system');
+  await page.getByTestId('sysdata-tile-files').getByRole('button', { name: 'Dateien öffnen' }).click();
+  await expect(page).toHaveURL(/#\/files/);
+  await page.goto('/#/system-data?module=system');
+  await page.getByTestId('sysdata-tile-contacts').getByRole('button', { name: 'Kontakte öffnen' }).click();
+  await expect(page.getByTestId('page-contacts')).toBeVisible();
+});

@@ -166,6 +166,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
       logout: async () => {
         // Abgelaufene Sitzung: Abmelden scheitert am Server, trotzdem zur Anmeldung (sonst tut der Knopf nichts)
+        // Laufende Abrufe bekommen nach dem Abmelden 401: keine Umleitung „Sitzung abgelaufen“ mehr (die meldete in
+        // der Entwicklung sofort wieder an und liess den Abmelden-Knopf ab und zu wirkungslos erscheinen)
+        redirecting = true;
         const r = await call<{ redirect?: string | null } | undefined>('POST', '/session/logout').catch(() => undefined);
         // Zentrale Abmeldung bei Pocket ID, falls angeboten; sonst zurück zur Anmeldung.
         // Danach nicht weiterlaufen: eine weitere Navigation der App würde die Abmeldung bei Pocket ID abbrechen.

@@ -4,7 +4,8 @@ import { loginAs, setupOidc } from './oidc-helpers';
 
 /** 17.12.2026: Einträge der Installation (created_by leer) bekommen beim Login des Administrators ihn als Zuständigen. */
 const until = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean): Promise<T> => {
-  for (let i = 0; i < 40; i++) {
+  // läuft nach dem Login im Hintergrund; auf langsamen CI-Rechnern bis 20 s (4 s waren zu knapp)
+  for (let i = 0; i < 200; i++) {
     const v = await fn();
     if (ok(v)) return v;
     await new Promise((r) => setTimeout(r, 100));
