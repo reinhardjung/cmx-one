@@ -76,6 +76,8 @@ export interface MonitorTable {
   columns: MonitorColumn[];
   rows: MonitorRow[];
   empty: string;
+  /** kompakt in der Kennzahlen-Zeile, im freien Platz rechts neben der letzten Kachel (17.12.2026) */
+  besideFacts?: boolean;
 }
 
 export interface MonitorDetail {

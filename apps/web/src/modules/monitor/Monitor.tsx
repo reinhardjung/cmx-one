@@ -6,7 +6,7 @@
  */
 import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
 import { Check, CircleAlert, Dialog, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
@@ -238,10 +238,10 @@ function LaunchButton({ name, options }: { name: string; options: NonNullable<Mo
   );
 }
 
-function Table({ t, i }: { t: MonitorTable; i: number }) {
+function Table({ t, i, className }: { t: MonitorTable; i: number; className?: string }) {
   const launch = t.rows.some((r) => r.launch?.length);
   return (
-    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={t.rows.length && t.columns.length > 5 ? 'lg:col-span-2' : undefined} testId="monitor-table">
+    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={className ?? (t.rows.length && t.columns.length > 5 ? 'lg:col-span-2' : undefined)} testId="monitor-table">
       {t.rows.length ? (
         <div className="overflow-x-auto -mx-5">
           <table className="w-full text-xs">
@@ -307,11 +307,46 @@ const ADD_TARGET: Partial<Record<MonitorSourceKey, { path: string; label: string
   frigate: { path: '/config', label: 'Kamera in Frigate anlegen' },
 };
 
+/**
+ * Freie Spalten rechts neben der letzten Kennzahl-Kachel (Raster wie `monitor-facts`: 170 px, Abstand 16 px). Reicht der
+ * Platz nicht für zwei Spalten, belegt die Liste die ganze nächste Zeile (17.12.2026).
+ */
+function useFreeFactColumns(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [rest, setRest] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el) return;
+    const update = () => {
+      const cols = Math.max(1, Math.floor((el.clientWidth + 16) / (170 + 16)));
+      const tiles = [...el.children].filter((c) => !c.querySelector('[data-testid="monitor-table"]')).length;
+      const left = cols - (tiles % cols);
+      setRest(left >= 2 && left < cols ? left : cols);
+    };
+    update();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    // aus-/eingeblendete Kacheln ändern die Anzahl
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(update) : null;
+    mo?.observe(el, { childList: true });
+    return () => {
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [enabled]);
+  return { ref, rest };
+}
+
 export function MonitorDetailPage({ source }: { source: string }) {
   const { api } = useApp();
   const d = usePolled<MonitorDetail>(() => api.monitor.detail(source as MonitorSourceKey), [api, source]);
   const v = d.value;
   const tile = v?.tile;
+  // Index bleibt der Platz in `tables` (ein-/ausgeblendete Karten behalten ihre Kennung)
+  const indexed = (v?.tables ?? []).map((t, i) => ({ t, i }));
+  const beside = v?.facts.length ? indexed.filter((x) => x.t.besideFacts) : [];
+  const below = indexed.filter((x) => !beside.includes(x));
+  const free = useFreeFactColumns(beside.length > 0);
   return (
     <div data-testid="page-monitoring-detail">
       <Header
@@ -338,16 +373,19 @@ export function MonitorDetailPage({ source }: { source: string }) {
         ) : (
           <>
             {v.facts.length ? (
-              <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-5" data-testid="monitor-facts">
+              <div ref={beside.length ? free.ref : undefined} style={beside.length ? ({ '--free': free.rest } as CSSProperties) : undefined} className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-5" data-testid="monitor-facts">
                 {v.facts.map((f) => (
                   <Metric key={f.label} id={f.label} label={f.label} value={f.value} detail="" testId="monitor-fact" footer={f.health ? <Badge label={BADGE[f.health]} t={T[f.health]} /> : undefined} />
+                ))}
+                {beside.map(({ t, i }) => (
+                  <Table key={t.title} t={t} i={i} className="[grid-column:span_var(--free)]" />
                 ))}
               </div>
             ) : null}
             {/* Listen nebeneinander, je halbe Breite; breite Tabellen mit Einträgen über die ganze Zeile (15.12.2026) */}
-            {v.tables.length ? (
+            {below.length ? (
               <div className="grid gap-5 mb-5 lg:grid-cols-2 items-start">
-                {v.tables.map((t, i) => (
+                {below.map(({ t, i }) => (
                   <Table key={t.title} t={t} i={i} />
                 ))}
               </div>

@@ -373,7 +373,8 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
       rows: latestRows,
       empty: `Keine Meldungen ab Stufe ${WAZUH_MIN_LEVEL} in den letzten 24 Stunden.`,
     },
-    incidentTable('Offene Vorfälle (Alarmregeln W1–W6)', open),
+    // kompakt neben „Schwachstellen hoch“, damit „Häufigste Regeln“ neben „Neueste wichtige Meldungen“ steht (17.12.2026)
+    { ...incidentTable('Offene Vorfälle (Alarmregeln W1–W6)', open), besideFacts: true },
     {
       title: 'Häufigste Regeln (24 h)',
       columns: [
