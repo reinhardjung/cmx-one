@@ -537,9 +537,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const pageTitle = (fullPath !== page ? mod.items.find((i) => i.path === fullPath)?.label : undefined) ?? PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 
+  // Tab-Titel überall „one.<Domain> - Bereich:Modul“, z. B. „one.blumio.ch - Business:Belege“ (Regel 65, 17.12.2026)
   useEffect(() => {
-    document.title = `${pageTitle} · CMX One`;
-  }, [pageTitle]);
+    document.title = `${window.location.hostname} - ${mod.label}:${pageTitle}`;
+  }, [mod.label, pageTitle]);
 
   return (
     // Entscheid 07.12.2026: Kopf- und Fusszeile bleiben immer am Rand sichtbar – nur der Inhalt rollt.
