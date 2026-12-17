@@ -124,7 +124,9 @@ describe('Hosting-Server vorbereiten', () => {
     expect(cmds.join('\n')).not.toContain(f.loginPassword.value);
     // Server: cloudmeister, Setup-Protokoll in Dateien beim Server
     expect((await api.servers.get(server.id)).sshUser).toBe('cloudmeister');
-    const file = (await s.db.query("SELECT f.name, f.storage_key FROM file f JOIN file_link l ON l.file_id = f.id AND l.entity_type = 'server' AND l.entity_id = $1", [server.id])).rows[0];
+    // Protokoll wird erst nach dem Laufende abgelegt (finally) – darauf warten, sonst Wettlauf auf CI
+    const loadFile = async () => (await s.db.query("SELECT f.name, f.storage_key FROM file f JOIN file_link l ON l.file_id = f.id AND l.entity_type = 'server' AND l.entity_id = $1", [server.id])).rows[0];
+    const file = await until(loadFile, (x) => !!x);
     expect(file?.name).toMatch(/^Setup-Protokoll test\.example\.ch · Hosting/);
     const text = await readFile(objectPath(s.config.storageDir, file.storage_key), 'utf8');
     expect(text).toContain('[OK  ] ssh_harden');
