@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactChannels, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
+import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -12,6 +12,7 @@ import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 import { downloadContactVCard } from './vcardExport';
 import { ContactImportPanel } from './ContactImportPanel';
 import { CONTACT_DASHBOARD_TILES, ContactDashboard } from './ContactDashboard';
+import { CardDavAccessDialog } from './CardDavAccess';
 
 
 /** G11: allgemeine Kontaktdaten der Organisation vor denen des Standard-Ansprechpartners. */
@@ -82,6 +83,7 @@ export function ContactsList() {
   const can = useCan();
   const [reloadTick, setReloadTick] = useState(0);
   const [meetingWith, setMeetingWith] = useState<Contact | null>(null);
+  const [cardDav, setCardDav] = useState(false);
   const dash = useDashboardTiles('contacts', CONTACT_DASHBOARD_TILES);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   // Organisationsnamen für die Spalte „Organisation“ (einmalig, über denselben Vertrag)
@@ -227,6 +229,7 @@ export function ContactsList() {
 
   return (
     <>
+    <CardDavAccessDialog open={cardDav} onClose={() => setCardDav(false)} />
     {meetingWith ? <MeetingInviteDialog contact={meetingWith} onClose={() => setMeetingWith(null)} returnTo={{ path: 'contacts', module: mod }} /> : null}
     <ResourceListPage<Contact>
       key={cat}
@@ -246,6 +249,8 @@ export function ContactsList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
       onNew={() => navigate(href('contacts/new', mod, cat ? { cat } : {}))}
+      // wie „WebDAV-Zugang“ bei den Dateien (17.12.2026): Einrichtung auf iPhone und anderen Programmen
+      toolbarEnd={<IconButton icon={Plug} label="CardDAV-Zugang" variant="outline" onPress={() => setCardDav(true)} data-testid="tb-carddav" />}
       above={(ctx) => (
         <>
           {dash.any ? <ContactDashboard filters={ctx.filters} selected={ctx.selected} reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} /> : null}

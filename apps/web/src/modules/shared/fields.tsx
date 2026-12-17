@@ -1,5 +1,5 @@
 import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
-import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href } from '../../app/router';
@@ -259,6 +259,27 @@ export function ArticleField({ label = 'Artikel', value, onChange, disabled, tes
   return <SearchSelect label={label} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} isDisabled={disabled} data-testid={testId} />;
 }
 
+/**
+ * Tätigkeit (Kontakt): Dienstleistung bzw. Produkt aus den Artikeln wählen, durchsuchbar (17.12.2026).
+ * Gespeichert wird die Bezeichnung (wie bisher); ältere frei eingetippte Werte bleiben sichtbar und wählbar.
+ */
+export function ActivityArticleSelect({ label, kind, value, onChange, disabled, testId }: { label: string; kind: Article['kind']; value: string; onChange: (title: string, articleId: string | null) => void; disabled?: boolean; testId?: string }) {
+  const items = useArticles();
+  const list = items.filter((a) => a.kind === kind && a.active);
+  const opts = [...new Set(list.map((a) => a.title))].map((t) => ({ value: t, label: t }));
+  if (value && !opts.some((o) => o.value === value)) opts.push({ value, label: value });
+  return (
+    <SearchSelect
+      label={label}
+      value={value || null}
+      onChange={(v) => onChange(v ?? '', v ? list.find((a) => a.title === v)?.id ?? null : null)}
+      options={opts}
+      isDisabled={disabled}
+      data-testid={testId}
+    />
+  );
+}
+
 export function useProjects() {
   const { api } = useApp();
   const [items, setItems] = useState<Project[]>([]);
@@ -298,23 +319,9 @@ export function DateWithToday({ label, value, onChange, disabled, error }: { lab
   return <DateField label={label} value={value ?? ''} onChange={(v) => onChange(v || null)} disabled={disabled} error={error} />;
 }
 
+/** Uhrzeitfeld; „jetzt“ per Klick auf das Label wie bei allen Uhrzeitfeldern (Regel 66). */
 export function TimeWithNow({ label, value, onChange, disabled }: { label: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  return (
-    <TextField
-      label={label}
-      type="time"
-      value={value}
-      onChange={onChange}
-      disabled={disabled}
-      labelAction={
-        disabled ? undefined : (
-          <button type="button" className="text-xs text-[var(--accent)] hover:underline mb-1.5" onClick={() => onChange(nowTime())}>
-            jetzt
-          </button>
-        )
-      }
-    />
-  );
+  return <TextField label={label} type="time" value={value} onChange={onChange} disabled={disabled} />;
 }
 
 /** Zusatzfelder (relational: Definition + Wert je Datensatz). */

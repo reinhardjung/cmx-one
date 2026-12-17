@@ -128,10 +128,13 @@ interface FieldShellProps {
   hint?: ReactNode;
   labelAction?: ReactNode;
   className?: string;
+  /** Klick auf das Label (z. B. Uhrzeit: jetzt eintragen, Regel 66) */
+  onLabelClick?: () => void;
+  labelTitle?: string;
   children: (ids: { inputId: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
 }
 
-export function FieldShell({ label, required, error, hint, labelAction, className, children }: FieldShellProps) {
+export function FieldShell({ label, required, error, hint, labelAction, className, onLabelClick, labelTitle, children }: FieldShellProps) {
   const id = useId();
   const inputId = `f${id}`;
   const errId = error ? `${inputId}-err` : undefined;
@@ -141,7 +144,12 @@ export function FieldShell({ label, required, error, hint, labelAction, classNam
     <div className={cx('min-w-0', className)}>
       {label !== undefined ? (
         <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor={inputId} className="cmx-label flex min-w-0" title={typeof label === 'string' ? label : undefined}>
+          <label
+            htmlFor={inputId}
+            className={cx('cmx-label flex min-w-0', onLabelClick && 'cursor-pointer hover:text-[var(--accent)]')}
+            title={labelTitle ?? (typeof label === 'string' ? label : undefined)}
+            onClick={onLabelClick}
+          >
             <span className="truncate">{label}</span>
             {required ? <span aria-hidden className="ms-0.5 shrink-0 text-[var(--danger)]">*</span> : null}
           </label>
@@ -179,9 +187,21 @@ export interface TextFieldProps extends NativeInputProps {
 }
 
 /** Text-, E-Mail-, Datums-, Zeit- und Zahlenfeld (native Eingabe für robuste Tastatur-/Mobilbedienung). */
+const nowHm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
 export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
   return (
-    <FieldShell label={label} required={required} error={error} hint={hint} labelAction={labelAction} className={className}>
+    <FieldShell
+      label={label}
+      required={required}
+      error={error}
+      hint={hint}
+      labelAction={labelAction}
+      className={className}
+      // Uhrzeitfelder: Klick auf das Label trägt die aktuelle Uhrzeit ein (17.12.2026, Regel 66)
+      onLabelClick={type === 'time' && !rest.disabled && !rest.readOnly ? () => onChange(nowHm()) : undefined}
+      labelTitle={type === 'time' && !rest.disabled && !rest.readOnly ? 'Jetzt eintragen' : undefined}
+    >
       {({ inputId, describedBy, invalid }) => (
         <div className="relative">
           <input
