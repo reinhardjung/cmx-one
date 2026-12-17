@@ -5,7 +5,9 @@ name: Tests
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**']   # GitHub-Seite und Doku: keine Tests nötig
   pull_request:
+    paths-ignore: ['docs/**']
   workflow_call:
 
 concurrency:
