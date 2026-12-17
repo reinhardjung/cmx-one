@@ -444,7 +444,7 @@ function useLatestVersion(): string | null {
     fetch('https://api.github.com/repos/reinhardjung/cmx-one/tags?per_page=100')
       .then((r) => (r.ok ? r.json() : []))
       .then((tags: { name: string }[]) => {
-        const v = tags.map((t) => t.name.replace(/^v/, '')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort((a, b) => (newer(a, b) ? 1 : newer(b, a) ? -1 : 0)).pop();
+        const v = tags.map((t) => t.name.replace(/^v/, '')).filter((n) => /^\d+\.\d+\.\d+$/.test(n)).sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0)).pop();
         if (!alive || !v) return;
         setLatest(v);
         try {
@@ -461,39 +461,47 @@ function useLatestVersion(): string | null {
   return latest;
 }
 
-/** Versionsangabe im Footer: Hover zeigt die neueste Version; Admins können per Klick ein Update-Ticket anlegen */
+/**
+ * Versionsangabe im Footer: die Nummer führt zum Quellcode (AGPL § 13, neuer Tab); Hover zeigt die neueste Version.
+ * Ist eine neuere Version da, legen Admins per Klick auf „… verfügbar“ ein Update-Ticket an (17.12.2026).
+ */
 function VersionInfo({ admin }: { admin: boolean }) {
   const latest = useLatestVersion();
   const current = String(__CMX_VERSION__);
   const update = !!latest && newer(current, latest);
-  const label = !latest ? `CMX One ${current}` : update ? `Neue Version ${latest} verfügbar (installiert: ${current})${admin ? ' – Klick legt ein Update-Ticket an' : ''}` : `Aktuell – neueste Version ist ${latest}`;
-  const text = (
-    <span className={`ml-2 text-xs whitespace-nowrap ${update ? 'text-[var(--accent)] font-medium' : 'text-[var(--muted)]'}`} data-testid="app-version">
-      Version {current}
-      {update ? ` · ${latest} verfügbar` : ''}
+  const label = !latest ? `CMX One ${current} – Quellcode (AGPL)` : update ? `Neue Version ${latest} verfügbar (installiert: ${current})` : `Aktuell – neueste Version ist ${latest}`;
+  return (
+    <span className="ml-2 text-xs whitespace-nowrap text-[var(--muted)]" data-testid="app-version">
+      <HoverHint label={label}>
+        {/* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */}
+        <a href="https://github.com/reinhardjung/cmx-one" target="_blank" rel="noopener noreferrer" className="hover:underline" data-testid="app-source">
+          Version {current}
+        </a>
+      </HoverHint>
+      {update ? (
+        admin ? (
+          <button
+            type="button"
+            title={`Update-Ticket für ${latest} anlegen`}
+            className="text-[var(--accent)] font-medium hover:underline"
+            onClick={() =>
+              navigate(
+                href('tickets/new', 'tickets', {
+                  subject: `Update auf CMX One ${latest}`,
+                  text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
+                }),
+              )
+            }
+            data-testid="app-version-update"
+          >
+            {` · ${latest} verfügbar`}
+          </button>
+        ) : (
+          <span className="text-[var(--accent)] font-medium">{` · ${latest} verfügbar`}</span>
+        )
+      ) : null}
     </span>
   );
-  if (admin && update)
-    return (
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        className="hover:underline"
-        onClick={() =>
-          navigate(
-            href('tickets/new', 'tickets', {
-              subject: `Update auf CMX One ${latest}`,
-              text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
-            }),
-          )
-        }
-        data-testid="app-version-update"
-      >
-        {text}
-      </button>
-    );
-  return <HoverHint label={label}>{text}</HoverHint>;
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -634,10 +642,6 @@ export function Shell({ children }: { children: ReactNode }) {
             {/* Dienste-Symbole nur für die Administration; alle anderen sehen nur Papierkorb und Version (15.12.2026) */}
             {session.user.role === 'admin' ? <FooterServices /> : null}
             <VersionInfo admin={session.user.role === 'admin'} />
-            {/* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */}
-            <a href="https://github.com/reinhardjung/cmx-one" target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-[var(--muted)] hover:underline whitespace-nowrap" data-testid="app-source">
-              Quellcode (AGPL)
-            </a>
           </div>
         </footer>
       </div>
