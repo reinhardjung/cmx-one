@@ -68,6 +68,7 @@ import {
   type AiSource,
   type AiTask,
   DEFAULT_MAP_SETTINGS,
+  type MapSettings,
   mapSettingsIssues,
   ROUTE_PROVIDER_TEXT,
   type AddressDirectory,
@@ -1302,8 +1303,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   /* E-Mail-Eingänge (Mock) */
   const tm = () => (db.state.ticketMail ??= { inboxes: [], inbound: [], contacts: [], messages: [] });
-  const geoDirectoryOf = (): AddressDirectory =>
-    db.state.geoDirectory ?? { state: 'ready', rows: MOCK_ADDRESSES.length, importedAt: '2026-11-01T03:00:00.000Z', sourceModified: '2026-11-01T02:00:00.000Z', startedAt: null, progress: 0, error: null, failedAt: null };
+  const geoDirectoryOf = (): AddressDirectory => ({
+    ...(db.state.geoDirectory ?? { state: 'ready', rows: MOCK_ADDRESSES.length, importedAt: '2026-11-01T03:00:00.000Z', sourceModified: '2026-11-01T02:00:00.000Z', startedAt: null, progress: 0, error: null, failedAt: null }),
+    country: 'CH',
+  });
+  const mapsOf = (): MapSettings => ({ ...DEFAULT_MAP_SETTINGS, ...db.state.maps, countries: [...(db.state.maps?.countries ?? [])] });
+  /** Weitere Länder (Frontend Edition): kein Download, gelten sofort als geladen (ohne simulierte Adressen) */
+  const countryDirectoryOf = (country: string): AddressDirectory =>
+    db.state.geoCountries?.[country] ?? { country, state: 'empty', rows: 0, importedAt: null, sourceModified: null, startedAt: null, progress: 0, error: null, failedAt: null };
   const weatherOf = (): WeatherSettings => db.state.weather ?? { enabled: true, place: DEFAULT_WEATHER_PLACE };
   const mailboxOf = (uid: Id): MailboxSettings => {
     const m = db.state.mailbox?.[uid] ?? { imapHost: '', imapPort: 993, imapTls: 'imaps' as const, username: '', folder: 'INBOX', webmailUrl: '', passwordConfigured: false, version: 0 };
@@ -4514,23 +4521,37 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     geo: {
       async settings() {
         await gate(null, 'read');
-        return { ...(db.state.maps ?? DEFAULT_MAP_SETTINGS) };
+        return mapsOf();
       },
       async saveSettings(v) {
         await gate('settings.manage', 'write');
         const issues = mapSettingsIssues(v);
         if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
-        db.state.maps = { enabled: v.enabled, routeProvider: v.routeProvider, autoUpdate: v.autoUpdate };
+        const countries = v.countries ?? mapsOf().countries;
+        const dirs = (db.state.geoCountries ??= {});
+        for (const c of Object.keys(dirs)) if (!countries.includes(c)) delete dirs[c];
+        for (const c of countries) dirs[c] ??= { country: c, state: 'ready', rows: 0, importedAt: now(), sourceModified: now(), startedAt: null, progress: 0, error: null, failedAt: null };
+        db.state.maps = { enabled: v.enabled, routeProvider: v.routeProvider, autoUpdate: v.autoUpdate, countries: [...countries] };
         audit('settings', 'system', 'update', `Karte: Vorschau ${v.enabled ? 'an' : 'aus'}, Route über ${ROUTE_PROVIDER_TEXT[v.routeProvider]}`);
         db.persist();
-        return { ...db.state.maps };
+        return mapsOf();
       },
       async directory() {
         await gate(null, 'read');
         return structuredClone(geoDirectoryOf());
       },
-      async importDirectory() {
+      async directories() {
+        await gate(null, 'read');
+        return [geoDirectoryOf(), ...mapsOf().countries.map(countryDirectoryOf)].map((d) => structuredClone(d));
+      },
+      async importDirectory(country) {
         await gate('settings.manage', 'write');
+        if (country && country !== 'CH') {
+          if (!mapsOf().countries.includes(country)) throw new ApiError('validation', 'Dieses Land ist für die Adresssuche nicht gewählt.');
+          (db.state.geoCountries ??= {})[country] = { country, state: 'ready', rows: 0, importedAt: now(), sourceModified: now(), startedAt: null, progress: 0, error: null, failedAt: null };
+          db.persist();
+          return structuredClone(countryDirectoryOf(country));
+        }
         const cur = geoDirectoryOf();
         if (db.controls.servicesDown) {
           db.state.geoDirectory = { ...cur, state: cur.importedAt ? 'ready' : 'failed', error: 'Die Adressdatei ist nicht abrufbar (simuliert).', failedAt: now() };
@@ -4540,12 +4561,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           audit('settings', 'system', 'update', 'Adressverzeichnis: Aktualisierung gestartet (simuliert)');
         }
         db.persist();
-        return structuredClone(db.state.geoDirectory);
+        return structuredClone(geoDirectoryOf());
       },
-      async searchAddresses(q) {
+      async searchAddresses(q, country) {
         await gate('contacts.read', 'read');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Die Adresssuche ist derzeit nicht verfügbar (simuliert).');
-        return simulatedSearch(q);
+        return country && country !== 'CH' ? [] : simulatedSearch(q);
       },
       async locate(a) {
         await gate('contacts.read', 'read');

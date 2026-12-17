@@ -2,6 +2,7 @@ import {
   addressLocatable,
   addressPoint,
   MAP_ZOOM,
+  mapSourceFor,
   ROUTE_PROVIDER_TEXT,
   routeUrl,
   TILE_SIZE,
@@ -18,19 +19,23 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp } from '../../app/context';
 
 /* ------------------------------------------------------------------------------- Einstellungen + Verzeichnisstatus */
-type GeoInfo = { settings: MapSettings; directory: AddressDirectory | null };
+type GeoInfo = { settings: MapSettings; directories: AddressDirectory[] };
 const infoCache = new WeakMap<CmxApi, Promise<GeoInfo>>();
 const loadInfo = (api: CmxApi) => {
   let p = infoCache.get(api);
   if (!p) {
-    p = Promise.all([api.geo.settings(), api.geo.directory().catch(() => null)]).then(([settings, directory]) => ({ settings, directory }));
+    p = Promise.all([api.geo.settings(), api.geo.directories().catch(() => [])]).then(([settings, directories]) => ({ settings, directories }));
     p.catch(() => infoCache.delete(api));
     infoCache.set(api, p);
   }
   return p;
 };
 
-/** Karteneinstellungen und Stand des Adressverzeichnisses (einmal je Sitzung; „cmx:geo-changed“ lädt neu) */
+/** Länder mit geladenem Adressverzeichnis (Strassensuche und Kartenpunkt) */
+export const lookupCountries = (info: GeoInfo | null): string[] => (info?.directories ?? []).filter((d) => d.rows > 0).map((d) => d.country);
+const directoryOf = (info: GeoInfo | null, country: string) => info?.directories.find((d) => d.country === country) ?? null;
+
+/** Karteneinstellungen und Stand der Adressverzeichnisse (einmal je Sitzung; „cmx:geo-changed“ lädt neu) */
 export function useGeoInfo(): GeoInfo | null {
   const { api } = useApp();
   const [info, setInfo] = useState<GeoInfo | null>(null);
@@ -53,7 +58,8 @@ export function useGeoInfo(): GeoInfo | null {
 
 /* ------------------------------------------------------------------------------- Strassensuche */
 /**
- * Altversion „Strasse“ mit Adresssuche: Vorschläge aus dem amtlichen Adressverzeichnis ab drei Zeichen.
+ * Altversion „Strasse“ mit Adresssuche: Vorschläge aus dem Adressverzeichnis des Landes (Schweiz amtlich, weitere Länder
+ * OpenStreetMap) ab drei Zeichen.
  * Erst die ausdrückliche Auswahl überträgt Strasse, Hausnummer, PLZ, Ort, Kanton und Kartenpunkt; freie Eingabe bleibt möglich.
  */
 export function AddressStreetField({ address, ro, lookup, onChange, onSelect }: { address: Address; ro: boolean; lookup: boolean; onChange: (street: string) => void; onSelect: (s: AddressSuggestion) => void }) {
@@ -67,6 +73,7 @@ export function AddressStreetField({ address, ro, lookup, onChange, onSelect }: 
   const [hint, setHint] = useState('');
   const seq = useRef(0);
   const street = address.street;
+  const country = address.countryCode;
   // Ohne Ziffer in der Strasse wird die Hausnummer mitgesucht (wie Altversion)
   const query = [street.trim(), /\p{N}/u.test(street) ? '' : address.houseNumber.trim()].filter(Boolean).join(' ');
 
@@ -81,7 +88,7 @@ export function AddressStreetField({ address, ro, lookup, onChange, onSelect }: 
     }
     setLoading(true);
     const t = setTimeout(() => {
-      api.geo.searchAddresses(query).then(
+      api.geo.searchAddresses(query, country).then(
         (r) => {
           if (n !== seq.current) return;
           setItems(r);
@@ -100,7 +107,7 @@ export function AddressStreetField({ address, ro, lookup, onChange, onSelect }: 
       );
     }, 200);
     return () => clearTimeout(t);
-  }, [api, lookup, ro, typed, street, query]);
+  }, [api, lookup, ro, typed, street, query, country]);
 
   const choose = (s: AddressSuggestion) => {
     seq.current++;
@@ -188,7 +195,8 @@ const HEIGHT = 96;
 
 /**
  * Altversion Kartenvorschau unter der Adresse: ruhender Kartenausschnitt mit Markierung; Klick öffnet die Route im gewählten
- * Routenplaner (neuer Tab). Kacheln kommen über den CMX-Server (Landeskarte swisstopo), nie direkt vom Kartendienst.
+ * Routenplaner (neuer Tab). Kacheln kommen über den CMX-Server (Schweiz: Landeskarte swisstopo, weitere Länder: OpenStreetMap),
+ * nie direkt vom Kartendienst.
  */
 export function AddressMap({ address, label, info }: { address: Address; label: string; info: GeoInfo | null }) {
   const { api } = useApp();
@@ -199,7 +207,9 @@ export function AddressMap({ address, label, info }: { address: Address; label: 
   const [failed, setFailed] = useState<{ key: string; n: number }>({ key: '', n: 0 });
   const stored = addressPoint(address);
   const locKey = JSON.stringify([address.street, address.houseNumber, address.postalCode, address.city, address.countryCode]);
-  const canLocate = !stored && addressLocatable(address) && info?.directory?.state !== 'empty';
+  const countries = lookupCountries(info);
+  const canLocate = !stored && addressLocatable(address, countries);
+  const source = mapSourceFor(address.countryCode);
 
   useEffect(() => {
     const el = box.current;
@@ -251,7 +261,7 @@ export function AddressMap({ address, label, info }: { address: Address; label: 
     const top = c.y * TILE_SIZE - HEIGHT / 2;
     for (let ty = Math.floor(top / TILE_SIZE); ty <= Math.floor((top + HEIGHT - 1) / TILE_SIZE); ty++)
       for (let tx = Math.floor(left / TILE_SIZE); tx <= Math.floor((left + width - 1) / TILE_SIZE); tx++)
-        tiles.push({ key: `${tx}/${ty}`, src: api.geo.tileUrl(MAP_ZOOM, tx, ty), left: Math.round(tx * TILE_SIZE - left), top: Math.round(ty * TILE_SIZE - top) });
+        tiles.push({ key: `${tx}/${ty}`, src: api.geo.tileUrl(MAP_ZOOM, tx, ty, source), left: Math.round(tx * TILE_SIZE - left), top: Math.round(ty * TILE_SIZE - top) });
   }
   const broken = failed.key === pointKey && failed.n >= tiles.length && tiles.length > 0;
   const simulated = tiles[0]?.src.startsWith('data:image/svg') ?? false;
@@ -259,11 +269,11 @@ export function AddressMap({ address, label, info }: { address: Address; label: 
     ? broken
       ? 'Karte konnte nicht geladen werden.'
       : ''
-    : address.countryCode !== 'CH'
-      ? 'Kartenvorschau nur für Adressen in der Schweiz.'
-      : !addressLocatable(address)
+    : !directoryOf(info, address.countryCode)
+      ? 'Kartenvorschau nur für Länder mit Adressverzeichnis (Einstellungen → Karte und Adresssuche).'
+      : !addressLocatable(address, [address.countryCode])
         ? 'Adresse vervollständigen, um die Karte anzuzeigen.'
-        : info.directory?.state === 'empty'
+        : !countries.includes(address.countryCode)
           ? 'Adressverzeichnis noch nicht geladen – Karte folgt nach der Aktualisierung.'
           : located?.key === locKey
             ? 'Adresse nicht im Adressverzeichnis gefunden. Strasse über die Suche auswählen.'
@@ -314,6 +324,10 @@ export function AddressMap({ address, label, info }: { address: Address; label: 
           <span className="absolute right-0 top-0 z-[2] bg-[var(--surface)]/85 px-1 text-[10px] leading-4 text-[var(--muted)]">
             {simulated ? (
               'Simulierte Karte'
+            ) : source === 'osm' ? (
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                © OpenStreetMap
+              </a>
             ) : (
               <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer" className="hover:underline">
                 © swisstopo

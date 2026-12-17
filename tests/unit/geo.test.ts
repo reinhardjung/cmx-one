@@ -1,7 +1,26 @@
-import { addressLocatable, addressPointIssues, addressSearchTokens, CANTON_REGION, foldSearchText, lv95ToWgs84, mapSettingsIssues, parseZipLabel, regionsFor, routeUrl, tileAllowed, tileXY } from '@cmx/contracts';
+import {
+  addressLocatable,
+  addressPointIssues,
+  addressSearchTokens,
+  CANTON_REGION,
+  countryName,
+  foldSearchText,
+  lv95ToWgs84,
+  mapSettingsIssues,
+  mapSourceFor,
+  OSM_ADDRESS_COUNTRIES,
+  OSM_COUNTRY_CODES,
+  osmDumpUrl,
+  parseZipLabel,
+  regionsFor,
+  routeUrl,
+  tileAllowed,
+  tileXY,
+} from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 import { simulatedLocate, simulatedSearch } from '../../apps/web/src/adapters/mock/geo-sim';
 import { splitCsvLine, toGeoRow } from '../../apps/server/src/geo/address-import';
+import { osmTable, toOsmRow } from '../../apps/server/src/geo/osm-import';
 
 describe('Adresssuche (1.5)', () => {
   it('Suchtext ohne Akzente, klein, nur Buchstaben und Ziffern; Eingabe 3–160 Zeichen, höchstens 8 Wörter', () => {
@@ -87,5 +106,92 @@ describe('Kartenvorschau (1.4)', () => {
     expect(mapSettingsIssues({ enabled: true, routeProvider: 'google', autoUpdate: false })).toEqual([]);
     expect(mapSettingsIssues({ enabled: 'ja', routeProvider: 'bing', autoUpdate: true }).map((e) => e.field)).toEqual(['enabled', 'routeProvider']);
     expect(mapSettingsIssues(null)).toHaveLength(1);
+  });
+
+  it('Weitere Länder: Auswahl nur aus den Länderauszügen, ohne Schweiz; Kacheln nur über gewählten Ländern', () => {
+    expect(OSM_COUNTRY_CODES).toContain('DE');
+    expect(OSM_COUNTRY_CODES).toContain('EE');
+    expect(OSM_COUNTRY_CODES).not.toContain('CH');
+    for (const c of OSM_COUNTRY_CODES) expect(countryName(c)).not.toBe(c); // im Länderverzeichnis bekannt
+    expect(osmDumpUrl('EE')).toBe('https://download1.graphhopper.com/public/europe/baltics/photon-dump-baltics-1.0-latest.jsonl.zst');
+    expect(osmDumpUrl('DE', 'https://mirror.test/x/')).toBe('https://mirror.test/x/germany/photon-dump-germany-1.0-latest.jsonl.zst');
+    const base = { enabled: true, routeProvider: 'google', autoUpdate: false };
+    expect(mapSettingsIssues({ ...base, countries: ['DE', 'EE'] })).toEqual([]);
+    for (const countries of [['CH'], ['XX'], ['DE', 'DE'], ['constructor'], 'DE']) expect(mapSettingsIssues({ ...base, countries }).map((e) => e.field)).toEqual(['countries']);
+    expect(
+      addressLocatable(
+        {
+          street: 'Marienplatz',
+          houseNumber: '7',
+          postalCode: '80331',
+          city: '',
+          countryCode: 'DE',
+        },
+        ['CH', 'DE'],
+      ),
+    ).toBe(true);
+    expect(mapSourceFor('CH')).toBe('swisstopo');
+    expect(mapSourceFor('DE')).toBe('osm');
+    const munich = tileXY({ latitude: 48.137, longitude: 11.575 }, 16);
+    expect(tileAllowed(16, Math.floor(munich.x), Math.floor(munich.y))).toBe(false); // Landeskarte nur Schweiz
+    expect(tileAllowed(16, Math.floor(munich.x), Math.floor(munich.y), [OSM_ADDRESS_COUNTRIES.DE!.bounds])).toBe(true);
+    expect(tileAllowed(16, Math.floor(munich.x), Math.floor(munich.y), [OSM_ADDRESS_COUNTRIES.EE!.bounds])).toBe(false);
+  });
+
+  it('OpenStreetMap-Eintrag: nur Gebäudeadressen des Landes mit Strasse, Nummer, PLZ oder Ort; Region nur aus der Regionsauswahl', () => {
+    const b = OSM_ADDRESS_COUNTRIES.DE!.bounds;
+    const p = {
+      country_code: 'de',
+      housenumber: '7',
+      postcode: '80331',
+      address: { street: 'Marienplatz', city: 'München', state: 'Bayern' },
+      centroid: [11.5755123, 48.1374567],
+    };
+    expect(toOsmRow(p, 'DE', b)).toEqual({
+      street: 'Marienplatz',
+      houseNumber: '7',
+      postalCode: '80331',
+      city: 'München',
+      region: 'Bayern',
+      latitude: 48.137457,
+      longitude: 11.575512,
+    });
+    expect(toOsmRow({ ...p, address: { ...p.address, state: 'Freistaat' } }, 'DE', b)?.region).toBe('');
+    expect(
+      toOsmRow(
+        {
+          ...p,
+          address: { street: 'Dorfstr.', village: 'Kleinkleckersdorf' },
+          postcode: undefined,
+        },
+        'DE',
+        b,
+      )?.city,
+    ).toBe('Kleinkleckersdorf');
+    expect(toOsmRow({ ...p, country_code: 'at' }, 'DE', b)).toBeNull();
+    expect(toOsmRow({ ...p, housenumber: undefined }, 'DE', b)).toBeNull();
+    expect(toOsmRow({ ...p, address: { city: 'München' } }, 'DE', b)).toBeNull();
+    expect(toOsmRow({ ...p, centroid: [100, 10] }, 'DE', b)).toBeNull();
+    expect(toOsmRow({ ...p, centroid: 'x' }, 'DE', b)).toBeNull();
+    // Länder ohne Regionsauswahl: Region/Landkreis als Text
+    expect(
+      toOsmRow(
+        {
+          country_code: 'ee',
+          housenumber: '13',
+          postcode: '20205',
+          address: {
+            street: 'Paemurru',
+            city: 'Narva',
+            county: 'Ida-Viru maakond',
+          },
+          centroid: [28.17, 59.37],
+        },
+        'EE',
+        OSM_ADDRESS_COUNTRIES.EE!.bounds,
+      )?.region,
+    ).toBe('Ida-Viru maakond');
+    expect(osmTable('DE')).toBe('geo_address_de');
+    expect(() => osmTable('de; DROP TABLE x')).toThrow();
   });
 });

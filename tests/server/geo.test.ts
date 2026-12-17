@@ -1,6 +1,6 @@
 import { contacts as seedContacts } from '@cmx/fixtures';
 import { afterEach, describe, expect, it } from 'vitest';
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, zstdCompressSync } from 'node:zlib';
 import { geoHooks, geoImportIdle, resetGeoCaches } from '../../apps/server/src/routes/geo';
 import { Client, startServer } from './helpers';
 
@@ -8,8 +8,11 @@ import { Client, startServer } from './helpers';
 afterEach(() => {
   delete geoHooks.fetch;
   delete geoHooks.minRows;
+  delete geoHooks.osmMinRows;
   delete process.env.CMX_ADDRESS_SOURCE_URL;
   delete process.env.CMX_MAP_TILE_URL;
+  delete process.env.CMX_MAP_TILE_URL_OSM;
+  delete process.env.CMX_OSM_ADDRESS_BASE_URL;
   resetGeoCaches();
 });
 
@@ -108,6 +111,8 @@ describe('Adressverzeichnis (swisstopo) und Strassensuche', () => {
     const dir = await admin.geo.directory();
     expect(dir).toMatchObject({ state: 'ready', rows: 5, sourceModified: '2026-12-01T05:42:05.000Z', error: null });
     expect(sw.zipCalls).toBe(1);
+    expect(dir.country).toBe('CH');
+    expect(await member.geo.directories()).toEqual([dir]); // Standard: nur die Schweiz
 
     const hits = await member.geo.searchAddresses('seestr 12');
     expect(hits[0]).toMatchObject({ label: 'Seestrasse 12, 8002 Zürich', street: 'Seestrasse', houseNumber: '12', postalCode: '8002', city: 'Zürich', region: 'Zürich', countryCode: 'CH' });
@@ -203,13 +208,15 @@ describe('Kartenvorschau und Einstellungen', () => {
 
     // Einstellungen: nur Administration; Vorschau aus → keine Kacheln
     const member = c.api();
-    expect(await member.geo.settings()).toEqual({ enabled: true, routeProvider: 'openstreetmap', autoUpdate: true });
-    await expect(member.geo.saveSettings({ enabled: false, routeProvider: 'google', autoUpdate: false })).rejects.toMatchObject({ code: 'forbidden' });
+    expect(await member.geo.settings()).toEqual({ enabled: true, routeProvider: 'openstreetmap', autoUpdate: true, countries: [] });
+    await expect(member.geo.saveSettings({ enabled: false, routeProvider: 'google', autoUpdate: false, countries: [] })).rejects.toMatchObject({ code: 'forbidden' });
     const a = new Client(srv.url);
     await a.login('admin');
     const admin = a.api();
-    await expect(admin.geo.saveSettings({ enabled: true, routeProvider: 'bing' as never, autoUpdate: true })).rejects.toMatchObject({ code: 'validation' });
-    expect(await admin.geo.saveSettings({ enabled: false, routeProvider: 'google', autoUpdate: false })).toEqual({ enabled: false, routeProvider: 'google', autoUpdate: false });
+    await expect(admin.geo.saveSettings({ enabled: true, routeProvider: 'bing' as never, autoUpdate: true, countries: [] })).rejects.toMatchObject({ code: 'validation' });
+    await expect(admin.geo.saveSettings({ enabled: true, routeProvider: 'google', autoUpdate: true, countries: ['XX'] })).rejects.toMatchObject({ code: 'validation' });
+    await expect(admin.geo.saveSettings({ enabled: true, routeProvider: 'google', autoUpdate: true, countries: ['CH'] })).rejects.toMatchObject({ code: 'validation' });
+    expect(await admin.geo.saveSettings({ enabled: false, routeProvider: 'google', autoUpdate: false, countries: [] })).toEqual({ enabled: false, routeProvider: 'google', autoUpdate: false, countries: [] });
     expect(await member.geo.settings()).toMatchObject({ enabled: false, routeProvider: 'google' });
     expect((await get(16, 34319, 22950)).status).toBe(404);
     const audit = (await srv.db.query("SELECT summary FROM audit_log WHERE summary LIKE 'Karte:%'")).rows[0];
@@ -234,5 +241,216 @@ describe('Kartenvorschau und Einstellungen', () => {
     // Ältere Clients ohne Kartenpunkt: Feld fehlt → kein Punkt
     const legacy = await save(({ latitude: _l, longitude: _o, ...a }) => a);
     expect(legacy.addresses[0]).toMatchObject({ latitude: null, longitude: null });
+  });
+});
+
+/* ------------------------------------------------------------------------------- Weitere Länder (OpenStreetMap) */
+const place = (p: Record<string, unknown>) => JSON.stringify({ type: 'Place', content: [p] });
+const OSM_LINES = [
+  JSON.stringify({
+    type: 'NominatimDumpFile',
+    content: { version: '0.1.0', generator: 'photon' },
+  }),
+  JSON.stringify({
+    type: 'CountryInfo',
+    content: [{ country_code: 'de', name: { name: 'Deutschland' } }],
+  }),
+  place({
+    place_id: '1',
+    country_code: 'de',
+    osm_key: 'place',
+    name: { name: 'Bayern' },
+    address: {},
+    centroid: [11.5, 48.1],
+  }), // keine Adresse
+  place({
+    place_id: '2',
+    country_code: 'de',
+    housenumber: '7',
+    postcode: '80331',
+    address: { street: 'Marienplatz', city: 'München', state: 'Bayern' },
+    centroid: [11.5755, 48.1374],
+  }),
+  place({
+    place_id: '3',
+    country_code: 'de',
+    housenumber: '7',
+    postcode: '80331',
+    address: { street: 'Marienplatz', city: 'München', state: 'Bayern' },
+    centroid: [11.5756, 48.1375],
+  }), // Eingang = gleiche Adresse
+  place({
+    place_id: '4',
+    country_code: 'de',
+    housenumber: '12a',
+    postcode: '10117',
+    address: { street: 'Unter den Linden', city: 'Berlin', state: 'Berlin' },
+    centroid: [13.39, 52.517],
+  }),
+  place({
+    place_id: '5',
+    country_code: 'de',
+    housenumber: '1',
+    postcode: '20095',
+    address: {
+      street: 'Rathausmarkt',
+      city: 'Hamburg',
+      state: 'Freie und Hansestadt Hamburg',
+    },
+    centroid: [9.993, 53.55],
+  }), // Region unbekannt → leer
+  place({
+    place_id: '6',
+    country_code: 'at',
+    housenumber: '1',
+    postcode: '1010',
+    address: { street: 'Stephansplatz', city: 'Wien', state: 'Wien' },
+    centroid: [16.373, 48.208],
+  }), // anderes Land
+  place({
+    place_id: '7',
+    country_code: 'de',
+    housenumber: '3',
+    address: { street: 'Ohneort' },
+    centroid: [10, 50],
+  }), // ohne PLZ und Ort
+  place({
+    place_id: '8',
+    country_code: 'de',
+    housenumber: '9',
+    postcode: '01067',
+    address: { street: 'Weit weg', city: 'X' },
+    centroid: [100, 10],
+  }), // ausserhalb
+];
+
+function fakeOsm(lines = OSM_LINES) {
+  const state = {
+    dump: zstdCompressSync(Buffer.from(lines.join('\n') + '\n')),
+    calls: [] as string[],
+    tileCalls: [] as string[],
+  };
+  geoHooks.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.startsWith('https://osm.test/')) {
+      state.calls.push(url);
+      const bytes = state.dump;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < bytes.length; i += 61) c.enqueue(new Uint8Array(bytes.subarray(i, i + 61)));
+          c.close();
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { 'last-modified': 'Sun, 13 Dec 2026 00:03:48 GMT' },
+      });
+    }
+    if (url.startsWith('https://osmtiles.test/')) {
+      state.tileCalls.push(url);
+      return new Response(new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(50, 1)])), { status: 200 });
+    }
+    throw new Error(`unerwartete Anfrage ${url}`);
+  }) as typeof fetch;
+  geoHooks.osmMinRows = 2;
+  process.env.CMX_OSM_ADDRESS_BASE_URL = 'https://osm.test/europe';
+  process.env.CMX_MAP_TILE_URL_OSM = 'https://osmtiles.test/{z}/{x}/{y}.png';
+  return state;
+}
+
+describe('Weitere Länder (OpenStreetMap)', () => {
+  it('Land wählen lädt seine Adressen; Suche und Kartenpunkt je Land; Abwählen löscht sie', async () => {
+    const osm = fakeOsm();
+    const srv = await startServer();
+    const m = new Client(srv.url);
+    await m.login('member');
+    const member = m.api();
+    const a = new Client(srv.url);
+    await a.login('admin');
+    const admin = a.api();
+    expect(await member.geo.searchAddresses('Marienplatz 7', 'DE')).toEqual([]); // nicht gewählt
+    await expect(admin.geo.importDirectory('DE')).rejects.toMatchObject({
+      code: 'validation',
+    });
+
+    const base = await admin.geo.settings();
+    await admin.geo.saveSettings({ ...base, countries: ['DE'] });
+    await geoImportIdle();
+    expect(osm.calls).toEqual(['https://osm.test/europe/germany/photon-dump-germany-1.0-latest.jsonl.zst']);
+    const dirs = await member.geo.directories();
+    expect(dirs.map((d) => d.country)).toEqual(['CH', 'DE']);
+    expect(dirs[1]).toMatchObject({
+      state: 'ready',
+      rows: 3,
+      sourceModified: '2026-12-13T00:03:48.000Z',
+      error: null,
+    });
+
+    const hits = await member.geo.searchAddresses('marienpl 7', 'DE');
+    expect(hits).toHaveLength(1); // Gebäude und Eingang nur einmal
+    expect(hits[0]).toMatchObject({
+      label: 'Marienplatz 7, 80331 München',
+      region: 'Bayern',
+      countryCode: 'DE',
+      postalCode: '80331',
+    });
+    expect(hits[0]!.latitude).toBeCloseTo(48.137, 2);
+    expect((await member.geo.searchAddresses('Rathausmarkt', 'DE'))[0]).toMatchObject({ city: 'Hamburg', region: '' });
+    expect(await member.geo.searchAddresses('Stephansplatz', 'DE')).toEqual([]); // anderes Land
+    expect(await member.geo.searchAddresses('Marienplatz')).toEqual([]); // Schweiz (leer)
+    expect(
+      await member.geo.locate({
+        street: 'Unter den Linden',
+        houseNumber: '12a',
+        postalCode: '10117',
+        city: '',
+        countryCode: 'DE',
+      }),
+    ).toEqual({ latitude: 52.517, longitude: 13.39 });
+
+    // Kacheln von OpenStreetMap nur über gewählten Ländern
+    const munich = await m.req('GET', '/api/v1/geo/tiles/16/34868/22712?map=osm');
+    expect(munich.status).toBe(200);
+    expect(osm.tileCalls).toEqual(['https://osmtiles.test/16/34868/22712.png']);
+    expect((await m.req('GET', '/api/v1/geo/tiles/16/36749/22711?map=osm')).status).toBe(404); // Wien: Österreich nicht gewählt
+
+    // Abwählen löscht die Adressen sofort
+    await admin.geo.saveSettings({ ...base, countries: [] });
+    expect(await member.geo.searchAddresses('Marienplatz 7', 'DE')).toEqual([]);
+    expect((await member.geo.directories()).map((d) => d.country)).toEqual(['CH']);
+    const left = (await srv.db.query("SELECT count(*)::int AS n FROM pg_tables WHERE tablename LIKE 'geo_address_de%'")).rows[0];
+    expect(left.n).toBe(0);
+    expect((await m.req('GET', '/api/v1/geo/tiles/16/34868/22712?map=osm')).status).toBe(404);
+    const audit = (await srv.db.query("SELECT summary FROM audit_log WHERE summary LIKE 'Karte:%' ORDER BY id")).rows.map((r) => r.summary);
+    expect(audit[0]).toMatch(/Länder hinzugefügt: Deutschland$/);
+    expect(audit[1]).toMatch(/Länder entfernt: Deutschland$/);
+  });
+
+  it('Fehlerhafte Datei behält den bisherigen Stand und räumt Zwischentabellen auf', async () => {
+    const osm = fakeOsm();
+    const srv = await startServer();
+    const a = new Client(srv.url);
+    await a.login('admin');
+    const admin = a.api();
+    await admin.geo.saveSettings({
+      ...(await admin.geo.settings()),
+      countries: ['DE'],
+    });
+    await geoImportIdle();
+    for (const [dump, msg] of [
+      [Buffer.from('kein zstd'), /./],
+      [zstdCompressSync(Buffer.from('{"type":"Etwas"}\n')), /Format/],
+      [zstdCompressSync(Buffer.from([OSM_LINES[0], OSM_LINES[3]].join('\n'))), /Zu wenige/],
+    ] as const) {
+      osm.dump = dump;
+      await admin.geo.importDirectory('DE');
+      await geoImportIdle();
+      const d = (await admin.geo.directories())[1]!;
+      expect(d).toMatchObject({ country: 'DE', state: 'ready', rows: 3 });
+      expect(d.error).toMatch(msg);
+      expect(await admin.geo.searchAddresses('Marienplatz 7', 'DE')).toHaveLength(1);
+    }
+    const tables = (await srv.db.query("SELECT tablename FROM pg_tables WHERE tablename LIKE 'geo_address_de_%'")).rows;
+    expect(tables).toEqual([]);
   });
 });

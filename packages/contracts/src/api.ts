@@ -13,7 +13,7 @@ import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
-import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings } from './geo';
+import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings, MapSource } from './geo';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -578,12 +578,17 @@ export interface CmxApi {
   geo: {
     settings(): Promise<MapSettings>;
     saveSettings(s: MapSettings): Promise<MapSettings>;
+    /** Amtliches Verzeichnis der Schweiz */
     directory(): Promise<AddressDirectory>;
-    importDirectory(): Promise<AddressDirectory>;
-    searchAddresses(query: string): Promise<AddressSuggestion[]>;
+    /** Alle Verzeichnisse: Schweiz und die gewählten weiteren Länder */
+    directories(): Promise<AddressDirectory[]>;
+    /** Verzeichnis eines Landes aktualisieren (ohne Angabe: Schweiz) */
+    importDirectory(country?: string): Promise<AddressDirectory>;
+    /** Strassensuche im Verzeichnis des Landes (ohne Angabe: Schweiz) */
+    searchAddresses(query: string, country?: string): Promise<AddressSuggestion[]>;
     locate(address: LocateInput): Promise<GeoPoint | null>;
-    /** Bildadresse einer Kartenkachel (Web-Mercator z/x/y) */
-    tileUrl(z: number, x: number, y: number): string;
+    /** Bildadresse einer Kartenkachel (Web-Mercator z/x/y; ohne Quelle: Landeskarte swisstopo) */
+    tileUrl(z: number, x: number, y: number, source?: MapSource): string;
   };
   /** G32 Überwachung (Beszel/Uptime Kuma, bis Phase 6 simuliert) – nur lesend */
   monitoring: {

@@ -69,7 +69,7 @@ import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupFiel
 import { RecordFiles } from '../shared/RecordFiles';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
-import { AddressMap, AddressStreetField, useGeoInfo } from './AddressGeo';
+import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './AddressGeo';
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
@@ -536,7 +536,7 @@ export function ContactEditor({ id }: { id: string }) {
                     <AddressStreetField
                       address={a}
                       ro={ro}
-                      lookup={a.countryCode === 'CH' && !!geo?.directory && geo.directory.rows > 0}
+                      lookup={lookupCountries(geo).includes(a.countryCode)}
                       onChange={(v) => up({ street: v })}
                       onSelect={(s) => up({ street: s.street, houseNumber: s.houseNumber, postalCode: s.postalCode, city: s.city, region: s.region, countryCode: s.countryCode, latitude: s.latitude, longitude: s.longitude })}
                     />

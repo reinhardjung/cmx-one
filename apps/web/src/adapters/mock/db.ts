@@ -83,7 +83,9 @@ export interface DbState {
   mailbox?: Record<string, Omit<import('@cmx/contracts').MailboxSettings, 'configured'>>;
   /** 1.4/1.5 Karte und Adresssuche (Mock) */
   maps?: import('@cmx/contracts').MapSettings;
-  geoDirectory?: import('@cmx/contracts').AddressDirectory;
+  geoDirectory?: Omit<import('@cmx/contracts').AddressDirectory, 'country'>;
+  /** Verzeichnisse weiterer Länder (simuliert) */
+  geoCountries?: Record<string, import('@cmx/contracts').AddressDirectory>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
   /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */

@@ -1744,6 +1744,19 @@ test('Altversion 1.4/1.5: Strassensuche aus dem Adressverzeichnis, Kartenvorscha
   await page.getByRole('option', { name: 'Google Maps' }).click();
   await expect(page.getByText('Karteneinstellungen gespeichert').first()).toBeVisible();
   if (!BACKEND) await expect(map.getByTestId('addr-map-route')).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=47\.36/);
+  if (!BACKEND) {
+    // Weitere Länder (17.12.2026): Standard nur Schweiz; Land hinzufügen und wieder entfernen (Backend würde echte Daten laden)
+    const lands = ms.getByTestId('address-countries');
+    await expect(lands).toContainText('Nur Schweiz');
+    await lands.getByTestId('address-country-search').fill('deutsch');
+    await lands.getByTestId('address-country-hits').getByRole('button', { name: /Deutschland/ }).click();
+    await expect(lands.getByTestId('address-country-row')).toHaveCount(1);
+    await expect(lands.getByTestId('address-country-row')).toContainText('Deutschland');
+    await expect(lands.getByTestId('address-country-row')).toContainText('Bereit');
+    await lands.getByLabel('Deutschland entfernen (Adressen werden gelöscht)').click();
+    await expect(lands.getByTestId('address-country-row')).toHaveCount(0);
+    await expect(lands).toContainText('Nur Schweiz');
+  }
   await ms.getByText('Kartenvorschau bei Adressen').click();
   await expect(ms.getByRole('switch', { name: 'Kartenvorschau bei Adressen' })).not.toBeChecked();
   await expect(page.getByText('Karteneinstellungen gespeichert').first()).toBeVisible();

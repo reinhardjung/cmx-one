@@ -6,6 +6,8 @@ import type { FieldError } from './common';
  * – Strassensuche aus dem amtlichen Gebäudeadressverzeichnis der Schweiz (swisstopo, frei verfügbar), lokal in der CMX-Datenbank.
  *   Erst eine ausdrückliche Auswahl überträgt Strasse, Hausnummer, PLZ, Ort, Kanton und Kartenpunkt.
  * – Kartenvorschau unter der Adresse (Landeskarte swisstopo über den CMX-Server, zwischengespeichert), Klick öffnet die Route.
+ * – Weitere Länder (17.12.2026): in den Systemeinstellungen wählbar (Standard nur Schweiz). Je Land lädt der CMX-Server den
+ *   Adressauszug aus OpenStreetMap (Photon-Datenauszug von GraphHopper) in die eigene Datenbank; Karte dort aus OpenStreetMap.
  */
 
 export type RouteProvider = 'openstreetmap' | 'google' | 'apple';
@@ -17,21 +19,74 @@ export interface MapSettings {
   enabled: boolean;
   /** Routenplaner, der beim Klick auf die Karte in einem neuen Tab geöffnet wird */
   routeProvider: RouteProvider;
-  /** Adressverzeichnis monatlich automatisch aktualisieren */
+  /** Adressverzeichnisse monatlich automatisch aktualisieren */
   autoUpdate: boolean;
+  /** Weitere Länder für Adresssuche und Karte (ISO-Codes aus OSM_ADDRESS_COUNTRIES); die Schweiz ist immer dabei */
+  countries: string[];
 }
-export const DEFAULT_MAP_SETTINGS: MapSettings = { enabled: true, routeProvider: 'openstreetmap', autoUpdate: true };
+export const DEFAULT_MAP_SETTINGS: MapSettings = { enabled: true, routeProvider: 'openstreetmap', autoUpdate: true, countries: [] };
+
+export interface GeoBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * Länder, deren Adressen aus OpenStreetMap geladen werden können: Region der Download-Datei (download1.graphhopper.com/public/europe/<region>/)
+ * und grober Kartenausschnitt (nur dort liefert der CMX-Server Kartenkacheln aus). Mehrere Länder können sich eine Datei teilen (Baltikum).
+ */
+export const OSM_ADDRESS_COUNTRIES: Record<string, { region: string; bounds: GeoBounds }> = {
+  DE: { region: 'germany', bounds: { west: 5.8, south: 47.2, east: 15.1, north: 55.1 } },
+  AT: { region: 'austria', bounds: { west: 9.5, south: 46.3, east: 17.2, north: 49.1 } },
+  LI: { region: 'switzerland-liechtenstein', bounds: { west: 9.45, south: 47.04, east: 9.65, north: 47.28 } },
+  FR: { region: 'france-monacco', bounds: { west: -5.2, south: 41.3, east: 9.6, north: 51.1 } },
+  IT: { region: 'italy', bounds: { west: 6.6, south: 35.4, east: 18.6, north: 47.1 } },
+  EE: { region: 'baltics', bounds: { west: 21.7, south: 57.5, east: 28.3, north: 59.8 } },
+  LV: { region: 'baltics', bounds: { west: 20.9, south: 55.6, east: 28.3, north: 58.1 } },
+  LT: { region: 'baltics', bounds: { west: 20.9, south: 53.8, east: 26.9, north: 56.5 } },
+  NL: { region: 'netherlands', bounds: { west: 3.3, south: 50.7, east: 7.3, north: 53.6 } },
+  BE: { region: 'belgium', bounds: { west: 2.5, south: 49.4, east: 6.5, north: 51.6 } },
+  LU: { region: 'luxemburg', bounds: { west: 5.7, south: 49.4, east: 6.6, north: 50.2 } },
+  ES: { region: 'spain', bounds: { west: -18.2, south: 27.6, east: 4.4, north: 43.9 } },
+  PT: { region: 'portugal', bounds: { west: -31.3, south: 32.6, east: -6.1, north: 42.2 } },
+  PL: { region: 'poland', bounds: { west: 14.1, south: 49.0, east: 24.2, north: 54.9 } },
+  CZ: { region: 'czech-republic', bounds: { west: 12.0, south: 48.5, east: 18.9, north: 51.1 } },
+  SK: { region: 'slovakia', bounds: { west: 16.8, south: 47.7, east: 22.6, north: 49.6 } },
+  SI: { region: 'slovenia', bounds: { west: 13.3, south: 45.4, east: 16.6, north: 46.9 } },
+  HU: { region: 'hungary', bounds: { west: 16.1, south: 45.7, east: 22.9, north: 48.6 } },
+  HR: { region: 'croatia', bounds: { west: 13.4, south: 42.3, east: 19.5, north: 46.6 } },
+  DK: { region: 'denmark', bounds: { west: 8.0, south: 54.5, east: 15.2, north: 57.8 } },
+  SE: { region: 'sweden', bounds: { west: 10.9, south: 55.3, east: 24.2, north: 69.1 } },
+  NO: { region: 'norway', bounds: { west: 4.5, south: 57.9, east: 31.2, north: 71.2 } },
+  FI: { region: 'finland', bounds: { west: 20.5, south: 59.7, east: 31.6, north: 70.1 } },
+  IE: { region: 'ireland', bounds: { west: -10.7, south: 51.4, east: -5.9, north: 55.4 } },
+  GR: { region: 'greece', bounds: { west: 19.3, south: 34.8, east: 29.7, north: 41.8 } },
+};
+export const OSM_COUNTRY_CODES = Object.keys(OSM_ADDRESS_COUNTRIES);
+/** Download-Adresse des Länderauszugs (Basis über CMX_OSM_ADDRESS_BASE_URL änderbar) */
+export const osmDumpUrl = (code: string, base = 'https://download1.graphhopper.com/public/europe') => {
+  const r = OSM_ADDRESS_COUNTRIES[code]!.region;
+  return `${base.replace(/\/+$/, '')}/${r}/photon-dump-${r}-1.0-latest.jsonl.zst`;
+};
+
+/** Kartenquelle: Landeskarte für die Schweiz, OpenStreetMap für weitere Länder */
+export type MapSource = 'swisstopo' | 'osm';
+export const mapSourceFor = (countryCode: string): MapSource => (countryCode === 'CH' ? 'swisstopo' : 'osm');
 
 export type AddressDirectoryState = 'empty' | 'importing' | 'ready' | 'failed';
 export const ADDRESS_DIRECTORY_TEXT: Record<AddressDirectoryState, string> = { empty: 'Noch nicht geladen', importing: 'Wird aktualisiert', ready: 'Bereit', failed: 'Fehlgeschlagen' };
 
 export interface AddressDirectory {
+  /** Land (CH = amtliches Verzeichnis swisstopo, sonst OpenStreetMap) */
+  country: string;
   state: AddressDirectoryState;
   /** Anzahl Adressen des letzten erfolgreichen Imports */
   rows: number;
   /** Zeitpunkt des letzten erfolgreichen Imports */
   importedAt: string | null;
-  /** Stand der Quelldatei (Last-Modified von swisstopo) */
+  /** Stand der Quelldatei (Last-Modified der Quelle) */
   sourceModified: string | null;
   /** Laufender Import: Beginn und bisher gelesene Adressen */
   startedAt: string | null;
@@ -46,7 +101,7 @@ export interface GeoPoint {
   longitude: number;
 }
 
-/** Vorschlag der Strassensuche – ausschliesslich Werte aus dem amtlichen Verzeichnis */
+/** Vorschlag der Strassensuche – ausschliesslich Werte aus dem Adressverzeichnis des Landes */
 export interface AddressSuggestion {
   id: string;
   label: string;
@@ -55,7 +110,7 @@ export interface AddressSuggestion {
   postalCode: string;
   city: string;
   region: string;
-  countryCode: 'CH';
+  countryCode: string;
   latitude: number;
   longitude: number;
 }
@@ -155,8 +210,9 @@ export const addressPoint = (a: Pick<Address, 'latitude' | 'longitude'>): GeoPoi
   return isGeoPoint(p) ? p : null;
 };
 
-/** Kann für diese Adresse ein Kartenpunkt im Verzeichnis gesucht werden? (Schweiz, Strasse, Nummer, PLZ oder Ort) */
-export const addressLocatable = (a: LocateInput) => a.countryCode === 'CH' && !!a.street.trim() && !!a.houseNumber.trim() && !!(a.postalCode.trim() || a.city.trim());
+/** Kann für diese Adresse ein Kartenpunkt im Verzeichnis gesucht werden? (Land mit Verzeichnis, Strasse, Nummer, PLZ oder Ort) */
+export const addressLocatable = (a: LocateInput, countries: readonly string[] = ['CH']) =>
+  countries.includes(a.countryCode) && !!a.street.trim() && !!a.houseNumber.trim() && !!(a.postalCode.trim() || a.city.trim());
 
 /** Felder, deren Änderung einen gespeicherten Kartenpunkt ungültig macht */
 export const ADDRESS_POINT_FIELDS = ['street', 'houseNumber', 'postalCode', 'city', 'countryCode'] as const;
@@ -179,12 +235,17 @@ export function tileXY(p: GeoPoint, z: number): { x: number; y: number } {
   return { x: ((p.longitude + 180) / 360) * n, y: ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * n };
 }
 
-/** Nur Kacheln über der Schweiz (plus eine Kachel Rand) werden ausgeliefert – der Server ist kein offener Kartenproxy */
-export function tileAllowed(z: number, x: number, y: number): boolean {
+/**
+ * Nur Kacheln über der Schweiz bzw. (OpenStreetMap) über den gewählten weiteren Ländern, plus eine Kachel Rand, werden ausgeliefert –
+ * der Server ist kein offener Kartenproxy.
+ */
+export function tileAllowed(z: number, x: number, y: number, bounds: readonly GeoBounds[] = [CH_BOUNDS]): boolean {
   if (![z, x, y].every(Number.isSafeInteger) || z < MAP_MIN_ZOOM || z > MAP_MAX_ZOOM) return false;
-  const nw = tileXY({ latitude: CH_BOUNDS.north, longitude: CH_BOUNDS.west }, z);
-  const se = tileXY({ latitude: CH_BOUNDS.south, longitude: CH_BOUNDS.east }, z);
-  return x >= Math.floor(nw.x) - 1 && x <= Math.floor(se.x) + 1 && y >= Math.floor(nw.y) - 1 && y <= Math.floor(se.y) + 1;
+  return bounds.some((b) => {
+    const nw = tileXY({ latitude: b.north, longitude: b.west }, z);
+    const se = tileXY({ latitude: b.south, longitude: b.east }, z);
+    return x >= Math.floor(nw.x) - 1 && x <= Math.floor(se.x) + 1 && y >= Math.floor(nw.y) - 1 && y <= Math.floor(se.y) + 1;
+  });
 }
 
 /** Routenplaner im neuen Tab: nur das Ziel (Koordinaten), der Start ist der eigene Standort bzw. wird dort gewählt */
@@ -208,5 +269,8 @@ export function mapSettingsIssues(v: unknown): FieldError[] {
   if (typeof s.enabled !== 'boolean') e.push({ field: 'enabled', message: 'Ja/Nein erwartet.' });
   if (!ROUTE_PROVIDERS.includes(s.routeProvider)) e.push({ field: 'routeProvider', message: 'Unbekannter Routenplaner.' });
   if (typeof s.autoUpdate !== 'boolean') e.push({ field: 'autoUpdate', message: 'Ja/Nein erwartet.' });
+  // Ältere Clients senden keine Länder (bleiben dann unverändert)
+  if (s.countries !== undefined && (!Array.isArray(s.countries) || s.countries.some((c) => typeof c !== 'string' || !Object.hasOwn(OSM_ADDRESS_COUNTRIES, c)) || new Set(s.countries).size !== s.countries.length))
+    e.push({ field: 'countries', message: 'Unbekanntes oder doppeltes Land für die Adresssuche.' });
   return e;
 }

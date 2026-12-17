@@ -15,7 +15,7 @@ import { objectPath } from './files';
  *
  * Inhalt: jede Tabelle der Datenbank als JSON (data/<tabelle>.json) und die Dateien (files/<schlüssel>), dazu
  * manifest.json. Nicht enthalten (bleibt immer erhalten): Benutzer, Anmeldungen, Rechte, persönliche Einstellungen,
- * Tresore, Systemeinstellungen, Sicherungs-, Plattform- und Alarm-Konfiguration, Protokoll, Adressverzeichnis.
+ * Tresore, Systemeinstellungen, Sicherungs-, Plattform- und Alarm-Konfiguration, Protokoll, Adressverzeichnisse.
  * Verschlüsselte Felder sind an den Schlüssel dieser Installation gebunden (CMX_INSTANCE_KEY) – die ZIP-Datei lässt
  * sich deshalb auf derselben Installation wieder einspielen, auch nach einem Update.
  */
@@ -76,7 +76,8 @@ const qi = (t: string) => `"${t.replace(/"/g, '""')}"`;
 /** Datentabellen in Einfügereihenfolge (Eltern zuerst; Zyklen werden beim Einfügen über Wiederholung gelöst) */
 async function dataTables(q: Queryable): Promise<string[]> {
   const all = (await q.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`)).rows.map((r) => r.table_name as string);
-  const tables = all.filter((t) => !KEEP.has(t) && !RUNTIME.has(t));
+  // Adressverzeichnisse weiterer Länder (geo_address_<land>, Zwischentabellen) sind öffentliche Geodaten wie geo_address
+  const tables = all.filter((t) => !KEEP.has(t) && !RUNTIME.has(t) && !t.startsWith('geo_address'));
   const fk = (
     await q.query(
       `SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent FROM pg_constraint c
