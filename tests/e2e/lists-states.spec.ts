@@ -268,3 +268,13 @@ test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und P
   const dueBox = await due.boundingBox();
   expect(statusBox!.x).toBeGreaterThan(dueBox!.x + dueBox!.width);
 });
+
+test('Kontakte: „CardDAV-Zugang“ wie „WebDAV-Zugang“ bei den Dateien (17.12.2026)', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await page.getByTestId('tb-carddav').click();
+  const dlg = page.getByTestId('carddav-dialog');
+  await expect(dlg).toBeVisible();
+  await expect(dlg).toContainText('Mit dem iPhone verbinden');
+  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(dlg).toHaveCount(0);
+});

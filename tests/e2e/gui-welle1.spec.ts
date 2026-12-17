@@ -782,7 +782,7 @@ test('Altversion: Spaltenfilter mit UND/ODER verknüpfen', async ({ page }) => {
   await expect(page.getByRole('row', { name: /Alex Sommer/ })).toHaveCount(1);
 });
 
-test('Altversion: Tätigkeit mit zugeordnetem Artikel, Reihenfolge verschieben', async ({ page }) => {
+test('Tätigkeit: Dienstleistung aus den Artikeln wählen (17.12.2026), Reihenfolge verschieben', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`);
   await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
   const acts = page.locator('[data-section="Tätigkeiten"]');
@@ -791,16 +791,17 @@ test('Altversion: Tätigkeit mit zugeordnetem Artikel, Reihenfolge verschieben',
   await acts.getByRole('button', { name: 'Tätigkeit hinzufügen' }).first().click();
   await page.getByTestId('activity-info').first().fill('Erste');
   const first = page.getByTestId('activity-card').first();
-  await first.getByTestId('activity-article').click();
+  await expect(first.getByText('Zugeordneter Artikel')).toHaveCount(0);
+  await first.getByTestId('activity-service').getByRole('combobox').click();
   await page.getByRole('option', { name: /Wartung/ }).first().click();
-  await expect(first.getByLabel('Dienstleistung')).toHaveValue(/Wartung/);
+  await expect(first.getByTestId('activity-service')).toContainText('Wartung');
   await first.getByTestId('activity-down').click();
   await expect(page.getByTestId('activity-info').first()).toHaveValue('Zweite');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('activity-info').nth(1)).toHaveValue('Erste');
-  await expect(page.getByTestId('activity-card').nth(1).getByTestId('activity-article')).toContainText('Wartung');
+  await expect(page.getByTestId('activity-card').nth(1).getByTestId('activity-service')).toContainText('Wartung');
 });
 
 test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage, Vorschläge für Zahlungsart und MWST', async ({ page }) => {

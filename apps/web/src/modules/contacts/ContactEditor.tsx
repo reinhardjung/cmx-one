@@ -65,7 +65,7 @@ import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
+import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
@@ -169,6 +169,9 @@ export function ContactEditor({ id }: { id: string }) {
   };
   const can = useCan();
   const fmt = useFormat();
+  // Tätigkeit: Artikel-Bezug aus der gewählten Dienstleistung (sonst Produkt) – 17.12.2026
+  const articles = useArticles();
+  const articleIdOf = (kind: 'service' | 'product', title: string) => (title ? articles.find((x) => x.kind === kind && x.title === title)?.id ?? null : null);
   const route = useRoute();
   const mod = route.params.get('module') ?? 'start';
   const catParam = route.params.get('cat')?.trim().toLocaleLowerCase('de-CH') || '';
@@ -192,7 +195,10 @@ export function ContactEditor({ id }: { id: string }) {
   const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
   const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
   // Original: „Geschäftlicher Kontakt“ bzw. „Privater Kontakt“ (privates Adressbuch)
-  const privateBook = books?.find((b) => b.id === d.addressBookId)?.kind === 'private';
+  const book = books?.find((b) => b.id === d.addressBookId);
+  const privateBook = book?.kind === 'private';
+  // 17.12.2026: Hinweis auf den Abgleich, wenn das Adressbuch mit dem Mailserver (Stalwart) abgeglichen wird
+  const syncedBook = !!book?.sync?.enabled;
   const ro = !can('contacts.write');
   const back = () => navigate(href('contacts', mod));
   const err = (f: string) => ed.fieldErrors[f];
@@ -299,7 +305,7 @@ export function ContactEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="contact-editor">
       <EditorHeader
         title={title || 'Kontakt'}
-        subtitle={privateBook ? 'Privater Kontakt' : 'Geschäftlicher Kontakt'}
+        subtitle={`${privateBook ? 'Privater Kontakt' : 'Geschäftlicher Kontakt'}${syncedBook ? ' · wird mit dem Mailserver (inkl. iPhone) synchronisiert' : ''}`}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('contacts/new', mod), { force: true })}
         addLabel="Kontakt: neu anlegen"
         dirty={ed.dirty}
@@ -675,23 +681,10 @@ export function ContactEditor({ id }: { id: string }) {
                       )
                     }
                   >
-                    <ArticleField
-                      label="Zugeordneter Artikel"
-                      value={a.articleId}
-                      onChange={(v, art) =>
-                        up({
-                          articleId: v,
-                          // leere Felder aus dem Artikel vorbelegen (Dienstleistung bzw. Produkt)
-                          ...(art && art.kind === 'service' && !a.service.trim() ? { service: art.title } : {}),
-                          ...(art && art.kind === 'product' && !a.product.trim() ? { product: art.title } : {}),
-                        })
-                      }
-                      disabled={ro}
-                      testId="activity-article"
-                    />
-                    <div className="grid gap-3 md:grid-cols-[1fr_1fr_200px] mt-3">
-                      <TextField label="Dienstleistung" value={a.service} onChange={(v) => up({ service: v })} disabled={ro} />
-                      <TextField label="Produkt" value={a.product} onChange={(v) => up({ product: v })} disabled={ro} />
+                    {/* 17.12.2026: Dienstleistung und Produkt direkt aus den Artikeln wählen (kein eigenes Feld „Zugeordneter Artikel“ mehr) */}
+                    <div className="grid gap-3 md:grid-cols-[1fr_1fr_200px]">
+                      <ActivityArticleSelect label="Dienstleistung" kind="service" value={a.service} onChange={(title) => up({ service: title, articleId: articleIdOf('service', title) ?? articleIdOf('product', a.product) })} disabled={ro} testId="activity-service" />
+                      <ActivityArticleSelect label="Produkt" kind="product" value={a.product} onChange={(title) => up({ product: title, articleId: articleIdOf('service', a.service) ?? articleIdOf('product', title) })} disabled={ro} testId="activity-product" />
                       <NumberField label="Dauer (h)" value={a.durationHours} onChange={(v) => up({ durationHours: v })} disabled={ro} />
                     </div>
                     <div className="grid gap-3 md:grid-cols-[1fr_200px] mt-3">

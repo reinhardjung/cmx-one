@@ -101,7 +101,9 @@ describe('Videokonferenzen (MiroTalk)', () => {
     expect((await ada.api.trash.list()).filter((t) => t.entity === 'meeting')).toEqual([]);
 
     // Beendet: Teilnehmende nachtragen (Tätigkeit nachträglich), erfasste nicht entfernen
-    await ada.api.meetings.start(m.id);
+    const started = await ada.api.meetings.start(m.id);
+    // ohne Planung gestartet: Start wird „Geplant am“ (17.12.2026)
+    if (!m.plannedAt) expect(started.plannedAt).toBe(started.startedAt);
     const ended = await ada.api.meetings.end(m.id, '', (await ada.api.meetings.get(m.id)).version);
     const before = (await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0;
     const late = await ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 1), sid(3, 2)], note: '' }, ended.version);

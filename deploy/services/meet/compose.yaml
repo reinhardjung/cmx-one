@@ -57,6 +57,8 @@ services:
   web:
     environment:
       CMX_MEET_HOST: ${CMX_MEET_HOST:-meet.invalid}
+      # Ziel nach dem Verlassen einer Besprechung (Gäste): Hauptseite der Firma
+      CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
     volumes:
       - ./services/meet/site.caddy:/etc/caddy/sites/10-meet.caddy:ro
       - ./services/meet/landing.html:/etc/caddy/meet/landing.html:ro

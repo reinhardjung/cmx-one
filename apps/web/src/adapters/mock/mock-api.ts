@@ -3971,7 +3971,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
         if (m.state === 'ended') throw new ApiError('validation', 'Dieses Meeting ist bereits beendet. Bitte ein neues anlegen.');
-        if (m.state === 'planned') Object.assign(m, { state: 'running', startedAt: now(), version: m.version + 1, updatedAt: now() });
+        if (m.state === 'planned') Object.assign(m, { state: 'running', startedAt: now(), plannedAt: m.plannedAt ?? now(), version: m.version + 1, updatedAt: now() });
         db.persist();
         return structuredClone(m);
       },
