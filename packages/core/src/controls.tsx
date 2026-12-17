@@ -319,6 +319,8 @@ export interface SelectFieldProps<V extends string> {
   labelAction?: ReactNode;
   /** immer durchsuchbar – für Stammdaten (Nachschlagetabellen, Kontakte, Projekte, Server …), die wachsen */
   searchable?: boolean;
+  /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ neu anlegen“ bei fehlendem Treffer); liefert den neuen Wert */
+  onCreate?: (label: string) => Promise<V | null>;
 }
 
 /** Ab so vielen Einträgen wird jede Auswahl durchsuchbar (Entscheid 14.12.2026, einheitlich in allen Modulen) */
@@ -330,8 +332,8 @@ export const SEARCHABLE_SELECT_MIN = 7;
  * tippen sucht, Pfeiltasten + Enter wählen, × leert.
  */
 export function SelectField<V extends string>(props: SelectFieldProps<V>) {
-  if (props.searchable || props.options.length >= SEARCHABLE_SELECT_MIN) {
-    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, ...rest } = props;
+  if (props.searchable || props.onCreate || props.options.length >= SEARCHABLE_SELECT_MIN) {
+    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, onCreate, ...rest } = props;
     return (
       <SearchSelect
         label={
@@ -354,6 +356,7 @@ export function SelectField<V extends string>(props: SelectFieldProps<V>) {
         className={className}
         isDisabled={isDisabled}
         error={error}
+        onCreate={onCreate}
         aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
         data-testid={rest['data-testid']}
       />

@@ -233,3 +233,38 @@ test('Label „Verantwortlich“ öffnet den Kontakt bzw. die Kontaktliste in ne
   await expect(link).toHaveAttribute('href', /#\/contacts(\/[0-9a-f-]+)?\?module=start/);
   await expect(link).toHaveAttribute('tabindex', '-1');
 });
+
+test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wert an und wählt ihn; Tippen allein speichert nichts', async ({ page }) => {
+  await boot(page, 'servers/new?module=server');
+  const field = page.getByTestId('field-provider');
+  const input = field.getByRole('combobox');
+  await input.fill('CONTABO');
+  // Tippen ohne Bestätigung: Feld verlassen → kein Wert
+  await page.getByTestId('field-name').click();
+  await expect(field.getByTestId('creatable-value')).toHaveCount(0);
+  await input.fill('CONTABO');
+  await page.getByRole('option', { name: '„CONTABO“ neu anlegen' }).click();
+  await expect(field.getByTestId('creatable-value')).toHaveText('CONTABO');
+  // Wert steht jetzt in der Nachschlagetabelle: erneute Suche findet ihn
+  await input.fill('conta');
+  await expect(page.getByRole('option', { name: 'CONTABO', exact: true })).toBeVisible();
+  await input.fill('contabo');
+  await expect(page.getByRole('option', { name: /neu anlegen/ })).toHaveCount(0);
+});
+
+test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und Priorität stehen rechts (17.12.2026)', async ({ page }) => {
+  await boot(page, 'tickets/new?module=tickets');
+  const due = page.getByTestId('field-dueDate');
+  await expect(due).toHaveValue('');
+  await page.getByTestId('field-dueDate-today').click();
+  // Uhr der Seite (Mock-Modus hat ein festes Datum)
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+  });
+  await expect(due).toHaveValue(today);
+  // Status-Karte in der rechten Spalte (rechts von den Feldern der Hauptkarte)
+  const statusBox = await page.getByTestId('field-status').boundingBox();
+  const dueBox = await due.boundingBox();
+  expect(statusBox!.x).toBeGreaterThan(dueBox!.x + dueBox!.width);
+});

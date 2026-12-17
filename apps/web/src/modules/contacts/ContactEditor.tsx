@@ -429,14 +429,7 @@ export function ContactEditor({ id }: { id: string }) {
                 value={d.customerSince ?? ''}
                 onChange={(v) => set({ customerSince: v || null })}
                 disabled={ro}
-                labelAction={
-                  ro ? undefined : (
-                    // wie „heute“ beim Belegdatum (17.12.2026)
-                    <button type="button" className="text-xs font-medium text-[var(--foreground)] hover:text-[var(--accent)] px-1" onClick={() => set({ customerSince: todayIso() })} data-testid="customer-since-today">
-                      heute
-                    </button>
-                  )
-                }
+                data-testid="field-customer-since"
               />
               <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
               <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />

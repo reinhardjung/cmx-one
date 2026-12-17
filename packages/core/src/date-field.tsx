@@ -119,7 +119,7 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
   };
   const dueAction =
     due && !disabled && !labelAction ? (
-      <span className="flex gap-2 text-xs font-normal" role="group" aria-label="Fälligkeit Schnellwahl">
+      <span className="flex min-w-0 gap-2 whitespace-nowrap text-xs font-normal" role="group" aria-label="Fälligkeit Schnellwahl">
         {(
           [
             ['Morgen', (d: Date) => d.setDate(d.getDate() + 1)],
@@ -147,8 +147,16 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
     <div className={cx('min-w-0', className)}>
       {label !== undefined ? (
         <div className="flex items-baseline justify-between gap-2">
-          <label id={`${inputId}-label`} htmlFor={inputId} className="cmx-label flex min-w-0" title={typeof label === 'string' ? label : undefined}>
-            <span className="truncate">{label}</span>
+          {/* Klick auf das Label trägt das heutige Datum ein (17.12.2026, Regel 66) – Labels sind kein Tab-Stopp */}
+          <label
+            id={`${inputId}-label`}
+            htmlFor={inputId}
+            className={cx('cmx-label flex shrink-0', !disabled && 'cursor-pointer hover:text-[var(--accent)]')}
+            title={disabled ? undefined : 'Heute eintragen'}
+            onClick={disabled ? undefined : () => pick(() => undefined)}
+            data-testid={rest['data-testid'] ? `${rest['data-testid']}-today` : undefined}
+          >
+            <span className="whitespace-nowrap">{label}</span>
             {required ? <span aria-hidden className="ms-0.5 shrink-0 text-[var(--danger)]">*</span> : null}
           </label>
           {labelAction ?? dueAction}

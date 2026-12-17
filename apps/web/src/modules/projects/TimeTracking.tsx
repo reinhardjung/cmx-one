@@ -324,7 +324,8 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
         <div className="sm:pt-7">
           <Checkbox label="Verrechenbar" checked={d.billable} onChange={(v) => set({ billable: v })} isDisabled={ro} data-testid="time-billable" />
         </div>
-        <RateField value={d.rate} onChange={(v) => set({ rate: v })} error={errors.rate} hint={d.billable && d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} />
+        {/* nur bei „Verrechenbar“ (17.12.2026, Regel 68) */}
+        {d.billable ? <RateField value={d.rate} onChange={(v) => set({ rate: v })} error={errors.rate} hint={d.billable && d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} /> : null}
       </FormGrid>
       {errors.target && target ? <p className="mt-2 text-sm text-[var(--danger)]">{errors.target}</p> : null}
       <ConfirmDialog open={askDelete} title="Zeiteintrag löschen?" message="Der Eintrag wird in den Papierkorb verschoben." confirmLabel="Löschen" danger onConfirm={() => (setAskDelete(false), void remove())} onClose={() => setAskDelete(false)} />

@@ -78,7 +78,7 @@ import { DateField,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
+import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCreateLookup, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -270,6 +270,7 @@ const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kin
 
 export function ReceiptEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
+  const createLookup = useCreateLookup();
   const lookupLabels = (t: LookupType) =>
     lookups
       .filter((l) => l.type === t && l.active)
@@ -587,7 +588,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 return (
                   <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} />
+                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
                     </div>
@@ -640,7 +641,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Konditionen" icon={ClipboardList}>
             <div className="space-y-3">
-              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ receiptDate: todayIso() }))} data-testid="field-receipt-date" />
+              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} data-testid="field-receipt-date" />
               <DateField
                 label="Fällig am"
                 value={d.dueDate ?? ''}
@@ -655,7 +656,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   )
                 }
               />
-              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ validUntil: todayIso() }))} /> : null}
+              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} disabled={ro} /> : null}
               <TextField
                 label="Leistungszeitraum"
                 type="month"
@@ -681,7 +682,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 ) : null}
               </div>
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
-              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} disabled={ro} labelAction={ro ? undefined : shortcut('heute', () => set({ paidOn: todayIso() }))} data-testid="field-paid-on" />
+              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} disabled={ro} data-testid="field-paid-on" />
               <SelectField
                 label="Zahlungsstatus"
                 required

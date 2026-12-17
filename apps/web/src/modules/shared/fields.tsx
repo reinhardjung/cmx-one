@@ -1,9 +1,37 @@
 import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
-import { ArrowUpRight, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, nowTime, StickyNote, type PendingValue } from '@cmx/core';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href } from '../../app/router';
+import { errorMessage } from '../../app/hooks';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
+
+/**
+ * Neuer Wert direkt aus einem Such-/Auswahlfeld (17.12.2026): bei „Keine Treffer“ bietet das Feld „„X“ neu anlegen“ an.
+ * Erst diese Bestätigung legt den Wert in der Nachschlagetabelle an und wählt ihn; blosses Eintippen wird nicht gespeichert.
+ * Ohne Recht `lookups.write` gibt es kein Anlegen. `as` = gespeicherter Wert im Feld (ID oder Bezeichnung).
+ */
+export function useCreateLookup() {
+  const { api, refreshLookups } = useApp();
+  const can = useCan();
+  const allowed = can('lookups.write');
+  return useCallback(
+    (type: LookupType, as: 'id' | 'label' = 'id') =>
+      allowed
+        ? async (label: string): Promise<string | null> => {
+            try {
+              const v = await api.lookups.create(type, label);
+              await refreshLookups();
+              return as === 'id' ? v.id : v.label;
+            } catch (e) {
+              notify.error(`„${label}“ nicht angelegt`, errorMessage(e));
+              return null;
+            }
+          }
+        : undefined,
+    [api, refreshLookups, allowed],
+  );
+}
 
 /** Nachschlagewertfeld (R13) – bindet die zentrale Creatable-Select an Rechte und Formularzustand. */
 /*
@@ -265,24 +293,9 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled, tes
   );
 }
 
-/** Datumsfeld mit Schnellaktion „heute“ (Referenz Tätigkeiten/Konditionen). */
+/** Datumsfeld (Tätigkeiten/Konditionen); „heute“ per Klick auf das Label wie bei allen Datumsfeldern (Regel 66). */
 export function DateWithToday({ label, value, onChange, disabled, error }: { label: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string }) {
-  return (
-    <DateField
-      label={label}
-      value={value ?? ''}
-      onChange={(v) => onChange(v || null)}
-      disabled={disabled}
-      error={error}
-      labelAction={
-        disabled ? undefined : (
-          <button type="button" className="text-xs text-[var(--accent)] hover:underline mb-1.5" onClick={() => onChange(todayIso())}>
-            heute
-          </button>
-        )
-      }
-    />
-  );
+  return <DateField label={label} value={value ?? ''} onChange={(v) => onChange(v || null)} disabled={disabled} error={error} />;
 }
 
 export function TimeWithNow({ label, value, onChange, disabled }: { label: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {

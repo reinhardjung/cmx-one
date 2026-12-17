@@ -35,7 +35,7 @@ import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
-import { ContactField, TagsField, useContactOptions, UserField } from '../shared/fields';
+import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
 import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
@@ -156,6 +156,7 @@ function MonitoringNote() {
 /** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
 function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
   const { lookups } = useApp();
+  const createLookup = useCreateLookup();
   const list = lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
   return (
     <SelectField
@@ -165,6 +166,7 @@ function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: {
       onChange={(v) => onChange(v ?? '')}
       options={[...list.map((l) => ({ value: l.label, label: l.label })), ...(value && !list.some((l) => l.label === value) ? [{ value, label: value }] : [])]}
       isDisabled={disabled}
+      onCreate={disabled ? undefined : createLookup(type, 'label')}
       data-testid={testId}
     />
   );
@@ -299,6 +301,7 @@ export function InstancesList() {
 
 export function InstanceEditor({ id }: { id: string }) {
   const { api, session, lookups } = useApp();
+  const createLookup = useCreateLookup();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'server';
@@ -385,6 +388,7 @@ export function InstanceEditor({ id }: { id: string }) {
                   ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
                 ]}
                 isDisabled={ro}
+                onCreate={ro ? undefined : createLookup('instance.type', 'label')}
                 data-testid="field-application"
               />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />

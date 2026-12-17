@@ -32,6 +32,7 @@ import { DateField, Inbox, PercentField,
   todayIso,
   useFormat,
   cx,
+  Activity,
   Columns3,
   GanttChart,
   ListChecks,
@@ -407,9 +408,7 @@ export function ProjectEditor({ id }: { id: string }) {
         <SectionCard title="Projekt" icon={FolderKanban}>
           <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
           <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-          <FormGrid cols={6} className="mt-3">
-            <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-            <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
+          <FormGrid cols={4} className="mt-3">
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
             <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
@@ -428,6 +427,13 @@ export function ProjectEditor({ id }: { id: string }) {
         {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
+          {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}
+          <SectionCard title="Status" icon={Activity}>
+            <FormGrid cols={2}>
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
+            </FormGrid>
+          </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
@@ -809,8 +815,8 @@ export function TaskEditor({ id }: { id: string }) {
           <SectionCard title="Aufgabe" icon={ListChecks}>
             <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
             <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-            {/* zwei Zeilen: Zuordnung und Status, darunter Termine und Aufwand */}
-            <FormGrid cols={4} className="mt-3">
+            {/* zwei Zeilen: Zuordnung, darunter Termine und Aufwand; Status, Priorität und Meilenstein rechts (17.12.2026) */}
+            <FormGrid cols={2} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
               <SelectField searchable
                 label="Übergeordnete Aufgabe"
@@ -822,17 +828,12 @@ export function TaskEditor({ id }: { id: string }) {
                 isDisabled={ro}
                 data-testid="task-parent"
               />
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
             </FormGrid>
-            <FormGrid cols={5} className="mt-3">
+            <FormGrid cols={4} className="mt-3">
               <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
               <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
               <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
               <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
-              <div className="sm:pt-7">
-                <Checkbox label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
-              </div>
             </FormGrid>
           </SectionCard>
           {!ed.isNew ? (
@@ -863,6 +864,14 @@ export function TaskEditor({ id }: { id: string }) {
           {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
         <div className="space-y-4">
+          {/* 17.12.2026: Status, Priorität und Meilenstein als eigene Karte rechts (Regel 67) */}
+          <SectionCard title="Status" icon={Activity}>
+            <FormGrid cols={2}>
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+            </FormGrid>
+            <Checkbox className="mt-3" label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
+          </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             <ParticipantsField participantIds={d.participantIds} onChange={set} disabled={ro} />
@@ -1232,14 +1241,9 @@ export function TicketEditor({ id }: { id: string }) {
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
-        {/* Original CMX One 1.17.39 (ObjectForm, Ticket): Betreff, darunter Status und Priorität, Beschreibung, Kontaktangaben */}
+        {/* Original CMX One 1.17.39 (ObjectForm, Ticket): Betreff, Beschreibung, Kontaktangaben; Status und Priorität rechts (17.12.2026) */}
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
-          <FormGrid cols={3} className="mt-3">
-            <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-            <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
-            <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
-          </FormGrid>
           <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
           {(() => {
@@ -1266,20 +1270,30 @@ export function TicketEditor({ id }: { id: string }) {
               </ul>
             ) : null;
           })()}
-          <FormGrid cols={3} className="mt-3">
+          <FormGrid cols={4} className="mt-3">
             <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
             <ProjectField value={d.projectId} onChange={(v, p) => set({ projectId: v, ...(!d.contactId && p?.contactId ? { contactId: p.contactId } : {}) })} disabled={ro} />
             {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
             <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
-            {/* Ticketgruppe (15.12.2026): System, Mitarbeiter, Support … – Nachschlagetabelle „Ticketgruppen“ */}
-            <LookupField label="Gruppe" type="ticket.group" value={d.groupId ?? null} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+            <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
         </SectionCard>
         {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
         </div>
         <div className="space-y-4">
+          {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
+          <SectionCard title="Status" icon={Activity}>
+            <FormGrid cols={2}>
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+            </FormGrid>
+          </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            {/* Ticketgruppe (15.12.2026, rechts seit 17.12.2026 wie die Projektgruppe): Nachschlagetabelle „Ticketgruppen“ */}
+            <div className="mt-3">
+              <LookupField label="Gruppe" type="ticket.group" value={d.groupId ?? null} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-ticket-group" />
+            </div>
           </SectionCard>
           <RecordFiles title="Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
           {ticketMail.card}
