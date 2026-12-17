@@ -12,7 +12,10 @@ test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await page.getByTestId('filter-email').press('Escape');
   await expect(page.getByTestId('filter-email')).toHaveValue('');
   await expect(page.getByTestId('page-summary')).toHaveText('1–12 von 12 Einträgen');
-  // Original: Typ als Auswahl im Spaltenkopf (statt Reitern)
+  // Original: Typ als Auswahl im Spaltenkopf (statt Reitern); Spalte „Typ“ ist seit 17.12.2026 nicht mehr Standard
+  await page.getByTestId('tb-columns').click();
+  await page.getByTestId('column-config').getByTestId('colcfg-kind').getByText('Typ').click();
+  await page.getByTestId('column-config-save').click();
   await page.getByTestId('filter-kind').selectOption('organisation');
   await expect(page.getByTestId('page-summary')).toHaveText('1–6 von 6 Einträgen');
   await page.getByRole('button', { name: /^Name/ }).click();
@@ -33,7 +36,7 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
   await dlg.getByTestId('colcfg-email').getByText('E-Mail').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
@@ -82,7 +85,7 @@ test('Rechte: Nur-Lesen sieht keine Speicher-/Anlegeaktionen', async ({ page }) 
   await boot(page, 'contacts?module=start', { role: 'readonly' });
   await waitList(page);
   await expect(page.getByTestId('page-add')).toHaveCount(0);
-  await page.getByTestId('row').first().getByRole('link').click();
+  await page.getByTestId('row').first().getByRole('link').first().click();
   await expect(page.getByTestId('contact-editor')).toBeVisible();
   await expect(page.getByTestId('editor-save')).toHaveCount(0);
   await expect(page.getByTestId('field-displayName')).toBeDisabled();
@@ -198,4 +201,15 @@ test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Moduln
     await expect(tileOf(tile).first(), hash).toBeVisible();
     await page.keyboard.press('Escape');
   }
+});
+
+test('Kontaktliste: Telefon und E-Mail sind anklickbar (Anruf bzw. neue Mail, 17.12.2026)', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  const row = page.getByTestId('row').filter({ hasText: 'Kim Berger' });
+  await expect(row.getByTestId('contact-email').or(row.getByTestId('contact-email-choice')).first()).toBeVisible();
+  const mail = row.getByTestId('contact-email');
+  if (await mail.count()) await expect(mail).toHaveAttribute('href', /^mailto:/);
+  const tel = row.getByTestId('contact-phone');
+  if (await tel.count()) await expect(tel).toHaveAttribute('href', /^tel:\+?\d/);
 });

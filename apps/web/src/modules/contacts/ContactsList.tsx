@@ -1,10 +1,11 @@
-import { CONTACT_STATUS, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
+import { CONTACT_STATUS, contactChannels, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
 import { ActionMenu, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { href, navigate, useRoute } from '../../app/router';
+import { openMailCompose } from '../../app/nav';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ContactAvatar } from './ContactPhoto';
 import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
@@ -18,6 +19,35 @@ export const primaryChannel = (c: Contact, types: string[]) => {
   const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
   return [...(c.channels ?? []), ...(p?.channels ?? [])].find((ch) => types.includes(ch.type) && ch.value.trim())?.value ?? '';
 };
+
+/**
+ * Telefon/E-Mail in der Liste (17.12.2026): Klick ruft an (tel:) bzw. öffnet eine neue Mail. Bei mehreren Nummern
+ * bzw. Adressen zeigt der Klick zuerst die Auswahl.
+ */
+function ChannelCell({ c, types, kind }: { c: Contact; types: string[]; kind: 'phone' | 'email' }) {
+  const values = [...new Set(contactChannels(c).filter((ch) => types.includes(ch.type) && ch.value.trim()).map((ch) => ch.value.trim()))];
+  const first = primaryChannel(c, types);
+  if (!values.length) return null;
+  const open = (v: string) => (kind === 'email' ? openMailCompose(v) : void (window.location.href = `tel:${v.replace(/[^\d+*#,;]/g, '')}`));
+  const cls = 'hover:text-[var(--accent)] hover:underline cursor-pointer';
+  return (
+    <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+      {values.length === 1 ? (
+        <a href={kind === 'email' ? `mailto:${values[0]}` : `tel:${values[0]!.replace(/[^\d+*#,;]/g, '')}`} className={cls} onClick={(e) => (e.preventDefault(), open(values[0]!))} data-testid={`contact-${kind}`}>
+          {values[0]}
+        </a>
+      ) : (
+        <ActionMenu
+          label={kind === 'email' ? `E-Mail an ${contactListName(c)}` : `${contactListName(c)} anrufen`}
+          trigger={<span className={cls}>{first || values[0]}</span>}
+          triggerClassName="inline-flex text-left"
+          testId={`contact-${kind}-choice`}
+          actions={values.map((v) => ({ key: v, label: v, onAction: () => open(v) }))}
+        />
+      )}
+    </span>
+  );
+}
 
 /** Status als Symbol (15.12.2026): in der Liste nur das Symbol, in der Auswahl Symbol + Text */
 const STATUS_ICON: Record<ContactStatus, { icon: LucideIcon; cls: string }> = {
@@ -91,7 +121,7 @@ export function ContactsList() {
       ),
     },
     { key: 'organization', label: 'Organisation', width: 200, render: (c) => (c.kind === 'person' ? orgNames[c.organizationId ?? ''] ?? '' : contactListName(c)) },
-    { key: 'email', label: 'E-Mail', width: 230, render: (c) => primaryChannel(c, ['email']) },
+    { key: 'email', label: 'E-Mail', width: 230, render: (c) => <ChannelCell c={c} types={['email']} kind="email" /> },
     // Videokonferenz mit dem Kontakt: Sofortstart oder geplant (gleicher Dialog wie im Kontakt; 15.12.2026)
     {
       key: 'meeting',
@@ -125,6 +155,7 @@ export function ContactsList() {
       key: 'kind',
       label: 'Typ',
       width: 120,
+      defaultVisible: false,
       filter: 'select',
       filterOptions: [
         { value: 'person', label: 'Person' },
@@ -136,6 +167,7 @@ export function ContactsList() {
       key: 'status',
       label: 'Status',
       width: 80,
+      defaultVisible: false,
       filter: 'none',
       sortable: false,
       render: (c) =>
@@ -158,9 +190,9 @@ export function ContactsList() {
           </span>
         ),
     },
-    { key: 'photo', label: 'Kontaktbild', width: 90, defaultVisible: false, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
+    { key: 'photo', label: 'Kontaktbild', width: 90, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
     { key: 'role', label: 'Funktion', width: 160, defaultVisible: false, filter: 'none', sortable: false, render: (c) => person(c)?.jobTitle ?? '' },
-    { key: 'phone', label: 'Telefon', width: 170, defaultVisible: false, render: (c) => primaryChannel(c, ['phone', 'mobile']) },
+    { key: 'phone', label: 'Telefon', width: 170, render: (c) => <ChannelCell c={c} types={['phone', 'mobile']} kind="phone" /> },
     { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => c.addresses[0]?.city ?? '' },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 185, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
     { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
@@ -172,6 +204,7 @@ export function ContactsList() {
       label: 'Als vCard exportieren',
       headerIcon: Download,
       width: 70,
+      defaultVisible: false,
       filter: 'none',
       sortable: false,
       render: (c) => (
@@ -187,6 +220,10 @@ export function ContactsList() {
       ),
     },
   ];
+  // Standardansicht (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien – übrige Spalten danach
+  const FIRST = ['photo', 'meeting', 'name', 'organization', 'phone', 'email', 'categories'];
+  const rank = (k: string) => (FIRST.includes(k) ? FIRST.indexOf(k) : FIRST.length);
+  columns.sort((a, b) => rank(a.key) - rank(b.key));
 
   return (
     <>

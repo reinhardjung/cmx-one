@@ -14,13 +14,13 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
     if (!(await dlg.isVisible())) await page.getByTestId('tb-columns').click();
     await expect(dlg).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  // Standard: Name, Organisation, E-Mail, Video, Kategorien, Typ, Status, vCard, Bestand; 8 weitere über die Auswahl
-  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
+  // Standard (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien, Bestand; 9 weitere über die Auswahl
+  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await expect(dlg).toContainText('17 von 17 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('9 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -1188,7 +1188,8 @@ test('Altversion: Zusatzfelder Ganzzahl und geschützter Wert', async ({ page })
   await expect(dlg.getByTestId('custom-fields')).toContainText('Geschützter Wert');
   await dlg.getByRole('button', { name: 'Schliessen', exact: true }).last().click();
   await waitList(page);
-  await page.getByTestId('row').first().click();
+  // Name öffnen (Klick auf Telefon/E-Mail ruft an bzw. schreibt eine Mail, 17.12.2026)
+  await page.getByTestId('row').first().getByRole('link').first().click();
   const secret = page.getByTestId('cf-secret');
   await expect(secret.locator('input')).toHaveAttribute('type', 'password');
   await secret.locator('input').fill('4711');
