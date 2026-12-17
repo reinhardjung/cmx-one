@@ -49,6 +49,7 @@ import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
+import { NotesCard } from '../shared/NotesCard';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -254,6 +255,8 @@ export function ServerEditor({ id }: { id: string }) {
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
+          {/* Notizen wie bei Kontakten (17.12.2026); Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab */}
+          <NotesCard notes={d.noteEntries ?? []} onChange={(noteEntries) => set({ noteEntries })} pending={ed.pending} setPending={ed.setPending} disabled={ro} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig" icon={Users}>
@@ -274,7 +277,7 @@ export function ServerEditor({ id }: { id: string }) {
               ))}
             </div>
           </SectionCard>
-          {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
         </div>

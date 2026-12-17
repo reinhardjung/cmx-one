@@ -76,6 +76,7 @@ import { DateField,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
+import { NoteTicketButton } from '../shared/NotesCard';
 import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCreateLookup, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -595,7 +596,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               {d.notes.map((n) => {
                 const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
                 return (
-                  <SubCard key={n.id} title="Notiz" onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
+                  <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
                       <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />

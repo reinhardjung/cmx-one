@@ -266,6 +266,7 @@ export function SubCard({
   onRemove,
   removeLabel,
   actions,
+  trailing,
   children,
   className,
   testId,
@@ -276,6 +277,8 @@ export function SubCard({
   onRemove?: () => void;
   removeLabel?: string;
   actions?: ReactNode;
+  /** Symbole rechts vor dem Papierkorb (z. B. „Als Ticket erstellen“ bei Notizen) */
+  trailing?: ReactNode;
   children: ReactNode;
   className?: string;
   testId?: string;
@@ -290,7 +293,12 @@ export function SubCard({
           {isDefault ? <span className="shrink-0 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] px-2 py-0.5 font-medium">Standard</span> : null}
           {actions}
         </div>
-        {onRemove ? <IconButton icon={Trash2} label={removeLabel ?? 'Entfernen'} onPress={onRemove} size="sm" /> : null}
+        {trailing || onRemove ? (
+          <div className="flex items-center gap-1 shrink-0">
+            {trailing}
+            {onRemove ? <IconButton icon={Trash2} label={removeLabel ?? 'Entfernen'} onPress={onRemove} size="sm" /> : null}
+          </div>
+        ) : null}
       </div>
       {children}
     </div>

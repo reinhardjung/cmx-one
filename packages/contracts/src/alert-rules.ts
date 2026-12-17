@@ -17,7 +17,7 @@ export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 export interface AlertRule {
   /** stabile Kennung, z. B. W1 (Wazuh) oder P1 (PatchMon) */
   id: string;
-  source: 'wazuh' | 'patchmon' | 'uptime-kuma' | 'beszel';
+  source: 'wazuh' | 'patchmon' | 'uptime-kuma' | 'beszel' | 'system';
   title: string;
   /** wann die Regel greift, in Worten */
   trigger: string;
@@ -216,6 +216,31 @@ export const ALERT_RULES: readonly AlertRule[] = [
     groupedBy: 'Server',
     autoResolves: false,
   },
+  {
+    id: 'S1',
+    source: 'system',
+    title: 'Schutz auf einem Server fehlt oder läuft nicht',
+    trigger:
+      'Stündlicher Sicherheitsstatus: CrowdSec, Firewall, Wazuh-Agent, Caddy oder die Web-Firewall läuft nicht, SSH erlaubt Passwort oder root, Leserechte fehlen. Eigener CMX-Server: sobald es auftritt; andere Server: wenn es neu auftritt. In der Sicherheits-Kachel gibt es dazu einen Knopf zum Reparieren.',
+    technical: 'CMX liest den Status jede Stunde über den CMX-Zugang (Serverauftrag „Sicherheitsstatus abrufen“); ein Vorfall je Server und Punkt',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server und Punkt',
+    autoResolves: true,
+  },
+  {
+    id: 'S2',
+    source: 'system',
+    title: 'Neustart nötig (eigener CMX-Server)',
+    trigger: 'Der eigene CMX-Server braucht nach Updates einen Neustart.',
+    technical: 'Stündlicher Sicherheitsstatus (Neustart-Kennzeichen); Knopf „Server neu starten“ in der Sicherheits-Kachel',
+    severity: 'info',
+    priority: 'low',
+    channels: [],
+    groupedBy: 'Server',
+    autoResolves: true,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -229,6 +254,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-17', text: 'Eigene Prüfung von CMX (S1, S2): stündlicher Sicherheitsstatus der Server, Ticket wenn ein Schutz fehlt oder nicht läuft; Firewall aus und Caddy aus sind dringend (auch SMS).' },
   { date: '2026-12-15', text: 'Uptime Kuma (K1) und Beszel (B1-B4) melden an CMX: Ticket je ausgefallenem Monitor bzw. Server-Auslastung.' },
   { date: '2026-12-13', text: 'Erste Fassung: Wazuh an CMX angeschlossen (W1-W6), PatchMon-Abfrage (P1-P3), SMS nur bei dringenden Vorfällen.' },
 ];

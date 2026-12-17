@@ -3,6 +3,8 @@
 # dann holt Caddy das TLS-Zertifikat selbst (Ports 80/443 veröffentlichen, compose.tls.yaml).
 {
 	admin off
+	# Web-Firewall vor allen anderen Handlern (Modul coraza-caddy im Abbild, deploy/Dockerfile)
+	order coraza_waf first
 	servers {
 		# vorgeschalteter Proxy im privaten Netz (zentraler Caddy, OrbStack): dessen X-Forwarded-* übernehmen
 		trusted_proxies static private_ranges
@@ -19,6 +21,30 @@
 		# Kamera, Mikrofon und Bildschirmfreigabe nur für CMX selbst und die MiroTalk-Instanz der Installation (CMX_MEET_URL)
 		Permissions-Policy `camera=(self {$CMX_MEET_POLICY}), microphone=(self {$CMX_MEET_POLICY}), display-capture=(self {$CMX_MEET_POLICY}), fullscreen=(self {$CMX_MEET_POLICY}), geolocation=()`
 		-Server
+	}
+
+	# Web-Firewall (17.12.2026): Coraza mit OWASP Core Rule Set. Vorerst nur erkennen und protokollieren, nichts sperren;
+	# Anfrage-Inhalte (Uploads, WebDAV) werden nicht gelesen. Sperren übernimmt CrowdSec auf dem Host.
+	coraza_waf {
+		load_owasp_crs
+		directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			Include @owasp_crs/*.conf
+			SecRuleEngine DetectionOnly
+			SecRequestBodyAccess Off
+			SecResponseBodyAccess Off
+			SecAuditEngine Off
+		`
+	}
+
+	# Zugriffsprotokoll (JSON) für CrowdSec auf dem Host; compose.tls.yaml bindet /var/log/cmx-caddy hier ein
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+		format json
 	}
 
 	# KI-Zugang (MCP, Anmeldung mit API-Schlüssel) wie die API an die App

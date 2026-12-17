@@ -1267,8 +1267,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (s) => `#/servers/${s.id}?module=server`,
     searchKeys: ['name', 'hostname', 'ipAddress'],
     // wie Backend (Migration 0066): Provider/Tags optional, Tags ohne Leere
-    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
-    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [] }),
+    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean), noteEntries: s.noteEntries ?? [] }),
+    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [], noteEntries: s.noteEntries ?? [] }),
     text: (s, k, st) => (k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
     validate: (s) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
@@ -2349,8 +2349,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           domains: known ? domains : [],
           events: known ? [{ at: now(), domain: domains[0]?.domain ?? null, ruleId: 941100, message: 'XSS Attack Detected via libinjection (simuliert)', uri: '/?s=<script>' }] : [],
           decisions: known ? [{ value: '203.0.113.7', scope: 'Ip', origin: 'crowdsec', scenario: 'crowdsecurity/http-probing', duration: '3h12m' }] : [],
-          error: null, effectiveness: 'unverified',
+          error: null, effectiveness: 'unverified', own: false,
         };
+      },
+      // Reparaturen gibt es nur auf dem eigenen CMX-Server mit Reparatur-Dienst – in der Vorschau nicht
+      async actions() {
+        await gate('servers.read', 'read');
+        return { available: false, reason: null, runs: [] };
+      },
+      async runAction() {
+        await hsAdmin('servers.write');
+        throw new ApiError('validation', 'Reparaturen sind nur auf dem eigenen CMX-Server möglich.');
       },
       async refresh(serverId) {
         await hsAdmin('servers.write');

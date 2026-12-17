@@ -20,3 +20,4 @@ dist-preview/
 __pycache__/
 *.pyc
 deploy/update/
+deploy/hostsec/

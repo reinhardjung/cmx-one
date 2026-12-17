@@ -131,32 +131,11 @@ async function addComment(tx: Tx, ticketId: string, text: string) {
   await tx.query("INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, 'ticket', $2, NULL, $3, 'internal')", [randomUUID(), ticketId, text.slice(0, 20_000)]);
 }
 
-export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
-  r.post(
-    '/api/v1/monitoring/:source',
-    async (req) => {
-      const source = String(req.params.source ?? '').replace(/^uptime_kuma$/, 'uptime-kuma').replace(/^cmx_guard$/, 'cmx-guard');
-      const ip = req.ip ?? '-';
-      if (recent(`ip:${ip}`).length >= 20) return new RawResponse(429, { 'Retry-After': '900', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Zu viele Fehlversuche.' }));
-      const token = /^Bearer\s+(\S{20,200})$/i.exec(String(req.raw.headers.authorization ?? ''))?.[1] ?? '';
-      const key = isAlarmSource(source) && token ? (await db.query('SELECT id, source, token_hash FROM alarm_key WHERE source = $1', [source])).rows.find((k) => timingSafeEqual(k.token_hash, sha(token))) : undefined;
-      if (!key) {
-        failures.set(`ip:${ip}`, [...recent(`ip:${ip}`), Date.now()]);
-        return new RawResponse(401, { 'WWW-Authenticate': 'Bearer', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Alarm-Schlüssel ungültig.' }));
-      }
-      await db.query("UPDATE alarm_key SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [key.id]);
-      const body = await req.body();
-      // Bereich Monitoring: Stand aller PatchMon-Hosts (kein Alarmereignis)
-      if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-hosts') return storePatchHosts(db, body);
-      const items = Array.isArray(body) ? body : [body];
-      if (Array.isArray(body) && (source !== 'crowdsec' || body.length > 100)) throw new ApiError('validation', 'Ein Alarmstapel ist nur für CrowdSec (höchstens 100) zulässig.');
-      const results = [];
-      for (const item of items) results.push(await intake(source as AlarmSource, item, req.keys));
-      return Array.isArray(body) ? { schema: 1, accepted: true, items: results } : results[0];
-    },
-    { public: true, noCsrf: true },
-  );
-
+/**
+ * Alarm-Eingang (Ticket „[System] …“, Benachrichtigung) – für den Webhook und für eigene Prüfungen von CMX
+ * (Quelle „system“, z. B. stündlicher Sicherheitsstatus der Server).
+ */
+export function alarmIntake(db: Db, config: ServerConfig) {
   type Notify = { kind: 'firing' | 'resolved'; incidentId: string; cycle: number; summary: string; ticketId: string | null; number: string | null; channels: ('email' | 'sms')[] };
   async function intake(source: AlarmSource, payload: unknown, keys: KeyRing) {
     let ev;
@@ -226,6 +205,59 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     }
     return res.out;
   }
+  async function newTicket(tx: Tx, ev: ReturnType<typeof normalizeAlarm>, source: AlarmSource) {
+    const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
+    const id = randomUUID();
+    // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
+    const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
+    const base = svc ? config.serviceLinks[svc]?.replace(/\/$/, '') : undefined;
+    // möglichst genau auf das auslösende Objekt (15.12.2026): Monitor in Uptime Kuma, Host in PatchMon
+    let exact: string | null = null;
+    const mon = /^monitor:(\d{1,9})$/.exec(ev.incidentKey);
+    if (base && source === 'uptime-kuma' && mon) exact = `${base}/dashboard/${mon[1]}`;
+    if (base && source === 'patchmon' && ev.resource) {
+      const h = (await tx.query('SELECT host_id FROM monitor_patch_host WHERE lower(name) = lower($1) LIMIT 1', [ev.resource])).rows[0]?.host_id as string | undefined;
+      if (h && /^[A-Za-z0-9-]{1,64}$/.test(h)) exact = `${base}/hosts/${h}`;
+    }
+    const eventLink = exact || base || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
+    const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
+    const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
+    const number = (
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
+    ).rows[0].number as string;
+    await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
+    return { id, number };
+  }
+  return intake;
+}
+
+export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
+  const intake = alarmIntake(db, config);
+  r.post(
+    '/api/v1/monitoring/:source',
+    async (req) => {
+      const source = String(req.params.source ?? '').replace(/^uptime_kuma$/, 'uptime-kuma').replace(/^cmx_guard$/, 'cmx-guard');
+      const ip = req.ip ?? '-';
+      if (recent(`ip:${ip}`).length >= 20) return new RawResponse(429, { 'Retry-After': '900', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Zu viele Fehlversuche.' }));
+      const token = /^Bearer\s+(\S{20,200})$/i.exec(String(req.raw.headers.authorization ?? ''))?.[1] ?? '';
+      const key = isAlarmSource(source) && token ? (await db.query('SELECT id, source, token_hash FROM alarm_key WHERE source = $1', [source])).rows.find((k) => timingSafeEqual(k.token_hash, sha(token))) : undefined;
+      if (!key) {
+        failures.set(`ip:${ip}`, [...recent(`ip:${ip}`), Date.now()]);
+        return new RawResponse(401, { 'WWW-Authenticate': 'Bearer', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Alarm-Schlüssel ungültig.' }));
+      }
+      await db.query("UPDATE alarm_key SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [key.id]);
+      const body = await req.body();
+      // Bereich Monitoring: Stand aller PatchMon-Hosts (kein Alarmereignis)
+      if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-hosts') return storePatchHosts(db, body);
+      const items = Array.isArray(body) ? body : [body];
+      if (Array.isArray(body) && (source !== 'crowdsec' || body.length > 100)) throw new ApiError('validation', 'Ein Alarmstapel ist nur für CrowdSec (höchstens 100) zulässig.');
+      const results = [];
+      for (const item of items) results.push(await intake(source as AlarmSource, item, req.keys));
+      return Array.isArray(body) ? { schema: 1, accepted: true, items: results } : results[0];
+    },
+    { public: true, noCsrf: true },
+  );
+
   /* ------------------------------------------------------------------ Verwaltung (nur Administration) */
   r.get('/api/v1/alarms/settings', async (req) => {
     requirePerm(actorOf(req), 'settings.manage');
@@ -319,28 +351,4 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
         .map((d) => ({ at: new Date(d.created_at).toISOString(), kind: d.kind, channel: d.channel, recipient: d.recipient, state: d.state === 'sending' ? 'unknown' : d.state, error: d.error })),
     }));
   });
-
-  async function newTicket(tx: Tx, ev: ReturnType<typeof normalizeAlarm>, source: AlarmSource) {
-    const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
-    const id = randomUUID();
-    // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
-    const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
-    const base = svc ? config.serviceLinks[svc]?.replace(/\/$/, '') : undefined;
-    // möglichst genau auf das auslösende Objekt (15.12.2026): Monitor in Uptime Kuma, Host in PatchMon
-    let exact: string | null = null;
-    const mon = /^monitor:(\d{1,9})$/.exec(ev.incidentKey);
-    if (base && source === 'uptime-kuma' && mon) exact = `${base}/dashboard/${mon[1]}`;
-    if (base && source === 'patchmon' && ev.resource) {
-      const h = (await tx.query('SELECT host_id FROM monitor_patch_host WHERE lower(name) = lower($1) LIMIT 1', [ev.resource])).rows[0]?.host_id as string | undefined;
-      if (h && /^[A-Za-z0-9-]{1,64}$/.test(h)) exact = `${base}/hosts/${h}`;
-    }
-    const eventLink = exact || base || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
-    const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
-    const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
-    const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
-    ).rows[0].number as string;
-    await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
-    return { id, number };
-  }
 }

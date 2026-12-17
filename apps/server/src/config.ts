@@ -74,6 +74,8 @@ export interface ServerConfig {
    * /data/update; nur der Unterordner inbox ist beschreibbar). null = Updates nur auf der Kommandozeile.
    */
   updateDir?: string | null;
+  /** Reparatur-Dienst des eigenen Servers (deploy/host-security/cmx-hostsec.sh): Auftrag in inbox, Zustand in runs/ (17.12.2026) */
+  hostsecDir?: string | null;
 }
 
 export interface ListmonkConfig {
@@ -365,6 +367,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     updateDir: e.CMX_UPDATE_DIR?.trim() || null,
+    hostsecDir: e.CMX_HOSTSEC_DIR?.trim() || null,
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,

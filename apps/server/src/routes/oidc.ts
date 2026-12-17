@@ -1,7 +1,7 @@
 import { ApiError } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppDeps } from '../app';
-import { assignInstallRecords, ensureRootCredential } from '../platform/install-owner';
+import { assignInstallRecords, ensureDoctorSnippet, ensureRootCredential } from '../platform/install-owner';
 import { importInstallNotes } from '../platform/install-notes';
 import { loadMailProvision, provisionMailbox } from '../mail/provision';
 import { audit } from '../audit';
@@ -117,7 +117,9 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
       void assignInstallRecords(db, result.userId)
         .then((n) => n && log(`[install] ${n} Einträge der Installation zugeordnet`))
         .then(() => ensureRootCredential(db, config.instanceKey, result.userId))
-        .then((made) => made && log('[install] Zugangsdaten „root (Notzugang)“ angelegt'), (e) => log(`[install] Zuordnung fehlgeschlagen: ${(e as Error).message}`));
+        .then((made) => made && log('[install] Zugangsdaten „root (Notzugang)“ angelegt'))
+        .then(() => ensureDoctorSnippet(db))
+        .then((made) => made && log('[install] Snippet „CMX One Doctor“ am eigenen Server angelegt'), (e) => log(`[install] Zuordnung fehlgeschlagen: ${(e as Error).message}`));
     if (role === 'admin') void importInstallNotes(db, config, result.userId).then((n) => n && log(`[install] ${n} Zugänge in den Tresor übernommen`), (e) => log(`[install] Tresor-Import fehlgeschlagen: ${(e as Error).message}`));
     return new RawResponse(302, { Location: st.return_to, 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);
   }, { public: true });

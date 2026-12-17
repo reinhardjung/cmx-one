@@ -253,6 +253,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       savePolicy: (id, policy, expectedVersion) => call('PUT', `/instances/${encodeURIComponent(id)}/security/policy`, { policy, expectedVersion }),
       previewPolicy: (id) => call('POST', `/instances/${encodeURIComponent(id)}/security/preview`),
       applyPolicy: (id, intentHash, requestKey) => call('POST', `/instances/${encodeURIComponent(id)}/security/apply`, { intentHash, requestKey }),
+      actions: (id) => call('GET', `/servers/${encodeURIComponent(id)}/host-actions`),
+      runAction: (id, action) => call('POST', `/servers/${encodeURIComponent(id)}/host-actions`, { action }),
     },
     platform: {
       overview: () => call('GET', '/platform'),

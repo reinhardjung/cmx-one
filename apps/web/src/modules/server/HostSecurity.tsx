@@ -5,6 +5,10 @@
  */
 import {
   COMPONENT_STATE_TEXT,
+  HOST_ACTION_STATE_TEXT,
+  HOST_ACTIONS,
+  type HostActionKind,
+  type HostActionRun,
   GEO_MODE_TEXT,
   hostIssues,
   parseCountries,
@@ -108,8 +112,34 @@ function JobList({ jobs, onCancel }: { jobs: ServerJob[]; onCancel?: (j: ServerJ
   );
 }
 
-/** Server-Editor: Sicherheitsstatus, Host-Reparatur, Aufträge */
-export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty: boolean }) {
+const RUN_TONE: Record<HostActionRun['state'], Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning' };
+
+/** Rückfrage vor einer Reparatur auf dem eigenen Server (Wirkung in einem Satz) */
+function ActionConfirm({ action, busy, onClose, onConfirm }: { action: HostActionKind | null; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog
+      open={!!action}
+      onClose={onClose}
+      title={action ? HOST_ACTIONS[action].label : ''}
+      testId="host-action-confirm"
+      footer={
+        <>
+          <Button variant="ghost" onPress={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" isPending={busy} onPress={onConfirm} data-testid="host-action-run">
+            Ausführen
+          </Button>
+        </>
+      }
+    >
+      {action ? <p className="text-sm">{HOST_ACTIONS[action].confirm} Das Ergebnis kommt als Notiz an den Server.</p> : null}
+    </Dialog>
+  );
+}
+
+/** Server-Editor: Sicherheitsstatus, Reparaturen (eigener Server), Host-Reparatur, Aufträge */
+export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: string; dirty: boolean; onChanged?: () => void }) {
   const { api } = useApp();
   const fmt = useFormat();
   const admin = useAdmin('servers.write');
@@ -120,12 +150,37 @@ export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty:
   const containers = useLoad(() => api.hostSecurity.containers(serverId), [api, serverId, tick]);
   const [intent, setIntent] = useState<(HostIntent & { containerId: string; key: string }) | null>(null);
   const [busy, setBusy] = useState(false);
-  const open = (jobs.value ?? []).some((j) => j.state === 'queued' || j.state === 'running');
+  const repairs = useLoad(() => api.hostSecurity.actions(serverId), [api, serverId, tick]);
+  const [confirm, setConfirm] = useState<HostActionKind | null>(null);
+  const runningRepair = (repairs.value?.runs ?? []).some((r) => r.state === 'queued' || r.state === 'running');
+  const open = (jobs.value ?? []).some((j) => j.state === 'queued' || j.state === 'running') || runningRepair;
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(reload, 2500);
     return () => clearTimeout(t);
   }, [open, tick]);
+  // fertige Reparatur: Notizen im Editor neu laden
+  const [wasRunning, setWasRunning] = useState(false);
+  useEffect(() => {
+    if (wasRunning && !runningRepair) onChanged?.();
+    setWasRunning(runningRepair);
+  }, [runningRepair]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canRepair = admin && !!repairs.value?.available;
+  const runAction = async () => {
+    if (!confirm) return;
+    const a = confirm;
+    setBusy(true);
+    try {
+      await api.hostSecurity.runAction(serverId, a);
+      notify.success(`${HOST_ACTIONS[a].label}: gestartet`, 'Das Ergebnis erscheint gleich als Notiz am Server.');
+      setConfirm(null);
+      reload();
+    } catch (e) {
+      notify.error('Nicht möglich', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     try {
@@ -139,7 +194,7 @@ export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty:
     }
   };
   const h = st.value;
-  const issues = h?.checkedAt ? hostIssues(h) : [];
+  const issues = h?.checkedAt ? hostIssues(h, !!h.own) : [];
   return (
     <SectionCard
       title="Sicherheit"
@@ -189,9 +244,15 @@ export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty:
             {issues.length ? (
               <ul className="space-y-1" data-testid="host-issues">
                 {issues.map((i) => (
-                  <li key={i.text} className="flex items-start gap-2">
+                  <li key={i.key} className="flex items-start gap-2" data-testid={`host-issue-${i.key}`}>
                     <AlertTriangle size={14} className={`mt-0.5 shrink-0 ${i.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'}`} aria-hidden />
-                    {i.text}
+                    <span className="flex-1">{i.text}</span>
+                    {/* Reparatur per Knopf (nur eigener CMX-Server mit Reparatur-Dienst, 17.12.2026) */}
+                    {i.fix && canRepair ? (
+                      <Button size="sm" variant="ghost" className="-my-1" isDisabled={dirty || busy || runningRepair} onPress={() => setConfirm(i.fix!)} data-testid={`host-fix-${i.fix}`}>
+                        {HOST_ACTIONS[i.fix].label}
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -232,6 +293,35 @@ export function HostSecurityCard({ serverId, dirty }: { serverId: string; dirty:
             ) : null}
           </>
         )}
+        {repairs.value && (repairs.value.available || repairs.value.reason || repairs.value.runs.length) ? (
+          <div className="border-t border-[var(--border)] pt-3" data-testid="host-repairs">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="font-semibold">Reparaturen</span>
+              {canRepair ? (
+                <Button size="sm" variant="ghost" isDisabled={dirty || busy || runningRepair} onPress={() => setConfirm('doctor')} data-testid="host-fix-doctor">
+                  {HOST_ACTIONS.doctor.label}
+                </Button>
+              ) : null}
+            </div>
+            {repairs.value.reason ? <p className="text-[var(--muted)]">{repairs.value.reason}</p> : null}
+            {repairs.value.runs.length ? (
+              <ul className="divide-y divide-[var(--separator)]" data-testid="host-repair-runs">
+                {repairs.value.runs.slice(0, 5).map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                    <span className="font-medium">{r.label}</span>
+                    <StatusChip tone={RUN_TONE[r.state]}>{HOST_ACTION_STATE_TEXT[r.state]}</StatusChip>
+                    <span className="text-xs text-[var(--muted)]">
+                      {fmt.dateTime(r.requestedAt)} · {r.actorName}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : canRepair ? (
+              <p className="text-[var(--muted)]">Noch keine Reparaturen. Ergebnisse stehen als Notiz am Server.</p>
+            ) : null}
+          </div>
+        ) : null}
+        <ActionConfirm action={confirm} busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void runAction()} />
         <div className="border-t border-[var(--border)] pt-3">
           <div className="mb-2 flex items-center gap-2">
             <span className="font-semibold">Host-Reparatur</span>

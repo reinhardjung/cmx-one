@@ -10,6 +10,9 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import { syncServer } from '../routes/terminal';
 import { withTermix } from '../termix/client';
 import { parseContainers, parseHostSecurity } from './parse';
+import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
+import { evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
+import type { HostSecurity } from '@cmx/contracts';
 
 const PLUGIN = '/plugin-api/cmx-one';
 const LEASE_SECONDS = 300;
@@ -131,10 +134,18 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
     if (job.action === 'security_status') await statusError(db, job.server_id, text);
     return true;
   }
+  let alarm: { prev: HostSecurity | null; cur: HostSecurity } | null = null;
   try {
     await withTx(db, async (tx) => {
       if (job.action === 'security_status') {
         const h = parseHostSecurity(r.stdout);
+        // eigener Server: Caddy (mit Coraza und GeoIP) läuft im Container von CMX One – Stand vom Reparatur-Dienst
+        if ((await ownServerId(tx)) === job.server_id) {
+          const own = await ownCaddyStatus(config);
+          if (own && h.caddy === 'not_installed') Object.assign(h, own);
+        }
+        const prev = rowToStatus((await tx.query('SELECT * FROM host_security WHERE server_id = $1', [job.server_id])).rows[0]);
+        alarm = { prev, cur: { ...h, checkedAt: new Date().toISOString(), geoDbAt: null, error: null, effectiveness: 'unverified' } };
         await tx.query(
           `INSERT INTO host_security (server_id, checked_at, caddy, coraza, geoip, cmx_layout, crowdsec, crowdsec_bouncers, wazuh, wazuh_connection, wazuh_fim, firewall, ssh_password_auth, ssh_root_login, security_updates, reboot_required, sudo, geo_db_at, error, error_at)
            VALUES ($1, now(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NULL, NULL)
@@ -168,9 +179,13 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
       if (job.action === 'container_start') await enqueueServerJob(tx, job.server_id, 'containers');
     });
   } catch (e) {
+    alarm = null;
     await finish(db, job.id, 'failed', { output, error: (e as Error).message });
     if (job.action === 'security_status') await statusError(db, job.server_id, (e as Error).message);
   }
+  // Alarmregeln S1/S2: Probleme als System-Ticket, behobene entstören
+  const a = alarm as { prev: HostSecurity | null; cur: HostSecurity } | null;
+  if (a) await evaluateHostAlarms(db, config, job.server_id, a.prev, a.cur).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
   log(`[host] ${job.action} ${job.server_id}: erledigt`);
   return true;
 }
@@ -178,9 +193,18 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
 export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: string) => void): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
+  let lastWatch = 0;
   const loop = async () => {
     try {
       for (let i = 0; i < 20 && !stopped && (await serverJobTick(db, config, log)); i++);
+      // Reparaturen auf dem eigenen Server (Zustand aus dem Ordner des Dienstes)
+      await hostActionTick(db, config);
+      // stündlicher Sicherheitsstatus aller Server mit CMX-Zugang (alle 5 Minuten fällige einreihen)
+      if (Date.now() - lastWatch > 5 * 60_000) {
+        lastWatch = Date.now();
+        const n = await hostWatchTick(db, config);
+        if (n) log(`[host] Sicherheitsstatus für ${n} Server eingereiht`);
+      }
     } catch (e) {
       log(`[host] Fehler: ${(e as Error).message}`);
     }

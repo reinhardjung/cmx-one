@@ -6,3 +6,7 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    volumes:
+      # Zugriffsprotokoll für CrowdSec auf dem Host (deploy/host-security/cmx-hostsec.sh) und GeoIP-Datenbank des Hosts
+      - /var/log/cmx-caddy:/var/log/caddy
+      - /etc/caddy/cmx/geoip:/etc/caddy/geoip:ro

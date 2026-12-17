@@ -67,9 +67,10 @@ ENV NODE_ENV=production TZ=Europe/Zurich
 ENTRYPOINT []
 CMD ["node", "dist/backup-worker.js"]
 
-# Caddy mit Modul replace-response (eigenes CSS in Beszel, services/beszel/site.caddy)
+# Caddy mit Modulen: replace-response (eigenes CSS in Beszel, services/beszel/site.caddy), Coraza mit OWASP CRS
+# (Web-Firewall) und MaxMind-Geolocation (GeoIP, Datenbank vom Host) – Sicherheit des eigenen Servers (17.12.2026)
 FROM caddy:2-builder AS caddy
-RUN xcaddy build --with github.com/caddyserver/replace-response
+RUN xcaddy build --with github.com/caddyserver/replace-response --with github.com/corazawaf/coraza-caddy/v2 --with github.com/porech/caddy-maxmind-geolocation
 
 FROM ${CADDY_IMAGE} AS web
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy

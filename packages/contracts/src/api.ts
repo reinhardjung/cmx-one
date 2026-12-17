@@ -85,7 +85,7 @@ import type {
   Folder,
 } from './domain';
 import type { Session } from './identity';
-import type { HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
+import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
@@ -310,6 +310,9 @@ export interface CmxApi {
     savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
     previewPolicy(instanceId: Id): Promise<HostIntent>;
     applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
+    /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026) */
+    actions(serverId: Id): Promise<HostActions>;
+    runAction(serverId: Id, action: HostActionKind): Promise<HostActionRun>;
   };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
   platform: {

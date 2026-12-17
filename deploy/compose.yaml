@@ -31,11 +31,15 @@ services:
       CMX_INSTANCE_KEY_FILE: /run/secrets/instance_key
       # System → Updates: Zustand und Protokoll nur lesbar, Auftrag nur in inbox (deploy/cmx.sh update-run)
       CMX_UPDATE_DIR: /data/update
+      # Reparaturen auf dem eigenen Server (Server → Sicherheit): Zustand nur lesbar, Auftrag nur in inbox
+      CMX_HOSTSEC_DIR: /data/hostsec
     secrets: [database_url, oidc_client_secret, instance_key]
     volumes:
       - storage:/data/storage
       - ./update:/data/update:ro
       - ./update/inbox:/data/update/inbox
+      - ./hostsec:/data/hostsec:ro
+      - ./hostsec/inbox:/data/hostsec/inbox
     depends_on:
       db: { condition: service_healthy }
     networks: [internal]

@@ -62,6 +62,7 @@ import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { NoteTicketButton } from '../shared/NotesCard';
 import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { EditorActions } from '../shared/EditorActions';
@@ -693,7 +694,7 @@ export function ContactEditor({ id }: { id: string }) {
               {d.notes.map((n) => {
                 const up = (patch: Partial<Note>) => set({ notes: d.notes.map((x) => (x.id === n.id ? { ...x, ...patch } : x)) });
                 return (
-                  <SubCard key={n.id} title="Notiz" icon={NotebookPen} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
+                  <SubCard key={n.id} title="Notiz" icon={NotebookPen} trailing={<NoteTicketButton note={n} origin={`Kontakt „${title}“`} contactId={ed.record?.id ?? null} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
                       <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />

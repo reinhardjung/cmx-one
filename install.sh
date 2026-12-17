@@ -629,6 +629,9 @@ spin "Secrets erzeugen (deploy/secrets/)" ./cmx.sh init
 step "Starten"
 spin "Pocket ID einrichten" ./cmx.sh pocket-setup
 spin "Container laden und starten" ./cmx.sh up
+# Sicherheit des eigenen Servers (17.12.2026): CrowdSec mit Firewall-Sperre (SSH und Web) und Leserechte für den
+# Sicherheitsstatus in CMX One; Fehlendes lässt sich später in CMX One unter Server → Sicherheit nachholen
+spin "Sicherheit: CrowdSec mit Firewall-Sperre, Leserechte für CMX" bash ./host-security/cmx-hostsec.sh install-security
 
 cat > /etc/cron.d/cmx-one <<CRON
 # Tägliche Sicherung von CMX One (deploy/cmx.sh backup, aufbewahrt nach CMX_BACKUP_KEEP_DAYS)

@@ -432,10 +432,11 @@ export function hostScript(p) {
         // nur eine gültige MaxMind-DB zählt (Metadaten-Kennung am Dateiende)
         sec('geodb'), 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" && stat -c %Y "$db" 2>/dev/null',
         sec('coraza_events'), 'for f in /var/log/caddy/cmx-coraza-*.log; do [ -r "$f" ] || continue; d=${f##*/cmx-coraza-}; d=${d%.log}; tail -n 100 "$f" | while IFS= read -r l; do printf \'%s\\t%s\\n\' "$d" "$l"; done; done | tail -c 262144',
-        sec('crowdsec_active'), 'systemctl is-active crowdsec 2>/dev/null || (command -v cscli >/dev/null 2>&1 && echo installed)',
+        // „systemctl is-active“ meldet bei fehlender Unit ebenfalls „inactive“ – erst prüfen, ob es die Unit gibt
+        sec('crowdsec_active'), 'if systemctl cat crowdsec.service >/dev/null 2>&1; then systemctl is-active crowdsec 2>/dev/null; elif command -v cscli >/dev/null 2>&1; then echo installed; fi',
         sec('crowdsec_decisions'), 'command -v cscli >/dev/null 2>&1 && { S cscli decisions list -o json || echo NOPERM; }',
         sec('crowdsec_bouncers'), 'command -v cscli >/dev/null 2>&1 && { S cscli bouncers list -o json || echo NOPERM; }',
-        sec('wazuh_active'), 'systemctl is-active wazuh-agent 2>/dev/null || ([ -d /var/ossec ] && echo installed)',
+        sec('wazuh_active'), 'if systemctl cat wazuh-agent.service >/dev/null 2>&1; then systemctl is-active wazuh-agent 2>/dev/null; elif [ -d /var/ossec ]; then echo installed; fi',
         // nur „sudo -n cat <Datei>“ – eng begrenzte Sudoers-Regel genügt (deploy/host-security)
         sec('wazuh_state'), '[ -d /var/ossec ] && { o=$(S cat /var/ossec/var/run/wazuh-agentd.state) && printf %s "$o" | grep -E "^status=" || echo NOPERM; }',
         sec('wazuh_fim'), "[ -d /var/ossec ] && { o=$(S cat /var/ossec/etc/ossec.conf) && printf %s \"$o\" | sed -n '/<syscheck>/,/<\\/syscheck>/p' | grep -m1 -E '<disabled>' || echo NOPERM; }",

@@ -63,3 +63,24 @@ export async function ensureRootCredential(db: Db, instanceKey: Buffer | null | 
     return true;
   });
 }
+
+export const DOCTOR_SNIPPET_NAME = 'CMX One Doctor';
+/** Inhalt des Snippets „CMX One Doctor“: Installation prüfen, ändert nichts (Pfad wie install.sh, CMX_DIR) */
+export const doctorSnippetContent = (dir = process.env.CMX_INSTALL_DIR || '/opt/cmx-one') =>
+  `# CMX One prüfen: DNS, HTTPS, Container und Dienste – ändert nichts.\n# Die Ausgabe am besten als Notiz am Server ablegen oder an den Support schicken.\ncd ${dir}/deploy && sudo ./cmx.sh doctor\n`;
+
+/**
+ * Snippet „CMX One Doctor“ (17.12.2026): Bash-Snippet für den eigenen Server, ihm zugeordnet. Wird nur einmal angelegt –
+ * auch nach dem Löschen nicht wieder (Merkmal: Snippet am eigenen Server ohne Ersteller mit diesem Namen).
+ */
+export async function ensureDoctorSnippet(db: Db): Promise<boolean> {
+  const r = await db.query(
+    `INSERT INTO snippet (id, name, scope, server_id, content)
+     SELECT $1, $2, 'server', s.id, $3 FROM server s
+     WHERE s.notes = $4 AND s.created_by IS NULL AND s.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM snippet x WHERE x.server_id = s.id AND x.created_by IS NULL AND x.name = $2)
+     ORDER BY s.created_at LIMIT 1`,
+    [randomUUID(), DOCTOR_SNIPPET_NAME, doctorSnippetContent(), OWN_SERVER_NOTE],
+  );
+  return (r.rowCount ?? 0) > 0;
+}

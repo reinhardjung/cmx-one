@@ -288,6 +288,24 @@ MaxMind-Geolocation, `import /etc/caddy/cmx/<domain>.caddy` je Site, `sh setup-h
 Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je Instanz im Instanz-Editor unter
 „WAF und GeoBlocking“ speichern und „Auf Server anwenden“.
 
+### Sicherheit des eigenen CMX-Servers (17.12.2026)
+
+- **Installer:** `install.sh` richtet nach dem Start CrowdSec mit Firewall-Sperre ein (Regeln Linux, SSH und Caddy;
+  Sperren in `INPUT` und `DOCKER-USER`, weil Docker-Ports die Firewall umgehen) und die Leserechte für den
+  Sicherheitsstatus (`host-security/setup-host.sh` für den SSH-Benutzer: CMX-Layout, sudo nur lesend, GeoIP-Datenbank).
+  Der CMX-Caddy (Abbild `web`) enthält Coraza mit OWASP CRS (vorerst nur erkennen, nichts sperren; Anfrage-Inhalte werden
+  nicht gelesen) und MaxMind-Geolocation; im TLS-Betrieb schreibt er sein Zugriffsprotokoll nach `/var/log/cmx-caddy`
+  (für CrowdSec).
+- **Reparatur-Dienst** (`host-security/cmx-hostsec.sh`, wie der Update-Dienst): CMX One legt nur einen Auftrag in
+  `deploy/hostsec/inbox/request` ab; `cmx-hostsec.path` startet das Skript als root, es kennt nur feste Aktionen
+  (CrowdSec installieren/starten, Firewall einschalten, Wazuh-Agent starten, Fehlendes einrichten, Neustart, Doctor) und
+  schreibt Zustand und Ausgabe nach `deploy/hostsec/runs/`. Das Ergebnis legt CMX als Notiz am Server ab. Alle 15 Minuten
+  hält `cmx-hostsec-status.timer` den Stand des CMX-Caddy (Container) fest. Der Dienst richtet sich bei `up` und nach
+  jedem `update` selbst ein (Release-Betrieb, Linux mit systemd); von Hand: `sudo bash host-security/cmx-hostsec.sh install-service`.
+- **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
+  meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
+  Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

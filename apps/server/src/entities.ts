@@ -1202,6 +1202,8 @@ export const servers: EntityDef<Server, ServerInput> = {
   module: 'servers',
   table: 'server',
   cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
+  // Notizen-Kachel (17.12.2026) wie bei Kontakten; Betreff aus derselben Nachschlagetabelle
+  children: [{ f: 'noteEntries', table: 'note', fk: 'owner_id', fixed: { owner_type: 'server' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] }],
   sets: [
     { f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' },
     { f: 'tags', table: 'server_tag', fk: 'server_id', vc: 'tag', t: 'text', position: 'position' },

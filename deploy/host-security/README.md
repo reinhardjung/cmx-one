@@ -45,6 +45,10 @@ sh setup-host.sh deploy --docker   # mit Host-Reparatur (Docker-Gruppe = faktisc
 
 ## 3. Optional
 
+Auf dem eigenen CMX-Server richtet `install.sh` CrowdSec und die Leserechte selbst ein, Reparaturen laufen dort über
+den Reparatur-Dienst [`cmx-hostsec.sh`](cmx-hostsec.sh) (siehe deploy/README.md, „Sicherheit des eigenen CMX-Servers“).
+Auf anderen Servern:
+
 - CrowdSec mit Bouncer (z. B. Firewall-Bouncer), Wazuh-Agent – CMX zeigt Zustand, Verbindung und Dateiintegrität.
 - Host-Reparatur startet nur gestoppte Container nach Freigabe in CMX innerhalb von 5 Minuten und nur, wenn Container-
   und Abbild-ID unverändert sind.

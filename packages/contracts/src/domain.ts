@@ -965,8 +965,10 @@ export interface Server extends RecordMeta {
   /** Original 1.17.39: Provider und Tags */
   provider: string;
   tags: string[];
+  /** Notizen-Kachel (17.12.2026) wie bei Kontakten; Aktionen am Server legt CMX hier automatisch ab */
+  noteEntries: Note[];
 }
-export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags'>;
+export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags' | 'noteEntries'>;
 
 export interface Instance extends RecordMeta {
   name: string;

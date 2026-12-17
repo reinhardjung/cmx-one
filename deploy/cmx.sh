@@ -101,9 +101,25 @@ UNIT
     || echo "WARNUNG: Update-Dienst (cmx-update.path) nicht eingerichtet – Updates nur auf der Kommandozeile." >&2
 }
 
+# Reparatur-Dienst des eigenen Servers (17.12.2026, deploy/host-security/cmx-hostsec.sh): wie update/ gehört hostsec/
+# root und ist für die App nur lesbar; nur hostsec/inbox gehört UID 1000 (App) – dort legt CMX One Aufträge ab.
+hostsec_dirs() {
+  mkdir -p hostsec/inbox hostsec/runs
+  if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then
+    chown root:root hostsec hostsec/runs; chmod 755 hostsec hostsec/runs
+    chown 1000:1000 hostsec/inbox; chmod 700 hostsec/inbox
+  fi
+}
+hostsec_service() {
+  release_mode || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
+  bash host-security/cmx-hostsec.sh install-service || true
+}
+
 compose() {
   own_secrets
   update_dirs
+  hostsec_dirs
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
   # im Release-Betrieb immer genau die Version aus deploy/.env (auch nach exec aus update/_finish-update)
   if release_mode; then export CMX_TAG="$(version)"; else export CMX_TAG="${CMX_TAG:-$(version)}"; fi
@@ -177,7 +193,7 @@ fetch_deploy() {
     src="$(find "$tmp" -mindepth 1 -maxdepth 3 -type d -name deploy | head -1)"
     [[ -n "$src" && -f "$src/cmx.sh" ]] || { rm -rf "$tmp"; echo "Archiv für $tag unvollständig." >&2; return 1; }
     # .env, secrets, backups und update gehören der Installation und werden nie überschrieben
-    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups --exclude=./update -cf - .) | tar -xf - -C . \
+    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups --exclude=./update --exclude=./hostsec -cf - .) | tar -xf - -C . \
       || { rm -rf "$tmp"; return 1; }
     # Skripte immer ausführbar machen (Archiv-Rechte sind nicht verlässlich)
     find . -path ./secrets -prune -o -path ./backups -prune -o -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || true
@@ -301,6 +317,7 @@ case "${1:-}" in
       "$0" pull-images || true
       CMX_TAG="$(version)" compose up -d --no-build
       update_service
+      hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
     else
       CMX_TAG="$(version)" compose up -d --build
@@ -445,6 +462,7 @@ case "${1:-}" in
       compose ps
       [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
       update_service
+      hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else

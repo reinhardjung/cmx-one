@@ -80,26 +80,97 @@ export interface HostSecurity {
   error: string | null;
   /** wie Altversion: ein aktiver Dienst allein belegt keine Blockierung */
   effectiveness: 'unverified';
+  /** eigener CMX-Server dieser Installation (dort gehören Caddy, Coraza, GeoIP, CrowdSec zur Installation) */
+  own?: boolean;
+}
+
+/**
+ * Reparaturen auf dem eigenen CMX-Server (17.12.2026): ausgeführt vom Reparatur-Dienst des Servers (systemd
+ * cmx-hostsec.path → deploy/host-security/cmx-hostsec.sh, als root) – derselbe Weg wie System → Updates. CMX legt nur
+ * den Auftrag ab; nur diese festen Aktionen sind möglich. Ergebnis und Ausgabe kommen als Notiz an den Server.
+ */
+export type HostActionKind = 'crowdsec_install' | 'crowdsec_start' | 'firewall_enable' | 'wazuh_start' | 'prepare' | 'reboot' | 'doctor';
+export const HOST_ACTIONS: Record<HostActionKind, { label: string; confirm: string }> = {
+  crowdsec_install: { label: 'CrowdSec installieren', confirm: 'Installiert CrowdSec mit Firewall-Sperre (SSH und Web) und startet es. Dauert etwa 2 Minuten.' },
+  crowdsec_start: { label: 'CrowdSec starten', confirm: 'Startet CrowdSec und die Firewall-Sperre neu und richtet den Autostart ein.' },
+  firewall_enable: { label: 'Firewall einschalten', confirm: 'Schaltet die Firewall mit den Regeln der Installation ein (SSH, Web, Fernwartung).' },
+  wazuh_start: { label: 'Wazuh-Agent starten', confirm: 'Startet den Wazuh-Agent neu und richtet den Autostart ein.' },
+  prepare: { label: 'Fehlendes einrichten', confirm: 'Richtet Leserechte für den Sicherheitsstatus, das CMX-Layout und die GeoIP-Datenbank ein.' },
+  reboot: { label: 'Server neu starten', confirm: 'Startet den Server in einer Minute neu. CMX One ist dann einige Minuten nicht erreichbar.' },
+  doctor: { label: 'Doctor ausführen', confirm: 'Prüft die Installation (DNS, HTTPS, Container, Dienste) und ändert nichts. Die Ausgabe kommt als Notiz an den Server.' },
+};
+export const isHostAction = (s: unknown): s is HostActionKind => typeof s === 'string' && s in HOST_ACTIONS;
+export type HostActionState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result';
+export const HOST_ACTION_STATE_TEXT: Record<HostActionState, string> = { queued: 'Wartet', running: 'Läuft', succeeded: 'Erledigt', failed: 'Fehlgeschlagen', unknown_result: 'Ergebnis unklar' };
+export interface HostActionRun {
+  id: Id;
+  action: HostActionKind;
+  label: string;
+  state: HostActionState;
+  requestedAt: IsoDateTime;
+  finishedAt: IsoDateTime | null;
+  actorName: string;
+  output: string;
+}
+export interface HostActions {
+  /** Reparaturen sind nur auf dem eigenen CMX-Server mit eingerichtetem Reparatur-Dienst möglich */
+  available: boolean;
+  /** Grund, wenn nicht verfügbar (leer beim fremden Server) */
+  reason: string | null;
+  runs: HostActionRun[];
 }
 
 export interface HostIssue {
+  /** stabile Kennung (auch für den Alarm je Server) */
+  key: string;
   tone: 'danger' | 'warning';
   text: string;
+  /** passende Reparatur (nur auf dem eigenen CMX-Server ausführbar) */
+  fix?: HostActionKind;
 }
 
-/** Handlungsbedarf aus dem gelesenen Stand (keine Wirksamkeitsaussage) */
-export function hostIssues(h: HostSecurity): HostIssue[] {
+/**
+ * Handlungsbedarf aus dem gelesenen Stand (keine Wirksamkeitsaussage). `own` = eigener CMX-Server: dort gehören Caddy,
+ * Coraza, GeoIP, CrowdSec und Firewall zur Installation, ihr Fehlen ist ein Problem.
+ */
+export function hostIssues(h: HostSecurity, own = false): HostIssue[] {
   const out: HostIssue[] = [];
-  if (h.sshPasswordAuth === 'yes') out.push({ tone: 'warning', text: 'SSH-Anmeldung mit Passwort erlaubt' });
-  if (h.sshRootLogin === 'yes') out.push({ tone: 'warning', text: 'SSH-Anmeldung als root erlaubt' });
-  if (h.securityUpdates) out.push({ tone: h.securityUpdates >= 10 ? 'danger' : 'warning', text: `${h.securityUpdates} Sicherheitsupdates ausstehend` });
-  if (h.rebootRequired) out.push({ tone: 'warning', text: 'Neustart nach Updates erforderlich' });
-  if (h.crowdsec !== 'active' && h.crowdsec !== 'unknown') out.push({ tone: 'warning', text: 'CrowdSec läuft nicht' });
-  if (h.wazuh === 'active' && h.wazuhConnection !== 'connected') out.push({ tone: 'warning', text: 'Wazuh-Agent nicht mit dem Manager verbunden' });
-  if (h.firewall === 'inactive') out.push({ tone: 'warning', text: 'Keine aktive Firewall erkannt' });
-  if (h.domains.some((d) => !d.imported)) out.push({ tone: 'warning', text: 'WAF-Konfiguration einer Domain ist in Caddy nicht eingebunden' });
+  if (h.sshPasswordAuth === 'yes') out.push({ key: 'ssh_password', tone: 'warning', text: 'SSH-Anmeldung mit Passwort erlaubt' });
+  if (h.sshRootLogin === 'yes') out.push({ key: 'ssh_root', tone: 'warning', text: 'SSH-Anmeldung als root erlaubt' });
+  if (h.securityUpdates) out.push({ key: 'updates', tone: h.securityUpdates >= 10 ? 'danger' : 'warning', text: `${h.securityUpdates} Sicherheitsupdates ausstehend` });
+  if (h.rebootRequired) out.push({ key: 'reboot', tone: 'warning', text: 'Neustart nach Updates erforderlich', fix: 'reboot' });
+  if (h.crowdsec === 'not_installed') out.push({ key: 'crowdsec', tone: 'warning', text: 'CrowdSec ist nicht installiert', fix: 'crowdsec_install' });
+  else if (h.crowdsec !== 'active' && h.crowdsec !== 'unknown') out.push({ key: 'crowdsec', tone: 'warning', text: 'CrowdSec läuft nicht', fix: 'crowdsec_start' });
+  if (h.wazuh === 'installed' || h.wazuh === 'inactive') out.push({ key: 'wazuh', tone: 'warning', text: 'Wazuh-Agent läuft nicht', fix: 'wazuh_start' });
+  if (h.wazuh === 'active' && h.wazuhConnection !== 'connected') out.push({ key: 'wazuh_connection', tone: 'warning', text: 'Wazuh-Agent nicht mit dem Manager verbunden', fix: 'wazuh_start' });
+  if (h.firewall === 'inactive') out.push({ key: 'firewall', tone: 'danger', text: 'Keine aktive Firewall erkannt', fix: 'firewall_enable' });
+  if (own) {
+    if (h.caddy !== 'active' && h.caddy !== 'unknown') out.push({ key: 'caddy', tone: 'danger', text: 'Caddy (Webserver von CMX One) läuft nicht' });
+    if (h.coraza === 'not_installed') out.push({ key: 'coraza', tone: 'warning', text: 'Web-Firewall (Coraza) fehlt – kommt mit dem nächsten Update von CMX One' });
+    if (h.geoip === 'missing') out.push({ key: 'geoip', tone: 'warning', text: 'GeoIP-Datenbank fehlt', fix: 'prepare' });
+    if (h.sudo === false || h.firewall === 'no_permission' || h.crowdsec === 'no_permission') out.push({ key: 'permissions', tone: 'warning', text: 'Leserechte für den Sicherheitsstatus fehlen', fix: 'prepare' });
+  }
+  if (h.domains.some((d) => !d.imported)) out.push({ key: 'waf_import', tone: 'warning', text: 'WAF-Konfiguration einer Domain ist in Caddy nicht eingebunden' });
   return out;
 }
+
+/**
+ * Alarm aus dem stündlichen Sicherheitsstatus (Alarmregel S1): diese Punkte werden zum System-Ticket. Eigener Server:
+ * sobald sie auftreten; andere Server: wenn sie neu auftreten (vorher in Ordnung). „Neustart nötig“ nur als Ticket.
+ */
+export const HOST_ALARM_KEYS: Record<string, { severity: 'warning' | 'critical'; email: boolean }> = {
+  crowdsec: { severity: 'warning', email: true },
+  firewall: { severity: 'critical', email: true },
+  wazuh: { severity: 'warning', email: true },
+  wazuh_connection: { severity: 'warning', email: true },
+  ssh_password: { severity: 'warning', email: true },
+  ssh_root: { severity: 'warning', email: true },
+  caddy: { severity: 'critical', email: true },
+  coraza: { severity: 'warning', email: true },
+  geoip: { severity: 'warning', email: true },
+  permissions: { severity: 'warning', email: true },
+  reboot: { severity: 'warning', email: false },
+};
 
 /* ---------------------------------------------------------------------------------- WAF und GeoBlocking */
 export type WafMode = 'off' | 'detection' | 'blocking';

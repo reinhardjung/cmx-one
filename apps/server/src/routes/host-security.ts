@@ -8,6 +8,8 @@ import {
   DEFAULT_SITE_POLICY,
   GEO_MODE_TEXT,
   SERVER_JOB_TEXT,
+  HOST_ACTIONS,
+  isHostAction,
   WAF_MODE_TEXT,
   sitePolicyIssues,
   type HostContainer,
@@ -26,6 +28,7 @@ import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { enqueueServerJob } from '../hostsec/jobs';
+import { hostActions, ownServerId, requestHostAction } from '../hostsec/actions';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -92,6 +95,7 @@ async function hostSecurity(q: Queryable, serverId: string): Promise<HostSecurit
     decisions: decisions.map((d) => ({ value: d.value, scope: d.scope, origin: d.origin, scenario: d.scenario, duration: d.duration })),
     error: h.error ?? null,
     effectiveness: 'unverified',
+    own: (await ownServerId(q)) === serverId,
   };
 }
 
@@ -130,7 +134,7 @@ function describePolicy(domain: string, p: SiteSecurityPolicy): string[] {
 }
 const policyHash = (instanceId: string, version: number, p: SiteSecurityPolicy) => sha(JSON.stringify(['waf_apply', instanceId, version, p]));
 
-export function registerHostSecurityRoutes(r: Router, { db }: AppDeps): void {
+export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------ Sicherheitsstatus je Server */
   r.get('/api/v1/servers/:id/security', async (req) => {
     requirePerm(actorOf(req), 'servers.read');
@@ -168,6 +172,33 @@ export function registerHostSecurityRoutes(r: Router, { db }: AppDeps): void {
     const done = await db.query("UPDATE server_job SET state = 'cancelled', finished_at = now() WHERE id = $1 AND state = 'queued'", [req.params.id]);
     if (!done.rowCount) throw new ApiError('conflict', 'Der Auftrag läuft bereits oder ist abgeschlossen.');
     return jobDto((await db.query(`${JOB_SELECT} WHERE j.id = $1`, [req.params.id])).rows[0]);
+  });
+
+  /* ------------------------------------------------------------ Reparaturen auf dem eigenen Server (17.12.2026) */
+  r.get('/api/v1/servers/:id/host-actions', async (req) => {
+    requirePerm(actorOf(req), 'servers.read');
+    const s = await serverRow(db, req.params.id!);
+    return hostActions(db, config, s.id);
+  });
+
+  r.post('/api/v1/servers/:id/host-actions', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor, 'servers.write');
+    const s = await serverRow(db, req.params.id!);
+    const b = await req.body();
+    const action = isRecord(b) ? b.action : null;
+    if (!isHostAction(action)) throw new ApiError('validation', 'Unbekannte Aktion.');
+    const st = await hostActions(db, config, s.id);
+    if (!st.available) throw new ApiError('validation', st.reason ?? 'Reparaturen sind nur auf dem eigenen CMX-Server möglich.');
+    let id: string;
+    try {
+      id = await requestHostAction(db, config, s.id, action, actor.user.id);
+    } catch (e) {
+      if ((e as { code?: string }).code === 'busy' || (e as { code?: string }).code === '23505') throw new ApiError('conflict', 'Es läuft bereits eine Aktion auf dem Server. Bitte warten, bis sie fertig ist.');
+      throw e;
+    }
+    await audit(db, actor, 'server', s.id, 'update', `${HOST_ACTIONS[action].label} auf dem eigenen Server ausgelöst`);
+    return (await hostActions(db, config, s.id)).runs.find((x) => x.id === id)!;
   });
 
   /* ------------------------------------------------------------ Host-Reparatur */
