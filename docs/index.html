@@ -71,6 +71,11 @@
   <pre><code>curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo CMX_VERSION=X.Y.Z bash</code></pre>
   <p>Der Installer fragt nach Domain und Administrator und richtet Docker, HTTPS, Anmeldung (Pocket ID) und die
   tägliche Sicherung ein.</p>
+  <p>Installation prüfen (DNS, HTTPS, Container, Dienste; ändert nichts):</p>
+  <pre><code>cd /opt/cmx-one &amp;&amp; sudo deploy/cmx.sh doctor</code></pre>
+  <p>Auf eine neue Version aktualisieren (mit Sicherung, bei Fehlern zurück):</p>
+  <pre><code>cd /opt/cmx-one &amp;&amp; sudo deploy/cmx.sh update X.Y.Z</code></pre>
+  <p>Ab Version 1.0.23 geht das Update auch direkt in CMX One unter <b>System → Updates</b>.</p>
 </section>
 
 <section>
