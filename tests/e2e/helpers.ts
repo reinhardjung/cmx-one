@@ -51,6 +51,7 @@ export async function openSelect(el: import('@playwright/test').Locator) {
 export async function selectOption(page: Page, testId: string, label: string) {
   // durchsuchbare Auswahl (Eingabefeld) oder klassische Auswahlliste (Knopf)
   const el = page.getByTestId(testId);
+  await el.first().waitFor(); // mit Backend lädt der Editor langsamer; sonst wird zu früh nach dem Eingabefeld gefragt
   const input = el.getByRole('combobox');
   if (await input.count()) await input.first().click();
   else await el.getByRole('button').first().click();
