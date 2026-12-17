@@ -3825,6 +3825,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return { mode, rows, files: 0, errors: [], skippedTables: [] };
       },
     },
+    /** Vorschau: feste Versionen, Auftrag wird nur vorgemerkt (kein Server) */
+    systemUpdates: {
+      async overview() {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        return mockUpdates();
+      },
+      async start(version: string) {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const o = mockUpdates();
+        if (!o.releases.some((r) => r.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht.`);
+        if (version === o.installed) throw new ApiError('conflict', `Version ${version} ist bereits installiert.`);
+        if (o.run?.state === 'requested' || o.run?.state === 'running') throw new ApiError('conflict', `Es läuft bereits ein Update auf ${o.run.version}.`);
+        mockUpdateRun = { state: 'requested', version, from: o.installed, startedAt: null, finishedAt: null, log: '' };
+        return mockUpdates();
+      },
+    },
     integrations: {
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
@@ -4819,3 +4835,15 @@ async function sha256(s: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+
+declare const __CMX_VERSION__: string;
+/** Vorschau für System → Updates: installierte Version plus zwei fiktive neuere und zwei ältere */
+let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
+function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
+  const installed = String(__CMX_VERSION__);
+  const [a, b, c] = installed.split('.').map(Number) as [number, number, number];
+  const vs = [`${a}.${b}.${c + 2}`, `${a}.${b}.${c + 1}`, installed, ...(c > 0 ? [`${a}.${b}.${c - 1}`] : []), ...(c > 1 ? [`${a}.${b}.${c - 2}`] : [])];
+  const day = 86_400_000;
+  const releases = vs.map((version, i) => ({ version, publishedAt: new Date(Date.now() - (i + 1) * 2 * day).toISOString(), notes: `Änderungen in Version ${version}.`, url: `https://github.com/reinhardjung/cmx-one/releases/tag/v${version}` }));
+  return { installed, latest: releases[0]!.version, releases, releasesError: null, available: true, unavailableReason: null, run: mockUpdateRun };
+}

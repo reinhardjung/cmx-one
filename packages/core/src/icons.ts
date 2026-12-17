@@ -11,6 +11,7 @@ export {
   Wifi,
   WifiOff,
   CircleAlert,
+  CircleArrowUp,
   Layers,
   MemoryStick,
   MessagesSquare,

@@ -16,6 +16,7 @@ import { HandoverEditor, InventoryEditor, InventoryHandoversPage, InventoryPage,
 import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
+import { SystemUpdatesPage } from './modules/system/SystemUpdates';
 import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
@@ -80,6 +81,7 @@ const ROUTES: Record<string, RouteDef> = {
   credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
+  'system-updates': { adminOnly: true, render: () => <SystemUpdatesPage /> },
   assistant: { render: () => <AssistantPage /> },
   trash: { render: () => <TrashPage /> },
   // Mail-Dashboard (15.12.2026): Übersicht des eigenen Postfachs, Webmail auf Knopfdruck

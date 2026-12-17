@@ -419,6 +419,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       deleteAll: (confirm) => call('POST', '/system/data/delete', { confirm }),
       importZip: (file, mode, onProgress) => rawUpload(`${BASE}/system/data/import?mode=${mode}`, file, onProgress),
     },
+    systemUpdates: {
+      overview: () => call('GET', '/system/updates'),
+      start: (version) => call('POST', '/system/updates', { version }),
+    },
     integrations: { status: () => call('GET', '/integrations/status') },
     weather: {
       get: () => call('GET', '/weather'),

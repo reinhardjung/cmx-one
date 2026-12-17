@@ -2,6 +2,7 @@ import type { ModuleKey } from '@cmx/contracts';
 import {
   Activity,
   Cctv,
+  CircleArrowUp,
   Newspaper,
   Laptop,
   Terminal,
@@ -216,8 +217,8 @@ export const MODULES: ModuleDef[] = [
       { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers' },
     ],
   },
-  // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration – vorerst nur „Daten“
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }] },
+  // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */

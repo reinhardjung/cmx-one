@@ -69,6 +69,11 @@ export interface ServerConfig {
    * Zeile NAME=Wert. Gehen nur als Datei (600) auf den Server und werden dort nach dem Lauf gelöscht.
    */
   hostingMonitor: string[];
+  /**
+   * System → Updates (17.12.2026): gemeinsamer Ordner mit dem Update-Dienst des Servers (deploy/update, im Container
+   * /data/update; nur der Unterordner inbox ist beschreibbar). null = Updates nur auf der Kommandozeile.
+   */
+  updateDir?: string | null;
 }
 
 export interface ListmonkConfig {
@@ -359,6 +364,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     meetUrl,
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
+    updateDir: e.CMX_UPDATE_DIR?.trim() || null,
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,

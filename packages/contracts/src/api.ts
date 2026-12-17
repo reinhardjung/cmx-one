@@ -549,6 +549,12 @@ export interface CmxApi {
     deleteAll(confirm: string): Promise<{ deleted: number }>;
     importZip(file: File, mode: 'replace' | 'merge', onProgress?: (pct: number) => void): Promise<SystemDataImportResult>;
   };
+  /** System → Updates (17.12.2026, nur Administration): veröffentlichte Versionen von GitHub, Update auslösen */
+  systemUpdates: {
+    overview(): Promise<SystemUpdateOverview>;
+    /** Update auf diese Version auslösen (Server führt `deploy/cmx.sh update` aus, mit Sicherung vorher) */
+    start(version: string): Promise<SystemUpdateOverview>;
+  };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
   weather: {
@@ -644,6 +650,36 @@ export interface SystemDataSummary {
   files: number;
   fileBytes: number;
   counts: Record<string, number>;
+}
+/** Veröffentlichte Version (GitHub Release vX.Y.Z) */
+export interface SystemUpdateRelease {
+  version: string;
+  publishedAt: string | null;
+  /** Änderungen (Text des Releases, gekürzt) */
+  notes: string;
+  url: string;
+}
+export type SystemUpdateRunState = 'requested' | 'running' | 'succeeded' | 'failed' | 'unclear';
+/** Letzter bzw. laufender Update-Lauf auf dem Server */
+export interface SystemUpdateRun {
+  state: SystemUpdateRunState;
+  version: string;
+  from: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  /** Protokoll von deploy/cmx.sh update (Ende, höchstens ~64 KB) */
+  log: string;
+}
+export interface SystemUpdateOverview {
+  installed: string;
+  latest: string | null;
+  releases: SystemUpdateRelease[];
+  /** Versionen nicht abrufbar (z. B. GitHub nicht erreichbar) */
+  releasesError: string | null;
+  /** Update-Dienst auf dem Server eingerichtet (sonst nur Anzeige) */
+  available: boolean;
+  unavailableReason: string | null;
+  run: SystemUpdateRun | null;
 }
 export interface SystemDataImportResult {
   mode: 'replace' | 'merge';

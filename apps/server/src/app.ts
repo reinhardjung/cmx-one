@@ -22,6 +22,7 @@ import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerMailDashboardRoutes } from './routes/mail-dashboard';
 import { registerNewsletterRoutes } from './routes/newsletter';
 import { registerDataTransferRoutes } from './routes/data-transfer';
+import { registerSystemUpdateRoutes } from './routes/system-updates';
 import { registerGeoRoutes } from './routes/geo';
 import { registerServerAccessRoutes } from './routes/server-access';
 import { registerHostingRoutes } from './routes/hosting';
@@ -75,6 +76,7 @@ export function createApp(deps: AppDeps) {
   registerMailDashboardRoutes(router, deps);
   registerNewsletterRoutes(router, deps);
   registerDataTransferRoutes(router, deps);
+  registerSystemUpdateRoutes(router, deps);
   registerGeoRoutes(router, deps);
   registerServerAccessRoutes(router, deps);
   registerHostingRoutes(router, deps);

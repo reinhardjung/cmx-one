@@ -5,6 +5,8 @@
 #                     im Release-Betrieb (CMX_REGISTRY + CMX_VERSION) fertige Abbilder laden statt bauen
 #   update <version>  (Release-Betrieb) Sicherung, Version laden und starten; bei Fehler zurück. Ältere Version:
 #                     Rückfrage, ob nur das Programm oder auch die Daten (Sicherung dieser Version) zurück sollen
+#   update-run        (Update-Dienst, systemd cmx-update.service) Auftrag aus CMX One (System → Updates) ausführen:
+#                     update/inbox/request = Versionsnummer → update <version>; Zustand update/state, Protokoll update/update.log
 #   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitHub holen, Abbilder hier bauen, dann update
 #   pull-images       Abbilder aller aktiven Dienste laden (begrenzt parallel, je Abbild bis zu 5 Versuche);
 #                     fehlende stehen danach in deploy/.cmx-missing-images („Dienst Abbild“), Exit 1 bei Fehlern
@@ -37,8 +39,50 @@ own_secrets() {
   fi
 }
 
+# System → Updates (17.12.2026): Ordner update/ gehört root und ist für die App nur lesbar (Zustand, Protokoll);
+# nur update/inbox gehört UID 1000 (App) – dort legt CMX One die gewünschte Versionsnummer als Auftrag ab.
+update_dirs() {
+  mkdir -p update/inbox
+  if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then
+    chown root:root update; chmod 755 update
+    chown 1000:1000 update/inbox; chmod 700 update/inbox
+  fi
+}
+
+# Update-Dienst einrichten (nur Release-Betrieb, Linux mit systemd, als root): cmx-update.path wartet auf einen
+# Auftrag in update/inbox/request und startet cmx-update.service (deploy/cmx.sh update-run). Kein Zeitplan, kein
+# automatisches Ausrollen – es läuft nur, was die Administration in CMX One auslöst.
+update_service() {
+  release_mode || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
+  update_dirs
+  cat > /etc/systemd/system/cmx-update.service <<UNIT
+[Unit]
+Description=CMX One: Update aus CMX One (System → Updates) ausführen
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$PWD
+ExecStart=$PWD/cmx.sh update-run
+TimeoutStartSec=infinity
+UNIT
+  cat > /etc/systemd/system/cmx-update.path <<UNIT
+[Unit]
+Description=CMX One: auf Update-Auftrag aus CMX One warten
+[Path]
+PathExists=$PWD/update/inbox/request
+Unit=cmx-update.service
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload && systemctl enable --now cmx-update.path >/dev/null 2>&1 \
+    && date -u +%Y-%m-%dT%H:%M:%SZ > update/host-ready \
+    || echo "WARNUNG: Update-Dienst (cmx-update.path) nicht eingerichtet – Updates nur auf der Kommandozeile." >&2
+}
+
 compose() {
   own_secrets
+  update_dirs
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
   # im Release-Betrieb immer genau die Version aus deploy/.env (auch nach exec aus update/_finish-update)
   if release_mode; then export CMX_TAG="$(version)"; else export CMX_TAG="${CMX_TAG:-$(version)}"; fi
@@ -111,8 +155,8 @@ fetch_deploy() {
       || { rm -rf "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
     src="$(find "$tmp" -mindepth 1 -maxdepth 3 -type d -name deploy | head -1)"
     [[ -n "$src" && -f "$src/cmx.sh" ]] || { rm -rf "$tmp"; echo "Archiv für $tag unvollständig." >&2; return 1; }
-    # .env, secrets und backups gehören der Installation und werden nie überschrieben
-    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups -cf - .) | tar -xf - -C . \
+    # .env, secrets, backups und update gehören der Installation und werden nie überschrieben
+    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups --exclude=./update -cf - .) | tar -xf - -C . \
       || { rm -rf "$tmp"; return 1; }
     # Skripte immer ausführbar machen (Archiv-Rechte sind nicht verlässlich)
     find . -path ./secrets -prune -o -path ./backups -prune -o -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || true
@@ -235,6 +279,7 @@ case "${1:-}" in
     if release_mode; then
       "$0" pull-images || true
       CMX_TAG="$(version)" compose up -d --no-build
+      update_service
     else
       CMX_TAG="$(version)" compose up -d --build
     fi
@@ -303,12 +348,42 @@ case "${1:-}" in
     set_env CMX_VERSION "$new"
     exec bash "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
     ;;
+  update-run)
+    load_env
+    update_dirs
+    req=update/inbox/request
+    [[ -e "$req" || -L "$req" ]] || exit 0
+    # Auftrag kommt aus dem App-Container: nur eine reguläre Datei, nur eine Versionsnummer, Inhalt nie ausgeben
+    v=''
+    if [[ -f "$req" && ! -L "$req" ]]; then v="$(head -c 32 "$req" | head -n 1 | tr -d '\r\n[:space:]')"; fi
+    rm -f "$req"
+    now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+    put_state() { local t; t="$(mktemp update/.state.XXXXXX)"; printf '%s\n' "$@" > "$t"; chmod 644 "$t"; mv -f "$t" update/state; }
+    log=update/update.log
+    rm -f "$log"
+    from="$(version)"; started="$(now)"
+    if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "Ungültiger Update-Auftrag – nichts verändert." > "$log"; chmod 644 "$log"
+      put_state state=failed version= "from=$from" "started=$started" "finished=$(now)" exit=2
+      exit 0
+    fi
+    put_state state=running "version=$v" "from=$from" "started=$started"
+    : > "$log"; chmod 644 "$log"
+    echo "Update von $from auf $v, ausgelöst in CMX One ($started)" >> "$log"
+    # Ältere Version: nur das Programm zurück (CMX_YES=1), Daten bleiben; mit Daten nur auf der Kommandozeile
+    rc=0
+    CMX_YES=1 bash "$PWD/cmx.sh" update "$v" >> "$log" 2>&1 </dev/null || rc=$?
+    if [[ $rc -eq 0 ]]; then st=succeeded; else st=failed; fi
+    put_state "state=$st" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
+    exit 0
+    ;;
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
     record_images
     if compose up -d --no-build --wait; then
       compose ps
+      update_service
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2

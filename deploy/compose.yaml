@@ -29,9 +29,13 @@ services:
       CMX_DATABASE_URL_FILE: /run/secrets/database_url
       CMX_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
       CMX_INSTANCE_KEY_FILE: /run/secrets/instance_key
+      # System → Updates: Zustand und Protokoll nur lesbar, Auftrag nur in inbox (deploy/cmx.sh update-run)
+      CMX_UPDATE_DIR: /data/update
     secrets: [database_url, oidc_client_secret, instance_key]
     volumes:
       - storage:/data/storage
+      - ./update:/data/update:ro
+      - ./update/inbox:/data/update/inbox
     depends_on:
       db: { condition: service_healthy }
     networks: [internal]

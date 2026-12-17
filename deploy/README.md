@@ -348,6 +348,15 @@ Releases werden nur auf GitHub veröffentlicht (Tests, Abbilder); kein Server wi
 
     cd /opt/cmx-one && sudo deploy/cmx.sh update X.Y.Z
 
+Oder in CMX One unter **System → Updates** (17.12.2026, nur Administration): Liste der veröffentlichten Versionen
+(GitHub Releases), Version wählen oder Kachel „Neueste“ anklicken. CMX One legt nur die Versionsnummer in
+`deploy/update/inbox/request` ab; der Update-Dienst des Servers (`cmx-update.path` → `cmx-update.service` →
+`deploy/cmx.sh update-run`, als root) prüft sie und führt dasselbe `update` aus (Sicherung, Umstellung, bei Fehlern
+zurück; ältere Version: nur das Programm, Daten bleiben). Zustand und Protokoll stehen in `deploy/update/state` und
+`deploy/update/update.log` und erscheinen auf der Seite. Der App-Container sieht `deploy/update` nur lesend, schreiben
+darf er nur in `inbox`. Der Dienst richtet sich bei `up` und nach jedem erfolgreichen `update` selbst ein (Release-Betrieb,
+Linux mit systemd) – auf bestehenden Servern also nach dem ersten Update von Hand auf eine Version mit dieser Seite.
+
 ## Live stellen ohne Pipeline
 
 Wenn die Pipeline nicht laufen kann: Version taggen und pushen (`vX.Y.Z`, package.json
