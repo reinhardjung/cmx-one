@@ -1270,13 +1270,11 @@ export function TicketEditor({ id }: { id: string }) {
               </ul>
             ) : null;
           })()}
-          <FormGrid cols={3} className="mt-3">
+          <FormGrid cols={4} className="mt-3">
             <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
             <ProjectField value={d.projectId} onChange={(v, p) => set({ projectId: v, ...(!d.contactId && p?.contactId ? { contactId: p.contactId } : {}) })} disabled={ro} />
             {/* G32: betroffener Server – der Server-Editor zeigt seine Tickets */}
             <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
-            {/* Ticketgruppe (15.12.2026): System, Mitarbeiter, Support … – Nachschlagetabelle „Ticketgruppen“ */}
-            <LookupField label="Gruppe" type="ticket.group" value={d.groupId ?? null} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
             <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
         </SectionCard>
@@ -1292,6 +1290,10 @@ export function TicketEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            {/* Ticketgruppe (15.12.2026, rechts seit 17.12.2026 wie die Projektgruppe): Nachschlagetabelle „Ticketgruppen“ */}
+            <div className="mt-3">
+              <LookupField label="Gruppe" type="ticket.group" value={d.groupId ?? null} onChange={(v) => set({ groupId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-ticket-group" />
+            </div>
           </SectionCard>
           <RecordFiles title="Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `ticket:${ed.record.id}` : undefined} disabled={ro} />
           {ticketMail.card}
