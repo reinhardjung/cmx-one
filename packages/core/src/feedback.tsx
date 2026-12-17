@@ -102,10 +102,13 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   pending,
+  below,
 }: {
   open: boolean;
   title: string;
   message: ReactNode;
+  /** zentriert unter den beiden Knöpfen, z. B. „Speichern und verlassen“ (17.12.2026) */
+  below?: ReactNode;
   confirmLabel?: string;
   danger?: boolean;
   onConfirm: () => void;
@@ -120,12 +123,24 @@ export function ConfirmDialog({
       size="sm"
       testId="confirm-dialog"
       footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onPress={onConfirm} isPending={pending} data-testid="confirm-ok">
-            {confirmLabel}
-          </Button>
-        </>
+        below ? (
+          <div className="inline-flex flex-col items-center gap-3">
+            <div className="flex gap-2">
+              <Button onPress={onClose}>Abbrechen</Button>
+              <Button variant={danger ? 'danger' : 'primary'} onPress={onConfirm} isPending={pending} data-testid="confirm-ok">
+                {confirmLabel}
+              </Button>
+            </div>
+            {below}
+          </div>
+        ) : (
+          <>
+            <Button onPress={onClose}>Abbrechen</Button>
+            <Button variant={danger ? 'danger' : 'primary'} onPress={onConfirm} isPending={pending} data-testid="confirm-ok">
+              {confirmLabel}
+            </Button>
+          </>
+        )
       }
     >
       <div className="text-sm">{message}</div>

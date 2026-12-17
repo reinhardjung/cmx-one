@@ -213,3 +213,15 @@ test('Kontaktliste: Telefon und E-Mail sind anklickbar (Anruf bzw. neue Mail, 17
   const tel = row.getByTestId('contact-phone');
   if (await tel.count()) await expect(tel).toHaveAttribute('href', /^tel:\+?\d/);
 });
+
+test('Ungespeicherte Änderungen: „Speichern und verlassen“ speichert und wechselt die Seite (17.12.2026)', async ({ page }) => {
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000001?module=start');
+  await page.getByTestId('field-displayName').fill('Alex Sommer (geändert)');
+  await page.getByRole('link', { name: 'Artikel' }).first().click();
+  const dlg = page.getByTestId('confirm-dialog');
+  await expect(dlg).toContainText('Ungespeicherte Änderungen');
+  await dlg.getByTestId('leave-save').click();
+  await expect(page).toHaveURL(/#\/articles/);
+  await page.goto('/#/contacts/00000000-0003-4000-8000-000000000001?module=start');
+  await expect(page.getByTestId('field-displayName')).toHaveValue('Alex Sommer (geändert)');
+});

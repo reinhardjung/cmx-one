@@ -1,7 +1,7 @@
 import { leaveGuard } from '../../app/router';
 import { isApiError, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { notify, type PendingValue } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useUnsavedGuard, type LoadStatus } from '../../app/hooks';
 
@@ -64,7 +64,9 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
   }, [id, tick]);
 
   const dirty = useMemo(() => JSON.stringify(draft) !== initial || pending.length > 0, [draft, initial, pending]);
-  useUnsavedGuard(dirty);
+  // „Speichern und verlassen“: speichert über saveRef (save ist erst weiter unten definiert)
+  const saveRef = useRef<() => Promise<unknown>>(async () => null);
+  useUnsavedGuard(dirty, () => saveRef.current());
 
   const update = useCallback((patch: Partial<I> | ((d: I) => I)) => {
     setDraft((d) => (typeof patch === 'function' ? (patch as (d: I) => I)(d) : { ...d, ...patch }));
@@ -104,6 +106,7 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
     },
     [svc, record, draft, pending, refreshLookups],
   );
+  saveRef.current = () => save();
 
   /** Nachgeladene Vorgaben für neue Datensätze (z. B. Standardbank): ändern Entwurf und Ausgangsstand, gelten also nicht als ungespeicherte Änderung. */
   const applyDefaults = useCallback(

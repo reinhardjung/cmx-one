@@ -50,6 +50,13 @@ export function LeaveConfirmHost() {
       danger
       onClose={leaveGuard.cancel}
       onConfirm={leaveGuard.confirm}
+      below={
+        leaveGuard.canSave() ? (
+          <button type="button" className="text-sm text-[var(--accent)] hover:underline cursor-pointer" onClick={() => void leaveGuard.saveAndLeave()} data-testid="leave-save">
+            Speichern und verlassen
+          </button>
+        ) : undefined
+      }
     />
   );
 }

@@ -459,7 +459,8 @@ export function MeetingEditor({ id }: { id: string }) {
 
   // Hooks vor den frühen Returns (sonst „Rendered more hooks …“ beim Laden)
   const dirty = status === 'ready' && JSON.stringify(d) !== base;
-  useUnsavedGuard(dirty);
+  const saveRef = useRef<() => Promise<unknown>>(async () => null);
+  useUnsavedGuard(dirty, () => saveRef.current());
   if (status === 'loading') return <LoadingState rows={6} />;
   if (status === 'error') return <ErrorState message={loadError} />;
   const ended = rec?.state === 'ended';
@@ -485,6 +486,8 @@ export function MeetingEditor({ id }: { id: string }) {
       setSaving(false);
     }
   };
+  saveRef.current = save;
+
   const start = async () => {
     const m = dirty || !rec ? await save() : rec;
     if (!m) return;

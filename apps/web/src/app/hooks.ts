@@ -69,8 +69,12 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 }
 
 /** Warnung bei ungespeicherten Änderungen beim Verlassen der Seite. */
-export function useUnsavedGuard(dirty: boolean) {
+export function useUnsavedGuard(dirty: boolean, save?: () => Promise<unknown>) {
   useEffect(() => (dirty ? leaveGuard.acquire() : undefined), [dirty]);
+  // „Speichern und verlassen“ im Rückfrage-Dialog (17.12.2026); immer die aktuelle Speicherfunktion
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => (dirty && save ? leaveGuard.setSaver(async () => !!(await saveRef.current?.())) : undefined), [dirty, !!save]);
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => {
@@ -98,11 +102,11 @@ export function downloadText(fileName: string, content: string, mime = 'text/csv
  * Ausgangsstand eines Dialog-Entwurfs (G36 „+“ im Formular): `mark` beim Laden/Zurücksetzen aufrufen,
  * `dirty` meldet danach jede Abweichung des Entwurfs.
  */
-export function useDraftBaseline<T>(draft: T) {
+export function useDraftBaseline<T>(draft: T, save?: () => Promise<unknown>) {
   const [base, setBase] = useState<string | null>(null);
   const mark = useCallback((v: T) => (setBase(JSON.stringify(v)), leaveGuard.markSaved()), []);
   const dirty = base !== null && JSON.stringify(draft) !== base;
-  useUnsavedGuard(dirty);
+  useUnsavedGuard(dirty, save);
   return { dirty, mark };
 }
 
