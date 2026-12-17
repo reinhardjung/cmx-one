@@ -300,7 +300,12 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
       if (req && run?.state !== 'running') run = req;
     }
     const svc = available ? await services() : [];
-    if (run && run.target !== 'cmx') run.targetLabel = svc.find((x) => x.key === run!.target)?.label ?? run.target;
+    if (run && run.target !== 'cmx') {
+      const s = svc.find((x) => x.key === run!.target);
+      run.targetLabel = s?.label ?? run.target;
+      // Überwachung beendet (update-watch): Ergebnis steht im Verlauf des Dienstes, nicht mehr in update/state
+      if (run.state === 'watching' && s && !s.watchUntil && s.history[0]) run.state = s.history[0].state === 'ok' ? 'succeeded' : 'failed';
+    }
     return { installed: installed(), latest: rel.releases[0]?.version ?? null, releases: rel.releases, releasesError: rel.error, available, unavailableReason, run, services: svc };
   }
 

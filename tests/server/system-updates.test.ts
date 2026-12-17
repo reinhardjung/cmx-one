@@ -190,6 +190,14 @@ describe('System → Updates: Zusatzdienste', () => {
     expect(pm).toMatchObject({ installed: '2.1.7', tested: '2.1.6', override: true, canRestore: true });
     expect(pm.versions.map((x) => x.version)).toEqual(['2.2.0', '2.1.7', '2.1.6', '2.1.5']);
 
+    // Überwachung abgelaufen, Dienst automatisch zurück → Lauf zeigt „Fehlgeschlagen“ statt „Wird überwacht“
+    await writeFile(join(dir, 'state'), 'state=watching\ntarget=patchmon\naction=update\nversion=2.1.7\nfrom=\nstarted=2026-12-17T19:00:00Z\nfinished=2026-12-17T19:10:00Z\n');
+    const rolled = { ...SERVICES, services: SERVICES.services.map((x) => (x.key === 'patchmon' ? { ...x, history: [{ ...x.history![0]!, state: 'rolled_back' }] } : x)) };
+    await writeFile(join(dir, 'services.json'), JSON.stringify(rolled));
+    expect((await api.systemUpdates.overview()).run).toMatchObject({ state: 'failed', targetLabel: 'PatchMon' });
+    await writeFile(join(dir, 'services.json'), JSON.stringify(SERVICES));
+    await rm(join(dir, 'state'));
+
     await expect(api.systemUpdates.startService('stalwart', 'v1.2.4')).rejects.toMatchObject({ code: 'conflict' });
     await expect(api.systemUpdates.startService('stalwart', 'v9.9.9')).rejects.toMatchObject({ code: 'validation' });
     await expect(api.systemUpdates.startService('stalwart', null, true)).rejects.toMatchObject({ code: 'conflict' });

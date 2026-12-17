@@ -311,6 +311,25 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
   );
 }
 
+/** Ergebnis des letzten Update-Versuchs auf diese Version (Verlauf des Dienstes), z. B. „Nicht gesund – automatisch zurück“ */
+const TRIED = {
+  ok: ['Update erfolgreich', 'success'],
+  running: ['Update läuft', 'accent'],
+  watching: ['Wird überwacht', 'warning'],
+  rolled_back: ['Nicht gesund – automatisch zurück', 'danger'],
+  restored: ['Von Hand zurückgesetzt', 'neutral'],
+} as const;
+function TriedChip({ s, version }: { s: SystemServiceUpdate; version: string }) {
+  const fmt = useFormat();
+  const h = s.history.find((x) => x.to === version);
+  if (!h) return null;
+  return (
+    <span title={`${fmt.dateTime(h.at)} · von ${h.from ? show(h.from) : '?'}`} data-testid="updates-tried">
+      <StatusChip tone={TRIED[h.state][1]}>{TRIED[h.state][0]}</StatusChip>
+    </span>
+  );
+}
+
 function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolean; onAsk: (a: Ask) => void }) {
   const fmt = useFormat();
   const prev = s.history[0]?.to === s.installed ? s.history[0]?.from : undefined;
@@ -338,6 +357,7 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
                     {x.tested ? <StatusChip tone="success">Mit CMX One getestet</StatusChip> : null}
                     {x.major ? <StatusChip tone="warning">Neue Hauptversion</StatusChip> : null}
                     {prev && x.version === prev ? <StatusChip>Vorherige</StatusChip> : null}
+                    <TriedChip s={s} version={x.version} />
                   </td>
                   <td className="whitespace-nowrap">
                     {x.version === s.installed ? (

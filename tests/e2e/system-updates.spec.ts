@@ -63,6 +63,7 @@ test('Updates: Wazuh-Hauptversion wird gekennzeichnet', async ({ page }) => {
   await expect(big).toHaveAttribute('title', /Neue Hauptversion/);
   await expect(page.locator('[data-key="stalwart"]').getByTestId('updates-newest')).not.toHaveClass(/danger/);
   await page.locator('[data-key="wazuh"]').click();
+  await expect(page.getByTestId('updates-version').nth(1)).toContainText('Nicht gesund – automatisch zurück');
   await expect(page.getByTestId('updates-version').first()).toContainText('Neue Hauptversion');
 });
 
