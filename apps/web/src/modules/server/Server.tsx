@@ -395,6 +395,22 @@ export function InstanceEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  // Vorschläge aus der Domain (Reiny 17.12.2026): Installationsverzeichnis und URL folgen der Domain, solange man sie nicht selbst überschrieben hat
+  const setDomain = (domain: string) => {
+    const cur = ed.draft;
+    if (!cur) return;
+    const patch: Partial<InstanceInput> = { domain };
+    if (!cur.installPath || cur.installPath === suggestedInstallPath(cur.domain, cur.application)) patch.installPath = suggestedInstallPath(domain, cur.application);
+    if (!cur.url || cur.url === suggestedUrl(cur.domain)) patch.url = suggestedUrl(domain);
+    set(patch);
+  };
+  const setApplication = (application: string) => {
+    const cur = ed.draft;
+    if (!cur) return;
+    const patch: Partial<InstanceInput> = { application };
+    if (cur.installPath && cur.installPath === suggestedInstallPath(cur.domain, cur.application)) patch.installPath = suggestedInstallPath(cur.domain, application);
+    set(patch);
+  };
   // „Website öffnen“: URL der Instanz, sonst die Domain (gespeicherter Stand)
   const siteUrl = ed.record ? (ed.record.url.trim() || (ed.record.domain.trim() ? `https://${ed.record.domain.trim()}` : '')) || null : null;
   return (
@@ -447,7 +463,7 @@ export function InstanceEditor({ id }: { id: string }) {
               <SelectField searchable
                 label="Instanztyp"
                 value={d.application || null}
-                onChange={(v) => set({ application: v ?? '' })}
+                onChange={(v) => setApplication(v ?? '')}
                 options={[
                   ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
                   ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
@@ -456,7 +472,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 data-testid="field-application"
               />
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Domain" value={d.domain} onChange={(v) => set({ domain: v })} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
+              <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
               <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
               <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
               <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
@@ -717,3 +733,16 @@ export function SshKeysPage() {
   );
 }
 
+/** Vorschlag Installationsverzeichnis aus der Domain (nur bei gültiger Domain, sonst leer): Astro/WordPress wie cmx-instance (/srv/cmx/<typ>/<domain>), sonst /srv/www/<domain>. */
+export function suggestedInstallPath(domain: string, application: string): string {
+  const d = domain.trim().toLowerCase();
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) return '';
+  const t = application.trim().toLowerCase();
+  return t === 'astro' || t === 'wordpress' ? `/srv/cmx/${t}/${d}` : `/srv/www/${d}`;
+}
+
+/** Vorschlag URL aus der Domain. */
+export function suggestedUrl(domain: string): string {
+  const d = domain.trim().toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? `https://${d}` : '';
+}
