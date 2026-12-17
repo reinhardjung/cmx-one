@@ -251,3 +251,20 @@ test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wer
   await input.fill('contabo');
   await expect(page.getByRole('option', { name: /neu anlegen/ })).toHaveCount(0);
 });
+
+test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und Priorität stehen rechts (17.12.2026)', async ({ page }) => {
+  await boot(page, 'tickets/new?module=tickets');
+  const due = page.getByTestId('field-dueDate');
+  await expect(due).toHaveValue('');
+  await page.getByTestId('field-dueDate-today').click();
+  // Uhr der Seite (Mock-Modus hat ein festes Datum)
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+  });
+  await expect(due).toHaveValue(today);
+  // Status-Karte in der rechten Spalte (rechts von den Feldern der Hauptkarte)
+  const statusBox = await page.getByTestId('field-status').boundingBox();
+  const dueBox = await due.boundingBox();
+  expect(statusBox!.x).toBeGreaterThan(dueBox!.x + dueBox!.width);
+});
