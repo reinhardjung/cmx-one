@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption, waitList, openSelect, pickView } from './helpers';
+import { BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -89,7 +89,7 @@ test('G23 Projekte: Zeitleiste, Aufgaben mit „Nur meine“, überfällig marki
   await expect(page.getByRole('heading', { name: 'Aufgaben', exact: true })).toBeVisible();
   await page.getByTestId('filter-only-mine').click();
   await waitList(page);
-  await expect(page.getByTestId('row').first()).toContainText('Testbenutzer');
+  await expect(page.getByTestId('row').first()).toContainText(ME_NAME);
 });
 
 test('G27 Tickets: ein Modul, altes Support-Lesezeichen, Hilfe öffnet neues Ticket', async ({ page }) => {
@@ -1486,8 +1486,8 @@ test('Altversion: Freigaben je Projekt an Gruppe vergeben, Gruppenmitglieder pfl
   await dlg.getByTestId('lookup-type-project.group').click();
   await dlg.getByTestId('lookup-members').first().click();
   const members = dlg.getByTestId('group-members');
-  await members.getByText('Testbenutzer').click();
-  await expect(members.getByRole('checkbox', { name: 'Testbenutzer' })).toBeChecked();
+  await members.getByText(ME_NAME).click();
+  await expect(members.getByRole('checkbox', { name: ME_NAME })).toBeChecked();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await page.reload();
   await expect(page.getByTestId('grants-card').getByTestId('grant-row')).toHaveCount(1);

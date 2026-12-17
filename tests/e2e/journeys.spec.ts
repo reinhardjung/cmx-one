@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption, waitList } from './helpers';
+import { BACKEND, ME_NAME, boot, selectOption, waitList } from './helpers';
 
 const ALEX = '00000000-0003-4000-8000-000000000001';
 const BERGWERK = '00000000-0003-4000-8000-000000000066';
@@ -133,7 +133,7 @@ test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({
 
 test('R14: neuer Datensatz hat angemeldeten Benutzer als Verantwortlichen', async ({ page }) => {
   await boot(page, 'contacts/new?module=start');
-  await expect(page.getByTestId('field-responsible')).toContainText('Testbenutzer');
+  await expect(page.getByTestId('field-responsible')).toContainText(ME_NAME);
 });
 
 test('R05: Kennzeichen getrennt, MWST neben Organisationskennzeichen', async ({ page }) => {
