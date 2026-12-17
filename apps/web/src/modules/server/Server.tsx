@@ -248,21 +248,10 @@ export function ServerEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
-          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
-          <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
-            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: „Per SSH öffnen“ oben.</p>
-            <div className="flex flex-wrap gap-2">
-              {['Neustart', 'Updates prüfen'].map((a) => (
-                <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
-                  {a}
-                </Button>
-              ))}
-            </div>
-          </SectionCard>
         </div>
         <div className="space-y-4">
           <SectionCard title="Zuständig" icon={Users}>
@@ -271,6 +260,18 @@ export function ServerEditor({ id }: { id: string }) {
           <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />
           {ed.record ? <LinkedCredentialsCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
+          {/* Hosting und Aktionen in der rechten Spalte (Entscheid 17.12.2026) */}
+          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
+          <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
+            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: Terminal-Symbol oben.</p>
+            <div className="flex flex-wrap gap-2">
+              {['Neustart', 'Updates prüfen'].map((a) => (
+                <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
+                  {a}
+                </Button>
+              ))}
+            </div>
+          </SectionCard>
           {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}

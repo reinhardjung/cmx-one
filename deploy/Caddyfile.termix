@@ -2,5 +2,10 @@
 {$CMX_TERMIX_SITE_ADDRESS} {
 	encode zstd gzip
 	header -Server
-	reverse_proxy termix:8080
+	# Termix verbietet das Einbetten (X-Frame-Options DENY, frame-ancestors 'none'). „In CMX One öffnen“ zeigt Termix
+	# aber im Fenster von CMX – deshalb hier nur die CMX-Adresse als Einbetter zulassen, alle übrigen weiterhin nicht.
+	reverse_proxy termix:8080 {
+		header_down -X-Frame-Options
+		header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors {$CMX_TERMIX_FRAME_ANCESTOR}"
+	}
 }

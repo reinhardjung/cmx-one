@@ -2427,6 +2427,8 @@ test('7.3 CMX-Zugang: Host-Schlüssel bestätigen', async ({ page }) => {
   await confirm.getByTestId('cmx-access-confirm-run').click();
   await expect(page.getByText('CMX-Zugang geprüft').last()).toBeVisible();
   await expect(card).toContainText('Host-Schlüssel SHA256:');
+  // geprüft: Befehl zum Eintragen ausgeblendet (17.12.2026)
+  await expect(card.getByTestId('cmx-access-command')).toHaveCount(0);
 });
 
 test('7.4 Host-Sicherheit: Status, Host-Reparatur im Fenster, WAF/GeoBlocking-Richtlinie je Instanz', async ({ page }) => {
