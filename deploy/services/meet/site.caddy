@@ -8,8 +8,9 @@
 		root * /srv
 		file_server
 	}
-	# Nach dem Verlassen ohne CMX-Fenster (Gäste, alte Links): statt der MiroTalk-Seite „Neuer Raum“ das Raum-Formular
-	redir /newroom / 302
+	# Nach dem Verlassen ohne CMX-Fenster (Gäste über den Einladungslink, alte Links): zur Hauptseite der Firma
+	# (https://<Hauptdomain>, ohne one./meet.) statt zur MiroTalk-Seite „Neuer Raum“ oder zum Raum-Formular (17.12.2026)
+	redir /newroom https://{$CMX_BASE_DOMAIN} 302
 	# Eigene Startseite (deploy/services/meet/landing.html): Raum-Formular im CMX-One-Look, Hell/Dunkel nach Gerät.
 	# Unabhängig vom Aufbau der MiroTalk-Seite, die sich mit jeder Version ändern kann.
 	@landing path / /index.html
