@@ -14,12 +14,10 @@ import {
   type ContactPerson,
   type Note, customerNumberFor } from '@cmx/contracts';
 import { DateField,
-  Archive,
   Building2,
   Button,
   Checkbox,
   ClipboardList,
-  Copy,
   ArrowDown,
   ArrowUp,
   Download,
@@ -51,7 +49,6 @@ import { DateField,
   useFormat,
   Tags,
   FolderKanban,
-  ConfirmDialog,
   ChoiceMenu,
   MessageSquare,
   Phone,
@@ -67,6 +64,7 @@ import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ArticleField, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
 import { AddressMap, AddressStreetField, useGeoInfo } from './AddressGeo';
@@ -181,7 +179,6 @@ export function ContactEditor({ id }: { id: string }) {
   const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
   const projects = useProjects();
   const { books } = useAddressBooks();
-  const [confirmArchive, setConfirmArchive] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
@@ -308,51 +305,38 @@ export function ContactEditor({ id }: { id: string }) {
         onSave={ro ? undefined : save}
         saving={ed.saving}
         extraActions={
-          <>
-            {ed.isNew ? (
-              <IconButton icon={Video} label="Meeting" isDisabled data-testid="start-video" />
-            ) : (
-              <IconButton
-                icon={Video}
-                label="Meeting starten oder planen, Link per E-Mail, SMS oder WhatsApp"
-                isDisabled={ro}
-                onPress={() => (ed.dirty ? notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach dem Meeting nichts verloren geht.') : setMeetingOpen(true))}
-                data-testid="start-video"
-              />
-            )}
-            <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
-            <IconButton
-              icon={Copy}
-              label="Duplizieren"
-              isDisabled={ed.isNew || ro}
-              onPress={async () => {
-                const c = await api.contacts.duplicate(ed.record!.id);
-                notify.success('Duplikat angelegt');
-                navigate(href(`contacts/${c.id}`, mod));
-              }}
-            />
-            <IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />
-            <IconButton icon={Archive} label={ed.record?.archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={ed.isNew || ro} onPress={() => setConfirmArchive(true)} />
-            {can('contacts.delete') ? (
-              <IconButton
-                icon={Trash2}
-                label="Kontakt in den Papierkorb"
-                isDisabled={ed.isNew || ed.dirty}
-                onPress={async () => {
-                  try {
-                    await api.contacts.remove(ed.record!.id, ed.record!.version);
-                    invalidateContactCache();
-                    notify.success('In den Papierkorb verschoben');
-                    back();
-                  } catch (e) {
-                    notify.error('Nicht verschoben', errorMessage(e));
-                  }
-                }}
-                data-testid="contact-trash"
-              />
-            ) : null}
-            <IconButton icon={Download} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
-          </>
+          <EditorActions
+            record={ed.record}
+            noun="Kontakt"
+            readOnly={ro}
+            canDelete={can('contacts.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                {ed.isNew ? (
+                  <IconButton icon={Video} label="Meeting" isDisabled data-testid="start-video" />
+                ) : (
+                  <IconButton
+                    icon={Video}
+                    label="Meeting starten oder planen, Link per E-Mail, SMS oder WhatsApp"
+                    isDisabled={ro}
+                    onPress={() => (ed.dirty ? notify.warning('Ungespeicherte Änderungen', 'Bitte zuerst speichern, damit nach dem Meeting nichts verloren geht.') : setMeetingOpen(true))}
+                    data-testid="start-video"
+                  />
+                )}
+                <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
+              </>
+            }
+            afterDuplicate={<IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />}
+            exports={<IconButton icon={Download} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />}
+            onDuplicate={(rid) => api.contacts.duplicate(rid)}
+            onArchive={(rid, a) => api.contacts.setArchived(rid, a)}
+            onRemove={(rid, v) => api.contacts.remove(rid, v).then(() => invalidateContactCache())}
+            onDuplicated={(nid) => navigate(href(`contacts/${nid}`, mod))}
+            onDone={back}
+            archiveHint="Archivierte Kontakte erscheinen nicht mehr in der Standardliste."
+            testIdPrefix="contact"
+          />
         }
       />
       {ed.conflict ? (
@@ -743,18 +727,6 @@ export function ContactEditor({ id }: { id: string }) {
       {meetingOpen && ed.record ? <MeetingInviteDialog contact={ed.record} onClose={() => setMeetingOpen(false)} returnTo={{ path: `contacts/${ed.record.id}`, module: mod }} /> : null}
       {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={contactChannels(d)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
-      <ConfirmDialog
-        open={confirmArchive}
-        title={ed.record?.archived ? 'Aus Archiv holen?' : 'Kontakt archivieren?'}
-        message="Archivierte Kontakte erscheinen nicht mehr in der Standardliste."
-        onClose={() => setConfirmArchive(false)}
-        onConfirm={async () => {
-          setConfirmArchive(false);
-          await api.contacts.setArchived(ed.record!.id, !ed.record!.archived);
-          notify.success(ed.record?.archived ? 'Aus Archiv geholt' : 'Archiviert');
-          back();
-        }}
-      />
     </div>
   );
 }

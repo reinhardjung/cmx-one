@@ -1,7 +1,9 @@
 import { SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
+  Activity,
   Boxes,
+  ExternalLink,
   Play,
   Server as ServerIcon,
   Button,
@@ -41,6 +43,7 @@ import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { EditorActions } from '../shared/EditorActions';
 import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
@@ -181,6 +184,7 @@ export function ServerEditor({ id }: { id: string }) {
   }, [api]);
   const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
   const ro = !can('servers.write');
+  const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
   const back = () => navigate(href('servers', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -195,7 +199,28 @@ export function ServerEditor({ id }: { id: string }) {
         subtitle={d.hostname}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod), { force: true })}
         addLabel="Server: neu anlegen"
-        extraActions={ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Server"
+            readOnly={ro}
+            canDelete={can('servers.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                {ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+                {can('instances.write') ? <IconButton icon={Boxes} label="Instanz auf diesem Server anlegen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('instances/new', mod, { server: ed.record!.id }))} data-testid="server-new-instance" /> : null}
+                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Beszel)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/beszel', 'monitoring'))} data-testid="server-monitor" /> : null}
+              </>
+            }
+            onDuplicate={(rid) => api.servers.duplicate(rid)}
+            onArchive={(rid, a) => api.servers.setArchived(rid, a)}
+            onRemove={(rid, v) => api.servers.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`servers/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="server"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
@@ -306,7 +331,7 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: null, domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
   const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
   const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
@@ -324,6 +349,7 @@ export function InstanceEditor({ id }: { id: string }) {
     if (cur) serverOptions.push({ value: cur.id, label: `${cur.name} (nicht bereit)` });
   }
   const ro = !can('instances.write');
+  const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
   // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
   const [siteType, setSiteType] = useState<SiteType>('static');
@@ -350,6 +376,8 @@ export function InstanceEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  // „Website öffnen“: URL der Instanz, sonst die Domain (gespeicherter Stand)
+  const siteUrl = ed.record ? (ed.record.url.trim() || (ed.record.domain.trim() ? `https://${ed.record.domain.trim()}` : '')) || null : null;
   return (
     <div className="pb-6" data-testid="instance-editor">
       <EditorHeader
@@ -357,7 +385,28 @@ export function InstanceEditor({ id }: { id: string }) {
         subtitle={d.domain}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('instances/new', mod), { force: true })}
         addLabel="Instanz: neu anlegen"
-        extraActions={ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+        extraActions={
+          <EditorActions
+            record={ed.record}
+            noun="Instanz"
+            readOnly={ro}
+            canDelete={can('instances.delete')}
+            dirty={ed.dirty}
+            actions={
+              <>
+                {ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
+                <IconButton icon={ExternalLink} label="Website öffnen" isDisabled={!siteUrl} onPress={() => window.open(siteUrl!, '_blank', 'noopener,noreferrer')} data-testid="instance-open-site" />
+                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Uptime Kuma)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/uptime-kuma', 'monitoring'))} data-testid="instance-monitor" /> : null}
+              </>
+            }
+            onDuplicate={(rid) => api.instances.duplicate(rid)}
+            onArchive={(rid, a) => api.instances.setArchived(rid, a)}
+            onRemove={(rid, v) => api.instances.remove(rid, v)}
+            onDuplicated={(nid) => navigate(href(`instances/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="instance"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
