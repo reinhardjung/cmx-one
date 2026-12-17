@@ -216,8 +216,9 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     return withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
       if (m.state === 'ended') throw new ApiError('validation', 'Dieses Meeting ist bereits beendet. Bitte ein neues anlegen.');
+      // ohne Planung gestartet: Start als „Geplant am“/„Uhrzeit“ eintragen (17.12.2026)
       if (m.state === 'planned') {
-        await tx.query("UPDATE video_meeting SET state = 'running', started_at = now(), version = version + 1, updated_at = now() WHERE id = $1", [id]);
+        await tx.query("UPDATE video_meeting SET state = 'running', started_at = now(), planned_at = COALESCE(planned_at, now()), version = version + 1, updated_at = now() WHERE id = $1", [id]);
         await audit(tx, actor, 'meeting', id, 'update', `Meeting „${m.title}“ gestartet`);
       }
       return one(tx, actor, id);
