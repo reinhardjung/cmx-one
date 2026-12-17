@@ -1803,9 +1803,9 @@ test('Original statt Entscheid 02.12.: Instanz mit „Kunde / Organisation“ im
   await expect(page.getByTestId('clock-date')).toHaveText(/^Donnerstag \d{2}-\d{2}-\d{4}$/);
   // Einstellungen in halber Breite (DESIGN-DECISIONS Nr. 17: Dialog size="half", max. 880 px)
   await page.getByTestId('open-settings').click();
-  const w = (await page.getByTestId('settings-dialog').boundingBox())!.width;
-  expect(w).toBeLessThanOrEqual(920); // halbe Breite (max. 880 px) plus Rahmen; Messung schwankt je Umgebung
-  expect(w).toBeGreaterThan(500);
+  // Breite erst nach der Öffnen-Animation messen (sonst kurz zu breit gemessen)
+  await expect.poll(async () => (await page.getByTestId('settings-dialog').boundingBox())!.width).toBeLessThanOrEqual(920); // halbe Breite (max. 880 px) plus Rahmen
+  expect((await page.getByTestId('settings-dialog').boundingBox())!.width).toBeGreaterThan(500);
 });
 
 test('Entscheid 02.12.: Kopf im Editor wie in der Liste – Symbol, Titel und „+“ an derselben Stelle', async ({ page }) => {
