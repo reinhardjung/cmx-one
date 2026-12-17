@@ -424,7 +424,20 @@ export function ContactEditor({ id }: { id: string }) {
               ) : (
                 <ContactField label="Organisation" value={d.organizationId} onChange={(v) => set({ organizationId: v })} filter={(c) => c.kind === 'organization'} disabled={ro} testId="field-organization" />
               )}
-              <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} />
+              <DateField
+                label="Kunde seit"
+                value={d.customerSince ?? ''}
+                onChange={(v) => set({ customerSince: v || null })}
+                disabled={ro}
+                labelAction={
+                  ro ? undefined : (
+                    // wie „heute“ beim Belegdatum (17.12.2026)
+                    <button type="button" className="text-xs font-medium text-[var(--foreground)] hover:text-[var(--accent)] px-1" onClick={() => set({ customerSince: todayIso() })} data-testid="customer-since-today">
+                      heute
+                    </button>
+                  )
+                }
+              />
               <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
               <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
               {/* G10: bei Personen füllt der Status die fünfte Spalte – keine Lücke, keine eigene Zeile */}

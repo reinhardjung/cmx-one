@@ -251,6 +251,8 @@ export const contacts: Contact[] = [
       legalFormId: lk$('contact.legalForm', lf),
       website: `https://${name.toLowerCase().replace(/[^a-z]/g, '')}.example.invalid`,
       customerNumber: id === ORG.eigener ? '' : `K-${1000 + i}`,
+      // Rechnung ENT-02 vom 02.11.2026 → Kunde seit (Regel „erste Rechnung“, 17.12.2026)
+      customerSince: id === ORG.bergwerk ? '2026-11-02' : null,
       isOwnCompany: id === ORG.eigener,
       vatNumber: id === ORG.eigener ? 'CHE-123.456.789 MWST' : '',
       categoryIds: [lk$('contact.category', id === ORG.eigener ? 'Mitarbeiter' : 'Kunde')],

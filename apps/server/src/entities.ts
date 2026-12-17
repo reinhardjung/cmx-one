@@ -544,6 +544,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     const number = uniqueReceiptNumber(base, (n) => taken.has(n));
     return { number, ...subject(number) };
   },
+  /** Erste Rechnung an einen Kontakt: leeres „Kunde seit“ erhält das Rechnungsdatum (17.12.2026). */
+  async after(rec, _input, _existing, { tx, actor }) {
+    if (rec.type !== 'invoice' || rec.area === 'purchase' || rec.status === 'cancelled' || !rec.contactId || !rec.receiptDate) return;
+    await tx.query('UPDATE contact SET customer_since = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE id = $1 AND customer_since IS NULL AND deleted_at IS NULL', [rec.contactId, rec.receiptDate, actor.user.id]);
+  },
 };
 /* ================================================================== Zahlungen */
 export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
