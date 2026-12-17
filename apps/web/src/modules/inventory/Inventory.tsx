@@ -42,7 +42,6 @@ import { DateField,
   SectionCard,
   SelectField,
   StatusChip,
-  Table2,
   TextArea,
   TextField,
   todayIso,
@@ -55,9 +54,8 @@ import { DateField,
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useDraftBaseline, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
 import { listAll } from '../projects/boards';
 import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
@@ -116,8 +114,7 @@ export function InventoryItemsPage() {
   const { api } = useApp();
   const mod = useMod();
   const { addFn, registerNew } = useRegisterNew();
-  const [lookups, setLookups] = useState(false);
-  const count = (partStatus: string) => () => {
+  const count =(partStatus: string) => () => {
     const { value } = useLoad(() => api.inventory.list({ page: 1, pageSize: 1, filters: { partStatus } }), [api]);
     return value ? { value: value.total, hint: 'Geräte' } : null;
   };
@@ -134,20 +131,13 @@ export function InventoryItemsPage() {
         title="Geräte"
         subtitle="Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett."
         iconSlot={overview.menu}
-        actions={
-          <>
-            <Button variant="ghost" icon={Table2} onPress={() => setLookups(true)} data-testid="inventory-lookups">
-              Nachschlagetabellen
-            </Button>
-            <OverviewLockButton />
-          </>
-        }
+        // Nachschlagetabellen nur über das Symbol in der Kopfzeile, kein eigener Knopf (wie alle Bereiche)
+        actions={<OverviewLockButton />}
         onAdd={addFn ?? undefined}
         addLabel="Gerät: neu anlegen"
       />
       {overview.view}
       <Items registerNew={registerNew} />
-      <LookupTablesDialog open={lookups} onClose={() => setLookups(false)} initialType="inventory.category" />
     </div>
   );
 }
@@ -256,7 +246,7 @@ function ItemSetLink({ deviceId }: { deviceId: string }) {
   return (
     <div className="text-sm">
       <div className="text-xs text-[var(--muted)] mb-1">Gehört zum Set</div>
-      <a className="hover:text-[var(--accent)] hover:underline" href={href('inventory-sets', 'inventory', { id: deviceId })}>
+      <a className="hover:text-[var(--accent)] hover:underline" href={href(`inventory-sets/${deviceId}`, 'inventory')}>
         {value ? `${value.setNumber} ${value.name}` : '…'}
       </a>
     </div>
@@ -448,16 +438,14 @@ export function InventorySetsPage() {
   const route = useRoute();
   const holder = useHolder();
   const { addFn, registerNew } = useRegisterNew();
-  const [edit, setEdit] = useState<InventoryDevice | 'new' | null>(null);
   const [labels, setLabels] = useState<InventoryLabel[] | null>(null);
-  const [k, setK] = useState(0);
   const [items, setItems] = useState<InventoryItem[]>([]);
-  useEffect(() => void listAll(api.inventory, {}).then(setItems, () => undefined), [api, k]);
-  // Link aus Gerät, Suche oder Scanner: #/inventory-sets?id=…
+  useEffect(() => void listAll(api.inventory, {}).then(setItems, () => undefined), [api]);
+  // frühere Links (Gerät, Suche, Scanner): #/inventory-sets?id=… → Editor-Seite
   const openId = route.params.get('id');
   useEffect(() => {
-    if (openId) api.devices.get(openId).then(setEdit, () => undefined);
-  }, [api, openId]);
+    if (openId) navigate(href(`inventory-sets/${openId}`, 'inventory'), { replace: true });
+  }, [openId]);
   const parts = (d: InventoryDevice) => items.filter((i) => i.deviceId === d.id);
   const columns: ColumnDef<InventoryDevice>[] = [
     { key: 'setNumber', label: 'Set-Nr.', width: 140, primary: true, render: (d) => d.setNumber },
@@ -481,10 +469,9 @@ export function InventorySetsPage() {
         columns={columns}
         rowLabel={(d) => `${d.setNumber} ${d.name}`}
         defaultSort={{ field: 'setNumber', direction: 'asc' }}
-        onOpen={(d) => setEdit(d)}
-        onNew={() => setEdit('new')}
+        onOpen={(d) => navigate(href(`inventory-sets/${d.id}`, 'inventory'))}
+        onNew={() => navigate(href('inventory-sets/new', 'inventory'))}
         registerNew={registerNew}
-        reloadKey={k}
         extraRowActions={(d) => [{ key: 'label', label: 'QR-Etikett', icon: QrCode, onAction: () => setLabels([setLabel(d)]) }]}
         toolbarStart={({ selected }) =>
           selected.length ? (
@@ -495,120 +482,106 @@ export function InventorySetsPage() {
         }
         emptyTitle="Noch keine Sets zusammengestellt."
       />
-      <SetDialog
-        value={edit}
-        onNew={() => setEdit('new')}
-        onClose={() => {
-          setEdit(null);
-          if (openId) navigate(href('inventory-sets', 'inventory'), { replace: true });
-        }}
-        onSaved={() => (setEdit(null), setK((x) => x + 1))}
-        onLabel={(d) => setLabels([setLabel(d)])}
-      />
       <LabelSheet open={!!labels} labels={labels ?? []} onClose={() => setLabels(null)} />
     </div>
   );
 }
 
-function SetDialog({ value, onNew, onClose, onSaved, onLabel }: { value: InventoryDevice | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void; onLabel: (d: InventoryDevice) => void }) {
+/**
+ * Set bearbeiten als Seite wie Geräte, Kontakte und Projekte (Regel 33): links die Hauptkarten (Allgemein, Geräte im
+ * Set), rechts die schmale Spalte mit dem QR-Etikett. Kein Dialog.
+ */
+export function InventorySetEditor({ id }: { id: string }) {
   const { api } = useApp();
   const can = useCan();
   const holder = useHolder();
+  const ed = useEditor<InventoryDevice, InventoryDeviceInput & { setNumber?: string }>(api.devices as never, id, () => ({ name: '', description: '', componentIds: [] }));
   const [items, setItems] = useState<InventoryItem[]>([]);
-  const [d, setD] = useState<InventoryDeviceInput>({ name: '', description: '', componentIds: [] });
   const [q, setQ] = useState('');
-  const [err, setErr] = useState('');
-  const base = useDraftBaseline(d);
+  useEffect(() => void listAll(api.inventory, {}).then(setItems, () => undefined), [api, ed.record?.version]);
   const ro = !can('inventory.write');
-  const load = (v: InventoryDevice | 'new') => {
-    setErr('');
-    setQ('');
-    const next: InventoryDeviceInput = v === 'new' ? { name: '', description: '', componentIds: [] } : { name: v.name, description: v.description, componentIds: v.componentIds };
-    setD(next);
-    base.mark(next);
-  };
-  useEffect(() => {
-    if (!value) return;
-    listAll(api.inventory, {}).then(setItems, () => undefined);
-    load(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, api]);
-  const ownId = value && value !== 'new' ? value.id : null;
+  const back = () => navigate(href('inventory-sets', 'inventory'));
+  if (ed.status === 'loading') return <LoadingState rows={8} />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="dieses Set" />;
+  if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
+  const d = ed.draft;
+  const ownId = ed.record?.id ?? null;
   const needle = q.trim().toLowerCase();
   // gewählte Geräte zuerst, dann die übrigen (Suche nach Nummer, Bezeichnung, Seriennummer)
   const shown = items
     .filter((i) => d.componentIds.includes(i.id) || !needle || `${i.inventoryNumber} ${i.name} ${i.serialNumber} ${i.model}`.toLowerCase().includes(needle))
     .sort((a, b) => Number(d.componentIds.includes(b.id)) - Number(d.componentIds.includes(a.id)));
   return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={value === 'new' ? 'Set zusammenstellen' : `${value?.setNumber ?? ''} ${value?.name ?? ''}`.trim()}
-      onAdd={ro ? undefined : () => (value === 'new' ? load('new') : onNew())}
-      addLabel="Set: neu zusammenstellen"
-      dirty={base.dirty}
-      size="lg"
-      testId="device-dialog"
-      footer={
-        <>
-          {value && value !== 'new' ? (
-            <Button icon={QrCode} onPress={() => onLabel(value)} data-testid="set-label">
-              QR-Etikett
-            </Button>
-          ) : null}
-          <Button onPress={onClose}>Abbrechen</Button>
-          {ro ? null : (
-            <Button
-              variant="primary"
-              data-testid="device-save"
-              onPress={async () => {
-                try {
-                  await api.devices.save({ id: ownId ?? undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                  notify.success('Set gespeichert');
-                  onSaved();
-                } catch (e) {
-                  setErr(errorMessage(e));
-                }
-              }}
-            >
-              Speichern
-            </Button>
-          )}
-        </>
-      }
-    >
-      <FormGrid cols={2}>
-        <TextField label="Name" required value={d.name} onChange={(v) => setD({ ...d, name: v })} placeholder="z. B. Arbeitsplatz Müller" disabled={ro} data-testid="device-name" />
-        <TextField label="Beschreibung" value={d.description} onChange={(v) => setD({ ...d, description: v })} disabled={ro} />
-      </FormGrid>
-      <div className="mt-4 mb-2 flex items-center justify-between gap-3">
-        <h3 className="font-semibold">Geräte im Set ({d.componentIds.length})</h3>
-        <div className="w-64">
-          <TextField aria-label="Geräte suchen" value={q} onChange={setQ} placeholder="Nummer, Name, Seriennummer" data-testid="set-search" />
+    <div className="pb-6" data-testid="set-editor">
+      <EditorHeader
+        title={ed.isNew ? 'Neues Set' : `${ed.record?.setNumber} ${d.name}`}
+        subtitle="Sets"
+        onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory-sets/new', 'inventory'), { force: true })}
+        addLabel="Set: neu zusammenstellen"
+        dirty={ed.dirty}
+        onBack={back}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onSave={ro ? undefined : async () => {
+          const s = await ed.save();
+          if (s && ed.isNew) navigate(href(`inventory-sets/${s.id}`, 'inventory'), { replace: true });
+        }}
+        saving={ed.saving}
+      />
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Allgemein" icon={Layers}>
+            <FormGrid cols={3}>
+              <TextField label="Name" required value={d.name} onChange={(v) => ed.update({ name: v })} error={ed.fieldErrors.name} placeholder="z. B. Arbeitsplatz Müller" disabled={ro} data-testid="set-name" />
+              <TextField label="Set-Nr." value={ed.record?.setNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" />
+            </FormGrid>
+            <TextArea label="Beschreibung" className="mt-3" rows={3} value={d.description} onChange={(v) => ed.update({ description: v })} disabled={ro} />
+          </SectionCard>
+          <SectionCard title={`Geräte im Set (${d.componentIds.length})`} icon={Package}>
+            <TextField aria-label="Geräte suchen" value={q} onChange={setQ} placeholder="Nummer, Name, Seriennummer" data-testid="set-search" />
+            <ul className="mt-2" data-testid="set-items">
+              {shown.map((i, n) => {
+                const elsewhere = i.deviceId && i.deviceId !== ownId;
+                const who = holder(i);
+                return (
+                  <li key={i.id} className={`flex items-center gap-3 py-1.5 ${n < shown.length - 1 ? 'border-b border-[var(--separator)]' : ''}`}>
+                    <div className="flex-1 min-w-0">
+                      <Checkbox
+                        label={`${i.inventoryNumber} · ${i.name}${elsewhere ? ' (in anderem Set)' : ''}`}
+                        checked={d.componentIds.includes(i.id)}
+                        isDisabled={!!elsewhere || ro}
+                        onChange={(v) => ed.update({ componentIds: v ? [...d.componentIds, i.id] : d.componentIds.filter((x) => x !== i.id) })}
+                      />
+                    </div>
+                    {who ? <span className="text-xs text-[var(--muted)] truncate max-w-[30%]">{who}</span> : null}
+                    <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip>
+                  </li>
+                );
+              })}
+            </ul>
+          </SectionCard>
+        </div>
+        <div className="space-y-4 min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Rechte Spalte im Set-Editor: QR-Etikett mit Druck (wie beim Gerät) */
+function SetLabelCard({ set }: { set: InventoryDevice }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <SectionCard title="QR-Etikett" icon={QrCode} actions={<Button size="sm" icon={Printer} onPress={() => setOpen(true)} data-testid="set-label">Drucken</Button>}>
+      <div className="flex items-center gap-3">
+        <div className="rounded-md border border-[var(--border)] p-1 bg-white shrink-0">
+          <QrSvg text={labelUrl(set.setNumber)} size={88} />
+        </div>
+        <div className="min-w-0 text-sm">
+          <div className="font-semibold tracking-wide">{set.setNumber}</div>
+          <div className="text-[var(--muted)] text-xs mt-1">Mit der Handykamera scannen öffnet dieses Set; im Scanner landen alle Geräte im Korb.</div>
         </div>
       </div>
-      <ul className="divide-y divide-[var(--separator)] max-h-80 overflow-auto">
-        {shown.map((i) => {
-          const elsewhere = i.deviceId && i.deviceId !== ownId;
-          const who = holder(i);
-          return (
-            <li key={i.id} className="flex items-center gap-3 py-1.5">
-              <div className="flex-1 min-w-0">
-                <Checkbox
-                  label={`${i.inventoryNumber} · ${i.name}${elsewhere ? ' (in anderem Set)' : ''}`}
-                  checked={d.componentIds.includes(i.id)}
-                  isDisabled={!!elsewhere || ro}
-                  onChange={(v) => setD({ ...d, componentIds: v ? [...d.componentIds, i.id] : d.componentIds.filter((x) => x !== i.id) })}
-                />
-              </div>
-              {who ? <span className="text-xs text-[var(--muted)] truncate max-w-[30%]">{who}</span> : null}
-              <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip>
-            </li>
-          );
-        })}
-      </ul>
-      {err ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{err}</p> : null}
-    </Dialog>
+      <LabelSheet open={open} labels={[setLabel(set)]} onClose={() => setOpen(false)} />
+    </SectionCard>
   );
 }
 

@@ -10,9 +10,16 @@ test('Inventar: eigener Bereich mit Geräten, Sets, Im Einsatz, Übergaben und S
   for (const key of ['inventory', 'inventory-sets', 'inventory-usage', 'inventory-handovers', 'inventory-scan']) await expect(page.getByTestId(`nav-${key}`).first()).toBeVisible();
   await waitList(page);
   await expect(page.getByRole('row', { name: /INV-00001/ })).toBeVisible();
+  // Nachschlagetabellen nur über das Symbol in der Kopfzeile, kein eigener Knopf
+  await expect(page.getByTestId('inventory-lookups')).toHaveCount(0);
   await page.getByTestId('nav-inventory-sets').first().click();
   await expect(page.getByTestId('page-inventory-sets').first()).toBeVisible();
   await expect(page.getByRole('row', { name: /DV-\d{2}-0001/ })).toContainText('Arbeitsplatz Toni');
+  // Set öffnet als Seite wie Geräte (Regel 33), nicht als Dialog
+  await page.getByRole('row', { name: /DV-\d{2}-0001/ }).getByRole('link').first().click();
+  await expect(page.getByTestId('set-editor')).toBeVisible();
+  await expect(page.getByTestId('set-name')).toHaveValue('Arbeitsplatz Toni');
+  await expect(page.getByTestId('device-dialog')).toHaveCount(0);
   // alte Adresse (Reiter unter Business) führt auf die neue Seite
   await page.goto('/#/inventory?module=business&tab=handovers');
   await expect(page.getByTestId('page-inventory-handovers').first()).toBeVisible();

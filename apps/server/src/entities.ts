@@ -705,7 +705,7 @@ export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
   searchKeys: ['setNumber', 'name'],
   titleExpr: `t.set_number || ' ' || t.name`,
   title: (d) => `${d.setNumber} ${d.name}`,
-  href: (id) => `#/inventory-sets?module=inventory&id=${id}`,
+  href: (id) => `#/inventory-sets/${id}?module=inventory`,
   async decorate(recs, { tx }) {
     if (!recs.length) return;
     const r = await tx.query('SELECT id, device_id FROM inventory_item WHERE device_id = ANY($1::uuid[]) ORDER BY inventory_number COLLATE cmx_sort', [recs.map((d) => d.id)]);

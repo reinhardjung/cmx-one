@@ -1194,7 +1194,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'devices',
     module: 'inventory',
     title: (d) => `${d.setNumber} ${d.name}`,
-    href: (d) => `#/inventory-sets?module=inventory&id=${d.id}`,
+    href: (d) => `#/inventory-sets/${d.id}?module=inventory`,
     searchKeys: ['setNumber', 'name'],
     validate: (d, existing, st) => {
       const e: FieldError[] = d.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];

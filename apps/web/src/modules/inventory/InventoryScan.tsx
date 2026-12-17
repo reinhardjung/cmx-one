@@ -202,7 +202,7 @@ export function InventoryScanPage() {
                         </>
                       ) : h.kind === 'set' ? (
                         <>
-                          <a className="flex-1 min-w-0 hover:text-[var(--accent)]" href={href('inventory-sets', 'inventory', { id: h.set.id })}>
+                          <a className="flex-1 min-w-0 hover:text-[var(--accent)]" href={href(`inventory-sets/${h.set.id}`, 'inventory')}>
                             <div className="font-semibold truncate">{h.set.name}</div>
                             <div className="text-xs text-[var(--muted)] truncate">
                               {h.set.setNumber} · Set mit {h.items.length} {h.items.length === 1 ? 'Gerät' : 'Geräten'}
