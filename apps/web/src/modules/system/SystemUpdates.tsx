@@ -23,14 +23,26 @@ const HIST_TEXT = { ok: 'erfolgreich', running: 'läuft', watching: 'wird überw
 const active = (r: SystemUpdateRun | null | undefined) => r?.state === 'requested' || r?.state === 'running';
 
 const num = (v: string) => v.replace(/^v/, '').split('.').map(Number);
+/** Abbilder ohne Versions-Tags (z. B. MiroTalk) sind per Digest „@sha256:…“ festgelegt */
+const isDigest = (v: string | null | undefined) => !!v && v.startsWith('@sha256:');
+/** Anzeige einer Version: Digest kurz als „Stand 59e7c46e“ */
+const show = (v: string | null | undefined) => (!v ? '–' : isDigest(v) ? `Stand ${v.slice(8, 16)}` : v);
 function older(a: string, b: string): boolean {
+  if (isDigest(a) || isDigest(b)) return false;
   const pa = num(a);
   const pb = num(b);
   for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
   return false;
 }
 const newest = (s: SystemServiceUpdate) => s.versions[0]?.version ?? null;
-const hasNewer = (s: SystemServiceUpdate) => !!s.installed && !!newest(s) && older(s.installed, newest(s)!);
+const hasNewer = (s: SystemServiceUpdate) => {
+  const top = newest(s);
+  if (!s.installed || !top) return false;
+  return isDigest(top) || isDigest(s.installed) ? top !== s.installed : older(s.installed, top);
+};
+/** Neueste Version ist eine neue Hauptversion (Regel 73): rot, mit Erklärung im Tooltip */
+const majorNewer = (s: SystemServiceUpdate) => !!s.versions[0]?.major && hasNewer(s);
+const MAJOR_HINT = 'Neue Hauptversion – kann Einstellungen und Daten umbauen. Vorher einzeln testen; kommt nicht automatisch mit einem CMX-Release.';
 
 /** Übersicht laden und während eines Laufs alle 3 s nachfragen (die App startet beim CMX-Update kurz neu) */
 function useUpdates() {
@@ -143,7 +155,7 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
           key: 'last',
           label: 'Letztes Update',
           value: v.run ? RUN_TEXT[v.run.state] : 'keines',
-          hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${v.run.version}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
+          hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${show(v.run.version)}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
         },
       ]}
     />
@@ -178,11 +190,13 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
             <tr key={s.key} className="cursor-pointer" onClick={() => open(s.key)} data-testid="updates-service" data-key={s.key}>
               <td className="cmx-primary-cell">{s.label}</td>
               <td>
-                {s.installed || 'Digest'}
+                {show(s.installed)}
                 {s.override ? <span className="ml-2 text-xs text-[var(--muted)]">gewählt</span> : null}
               </td>
-              <td>{s.tested || '–'}</td>
-              <td title={s.versionsError ?? undefined}>{newest(s) ?? '–'}</td>
+              <td>{show(s.tested)}</td>
+              <td title={s.versionsError ?? (majorNewer(s) ? MAJOR_HINT : undefined)} className={majorNewer(s) ? 'font-medium text-[var(--danger)]' : undefined} data-testid="updates-newest">
+                {show(newest(s))}
+              </td>
               <td>
                 {s.watchUntil ? (
                   <StatusChip tone="warning">Überwacht</StatusChip>
@@ -270,22 +284,22 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
       scope="system-updates-service"
       label={s.label}
       items={[
-        { key: 'installed', label: 'Installiert', value: s.installed || 'Digest', hint: `${HEALTH[s.health][0]}${s.override ? ' · von Hand gewählt' : ''}` },
+        { key: 'installed', label: 'Installiert', value: show(s.installed), hint: `${HEALTH[s.health][0]}${s.override ? ' · von Hand gewählt' : ''}` },
         {
           key: 'tested',
           label: 'Getestet',
-          value: s.tested || '–',
+          value: show(s.tested),
           hint: s.override && free ? 'Klicken, um zur getesteten Version zu wechseln' : 'mit dieser CMX-Version',
           testId: 'updates-tested',
           onPress: s.override && free ? () => onAsk({ target: s, version: 'tested' }) : undefined,
         },
-        { key: 'latest', label: 'Neueste', value: top ?? '–', hint: s.versionsError ?? (top && hasNewer(s) ? 'beim Hersteller verfügbar' : 'installiert – aktuell') },
+        { key: 'latest', label: 'Neueste', value: show(top), hint: s.versionsError ?? (majorNewer(s) ? MAJOR_HINT : top && hasNewer(s) ? 'beim Hersteller verfügbar' : 'installiert – aktuell') },
         {
           key: 'last',
           label: 'Letztes Update',
-          value: last ? last.to : 'keines',
+          value: last ? show(last.to) : 'keines',
           hint: s.watchUntil
-            ? `von ${last?.from || '?'} · wird überwacht bis ${fmt.dateTime(s.watchUntil)}`
+            ? `von ${last?.from ? show(last.from) : '?'} · wird überwacht bis ${fmt.dateTime(s.watchUntil)}`
             : last
               ? `von ${last.from || '?'} · ${HIST_TEXT[last.state]} · ${fmt.dateTime(last.at)}${s.canRestore && free ? ' · Klicken: Programm und Daten zurück' : ''}`
               : 'über CMX One',
@@ -298,6 +312,7 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
 }
 
 function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolean; onAsk: (a: Ask) => void }) {
+  const fmt = useFormat();
   const prev = s.history[0]?.to === s.installed ? s.history[0]?.from : undefined;
   return (
     <>
@@ -315,7 +330,10 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
             {s.versions.length ? (
               s.versions.map((x) => (
                 <tr key={x.version} data-testid="updates-version">
-                  <td className="cmx-primary-cell whitespace-nowrap">{x.version}</td>
+                  <td className="cmx-primary-cell whitespace-nowrap">
+                    {x.label ? `${x.label} · ${show(x.version)}` : show(x.version)}
+                    {x.date ? <span className="ml-2 text-xs text-[var(--muted)]">{fmt.date(x.date.slice(0, 10))}</span> : null}
+                  </td>
                   <td className="space-x-2 whitespace-nowrap">
                     {x.tested ? <StatusChip tone="success">Mit CMX One getestet</StatusChip> : null}
                     {x.major ? <StatusChip tone="warning">Neue Hauptversion</StatusChip> : null}
@@ -349,13 +367,13 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
 function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: SystemUpdateOverview; offline: boolean; running: boolean }) {
   const fmt = useFormat();
   const loaded = String(__CMX_VERSION__);
-  const title = run.action === 'restore' ? `${run.targetLabel}: zurück auf den Stand vor dem Update` : `${run.targetLabel}${run.version ? ` ${run.version === 'tested' ? 'getestete Version' : run.version}` : ''}`;
+  const title = run.action === 'restore' ? `${run.targetLabel}: zurück auf den Stand vor dem Update` : `${run.targetLabel}${run.version ? ` ${run.version === 'tested' ? 'getestete Version' : show(run.version)}` : ''}`;
   return (
     <SectionCard title={title} icon={run.action === 'restore' ? RotateCcw : CircleArrowUp}>
       <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="updates-run">
         <StatusChip tone={RUN_TONE[run.state]}>{RUN_TEXT[run.state]}</StatusChip>
         <span className="text-[var(--muted)]">
-          {run.from ? `von ${run.from}` : ''}
+          {run.from ? `von ${show(run.from)}` : ''}
           {run.startedAt ? ` · gestartet ${fmt.dateTime(run.startedAt)}` : ''}
           {run.finishedAt ? ` · beendet ${fmt.dateTime(run.finishedAt)}` : ''}
         </span>
@@ -402,7 +420,7 @@ function ConfirmDialog({ ask, v, busy, onClose, onStart }: { ask: Ask | null; v:
     body = (
       <>
         <p>
-          Programm und Daten von {ask.target.label} gehen zurück auf den Stand vor dem Update{last ? ` vom ${fmt.dateTime(last.at)} (Version ${last.from || '?'})` : ''}.
+          Programm und Daten von {ask.target.label} gehen zurück auf den Stand vor dem Update{last ? ` vom ${fmt.dateTime(last.at)} (Version ${last.from ? show(last.from) : '?'})` : ''}.
         </p>
         <p>
           <b>Alles, was {ask.target.label} seither gespeichert hat, geht verloren.</b>
@@ -414,12 +432,12 @@ function ConfirmDialog({ ask, v, busy, onClose, onStart }: { ask: Ask | null; v:
     const raw = (ask as { version: string }).version;
     const ver = raw === 'tested' ? s.tested : raw;
     const info = s.versions.find((x) => x.version === ver);
-    const was = s.installed || 'die bisherige Version';
-    title = `${s.label} ${ver} installieren?`;
+    const was = s.installed ? show(s.installed) : 'die bisherige Version';
+    title = `${s.label} ${show(ver)} installieren?`;
     body = (
       <>
         <p>
-          Der Server hält {s.label} kurz an und sichert seine Daten, startet dann Version {ver} und prüft sie. Stürzt sie ab, kommt sofort {was} mit den gesicherten Daten zurück.
+          Der Server hält {s.label} kurz an und sichert seine Daten, startet dann Version {show(ver)} und prüft sie. Stürzt sie ab, kommt sofort {was} mit den gesicherten Daten zurück.
         </p>
         <p>Läuft sie nach 10 Minuten noch nicht gesund, wird sie eine Stunde überwacht. Wird sie in dieser Zeit nicht gesund, kommt {was} automatisch zurück.</p>
         {info?.major ? (
@@ -427,7 +445,7 @@ function ConfirmDialog({ ask, v, busy, onClose, onStart }: { ask: Ask | null; v:
             <b>Neue Hauptversion:</b> Vorher die Hinweise des Herstellers lesen – manche Hauptversionen brauchen zusätzliche Schritte.
           </p>
         ) : null}
-        {!info?.tested && raw !== 'tested' ? <p className="text-[var(--muted)]">Diese Version ist nicht mit CMX One getestet{s.tested ? ` (getestet: ${s.tested})` : ''}.</p> : null}
+        {!info?.tested && raw !== 'tested' ? <p className="text-[var(--muted)]">Diese Version ist nicht mit CMX One getestet{s.tested ? ` (getestet: ${show(s.tested)})` : ''}.</p> : null}
       </>
     );
   }

@@ -693,7 +693,12 @@ export interface SystemUpdateOverview {
   services: SystemServiceUpdate[];
 }
 export interface SystemServiceVersion {
+  /** Tag (1.2.3) oder bei Abbildern ohne Versions-Tags der Digest „@sha256:…“ */
   version: string;
+  /** z. B. „latest“ beim Digest */
+  label?: string | null;
+  /** Stand des Tags (nur Docker Hub) */
+  date?: string | null;
   /** mit der installierten CMX-Version getestet (Vorgabe in deren Compose-Dateien) */
   tested: boolean;
   /** andere Hauptversion als die installierte */
@@ -705,7 +710,7 @@ export interface SystemServiceUpdate {
   label: string;
   /** Abbild ohne Tag, z. B. stalwartlabs/stalwart */
   repo: string;
-  /** installierter Tag ('' = nur Digest) */
+  /** installierter Tag bzw. „@sha256:…“, wenn das Abbild nur per Digest festgelegt ist */
   installed: string;
   /** getesteter Tag laut installierter CMX-Version */
   tested: string;

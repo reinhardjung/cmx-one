@@ -56,7 +56,13 @@ test('Updates: Dienst mit Versionen, Hinweisen und Zurücksetzen', async ({ page
 
 test('Updates: Wazuh-Hauptversion wird gekennzeichnet', async ({ page }) => {
   mockOnly();
-  await boot(page, 'system-updates/wazuh?module=system');
+  await boot(page, 'system-updates?module=system');
+  const big = page.locator('[data-key="wazuh"]').getByTestId('updates-newest');
+  await expect(big).toHaveText('5.0.0');
+  await expect(big).toHaveClass(/text-\[var\(--danger\)\]/);
+  await expect(big).toHaveAttribute('title', /Neue Hauptversion/);
+  await expect(page.locator('[data-key="stalwart"]').getByTestId('updates-newest')).not.toHaveClass(/danger/);
+  await page.locator('[data-key="wazuh"]').click();
   await expect(page.getByTestId('updates-version').first()).toContainText('Neue Hauptversion');
 });
 

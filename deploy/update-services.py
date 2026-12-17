@@ -31,7 +31,8 @@ BACKUPS = 'backups/updates'
 KEEP_BACKUPS = 3
 START_WAIT = 600           # so lange auf „gesund“ warten, bevor die Überwachung übernimmt
 WATCH_SECONDS = 3600       # Fallback: nach 1 Stunde ohne gesunden Lauf zurück
-TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+# Tag oder Digest (Abbilder ohne Versions-Tags, z. B. MiroTalk: nur „latest“ → fester Stand per Digest)
+TAG_RE = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|@sha256:[0-9a-f]{64})$')
 KEY_RE = re.compile(r'^[a-z0-9-]{1,32}$')
 
 
@@ -106,12 +107,13 @@ def compose_defaults():
 
 
 def split_image(ref):
-    """„repo:tag@sha256:…“ → (repo, tag oder '')"""
+    """„repo:tag@sha256:…“ → (repo, tag); nur Digest „repo@sha256:…“ → (repo, „@sha256:…“)"""
+    digest = ref.split('@', 1)[1] if '@' in ref else ''
     ref = ref.split('@')[0]
     i = ref.rfind(':')
     if i > ref.rfind('/'):
         return ref[:i], ref[i + 1:]
-    return ref, ''
+    return ref, (f'@{digest}' if digest else '')
 
 
 def state_of(entry, cfg):
@@ -332,7 +334,7 @@ def apply(key, tag):
         return 1
     target = {}
     for i in st['images']:
-        target[i['env']] = None if tag == 'tested' else f"{i['repo']}:{tag}"
+        target[i['env']] = None if tag == 'tested' else (f"{i['repo']}{tag}" if tag.startswith('@') else f"{i['repo']}:{tag}")
     want = {i['service']: (target[i['env']] or i['default']) for i in st['images']}
     if all(want[i['service']] == i['image'] for i in st['images']):
         say(f"{entry['label']} {st['tag']} läuft bereits.")

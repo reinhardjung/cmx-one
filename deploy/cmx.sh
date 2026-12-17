@@ -388,7 +388,7 @@ case "${1:-}" in
     log=update/update.log
     rm -f "$log" update/.result
     started="$(now)"
-    semver='^[0-9]+\.[0-9]+\.[0-9]+$'; key='^[a-z0-9-]{1,32}$'; tag='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+    semver='^[0-9]+\.[0-9]+\.[0-9]+$'; key='^[a-z0-9-]{1,32}$'; tag='^([A-Za-z0-9][A-Za-z0-9._-]{0,63}|@sha256:[0-9a-f]{64})$'
     target=''; action=''; v=''
     if [[ -z "${w2:-}" && "${w1:-}" =~ $semver ]]; then target=cmx; action=update; v="$w1"
     elif [[ "${w1:-}" == cmx && "${w2:-}" =~ $semver && -z "${w3:-}" ]]; then target=cmx; action=update; v="$w2"

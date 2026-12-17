@@ -87,11 +87,18 @@ export function parseRequest(text: string, installed: string): SystemUpdateRun |
 
 // ---------------------------------------------------------------- Zusatzdienste: Versionen aus der Registry
 const KEY_RE = /^[a-z0-9-]{1,32}$/;
-const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Tag (1.2.3, v1.2.3) oder Digest für Abbilder ohne Versions-Tags (MiroTalk: nur „latest“) */
+const TAG_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|@sha256:[0-9a-f]{64})$/;
+const DIGEST_RE = /^@sha256:[0-9a-f]{64}$/;
 const SEMVER_TAG = /^(v?)(\d+)\.(\d+)\.(\d+)$/;
 const TAGS_MS = 3600_000;
 export const registryHooks: { fetch?: typeof fetch } = {};
-const tagCache = new Map<string, { at: number; tags: string[]; error: string | null }>();
+export interface RegistryTag {
+  name: string;
+  digest?: string;
+  updated?: string;
+}
+const tagCache = new Map<string, { at: number; tags: RegistryTag[]; error: string | null }>();
 export const resetTagCache = () => tagCache.clear();
 
 /** Abbild „stalwartlabs/stalwart“, „ghcr.io/x/y“ → Registry und Pfad */
@@ -107,18 +114,26 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
   return { res, json };
 }
 
-/** Tags eines Abbilds (Docker Hub: neueste 100; sonst OCI-Registry mit anonymem Token, bis 5 Seiten) */
-export async function registryTags(repo: string): Promise<string[]> {
+/**
+ * Tags eines Abbilds. Docker Hub: neueste 100 (mit Digest und Datum). Sonst OCI-Registry mit anonymem Token; die
+ * Liste ist dort nicht nach Version sortiert (GHCR: Frigate hat über 22 000 Tags) → alle Seiten, höchstens 40 bzw. 45 s.
+ */
+export async function registryTags(repo: string): Promise<RegistryTag[]> {
   const { host, path } = registryOf(repo);
   if (host === 'docker.io') {
     const { res, json } = await getJson(`https://hub.docker.com/v2/repositories/${path}/tags?page_size=100&ordering=last_updated`);
     if (!res.ok) throw new Error(`Docker Hub antwortet mit ${res.status}`);
-    return ((json as { results?: { name?: unknown }[] })?.results ?? []).map((r) => String(r.name ?? ''));
+    return ((json as { results?: { name?: unknown; digest?: unknown; last_updated?: unknown }[] })?.results ?? []).map((r) => ({
+      name: String(r.name ?? ''),
+      ...(typeof r.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(r.digest) ? { digest: r.digest } : {}),
+      ...(typeof r.last_updated === 'string' ? { updated: r.last_updated } : {}),
+    }));
   }
+  const until = Date.now() + 45_000;
   let url: string | null = `https://${host}/v2/${path}/tags/list?n=1000`;
   let auth: Record<string, string> = {};
-  const tags: string[] = [];
-  for (let page = 0; url && page < 5; page++) {
+  const tags: RegistryTag[] = [];
+  for (let page = 0; url && page < 40 && Date.now() < until; page++) {
     let { res, json } = await getJson(url, auth);
     if (res.status === 401 && !auth.Authorization) {
       const ch = res.headers.get('www-authenticate') ?? '';
@@ -135,7 +150,7 @@ export async function registryTags(repo: string): Promise<string[]> {
       ({ res, json } = await getJson(url, auth));
     }
     if (!res.ok) throw new Error(`${host} antwortet mit ${res.status}`);
-    tags.push(...(((json as { tags?: unknown[] })?.tags ?? []) as unknown[]).map(String));
+    tags.push(...(((json as { tags?: unknown[] })?.tags ?? []) as unknown[]).map((name) => ({ name: String(name) })));
     const next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1];
     url = next ? new URL(next, `https://${host}`).toString() : null;
   }
@@ -144,8 +159,20 @@ export async function registryTags(repo: string): Promise<string[]> {
 
 const semParts = (t: string) => SEMVER_TAG.exec(t)?.slice(2, 5).map(Number) ?? null;
 
-/** Versionen für die Auswahl: nur x.y.z (gleiche „v“-Schreibweise wie installiert), neueste zuerst, höchstens 15 */
-export function pickVersions(tags: string[], installed: string, tested: string): SystemServiceVersion[] {
+/**
+ * Versionen für die Auswahl: nur x.y.z (gleiche „v“-Schreibweise wie installiert), neueste zuerst, höchstens 15.
+ * Abbild nur per Digest festgelegt (MiroTalk veröffentlicht nur „latest“): aktueller Stand von „latest“ als Digest.
+ */
+export function pickVersions(input: (string | RegistryTag)[], installed: string, tested: string): SystemServiceVersion[] {
+  const all = input.map((t) => (typeof t === 'string' ? { name: t } : t));
+  if (DIGEST_RE.test(installed) || DIGEST_RE.test(tested)) {
+    const latest = all.find((t) => t.name === 'latest' && t.digest);
+    const out: SystemServiceVersion[] = [];
+    if (latest) out.push({ version: `@${latest.digest}`, label: 'latest', date: latest.updated ?? null, tested: `@${latest.digest}` === tested, major: false });
+    for (const keep of [installed, tested]) if (DIGEST_RE.test(keep) && !out.some((x) => x.version === keep)) out.push({ version: keep, label: null, date: null, tested: keep === tested, major: false });
+    return out;
+  }
+  const tags = all.map((t) => t.name);
   const ref = installed || tested;
   const prefix = SEMVER_TAG.exec(ref)?.[1] ?? (tags.some((t) => /^v\d/.test(t)) ? 'v' : '');
   const major = semParts(ref)?.[0];

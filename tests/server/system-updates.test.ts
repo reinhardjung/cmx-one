@@ -142,7 +142,7 @@ describe('System → Updates: Zusatzdienste', () => {
     expect(registryOf('redis')).toEqual({ host: 'docker.io', path: 'library/redis' });
     expect(registryOf('ghcr.io/patchmon/patchmon-server')).toEqual({ host: 'ghcr.io', path: 'patchmon/patchmon-server' });
     fakeRegistry();
-    expect(await registryTags('ghcr.io/patchmon/patchmon-server')).toEqual(['2.1.5', '2.1.6', 'edge', '2.1.7', '2.2.0']);
+    expect((await registryTags('ghcr.io/patchmon/patchmon-server')).map((t) => t.name)).toEqual(['2.1.5', '2.1.6', 'edge', '2.1.7', '2.2.0']);
     const v = pickVersions(['latest', 'v1.3.0', 'v1.2.5', 'v1.2.4', 'v1.2.5-alpine', 'v0.9.0', '1.2.6', 'v2.0.0'], 'v1.2.4', 'v1.2.4');
     expect(v.map((x) => x.version)).toEqual(['v2.0.0', 'v1.3.0', 'v1.2.5', 'v1.2.4', 'v0.9.0']);
     expect(v.find((x) => x.version === 'v2.0.0')).toMatchObject({ major: true, tested: false });
@@ -150,6 +150,30 @@ describe('System → Updates: Zusatzdienste', () => {
     expect(parseRequest('svc stalwart v1.2.5\n', '1.0.23')).toMatchObject({ target: 'stalwart', action: 'update', version: 'v1.2.5' });
     expect(parseRequest('restore patchmon', '1.0.23')).toMatchObject({ target: 'patchmon', action: 'restore' });
     expect(parseRequest('svc ../x 1', '1.0.23')).toBeNull();
+  });
+
+  it('Abbilder nur mit Digest (MiroTalk): neuester Stand von „latest“', () => {
+    const old = `@sha256:${'a'.repeat(64)}`;
+    const cur = `sha256:${'b'.repeat(64)}`;
+    const v = pickVersions([{ name: 'latest', digest: cur, updated: '2026-12-10T08:00:00Z' }], old, old);
+    expect(v).toEqual([
+      { version: `@${cur}`, label: 'latest', date: '2026-12-10T08:00:00Z', tested: false, major: false },
+      { version: old, label: null, date: null, tested: true, major: false },
+    ]);
+    expect(parseRequest(`svc meet ${old}`, '1.0.23')).toMatchObject({ target: 'meet', version: old });
+    expect(parseRequest('svc meet @sha256:xyz', '1.0.23')).toBeNull();
+  });
+
+  it('GHCR: Tags unsortiert über viele Seiten (Frigate)', async () => {
+    registryHooks.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      const last = Number(url.searchParams.get('last') ?? 0);
+      if (last >= 12) return Response.json({ tags: ['0.13.2', '13'] });
+      return Response.json({ tags: [String(last + 1), last === 6 ? '0.18.3' : 'x', last === 9 ? '0.19.0' : 'y'] }, { headers: { link: `</v2/blakeblackshear/frigate/tags/list?n=1000&last=${last + 1}>; rel="next"` } });
+    }) as typeof fetch;
+    const tags = await registryTags('ghcr.io/blakeblackshear/frigate');
+    const v = pickVersions(tags, '0.18.3', '0.18.3');
+    expect(v[0]?.version).toBe('0.19.0');
   });
 
   it('zeigt die Dienste vom Server und legt Aufträge ab', async () => {
