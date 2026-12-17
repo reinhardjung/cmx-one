@@ -281,7 +281,7 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
           {items.map((i) => {
             const active = current === i.path;
             const ext = i.external ? i.external() : undefined;
-            if (i.external && !ext) return null;
+            // externes Ziel ohne Adresse (Vorschau ohne Domain): normale Seite des Eintrags
             if (ext)
               return (
                 <li key={i.key}>
