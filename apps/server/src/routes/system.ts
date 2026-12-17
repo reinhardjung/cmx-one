@@ -49,7 +49,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
 import { purgeRecord } from '../trash';
 import { meetingTrash } from './meetings';
-import { footerServices } from '../platform/footer-services';
+import { footerServiceList } from '../platform/footer-services';
 import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -796,7 +796,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------ Footer: eingerichtete Dienste mit Adresse und Erreichbarkeit */
   r.get('/api/v1/integrations/status', async (req): Promise<ExternalServiceStatus[]> => {
     actorOf(req);
-    return footerServices(config);
+    return footerServiceList(config);
   });
 
 }

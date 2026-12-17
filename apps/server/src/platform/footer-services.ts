@@ -4,7 +4,9 @@
  * eine Anmeldeweiterleitung der Schranke gilt als erreichbar). Ergebnisse 60 s zwischengespeichert.
  */
 import { INTEGRATION_SERVICES, type ExternalServiceStatus } from '@cmx/contracts';
+import type { IntegrationServiceKey } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
+import { latestVersion } from './service-versions';
 
 /** Testersatz */
 export const footerHooks: { fetch?: typeof fetch; now?: () => number } = {};
@@ -40,4 +42,46 @@ export async function footerServices(config: Pick<ServerConfig, 'serviceLinks'>)
 /** Nur für Tests */
 export function resetFooterCache(): void {
   cache = null;
+}
+
+/** Anbindung an CMX One eingerichtet? (nur Dienste, die CMX selbst abfragt; übrige gelten als eingerichtet) */
+function configuredOf(key: IntegrationServiceKey, c: Partial<ServerConfig>): boolean {
+  switch (key) {
+    case 'uptime':
+      return !!c.monitoring?.uptimeKuma;
+    case 'servers':
+      return !!c.monitoring?.beszel;
+    case 'security':
+      return !!c.monitoring?.wazuh;
+    case 'terminal':
+      return !!c.termix;
+    case 'meet':
+      return !!c.meetUrl;
+    case 'video':
+      return !!c.frigate;
+    case 'display':
+      return !!c.screenTinker;
+    case 'mail':
+      return !!c.mailProvisionFile;
+    case 'newsletter':
+      return !!c.listmonk;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Footer-Liste (17.12.2026): alle Dienste, auch nicht eingerichtete (grau), mit Version, neuester Version und
+ * ob die Anbindung an CMX eingerichtet ist. Farben setzt die Oberfläche (Regel 71).
+ */
+export async function footerServiceList(config: Pick<ServerConfig, 'serviceLinks'> & Partial<ServerConfig>): Promise<ExternalServiceStatus[]> {
+  const live = await footerServices(config);
+  return Promise.all(
+    INTEGRATION_SERVICES.map(async (s): Promise<ExternalServiceStatus> => {
+      const hit = live.find((x) => x.key === s.key);
+      if (!hit) return { ...s, url: null, state: 'not_installed', detail: 'Nicht installiert', version: null, latestVersion: null, configured: false };
+      const version = config.serviceVersions?.[s.key] ?? null;
+      return { ...hit, version, latestVersion: version ? await latestVersion(s.key) : null, configured: configuredOf(s.key, config) };
+    }),
+  );
 }

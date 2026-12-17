@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
  * Serverkonfiguration ausschliesslich aus Umgebungsvariablen. Keine Zugangsdaten im Repository.
  * Produktionsmodus verbietet die Entwicklungsanmeldung hart (SECURITY.md: Mockauth nie als Produktions-Fallback).
  */
+import { installedVersions } from './platform/service-versions';
+
 export interface ServerConfig {
   env: 'production' | 'development' | 'test';
   port: number;
@@ -36,6 +38,8 @@ export interface ServerConfig {
   mailProvisionFile: string | null;
   /** Footer-Symbole: öffentliche Ursprünge der eingerichteten Dienste (CMX_*_HOST aus deploy/services) */
   serviceLinks: Partial<Record<IntegrationServiceKey, string>>;
+  /** installierte Version je Dienst (CMX_SERVICE_IMAGES, von deploy/cmx.sh geschrieben; 17.12.2026) */
+  serviceVersions?: Partial<Record<IntegrationServiceKey, string>>;
   /** 1.14 KI: Ollama der Installation mit freigegebenem Qwen-Modell; null = nicht eingerichtet */
   ai: AiServerConfig | null;
   /** externer KI-Zugang (MCP unter /mcp) für fremde Clients; Standard aus – Hauptclient ist die lokale KI (CMX_MCP_EXTERNAL) */
@@ -356,6 +360,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
+    serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,
     mcpExternal: ['1', 'true', 'yes'].includes((e.CMX_MCP_EXTERNAL ?? '').trim().toLowerCase()),
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },

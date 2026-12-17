@@ -1133,11 +1133,18 @@ export interface ExternalServiceStatus {
   key: string;
   label: string;
   integration: string;
-  /** connected = antwortet; unavailable = eingerichtet, aber nicht erreichbar; simulated = nur Vorschau-Adapter */
-  state: 'simulated' | 'connected' | 'unavailable';
+  /** connected = antwortet; unavailable = eingerichtet, aber nicht erreichbar; simulated = nur Vorschau-Adapter;
+   *  not_installed = in dieser Installation nicht eingerichtet (nur in der Footer-Liste, 17.12.2026) */
+  state: 'simulated' | 'connected' | 'unavailable' | 'not_installed';
   detail: string;
   /** Öffentliche Adresse der Oberfläche (https-Ursprung) oder null */
   url: string | null;
+  /** installierte Version (aus den laufenden Abbildern), null = unbekannt */
+  version?: string | null;
+  /** neueste veröffentlichte Version des Dienstes, null = unbekannt */
+  latestVersion?: string | null;
+  /** false = läuft, aber die Anbindung an CMX One ist noch nicht eingerichtet */
+  configured?: boolean;
 }
 
 export interface BackupSnapshot {

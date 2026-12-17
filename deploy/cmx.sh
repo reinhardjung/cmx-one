@@ -84,6 +84,12 @@ version() {
 
 # Release-Betrieb: fertige Abbilder aus der Registry (CMX_REGISTRY, z. B. ghcr.io/reinhardjung/cmx-one/)
 release_mode() { [[ -n "${CMX_REGISTRY:-}" ]]; }
+# Abbilder der Zusatzdienste für die Footer-Symbole (installierte Version, 17.12.2026); nie blockierend
+record_images() {
+  local imgs
+  imgs="$(compose config --images 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ *$//')" || return 0
+  [[ -n "$imgs" ]] && set_env CMX_SERVICE_IMAGES "\"$imgs\"" || true
+}
 
 # Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
 set_env() {
@@ -225,6 +231,7 @@ case "${1:-}" in
       docker network create "$CMX_PROXY_NETWORK" >/dev/null
       echo "Docker-Netz $CMX_PROXY_NETWORK angelegt – den Proxy-Container damit verbinden."
     fi
+    record_images
     if release_mode; then
       "$0" pull-images || true
       CMX_TAG="$(version)" compose up -d --no-build
@@ -299,6 +306,7 @@ case "${1:-}" in
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
+    record_images
     if compose up -d --no-build --wait; then
       compose ps
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"

@@ -16,8 +16,40 @@ const ICONS: Record<string, LucideIcon> = {
   mail: Mail,
   newsletter: Newspaper,
 };
-const SERVICE_DOT: Record<ExternalServiceStatus['state'], string> = { connected: 'bg-[var(--success)]', unavailable: 'bg-[var(--danger)]', simulated: 'bg-[var(--muted)]' };
-const SERVICE_TEXT: Record<ExternalServiceStatus['state'], string> = { connected: 'erreichbar', unavailable: 'nicht erreichbar', simulated: 'simuliert' };
+/**
+ * Farbe des ganzen Symbols statt eines Punkts (17.12.2026, Regel 71): grau = nicht installiert, rot = funktioniert nicht,
+ * gelb = noch nicht korrekt konfiguriert, blau = Update verfügbar, grün = alles in Ordnung.
+ */
+type Level = 'grey' | 'red' | 'yellow' | 'blue' | 'green';
+const LEVEL_RANK: Record<Level, number> = { grey: 0, green: 1, blue: 2, yellow: 3, red: 4 };
+const LEVEL_CLASS: Record<Level, string> = {
+  grey: 'text-[var(--muted)] opacity-60',
+  red: 'text-[var(--danger)]',
+  yellow: 'text-[var(--warning)]',
+  blue: 'text-[var(--accent)]',
+  green: 'text-[var(--success)]',
+};
+const newer = (a: string, b: string) => {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  return false;
+};
+function levelOf(s: ExternalServiceStatus): Level {
+  if (s.state === 'not_installed' || s.state === 'simulated') return 'grey';
+  if (s.state === 'unavailable') return 'red';
+  if (s.configured === false) return 'yellow';
+  if (s.version && s.latestVersion && newer(s.latestVersion, s.version)) return 'blue';
+  return 'green';
+}
+function levelText(s: ExternalServiceStatus, l: Level): string {
+  if (l === 'grey') return s.state === 'simulated' ? 'simuliert (Vorschau ohne Server)' : 'nicht installiert';
+  if (l === 'red') return 'funktioniert nicht (nicht erreichbar)';
+  if (l === 'yellow') return 'läuft, aber noch nicht korrekt konfiguriert';
+  if (l === 'blue') return `Update verfügbar (${s.latestVersion})`;
+  return 'alles in Ordnung';
+}
+const nameOf = (s: ExternalServiceStatus) => `${s.integration}${s.version ? ` ${s.version}` : ''}`;
 
 /**
  * Footer-Symbole der eingerichteten Dienste (deploy/services). Klick öffnet die Oberfläche des Dienstes in einem neuen Tab;
@@ -33,24 +65,27 @@ export function FooterServices() {
     const t = setInterval(() => !document.hidden && void load(), REFRESH_MS);
     return () => clearInterval(t);
   }, [api]);
-  // 17.12.2026: Webmail (Bulwark) hat kein eigenes Symbol mehr (öffnet über „Mail“ im Menü); der Punkt beim Mailserver
-  // zeigt beide Dienste – läuft einer nicht, ist er rot.
+  // 17.12.2026: Webmail (Bulwark) hat kein eigenes Symbol mehr (öffnet über „Mail“ im Menü); das Mail-Symbol zeigt
+  // Stalwart und Bulwark zusammen – die schlechtere Farbe gilt (läuft einer nicht, ist es rot).
   const web = items.find((s) => s.key === 'webmail');
-  const worse = (a: ExternalServiceStatus['state'], b: ExternalServiceStatus['state']): ExternalServiceStatus['state'] => (a === 'unavailable' || b === 'unavailable' ? 'unavailable' : a === 'simulated' || b === 'simulated' ? 'simulated' : 'connected');
-  const shown: ExternalServiceStatus[] = items
+  const shown = items
     .filter((s) => s.key !== 'webmail')
-    .map((s) => (s.key === 'mail' && web ? { ...s, state: worse(s.state, web.state), integration: `${s.integration} + ${web.integration}` } : s));
+    .map((s) => {
+      const parts = s.key === 'mail' && web && web.state !== 'not_installed' ? [s, web] : [s];
+      const level = parts.map(levelOf).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a));
+      const tip = parts.map((p) => `${nameOf(p)} – ${levelText(p, levelOf(p))}`).join(' · ');
+      return { s, level, tip };
+    });
   return (
     <>
       <div className="flex items-center gap-0.5 overflow-x-auto" data-testid="footer-services">
         <SystemStatusButton />
-        {shown.map((s) => {
+        {shown.map(({ s, level, tip }) => {
           const Icon = ICONS[s.key] ?? Activity;
           const open = () => (s.url ? window.open(s.url, '_blank', 'noopener,noreferrer') : setSel(s));
           return (
-            <span key={s.key} className="relative inline-flex" data-testid={`footer-service-${s.key}`} data-state={s.state}>
-              <IconButton icon={Icon} label={`${s.integration} – ${s.label} (${SERVICE_TEXT[s.state]})`} size="sm" onPress={open} />
-              <span className={`pointer-events-none absolute top-1 right-1 size-1.5 rounded-full ring-2 ring-[var(--cmx-chrome)] ${SERVICE_DOT[s.state]}`} aria-hidden />
+            <span key={s.key} className={`relative inline-flex ${LEVEL_CLASS[level]}`} data-testid={`footer-service-${s.key}`} data-state={s.state} data-level={level}>
+              <IconButton icon={Icon} label={tip} size="sm" onPress={open} className="!text-current" />
             </span>
           );
         })}
@@ -61,7 +96,7 @@ export function FooterServices() {
             <p>
               {sel.label}: <strong>{sel.integration}</strong>
             </p>
-            {sel.state === 'unavailable' ? <StatusChip tone="danger">Nicht erreichbar</StatusChip> : <SimulatedBadge />}
+            {sel.state === 'unavailable' ? <StatusChip tone="danger">Nicht erreichbar</StatusChip> : sel.state === 'not_installed' ? <StatusChip tone="neutral">Nicht installiert</StatusChip> : <SimulatedBadge />}
             <p className="text-[var(--muted)]">{sel.detail}</p>
           </div>
         ) : null}
