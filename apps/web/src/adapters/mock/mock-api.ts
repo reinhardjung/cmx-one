@@ -1862,7 +1862,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.setControls({ signedIn: false });
       },
     },
-    users: { list: async () => (await gate(null, 'read'), structuredClone(users)) },
+    users: {
+      list: async () => (
+        await gate(null, 'read'),
+        users.map((u) => ({ ...u, contactId: u.id === USER_ADMIN ? db.state.collections.contacts.find((c) => c.isMe && !c.deletedAt)?.id ?? null : null }))
+      ),
+    },
     contacts: {
       ...contactsBase,
       async duplicates() {

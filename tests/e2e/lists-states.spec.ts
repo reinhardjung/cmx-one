@@ -225,3 +225,11 @@ test('Ungespeicherte Änderungen: „Speichern und verlassen“ speichert und we
   await page.goto('/#/contacts/00000000-0003-4000-8000-000000000001?module=start');
   await expect(page.getByTestId('field-displayName')).toHaveValue('Alex Sommer (geändert)');
 });
+
+test('Label „Verantwortlich“ öffnet den Kontakt bzw. die Kontaktliste in neuem Tab (17.12.2026)', async ({ page }) => {
+  await boot(page, 'contacts/new?module=start');
+  const link = page.getByTestId('field-responsible-link').first();
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('href', /#\/contacts(\/[0-9a-f-]+)?\?module=start/);
+  await expect(link).toHaveAttribute('tabindex', '-1');
+});

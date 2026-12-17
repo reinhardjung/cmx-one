@@ -1107,6 +1107,8 @@ export interface CustomFieldDefinition {
 export interface UserSummary {
   id: Id;
   displayName: string;
+  /** verknüpfter „Das bin ich“-Kontakt (Label „Verantwortlich“ öffnet ihn, 17.12.2026) */
+  contactId?: Id | null;
 }
 
 export interface Notification {
