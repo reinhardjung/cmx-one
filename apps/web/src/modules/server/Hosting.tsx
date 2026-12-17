@@ -469,7 +469,7 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
       >
         <div className="space-y-3 text-sm">
           <p>Vorher wird ein Backup nach /srv/cmx/backups gemacht. Danach sind Website, Container und Datenbank auf dem Server weg.</p>
-          <TextField label={`Zum Bestätigen „${domain}“ eingeben`} value={confirmText} onChange={setConfirmText} data-testid="instance-remove-confirm" />
+          <TextField label={<>Zum Bestätigen „<button type="button" tabIndex={-1} className="font-semibold hover:text-[var(--accent)] cursor-pointer" title="In das Feld übernehmen" onClick={(e) => (e.preventDefault(), setConfirmText(domain))}>{domain}</button>“ eingeben</>} value={confirmText} onChange={setConfirmText} data-testid="instance-remove-confirm" />
         </div>
       </Dialog>
     </SectionCard>

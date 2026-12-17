@@ -179,7 +179,8 @@ export function SystemDataPage() {
           </>
         }
       >
-        <TextField label={`Zur Bestätigung „${CONFIRM}“ eingeben`} value={typed} onChange={setTyped} data-testid="sysdata-delete-input" />
+        {/* Klick auf das Bestätigungswort übernimmt es ins Feld (17.12.2026) */}
+        <TextField label={<>Zur Bestätigung „<button type="button" tabIndex={-1} className="font-semibold hover:text-[var(--accent)] cursor-pointer" title="In das Feld übernehmen" onClick={(e) => (e.preventDefault(), setTyped(CONFIRM))}>{CONFIRM}</button>“ eingeben</>} value={typed} onChange={setTyped} data-testid="sysdata-delete-input" />
       </Dialog>
 
       <Dialog
