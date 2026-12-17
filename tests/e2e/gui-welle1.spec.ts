@@ -1873,7 +1873,7 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     // Backend: beidseitig unterschiedlich geändert → Konflikt im Kontakt, Entscheid „Stalwart-Stand übernehmen“
     const href = `${ALEX}.vcf`;
     expect(dav.cards.get(href)!.card).toContain('FN:Alex Sommer');
-    await page.getByRole('row', { name: /Alex Sommer/ }).click();
+    await page.getByRole('row', { name: /Alex Sommer/ }).getByRole('link', { name: /Alex Sommer/ }).first().click();
     await page.getByTestId('field-lastName').fill('Sommer-CMX');
     await page.getByTestId('editor-save').click();
     await expect(page.getByText('Gespeichert').first()).toBeVisible();

@@ -31,6 +31,8 @@ export interface CreatableSelectProps {
   onChange: (v: string[] | string | null) => void;
   /** Recht zum Anlegen neuer Werte (serverseitig erneut geprüft). */
   canCreate: boolean;
+  /** Legt einen neuen Wert sofort in der Nachschlagetabelle an und liefert seine ID (statt ihn vorzumerken). */
+  onCreateNow?: (label: string) => Promise<string | null>;
   placeholder?: string;
   error?: string | null;
   className?: string;
@@ -59,6 +61,7 @@ export function CreatableSelect({
   value,
   onChange,
   canCreate,
+  onCreateNow,
   placeholder,
   error,
   className,
@@ -70,6 +73,7 @@ export function CreatableSelect({
   const id = useId();
   const listId = `${id}-list`;
   const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -105,6 +109,12 @@ export function CreatableSelect({
     // Gleichwertiger vorgemerkter Wert vorhanden? → wiederverwenden
     const existing = all.find((o) => norm(o.label) === norm(lbl));
     if (existing) return choose(existing.id);
+    if (onCreateNow) {
+      void onCreateNow(lbl).then((newIdValue) => {
+        if (newIdValue) choose(newIdValue);
+      });
+      return;
+    }
     const p: PendingValue = { tempId: `${TEMP_PREFIX}${newId()}`, type, label: lbl };
     onPendingChange([...pending, p]);
     choose(p.tempId);
@@ -201,8 +211,14 @@ export function CreatableSelect({
             setOpen(true);
             setActive(0);
           }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onFocus={() => {
+            // verzögertes Schliessen vom vorherigen Verlassen abbrechen, sonst klappt die Liste beim schnellen Zurückkehren wieder zu
+            if (blurTimer.current) clearTimeout(blurTimer.current);
+            setOpen(true);
+          }}
+          onBlur={() => {
+            blurTimer.current = setTimeout(() => setOpen(false), 120);
+          }}
           onKeyDown={onKeyDown}
         />
         {/* × leert das Feld, sobald etwas gewählt oder eingetippt ist – auch in den Filtern der Listen (15.12.2026) */}
@@ -255,7 +271,13 @@ export function CreatableSelect({
                   <>
                     <Plus size={14} className="text-[var(--accent)]" aria-hidden />
                     <span>
-                      „{en.label}“ anlegen <span className="text-xs text-[var(--muted)]">(beim Speichern)</span>
+                      {onCreateNow ? (
+                        <>„{en.label}“ neu anlegen</>
+                      ) : (
+                        <>
+                          „{en.label}“ anlegen <span className="text-xs text-[var(--muted)]">(beim Speichern)</span>
+                        </>
+                      )}
                     </span>
                   </>
                 )}
@@ -287,6 +309,7 @@ export function SearchSelect<V extends string>({
   className,
   isDisabled,
   error,
+  onCreate,
   ...rest
 }: {
   label?: ReactNode;
@@ -298,6 +321,8 @@ export function SearchSelect<V extends string>({
   className?: string;
   isDisabled?: boolean;
   error?: string | null;
+  /** Neuen Wert in der Nachschlagetabelle anlegen (bei „Keine Treffer“); liefert den neuen Wert. */
+  onCreate?: (label: string) => Promise<V | null>;
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
@@ -309,7 +334,8 @@ export function SearchSelect<V extends string>({
       options={opts}
       pending={[]}
       onPendingChange={() => undefined}
-      canCreate={false}
+      canCreate={!!onCreate}
+      onCreateNow={onCreate}
       value={value}
       onChange={(v) => onChange((v as V | null) ?? null)}
       placeholder={placeholder}
