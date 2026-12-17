@@ -102,7 +102,7 @@ describe('Datenportabilität (R17)', () => {
     const api = c.api();
     await api.projects.setArchived(sid(6, 1), true);
     const h = await api.audit('project', sid(6, 1));
-    expect(h[0]).toMatchObject({ action: 'archive', entityId: sid(6, 1), actorName: 'Testbenutzer' });
+    expect(h[0]).toMatchObject({ action: 'archive', entityId: sid(6, 1), actorName: 'Toni Fischer' }); // Name aus dem „Das bin ich“-Kontakt (17.12.2026)
   });
 });
 
