@@ -301,6 +301,7 @@ case "${1:-}" in
       "$0" pull-images || true
       CMX_TAG="$(version)" compose up -d --no-build
       update_service
+      bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
     else
       CMX_TAG="$(version)" compose up -d --build
     fi
@@ -432,6 +433,7 @@ case "${1:-}" in
     if compose up -d --no-build --wait; then
       compose ps
       update_service
+      bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
