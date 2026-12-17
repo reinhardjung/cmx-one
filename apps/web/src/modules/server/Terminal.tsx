@@ -4,7 +4,7 @@
  * ausdrücklicher Freigabe des angezeigten Inhalts (SHA-256) in einer neuen, echten Termix-Sitzung; Ergebnis mit Exit-Code.
  */
 import { SNIPPET_EXECUTION_TEXT, type Snippet, type SnippetExecution, type SnippetExecutionState, type TerminalObject } from '@cmx/contracts';
-import { ActionMenu, Button, Dialog, ExternalLink, notify, Play, SectionCard, SimulatedBadge, StatusChip, Terminal, useFormat, type MenuAction, type Tone } from '@cmx/core';
+import { ActionMenu, Button, Dialog, ExternalLink, IconButton, notify, Play, SectionCard, SimulatedBadge, StatusChip, Terminal, useFormat, type MenuAction, type Tone } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -190,7 +190,9 @@ export function SshButton({
   const x = session?.execution ?? null;
   return (
     <>
-      {hideTrigger ? null : isDisabled || busy ? (
+      {hideTrigger ? null : (isDisabled || busy) && iconOnly ? (
+        <IconButton icon={Terminal} label="Per SSH öffnen" isDisabled data-testid="ssh-menu-disabled" />
+      ) : isDisabled || busy ? (
         <Button icon={Terminal} isDisabled aria-label={`${name} per SSH öffnen`}>
           {iconOnly ? null : 'Per SSH öffnen'}
         </Button>
@@ -201,12 +203,12 @@ export function SshButton({
           actions={actions}
           triggerClassName={
             iconOnly
-              ? 'inline-flex size-8 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--muted)]'
+              ? 'inline-flex size-10 items-center justify-center rounded-full hover:bg-[var(--default)] cursor-pointer'
               : 'inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium hover:bg-[var(--default)]'
           }
           trigger={
             <>
-              <Terminal size={iconOnly ? 15 : 17} aria-hidden />
+              <Terminal size={iconOnly ? 18 : 17} aria-hidden />
               {iconOnly ? null : 'Per SSH öffnen'}
             </>
           }

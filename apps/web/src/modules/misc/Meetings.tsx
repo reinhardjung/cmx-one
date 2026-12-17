@@ -16,8 +16,8 @@ import {
   RotateCcw,
   Square,
   type MenuAction,
-  Copy,
   DateField,
+  Link,
   Dialog,
   EditorHeader,
   ErrorState,
@@ -48,6 +48,7 @@ import { primaryChannel } from '../contacts/ContactsList';
 import { ArticleField, ContactField, TimeWithNow, useArticles, useContactOptions } from '../shared/fields';
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { EditorActions } from '../shared/EditorActions';
 
 /**
  * 1.13 / G30 Videokonferenzen mit MiroTalk SFU: planen, mit mehreren Kontakten durchführen, Gäste per Link oder
@@ -410,6 +411,8 @@ export function MeetingEditor({ id }: { id: string }) {
   const cfg = useMeetingConfig();
   const isNew = id === 'new';
   const contactParam = route.params.get('contact');
+  // Vorgabe aus anderen Editoren, z. B. „Meeting zum Projekt planen“
+  const titleParam = route.params.get('title');
   const [rec, setRec] = useState<Meeting | null>(null);
   const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], note: '', articleId: null, date: '', time: '' });
   const [base, setBase] = useState('');
@@ -429,7 +432,7 @@ export function MeetingEditor({ id }: { id: string }) {
   };
   useEffect(() => {
     if (isNew) {
-      const next = { title: '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', articleId: null, date: '', time: '' };
+      const next = { title: titleParam ?? '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', articleId: null, date: '', time: '' };
       setRec(null);
       setD(next);
       setBase(JSON.stringify({ ...next, contactIds: [] }));
@@ -512,11 +515,26 @@ export function MeetingEditor({ id }: { id: string }) {
         onSave={ro ? undefined : () => void save()}
         saving={saving}
         extraActions={
-          <>
-            {!ended ? <IconButton icon={Video} label={rec?.state === 'running' ? 'Beitreten' : 'Jetzt starten'} onPress={() => void start()} isDisabled={ro} data-testid="meeting-start" /> : null}
-            <IconButton icon={Copy} label="Link für Gäste kopieren" onPress={() => rec && void copyInvite(rec.inviteUrl)} isDisabled={!rec?.inviteUrl} data-testid="meeting-copy" />
-            <IconButton icon={Mail} label="Per E-Mail einladen" onPress={() => setInviteOpen(true)} isDisabled={!rec || ended || ro || !cfg?.configured || dirty} data-testid="meeting-invite" />
-          </>
+          <EditorActions
+            record={rec}
+            noun="Meeting"
+            readOnly={ro}
+            canDelete={can('contacts.delete')}
+            dirty={dirty}
+            actions={
+              <>
+                {!ended ? <IconButton icon={Video} label={rec?.state === 'running' ? 'Beitreten' : 'Jetzt starten'} onPress={() => void start()} isDisabled={ro} data-testid="meeting-start" /> : null}
+                <IconButton icon={Link} label="Link für Gäste kopieren" onPress={() => rec && void copyInvite(rec.inviteUrl)} isDisabled={!rec?.inviteUrl} data-testid="meeting-copy" />
+                <IconButton icon={Mail} label="Per E-Mail einladen" onPress={() => setInviteOpen(true)} isDisabled={!rec || ended || ro || !cfg?.configured || dirty} data-testid="meeting-invite" />
+              </>
+            }
+            onDuplicate={(rid) => api.meetings.duplicate(rid)}
+            onArchive={(rid, a) => api.meetings.setArchived(rid, a)}
+            onRemove={(rid) => api.meetings.remove(rid)}
+            onDuplicated={(nid) => navigate(href(`meetings/${nid}`, mod))}
+            onDone={back}
+            testIdPrefix="meeting"
+          />
         }
       />
       {cfg && !cfg.configured ? (

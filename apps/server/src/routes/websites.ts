@@ -32,7 +32,7 @@ import { decField, encField, type KeyRing } from '../auth/keys';
 import { withTx, type Queryable } from '../db/pool';
 import { instances } from '../entities';
 import type { Actor } from '../engine/types';
-import { requirePerm, saveRecordTx } from '../engine/repo';
+import { requirePerm, getRecord, saveRecordTx } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
 import { ensureOrg, ForgejoError, generateRepo, setActionsSecret, setActionsVariable } from '../websites/forgejo';
@@ -236,6 +236,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       serverId: typeof raw.serverId === 'string' && raw.serverId ? raw.serverId : null,
       domain: normalizeDomain(String(raw.domain ?? '')),
       siteType: raw.siteType as SiteType,
+      instanceId: typeof raw.instanceId === 'string' && UUID_RE.test(raw.instanceId) ? raw.instanceId : null,
     };
     const errs = websiteCreateIssues(input);
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
@@ -262,7 +263,20 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
         url: `https://${input.domain}`,
         tags: [],
       };
-      const inst = (await saveRecordTx(tx, instances, { data }, actor)) as Instance;
+      // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen, sonst neu anlegen
+      let inst: Instance;
+      if (input.instanceId) {
+        const cur = (await tx.query('SELECT version, application FROM instance WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [input.instanceId])).rows[0];
+        if (!cur) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+        if ((await tx.query('SELECT 1 FROM website WHERE instance_id = $1', [input.instanceId])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: 'Diese Instanz ist schon eine Website.' }]);
+        const old = (await getRecord(tx, instances, input.instanceId, actor)) as Instance;
+        inst = (await saveRecordTx(
+          tx,
+          instances,
+          { id: input.instanceId, expectedVersion: cur.version, data: { ...data, status: old.status, appVersion: old.appVersion, notes: old.notes, responsibleUserId: old.responsibleUserId, tags: old.tags, installPath: old.installPath || data.installPath } },
+          actor,
+        )) as Instance;
+      } else inst = (await saveRecordTx(tx, instances, { data }, actor)) as Instance;
       const secret = randomBytes(32).toString('hex');
       await tx.query('INSERT INTO website (instance_id, site_type, repo_owner, repo_name, hook_secret, port) VALUES ($1, $2, $3, $4, $5, $6)', [
         inst.id,

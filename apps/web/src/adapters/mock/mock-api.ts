@@ -484,6 +484,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     const all = (db.state.websites ??= {});
     const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
     if (!inst || inst.application !== WEBSITE_APPLICATION) return null;
+    // nur Testdaten (feste IDs) bekommen automatisch eine Website; neue Astro-Instanzen ohne Website wie im Backend (17.12.2026)
+    if (!all[instanceId] && !instanceId.startsWith('00000000-')) return null;
     if (!all[instanceId]) {
       // Testdaten: Astro-Instanzen bekommen Repo, zwei Builds und – mit Server – die ältere Fassung live
       const owner = siteSlug(contactName(db.state, inst.contactId) || '') || 'cmx-websites';
@@ -4297,7 +4299,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         void requestKey;
         if (Object.values(db.state.websites ?? {}).some((w) => w.domains.includes(domain))) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
-        const inst = await instances.save({ data: { name: input.name.trim(), status: 'unknown', serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx-sites/${domain}/current` : '', url: `https://${domain}`, tags: [] } });
+        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx-sites/${domain}/current` : '', url: `https://${domain}`, tags: [] as string[] };
+        // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen
+        let inst;
+        if (input.instanceId) {
+          const old = await instances.get(input.instanceId);
+          if (db.state.websites?.[old.id]) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: 'Diese Instanz ist schon eine Website.' }]);
+          inst = await instances.save({ id: old.id, expectedVersion: old.version, data: { ...base, status: old.status, appVersion: old.appVersion, notes: old.notes, responsibleUserId: old.responsibleUserId, tags: old.tags, installPath: old.installPath || base.installPath } });
+        } else inst = await instances.save({ data: base });
         const used = new Set(Object.values(db.state.websites ?? {}).map((w) => w.port));
         let port = 20000;
         while (used.has(port)) port++;

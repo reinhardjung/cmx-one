@@ -60,6 +60,9 @@ test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit 
   await expect(page.getByRole('option', { name: 'Bergwerk Apps', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'Bergwerk Apps', exact: true }).click();
   await page.getByTestId('field-domain').fill('blog.kunde.example.ch');
+  // Vorschlag aus der Domain (17.12.2026): Verzeichnis und URL folgen der Domain
+  await expect(page.getByTestId('field-installPath')).toHaveValue('/srv/cmx/wordpress/blog.kunde.example.ch');
+  await expect(page.getByTestId('field-url')).toHaveValue('https://blog.kunde.example.ch');
   await page.getByTestId('editor-save').click();
   await expect(page).toHaveURL(/#\/instances\/[0-9a-f-]+/);
   if (BACKEND) return; // Testserver ohne Termix: Anlegen auf dem Server nur im Mock
@@ -80,4 +83,17 @@ test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit 
   await dlg.getByTestId('instance-remove-confirm').fill('blog.kunde.example.ch');
   await dlg.getByTestId('instance-remove-run').click();
   await expect(card.getByTestId('hosting-step-backup')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+});
+
+test('Instanz: Installationsverzeichnis und URL aus der Domain, von Hand überschrieben bleibt stehen', async ({ page }) => {
+  await boot(page, 'instances/new?module=server');
+  const path = page.getByTestId('field-installPath');
+  const url = page.getByTestId('field-url');
+  await page.getByTestId('field-domain').fill('kunde.example.ch');
+  await expect(path).toHaveValue('/srv/www/kunde.example.ch');
+  await expect(url).toHaveValue('https://kunde.example.ch');
+  await path.fill('/home/kunde/web');
+  await page.getByTestId('field-domain').fill('neu.example.ch');
+  await expect(path).toHaveValue('/home/kunde/web');
+  await expect(url).toHaveValue('https://neu.example.ch');
 });

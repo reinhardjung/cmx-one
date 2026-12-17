@@ -527,6 +527,58 @@ if [[ -n "$own_user" && "$own_user" != root && -s secrets/termix_ssh_key.pub ]] 
     && ok "Eigener Server: CMX-Zugang für $own_user eingerichtet (erscheint automatisch in Termix)"
 fi
 
+# Eigener Server (17.12.2026): öffentliche IP und Betriebssystem eintragen, wenn leer. Betriebssystem wie die Auswahl im
+# Editor (Nachschlagetabelle server.os, z. B. „Ubuntu 24.04 LTS“); fehlt der Wert dort, wird er neu angelegt.
+os_label="$( . /etc/os-release 2>/dev/null; v="${NAME:-} ${VERSION_ID:-}"; [[ "${VERSION:-}" == *LTS* ]] && v="$v LTS"; printf '%s' "$v" | tr -cd 'A-Za-z0-9 ./()+_-' | sed 's/  */ /g; s/^ //; s/ $//')"
+[[ "$PUB_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || PUB_IP=""
+./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "
+  INSERT INTO lookup_value (id, type, label, normalized, sort_order)
+  SELECT gen_random_uuid(), 'server.os', '$os_label', lower('$os_label'), 10 WHERE '$os_label' <> ''
+  ON CONFLICT ON CONSTRAINT lookup_unique DO NOTHING;
+  UPDATE server SET os = COALESCE((SELECT label FROM lookup_value WHERE type = 'server.os' AND normalized = lower('$os_label') LIMIT 1), os),
+    updated_at = now(), version = version + 1
+  WHERE hostname = '$HOSTNAME_FQDN' AND os = '' AND '$os_label' <> '' AND deleted_at IS NULL;
+  UPDATE server SET ip_address = NULLIF('$PUB_IP', '')::inet, updated_at = now(), version = version + 1
+  WHERE hostname = '$HOSTNAME_FQDN' AND ip_address IS NULL AND '$PUB_IP' <> '' AND deleted_at IS NULL" </dev/null \
+  && ok "Eigener Server: öffentliche IP ${PUB_IP:-–} und Betriebssystem ${os_label:-–}"
+
+# SSH-Schlüssel der Installation (17.12.2026): die öffentlichen Schlüssel, mit denen sich der Benutzer der Installation
+# anmeldet (authorized_keys, ohne den CMX-Schlüssel), unter „SSH-Keys“ eintragen und dem eigenen Server zuordnen.
+# Nur öffentliche Teile; bereits vorhandene Schlüssel (gleicher Fingerabdruck) werden nur zugeordnet.
+if [[ -n "${own_user:-}" && "$own_user" != root ]] && id "$own_user" >/dev/null 2>&1; then
+  own_ak="$(getent passwd "$own_user" | cut -d: -f6)/.ssh/authorized_keys"
+  cmx_blob="$(cut -d' ' -f2 secrets/termix_ssh_key.pub 2>/dev/null)"
+  key_sql=""
+  while read -r k_type k_body k_comment; do
+    [[ "$k_type" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)$ ]] || continue
+    [[ "$k_body" =~ ^[A-Za-z0-9+/]+={0,3}$ && "$k_body" != "$cmx_blob" ]] || continue
+    k_fp="$(printf '%s %s\n' "$k_type" "$k_body" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk '{print $2}')"
+    [[ "$k_fp" =~ ^SHA256:[A-Za-z0-9+/]+$ ]] || continue
+    k_comment="$(printf '%s' "$k_comment" | tr -cd 'A-Za-z0-9 ._@+-' | cut -c1-80)"
+    k_name="${k_comment:-Installation ($own_user)}"
+    k_pub="$k_type $k_body${k_comment:+ $k_comment}"
+    key_sql+="INSERT INTO ssh_public_key (id, name, key_type, fingerprint, public_key)
+      VALUES (gen_random_uuid(), '$k_name', '$k_type', '$k_fp', '$k_pub') ON CONFLICT (fingerprint) DO NOTHING;
+      INSERT INTO server_ssh_key (server_id, key_id)
+      SELECT s.id, k.id FROM server s, ssh_public_key k
+      WHERE s.hostname = '$HOSTNAME_FQDN' AND s.deleted_at IS NULL AND k.fingerprint = '$k_fp' AND k.deleted_at IS NULL
+      ON CONFLICT DO NOTHING;"
+  done < <(grep -v '^[[:space:]]*#' "$own_ak" 2>/dev/null | grep -E '^(ssh-|ecdsa-|sk-)' || true)
+  if [[ -n "$key_sql" ]]; then
+    ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "$key_sql" </dev/null \
+      && ok "Eigener Server: SSH-Schlüssel der Installation unter SSH-Keys eingetragen und zugeordnet"
+  fi
+fi
+
+# Zuständig für die Einträge der Installation: der erste Administrator, sobald es ihn gibt (sonst beim ersten Login)
+./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "
+  WITH a AS (SELECT id FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1)
+  UPDATE server SET responsible_user_id = (SELECT id FROM a), updated_at = now(), version = version + 1
+  WHERE responsible_user_id IS NULL AND created_by IS NULL AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM a);
+  WITH a AS (SELECT id FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1)
+  UPDATE ssh_public_key SET owner_user_id = (SELECT id FROM a), updated_at = now(), version = version + 1
+  WHERE owner_user_id IS NULL AND created_by IS NULL AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM a)" </dev/null || true
+
 # ------------------------------------------------------------------ Instanzschlüssel für den Betreiber verschlüsseln (age)
 # Nur mit dem privaten Schlüssel des Betreibers lesbar; kommt in jede Sicherung und als Anhang in die Betreiber-Mail.
 # Siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md

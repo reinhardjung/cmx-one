@@ -106,6 +106,16 @@ describe('Modul „Websites“', () => {
     expect([...fg.orgs]).toEqual(['cmx-websites']);
   });
 
+  it('Nachholen: gespeicherte Instanz ohne Website wird zur Website (gleiche Instanz, Notizen bleiben); kein zweites Mal', async () => {
+    const { api, server } = await setup();
+    const inst = await api.instances.save({ data: { name: 'Später', status: 'unknown', serverId: server.id, domain: 'spaeter.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: 'bleibt', responsibleUserId: null, installPath: '', url: '', tags: [] } });
+    await expect(api.websites.get(inst.id)).rejects.toMatchObject({ code: 'not_found' });
+    const w = await api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: inst.domain, siteType: 'static', instanceId: inst.id }, 'key-00000021');
+    expect(w.instanceId).toBe(inst.id);
+    expect(await api.instances.get(inst.id)).toMatchObject({ notes: 'bleibt', url: 'https://spaeter.example.ch', installPath: '/srv/cmx-sites/spaeter.example.ch/current' });
+    await expect(api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: 'anders.example.ch', siteType: 'static', instanceId: inst.id }, 'key-00000022')).rejects.toMatchObject({ code: 'validation' });
+  });
+
   it('Forgejo-Fehler: Website bleibt, Repo-Fehler sichtbar, „Repo erneut einrichten“', async () => {
     const fg = fakeForgejo({ failGenerate: true });
     const { api, server } = await setup(fg);

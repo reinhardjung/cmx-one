@@ -1,0 +1,116 @@
+import { Archive, ConfirmDialog, Copy, IconButton, notify, Trash2 } from '@cmx/core';
+import { useState, type ReactNode } from 'react';
+import { errorMessage } from '../../app/hooks';
+
+/** Datensatz, auf den sich die Standard-Aktionen beziehen (gespeichert) */
+type Rec = { id: string; version?: number; archived?: boolean };
+
+/**
+ * Aktionsleiste im Editor-Kopf (Regel 69, 17.12.2026) – für alle Module gleich wie bei Kontakten:
+ * zuerst die Modul-Aktionen (`actions`), dann Duplizieren, ggf. `afterDuplicate` (z. B. Zusammenführen),
+ * Archivieren/Aus Archiv holen, In Papierkorb und ganz rechts Download/Export (`exports`).
+ * Danach folgen im `EditorHeader` Abbrechen und Speichern. Nur Symbole, kein Text.
+ */
+export function EditorActions({
+  record,
+  noun,
+  readOnly,
+  canDelete,
+  dirty,
+  actions,
+  afterDuplicate,
+  exports,
+  onDuplicate,
+  onArchive,
+  onRemove,
+  onDuplicated,
+  onDone,
+  archiveHint,
+  testIdPrefix,
+}: {
+  /** gespeicherter Datensatz; ohne (neu) sind die Standard-Aktionen gesperrt */
+  record: Rec | null | undefined;
+  /** Bezeichnung für Tooltips und Rückfragen, z. B. „Server“ */
+  noun: string;
+  readOnly: boolean;
+  canDelete: boolean;
+  dirty: boolean;
+  actions?: ReactNode;
+  afterDuplicate?: ReactNode;
+  exports?: ReactNode;
+  /** fehlt → kein Duplizieren-Symbol */
+  onDuplicate?: (id: string) => Promise<{ id: string }>;
+  /** fehlt → kein Archiv-Symbol */
+  onArchive?: (id: string, archived: boolean) => Promise<unknown>;
+  onRemove: (id: string, version?: number) => Promise<unknown>;
+  /** Duplikat öffnen */
+  onDuplicated: (id: string) => void;
+  /** nach Archivieren und Papierkorb (zurück zur Liste) */
+  onDone: () => void;
+  archiveHint?: string;
+  testIdPrefix?: string;
+}) {
+  const [askArchive, setAskArchive] = useState(false);
+  const archived = !!record?.archived;
+  const tid = (k: string) => (testIdPrefix ? `${testIdPrefix}-${k}` : `editor-${k}`);
+  const run = async (fn: () => Promise<unknown>, ok: string, fail: string) => {
+    try {
+      await fn();
+      notify.success(ok);
+      return true;
+    } catch (e) {
+      notify.error(fail, errorMessage(e));
+      return false;
+    }
+  };
+  return (
+    <>
+      {actions}
+      {onDuplicate ? (
+        <IconButton
+          icon={Copy}
+          label="Duplizieren"
+          isDisabled={!record || readOnly || dirty}
+          onPress={async () => {
+            try {
+              const c = await onDuplicate(record!.id);
+              notify.success('Duplikat angelegt');
+              onDuplicated(c.id);
+            } catch (e) {
+              notify.error('Nicht dupliziert', errorMessage(e));
+            }
+          }}
+          data-testid={tid('duplicate')}
+        />
+      ) : null}
+      {afterDuplicate}
+      {onArchive ? (
+        <IconButton icon={Archive} label={archived ? 'Aus Archiv holen' : 'Archivieren'} isDisabled={!record || readOnly || dirty} onPress={() => setAskArchive(true)} data-testid={tid('archive')} />
+      ) : null}
+      {canDelete ? (
+        <IconButton
+          icon={Trash2}
+          label={`${noun} in den Papierkorb`}
+          isDisabled={!record || dirty}
+          onPress={async () => {
+            if (await run(() => onRemove(record!.id, record!.version), 'In den Papierkorb verschoben', 'Nicht verschoben')) onDone();
+          }}
+          data-testid={tid('trash')}
+        />
+      ) : null}
+      {exports}
+      {onArchive ? (
+        <ConfirmDialog
+          open={askArchive}
+          title={archived ? 'Aus Archiv holen?' : `${noun} archivieren?`}
+          message={archiveHint ?? 'Archivierte Einträge erscheinen nicht mehr in der Standardliste (Spaltenfilter „Bestand“).'}
+          onClose={() => setAskArchive(false)}
+          onConfirm={async () => {
+            setAskArchive(false);
+            if (await run(() => onArchive(record!.id, !archived), archived ? 'Aus Archiv geholt' : 'Archiviert', 'Nicht geändert')) onDone();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

@@ -37,15 +37,20 @@ export function CmxAccessCard({ serverId, dirty }: { serverId: string; dirty: bo
   return (
     <SectionCard title="CMX-Zugang" icon={KeyRound} actions={a.verifiedAt ? <StatusChip tone="success">Geprüft</StatusChip> : <StatusChip tone="warning">Nicht geprüft</StatusChip>}>
       <div className="space-y-2 text-sm" data-testid="cmx-access">
-        <p className="text-[var(--muted)]">
-          Für Serveraufträge verbindet sich CMX über Termix mit eigenem Schlüssel als „{a.sshUser || 'SSH-Benutzer fehlt'}“. Öffentlichen Schlüssel beim Benutzer eintragen:
-        </p>
-        <div className="flex items-start gap-1">
-          <code className="block flex-1 break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="cmx-access-command">
-            {a.installCommand}
-          </code>
-          <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(a.installCommand)} />
-        </div>
+        {/* Geprüft: nur Status und Fingerabdruck; den Befehl zum Eintragen braucht es nur, solange der Zugang fehlt (17.12.2026) */}
+        {a.verifiedAt ? null : (
+          <>
+            <p className="text-[var(--muted)]">
+              Für Serveraufträge verbindet sich CMX über Termix mit eigenem Schlüssel als „{a.sshUser || 'SSH-Benutzer fehlt'}“. Öffentlichen Schlüssel beim Benutzer eintragen:
+            </p>
+            <div className="flex items-start gap-1">
+              <code className="block flex-1 break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="cmx-access-command">
+                {a.installCommand}
+              </code>
+              <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(a.installCommand)} />
+            </div>
+          </>
+        )}
         {a.verifiedAt ? (
           // langer Fingerabdruck bricht innerhalb der Karte um (15.12.2026)
           <p className="text-xs text-[var(--muted)] min-w-0 [overflow-wrap:anywhere]">
