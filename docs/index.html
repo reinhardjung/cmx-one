@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMX One – Die Business-Plattform auf dem eigenen Server</title>
+<meta name="description" content="CMX One: Kontakte, Belege, Projekte, Tickets, Dateien, Kalender, E-Mail, Server und Websites in einer Anwendung, auf deinem eigenen Server. Freie Software unter der AGPL-3.0.">
+<link rel="icon" href="cmx-logo.png">
+<style>
+  :root { --blue: #2f7cf6; --ink: #1d2433; --muted: #5b6475; --line: #e3e8f0; --bg: #f6f8fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 64px 0 40px; text-align: center; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header img { width: 112px; height: 112px; }
+  h1 { font-size: 40px; margin: 8px 0 4px; letter-spacing: -0.5px; }
+  .lead { font-size: 20px; color: var(--muted); margin: 0 auto 28px; max-width: 640px; }
+  .buttons a { display: inline-block; margin: 4px 6px; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .primary { background: var(--blue); color: #fff; }
+  .secondary { border: 1px solid var(--line); color: var(--ink); background: #fff; }
+  section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+  h2 { font-size: 24px; margin: 0 0 16px; }
+  ul.features { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  ul.features li { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  ul.features b { display: block; }
+  pre { background: #0f1724; color: #e6edf6; padding: 16px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  p code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+  ul.links { padding-left: 20px; }
+  a { color: var(--blue); }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 14px; text-align: center; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <img src="cmx-logo.png" alt="CMX One Logo">
+    <h1>CMX One</h1>
+    <p class="lead">Die Business-Plattform auf dem eigenen Server. Eine Anwendung, dein Server, deine Daten.</p>
+    <div class="buttons">
+      <a class="primary" href="#installation">Installieren</a>
+      <a class="secondary" href="https://github.com/reinhardjung/cmx-one/releases">Releases</a>
+      <a class="secondary" href="https://github.com/reinhardjung/cmx-one">Quellcode</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section>
+  <h2>Was ist CMX One?</h2>
+  <p>CMX One vereint Kontakte, Artikel, Belege und Zahlungen, Projekte, Aufgaben und Tickets, Dateien und Tresor,
+  Kalender, Videokonferenzen, E-Mail, Server und Websites in einer Anwendung. Sie läuft auf deinem eigenen Server,
+  mit deinen Daten. CMX One ist freie Software unter der AGPL-3.0.</p>
+  <ul class="features">
+    <li><b>Kontakte und Kalender</b>Adressbücher und Termine, Abgleich mit Stalwart, Videokonferenzen</li>
+    <li><b>Belege und Zahlungen</b>PDF mit QR-Rechnung, Versand per E-Mail, Online-Zahlung</li>
+    <li><b>Projekte, Aufgaben, Tickets</b>Zeiterfassung, Ticket-E-Mail-Eingang, gemeinsamer Verlauf</li>
+    <li><b>Dateien und Tresor</b>Versionen, Texterkennung, WebDAV, Ende-zu-Ende-Verschlüsselung</li>
+    <li><b>Server und Sicherheit</b>Überwachung, Alarmierung, Fernwartung, Host-Sicherheit</li>
+    <li><b>Websites</b>Astro-Websites ausliefern, Domains und Inhalte verwalten</li>
+  </ul>
+</section>
+
+<section id="installation">
+  <h2>Installation</h2>
+  <p>Auf einem frischen Ubuntu- oder Debian-Server (als root):</p>
+  <pre><code>curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash</code></pre>
+  <p>Eine bestimmte Version installierst du mit <code>CMX_VERSION</code>, zum Beispiel:</p>
+  <pre><code>curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo CMX_VERSION=X.Y.Z bash</code></pre>
+  <p>Der Installer fragt nach Domain und Administrator und richtet Docker, HTTPS, Anmeldung (Pocket ID) und die
+  tägliche Sicherung ein.</p>
+</section>
+
+<section>
+  <h2>Weiterführend</h2>
+  <ul class="links">
+    <li><a href="https://github.com/reinhardjung/cmx-one/releases">Releases und Änderungen</a></li>
+    <li><a href="https://github.com/reinhardjung/cmx-one/blob/main/deploy/README.md">Betrieb, Updates und Wiederherstellung</a></li>
+    <li><a href="https://github.com/reinhardjung/cmx-one/tree/main/docs">Dokumentation</a></li>
+    <li><a href="https://github.com/reinhardjung/cmx-one/blob/main/LICENSE">Lizenz (AGPL-3.0)</a></li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">CMX One · Freie Software unter der AGPL-3.0</div>
+</footer>
+
+</body>
+</html>
