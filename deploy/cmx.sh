@@ -63,7 +63,7 @@ After=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=$PWD
-ExecStart=$PWD/cmx.sh update-run
+ExecStart=/bin/bash $PWD/cmx.sh update-run
 TimeoutStartSec=infinity
 UNIT
   cat > /etc/systemd/system/cmx-update.path <<UNIT
