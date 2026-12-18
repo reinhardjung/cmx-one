@@ -19,6 +19,21 @@ const subscribe = (cb: () => void) => {
 };
 const snapshot = () => window.location.hash;
 
+/* Vorherige Adresse in der App (für „zurück zum Ausgangspunkt“, z. B. nach dem Verlassen eines Meetings) */
+let currentHash = typeof window === 'undefined' ? '' : window.location.hash;
+let previousHash = '';
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash === currentHash) return;
+    previousHash = currentHash;
+    currentHash = window.location.hash;
+  });
+}
+/** Adresse der Seite, von der aus die aktuelle geöffnet wurde ('' nach Neuladen oder direktem Aufruf). */
+export function previousRoute(): string {
+  return previousHash;
+}
+
 export function useRoute(): Route {
   const h = useSyncExternalStore(subscribe, snapshot, () => '');
   return parseHash(h);

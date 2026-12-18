@@ -3,7 +3,7 @@ import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, Note
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
-import { href, navigate, useRoute } from '../../app/router';
+import { href, navigate, parseHash, previousRoute, useRoute } from '../../app/router';
 import { copyInvite, InviteDialog, ParticipantsCard, useMeetingConfig } from './Meetings';
 
 /**
@@ -19,6 +19,12 @@ export function MeetingCall() {
   const ret = route.params.get('return');
   const retModule = route.params.get('returnModule') ?? 'start';
   const mod = route.params.get('module') ?? 'meeting';
+  // Ausgangspunkt ohne ausdrückliches ?return=: die Seite, von der aus das Meeting aufgerufen wurde (Liste, Editor,
+  // Dashboard …). Beim Öffnen festgehalten; nach Neuladen leer → wie bisher die Detailseite des Meetings (18.12.2026).
+  const [cameFrom] = useState(() => {
+    const prev = previousRoute();
+    return prev && !parseHash(prev).segments.includes('meeting-call') ? prev : '';
+  });
   const cfg = useMeetingConfig();
   const [m, setM] = useState<Meeting | null>(null);
   const [joinUrl, setJoinUrl] = useState('');
@@ -57,7 +63,7 @@ export function MeetingCall() {
   if (error) return <ErrorState title="Meeting nicht verfügbar" message={error} />;
   if (!id && !legacyContact) return <ErrorState title="Kein Meeting angegeben" message="Ein Meeting wird aus einem Kontakt oder unter Meeting → Meetings gestartet." />;
   if (!m || !cfg) return <LoadingState />;
-  return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} mod={mod} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : href(`meetings/${m.id}`, mod))} />;
+  return <Call meeting={m} cfg={cfg} joinUrl={joinUrl} mod={mod} onChange={setM} done={() => navigate(ret ? href(ret, retModule) : cameFrom || href(`meetings/${m.id}`, mod))} />;
 }
 
 /** Pause zwischen Verlassen des einen und Betreten des anderen Raums (MiroTalk gibt den Namen erst dann frei) */

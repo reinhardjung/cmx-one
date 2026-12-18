@@ -131,6 +131,17 @@ test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({
   await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
 });
 
+test('J6b Meeting aus der Liste gestartet: Beenden führt zur Liste zurück', async ({ page }) => {
+  await boot(page, 'meetings?module=meeting');
+  await waitList(page);
+  await page.getByTestId('page-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Jetzt starten' }).click();
+  await expect(page.getByTestId('page-meeting-call')).toBeVisible();
+  await page.getByTestId('end-call').click();
+  await expect(page).toHaveURL(/#\/meetings\?module=meeting$/);
+  await waitList(page);
+});
+
 test('R14: neuer Datensatz hat angemeldeten Benutzer als Verantwortlichen', async ({ page }) => {
   await boot(page, 'contacts/new?module=start');
   await expect(page.getByTestId('field-responsible')).toContainText(ME_NAME);
