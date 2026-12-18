@@ -27,6 +27,6 @@ export default defineConfig({
   },
   webServer: [
     { command: 'npm run build -w @cmx/server && node scripts/e2e-backend.mjs', url: 'http://127.0.0.1:8180/api/v1/health', reuseExistingServer: false, timeout: 120_000 },
-    { command: 'npm run dev:backend -w @cmx/web', url: 'http://localhost:5174', reuseExistingServer: false, timeout: 60_000, env: { CMX_WEB_PORT: '5174', CMX_API_URL: 'http://127.0.0.1:8180' } },
+    { command: 'npm run serve:e2e:backend -w @cmx/web', url: 'http://localhost:5174', reuseExistingServer: false, timeout: 120_000, env: { CMX_WEB_PORT: '5174', CMX_API_URL: 'http://127.0.0.1:8180' } },
   ],
 });

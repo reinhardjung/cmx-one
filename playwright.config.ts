@@ -24,10 +24,12 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     viewport: { width: 1440, height: 900 },
   },
+  // Gebautes Frontend statt Vite-Dev-Server (18.12.2026): rund doppelt so schnell und ohne Neuladen der Seite,
+  // wenn der Dev-Server während der Tests Module nachbereitet (Ursache wackeliger Klicktests auf CI)
   webServer: {
-    command: 'npm run dev',
+    command: 'npm run serve:e2e -w @cmx/web',
     url: 'http://localhost:5173',
     reuseExistingServer: true,
-    timeout: 60_000,
+    timeout: 120_000,
   },
 });

@@ -67,9 +67,15 @@ jobs:
 
   # Klicktests im Browser. Abbild passend zu @playwright/test 1.65.1 (Browser vorinstalliert).
   # Visuelle Referenzbilder entstehen auf macOS und weichen unter Linux ab → hier ausgelassen (CMX_SKIP_VISUAL).
+  # Auf zwei parallele Läufe verteilt (18.12.2026, je etwa die Hälfte der Testdateien); gebautes Frontend statt Dev-Server.
   e2e:
+    name: e2e (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --ipc=host
@@ -83,17 +89,23 @@ jobs:
           path: ~/.npm
           key: npm-${{ hashFiles('package-lock.json') }}
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - run: npx playwright test --workers=2
+      - run: npx playwright test --workers=2 --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
+  # Seriell je Lauf (eine Datenbank), daher auf drei parallele Läufe mit je eigener Datenbank verteilt (18.12.2026).
   e2e-backend:
+    name: e2e-backend (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --ipc=host
@@ -116,10 +128,10 @@ jobs:
           path: ~/.npm
           key: npm-${{ hashFiles('package-lock.json') }}
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - run: npm run test:e2e:backend
+      - run: npm run test:e2e:backend -- --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-backend-test-results
+          name: e2e-backend-test-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7

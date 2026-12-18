@@ -9,7 +9,9 @@
     "build": "tsc -p tsconfig.json && vite build --mode production",
     "build:preview": "vite build --mode preview --outDir dist-preview",
     "serve:preview": "vite preview --mode preview --outDir dist-preview --port 4173 --strictPort",
-    "dev:backend": "vite --mode backend"
+    "dev:backend": "vite --mode backend",
+    "serve:e2e": "vite build --mode preview --outDir dist-e2e --emptyOutDir --logLevel warn && vite preview --mode preview --outDir dist-e2e --port 5173 --strictPort",
+    "serve:e2e:backend": "vite build --mode backend --outDir dist-e2e-backend --emptyOutDir --logLevel warn && vite preview --mode backend --outDir dist-e2e-backend --port 5174 --strictPort"
   },
   "dependencies": {
     "@cmx/contracts": "0.1.0",

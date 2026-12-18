@@ -17,6 +17,8 @@ deploy/backups/
 deploy/.cmx-missing-images
 .vscode/
 dist-preview/
+dist-e2e/
+dist-e2e-backend/
 __pycache__/
 *.pyc
 deploy/update/
