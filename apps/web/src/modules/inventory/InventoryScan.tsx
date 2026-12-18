@@ -25,7 +25,7 @@ import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
-import { handoverHref, itemLabel, SCAN_BASKET_KEY, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './Inventory';
+import { handoverHref, itemLabel, SCAN_BASKET_KEY, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './inventoryCommon';
 import { LabelSheet, type InventoryLabel } from './InventoryLabels';
 
 /**

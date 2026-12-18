@@ -11,7 +11,7 @@ import { useApp } from '../../app/context';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/Dashboard';
+import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/DashboardParts';
 import { startMeetingWith } from '../misc/Meetings';
 
 const REFRESH_MS = 60_000;
