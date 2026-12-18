@@ -132,7 +132,7 @@ verschlüsselt mit dem Instanzschlüssel gespeichert.
 
 ## Verbindliche Unterlagen
 
-`AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF-DONE.md`, `DEVELOPMENT-ROADMAP.md`; visuelle
+`AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF-DONE.md`; visuelle
 Referenzen `SCREENSHOT-INVENTORY.md` und `VISUAL-REFERENCE-GUIDE.md` (Kontakte sind die zentrale UI-Referenz).
 Statusbericht: [`docs/STATUS.md`](docs/STATUS.md).
 

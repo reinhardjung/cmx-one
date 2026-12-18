@@ -1,6 +1,6 @@
 # CMX One Next – verbindliche Agentenregeln
 
-Lies `DEVELOPMENT-RULES.md`, `SECURITY.md` und `DEFINITION-OF-DONE.md`; diese sind gemeinsame verbindliche Regeln für alle Agenten. Der Neuaufbau nach `MASTER-REBUILD-PROMPT.md` und `DEVELOPMENT-ROADMAP.md` ist umgesetzt; beide Dateien sind Hintergrund, kein laufender Auftrag.
+Lies `DEVELOPMENT-RULES.md`, `SECURITY.md` und `DEFINITION-OF-DONE.md`; diese sind gemeinsame verbindliche Regeln für alle Agenten.
 
 ## Arbeitsweise
 
