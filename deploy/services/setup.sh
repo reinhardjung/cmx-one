@@ -195,10 +195,10 @@ if has display; then
     "$BASE" "$(cat secrets/display_oidc_secret)" > secrets/display-oidc.env)
 fi
 if has newsletter; then
-  # Listmonk: Verwaltung mit Anmeldung über Pocket ID (nur cmx_admin, Konto wird beim ersten Mal angelegt)
+  # Listmonk: Verwaltung mit Anmeldung über Pocket ID (nur cmx_admin, Konto wird beim ersten Mal angelegt); Listmonk sendet kein PKCE
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://news.$BASE" --client-id cmx-newsletter --name "Newsletter (Listmonk)" \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://news.$BASE/auth/oidc" --launch "https://news.$BASE/admin" \
-    --no-backchannel --secret-file secrets/newsletter_oidc_secret
+    --no-backchannel --no-pkce --secret-file secrets/newsletter_oidc_secret
 fi
 if has git; then
   # Forgejo: Anmeldung über Pocket ID für Administratoren (cmx_admin → Forgejo-Admin) und Kunden (cmx_git)
