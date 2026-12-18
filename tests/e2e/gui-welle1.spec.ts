@@ -1881,6 +1881,7 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     await stalwart.getByTestId('book-run').click();
     await expect(page.getByText('Abgleich ausgeführt').first()).toBeVisible();
     await expect(stalwart).toContainText(BACKEND ? '1 übertragen' : 'Simulation');
+    await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 20_000 }); // Meldungen verdecken sonst „Schliessen“ (18.12.2026)
     await page.getByRole('button', { name: 'Schliessen' }).last().click();
     if (!dav) return;
 
@@ -1896,6 +1897,7 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     await page.getByRole('tab', { name: 'Adressbücher' }).click();
     await stalwart.getByTestId('book-run').click();
     await expect(stalwart).toContainText('1 Konflikt');
+    await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 20_000 }); // Meldungen verdecken sonst „Schliessen“ (18.12.2026)
     await page.getByRole('button', { name: 'Schliessen' }).last().click();
     await page.reload();
     const conflict = page.getByTestId('sync-conflict');
