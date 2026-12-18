@@ -56,6 +56,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   importPanel?: ReactNode | ((ctx: { onDone: () => void; onClose: () => void }) => ReactNode);
   service: ResourceService<T, never> | ResourceService<T, unknown>;
   columns: ColumnDef<T>[];
+  /** Spalte „Bestand“ standardmässig ausgeblendet (Filter bleibt wirksam, über „Spalten konfigurieren“ einblendbar). */
+  stockColumnHidden?: boolean;
   rowLabel: (r: T) => string;
   onOpen?: (r: T) => void;
   onNew?: () => void;
@@ -229,6 +231,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
                 { value: 'all', label: 'Alle' },
               ],
               sortable: false,
+              ...(p.stockColumnHidden ? { defaultVisible: false } : {}),
               // Bestand direkt in der Liste umschalten (15.12.2026)
               render: (r: T) => {
                 const archived = !!(r as { archived?: boolean }).archived;
@@ -255,7 +258,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             },
           ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [p.columns, p.noArchive],
+    [p.columns, p.noArchive, p.stockColumnHidden],
   );
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(columns, prefs.listColumns[p.listKey]), [columns, prefs.listColumns, p.listKey]);
   const svc = p.service as ResourceService<T, unknown>;

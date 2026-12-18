@@ -93,6 +93,8 @@ function Items({ registerNew }: { registerNew: RegisterNew }) {
     <>
       <ResourceListPage<InventoryItem>
         listKey="inventory"
+        // Standardspalten (Reiny 18.12.2026): Inventarnummer, Bezeichnung, Kategorie, Seriennummer, Status, Kunde, Mitarbeiter
+        stockColumnHidden
         hideHeader
         pageKey="inventory"
         perm="inventory"
