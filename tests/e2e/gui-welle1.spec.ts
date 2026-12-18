@@ -141,6 +141,8 @@ test('G34 Export: markierte, sonst gefilterte, sonst alle', async ({ page }) => 
   await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): alle');
   await page.getByTestId('filter-name').fill('Berg');
   await waitList(page);
+  // gefilterte Liste abwarten: sonst ersetzt sie die Zeilen erst während des Klicks auf „Kim Berger“ (wackelig, 18.12.2026)
+  await expect(page.getByTestId('row').filter({ hasNotText: 'Berg' })).toHaveCount(0);
   await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): gefilterte');
   let dl = page.waitForEvent('download');
   await exportBtn.click();

@@ -11,7 +11,8 @@ export default defineConfig({
   testDir: 'tests/e2e',
   testIgnore: ['visual.spec.ts'],
   globalSetup: './tests/e2e/warmup.backend.ts',
-  fullyParallel: false,
+  // Tests einzeln auf die CI-Teilläufe verteilen (gleichmässig, 18.12.2026); je Lauf weiter seriell (workers: 1)
+  fullyParallel: true,
   workers: 1,
   retries: 0,
   timeout: 60_000,
