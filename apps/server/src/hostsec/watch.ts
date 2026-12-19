@@ -32,6 +32,27 @@ export async function hostWatchTick(db: Db, config: Pick<ServerConfig, 'termix'>
   return due.length;
 }
 
+/**
+ * Installierte Version der Instanzen (Reiny 19.12.2026): einmal täglich je Instanz mit Installationspfad auf einem
+ * Server mit geprüftem CMX-Zugang den Auftrag „app_version“ einreihen.
+ */
+export async function appVersionTick(db: Db, config: Pick<ServerConfig, 'termix'>): Promise<number> {
+  if (!config.termix?.credentialId) return 0;
+  const due = (
+    await db.query(
+      `UPDATE instance SET app_version_checked_at = now()
+       WHERE id IN (SELECT i.id FROM instance i JOIN server s ON s.id = i.server_id
+                    WHERE i.deleted_at IS NULL AND s.deleted_at IS NULL AND s.access_verified_at IS NOT NULL AND btrim(i.install_path) <> ''
+                      AND coalesce(i.app_version_checked_at, 'epoch') < now() - interval '1 day'
+                      AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.instance_id = i.id AND j.action = 'app_version' AND j.state IN ('queued','running'))
+                    ORDER BY i.app_version_checked_at NULLS FIRST LIMIT 20)
+       RETURNING id, server_id`,
+    )
+  ).rows;
+  for (const i of due) await enqueueServerJob(db, i.server_id, 'app_version', { instanceId: i.id });
+  return due.length;
+}
+
 /** gespeicherte Zeile host_security → Felder für hostIssues */
 export function rowToStatus(r: Record<string, unknown> | undefined): HostSecurity | null {
   if (!r || !r.checked_at) return null;

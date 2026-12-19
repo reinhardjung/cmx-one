@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { serverJobTick } from '../../apps/server/src/hostsec/jobs';
+import { parseAppVersion } from '../../apps/server/src/hostsec/parse';
+import { appVersionTick } from '../../apps/server/src/hostsec/watch';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer, type TestServer } from './helpers';
 import { createHash } from 'node:crypto';
@@ -153,5 +158,37 @@ describe('7.4 Host-Sicherheit', () => {
     await s.db.query("UPDATE server_job SET window_end = now() - interval '1 second' WHERE id = $1", [j2.id]);
     await drain(s);
     expect((await api.hostSecurity.job(j2.id)).state).toBe('expired');
+  });
+
+  it('Installierte Version der Instanz: einmal täglich vom Server gelesen (WordPress, Generator, Astro)', async () => {
+    const { s, api, inst } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'cmx-appver-'));
+    try {
+      // WordPress wie cmx-instance (Dateien unter html/)
+      await mkdir(join(dir, 'html', 'wp-includes'), { recursive: true });
+      await writeFile(join(dir, 'html', 'wp-includes', 'version.php'), "<?php\n$wp_version = '6.7.1';\n");
+      await s.db.query('UPDATE instance SET install_path = $2 WHERE id = $1', [inst.id, dir]);
+      expect(await appVersionTick(s.db, s.config)).toBe(1);
+      // erst nach einem Tag wieder
+      expect(await appVersionTick(s.db, s.config)).toBe(0);
+      await drain(s);
+      const after = await api.instances.get(inst.id);
+      expect(after.appVersion).toBe('6.7.1');
+      expect(after.version).toBeGreaterThan(inst.version);
+      const job = (await s.db.query("SELECT state, output FROM server_job WHERE action = 'app_version'")).rows[0];
+      expect(job).toEqual({ state: 'succeeded', output: 'WordPress 6.7.1' });
+      // fehlender Pfad: Auftrag fehlgeschlagen, Version bleibt
+      await s.db.query("UPDATE instance SET install_path = '/srv/gibt-es-nicht', app_version_checked_at = now() - interval '2 days' WHERE id = $1", [inst.id]);
+      expect(await appVersionTick(s.db, s.config)).toBe(1);
+      await drain(s);
+      expect((await s.db.query("SELECT error FROM server_job WHERE action = 'app_version' ORDER BY created_at DESC LIMIT 1")).rows[0].error).toMatch(/Installationspfad/);
+      expect((await api.instances.get(inst.id)).appVersion).toBe('6.7.1');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    const sec = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `\n@@CMX:${k}\n${v}`).join('') + '\n@@CMX:end\n';
+    expect(parseAppVersion(sec({ wordpress: '', generator: '<meta name="generator" content="Astro v5.2.0">', astro: '' }))).toEqual({ app: 'Astro', version: '5.2.0' });
+    expect(parseAppVersion(sec({ wordpress: '', generator: '', astro: '"astro": "^5.16.4",' }))).toEqual({ app: 'Astro', version: '5.16.4' });
+    expect(parseAppVersion(sec({ wordpress: '', generator: '', astro: '' }))).toBeNull();
   });
 });

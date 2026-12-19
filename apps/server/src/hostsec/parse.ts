@@ -154,3 +154,20 @@ export function parseContainers(stdout: string): ParsedContainer[] {
     .slice(0, 200)
     .map(([id, image, name, state, project, svc]) => ({ containerId: id!, imageId: image!, name: clean(name!.replace(/^\//, ''), 200), state: clean(state, 20), project: clean(project, 100), service: clean(svc, 100) }));
 }
+
+/**
+ * Installierte Version einer Instanz aus der Ausgabe von „app_version“ (Reiny 19.12.2026): WordPress aus
+ * wp-includes/version.php, sonst <meta name="generator"> (z. B. „Astro v5.2.0“), sonst Astro aus package.json.
+ */
+export function parseAppVersion(stdout: string): { app: string; version: string } | null {
+  const s = sections(stdout);
+  const ver = (t: string) => /v?(\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.-]{1,32})?)/.exec(t)?.[1] ?? null;
+  const wp = /^\$wp_version\s*=\s*['"]([^'"]{1,40})['"]/m.exec(s.get('wordpress') ?? '')?.[1];
+  if (wp && ver(wp)) return { app: 'WordPress', version: ver(wp)! };
+  const gen = /content\s*=\s*["']([^"']{1,120})["']/i.exec(s.get('generator') ?? '')?.[1]?.trim();
+  if (gen && ver(gen)) return { app: gen.replace(/\s*v?\d.*$/, '').trim() || 'Generator', version: ver(gen)! };
+  const astro = s.get('astro') ?? '';
+  const pkg = /"(?:version|astro)"\s*:\s*"([^"]{1,40})"/.exec(astro)?.[1];
+  if (pkg && ver(pkg)) return { app: 'Astro', version: ver(pkg)! };
+  return null;
+}

@@ -9,9 +9,9 @@ import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { syncServer } from '../routes/terminal';
 import { withTermix } from '../termix/client';
-import { parseContainers, parseHostSecurity } from './parse';
+import { parseAppVersion, parseContainers, parseHostSecurity } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
-import { evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
+import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
 import { updateNotesTick } from './update-notes';
 import type { HostSecurity } from '@cmx/contracts';
 
@@ -56,6 +56,7 @@ const EXIT_TEXT: Record<number, string> = {
   144: 'Container läuft bereits oder ist nicht gestoppt.',
   145: 'Container konnte nicht gestartet werden.',
   146: 'Container läuft nach dem Start nicht stabil.',
+  147: 'Installationspfad der Instanz nicht gefunden.',
 };
 
 async function finish(q: Queryable, id: string, state: string, x: { exitCode?: number | null; output?: string; error?: string | null } = {}) {
@@ -96,6 +97,11 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   if (!s.access_verified_at) return fail('CMX-Zugang des Servers ist noch nicht geprüft.');
   let params: Record<string, unknown> = {};
   if (job.action === 'container_start') params = { container_id: job.container_id, image_id: job.image_id, window_end: Math.floor(new Date(job.window_end).getTime() / 1000) };
+  if (job.action === 'app_version') {
+    const i = (await db.query('SELECT install_path FROM instance WHERE id = $1 AND deleted_at IS NULL', [job.instance_id])).rows[0];
+    if (!i?.install_path) return fail('Instanz ohne Installationspfad.');
+    params = { install_path: String(i.install_path).trim() };
+  }
   if (job.action === 'waf_apply') {
     const p = (await db.query('SELECT i.domain, p.* FROM instance_security_policy p JOIN instance i ON i.id = p.instance_id WHERE p.instance_id = $1', [job.instance_id])).rows[0];
     if (!p || p.version !== job.policy_version) return fail('Die Richtlinie wurde inzwischen geändert. Bitte neu freigeben.');
@@ -170,6 +176,13 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
         const ok = r.stdout.includes('CMX_STARTED');
         await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Start nicht bestätigt.' });
         if (ok) await tx.query('DELETE FROM host_container WHERE server_id = $1 AND container_id = $2', [job.server_id, job.container_id]);
+      } else if (job.action === 'app_version') {
+        const v = parseAppVersion(r.stdout);
+        if (v) {
+          // nur bei Änderung speichern (Version erhöhen, damit ein offener Editor nicht darüber speichert)
+          await tx.query('UPDATE instance SET app_version = $2, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL AND app_version IS DISTINCT FROM $2', [job.instance_id, v.version]);
+        }
+        await finish(tx, job.id, 'succeeded', { exitCode: 0, output: v ? `${v.app} ${v.version}` : 'Keine Version gefunden (weder WordPress noch Generator-Angabe noch Astro).' });
       } else {
         const ok = r.stdout.includes('CMX_WAF_APPLIED:');
         await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Anwendung nicht bestätigt.' });
@@ -206,6 +219,8 @@ export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: stri
         lastWatch = Date.now();
         const n = await hostWatchTick(db, config);
         if (n) log(`[host] Sicherheitsstatus für ${n} Server eingereiht`);
+        // installierte Version der Instanzen (einmal täglich je Instanz)
+        await appVersionTick(db, config);
       }
       // Updates von CMX One und Zusatzdiensten als Notiz am eigenen Server (jede Minute)
       if (Date.now() - lastUpdateNotes > 60_000) {

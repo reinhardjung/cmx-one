@@ -355,16 +355,19 @@ export function createHostAccess(ctx, binding, router) {
 // Layout auf dem Zielserver: /etc/caddy/cmx/<domain>.caddy (von CMX erzeugt, in der Site per „import“ eingebunden),
 // GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb, Coraza-Protokoll /var/log/caddy/cmx-coraza-<domain>.log.
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const HOST_ACTIONS = ['security_status', 'containers', 'container_start', 'waf_apply'];
+const HOST_ACTIONS = ['security_status', 'containers', 'container_start', 'waf_apply', 'app_version'];
+/** Installationspfad einer Instanz (nur lesen): absolut, ohne „..“ und Sonderzeichen */
+const INSTALL_PATH = /^\/(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\/-]{1,255}$/;
 
 export function validateHost(p) {
   const bad = (reason = 'invalid_host_action') => Object.assign(new Error(reason), { status: 422, reason });
-  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'action', 'domain', 'waf_mode', 'threshold', 'geo_mode', 'countries', 'exclusions', 'container_id', 'image_id', 'window_end'].includes(k))) throw bad();
+  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'action', 'domain', 'waf_mode', 'threshold', 'geo_mode', 'countries', 'exclusions', 'container_id', 'image_id', 'window_end', 'install_path'].includes(k))) throw bad();
   if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || ''))) throw bad();
   if (!HOST_ACTIONS.includes(p.action)) throw bad();
   if (p.action === 'container_start') {
     if (!/^[a-f0-9]{64}$/.test(p.container_id || '') || !/^sha256:[a-f0-9]{64}$/.test(p.image_id || '') || !Number.isSafeInteger(p.window_end)) throw bad('invalid_container');
   }
+  if (p.action === 'app_version' && !INSTALL_PATH.test(p.install_path || '')) throw bad('invalid_path');
   if (p.action === 'waf_apply') {
     if (!DOMAIN.test(p.domain || '') || p.domain.length > 253) throw bad('invalid_domain');
     if (!['off', 'detection', 'blocking'].includes(p.waf_mode) || !Number.isInteger(p.threshold) || p.threshold < 5 || p.threshold > 100) throw bad('invalid_policy');
@@ -448,6 +451,20 @@ export function hostScript(p) {
         sec('sudo'), 'sudo -n true 2>/dev/null && echo yes || echo no',
         sec('end'),
       ].join('\n');
+    // Installierte Version einer Instanz (Reiny 19.12.2026): WordPress aus wp-includes/version.php, sonst
+    // <meta name="generator"> der Startseite (Astro, Hugo …), sonst Astro aus node_modules bzw. package.json
+    case 'app_version': {
+      const d = shQuote(p.install_path.replace(/\/+$/, '') || '/');
+      return [
+        'set -u',
+        `d=${d}`,
+        '[ -d "$d" ] || { echo "Installationspfad nicht gefunden" >&2; exit 147; }',
+        sec('wordpress'), 'for b in "$d" "$d/html"; do f="$b/wp-includes/version.php"; [ -r "$f" ] && { grep -m1 -E \'^[$]wp_version[[:space:]]*=\' "$f"; break; }; done',
+        sec('generator'), 'for b in "$d" "$d/current" "$d/html" "$d/dist" "$d/public"; do f="$b/index.html"; [ -r "$f" ] && { head -c 65536 "$f" | grep -oiE "<meta[^>]*name=.generator.[^>]*>" | head -1; break; }; done',
+        sec('astro'), 'for b in "$d" "$d/current"; do f="$b/node_modules/astro/package.json"; [ -r "$f" ] && { grep -m1 -E \'"version"\' "$f"; break; }; f="$b/package.json"; [ -r "$f" ] && { grep -m1 -E \'"astro"[[:space:]]*:\' "$f"; break; }; done',
+        sec('end'),
+      ].join('\n');
+    }
     case 'containers':
       return [
         'set -u',

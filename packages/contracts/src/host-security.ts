@@ -229,13 +229,14 @@ export function sitePolicyIssues(p: SiteSecurityPolicy): { field: string; messag
 export const parseCountries = (s: string) => [...new Set(s.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
 
 /* ---------------------------------------------------------------------------------- Serveraufträge */
-export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply';
+export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply' | 'app_version';
 export type ServerJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result' | 'cancelled' | 'expired';
 export const SERVER_JOB_TEXT: Record<ServerJobAction, string> = {
   security_status: 'Sicherheitsstatus abrufen',
   containers: 'Gestoppte Container lesen',
   container_start: 'Container starten (Host-Reparatur)',
   waf_apply: 'WAF/GeoBlocking anwenden',
+  app_version: 'Installierte Version lesen',
 };
 export const SERVER_JOB_STATE_TEXT: Record<ServerJobState, string> = {
   queued: 'Eingeplant',
