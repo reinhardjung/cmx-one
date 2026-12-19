@@ -1,5 +1,5 @@
 {
-  "_": "System → Updates (17.12.2026): Zusatzdienste, die sich in CMX One einzeln aktualisieren lassen. images: Compose-Dienst + Variable in deploy/.env, über die das Abbild gewählt wird (eine Version für alle Abbilder eines Eintrags). data: Compose-Dienste, die für die Sicherung kurz angehalten werden und deren Volumes vor dem Update gesichert werden (ausser skip). Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur mit CMX-Releases.",
+  "_": "System → Updates (17.12.2026): Zusatzdienste, die sich in CMX One einzeln aktualisieren lassen. images: Compose-Dienst + Variable in deploy/.env, über die das Abbild gewählt wird (eine Version für alle Abbilder eines Eintrags). data: Compose-Dienste, die für die Sicherung kurz angehalten werden und deren Volumes vor dem Update gesichert werden (ausser skip). Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur mit CMX-Releases. superseded: frühere Vorgaben ohne Versionsnummer (Digest), die ein CMX-Update ersetzt, auch wenn sie in deploy/.env stehen.",
   "services": [
     { "key": "pocketid", "label": "Pocket ID", "images": [{ "service": "pocket-id", "env": "CMX_POCKETID_IMAGE" }], "data": ["pocket-id"] },
     { "key": "stalwart", "label": "Stalwart (Mailserver)", "images": [{ "service": "stalwart", "env": "CMX_STALWART_IMAGE" }], "data": ["stalwart"] },
@@ -11,7 +11,8 @@
     { "key": "wazuh", "label": "Wazuh", "images": [{ "service": "wazuh-manager", "env": "CMX_WAZUH_MANAGER_IMAGE" }, { "service": "wazuh-indexer", "env": "CMX_WAZUH_INDEXER_IMAGE" }, { "service": "wazuh-dashboard", "env": "CMX_WAZUH_DASHBOARD_IMAGE" }], "data": ["wazuh-manager", "wazuh-indexer", "wazuh-dashboard"], "skip": ["wazuh_indexer_data", "wazuh_logs"] },
     { "key": "fleet", "label": "FleetDM", "images": [{ "service": "fleet", "env": "CMX_FLEET_IMAGE" }], "data": ["fleet", "fleet-db"] },
     { "key": "termix", "label": "Termix", "images": [{ "service": "termix", "env": "CMX_TERMIX_IMAGE" }], "data": ["termix"] },
-    { "key": "meet", "label": "MiroTalk (Meetings)", "images": [{ "service": "mirotalk", "env": "CMX_MEET_IMAGE" }], "data": [] },
+    { "key": "meet", "label": "MiroTalk (Meetings)", "images": [{ "service": "mirotalk", "env": "CMX_MEET_IMAGE" }], "data": [], "superseded": ["mirotalk/sfu@sha256:59e7c46ed397a7001490ed94193fc1078db46eb88ef022c6ba4a5ac223503bdb"] },
+    { "key": "whisper", "label": "Whisper (Meeting-Transkript)", "images": [{ "service": "whisper", "env": "CMX_WHISPER_IMAGE" }], "data": [] },
     { "key": "rustdesk", "label": "RustDesk (Fernwartung)", "images": [{ "service": "rustdesk-hbbs", "env": "CMX_RUSTDESK_IMAGE" }, { "service": "rustdesk-hbbr", "env": "CMX_RUSTDESK_IMAGE" }], "data": ["rustdesk-hbbs", "rustdesk-hbbr"] },
     { "key": "display", "label": "ScreenTinker (Display)", "images": [{ "service": "screentinker", "env": "CMX_DISPLAY_IMAGE" }], "data": ["screentinker"] },
     { "key": "frigate", "label": "Frigate (Video)", "images": [{ "service": "frigate", "env": "CMX_FRIGATE_IMAGE" }], "data": ["frigate"], "skip": ["frigate_media"] },

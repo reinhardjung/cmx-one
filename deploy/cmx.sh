@@ -110,6 +110,13 @@ hostsec_dirs() {
     chown 1000:1000 hostsec/inbox; chmod 700 hostsec/inbox
   fi
 }
+# Meeting-Transkript (19.12.2026): Aufnahmen von MiroTalk (läuft als node, uid 1000) – CMX (ebenfalls uid 1000) liest
+# sie, schreibt sie ab und löscht sie danach. Nur für den Dienst lesbar.
+meet_dirs() {
+  [[ " ${CMX_SERVICES:-} " == *" meet "* ]] || return 0
+  mkdir -p meet-rec
+  if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then chown 1000:1000 meet-rec; chmod 700 meet-rec; fi
+}
 hostsec_service() {
   release_mode || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
@@ -120,6 +127,7 @@ compose() {
   own_secrets
   update_dirs
   hostsec_dirs
+  meet_dirs
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
   # im Release-Betrieb immer genau die Version aus deploy/.env (auch nach exec aus update/_finish-update)
   if release_mode; then export CMX_TAG="$(version)"; else export CMX_TAG="${CMX_TAG:-$(version)}"; fi

@@ -475,6 +475,12 @@ def align():
             if not cur or not default:
                 continue
             (r1, t1), (r2, t2) = split_image(cur), split_image(default)
+            # frühere Vorgabe per Digest (z. B. MiroTalk vor dem Transkript, 19.12.2026): kein Vergleich möglich → ersetzen
+            if cur in entry.get('superseded', []):
+                removed[i['env']] = cur
+                env_set(i['env'], None)
+                say(f"    {entry['label']}: frühere Vorgabe {t1 or cur} entfernt – getestete Vorgabe {t2} gilt")
+                continue
             if r1 == r2 and not_newer(t1, t2):
                 removed[i['env']] = cur
                 env_set(i['env'], None)

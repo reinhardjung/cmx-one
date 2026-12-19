@@ -140,6 +140,16 @@ UDP/TCP-Ports `SFU_MIN_PORT`–`SFU_MAX_PORT` (Medien laufen nicht über den Pro
 persönlichen E-Mail-Versand der Benutzer (Einstellungen → Belege). Ohne `CMX_MEET_URL` lassen sich Konferenzen
 planen und Tätigkeiten erfassen; Raum und Einladungen sind dann deaktiviert.
 
+**Transkript (19.12.2026):** In der Besprechung startet der Gastgeber mit „Aufnahme“ eine Aufnahme auf dem eigenen
+Server (alle sehen den Hinweis; nur Ton, eine Datei je Person in `deploy/meet-rec`). Nach dem Ende ordnet CMX die
+Aufnahme über den Raum dem Meeting zu, lässt jede Spur vom lokalen Whisper (`whisper`, whisper.cpp, nur CPU) abschreiben
+und hängt das Transkript mit Namen und Zeitmarken an die Notiz des Meetings an. Ist die lokale KI (Ollama) eingerichtet,
+steht oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach löscht CMX den Ton. Aufnahmen aus Räumen, die nicht
+aus CMX stammen, werden ohne Abschrift gelöscht. Nichts verlässt den Server. Das Whisper-Modell
+(`CMX_WHISPER_MODEL`, Standard `large-v3-turbo-q5_0`, gut 0,5 GB) lädt der Container beim ersten Start einmal von
+Hugging Face und prüft die Prüfsumme; Sprache `CMX_WHISPER_LANGUAGE` (Standard `de`), Kerne `CMX_WHISPER_THREADS`
+(Standard 4). Auf einem CPU-Server kann die Abschrift je Person etwa so lange dauern wie die Aufnahme.
+
 ## Kalender-Abgleich mit Stalwart (CalDAV)
 
 Jeder Benutzer verbindet seinen eigenen Stalwart-Kalender unter Einstellungen → Kalender (CalDAV-Adresse der

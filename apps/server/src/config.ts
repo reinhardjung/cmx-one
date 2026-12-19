@@ -76,6 +76,12 @@ export interface ServerConfig {
   updateDir?: string | null;
   /** Reparatur-Dienst des eigenen Servers (deploy/host-security/cmx-hostsec.sh): Auftrag in inbox, Zustand in runs/ (17.12.2026) */
   hostsecDir?: string | null;
+  /**
+   * Meeting-Transkript (19.12.2026): Aufnahmeordner von MiroTalk (deploy/meet-rec, im Container /data/meet-rec) und
+   * lokaler Whisper-Dienst (OpenAI-kompatibel, z. B. http://whisper:8080). Beides gesetzt = Transkripte aktiv.
+   */
+  meetRecDir?: string | null;
+  whisperUrl?: string | null;
 }
 
 export interface ListmonkConfig {
@@ -218,6 +224,14 @@ function int(v: string | undefined, def: number, name: string): number {
   const n = Number(v);
   if (!Number.isInteger(n) || n <= 0) throw new ConfigError(`${name} muss eine positive Ganzzahl sein.`);
   return n;
+}
+
+/** Whisper-Dienst: reiner Ursprung wie bei der KI (http nur intern), sonst null = keine Transkripte */
+function whisperUrl(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  const url = aiOrigin(raw);
+  if (!url) throw new ConfigError('CMX_WHISPER_URL muss ein reiner Ursprung sein (http nur intern, z. B. http://whisper:8080).');
+  return url;
 }
 
 export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -368,6 +382,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     updateDir: e.CMX_UPDATE_DIR?.trim() || null,
     hostsecDir: e.CMX_HOSTSEC_DIR?.trim() || null,
+    meetRecDir: e.CMX_MEET_REC_DIR?.trim() || null,
+    whisperUrl: whisperUrl(e.CMX_WHISPER_URL),
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,

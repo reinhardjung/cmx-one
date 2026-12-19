@@ -2,9 +2,10 @@
 # WebRTC-Medien laufen direkt über die Ports 40000-40100 (UDP/TCP) mit der öffentlichen IP des Servers.
 services:
   mirotalk:
-    # Feste Version (13.12.2026): MiroTalk veröffentlicht nur „latest“, daher per Digest (amd64). Neuer Stand: Digest
+    # Feste Version: MiroTalk veröffentlicht nur „latest“, daher per Digest (amd64). Neuer Stand: Digest
     # aus hub.docker.com/r/mirotalk/sfu/tags übernehmen oder CMX_MEET_IMAGE in deploy/.env setzen.
-    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:59e7c46ed397a7001490ed94193fc1078db46eb88ef022c6ba4a5ac223503bdb}
+    # 19.12.2026: Stand vom 19.12. (Aufnahme auf dem Server je Person, für das Meeting-Transkript)
+    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:eb166cf2958207384a54ab803143c9dd260ab8ac3b6104dd18bb9047f25a5255}
     restart: unless-stopped
     init: true
     env_file: secrets/meet.env
@@ -50,6 +51,18 @@ services:
       SHOW_SUPPORT_US: "false"
       SHOW_FOOTER: "false"
       SHOW_VERSION: "false"
+      # Meeting-Transkript (19.12.2026): „Aufnahme“ startet die Aufnahme auf dem Server (nur Gastgeber, alle sehen den
+      # Hinweis), nur Ton, eine Datei je Person in deploy/meet-rec. CMX schreibt sie mit dem lokalen Whisper ab, legt das
+      # Transkript in der Notiz des Meetings ab und löscht den Ton danach. Nie automatisch, nie in eine Cloud.
+      RECORDING_ENABLED: "true"
+      RECORDING_SERVER_SIDE_ENABLED: "true"
+      RECORDING_SERVER_SIDE_AUTO_START: "false"
+      RECORDING_SERVER_SIDE_MIXED: "false"
+      RECORDING_SERVER_SIDE_KEEP_RAW_TRACKS: "false"
+      RECORDING_SERVER_SIDE_FORMAT: ogg
+      HOST_ONLY_RECORDING: "true"
+    volumes:
+      - ./meet-rec:/src/app/rec
     ports:
       - "40000-40100:40000-40100/udp"
       - "40000-40100:40000-40100/tcp"
@@ -62,3 +75,39 @@ services:
     volumes:
       - ./services/meet/site.caddy:/etc/caddy/sites/10-meet.caddy:ro
       - ./services/meet/landing.html:/etc/caddy/meet/landing.html:ro
+  # Lokale Spracherkennung für das Meeting-Transkript (whisper.cpp, nur CPU, nur im internen Netz). Das Modell lädt der
+  # Container beim ersten Start einmal von Hugging Face (ggerganov/whisper.cpp) und prüft die SHA-1 aus der
+  # whisper.cpp-Modellliste; danach bleibt alles auf dem Server. Ohne Healthcheck, damit ein Update nicht auf den
+  # Download (gut 0,5 GB) wartet.
+  whisper:
+    image: ${CMX_WHISPER_IMAGE:-ghcr.io/ggml-org/whisper.cpp@sha256:e49f7dd90aef6129cd74b51d32d172769b77c34393ad9d299ce1bdb380d89eef}
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: ${CMX_WHISPER_MODEL:-large-v3-turbo-q5_0}
+      WHISPER_MODEL_SHA1: ${CMX_WHISPER_MODEL_SHA1:-e050f7970618a659205450ad97eb95a18d69c9ee}
+      WHISPER_THREADS: ${CMX_WHISPER_THREADS:-4}
+      WHISPER_LANGUAGE: ${CMX_WHISPER_LANGUAGE:-de}
+    command:
+      - >-
+        set -eu;
+        m="/models/ggml-$$WHISPER_MODEL.bin";
+        if [ ! -s "$$m" ]; then
+        echo "Whisper: Modell $$WHISPER_MODEL wird geladen …";
+        until curl -fL --retry 5 --retry-delay 30 -o "$$m.part" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$$WHISPER_MODEL.bin"; do sleep 300; done;
+        echo "$$WHISPER_MODEL_SHA1  $$m.part" | sha1sum -c - || { rm -f "$$m.part"; echo "Whisper: Prüfsumme falsch"; sleep 600; exit 1; };
+        mv "$$m.part" "$$m";
+        fi;
+        exec whisper-server -m "$$m" --host 0.0.0.0 --port 8080 --convert -l "$$WHISPER_LANGUAGE" -t "$$WHISPER_THREADS"
+        --inference-path /v1/audio/transcriptions
+    volumes:
+      - whisper_models:/models
+    networks: [internal]
+  app:
+    environment:
+      CMX_MEET_REC_DIR: /data/meet-rec
+      CMX_WHISPER_URL: http://whisper:8080
+    volumes:
+      - ./meet-rec:/data/meet-rec
+
+volumes:
+  whisper_models:

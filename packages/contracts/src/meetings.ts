@@ -7,7 +7,8 @@ import type { FieldError, Id, IsoDateTime } from './common';
 export type MeetingState = 'planned' | 'running' | 'ended';
 export const MEETING_STATE_TEXT: Record<MeetingState, string> = { planned: 'Geplant', running: 'Läuft', ended: 'Beendet' };
 export const MEETING_TITLE_MAX = 200;
-export const MEETING_NOTE_MAX = 10_000;
+/** Notiz inkl. Transkript der Aufnahme (19.12.2026: von 10 000 auf 200 000 Zeichen erhöht) */
+export const MEETING_NOTE_MAX = 200_000;
 export const MEETING_CONTACTS_MAX = 50;
 
 export interface MeetingInvite {
