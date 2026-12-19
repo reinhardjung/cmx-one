@@ -12,6 +12,7 @@ import { withTermix } from '../termix/client';
 import { parseContainers, parseHostSecurity } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
+import { updateNotesTick } from './update-notes';
 import type { HostSecurity } from '@cmx/contracts';
 
 const PLUGIN = '/plugin-api/cmx-one';
@@ -194,6 +195,7 @@ export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: stri
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let lastWatch = 0;
+  let lastUpdateNotes = 0;
   const loop = async () => {
     try {
       for (let i = 0; i < 20 && !stopped && (await serverJobTick(db, config, log)); i++);
@@ -204,6 +206,11 @@ export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: stri
         lastWatch = Date.now();
         const n = await hostWatchTick(db, config);
         if (n) log(`[host] Sicherheitsstatus für ${n} Server eingereiht`);
+      }
+      // Updates von CMX One und Zusatzdiensten als Notiz am eigenen Server (jede Minute)
+      if (Date.now() - lastUpdateNotes > 60_000) {
+        lastUpdateNotes = Date.now();
+        await updateNotesTick(db, config);
       }
     } catch (e) {
       log(`[host] Fehler: ${(e as Error).message}`);
