@@ -80,6 +80,8 @@ describe('Monitoring-Übersicht', () => {
     const { api } = await setup();
     const k = await api.monitor.detail('uptime-kuma');
     expect(k.tables[0]!.rows[0]).toMatchObject({ health: 'critical', cells: { name: 'Staging', state: 'Ausfall' } });
+    // Name öffnet die überwachte App (Startseite der Ziel-Adresse), Ziel die Adresse selbst
+    expect(k.tables[0]!.rows.find((r) => r.cells.name === 'Bergwerk Shop')!.links).toEqual({ name: 'https://projekt-2.example.invalid/', target: 'https://projekt-2.example.invalid/shop' });
     const b = await api.monitor.detail('beszel');
     expect(b.tables[0]!.rows[0]!.cells.state).toBe('Offline');
     const w = await api.monitor.detail('wazuh');

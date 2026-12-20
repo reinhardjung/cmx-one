@@ -98,6 +98,15 @@ function duration(sec: number | null): string {
 const loadHealth = (v: number | null): MonitorHealth => (v == null ? 'unknown' : v >= 90 ? 'critical' : v >= 80 ? 'warning' : 'ok');
 
 /* ------------------------------------------------------------------------------- Uptime Kuma */
+/** Startseite der App hinter einer Monitor-Adresse (z. B. https://one.blumio.ch/api/v1/health → https://one.blumio.ch/) */
+function appHome(url: string): string | null {
+  if (!/^https?:\/\//i.test(url)) return null;
+  try {
+    return `${new URL(url).origin}/`;
+  } catch {
+    return null;
+  }
+}
 async function uptime(cfg: Cfg): Promise<Built> {
   const t = base('uptime-kuma', cfg);
   const c = cfg.monitoring.uptimeKuma;
@@ -125,9 +134,10 @@ async function uptime(cfg: Cfg): Promise<Built> {
     .map((m) => ({
       health: m.state === 'down' ? 'critical' : m.state === 'unknown' ? 'warning' : (m.responseMs ?? 0) > 2000 ? 'warning' : 'ok',
       cells: { name: m.name, target: m.url || m.hostname || '—', state: m.state === 'up' ? 'Online' : m.state === 'down' ? 'Ausfall' : 'Wartend / Wartung', ms: m.responseMs },
-      // Name → Monitor in Uptime Kuma, Ziel → Adresse selbst (beides in neuem Tab, 15.12.2026)
+      // Name → die überwachte App selbst (Startseite der Ziel-Adresse, 20.12.2026), ohne Web-Adresse → Monitor in Uptime Kuma;
+      // Ziel → Adresse selbst (alles in neuem Tab)
       links: {
-        ...(t.externalUrl ? { name: `${t.externalUrl.replace(/\/$/, '')}/dashboard${m.id != null ? `/${m.id}` : ''}` } : {}),
+        ...(appHome(m.url) ? { name: appHome(m.url)! } : t.externalUrl ? { name: `${t.externalUrl.replace(/\/$/, '')}/dashboard${m.id != null ? `/${m.id}` : ''}` } : {}),
         ...(/^https?:\/\//i.test(m.url) ? { target: m.url } : {}),
       },
     }));
