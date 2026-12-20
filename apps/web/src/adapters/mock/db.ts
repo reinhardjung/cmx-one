@@ -39,6 +39,7 @@ export type Collections = {
   articles: typeof seed.articles;
   receipts: typeof seed.receipts;
   agreements: import('@cmx/contracts').Agreement[];
+  knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
   inventory: typeof seed.inventory;
@@ -128,6 +129,8 @@ export interface DbState {
   /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */
   calendarSync?: Record<string, import('@cmx/contracts').CalendarSync>;
   counters: { inventory: number; sets?: number; agreements?: number; receipt: Record<string, number> };
+  /** SLAs (Mock): Zeiten je Service-Level */
+  slaTimes?: import('@cmx/contracts').SlaLevelTimes[];
   /** Verträge (Mock): verrechnete Perioden */
   agreementInvoices?: { agreementId: string; from: string; to: string; receiptId: string }[];
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
@@ -200,6 +203,7 @@ export function initialState(): DbState {
       articles: seed.articles,
       receipts: seed.receipts,
       agreements: seed.agreements,
+      knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
       inventory: seed.inventory,

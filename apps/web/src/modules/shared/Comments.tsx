@@ -1,8 +1,9 @@
-import { type CommentEntity, type RecordComment } from '@cmx/contracts';
-import { ArrowRight, Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, Trash2, useFormat } from '@cmx/core';
+import { type CommentEntity, type KnowledgePlaceholder, type RecordComment } from '@cmx/contracts';
+import { ArrowRight, Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, TextQuote, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { KnowledgePicker } from '../projects/Knowledge';
 
 /**
  * Kommentare wie CMX Projects (Altversion): intern oder öffentlich, eigene bearbeiten/löschen, Administration alle.
@@ -16,6 +17,7 @@ export function CommentsCard({
   mail,
   events,
   reloadKey,
+  templates,
 }: {
   entity: CommentEntity;
   entityId: string;
@@ -33,6 +35,8 @@ export function CommentsCard({
   events?: TimelineEvent[];
   /** Neu laden (z. B. nach dem Speichern des Eintrags) */
   reloadKey?: unknown;
+  /** Tickets (20.12.2026): „Textbaustein einfügen“ aus Wissen, mit diesen Platzhalterwerten */
+  templates?: Partial<Record<KnowledgePlaceholder, string | null>>;
 }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -45,6 +49,7 @@ export function CommentsCard({
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
   const [confirm, setConfirm] = useState<RecordComment | null>(null);
   const [filter, setFilter] = useState<TimelineFilter>('all');
+  const [picker, setPicker] = useState(false);
   const write = can(`${perm}.write` as never) && canComment;
   const load = () => api.comments.list(entity, entityId).then(setItems, (e) => setError(errorMessage(e)));
   useEffect(() => {
@@ -181,6 +186,7 @@ export function CommentsCard({
                 </button>
               ))}
             </span>
+            {templates && can('tickets.read') ? <IconButton icon={TextQuote} size="sm" label="Textbaustein einfügen" onPress={() => setPicker(true)} data-testid="comment-insert-template" /> : null}
             {visibility === 'public' ? mail?.compose : null}
             <span className="flex-1" />
             <Button variant="primary" size="sm" onPress={() => void add()} isPending={busy} isDisabled={!text.trim()} data-testid="comment-add">
@@ -189,6 +195,7 @@ export function CommentsCard({
           </div>
         </div>
       ) : null}
+      {templates ? <KnowledgePicker open={picker} onClose={() => setPicker(false)} values={templates} onPick={(t) => setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${t}` : t))} /> : null}
       <ConfirmDialog
         open={!!confirm}
         title="Kommentar löschen?"

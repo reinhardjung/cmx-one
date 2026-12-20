@@ -190,6 +190,7 @@ export function ArticleEditor({ id }: { id: string }) {
     kind: 'product',
     billing: 'once',
     billingUnit: null,
+    slaLevelId: null,
     currency: moduleDefaultCurrency(settings, 'articles'),
     vatPercent: null,
     active: true,
@@ -447,6 +448,10 @@ export function ArticleEditor({ id }: { id: string }) {
                   />
                 ) : null}
               </div>
+              {/* SLAs (20.12.2026): Service-Level bei Abo-Artikeln – Tickets von Kunden mit diesem Abo bekommen dessen Fristen */}
+              {d.billing === 'subscription' ? (
+                <LookupField label="Service-Level" type="ticket.slaLevel" value={d.slaLevelId ?? null} onChange={(v) => set({ slaLevelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-article-sla" />
+              ) : null}
               {d.kind === 'product' ? (
                 <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
               ) : null}

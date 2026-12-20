@@ -34,6 +34,7 @@ import {
   ScanLine,
   Receipt,
   ScrollText,
+  BookOpen,
   Server,
   ServerCog,
   SlidersHorizontal,
@@ -162,6 +163,8 @@ export const MODULES: ModuleDef[] = [
     items: [
       { key: 'support', label: 'Dashboard', icon: LayoutDashboard, path: 'support', perm: 'tickets' },
       { key: 'tickets', label: 'Tickets', icon: Ticket, path: 'tickets', perm: 'tickets' },
+      // Wissen (20.12.2026): Textbausteine und Anleitungen für die Hilfeseite
+      { key: 'knowledge', label: 'Wissen', icon: BookOpen, path: 'knowledge', perm: 'tickets' },
       { key: 'remote-support', label: 'Fernwartung', icon: Monitor, path: 'remote-support', perm: 'tickets' },
       contacts,
     ],
@@ -234,6 +237,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
+  knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },
   agreements: { title: 'Verträge', subtitle: 'Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf.' },
   payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
   inventory: { title: 'Geräte', subtitle: 'Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett.' },

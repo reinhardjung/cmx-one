@@ -42,6 +42,7 @@ import { SupportOverview, TicketsList } from './modules/projects/Tickets';
 import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { AgreementEditor, AgreementsPage } from './modules/receipts/Agreements';
+import { KnowledgeEditor, KnowledgeList } from './modules/projects/Knowledge';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
 
 type RouteDef = { perm?: ModuleKey; adminOnly?: boolean; render: (id: string | undefined, module: string) => ReactNode };
@@ -55,6 +56,8 @@ const ROUTES: Record<string, RouteDef> = {
   receipts: { perm: 'receipts', render: (id) => (id ? <ReceiptEditor id={id} key={id} /> : <ReceiptsList />) },
   // Verträge und Abos (20.12.2026)
   agreements: { perm: 'receipts', render: (id) => (id ? <AgreementEditor id={id} key={id} /> : <AgreementsPage />) },
+  // Wissen (20.12.2026)
+  knowledge: { perm: 'tickets', render: (id) => (id ? <KnowledgeEditor id={id} key={id} /> : <KnowledgeList />) },
   payments: { perm: 'payments', render: () => <Payments /> },
   inventory: { perm: 'inventory', render: (id) => (id ? <InventoryEditor id={id} key={id} /> : <InventoryPage />) },
   // Bereich Inventar (17.12.2026)

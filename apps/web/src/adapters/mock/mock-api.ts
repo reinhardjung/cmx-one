@@ -284,6 +284,11 @@ import {
   API_KEY_SCOPES,
   type Agreement,
   type AgreementInput,
+  type KnowledgeEntry,
+  type KnowledgeEntryInput,
+  knowledgeIssues,
+  SLA_DEFAULT_TIMES,
+  slaTimesIssues,
   agreementIssues,
   agreementState,
   agreementPeriodAmount,
@@ -1261,6 +1266,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return { number: formatAgreementNumber(st.counters.agreements, new Date(now()).getFullYear()) } as Partial<Agreement>;
     },
   });
+  // Wissen (20.12.2026): Textbausteine und Anleitungen
+  const knowledge = resource<KnowledgeEntry, KnowledgeEntryInput>({
+    entity: 'knowledge',
+    coll: 'knowledge',
+    module: 'tickets',
+    title: (k) => k.title,
+    href: (k) => `#/knowledge/${k.id}?module=tickets`,
+    searchKeys: ['title', 'keywords', 'body'],
+    text: (k, key, st) => (key === 'category' ? norm(lookupLabel(st, k.categoryId)) : key === 'body' ? norm(richTextToPlain(k.body)) : key === 'public' ? norm(k.public ? 'ja true sichtbar' : 'nein false intern') : norm((k as unknown as AnyRecord)[key])),
+    validate: (k) => knowledgeIssues(k),
+    prepare: (k) => ({ title: k.title.trim(), keywords: k.keywords.trim(), body: sanitizeRichText(k.body) }) as Partial<KnowledgeEntry>,
+  });
+  const slaTimesOf = () => {
+    const st = db.state;
+    if (!st.slaTimes) st.slaTimes = st.lookups.filter((l) => l.type === 'ticket.slaLevel').map((l) => ({ levelId: l.id, times: structuredClone(SLA_DEFAULT_TIMES) }));
+    return st.slaTimes;
+  };
   async function invoiceAgreementPeriod(a: Agreement, period: { from: string; to: string }): Promise<Receipt> {
     const st = db.state;
     const currency = moduleDefaultCurrency(st.settings, 'receipts');
@@ -2137,6 +2159,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     articles,
     receipts,
     agreements,
+    knowledge: { ...knowledge, info: async () => (await gate('tickets.read', 'read'), { helpUrl: `${window.location.origin}/help` }) },
+    slaTimes: {
+      list: async () => structuredClone(slaTimesOf()),
+      async save(levelId, times) {
+        await gate('lookups.write', 'write');
+        const issues = slaTimesIssues(times);
+        if (issues.length) throw new ApiError('validation', issues[0]!);
+        if (!db.state.lookups.some((l) => l.id === levelId && l.type === 'ticket.slaLevel')) throw new ApiError('not_found', 'Service-Level nicht gefunden.');
+        const all = slaTimesOf().filter((x) => x.levelId !== levelId);
+        const next = { levelId, times: structuredClone(times) };
+        db.state.slaTimes = [...all, next];
+        db.persist();
+        return structuredClone(next);
+      },
+    },
     bankAccounts,
     transactions: {
       ...transactions,
@@ -3653,6 +3690,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           .slice(0, 20)
           .map((x: (typeof db.state.collections.tickets)[number]) => ({ id: x.id, number: (x as { number?: string }).number ?? '', subject: x.subject, system: x.subject.startsWith('[System]'), priority: x.priority, createdAt: x.createdAt }));
       },
+      // SLA-Fristen werden im Mock nicht überwacht
+      sla: async () => [],
     },
     /* E-Mail-Eingänge (Frontend Edition): Verwaltung echt, Abruf und Versand simuliert – nie eine echte Verbindung */
     ticketMail: {

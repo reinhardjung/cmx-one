@@ -100,6 +100,9 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['article.category', ['Hardware', 'Software', 'Büromaterial', 'Beratung', 'Programmierung', 'Schulung', 'Wartung', 'Administration']],
   // Online-Shop (20.12.2026): Versandarten
   ['article.shipping', ['Post', 'DPD']],
+  // Wissen und SLAs (20.12.2026)
+  ['ticket.slaLevel', ['Standard']],
+  ['ticket.knowledgeCategory', ['E-Mail', 'Geräte', 'Konto und Zugang', 'Allgemein']],
 ];
 const LEVEL_TEXT: Record<string, string> = {
   A: 'Sehr guter Kunde',
@@ -315,6 +318,7 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   digital: false,
   shippingMethodId: null,
   shippingCost: null,
+  slaLevelId: null,
   variants: [variant(n, number, vk, unit)],
   suppliers: [],
   fileIds: [],
@@ -599,6 +603,7 @@ export const tickets: Ticket[] = [
 ];
 // Altversion: Ticketnummer T-000001 (Backend vergibt sie selbst; hier für die Frontend Edition)
 tickets.forEach((t, i) => {
+  t.sla = null; // SLA berechnet nur der Server (Regel 84)
   t.number = `T-${String(i + 1).padStart(6, '0')}`;
   t.groupId = t.groupId ?? null; // Ticketgruppe (1.0.14), Server liefert null
 });

@@ -181,5 +181,8 @@ export {
   // Verträge und Abos (20.12.2026)
   ScrollText,
   CalendarClock,
+  // Wissen und SLAs (20.12.2026)
+  BookOpen,
+  TextQuote,
   type LucideIcon,
 } from 'lucide-react';

@@ -51,6 +51,7 @@ import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
 import { registerWorkRoutes } from './routes/work';
 import { registerAgreementRoutes } from './routes/agreements';
+import { registerKnowledgeRoutes } from './routes/knowledge';
 import { registerApiKeyRoutes } from './mcp/api-keys';
 import { createMcpHandler } from './mcp/mcp';
 
@@ -98,6 +99,7 @@ export function createApp(deps: AppDeps) {
   registerVaultRoutes(router, deps);
   registerWorkRoutes(router, deps);
   registerAgreementRoutes(router, deps);
+  registerKnowledgeRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
   registerApiKeyRoutes(router, deps);

@@ -1,5 +1,5 @@
 import { NOTIFY_EVENTS, NOTIFY_LEVEL_TEXT, NOTIFY_LEVELS, notifyRules, type MailSummary, type NotifyEvent, type NotifyLevel, type NotifyRule } from '@cmx/contracts';
-import { BellRing, Button, Checkbox, IconButton, Mail, SelectField, Ticket, Siren, Volume2, X, notify } from '@cmx/core';
+import { BellRing, Button, Checkbox, IconButton, Mail, SelectField, Ticket, Timer, Siren, Volume2, X, notify } from '@cmx/core';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
@@ -104,12 +104,13 @@ function fire(s: Signal, rule: NotifyRule) {
   }
 }
 
-const ICON: Record<NotifyEvent, typeof Mail> = { 'mail.normal': Mail, 'mail.vip': Mail, 'ticket.user': Ticket, 'ticket.system': Siren };
+const ICON: Record<NotifyEvent, typeof Mail> = { 'mail.normal': Mail, 'mail.vip': Mail, 'ticket.user': Ticket, 'ticket.system': Siren, 'ticket.sla': Timer };
 const TONE: Record<NotifyEvent, string> = {
   'mail.normal': 'border-[var(--border)]',
   'mail.vip': 'border-[var(--accent)]',
   'ticket.user': 'border-[var(--accent)]',
   'ticket.system': 'border-[var(--danger)]',
+  'ticket.sla': 'border-[var(--warning)]',
 };
 
 function SignalStack() {
@@ -182,6 +183,27 @@ export function SignalWatcher() {
     const t = setInterval(() => !stop && void tick(), TICKET_EVERY);
     return () => ((stop = true), clearInterval(t));
   }, [api, anyTicket]);
+
+  // SLA-Fristen (20.12.2026): eigene Mitteilungen „bald fällig“ (75 %) und „überschritten“
+  const anySla = ticketsOn && (rules['ticket.sla'].sound !== 'off' || rules['ticket.sla'].popup);
+  useEffect(() => {
+    if (!anySla) return;
+    let since = new Date().toISOString();
+    let stop = false;
+    const tick = async () => {
+      try {
+        const list = await api.notifications.sla(since);
+        for (const n of list) {
+          if (n.createdAt > since) since = n.createdAt;
+          fire({ key: `sla:${n.id}`, event: 'ticket.sla', title: n.title, body: n.body, open: () => navigate(`#/tickets/${n.ticketId}?module=tickets`) }, rulesRef.current['ticket.sla']);
+        }
+      } catch {
+        /* nächster Versuch beim nächsten Takt */
+      }
+    };
+    const t = setInterval(() => !stop && void tick(), TICKET_EVERY);
+    return () => ((stop = true), clearInterval(t));
+  }, [api, anySla]);
 
   useEffect(() => {
     if (!anyMail) return;

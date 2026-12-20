@@ -1,4 +1,4 @@
-import { ApiError, can, isStatusLookup, LOOKUP_TYPES, normalizeLookupLabel, type LookupType, type LookupValue, type PendingLookup } from '@cmx/contracts';
+import { ApiError, can, isStatusLookup, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, type LookupType, type LookupValue, type PendingLookup } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import type { Queryable, Tx } from '../db/pool';
@@ -27,6 +27,9 @@ export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label
   );
   if (ins.rows[0]) {
     const value = rowToLookup(ins.rows[0]);
+    // SLAs (20.12.2026): neue Service-Level-Stufe startet mit den Vorgabezeiten (änderbar in der Nachschlagetabelle)
+    if (type === 'ticket.slaLevel')
+      for (const t of SLA_DEFAULT_TIMES) await tx.query('INSERT INTO ticket_sla_time (level_id, priority, response_minutes, resolve_minutes) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [value.id, t.priority, t.responseMinutes, t.resolveMinutes]);
     await audit(tx, actor, 'lookup', value.id, 'create', `Auswahlwert „${clean}“ (${LOOKUP_TYPES[type]}) angelegt`);
     return { value, created: true };
   }

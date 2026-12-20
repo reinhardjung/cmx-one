@@ -1,5 +1,5 @@
-import { isKindLookup, LOOKUP_KIND_TEXT, isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, selectedCountries, type CountryModule, type LookupType } from '@cmx/contracts';
-import { ArrowDown, ArrowUp, Button, Checkbox, cx, Dialog, IconButton, notify, Pagination, Save, StatusChip, SwitchField, Trash2, Users } from '@cmx/core';
+import { isKindLookup, LOOKUP_KIND_TEXT, isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, PRIORITY_TEXT, selectedCountries, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, type CountryModule, type LookupType, type SlaTime } from '@cmx/contracts';
+import { ArrowDown, ArrowUp, Button, Checkbox, cx, Dialog, IconButton, notify, NumberField, Pagination, Save, StatusChip, SwitchField, Timer, Trash2, Users } from '@cmx/core';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
@@ -407,6 +407,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                                 // Altversion: organisatorische Gruppe mit Mitgliedern (für Freigaben je Eintrag)
                                 <IconButton icon={Users} label={`Mitglieder von ${v.label}`} size="sm" variant={membersOf === v.id ? 'primary' : 'ghost'} onPress={() => setMembersOf(membersOf === v.id ? null : v.id)} data-testid="lookup-members" />
                               ) : null}
+                              {type === 'ticket.slaLevel' ? (
+                                // SLAs (20.12.2026): Reaktions- und Lösungszeit je Priorität
+                                <IconButton icon={Timer} label={`Zeiten von ${v.label}`} size="sm" variant={membersOf === v.id ? 'primary' : 'ghost'} onPress={() => setMembersOf(membersOf === v.id ? null : v.id)} data-testid="lookup-sla-times" />
+                              ) : null}
                               {write ? <IconButton icon={Save} label={`${v.label} speichern`} size="sm" variant="ghost" isDisabled={busy || !changed(v)} onPress={() => save(v)} data-testid="lookup-save" tooltip={false} /> : null}
                               {del ? (
                                 <IconButton
@@ -426,7 +430,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                         {membersOf === v.id ? (
                           <tr>
                             <td colSpan={described ? 3 : 2} className="p-0">
-                              <GroupMembers groupId={v.id} label={v.label} />
+                              {type === 'ticket.slaLevel' ? <SlaTimesEditor levelId={v.id} label={v.label} write={write} /> : <GroupMembers groupId={v.id} label={v.label} />}
                             </td>
                           </tr>
                         ) : null}
@@ -506,6 +510,68 @@ function GroupMembers({ groupId, label }: { groupId: string; label: string }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** SLAs (20.12.2026): Reaktions- und Lösungszeit einer Service-Level-Stufe je Priorität, in Stunden. */
+function SlaTimesEditor({ levelId, label, write }: { levelId: string; label: string; write: boolean }) {
+  const { api } = useApp();
+  const [times, setTimes] = useState<SlaTime[] | null>(null);
+  const [saved, setSaved] = useState<SlaTime[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.slaTimes.list().then(
+      (all) => {
+        const t = all.find((x) => x.levelId === levelId)?.times;
+        const full = SLA_PRIORITIES.map((p) => t?.find((x) => x.priority === p) ?? SLA_DEFAULT_TIMES.find((x) => x.priority === p)!);
+        setTimes(full);
+        setSaved(t?.length === SLA_PRIORITIES.length ? full : null);
+      },
+      (e) => notify.error('Zeiten nicht geladen', errorMessage(e)),
+    );
+  }, [api, levelId]);
+  if (!times) return null;
+  const hours = (m: number) => Math.round((m / 60) * 100) / 100;
+  const put = (p: string, k: 'responseMinutes' | 'resolveMinutes', h: number | null) => setTimes(times.map((t) => (t.priority === p ? { ...t, [k]: Math.round((h ?? 0) * 60) } : t)));
+  const issues = slaTimesIssues(times);
+  const dirty = JSON.stringify(times) !== JSON.stringify(saved);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.slaTimes.save(levelId, times);
+      setTimes(r.times);
+      setSaved(r.times);
+      notify.success(`Zeiten von „${label}“ gespeichert`);
+    } catch (e) {
+      notify.error('Zeiten nicht gespeichert', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="px-3 py-2.5 bg-[var(--surface-secondary)]" data-testid="sla-times">
+      <div className="text-xs font-semibold text-[var(--muted)] mb-1.5">Zeiten von „{label}“ in Stunden (Uhr läuft rund um die Uhr, „Wartet“ hält sie an)</div>
+      <div className="grid grid-cols-[minmax(80px,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 items-center text-sm">
+        <span />
+        <span className="text-xs text-[var(--muted)]">Reaktion</span>
+        <span className="text-xs text-[var(--muted)]">Lösung</span>
+        {times.map((t) => (
+          <Fragment key={t.priority}>
+            <span>{PRIORITY_TEXT[t.priority]}</span>
+            <NumberField label={<span className="sr-only">Reaktion {PRIORITY_TEXT[t.priority]} (Stunden)</span>} value={hours(t.responseMinutes)} onChange={(v) => put(t.priority, 'responseMinutes', v)} disabled={!write} data-testid={`sla-response-${t.priority}`} />
+            <NumberField label={<span className="sr-only">Lösung {PRIORITY_TEXT[t.priority]} (Stunden)</span>} value={hours(t.resolveMinutes)} onChange={(v) => put(t.priority, 'resolveMinutes', v)} disabled={!write} data-testid={`sla-resolve-${t.priority}`} />
+          </Fragment>
+        ))}
+      </div>
+      {issues.length ? <p className="text-xs text-[var(--danger)] mt-1.5">{issues[0]}</p> : null}
+      {write ? (
+        <div className="flex justify-end mt-2">
+          <Button size="sm" variant="primary" isDisabled={busy || !!issues.length || !dirty} onPress={() => void save()} data-testid="sla-times-save">
+            Zeiten speichern
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

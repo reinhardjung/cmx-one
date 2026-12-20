@@ -104,7 +104,7 @@ export function vipMailIssue(v: { address: unknown; label: unknown }): string | 
 export const normalizeVip = (v: VipMail): VipMail => ({ address: v.address.trim().toLowerCase(), label: v.label.trim() });
 
 /* ------------------------------------------------------------------------------- Signale */
-export type NotifyEvent = 'mail.normal' | 'mail.vip' | 'ticket.user' | 'ticket.system';
+export type NotifyEvent = 'mail.normal' | 'mail.vip' | 'ticket.user' | 'ticket.system' | 'ticket.sla';
 export type NotifyLevel = 'off' | 'low' | 'medium' | 'high';
 export interface NotifyRule {
   sound: NotifyLevel;
@@ -116,6 +116,7 @@ export const NOTIFY_EVENTS: { key: NotifyEvent; label: string; hint: string }[] 
   { key: 'mail.vip', label: 'E-Mail von VIP', hint: 'Absender aus der VIP-Liste im Mail-Dashboard' },
   { key: 'ticket.user', label: 'Neues Ticket', hint: 'Ticket von Kunden (E-Mail) oder Benutzern' },
   { key: 'ticket.system', label: 'Systemticket', hint: 'Ticket aus einem Systemalarm (Monitoring)' },
+  { key: 'ticket.sla', label: 'SLA-Frist', hint: 'Frist eines Tickets zu 75 % verbraucht oder überschritten' },
 ];
 export const NOTIFY_LEVEL_TEXT: Record<NotifyLevel, string> = { off: 'Kein Ton', low: 'Leicht', medium: 'Mittel', high: 'Hoch' };
 export const NOTIFY_LEVELS: readonly NotifyLevel[] = ['off', 'low', 'medium', 'high'];
@@ -124,9 +125,19 @@ export const DEFAULT_NOTIFY: Record<NotifyEvent, NotifyRule> = {
   'mail.vip': { sound: 'medium', popup: true },
   'ticket.user': { sound: 'medium', popup: true },
   'ticket.system': { sound: 'high', popup: true },
+  'ticket.sla': { sound: 'medium', popup: true },
 };
 export const isNotifyEvent = (s: string): s is NotifyEvent => NOTIFY_EVENTS.some((e) => e.key === s);
 export const notifyRules = (saved: Partial<Record<NotifyEvent, NotifyRule>> | undefined): Record<NotifyEvent, NotifyRule> => ({ ...DEFAULT_NOTIFY, ...(saved ?? {}) });
+
+/** SLA-Warnung für die Signale (seit dem letzten Abruf): 75 % der Frist verbraucht oder überschritten */
+export interface SlaSignal {
+  id: Id;
+  ticketId: Id;
+  title: string;
+  body: string;
+  createdAt: IsoDateTime;
+}
 
 /** Neues Ticket für die Signale (seit dem letzten Abruf) */
 export interface TicketSignal {

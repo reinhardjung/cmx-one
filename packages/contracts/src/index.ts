@@ -58,3 +58,5 @@ export * from './fleet';
 export * from './netscan';
 export * from './shop';
 export * from './contact-report';
+export * from './knowledge';
+export * from './sla';

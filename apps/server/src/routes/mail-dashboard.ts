@@ -6,7 +6,7 @@ import {
   type MailOverview,
   type MailSender,
   type MailSummary,
-  type TicketSignal,
+  type TicketSignal, type SlaSignal,
   type VipMail,
   type VipStatus,
 } from '@cmx/contracts';
@@ -346,6 +346,22 @@ export function registerMailDashboardRoutes(r: Router, { db, config }: AppDeps):
       )
     ).rows;
     return rows.map((x) => ({ id: x.id, number: x.number, subject: x.subject, system: x.system, priority: x.priority, createdAt: (x.created_at as Date).toISOString() }));
+  });
+
+  // SLA-Fristen (20.12.2026): eigene Mitteilungen „bald fällig“ (75 %) und „überschritten“ seit `since`
+  r.get('/api/v1/me/sla-signals', async (req): Promise<SlaSignal[]> => {
+    const actor = actorOf(req);
+    const since = new Date(req.query.get('since') ?? '');
+    if (Number.isNaN(since.getTime())) throw new ApiError('validation', 'Zeitpunkt „since“ fehlt.');
+    const floor = new Date(now() - 24 * 3600_000);
+    const rows = (
+      await db.query(
+        `SELECT id, ref_ticket_id::text AS ticket_id, title, body, created_at FROM notification
+          WHERE user_id = $1 AND kind = 'sla' AND ref_ticket_id IS NOT NULL AND created_at > $2 ORDER BY created_at LIMIT 20`,
+        [actor.user.id, since < floor ? floor : since],
+      )
+    ).rows;
+    return rows.map((x) => ({ id: x.id, ticketId: x.ticket_id, title: x.title, body: x.body, createdAt: new Date(x.created_at as string).toISOString() }));
   });
 }
 

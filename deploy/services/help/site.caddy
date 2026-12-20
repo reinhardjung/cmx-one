@@ -1,0 +1,43 @@
+# Hilfeseite (20.12.2026): Anleitungen aus „Wissen“ (statisches CMX-Frontend, Hilfe-Ansicht) und nur die lesende Hilfe-Schnittstelle der API.
+# Alle anderen API-, Anmelde- und WebDAV-Pfade gibt es unter help.<Domain> nicht.
+{$CMX_HELP_HOST} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+		format json
+	}
+
+	@helpapi method GET HEAD
+	@helpapi path /api/v1/help/*
+	handle @helpapi {
+		reverse_proxy app:8080
+	}
+
+	@blocked path /api/* /auth/* /mcp /dav /dav/*
+	handle @blocked {
+		respond 404
+	}
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@shell not path /assets/* /api/*
+	header @shell Cache-Control "no-cache"
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

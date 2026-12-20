@@ -9,6 +9,8 @@ import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalS
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
+import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
+import type { SlaLevelTimes, SlaTime } from './sla';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
@@ -267,6 +269,16 @@ export interface CmxApi {
     invoiceNow(id: Id): Promise<Receipt>;
     /** Rechnungen dieses Vertrags, neueste zuerst */
     invoices(id: Id): Promise<AgreementInvoice[]>;
+  };
+  /** Wissen (20.12.2026): Textbausteine und Anleitungen; sichtbare Einträge erscheinen auf der Hilfeseite help.<Domain> */
+  knowledge: ResourceService<KnowledgeEntry, KnowledgeEntryInput> & {
+    /** Adresse der Hilfeseite (für {Link}) */
+    info(): Promise<{ helpUrl: string }>;
+  };
+  /** SLAs (20.12.2026): Reaktions- und Lösungszeit je Service-Level und Priorität */
+  slaTimes: {
+    list(): Promise<SlaLevelTimes[]>;
+    save(levelId: Id, times: SlaTime[]): Promise<SlaLevelTimes>;
   };
   bankAccounts: ResourceService<BankAccount, BankAccountInput>;
   transactions: ResourceService<PaymentTransaction, PaymentTransactionInput> & {
@@ -569,6 +581,8 @@ export interface CmxApi {
     markRead(id: Id | 'all'): Promise<void>;
     /** Signale: seit `since` neu angelegte Tickets (für Ton und Hinweisfenster) */
     tickets(since: IsoDateTime): Promise<TicketSignal[]>;
+    /** Signale: seit `since` eigene SLA-Mitteilungen (75 % bzw. überschritten) */
+    sla(since: IsoDateTime): Promise<import('./mail-dashboard').SlaSignal[]>;
   };
   /** Altversion „Kommentare“: eigene bearbeiten/löschen, Administration alle; jede Änderung im Protokoll. */
   comments: {

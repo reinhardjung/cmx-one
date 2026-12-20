@@ -52,6 +52,10 @@ export const LOOKUP_TYPES = {
   'project.ticketStatus': 'Ticketstatus',
   /** Tickets (15.12.2026): Gruppen – Vorgaben System (automatisch erstellte Tickets), Mitarbeiter, Support */
   'ticket.group': 'Ticketgruppen',
+  /** SLAs (20.12.2026): Stufen mit Reaktions- und Lösungszeit je Priorität; gewählt am Abo-Artikel */
+  'ticket.slaLevel': 'Service-Level',
+  /** Wissen (20.12.2026): Kategorien der Textbausteine und Anleitungen */
+  'ticket.knowledgeCategory': 'Wissenskategorien',
   /** Instanztyp (z. B. WordPress, Astro) – Instanz speichert die Bezeichnung (Websites setzen „Astro“) */
   /** Server: Provider und Betriebssystem (15.12.2026) – der Server speichert die Bezeichnung */
   'server.provider': 'Provider',
@@ -320,6 +324,8 @@ export interface Article extends RecordMeta {
   digital: boolean;
   shippingMethodId: Id | null;
   shippingCost: number | null;
+  /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
+  slaLevelId?: Id | null;
   variants: ArticleVariant[];
   suppliers: ArticleSupplier[];
   fileIds: Id[];
@@ -890,8 +896,10 @@ export interface Ticket extends RecordMeta {
   timeSpentMinutes: number;
   /** Original 1.17.39: Fälligkeit */
   dueDate: IsoDate | null;
+  /** SLA (20.12.2026, nur lesend): Service-Level aus dem Abo des Kontakts, null = ohne SLA */
+  sla?: import('./sla').TicketSla | null;
 }
-export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta>, 'dueDate'>;
+export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla'>, 'dueDate'>;
 
 /** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
 export interface TicketStatusChange {

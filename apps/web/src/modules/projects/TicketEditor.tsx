@@ -1,4 +1,4 @@
-import { formatDuration, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
+import { formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
 import {
   DateField,
   Clock,
@@ -17,6 +17,8 @@ import {
   useFormat,
   Activity,
   Users,
+  StatusChip,
+  type Tone,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
@@ -30,6 +32,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
+import { useTicketPlaceholders } from './Knowledge';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
 
@@ -59,6 +62,8 @@ export function TicketEditor({ id }: { id: string }) {
     label: i === 0 && h.status === 'open' ? 'Ticket eröffnet' : `Status: ${TICKET_STATUS[h.status].label}`,
     by: h.userId ? userName(h.userId) : undefined,
   }));
+  // Wissen (20.12.2026): Platzhalter für „Textbaustein einfügen“
+  const placeholders = useTicketPlaceholders(ed.record ? { number: ed.record.number, subject: ed.record.subject, contactId: ed.record.contactId } : null);
   const back = () => navigate(href('tickets', mod));
   // „Per E-Mail antworten“: Verlauf auf öffentliche Antwort stellen und ins Kommentarfeld springen (Empfänger darunter)
   const replyByMail = () => {
@@ -144,7 +149,7 @@ export function TicketEditor({ id }: { id: string }) {
             <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
         </SectionCard>
-        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} /> : null}
+        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} /> : null}
         </div>
         <div className="space-y-4">
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
@@ -153,6 +158,8 @@ export function TicketEditor({ id }: { id: string }) {
               <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
             </FormGrid>
+            {/* SLAs (20.12.2026): Fristen aus dem Abo des Kontakts */}
+            {ed.record?.sla ? <TicketSlaLines sla={ed.record.sla} /> : null}
           </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
@@ -204,4 +211,28 @@ function TicketServerField({ value, onChange, disabled }: { value: string | null
   const { value: servers } = useLoad(async () => (can('servers.read') ? (await api.servers.list({ page: 1, pageSize: 500 })).items : []), [api]);
   if (!can('servers.read')) return null;
   return <SelectField searchable label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
+}
+
+const SLA_TONE: Record<SlaClockState, Tone> = { running: 'neutral', warning: 'warning', breached: 'danger', met: 'success', late: 'danger' };
+/** SLA im Ticket (Karte „Status“): Service-Level, Reaktion und Lösung mit Restzeit bzw. Ergebnis */
+export function TicketSlaLines({ sla }: { sla: TicketSla }) {
+  const fmt = useFormat();
+  const row = (label: string, c: SlaClock) => (
+    <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--separator)] last:border-0">
+      <span className="text-[var(--muted)]">{label}</span>
+      <span className="text-right" title={c.dueAt && !c.paused ? `fällig ${fmt.dateTime(c.dueAt)}` : undefined}>
+        <StatusChip tone={SLA_TONE[c.state]}>{slaClockText(c)}</StatusChip>
+      </span>
+    </div>
+  );
+  return (
+    <div className="mt-3 text-sm" data-testid="ticket-sla">
+      <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--separator)]">
+        <span className="text-[var(--muted)]">Service-Level</span>
+        <span className="font-semibold">{sla.level}</span>
+      </div>
+      {row('Reaktion', sla.response)}
+      {row('Lösung', sla.resolve)}
+    </div>
+  );
 }

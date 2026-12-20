@@ -86,6 +86,8 @@ export interface ServerConfig {
    */
   shopOrigin?: string | null;
   payrexxApi?: string;
+  /** Hilfeseite (20.12.2026): Herkunft help.<Domain> (CMX_HELP_ORIGIN; null = Hilfeseite nur unter <CMX>/help) */
+  helpOrigin?: string | null;
 }
 
 export interface ListmonkConfig {
@@ -391,6 +393,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     meetRecDir: e.CMX_MEET_REC_DIR?.trim() || null,
     whisperUrl: whisperUrl(e.CMX_WHISPER_URL),
     shopOrigin: shopOrigin(e.CMX_SHOP_ORIGIN, env),
+    helpOrigin: shopOrigin(e.CMX_HELP_ORIGIN, env, 'CMX_HELP_ORIGIN', 'https://help.example.ch'),
     payrexxApi: payrexxApi(e.CMX_PAYREXX_API, env),
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
@@ -421,11 +424,11 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
 }
 
 /** Herkunft des Shops: nur Schema und Host (https; http nur ausserhalb Produktion) */
-function shopOrigin(v: string | undefined, env: ServerConfig['env']): string | null {
+function shopOrigin(v: string | undefined, env: ServerConfig['env'], name = 'CMX_SHOP_ORIGIN', example = 'https://shop.example.ch'): string | null {
   const t = (v ?? '').trim().replace(/\/$/, '');
   if (!t) return null;
   const re = env === 'production' ? /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/ : /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
-  if (!re.test(t)) throw new ConfigError('CMX_SHOP_ORIGIN muss eine Herkunft wie https://shop.example.ch sein.');
+  if (!re.test(t)) throw new ConfigError(`${name} muss eine Herkunft wie ${example} sein.`);
   return t;
 }
 function payrexxApi(v: string | undefined, env: ServerConfig['env']): string {

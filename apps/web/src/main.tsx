@@ -26,6 +26,15 @@ if (/^\/display\/?$/.test(window.location.pathname)) {
       </StrictMode>,
     ),
   );
+} else if (/^help\./.test(window.location.hostname) || /^\/help\/?$/.test(window.location.pathname)) {
+  // Hilfeseite (20.12.2026): help.<Domain> zeigt die Anleitungen aus „Wissen“ (lokal unter /help), ohne Anmeldung
+  void import('./help/HelpApp').then(({ HelpApp }) =>
+    root.render(
+      <StrictMode>
+        <HelpApp />
+      </StrictMode>,
+    ),
+  );
 } else {
   root.render(
     <StrictMode>

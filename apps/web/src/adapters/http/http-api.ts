@@ -192,6 +192,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     articles: resource('articles'),
     receipts: resource('receipts'),
     agreements: { ...resource('agreements'), invoiceNow: (id) => call('POST', `/agreement-billing/${encodeURIComponent(id)}/invoice`), invoices: (id) => call('GET', `/agreement-billing/${encodeURIComponent(id)}/invoices`) },
+    knowledge: { ...resource('knowledge'), info: () => call('GET', '/knowledge-info') },
+    slaTimes: { list: () => call('GET', '/sla-times'), save: (id, times) => call('PUT', `/sla-times/${encodeURIComponent(id)}`, { times }) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
     inventory: resource('inventory'),
@@ -415,7 +417,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     customFields: { list: (m) => call('GET', `/custom-fields?module=${m}`), save: (d) => call(d.id ? 'PUT' : 'POST', d.id ? `/custom-fields/${d.id}` : '/custom-fields', d), remove: (id) => call('DELETE', `/custom-fields/${id}`) },
     settings: { get: () => call('GET', '/settings'), update: (p) => call('PATCH', '/settings', p) },
     preferences: { get: () => call('GET', '/me/preferences'), update: (p) => call('PATCH', '/me/preferences', p) },
-    notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`), tickets: (since) => call('GET', `/me/ticket-signals?since=${encodeURIComponent(since)}`) },
+    notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`), tickets: (since) => call('GET', `/me/ticket-signals?since=${encodeURIComponent(since)}`), sla: (since) => call('GET', `/me/sla-signals?since=${encodeURIComponent(since)}`) },
     comments: {
       list: (entity, id) => call('GET', `/comments?entity=${entity}&id=${encodeURIComponent(id)}`),
       add: (entity, entityId, text, visibility) => call('POST', '/comments', { entity, entityId, text, visibility }),

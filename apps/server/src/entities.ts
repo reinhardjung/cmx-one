@@ -89,9 +89,10 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, knowledgeIssues, type KnowledgeEntry, type KnowledgeEntryInput } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { loadRecords } from './engine/repo';
 import { UUID_RE } from './engine/values';
@@ -321,7 +322,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -373,6 +374,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
     // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
     if (a.kind !== 'product' || a.digital) Object.assign(a, { shippingMethodId: null, shippingCost: null });
     if (a.kind !== 'product') a.digital = false;
+    // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
+    if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
@@ -849,6 +852,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
             WHEN 'ticket' THEN (SELECT coalesce(number, subject) FROM ticket WHERE id = l.entity_id)
             WHEN 'inventory' THEN (SELECT name FROM inventory_item WHERE id = l.entity_id)
             WHEN 'server' THEN (SELECT name FROM server WHERE id = l.entity_id)
+            WHEN 'knowledge' THEN (SELECT title FROM knowledge_entry WHERE id = l.entity_id)
             ELSE 'Übergabe' END AS title
            FROM file_link l WHERE l.file_id = ANY($1::uuid[])`,
         [recs.map((f) => f.id)],
@@ -884,7 +888,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
   },
 };
 
-const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover|server):([0-9a-f-]{36})$/i;
+const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover|server|knowledge):([0-9a-f-]{36})$/i;
 export async function writeFileLinks(tx: import('./db/pool').Tx, fileId: string, links: unknown): Promise<void> {
   if (links === undefined) return;
   if (!Array.isArray(links) || links.some((l) => typeof l !== 'string' || !LINK_RE.test(l))) throw new ApiError('validation', 'Ungültige Dateiverknüpfung.', [{ field: 'links', message: 'Ungültige Verknüpfung.' }]);
@@ -1019,12 +1023,45 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
   prepare: (t, existing, { tx }) => statusColumns(tx, 'project.ticketStatus', t, existing),
   rowAccess: grantAccess('ticket'),
-  decorate: (recs, { tx, actor }) => decorateAccess('ticket', recs, tx, actor),
+  // SLA-Stand (20.12.2026) zusätzlich zur Zugriffsstufe
+  decorate: async (recs, { tx, actor }) => {
+    await decorateAccess('ticket', recs, tx, actor);
+    await decorateTicketSla(tx, recs);
+  },
   // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
   async after(rec, _input, _existing, { tx, actor }) {
     const last = (await tx.query('SELECT status FROM ticket_status_history WHERE ticket_id = $1 ORDER BY at DESC, seq DESC LIMIT 1', [rec.id])).rows[0];
     if (!last && rec.status !== 'open') await tx.query("INSERT INTO ticket_status_history (ticket_id, status, at) VALUES ($1, 'open', $2)", [rec.id, rec.createdAt]);
     if (last?.status !== rec.status) await tx.query('INSERT INTO ticket_status_history (ticket_id, status, user_id) VALUES ($1, $2, $3)', [rec.id, rec.status, actor.user.id]);
+    // SLAs (20.12.2026): Service-Level aus dem Abo des Kontakts übernehmen (Kontakt oder Priorität geändert)
+    await assignTicketSla(tx, rec.id);
+  },
+};
+
+/* ================================================================== Wissen (20.12.2026) */
+/** Textbausteine und Anleitungen: „Für Kunden sichtbar“ zeigt den Eintrag auf der Hilfeseite help.<Domain>. */
+export const knowledge: EntityDef<KnowledgeEntry, KnowledgeEntryInput> = {
+  resource: 'knowledge',
+  entity: 'knowledge',
+  module: 'tickets',
+  table: 'knowledge_entry',
+  cols: [text('title', 'title'), text('body', 'body'), ref('categoryId', 'category_id', { lookup: 'ticket.knowledgeCategory' }), text('keywords', 'keywords'), bool('public', 'public')],
+  sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'knowledge' }, position: 'position' }],
+  listExpr: {
+    category: `(SELECT l.label FROM lookup_value l WHERE l.id = t.category_id)`,
+    categoryId: 't.category_id::text',
+    body: `regexp_replace(t.body, '<[^>]*>', ' ', 'g')`,
+    public: `(CASE WHEN t.public THEN 'ja true sichtbar' ELSE 'nein false intern' END)`,
+  },
+  searchKeys: ['title', 'keywords', 'body'],
+  titleExpr: 't.title',
+  title: (k) => k.title,
+  href: (id) => `#/knowledge/${id}?module=tickets`,
+  validate: (k) => knowledgeIssues(k),
+  normalize: (k) => {
+    if (typeof k.title === 'string') k.title = k.title.trim();
+    if (typeof k.keywords === 'string') k.keywords = k.keywords.trim();
+    if (typeof k.body === 'string') k.body = sanitizeRichText(k.body);
   },
 };
 
@@ -1456,6 +1493,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

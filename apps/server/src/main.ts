@@ -14,6 +14,7 @@ import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
 import { startAgreementWorker } from './agreements';
+import { startSlaWorker } from './sla';
 import { startTrashPurgeWorker } from './trash';
 import { startMonitoringWorker } from './monitoring/poller';
 import { startDisplayWatch } from './display/watch';
@@ -88,6 +89,8 @@ async function main(): Promise<void> {
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
   const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring }, (m) => console.log(m));
+  // SLAs (20.12.2026): Übernahme der Stufe und Warnung bei 75 % bzw. Überschreitung im Minutentakt
+  const stopSla = config.env === 'test' ? () => undefined : startSlaWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
   // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)
@@ -103,6 +106,7 @@ async function main(): Promise<void> {
     stopNews();
     stopReminders();
     stopAgreements();
+    stopSla();
     stopTrash();
     stopMonitoring();
     stopHost();

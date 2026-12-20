@@ -1,0 +1,12 @@
+# Hilfeseite (Reiny 20.12.2026): Anleitungen aus CMX („Wissen“, „Für Kunden sichtbar“) unter help.<Domain>, ohne
+# Anmeldung. Die Seite ist Teil des CMX-Frontends (gleiches Abbild, erkennt help.* am Hostnamen); Caddy leitet von
+# dieser Adresse nur lesende Aufrufe an /api/v1/help/* an die App weiter.
+services:
+  web:
+    environment:
+      CMX_HELP_HOST: ${CMX_HELP_HOST:-help.invalid}
+    volumes:
+      - ./services/help/site.caddy:/etc/caddy/sites/10-help.caddy:ro
+  app:
+    environment:
+      CMX_HELP_ORIGIN: https://${CMX_HELP_HOST:-help.invalid}

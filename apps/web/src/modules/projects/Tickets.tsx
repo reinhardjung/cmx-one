@@ -1,5 +1,5 @@
-import { type Priority, type Ticket, formatWorkMinutes } from '@cmx/contracts';
-import { Inbox, Clock, ErrorState, Headset, LoadingState, DueDate, PageHeader, SelectField, StatusChip, useFormat, type ColumnDef } from '@cmx/core';
+import { type Priority, type Ticket, type SlaClockState, formatWorkMinutes, slaAtRisk, slaBreached, slaClockText, slaMainClock } from '@cmx/contracts';
+import { Inbox, Clock, ErrorState, Headset, LoadingState, DueDate, PageHeader, SelectField, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
@@ -49,6 +49,8 @@ export function TicketsList() {
     { key: 'responsible', label: 'Verantwortlich', width: 170, filter: 'select', filterOptions: users.map((u) => ({ value: u.displayName, label: u.displayName })), render: (t) => userName(t.responsibleUserId) },
     { key: 'group', label: 'Gruppe', width: 140, filter: 'select', filterOptions: ticketGroups.map((g) => ({ value: g.label, label: g.label })), render: (t) => lookupLabel(t.groupId) || '–' },
     { key: 'dueDate', label: 'Fälligkeit', width: 150, filter: 'date', render: (t) => <DueDate value={t.dueDate ?? null} done={t.status === 'closed'} /> },
+    // SLAs (20.12.2026): massgebliche Frist (offene Reaktion, sonst Lösung) mit Restzeit; gelb ab 75 %, rot überschritten
+    { key: 'sla', label: 'SLA', width: 190, filter: 'none', sortable: false, render: (t) => <SlaCell t={t} /> },
     { key: 'priority', label: 'Priorität', width: 130, filter: 'select', filterOptions: (Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: PRIORITY[x], label: PRIORITY[x] })), render: (t) => <InlinePriority r={t} svc={api.tickets as never} write={can('tickets.write')} onSaved={() => setK((x) => x + 1)} /> },
     { key: 'contact', label: 'Kontakt', width: 180, render: (t) => contacts.find((c) => c.value === t.contactId)?.label ?? '' },
     { key: 'number', label: 'Nummer', width: 110, defaultVisible: false, render: (t) => t.number ?? '–' },
@@ -91,6 +93,17 @@ export function TicketsList() {
   );
 }
 
+const SLA_TONE: Record<SlaClockState, Tone> = { running: 'neutral', warning: 'warning', breached: 'danger', met: 'success', late: 'danger' };
+function SlaCell({ t }: { t: Ticket }) {
+  if (!t.sla) return <span className="text-[var(--muted)]">–</span>;
+  const m = slaMainClock(t.sla);
+  return (
+    <span title={`${t.sla.level}: ${m.kind}`} data-testid="ticket-sla-cell">
+      <StatusChip tone={SLA_TONE[m.c.state]}>{`${m.kind} ${slaClockText(m.c)}`}</StatusChip>
+    </span>
+  );
+}
+
 export function SupportOverview() {
   const { api } = useApp();
   const fmt = useFormat();
@@ -123,6 +136,9 @@ export function SupportOverview() {
     statTile('m-open', 'Offene Tickets', () => ({ value: open.length })),
     statTile('m-closed', 'Abgeschlossen', () => ({ value: all.length - open.length })),
     statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) })),
+    // SLAs (20.12.2026): offene Tickets mit Frist ab 75 % bzw. überschritten
+    statTile('m-sla-risk', 'SLA gefährdet', () => ({ value: open.filter((t) => slaAtRisk(t.sla)).length })),
+    statTile('m-sla-breached', 'SLA verletzt', () => ({ value: open.filter((t) => slaBreached(t.sla)).length })),
     { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },
     { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />) },
   ]);
