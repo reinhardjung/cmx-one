@@ -179,7 +179,7 @@ gelangen. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste („Fri
 ## Display (Bildschirme im Büro)
 
 Bildschirme laufen direkt in CMX One (seit 20.12.2026, ScreenTinker entfernt). Ein Raspberry Pi (Chromium im
-Vollbild) oder der Browser eines TV-Geräts öffnet `https://display.<Domain>` – das leitet auf
+Vollbild) , der Browser eines TV-Geräts oder ein normaler Browser (PC/Mac; Doppelklick = Vollbild) öffnet `https://display.<Domain>` – das leitet auf
 `<CMX_PUBLIC_ORIGIN>/display`. Dort erscheint ein 6-stelliger Code; in CMX unter Display mit „+“ den Code eingeben,
 Namen und Bildschirm wählen. Das Gerät speichert danach ein eigenes Geheimnis (in CMX nur als Hash), lädt die Daten
 alle 2 Minuten und zeigt bei Netzausfall die letzten Daten mit „Stand“. Meldet sich ein Gerät länger als 5 Minuten

@@ -363,9 +363,35 @@ function Pairing({ code }: { code: string }) {
   );
 }
 
+/** Normaler Browser (PC/Mac, Reiny 20.12.2026): Mauszeiger nur nach 3 s Ruhe ausblenden; Doppelklick schaltet Vollbild */
+function useDesktopBrowser() {
+  useEffect(() => {
+    const root = document.documentElement;
+    let timer = 0;
+    const move = () => {
+      root.classList.remove('cmx-display-idle');
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => root.classList.add('cmx-display-idle'), 3000);
+    };
+    const toggle = () => {
+      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+      else void root.requestFullscreen?.().catch(() => undefined);
+    };
+    move();
+    window.addEventListener('mousemove', move);
+    window.addEventListener('dblclick', toggle);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('dblclick', toggle);
+    };
+  }, []);
+}
+
 export function DisplayApp() {
   const s = useDisplay();
   const portrait = usePortrait();
+  useDesktopBrowser();
   useEffect(() => {
     document.title = s.kind === 'ready' ? `${s.view.name} · CMX One` : 'Bildschirm · CMX One';
     document.documentElement.classList.add('cmx-display-root');

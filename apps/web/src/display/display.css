@@ -7,7 +7,8 @@
   --u: min(1vw, 1.78vh);           /* Grundmass: 1/100 der Breite eines 16:9-Bildes */
 }
 
-html.cmx-display-root, html.cmx-display-root body { width: 100%; height: 100%; overflow: hidden; background: #0d1220; cursor: none; }
+html.cmx-display-root, html.cmx-display-root body { width: 100%; height: 100%; overflow: hidden; background: #0d1220; }
+html.cmx-display-root.cmx-display-idle, html.cmx-display-root.cmx-display-idle * { cursor: none; }
 .cmx-display { position: fixed; inset: 0; background: var(--bg); color: var(--text); font-family: 'CMX Display Inter', 'Inter', 'Noto Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 .cmx-display * { box-sizing: border-box; margin: 0; padding: 0; }
 .cmx-display .app { position: absolute; inset: 0; display: flex; flex-direction: column; padding: calc(3 * var(--u)) calc(3.8 * var(--u)) calc(2 * var(--u)); gap: calc(2 * var(--u)); }
