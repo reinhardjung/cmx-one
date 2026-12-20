@@ -25,6 +25,7 @@ import {
   WEBSITE_APPLICATION,
   websiteCreateIssues,
   websiteSettingsIssues,
+  websiteFormsIssues,
   type Website,
   type WebsiteDeploy,
   DEFAULT_SITE_POLICY,
@@ -4759,6 +4760,44 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('instance', instanceId, 'update', 'Website-Domains gespeichert (simuliert)');
         db.persist();
         return this.settings(instanceId);
+      },
+      async forms(instanceId) {
+        await gate('instances.read', 'read');
+        if (!siteState(instanceId)) throw new ApiError('not_found', 'Website nicht gefunden.');
+        const f = ((db.state.websiteForms ??= {})[instanceId] ??= { key: `sim${instanceId.replace(/-/g, '').slice(0, 21)}`, mode: 'stalwart', mailbox: null, smtpHost: '', smtpPort: 587, smtpTls: 'starttls', smtpUser: '', passwordConfigured: false, fromAddress: '', recipients: [], version: 1 });
+        const { key, ...rest } = f;
+        return { ...rest, recipients: [...f.recipients], endpoint: `https://forms.example.invalid/f/${key}`, mailServer: true };
+      },
+      async saveForms(instanceId, input) {
+        await hsAdmin('instances.write');
+        const cur = await this.forms(instanceId);
+        const clean = { ...input, recipients: input.recipients.map((x) => x.trim()).filter(Boolean), password: input.password || undefined };
+        const errs = websiteFormsIssues(clean);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Formular-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const f = db.state.websiteForms![instanceId]!;
+        const inst = db.state.collections.instances.find((x) => x.id === instanceId)!;
+        Object.assign(f, {
+          mode: clean.mode,
+          smtpHost: clean.smtpHost.trim(),
+          smtpPort: clean.smtpPort,
+          smtpTls: clean.smtpTls,
+          smtpUser: clean.smtpUser.trim(),
+          passwordConfigured: f.passwordConfigured || !!clean.password,
+          fromAddress: clean.fromAddress.trim(),
+          recipients: clean.recipients,
+          mailbox: f.mailbox ?? (clean.mode === 'stalwart' ? `web-${inst.domain.replace(/[^a-z0-9]+/g, '-')}@example.invalid` : null),
+          version: f.version + 1,
+        });
+        audit('instance', instanceId, 'update', 'Formulare gespeichert (simuliert)');
+        db.persist();
+        return this.forms(instanceId);
+      },
+      async testForms(instanceId) {
+        await hsAdmin('instances.write');
+        const f = await this.forms(instanceId);
+        if (!f.recipients.length) throw new ApiError('validation', 'Zuerst Versandweg und Empfänger speichern.');
+        return { sentTo: f.recipients };
       },
       async deploys(instanceId) {
         await gate('instances.read', 'read');

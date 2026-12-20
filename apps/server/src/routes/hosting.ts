@@ -46,6 +46,7 @@ import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
 import { syncServer } from './terminal';
+import { removeFormMailbox } from '../websites/forms';
 import { wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive } from '../wordpress/setup';
 
 const PLUGIN = '/plugin-api/cmx-one';
@@ -386,7 +387,7 @@ async function kumaSync(db: Db, actor: Actor, inst: InstanceRow, kumaUrl: string
 /** WordPress fertig einrichten nach dem Anlegen bzw. dem ersten Livegang (20.12.2026); null = nicht WordPress */
 type WpFollowUp = { config: ServerConfig; choice: WpSetupChoice } | null;
 
-async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null) {
+async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null, appConfig: ServerConfig | null = null) {
   try {
     const started = await job(cfg, hostId, fingerprint, body);
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
@@ -437,6 +438,13 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
         await wpRemoveMailbox(wp.config, inst.domain).then(
           (gone) => (gone ? audit(db, actor, 'instance', inst.id, 'update', 'Absender-Postfach der Website in Stalwart gelöscht') : undefined),
           (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
+        );
+      }
+      // Formulare (Regel 90): Absender-Postfach der Astro-Website in Stalwart löschen
+      if (!wp && appConfig) {
+        await removeFormMailbox(db, appConfig, inst.id).then(
+          (gone) => (gone ? audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach der Formulare gelöscht (${gone})`) : undefined),
+          (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach der Formulare nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
         );
       }
     }
@@ -620,7 +628,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const i = await instanceRow(req.params.id!);
     const t = await target(i);
     const runId = await startRun(db, actor, t.s.id, i.id, kind, i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type), config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: { plugins: false, settings: false } } : null);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type), config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: { plugins: false, settings: false } } : null, config);
     return instanceHosting(i.id);
   }
 

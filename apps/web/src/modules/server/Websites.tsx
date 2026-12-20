@@ -51,6 +51,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactField } from '../shared/fields';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { KpiTiles } from '../shared/ModuleOverview';
+import { WebsiteFormsCard } from './WebsiteForms';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
 
@@ -310,7 +311,7 @@ function WebsiteMissingCard({ instance, dirty, onCreated }: { instance: Instance
 
 /**
  * Karten einer Website im Instanz-Editor. Links (main): Repository bzw. „Website anlegen“; rechts (side, Regel 90):
- * Auslieferungen und Domains. Der Editor setzt beide Teile über children in seine Spalten.
+ * Auslieferungen, Domains und Formulare (Regel 91). Der Editor setzt beide Teile über children in seine Spalten.
  */
 export function WebsiteCards({
   instanceId,
@@ -458,6 +459,7 @@ export function WebsiteCards({
       </SectionCard>
 
       <WebsiteSettingsCard instanceId={instanceId} admin={admin} onSaved={reload} />
+      <WebsiteFormsCard instanceId={instanceId} admin={admin} />
 
       <Dialog
         open={!!intent}

@@ -88,6 +88,8 @@ export interface ServerConfig {
   payrexxApi?: string;
   /** Hilfeseite (20.12.2026): Herkunft help.<Domain> (CMX_HELP_ORIGIN; null = Hilfeseite nur unter <CMX>/help) */
   helpOrigin?: string | null;
+  /** Formulare auf Websites (Regel 90): Herkunft forms.<Domain> (CMX_FORMS_ORIGIN; null = nicht eingerichtet) */
+  formsOrigin?: string | null;
 }
 
 export interface ListmonkConfig {
@@ -394,6 +396,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     whisperUrl: whisperUrl(e.CMX_WHISPER_URL),
     shopOrigin: shopOrigin(e.CMX_SHOP_ORIGIN, env),
     helpOrigin: shopOrigin(e.CMX_HELP_ORIGIN, env, 'CMX_HELP_ORIGIN', 'https://help.example.ch'),
+    // forms.invalid = Dienst nicht eingerichtet (Vorgabe der Compose-Datei)
+    formsOrigin: /\.invalid(:\d+)?$/.test((e.CMX_FORMS_ORIGIN ?? '').trim()) ? null : shopOrigin(e.CMX_FORMS_ORIGIN, env, 'CMX_FORMS_ORIGIN', 'https://forms.example.ch'),
     payrexxApi: payrexxApi(e.CMX_PAYREXX_API, env),
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),

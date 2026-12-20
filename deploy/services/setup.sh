@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git shop help}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git shop help forms}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
 rnd() { openssl rand -hex "${1:-24}"; }
@@ -80,6 +80,8 @@ dns_a() {
 [[ " $SERVICES " == *" shop "* || "${CMX_NO_SHOP:-0}" == "1" ]] || SERVICES+=" shop"
 # Hilfeseite (20.12.2026) gehört zum Standard, auch für ältere Installationen; sie zeigt nur sichtbare Anleitungen aus „Wissen“
 [[ " $SERVICES " == *" help "* || "${CMX_NO_HELP:-0}" == "1" ]] || SERVICES+=" help"
+# Formulare auf Websites (20.12.2026, Regel 90) gehören zum Standard, auch für ältere Installationen
+[[ " $SERVICES " == *" forms "* || "${CMX_NO_FORMS:-0}" == "1" ]] || SERVICES+=" forms"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
 [[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
 # Optionale Dienste einzeln abwählen: CMX_SERVICES_OFF="video fleet display meet" in deploy/.env. Wirkt nur bei
@@ -131,6 +133,8 @@ has git && set_env CMX_GIT_HOST "git.$BASE"
 has shop && set_env CMX_SHOP_HOST "shop.$BASE"
 # Hilfeseite: help.<Domain> zeigt die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“)
 has help && set_env CMX_HELP_HOST "help.$BASE"
+# Formulare: forms.<Domain> nimmt die Einsendungen der Website-Formulare an (Instanz-Editor → Formulare)
+has forms && set_env CMX_FORMS_HOST "forms.$BASE"
 if has mail; then
   set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"
   # Adressschema der automatischen Postfächer (install.sh fragt; ältere Installationen: Vorname)

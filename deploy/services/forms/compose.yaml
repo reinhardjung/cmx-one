@@ -1,0 +1,12 @@
+# Formulare auf Websites (Regel 90, Reiny 20.12.2026): Astro-Websites sind statisch; ihre Formulare senden an
+# forms.<Domain>/f/<Schlüssel>. Caddy leitet von dieser Adresse nur POST /f/<Schlüssel> an die App weiter
+# (/api/v1/forms/<Schlüssel>); CMX sendet die Einsendung mit dem Versandweg der Website als E-Mail.
+services:
+  web:
+    environment:
+      CMX_FORMS_HOST: ${CMX_FORMS_HOST:-forms.invalid}
+    volumes:
+      - ./services/forms/site.caddy:/etc/caddy/sites/10-forms.caddy:ro
+  app:
+    environment:
+      CMX_FORMS_ORIGIN: https://${CMX_FORMS_HOST:-forms.invalid}

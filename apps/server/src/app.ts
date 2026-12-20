@@ -169,7 +169,9 @@ export function createApp(deps: AppDeps) {
         const site = raw.headers['sec-fetch-site'];
         // Online-Shop (20.12.2026): das Schaufenster shop.<Domain> darf nur die Shop-Routen aufrufen
         const shopCall = !!config.shopOrigin && origin === config.shopOrigin && url.pathname.startsWith('/api/v1/shop/');
-        if ((origin && origin !== config.publicOrigin && !shopCall) || (!origin && site && site !== 'same-origin')) throw new ApiError('forbidden', 'Anfrage von fremder Herkunft abgelehnt.');
+        // Formulare auf Websites (Regel 90): fremde Herkunft gewollt; die Route lässt nur die Domains der Website zu
+        const formCall = method === 'POST' && url.pathname.startsWith('/api/v1/forms/');
+        if (!formCall && ((origin && origin !== config.publicOrigin && !shopCall) || (!origin && site && site !== 'same-origin'))) throw new ApiError('forbidden', 'Anfrage von fremder Herkunft abgelehnt.');
       }
 
       const session = await resolveSession(db, config, cookies[SESSION_COOKIE]);

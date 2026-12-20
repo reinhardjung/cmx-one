@@ -167,6 +167,8 @@ export interface DbState {
       deploys: (import('@cmx/contracts').WebsiteDeploy & { actorId: string | null; requestKey: string | null })[];
     }
   >;
+  /** Formulare der Websites (simuliert, Regel 90) */
+  websiteForms?: Record<string, Omit<import('@cmx/contracts').WebsiteForms, 'endpoint' | 'mailServer'> & { key: string }>;
   /** 7.4 Host-Sicherheit (simuliert) */
   hostSec?: {
     checked: Record<string, string>;

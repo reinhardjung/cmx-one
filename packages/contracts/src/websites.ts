@@ -6,6 +6,7 @@
  */
 import type { Id, IsoDateTime } from './common';
 import type { HealthStatus } from './domain';
+import { HOST_RE, isEmail } from './mail';
 
 export const WEBSITE_APPLICATION = 'Astro';
 
@@ -85,6 +86,65 @@ export interface WebsiteSettings {
 export interface WebsiteSettingsInput {
   domains: string[];
   expectedVersion: number;
+}
+
+/* ---------------------------------------------------------------------------------- Formulare (Regel 90) */
+/**
+ * Formulare auf Astro-Websites (Reiny 20.12.2026): Die statische Website schickt ein normales HTML-Formular an
+ * forms.<Domain>/f/<Schlüssel>; CMX sendet den Inhalt als E-Mail an die Empfänger der Website. Versand über das eigene
+ * Absender-Postfach der Website in Stalwart (Standard) oder einen eigenen SMTP-Server. Kein Ticket, keine Ablage.
+ */
+export type WebsiteFormMode = 'stalwart' | 'custom';
+export interface WebsiteForms {
+  /** Adresse für das Attribut action des Formulars; null = forms.<Domain> ist auf dieser Installation nicht eingerichtet */
+  endpoint: string | null;
+  mode: WebsiteFormMode;
+  /** Absender-Postfach der Website in Stalwart, sobald angelegt */
+  mailbox: string | null;
+  /** Mailserver (Stalwart) eingerichtet */
+  mailServer: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpTls: 'starttls' | 'smtps';
+  smtpUser: string;
+  passwordConfigured: boolean;
+  fromAddress: string;
+  recipients: string[];
+  version: number;
+}
+export interface WebsiteFormsInput {
+  mode: WebsiteFormMode;
+  smtpHost: string;
+  smtpPort: number;
+  smtpTls: 'starttls' | 'smtps';
+  smtpUser: string;
+  /** leer/fehlend = gespeichertes Kennwort behalten */
+  password?: string;
+  fromAddress: string;
+  recipients: string[];
+  expectedVersion: number;
+}
+export const MAX_FORM_RECIPIENTS = 5;
+
+export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>): { field: string; message: string }[] {
+  const e: { field: string; message: string }[] = [];
+  if (i.mode !== 'stalwart' && i.mode !== 'custom') e.push({ field: 'mode', message: 'Versandweg wählen.' });
+  const rec = i.recipients.map((r) => r.trim()).filter(Boolean);
+  if (!rec.length) e.push({ field: 'recipients', message: 'Mindestens einen Empfänger angeben.' });
+  if (rec.length > MAX_FORM_RECIPIENTS) e.push({ field: 'recipients', message: `Höchstens ${MAX_FORM_RECIPIENTS} Empfänger.` });
+  i.recipients.forEach((r, n) => {
+    if (r.trim() && !isEmail(r.trim())) e.push({ field: `recipients.${n}`, message: 'Ungültige E-Mail-Adresse.' });
+  });
+  if (new Set(rec.map((r) => r.toLowerCase())).size !== rec.length) e.push({ field: 'recipients', message: 'Jeden Empfänger nur einmal.' });
+  if (i.mode === 'custom') {
+    if (!HOST_RE.test(i.smtpHost.trim())) e.push({ field: 'smtpHost', message: 'SMTP-Server angeben, z. B. mail.example.ch.' });
+    if (!Number.isInteger(i.smtpPort) || i.smtpPort < 1 || i.smtpPort > 65535) e.push({ field: 'smtpPort', message: 'Port 1–65535.' });
+    if (i.smtpTls !== 'starttls' && i.smtpTls !== 'smtps') e.push({ field: 'smtpTls', message: 'STARTTLS oder SMTPS wählen.' });
+    if (/[\r\n]/.test(i.smtpUser) || i.smtpUser.length > 255) e.push({ field: 'smtpUser', message: 'Ungültiger Benutzername.' });
+    if (!isEmail(i.fromAddress.trim())) e.push({ field: 'fromAddress', message: 'Absender-E-Mail angeben.' });
+  }
+  if (i.password !== undefined && (i.password.length > 1000 || /[\r\n]/.test(i.password))) e.push({ field: 'password', message: 'Ungültiges Kennwort.' });
+  return e;
 }
 
 export interface WebsiteIntent {

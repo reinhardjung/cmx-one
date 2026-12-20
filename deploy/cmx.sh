@@ -680,7 +680,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "DNS und HTTPS"
     hosts="one login"
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|forms) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
     for h in $hosts; do
       a="$(dns_a "$h.$base")"
@@ -697,7 +697,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "Dienste (Container)"
     # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
     cfg="$(compose config --format json 2>/dev/null || echo '{}')"
-    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git shop help; do
+    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git shop help forms; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
         echo "  – $sv nicht eingerichtet"; [[ " ${CMX_SERVICES_OFF:-} " == *" $sv "* ]] || hint "einrichten: cd $PWD && sudo services/setup.sh"; continue

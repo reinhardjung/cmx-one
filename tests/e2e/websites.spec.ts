@@ -49,6 +49,19 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   await set.getByTestId('website-domain').last().fill('www.test.example.ch');
   await set.getByTestId('website-settings-save').click();
   await expect(page.getByText('Einstellungen gespeichert').last()).toBeVisible();
+  // Formulare (Regel 91): rechts nach „Domains“, Adresse, Absender-Postfach, Empfänger, Testmail
+  const forms = page.getByTestId('website-forms');
+  await expect(forms.getByTestId('website-forms-endpoint')).toContainText('/f/');
+  await expect(page.getByTestId('website-forms-test')).toBeDisabled();
+  await forms.getByTestId('website-forms-recipient').first().fill('info@test.example.ch');
+  await forms.getByTestId('website-forms-save').click();
+  await expect(page.getByText('Formulare gespeichert').last()).toBeVisible();
+  await expect(forms.getByRole('textbox', { name: 'Absender' })).toHaveValue('web-test-example-ch@example.invalid');
+  await page.getByTestId('website-forms-test').click();
+  await expect(page.getByText('Testmail gesendet').last()).toBeVisible();
+  await selectOption(page, 'website-forms-mode', 'Eigener SMTP-Server');
+  await expect(forms.getByTestId('website-forms-host')).toBeVisible();
+  await expect(forms.getByTestId('website-forms-password')).toHaveAttribute('type', 'password');
   // bestehende Website: Auslieferung braucht den CMX-Zugang, dann Freigabe
   await page.goto('/#/instances?module=shop');
   await waitList(page);

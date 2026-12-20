@@ -98,7 +98,7 @@ import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpda
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
-import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
+import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
@@ -200,6 +200,11 @@ export interface CmxApi {
     repairRepo(instanceId: Id): Promise<Website>;
     settings(instanceId: Id): Promise<WebsiteSettings>;
     saveSettings(instanceId: Id, input: WebsiteSettingsInput): Promise<WebsiteSettings>;
+    /** Formulare (Regel 90): Formular-Adresse und Versandweg für alle Formulare der Website */
+    forms(instanceId: Id): Promise<WebsiteForms>;
+    saveForms(instanceId: Id, input: WebsiteFormsInput): Promise<WebsiteForms>;
+    /** Testmail über den gespeicherten Versandweg an alle Empfänger */
+    testForms(instanceId: Id): Promise<{ sentTo: string[] }>;
     deploys(instanceId: Id): Promise<WebsiteDeploy[]>;
     /** Vorschau zum Ausliefern eines gebauten Commits (erneut oder zurücksetzen) */
     previewDeploy(instanceId: Id, commit: string): Promise<WebsiteIntent>;

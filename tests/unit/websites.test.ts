@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCmxManifest, siteSlug, websiteCreateIssues, websiteIssues, websiteSettingsIssues, type Website } from '@cmx/contracts';
+import { parseCmxManifest, siteSlug, websiteCreateIssues, websiteIssues, websiteSettingsIssues, websiteFormsIssues, type Website } from '@cmx/contracts';
 
 const C1 = 'a'.repeat(40);
 const C2 = 'b'.repeat(40);
@@ -28,5 +28,17 @@ describe('Modul „Websites“ – Regeln', () => {
     expect(parseCmxManifest('type: static\n')).toEqual({ manifest: { type: 'static', database: false, domains: [], env: [] } });
     for (const bad of ['', 'type: php\n', 'type: server\n', 'type: static\nfoo: 1\n', 'type: static\ndomains: a.ch\n', 'type: static\nenv:\n  - kleingeschrieben\n', '  - x.ch\n']) expect(parseCmxManifest(bad)).toHaveProperty('error');
   });
-});
 
+  it('Formulare (Regel 90): Empfänger, eigener SMTP-Server nur mit Server und Absender', () => {
+    const base = { mode: 'stalwart' as 'stalwart' | 'custom', smtpHost: '', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: '', fromAddress: '', recipients: ['info@example.ch'] };
+    const f = (i: Partial<typeof base> & { password?: string }) => websiteFormsIssues({ ...base, ...i }).map((e) => e.field);
+    expect(f({})).toEqual([]);
+    expect(f({ recipients: [] })).toEqual(['recipients']);
+    expect(f({ recipients: ['x'] })).toEqual(['recipients.0']);
+    expect(f({ recipients: ['a@b.ch', 'A@b.ch'] })).toEqual(['recipients']);
+    expect(f({ recipients: ['1@a.ch', '2@a.ch', '3@a.ch', '4@a.ch', '5@a.ch', '6@a.ch'] })).toEqual(['recipients']);
+    expect(f({ mode: 'custom' })).toEqual(['smtpHost', 'fromAddress']);
+    expect(f({ mode: 'custom', smtpHost: 'mail.example.ch', fromAddress: 'web@example.ch', smtpPort: 0 })).toEqual(['smtpPort']);
+    expect(f({ mode: 'custom', smtpHost: 'mail.example.ch', fromAddress: 'web@example.ch', password: 'a\nb' })).toEqual(['password']);
+  });
+});

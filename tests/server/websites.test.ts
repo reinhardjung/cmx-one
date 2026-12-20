@@ -6,6 +6,8 @@ import type { ForgejoConfig } from '../../apps/server/src/config';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { deployHooks, websiteDeployTick } from '../../apps/server/src/websites/deploy';
 import { forgejoHooks } from '../../apps/server/src/websites/forgejo';
+import { formHooks, resetFormLimits } from '../../apps/server/src/websites/forms';
+import type { MailMessage, SmtpConfig } from '../../apps/server/src/mail/smtp';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer, type TestServer } from './helpers';
 
@@ -251,5 +253,117 @@ describe('Modul „Websites“', () => {
     expect(d.data).toMatchObject({ trigger: 'rollback', state: 'queued' });
     await websiteDeployTick(s.db, s.config);
     expect((await mcp(write, 'get_website', { id: w.data.instanceId })).data.website.liveCommit).toBe(C1);
+  });
+});
+
+describe('Formulare auf Websites (Regel 90)', () => {
+  const MAIL = { url: 'https://mail.example.ch', user: 'admin', password: 'x', domain: 'example.ch', imapHost: 'mail.example.ch', imapPort: 993, webmailUrl: 'https://webmail.example.ch', scheme: 'vorname' as const, adopt: {}, webmailSso: null };
+  afterEach(() => {
+    formHooks.transport = undefined;
+    formHooks.mailProvision = undefined;
+    formHooks.ensureMailbox = undefined;
+    resetFormLimits();
+  });
+  async function formSite() {
+    fakeForgejo();
+    const s = await startServer({ forgejo: FORGEJO, formsOrigin: 'https://forms.example.ch', trustProxy: true });
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const sent: { cfg: SmtpConfig; msg: MailMessage }[] = [];
+    formHooks.transport = async (cfg, msg) => void sent.push({ cfg, msg });
+    formHooks.mailProvision = async () => MAIL;
+    formHooks.ensureMailbox = async (local) => ({ address: `${local}@example.ch`, password: 'postfach-kennwort' });
+    const w = await api.websites.create({ name: 'Bäckerei', contactId: null, serverId: null, domain: 'www.baeckerei.ch' }, 'key-00000101');
+    return { s, api, w, sent };
+  }
+  const post = (s: TestServer, endpoint: string, fields: Record<string, string>, headers: Record<string, string> = {}) =>
+    fetch(`${s.url}${new URL(endpoint).pathname.replace(/^\/f\//, '/api/v1/forms/')}`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://www.baeckerei.ch', Referer: 'https://www.baeckerei.ch/kontakt/', 'X-Forwarded-For': `203.0.113.${Math.floor(Math.random() * 200)}`, ...headers },
+      body: new URLSearchParams(fields).toString(),
+    });
+
+  it('Einstellungen: Adresse, Absender-Postfach beim ersten Speichern, eigener SMTP mit verschlüsseltem Kennwort, Testmail', async () => {
+    const { s, api, w, sent } = await formSite();
+    const f0 = await api.websites.forms(w.instanceId);
+    expect(f0).toMatchObject({ mode: 'stalwart', mailbox: null, mailServer: true, recipients: [] });
+    expect(f0.endpoint).toMatch(/^https:\/\/forms\.example\.ch\/f\/[A-Za-z0-9_-]{20,64}$/);
+    await expect(api.websites.saveForms(w.instanceId, { ...f0, recipients: [], expectedVersion: f0.version })).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.websites.saveForms(w.instanceId, { ...f0, recipients: ['kein-mail'], expectedVersion: f0.version })).rejects.toMatchObject({ code: 'validation' });
+    const f1 = await api.websites.saveForms(w.instanceId, { ...f0, recipients: ['info@baeckerei.ch'], expectedVersion: f0.version });
+    expect(f1).toMatchObject({ mailbox: 'web-www-baeckerei-ch@example.ch', recipients: ['info@baeckerei.ch'], endpoint: f0.endpoint });
+    expect(await api.websites.testForms(w.instanceId)).toEqual({ sentTo: ['info@baeckerei.ch'] });
+    expect(sent[0]!.cfg).toMatchObject({ host: 'mail.example.ch', port: 465, tls: 'smtps', user: 'web-www-baeckerei-ch@example.ch', password: 'postfach-kennwort' });
+    expect(sent[0]!.msg.from).toEqual({ address: 'web-www-baeckerei-ch@example.ch', name: 'Bäckerei' });
+    await expect(api.websites.saveForms(w.instanceId, { ...f1, expectedVersion: f0.version })).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.websites.saveForms(w.instanceId, { ...f1, mode: 'custom', smtpHost: '', expectedVersion: f1.version })).rejects.toMatchObject({ code: 'validation' });
+    const f2 = await api.websites.saveForms(w.instanceId, { ...f1, mode: 'custom', smtpHost: 'smtp.example.net', smtpPort: 587, smtpTls: 'starttls', smtpUser: 'formular', password: 'geheim-123', fromAddress: 'web@baeckerei.ch', expectedVersion: f1.version });
+    expect(f2).toMatchObject({ mode: 'custom', passwordConfigured: true, smtpHost: 'smtp.example.net' });
+    expect(JSON.stringify(f2)).not.toContain('geheim-123');
+    const row = (await s.db.query('SELECT smtp_password FROM website_form WHERE instance_id = $1', [w.instanceId])).rows[0];
+    expect(Buffer.from(row.smtp_password).toString('utf8')).not.toContain('geheim-123');
+    // Kennwort leer = behalten
+    const f3 = await api.websites.saveForms(w.instanceId, { ...f2, password: '', expectedVersion: f2.version });
+    await api.websites.testForms(w.instanceId);
+    expect(sent.at(-1)!.cfg).toMatchObject({ host: 'smtp.example.net', port: 587, tls: 'starttls', user: 'formular', password: 'geheim-123' });
+    expect(sent.at(-1)!.msg.from.address).toBe('web@baeckerei.ch');
+    expect(f3.version).toBe(f2.version + 1);
+  });
+
+  it('Annahme: nur eigene Domains, Spamschutz (Falle, Mindestzeit, 5 je IP), Mail mit Antwortadresse, Weiterleitung und JSON', async () => {
+    const { s, api, w, sent } = await formSite();
+    const f0 = await api.websites.forms(w.instanceId);
+    const f = await api.websites.saveForms(w.instanceId, { ...f0, recipients: ['info@baeckerei.ch', 'chef@baeckerei.ch'], expectedVersion: f0.version });
+    const ok = { Name: 'Anna Muster', email: 'anna@example.org', Nachricht: 'Hallo\r\nzwei Zeilen', _t: '8000', _falle: '' };
+    // fremde Herkunft
+    const foreign = await post(s, f.endpoint!, ok, { Origin: 'https://boese.example', Referer: 'https://boese.example/' });
+    expect(foreign.status).toBe(403);
+    expect(sent).toHaveLength(0);
+    // unbekannter Schlüssel
+    expect((await fetch(`${s.url}/api/v1/forms/${'x'.repeat(24)}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://www.baeckerei.ch' }, body: 'a=b' })).status).toBe(404);
+    // Falle und zu schnell: wie Erfolg, aber nichts gesendet
+    expect((await post(s, f.endpoint!, { ...ok, _falle: 'spam' })).status).toBe(200);
+    expect((await post(s, f.endpoint!, { ...ok, _t: '500' })).status).toBe(200);
+    const noT: Record<string, string> = { ...ok };
+    delete noT._t;
+    expect((await post(s, f.endpoint!, noT)).status).toBe(200);
+    expect(sent).toHaveLength(0);
+    // gültig: an beide Empfänger, Antwortadresse, Felder ohne „_“
+    const res = await post(s, f.endpoint!, { ...ok, _betreff: 'Kontaktanfrage' });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('Vielen Dank');
+    expect(sent.map((x) => x.msg.to)).toEqual(['info@baeckerei.ch', 'chef@baeckerei.ch']);
+    const m = sent[0]!.msg;
+    expect(m.subject).toBe('Kontaktanfrage (www.baeckerei.ch)');
+    expect(m.headers).toEqual({ 'Reply-To': 'anna@example.org' });
+    expect(m.text).toContain('Eingegangen über das Formular auf www.baeckerei.ch/kontakt/');
+    expect(m.text).toContain('Name: Anna Muster');
+    expect(m.text).toContain('Nachricht:\nHallo\nzwei Zeilen');
+    expect(m.text).not.toContain('_t');
+    // Weiterleitung nur auf die eigene Website, JSON mit CORS für fetch()
+    const red = await post(s, f.endpoint!, { ...ok, _weiter: 'https://www.baeckerei.ch/danke' });
+    expect(red.status).toBe(303);
+    expect(red.headers.get('location')).toBe('https://www.baeckerei.ch/danke');
+    const evil = await post(s, f.endpoint!, { ...ok, _weiter: 'https://boese.example/' });
+    expect(evil.status).toBe(200);
+    const js = await post(s, f.endpoint!, ok, { Accept: 'application/json' });
+    expect(js.headers.get('access-control-allow-origin')).toBe('https://www.baeckerei.ch');
+    expect(await js.json()).toMatchObject({ ok: true });
+    // höchstens 5 je IP in 10 Minuten
+    const ip = { 'X-Forwarded-For': '198.51.100.7' };
+    for (let i = 0; i < 5; i++) expect((await post(s, f.endpoint!, ok, ip)).status).toBe(200);
+    expect((await post(s, f.endpoint!, ok, ip)).status).toBe(429);
+    // nur Formular-Kodierung, keine JSON-Körper
+    expect((await post(s, f.endpoint!, ok, { 'Content-Type': 'application/json' })).status).toBe(415);
+  });
+
+  it('Annahme ohne eingerichteten Versandweg: verständliche Absage, nichts gesendet', async () => {
+    const { s, api, w, sent } = await formSite();
+    const f = await api.websites.forms(w.instanceId);
+    const res = await post(s, f.endpoint!, { Name: 'X', _t: '9000' });
+    expect(res.status).toBe(503);
+    expect(sent).toHaveLength(0);
   });
 });

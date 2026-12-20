@@ -1,0 +1,43 @@
+---
+/**
+ * Formular, das über CMX One als E-Mail versendet wird (Regel 90). Die Formular-Adresse steht im Instanz-Editor der
+ * Website unter „Formulare“; Versandweg und Empfänger gelten dort für alle Formulare der Website.
+ *
+ * Beispiel:
+ *   <Formular adresse="https://forms.example.ch/f/…" betreff="Kontaktanfrage" weiter="/danke">
+ *     <label>Name <input name="Name" required /></label>
+ *     <label>E-Mail <input type="email" name="email" required /></label>   ← wird zur Antwortadresse
+ *     <label>Nachricht <textarea name="Nachricht" required></textarea></label>
+ *     <button>Senden</button>
+ *   </Formular>
+ *
+ * Felder, deren Name mit „_“ beginnt, gehören CMX: _falle (bleibt leer), _t (Zeit seit dem Laden), _betreff, _weiter.
+ */
+interface Props {
+  adresse: string;
+  betreff?: string;
+  /** Seite nach dem Senden (gleiche Website); ohne: kurze Bestätigungsseite mit Link zurück */
+  weiter?: string;
+  class?: string;
+}
+const { adresse, betreff, weiter, class: cls } = Astro.props;
+const weiterUrl = weiter ? new URL(weiter, Astro.site ?? Astro.url).href : undefined;
+---
+<form method="post" action={adresse} class={cls} data-cmx-formular>
+  <slot />
+  {betreff && <input type="hidden" name="_betreff" value={betreff} />}
+  {weiterUrl && <input type="hidden" name="_weiter" value={weiterUrl} />}
+  <input type="hidden" name="_t" value="" />
+  <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">
+    <label>Bitte leer lassen <input type="text" name="_falle" tabindex="-1" autocomplete="off" /></label>
+  </div>
+</form>
+<script>
+  // Spamschutz (Mindestzeit): _t = Millisekunden seit dem Laden der Seite; ohne ihn verwirft CMX die Einsendung still
+  for (const f of document.querySelectorAll<HTMLFormElement>('form[data-cmx-formular]')) {
+    f.addEventListener('submit', () => {
+      const t = f.querySelector<HTMLInputElement>('input[name="_t"]');
+      if (t) t.value = String(Math.round(performance.now()));
+    });
+  }
+</script>

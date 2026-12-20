@@ -32,6 +32,7 @@ import type { Actor } from '../engine/types';
 import { requirePerm, getRecord, saveRecordTx } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
+import { handleFormPost, loadForms, saveForms, testForms } from '../websites/forms';
 import { ensureOrg, ForgejoError, generateRepo, setActionsSecret, setActionsVariable } from '../websites/forgejo';
 import type { ForgejoConfig } from '../config';
 
@@ -314,6 +315,43 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       return settingsOf(tx, id);
     });
   });
+
+  /* ------------------------------------------------------------ Formulare (Regel 90) */
+  r.get('/api/v1/websites/:id/forms', async (req) => {
+    requirePerm(actorOf(req), 'instances.read');
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
+    return loadForms(db, config, req.params.id!);
+  });
+
+  r.put('/api/v1/websites/:id/forms', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor);
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet die Formular-Einstellungen.');
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return saveForms(db, config, req.keys, actor, req.params.id!, {
+      mode: b.mode === 'custom' ? 'custom' : b.mode === 'stalwart' ? 'stalwart' : (str(b.mode) as never),
+      smtpHost: str(b.smtpHost),
+      smtpPort: Number(b.smtpPort),
+      smtpTls: b.smtpTls === 'smtps' ? 'smtps' : b.smtpTls === 'starttls' ? 'starttls' : (str(b.smtpTls) as never),
+      smtpUser: str(b.smtpUser),
+      password: typeof b.password === 'string' ? b.password : undefined,
+      fromAddress: str(b.fromAddress),
+      recipients: Array.isArray(b.recipients) ? b.recipients.map(str) : [],
+      expectedVersion: Number(b.expectedVersion),
+    });
+  });
+
+  r.post('/api/v1/websites/:id/forms/test', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor);
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
+    return testForms(db, config, req.keys, actor, req.params.id!);
+  });
+
+  /** Einsendung eines Formulars der Website (öffentlich; über forms.<Domain>/f/<Schlüssel>, Herkunft prüft die Route) */
+  r.post('/api/v1/forms/:key', (req) => handleFormPost(db, config, req), { public: true, noCsrf: true });
 
   r.get('/api/v1/websites/:id/deploys', async (req) => {
     requirePerm(actorOf(req), 'instances.read');
