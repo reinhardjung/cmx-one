@@ -9,14 +9,12 @@ import {
   COMMIT_RE,
   DEPLOY_TRIGGER_TEXT,
   normalizeDomain,
-  SITE_TYPE_TEXT,
   WEBSITE_APPLICATION,
   websiteCreateIssues,
   websiteSettingsIssues,
   type DeployTrigger,
   type Instance,
   type InstanceInput,
-  type SiteType,
   type Website,
   type WebsiteCreateInput,
   type WebsiteDeploy,
@@ -74,8 +72,8 @@ export function deployDto(r: Record<string, unknown>): WebsiteDeploy {
 async function websiteRows(q: Queryable, where: string, params: unknown[], forgejo: ForgejoConfig | null): Promise<Website[]> {
   const rows = (
     await q.query(
-      `SELECT i.id::text AS id, i.name, i.status, i.server_id::text, coalesce(s.name, '') AS server_name, i.contact_id::text, w.site_type, w.repo_owner, w.repo_name,
-              w.default_branch, w.repo_error, w.port
+      `SELECT i.id::text AS id, i.name, i.status, i.server_id::text, coalesce(s.name, '') AS server_name, i.contact_id::text, w.repo_owner, w.repo_name,
+              w.default_branch, w.repo_error
          FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL
         WHERE ${where} ORDER BY lower(i.name)`,
       params,
@@ -94,14 +92,12 @@ async function websiteRows(q: Queryable, where: string, params: unknown[], forge
       instanceId: r.id,
       name: r.name,
       status: r.status,
-      siteType: r.site_type as SiteType,
       domains: doms.filter((x) => x.instance_id === r.id).map((x) => x.domain as string),
       serverId: r.server_id ?? null,
       serverName: r.server_name,
       contactId: r.contact_id ?? null,
       repo: r.repo_owner && r.repo_name && !r.repo_error ? { owner: r.repo_owner, name: r.repo_name, url: forgejo ? `${forgejo.url}/${r.repo_owner}/${r.repo_name}` : '', defaultBranch: r.default_branch } : null,
       repoError: r.repo_error ?? null,
-      port: r.port ?? null,
       builds: builds.filter((x) => x.instance_id === r.id).slice(0, 20).map((x) => ({ commit: x.commit, builtAt: iso(x.built_at)! })),
       liveCommit: l?.commit ?? null,
       liveAt: iso(l?.finished_at),
@@ -131,7 +127,8 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
     const secret = decField(keys.sharedKey(), 'website', 'hook_secret', instanceId, w.hook_secret);
     await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_SECRET', secret);
     await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_URL', `${publicOrigin}/api/v1/websites/hooks/build`);
-    await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_SITE_TYPE', w.site_type);
+    // immer statisch; ältere Stände der Vorlage bauen nur mit CMX_SITE_TYPE=static
+    await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_SITE_TYPE', 'static');
     if (forgejo.packageToken) await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_PACKAGE_TOKEN', forgejo.packageToken);
     await q.query('UPDATE website SET default_branch = $2, repo_error = NULL WHERE instance_id = $1', [instanceId, info.defaultBranch]);
   } catch (e) {
@@ -139,19 +136,11 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
   }
 }
 
-async function nextPort(q: Queryable): Promise<number> {
-  const used = new Set((await q.query('SELECT port FROM website WHERE port IS NOT NULL')).rows.map((r) => r.port as number));
-  for (let p = 20000; p <= 29999; p++) if (!used.has(p)) return p;
-  throw new ApiError('conflict', 'Keine freien Ports für Websites mit Server mehr.');
-}
-
 async function settingsOf(q: Queryable, instanceId: string): Promise<WebsiteSettings> {
   const w = (await q.query('SELECT version FROM website WHERE instance_id = $1', [instanceId])).rows[0];
   if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
   return {
     domains: (await q.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [instanceId])).rows.map((r) => r.domain),
-    env: (await q.query('SELECT name, value FROM website_env WHERE instance_id = $1 ORDER BY name', [instanceId])).rows.map((r) => ({ name: r.name, value: r.value })),
-    secrets: (await q.query('SELECT name, updated_at FROM website_secret WHERE instance_id = $1 ORDER BY name', [instanceId])).rows.map((r) => ({ name: r.name, updatedAt: iso(r.updated_at)! })),
     version: w.version,
   };
 }
@@ -160,7 +149,7 @@ async function settingsOf(q: Queryable, instanceId: string): Promise<WebsiteSett
 async function deployIntent(q: Queryable, instanceId: string, commit: string): Promise<{ hash: Buffer; intent: WebsiteIntent; serverId: string }> {
   const w = (
     await q.query(
-      `SELECT w.site_type, w.version, w.port, i.name, i.domain, i.server_id, s.name AS server_name, s.access_fingerprint, s.access_verified_at
+      `SELECT w.version, i.name, i.domain, i.server_id, s.name AS server_name, s.access_fingerprint, s.access_verified_at
          FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL WHERE w.instance_id = $1`,
       [instanceId],
     )
@@ -171,25 +160,17 @@ async function deployIntent(q: Queryable, instanceId: string, commit: string): P
   if (!(await q.query('SELECT 1 FROM website_build WHERE instance_id = $1 AND commit = $2', [instanceId, commit])).rows.length) throw new ApiError('validation', 'Für diesen Commit liegt kein Build vor.');
   const doms = (await q.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [instanceId])).rows.map((r) => r.domain as string);
   if (!doms.length) throw new ApiError('validation', 'Die Website braucht mindestens eine Domain.');
-  const hash = sha(JSON.stringify(['site_deploy', instanceId, commit, w.server_id, w.access_fingerprint, doms, w.version, w.site_type]));
-  const steps =
-    w.site_type === 'static'
-      ? [
-          `Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden (nur lesendes Paket-Token)`,
-          `cmx-instance deploy astro ${w.domain}: Pfade prüfen, neues Release unter /srv/cmx/astro/${w.domain}/releases entpacken`,
-          '„current“ ohne Unterbruch umschalten (Caddy liefert aus, Domains und HTTPS wie beim Anlegen auf dem Server)',
-          'Höchstens 5 Releases behalten (für das Zurücksetzen)',
-        ]
-      : [
-          `Abbild ${commit.slice(0, 8)} aus der Forgejo-Registry laden (podman pull, nur lesendes Token)`,
-          `Variablen und Geheimnisse als Datei (Rechte 600) schreiben, Dienst cmx-site-${instanceId.slice(0, 8)} per Quadlet (rootless Podman) auf 127.0.0.1:${w.port} neu starten`,
-          'Gesundheitsprüfung bis 60 s – sonst vorheriges Abbild wieder starten',
-          `Caddy-Site /etc/caddy/cmx/sites/${doms[0]}.caddy (reverse_proxy) für ${doms.join(', ')} schreiben, caddy reload mit Rücknahme`,
-        ];
+  const hash = sha(JSON.stringify(['site_deploy', instanceId, commit, w.server_id, w.access_fingerprint, doms, w.version]));
+  const steps = [
+    `Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden (nur lesendes Paket-Token)`,
+    `cmx-instance deploy astro ${w.domain}: Pfade prüfen, neues Release unter /srv/cmx/astro/${w.domain}/releases entpacken`,
+    '„current“ ohne Unterbruch umschalten (Caddy liefert aus, Domains und HTTPS wie beim Anlegen auf dem Server)',
+    'Höchstens 5 Releases behalten (für das Zurücksetzen)',
+  ];
   return {
     hash,
     serverId: w.server_id,
-    intent: { intentHash: hash.toString('hex'), effects: `Liefert „${w.name}“ (${SITE_TYPE_TEXT[w.site_type as SiteType]}) mit Commit ${commit.slice(0, 8)} auf ${w.server_name} aus.`, steps },
+    intent: { intentHash: hash.toString('hex'), effects: `Liefert „${w.name}“ mit Commit ${commit.slice(0, 8)} auf ${w.server_name} aus.`, steps },
   };
 }
 
@@ -233,7 +214,6 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       contactId: typeof raw.contactId === 'string' && raw.contactId ? raw.contactId : null,
       serverId: typeof raw.serverId === 'string' && raw.serverId ? raw.serverId : null,
       domain: normalizeDomain(String(raw.domain ?? '')),
-      siteType: raw.siteType as SiteType,
       instanceId: typeof raw.instanceId === 'string' && UUID_RE.test(raw.instanceId) ? raw.instanceId : null,
     };
     const errs = websiteCreateIssues(input);
@@ -258,7 +238,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
         contactId: input.contactId,
         notes: '',
         responsibleUserId: actor.user.id,
-        installPath: input.siteType === 'static' ? `/srv/cmx/astro/${input.domain}` : '',
+        installPath: `/srv/cmx/astro/${input.domain}`,
         url: `https://${input.domain}`,
         tags: [],
       };
@@ -277,16 +257,14 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
         )) as Instance;
       } else inst = (await saveRecordTx(tx, instances, { data }, actor)) as Instance;
       const secret = randomBytes(32).toString('hex');
-      await tx.query('INSERT INTO website (instance_id, site_type, repo_owner, repo_name, hook_secret, port) VALUES ($1, $2, $3, $4, $5, $6)', [
+      await tx.query('INSERT INTO website (instance_id, repo_owner, repo_name, hook_secret) VALUES ($1, $2, $3, $4)', [
         inst.id,
-        input.siteType,
         owner,
         repo,
         encField(req.keys.sharedKey(), 'website', 'hook_secret', inst.id, secret),
-        input.siteType === 'server' ? await nextPort(tx) : null,
       ]);
       await tx.query('INSERT INTO website_domain (instance_id, position, domain) VALUES ($1, 0, $2)', [inst.id, input.domain]);
-      await audit(tx, actor, 'instance', inst.id, 'create', `Website angelegt (${SITE_TYPE_TEXT[input.siteType]}, Repo ${owner}/${repo})`);
+      await audit(tx, actor, 'instance', inst.id, 'create', `Website angelegt (Repo ${owner}/${repo})`);
       return inst.id;
     });
     // Forgejo ausserhalb der Transaktion: ein Fehler lässt die Website bestehen („Repo erneut einrichten“)
@@ -314,16 +292,13 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
     requireAdmin(actor);
     if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
     const b = await req.body();
-    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet { domains, env, secrets, expectedVersion }.');
+    if (!isRecord(b)) throw new ApiError('validation', 'Erwartet { domains, expectedVersion }.');
     const input: WebsiteSettingsInput = {
       domains: Array.isArray(b.domains) ? b.domains.map((d) => normalizeDomain(String(d))) : [],
-      env: Array.isArray(b.env) ? b.env.filter(isRecord).map((x) => ({ name: String(x.name ?? '').trim(), value: String(x.value ?? '') })) : [],
-      secrets: Array.isArray(b.secrets) ? b.secrets.filter(isRecord).map((x) => ({ name: String(x.name ?? '').trim(), ...(typeof x.value === 'string' ? { value: x.value } : {}), ...(x.remove === true ? { remove: true } : {}) })) : [],
       expectedVersion: Number(b.expectedVersion),
     };
     const errs = websiteSettingsIssues(input);
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
-    if (input.secrets.some((s) => s.value !== undefined) && !req.keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
     return withTx(db, async (tx) => {
       const id = req.params.id!;
       const cur = (await tx.query('SELECT version FROM website WHERE instance_id = $1 FOR UPDATE', [id])).rows[0];
@@ -331,25 +306,11 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
       const taken = (await tx.query('SELECT domain FROM website_domain WHERE domain = ANY($1::text[]) AND instance_id <> $2', [input.domains, id])).rows.map((x) => x.domain as string);
       if (taken.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domains', message: `Schon bei einer anderen Website: ${taken.join(', ')}` }]);
-      const existingSecrets = new Set((await tx.query('SELECT name FROM website_secret WHERE instance_id = $1', [id])).rows.map((x) => x.name as string));
-      for (const s of input.secrets) if (s.value === undefined && !s.remove && !existingSecrets.has(s.name)) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'secrets', message: `Geheimnis ${s.name} braucht einen Wert.` }]);
       await tx.query('DELETE FROM website_domain WHERE instance_id = $1', [id]);
       for (const [n, d] of input.domains.entries()) await tx.query('INSERT INTO website_domain (instance_id, position, domain) VALUES ($1, $2, $3)', [id, n, d]);
       await tx.query('UPDATE instance SET domain = $2, url = $3, updated_at = now(), version = version + 1 WHERE id = $1', [id, input.domains[0], `https://${input.domains[0]}`]);
-      await tx.query('DELETE FROM website_env WHERE instance_id = $1', [id]);
-      for (const v of input.env) await tx.query('INSERT INTO website_env (instance_id, name, value) VALUES ($1, $2, $3)', [id, v.name, v.value]);
-      // Geheimnisse: nicht genannte bleiben, „remove“ entfernt, „value“ setzt
-      const keep = new Set(input.secrets.filter((s) => !s.remove).map((s) => s.name));
-      for (const name of existingSecrets) if (!keep.has(name) || input.secrets.some((s) => s.name === name && s.remove)) await tx.query('DELETE FROM website_secret WHERE instance_id = $1 AND name = $2', [id, name]);
-      for (const s of input.secrets)
-        if (s.value !== undefined && !s.remove)
-          await tx.query('INSERT INTO website_secret (instance_id, name, value) VALUES ($1, $2, $3) ON CONFLICT (instance_id, name) DO UPDATE SET value = $3, updated_at = now()', [
-            id,
-            s.name,
-            encField(req.keys.sharedKey(), 'website_secret', 'value', `${id}:${s.name}`, s.value),
-          ]);
       await tx.query('UPDATE website SET version = version + 1 WHERE instance_id = $1', [id]);
-      await audit(tx, actor, 'instance', id, 'update', `Website-Einstellungen gespeichert: ${input.domains.join(', ')}; ${input.env.length} Variablen, ${keep.size} Geheimnisse (Werte nicht protokolliert)`);
+      await audit(tx, actor, 'instance', id, 'update', `Website-Domains gespeichert: ${input.domains.join(', ')}`);
       return settingsOf(tx, id);
     });
   });

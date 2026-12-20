@@ -305,28 +305,6 @@ export function createHostAccess(ctx, binding, router) {
     ),
   );
 
-  router.post('/site/run', ctx.rbac.require('execute'), (req, res) =>
-    respond(
-      res,
-      connector(req, async (config) => {
-        const p = validateSite(req.body);
-        const host = await ownHost(p.host_id, config);
-        const key = 'site:' + p.host_id + ':' + p.site;
-        if (busy.has(key)) throw failure(409, 'site_busy');
-        busy.add(key);
-        try {
-          const { out } = await run(host, siteScript(p), p.fingerprint, 600_000);
-          await ctx.audit.record({ action: 'cmx_site_deploy', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ site: p.site, release: p.release, exit_code: out.code, timed_out: !!out.timedOut }), success: out.code === 0 });
-          // Ausgabe ohne Token (steht nie in der Ausgabe, zur Sicherheit trotzdem entfernt)
-          const scrub = (t) => String(t).split(p.token).join('***');
-          return { exit_code: out.code, timed_out: !!out.timedOut, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-16384) };
-        } finally {
-          busy.delete(key);
-        }
-      }),
-    ),
-  );
-
   router.post('/host/run', ctx.rbac.require('execute'), (req, res) =>
     respond(
       res,
@@ -517,120 +495,9 @@ export function hostScript(p) {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Modul „Websites“: Auslieferung einer Astro-Website über den CMX-Zugang (fester Ablauf, nur geprüfte Werte).
-// Layout auf dem Zielserver (deploy/host-security/setup-host.sh): /srv/cmx-sites/<domain>/releases/<commit> mit
-// Symlink „current“ (statisch), Quadlet-Dienst cmx-site-<id> unter rootless Podman (mit Server), Caddy-Site je Website
-// in /etc/caddy/cmx/sites/<domain>.caddy (im Caddyfile per „import /etc/caddy/cmx/sites/*.caddy“ eingebunden).
-const COMMIT = /^[a-f0-9]{40}$/;
-const SITE_ID = /^[a-f0-9]{8,32}$/;
+/** Paket-Token für die Forgejo-Registry (nur lesend) */
 const TOKEN = /^[A-Za-z0-9]{20,100}$/;
-const ARTIFACT_URL = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[a-f0-9]{40}\/site\.tar\.gz$/;
-const IMAGE_REF = /^[a-z0-9.-]+(:\d+)?\/[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}:[a-f0-9]{40}$/;
-const ENV_LINE = /^[A-Z][A-Z0-9_]{0,63}=[^\u0000-\u001f\u007f]{0,4000}$/;
 
-export function validateSite(p) {
-  const bad = (reason = 'invalid_site') => Object.assign(new Error(reason), { status: 422, reason });
-  const keys = ['installation', 'host_id', 'fingerprint', 'action', 'site', 'site_type', 'domains', 'release', 'artifact', 'token', 'port', 'env'];
-  if (!p || Object.keys(p).some((k) => !keys.includes(k))) throw bad();
-  if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || ''))) throw bad();
-  if (p.action !== 'site_deploy' || !SITE_ID.test(p.site || '') || !COMMIT.test(p.release || '') || !TOKEN.test(p.token || '')) throw bad();
-  if (!Array.isArray(p.domains) || !p.domains.length || p.domains.length > 10 || p.domains.some((d) => typeof d !== 'string' || !DOMAIN.test(d)) || new Set(p.domains).size !== p.domains.length) throw bad('invalid_domains');
-  if (p.site_type === 'static') {
-    if (!ARTIFACT_URL.test(p.artifact || '') || !p.artifact.includes('/' + p.release + '/') || p.port !== undefined || p.env !== undefined) throw bad('invalid_artifact');
-  } else if (p.site_type === 'server') {
-    if (!IMAGE_REF.test(p.artifact || '') || !p.artifact.endsWith(':' + p.release) || !Number.isSafeInteger(p.port) || p.port < 20000 || p.port > 29999) throw bad('invalid_artifact');
-    if (!Array.isArray(p.env) || p.env.length > 200 || p.env.some((x) => typeof x !== 'string' || !ENV_LINE.test(x))) throw bad('invalid_env');
-  } else throw bad();
-  return p;
-}
-
-/** Caddy-Site der Website: WAF/GeoBlocking-Snippet der Haupt-Domain, dann Dateien bzw. Weiterleitung an den Dienst */
-export function siteCaddy(p) {
-  const d = p.domains[0];
-  const body =
-    p.site_type === 'static'
-      ? ['\tencode zstd gzip', `\troot * /srv/cmx-sites/${d}/current`, '\ttry_files {path} {path}/ {path}.html', '\tfile_server']
-      : ['\tencode zstd gzip', `\treverse_proxy 127.0.0.1:${p.port}`];
-  return [`# cmx-site: ${d} (${p.site_type}, ${p.release})`, `${p.domains.join(', ')} {`, `\timport /etc/caddy/cmx/${d}.caddy`, ...body, '}', ''].join('\n');
-}
-
-/** fester Ablauf; Pfade für Tests über CMX_SITES_ROOT/CMX_CADDY_DIR/CMX_CADDYFILE überschreibbar */
-export function siteScript(p) {
-  const d = p.domains[0];
-  const name = `cmx-site-${p.site}`;
-  const site = Buffer.from(siteCaddy(p)).toString('base64');
-  const head = [
-    'set -u',
-    'umask 022',
-    'R="${CMX_SITES_ROOT:-/srv/cmx-sites}"; C="${CMX_CADDY_DIR:-/etc/caddy/cmx}"; CF="${CMX_CADDYFILE:-/etc/caddy/Caddyfile}"',
-    `d=${shQuote(d)}; rel=${shQuote(p.release)}`,
-    // nur lesendes Paket-Token: nie als Programmargument (curl-Konfigurationsdatei, podman --password-stdin)
-    `CMX_T=${shQuote(p.token)}`,
-    '[ -d "$C/sites" ] && [ -w "$C/sites" ] || { echo "CMX-Layout $C/sites fehlt oder ist nicht beschreibbar" >&2; exit 151; }',
-    'grep -qF "import /etc/caddy/cmx/sites/*.caddy" "$CF" 2>/dev/null || { echo "Im Caddyfile fehlt: import /etc/caddy/cmx/sites/*.caddy" >&2; exit 151; }',
-    'tmp=$(mktemp -d) || exit 152',
-    'trap \'rm -rf "$tmp"\' EXIT',
-    // WAF/GeoBlocking-Snippet der Domain: leer anlegen, falls noch keine Richtlinie angewendet wurde
-    '[ -f "$C/$d.caddy" ] || : > "$C/$d.caddy" || exit 151',
-  ];
-  // Caddy-Site schreiben und neu laden; bei Ablehnung vorherige Site wiederherstellen (danach: undo der Auslieferung)
-  const caddy = [
-    'sf="$C/sites/$d.caddy"',
-    'if [ -f "$sf" ]; then cp -p "$sf" "$tmp/site.prev"; fi',
-    `printf %s ${shQuote(site)} | base64 -d > "$tmp/site.new" && chmod 644 "$tmp/site.new" && mv "$tmp/site.new" "$sf" || exit 158`,
-    'site_restore() { if [ -f "$tmp/site.prev" ]; then mv "$tmp/site.prev" "$sf"; else rm -f "$sf"; fi; }',
-    'if ! caddy reload --config "$CF" --adapter caddyfile 2>&1; then site_restore; undo; echo "Caddy hat die Konfiguration abgelehnt – vorheriger Stand wiederhergestellt" >&2; exit 158; fi',
-  ];
-  if (p.site_type === 'static') {
-    return [
-      ...head,
-      '[ -d "$R" ] && [ -w "$R" ] || { echo "Website-Layout $R fehlt oder ist nicht beschreibbar" >&2; exit 150; }',
-      'base="$R/$d"; mkdir -p "$base/releases" || exit 150',
-      'if [ ! -d "$base/releases/$rel" ]; then',
-      '  (umask 077; printf \'header = "Authorization: token %s"\\n\' "$CMX_T" > "$tmp/curl.cfg") || exit 152',
-      `  curl -fsSL --proto =https --max-time 300 --config "$tmp/curl.cfg" -o "$tmp/site.tar.gz" ${shQuote(p.artifact)} || { echo "Build konnte nicht geladen werden" >&2; exit 152; }`,
-      '  rm -f "$tmp/curl.cfg"',
-      '  tar -tzf "$tmp/site.tar.gz" > "$tmp/list" || { echo "Build-Archiv ungültig" >&2; exit 153; }',
-      '  if grep -Eq \'(^/|(^|/)\\.\\.(/|$))\' "$tmp/list"; then echo "Build-Archiv enthält unzulässige Pfade" >&2; exit 153; fi',
-      '  mkdir "$tmp/x" && tar -xzf "$tmp/site.tar.gz" -C "$tmp/x" --no-same-owner --no-same-permissions || exit 153',
-      '  src="$tmp/x"; [ -d "$tmp/x/dist" ] && src="$tmp/x/dist"',
-      '  [ -f "$src/index.html" ] || { echo "Build ohne index.html" >&2; exit 154; }',
-      '  find "$src" -type l -exec rm -f {} + ; chmod -R a+rX,go-w "$src"',
-      '  mv "$src" "$base/releases/$rel.new" && mv "$base/releases/$rel.new" "$base/releases/$rel" || exit 152',
-      'fi',
-      'prev=$(readlink "$base/current" 2>/dev/null || true)',
-      'ln -sfn "releases/$rel" "$base/.current.new" && mv -T "$base/.current.new" "$base/current" || exit 155',
-      'undo() { if [ -n "$prev" ]; then ln -sfn "$prev" "$base/.current.new" && mv -T "$base/.current.new" "$base/current"; else rm -f "$base/current"; fi; }',
-      ...caddy,
-      // ältere Releases aufräumen: die 5 neuesten und das aktuelle bleiben
-      'cur=$(basename "$(readlink "$base/current")")',
-      'ls -1t "$base/releases" | grep -E \'^[a-f0-9]{40}$\' | tail -n +6 | while read -r x; do [ "$x" = "$cur" ] || rm -rf "$base/releases/$x"; done',
-      'printf \'CMX_SITE_LIVE:%s\\n\' "$rel"',
-    ].join('\n');
-  }
-  const envB64 = Buffer.from(p.env.join('\n') + '\n').toString('base64');
-  const registry = p.artifact.split('/')[0];
-  return [
-    ...head,
-    'command -v podman >/dev/null 2>&1 || { echo "Podman ist auf dem Server nicht installiert" >&2; exit 157; }',
-    'q="$HOME/.config/containers/systemd"; e="$HOME/.config/cmx-sites"; mkdir -p "$q" "$e" && chmod 700 "$e" || exit 150',
-    `n=${shQuote(name)}`,
-    `printf %s "$CMX_T" | podman login --authfile "$tmp/auth.json" --username cmx --password-stdin ${shQuote(registry)} >/dev/null || { echo "Anmeldung an der Registry fehlgeschlagen" >&2; exit 152; }`,
-    `podman pull --quiet --authfile "$tmp/auth.json" ${shQuote(p.artifact)} >/dev/null || { echo "Abbild konnte nicht geladen werden" >&2; exit 152; }`,
-    'rm -f "$tmp/auth.json"',
-    'for f in "$q/$n.container" "$e/$n.env"; do [ -f "$f" ] && cp -p "$f" "$f.cmx-prev"; done',
-    `(umask 077; printf %s ${shQuote(envB64)} | base64 -d > "$e/$n.env.new") && mv "$e/$n.env.new" "$e/$n.env" || exit 150`,
-    `printf '%s\\n' '[Unit]' ${shQuote(`Description=CMX One Website ${d}`)} '' '[Container]' ${shQuote(`Image=${p.artifact}`)} ${shQuote(`EnvironmentFile=%h/.config/cmx-sites/${name}.env`)} 'Environment=HOST=0.0.0.0 PORT=4321 NODE_ENV=production' ${shQuote(`PublishPort=127.0.0.1:${p.port}:4321`)} 'NoNewPrivileges=true' '' '[Service]' 'Restart=always' '' '[Install]' 'WantedBy=default.target' > "$q/$n.container.new" && mv "$q/$n.container.new" "$q/$n.container" || exit 150`,
-    'undo() { for f in "$q/$n.container" "$e/$n.env"; do if [ -f "$f.cmx-prev" ]; then mv "$f.cmx-prev" "$f"; else rm -f "$f"; fi; done; systemctl --user daemon-reload; systemctl --user restart "$n.service" 2>/dev/null || true; }',
-    'systemctl --user daemon-reload && systemctl --user restart "$n.service" || { undo; echo "Dienst liess sich nicht starten – vorheriger Stand wiederhergestellt" >&2; exit 156; }',
-    'ok=0; i=0; while [ $i -lt 60 ]; do if curl -fsS -o /dev/null --max-time 2 ' + `http://127.0.0.1:${p.port}/` + '; then ok=1; break; fi; i=$((i+1)); sleep 1; done',
-    '[ $ok = 1 ] || { undo; echo "Gesundheitsprüfung fehlgeschlagen – vorheriger Stand wiederhergestellt" >&2; exit 156; }',
-    ...caddy,
-    'rm -f "$q/$n.container.cmx-prev" "$e/$n.env.cmx-prev"',
-    'printf \'CMX_SITE_LIVE:%s\\n\' "$rel"',
-  ].join('\n');
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Hosting-Server vorbereiten (Entscheid 16.12.2026, Option A): Die Erstanmeldung mit Kennwort läuft hier im Plugin.

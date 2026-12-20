@@ -1,17 +1,15 @@
 # CMX One: bei jedem Push auf main bauen, Build in die Forgejo-Registry laden und CMX melden.
-# CMX setzt je Repo: Geheimnisse CMX_HOOK_SECRET, CMX_PACKAGE_TOKEN; Variablen CMX_HOOK_URL, CMX_SITE_TYPE.
-# CMX liefert danach selbst über den CMX-Zugang aus: statisch per cmx-instance auf den Hosting-Server, mit Server als Podman-Dienst.
+# CMX setzt je Repo: Geheimnisse CMX_HOOK_SECRET, CMX_PACKAGE_TOKEN; Variable CMX_HOOK_URL.
+# CMX liefert danach selbst über den CMX-Zugang aus: statisch per cmx-instance auf den Hosting-Server (immer statisch, 20.12.2026).
 name: cmx-deploy
 on:
   push:
     branches: [main]
   workflow_dispatch:
 env:
-  CMX_SITE_TYPE: ${{ vars.CMX_SITE_TYPE }}
   PKG_USER: cmx-admin
 jobs:
   static:
-    if: vars.CMX_SITE_TYPE == 'static'
     runs-on: docker
     container: node:22-bookworm
     steps:
@@ -24,32 +22,6 @@ jobs:
           tar --zstd -cf site.tar.zst -C dist .
           curl -fsS --user "$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}" --upload-file site.tar.zst \
             "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.zst"
-      - name: CMX melden
-        run: |
-          ts=$(date +%s)
-          sig=$(printf '%s' "${{ github.repository }}:${{ github.sha }}:$ts" | openssl dgst -sha256 -hmac "${{ secrets.CMX_HOOK_SECRET }}" -hex | sed 's/^.* //')
-          curl -fsS -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"${{ github.repository }}\",\"commit\":\"${{ github.sha }}\",\"ts\":$ts,\"sig\":\"$sig\"}" \
-            "${{ vars.CMX_HOOK_URL }}"
-
-  server:
-    if: vars.CMX_SITE_TYPE == 'server'
-    runs-on: docker
-    container:
-      image: quay.io/buildah/stable:latest
-    steps:
-      - name: Quellen holen
-        run: |
-          dnf install -y -q git openssl >/dev/null
-          git clone --depth 1 "https://$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}@${GITHUB_SERVER_URL#https://}/${{ github.repository }}.git" src
-          cd src && git fetch --depth 1 origin ${{ github.sha }} && git checkout -q ${{ github.sha }}
-      - name: Abbild bauen und hochladen
-        run: |
-          host="${GITHUB_SERVER_URL#https://}"
-          img="$host/${{ github.repository_owner }}/${{ github.event.repository.name }}:${{ github.sha }}"
-          cd src
-          buildah --storage-driver vfs bud --isolation chroot -t "$img" .
-          buildah --storage-driver vfs push --creds "$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}" "$img"
       - name: CMX melden
         run: |
           ts=$(date +%s)

@@ -96,22 +96,23 @@ const hook = async (s: TestServer, repo: string, commit: string, secret: string,
 describe('Modul „Websites“', () => {
   it('Anlegen: Instanz, Repo aus der Vorlage in cmx-websites, CI-Geheimnis und -Variablen; Domain eindeutig', async () => {
     const { api, server, fg } = await setup();
-    const w = await api.websites.create({ name: 'Bäckerei Müller', contactId: null, serverId: server.id, domain: 'https://www.baeckerei.ch/', siteType: 'static' }, 'key-00000001');
-    expect(w).toMatchObject({ name: 'Bäckerei Müller', siteType: 'static', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'www.baeckerei.ch', defaultBranch: 'main' } });
+    const w = await api.websites.create({ name: 'Bäckerei Müller', contactId: null, serverId: server.id, domain: 'https://www.baeckerei.ch/' }, 'key-00000001');
+    expect(w).toMatchObject({ name: 'Bäckerei Müller', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'www.baeckerei.ch', defaultBranch: 'main' } });
     expect(fg.repos.has('cmx-websites/www.baeckerei.ch')).toBe(true);
     expect(fg.secrets.get('cmx-websites/www.baeckerei.ch:CMX_HOOK_SECRET')).toMatch(/^[a-f0-9]{64}$/);
     expect(fg.secrets.get('cmx-websites/www.baeckerei.ch:CMX_PACKAGE_TOKEN')).toBe('P'.repeat(40));
     expect(fg.vars.get('cmx-websites/www.baeckerei.ch:CMX_HOOK_URL')).toMatch(/\/api\/v1\/websites\/hooks\/build$/);
+    // immer statisch (20.12.2026): Variable bleibt für ältere Stände der Vorlage
+    expect(fg.vars.get('cmx-websites/www.baeckerei.ch:CMX_SITE_TYPE')).toBe('static');
+    expect(w).not.toHaveProperty('siteType');
     const inst = await api.instances.get(w.instanceId);
     expect(inst).toMatchObject({ application: 'Astro', domain: 'www.baeckerei.ch', url: 'https://www.baeckerei.ch' });
-    await expect(api.websites.create({ name: 'Andere', contactId: null, serverId: server.id, domain: 'www.baeckerei.ch', siteType: 'static' }, 'key-00000002')).rejects.toMatchObject({ code: 'validation' });
-    // Website mit Server bekommt einen eigenen Port
-    const n = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000003');
-    expect(n.port).toBe(20000);
+    await expect(api.websites.create({ name: 'Andere', contactId: null, serverId: server.id, domain: 'www.baeckerei.ch' }, 'key-00000002')).rejects.toMatchObject({ code: 'validation' });
+    await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch' }, 'key-00000003');
     expect((await api.websites.list()).map((x) => x.name)).toEqual(['Bäckerei Müller', 'Shop']);
     // mit Kunde: trotzdem in der Organisation cmx-websites (nur dort läuft der Runner), Repo heisst wie die Domain
     const kunde = (await api.contacts.list({ page: 1, pageSize: 1, filters: {} } as never)).items[0]!;
-    const wk = await api.websites.create({ name: 'Blog', contactId: kunde.id, serverId: server.id, domain: 'blog.example.ch', siteType: 'static' }, 'key-00000009');
+    const wk = await api.websites.create({ name: 'Blog', contactId: kunde.id, serverId: server.id, domain: 'blog.example.ch' }, 'key-00000009');
     expect(wk.repo?.owner).toBe('cmx-websites');
     expect(wk.repo?.name).toBe('blog.example.ch');
     expect(fg.orgs.has('cmx-websites')).toBe(true);
@@ -122,16 +123,16 @@ describe('Modul „Websites“', () => {
     const { api, server } = await setup();
     const inst = await api.instances.save({ data: { name: 'Später', status: 'unknown', serverId: server.id, domain: 'spaeter.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: 'bleibt', responsibleUserId: null, installPath: '', url: '', tags: [] } });
     await expect(api.websites.get(inst.id)).rejects.toMatchObject({ code: 'not_found' });
-    const w = await api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: inst.domain, siteType: 'static', instanceId: inst.id }, 'key-00000021');
+    const w = await api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: inst.domain, instanceId: inst.id }, 'key-00000021');
     expect(w.instanceId).toBe(inst.id);
     expect(await api.instances.get(inst.id)).toMatchObject({ notes: 'bleibt', url: 'https://spaeter.example.ch', installPath: '/srv/cmx/astro/spaeter.example.ch' });
-    await expect(api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: 'anders.example.ch', siteType: 'static', instanceId: inst.id }, 'key-00000022')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: 'anders.example.ch', instanceId: inst.id }, 'key-00000022')).rejects.toMatchObject({ code: 'validation' });
   });
 
   it('Forgejo-Fehler: Website bleibt, Repo-Fehler sichtbar, „Repo erneut einrichten“', async () => {
     const fg = fakeForgejo({ failGenerate: true });
     const { api, server } = await setup(fg);
-    const w = await api.websites.create({ name: 'Kaputt', contactId: null, serverId: server.id, domain: 'kaputt.example.ch', siteType: 'static' }, 'key-00000004');
+    const w = await api.websites.create({ name: 'Kaputt', contactId: null, serverId: server.id, domain: 'kaputt.example.ch' }, 'key-00000004');
     expect(w.repo).toBeNull();
     expect(w.repoError).toContain('500');
     fakeForgejo();
@@ -140,32 +141,20 @@ describe('Modul „Websites“', () => {
     expect(ok.repo?.name).toBe('kaputt.example.ch');
   });
 
-  it('Einstellungen: Domains, Variablen, Geheimnisse verschlüsselt und nie zurückgegeben; Version', async () => {
-    const { s, api, server } = await setup();
-    const w = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000005');
+  it('Einstellungen: Domains und Version', async () => {
+    const { api, server } = await setup();
+    const w = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch' }, 'key-00000005');
     const s0 = await api.websites.settings(w.instanceId);
-    await expect(api.websites.saveSettings(w.instanceId, { domains: ['shop.example.ch'], env: [{ name: 'PORT', value: '1' }], secrets: [], expectedVersion: s0.version })).rejects.toMatchObject({ code: 'validation' });
-    const s1 = await api.websites.saveSettings(w.instanceId, {
-      domains: ['shop.example.ch', 'www.shop.example.ch'],
-      env: [{ name: 'SHOP_CURRENCY', value: 'CHF' }],
-      secrets: [{ name: 'PAYREXX_SECRET', value: 'ganz-geheim-123' }],
-      expectedVersion: s0.version,
-    });
-    expect(s1).toMatchObject({ domains: ['shop.example.ch', 'www.shop.example.ch'], env: [{ name: 'SHOP_CURRENCY', value: 'CHF' }], secrets: [{ name: 'PAYREXX_SECRET' }] });
-    expect(JSON.stringify(s1)).not.toContain('ganz-geheim');
-    const raw = (await s.db.query('SELECT value FROM website_secret')).rows[0].value as Buffer;
-    expect(raw.toString('utf8')).not.toContain('ganz-geheim');
-    await expect(api.websites.saveSettings(w.instanceId, { ...s1, secrets: [], expectedVersion: s0.version })).rejects.toMatchObject({ code: 'conflict' });
-    // ohne Wert bleibt das Geheimnis, „remove“ entfernt es
-    const s2 = await api.websites.saveSettings(w.instanceId, { domains: s1.domains, env: s1.env, secrets: [{ name: 'PAYREXX_SECRET' }], expectedVersion: s1.version });
-    expect(s2.secrets.map((x) => x.name)).toEqual(['PAYREXX_SECRET']);
-    const s3 = await api.websites.saveSettings(w.instanceId, { domains: s1.domains, env: s1.env, secrets: [{ name: 'PAYREXX_SECRET', remove: true }], expectedVersion: s2.version });
-    expect(s3.secrets).toEqual([]);
+    expect(s0).toEqual({ domains: ['shop.example.ch'], version: s0.version });
+    await expect(api.websites.saveSettings(w.instanceId, { domains: ['shop.example.ch', 'x'], expectedVersion: s0.version })).rejects.toMatchObject({ code: 'validation' });
+    const s1 = await api.websites.saveSettings(w.instanceId, { domains: ['shop.example.ch', 'www.shop.example.ch'], expectedVersion: s0.version });
+    expect(s1).toEqual({ domains: ['shop.example.ch', 'www.shop.example.ch'], version: s0.version + 1 });
+    await expect(api.websites.saveSettings(w.instanceId, { ...s1, expectedVersion: s0.version })).rejects.toMatchObject({ code: 'conflict' });
   });
 
   it('Build-Meldung: nur mit gültiger Signatur und frischer Zeit; plant die Auslieferung; Auslieferung über das Plugin; Zurücksetzen', async () => {
-    const { s, api, server, f, fg, ring } = await setup();
-    const w = await api.websites.create({ name: 'Atelier', contactId: null, serverId: server.id, domain: 'atelier.example.ch', siteType: 'static' }, 'key-00000006');
+    const { s, api, server, f, fg } = await setup();
+    const w = await api.websites.create({ name: 'Atelier', contactId: null, serverId: server.id, domain: 'atelier.example.ch' }, 'key-00000006');
     const repo = 'cmx-websites/atelier.example.ch';
     const secret = fg.secrets.get(`${repo}:CMX_HOOK_SECRET`)!;
     expect((await hook(s, repo, C1, 'x'.repeat(64))).status).toBe(401);
@@ -176,7 +165,7 @@ describe('Modul „Websites“', () => {
     expect((await hook(s, repo, C1, secret)).body).toEqual({ state: 'known' });
 
     // Statisch nur auf einen vorbereiteten Hosting-Server (Entscheid 20.12.2026)
-    expect(await websiteDeployTick(s.db, s.config, ring)).toBe(true);
+    expect(await websiteDeployTick(s.db, s.config)).toBe(true);
     let first = (await api.websites.deploys(w.instanceId))[0]!;
     expect(first).toMatchObject({ state: 'failed' });
     expect(first.error).toContain('Server vorbereiten');
@@ -195,13 +184,13 @@ describe('Modul „Websites“', () => {
       return { stdout: '', stderr: 'unerwartet', code: 99 };
     };
     await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state) VALUES (gen_random_uuid(), $1, $2, 'build', 'queued')", [w.instanceId, C1]);
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     first = (await api.websites.deploys(w.instanceId))[0]!;
     expect(first.error).toContain('Auf Server anlegen');
 
     created = true;
     await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state) VALUES (gen_random_uuid(), $1, $2, 'build', 'queued')", [w.instanceId, C1]);
-    expect(await websiteDeployTick(s.db, s.config, ring)).toBe(true);
+    expect(await websiteDeployTick(s.db, s.config)).toBe(true);
     const cmd = commands.find((x) => x.includes('CMX_JOB_STARTED'))!;
     expect(cmd).toContain(`${FORGEJO.url}/api/packages/cmx-websites/generic/atelier.example.ch/${C1}/site.tar.zst`);
     expect(cmd).toContain('curl -fsSL --proto =https');
@@ -217,7 +206,7 @@ describe('Modul „Websites“', () => {
 
     // zweiter Build, dann zurücksetzen auf C1 (nur nach Freigabe mit passender Vorschau)
     await hook(s, repo, C2, secret);
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     expect((await api.websites.get(w.instanceId)).liveCommit).toBe(C2);
     await expect(api.websites.previewDeploy(w.instanceId, 'c'.repeat(40))).rejects.toMatchObject({ code: 'validation' });
     const pv = await api.websites.previewDeploy(w.instanceId, C1);
@@ -226,36 +215,14 @@ describe('Modul „Websites“', () => {
     const d = await api.websites.deploy(w.instanceId, C1, pv.intentHash, 'key-00000008');
     expect(d).toMatchObject({ trigger: 'rollback', state: 'queued' });
     expect((await api.websites.deploy(w.instanceId, C1, pv.intentHash, 'key-00000008')).id).toBe(d.id);
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     live = await api.websites.get(w.instanceId);
     expect(live).toMatchObject({ liveCommit: C1, lastDeploy: { state: 'succeeded', trigger: 'rollback' } });
     expect((await api.websites.deploys(w.instanceId)).map((x) => x.trigger)).toEqual(['rollback', 'build', 'build', 'build', 'build']);
   });
 
-  it('Auslieferung mit Server: Variablen und Geheimnisse nur an das Plugin, Fehlercodes verständlich', async () => {
-    const { s, api, server, f, fg, ring } = await setup();
-    const w = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000009');
-    const st = await api.websites.settings(w.instanceId);
-    await api.websites.saveSettings(w.instanceId, { domains: st.domains, env: [{ name: 'SHOP_CURRENCY', value: 'CHF' }], secrets: [{ name: 'PAYREXX_SECRET', value: 'ganz-geheim-123' }], expectedVersion: st.version });
-    const secret = fg.secrets.get('cmx-websites/shop.example.ch:CMX_HOOK_SECRET')!;
-    await hook(s, 'cmx-websites/shop.example.ch', C1, secret);
-    const commands: string[] = [];
-    f.execHandler.fn = (cmd) => (commands.push(cmd), { stdout: 'Gesundheitsprüfung fehlgeschlagen', code: 156 });
-    await websiteDeployTick(s.db, s.config, ring);
-    const cmd = commands.at(-1)!;
-    expect(cmd).toContain(`git.example.ch/cmx-websites/shop.example.ch:${C1}`);
-    expect(cmd).toContain('PublishPort=127.0.0.1:20000:4321');
-    expect(cmd).toContain('--password-stdin');
-    const envB64 = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > "\$e\/\$n\.env\.new"/.exec(cmd)?.[1];
-    expect(Buffer.from(envB64!, 'base64').toString()).toBe('SHOP_CURRENCY=CHF\nPAYREXX_SECRET=ganz-geheim-123\n');
-    const d = (await api.websites.deploys(w.instanceId))[0]!;
-    expect(d).toMatchObject({ state: 'failed', exitCode: 156 });
-    expect(d.error).toContain('Gesundheitsprüfung');
-    expect((await api.instances.get(w.instanceId)).status).toBe('error');
-  });
-
   it('KI-Zugang (MCP): Website anlegen, Vorschau, Auslieferung nur mit Recht „deploy“ und Intent-Hash', async () => {
-    const { s, c, server, f, fg, ring } = await setup();
+    const { s, c, server, f, fg } = await setup();
     s.config.mcpExternal = true;
     const key = async (scope: string) => ((await (await c.req('POST', '/api/v1/me/api-keys', { label: scope, scope, expiresInDays: null })).json()) as { token: string }).token;
     const mcp = async (token: string, name: string, args: Record<string, unknown>) => {
@@ -265,7 +232,7 @@ describe('Modul „Websites“', () => {
     };
     const write = await key('write');
     const deploy = await key('deploy');
-    const w = await mcp(write, 'create_website', { name: 'Galerie', domain: 'galerie.example.ch', siteType: 'static', serverId: server.id });
+    const w = await mcp(write, 'create_website', { name: 'Galerie', domain: 'galerie.example.ch', serverId: server.id });
     expect(w.isError).toBe(false);
     expect(w.data).toMatchObject({ name: 'Galerie', serverName: 'Web 1', repo: { owner: 'cmx-websites', name: 'galerie.example.ch' } });
     expect((await mcp(write, 'list_websites', {})).data.map((x: { name: string }) => x.name)).toContain('Galerie');
@@ -273,16 +240,16 @@ describe('Modul „Websites“', () => {
     await hostingReady(s, server.id);
     f.execHandler.fn = hostingDeployOk;
     await hook(s, 'cmx-websites/galerie.example.ch', C1, secret);
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     await hook(s, 'cmx-websites/galerie.example.ch', C2, secret);
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     const pv = await mcp(write, 'preview_website_deploy', { id: w.data.instanceId, commit: C1 });
     expect(pv.data.intentHash).toMatch(/^[a-f0-9]{64}$/);
     expect((await mcp(write, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: pv.data.intentHash })).text).toContain('nur das Recht');
     expect((await mcp(deploy, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: 'f'.repeat(64) })).isError).toBe(true);
     const d = await mcp(deploy, 'deploy_website', { id: w.data.instanceId, commit: C1, intentHash: pv.data.intentHash });
     expect(d.data).toMatchObject({ trigger: 'rollback', state: 'queued' });
-    await websiteDeployTick(s.db, s.config, ring);
+    await websiteDeployTick(s.db, s.config);
     expect((await mcp(write, 'get_website', { id: w.data.instanceId })).data.website.liveCommit).toBe(C1);
   });
 });

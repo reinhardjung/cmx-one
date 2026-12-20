@@ -3,7 +3,7 @@ import { BACKEND, boot, selectOption, waitList } from './helpers';
 
 /**
  * Websites (Entscheid 14.12.2026, DESIGN-DECISIONS Nr. 25): Websites sind Instanzen vom Typ „Astro“ – kein eigener Menüpunkt.
- * Neue Website = Instanz mit Typ „Astro“ und Art; beim Speichern entsteht das Repo. Repo, Auslieferungen und Einstellungen im Instanz-Editor.
+ * Neue Website = Instanz mit Typ „Astro“ (immer statisch, 20.12.2026); beim Speichern entsteht das Repo. Repo, Auslieferungen und Einstellungen im Instanz-Editor.
  */
 test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellungen', async ({ page }) => {
   test.slow();
@@ -12,10 +12,11 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   await waitList(page);
   await expect(page.getByTestId('websites-home')).toHaveCount(0);
   if (!BACKEND) await expect(page.getByText('Bergwerk Shop', { exact: true }).first()).toBeVisible();
-  // neue Website: Instanz anlegen, Typ „Astro“, Art wählen
+  // neue Website: Instanz anlegen, Typ „Astro“ – keine Auswahl der Art mehr
   await page.goto('/#/instances/new?module=shop');
   await selectOption(page, 'field-application', 'Astro');
-  await expect(page.getByTestId('website-new-type')).toBeVisible();
+  await expect(page.getByText('Die Website wird statisch gebaut')).toBeVisible();
+  await expect(page.getByTestId('website-new-type')).toHaveCount(0);
   // ohne Name: nichts gespeichert, konkrete Gründe statt „Bitte Eingaben prüfen“ (17.12.2026)
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Name angeben').last()).toBeVisible();
@@ -41,14 +42,13 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   }
   await expect(page.getByTestId('website-repo')).toContainText('cmx-websites/test.example.ch');
   await expect(page.getByTestId('website-edit-content')).toBeVisible();
-  // Einstellungen: Geheimnis wird nie angezeigt
+  // Einstellungen: nur Domains (Variablen und Geheimnisse gestrichen, 20.12.2026)
   const set = page.getByTestId('website-settings');
-  await set.getByTestId('website-secret-add').click();
-  await set.getByPlaceholder('NAME').last().fill('PAYREXX_SECRET');
-  await set.getByTestId('website-secret-value').last().fill('ganz-geheim');
+  await expect(set.getByTestId('website-secret-add')).toHaveCount(0);
+  await set.getByTestId('website-domain-add').click();
+  await set.getByTestId('website-domain').last().fill('www.test.example.ch');
   await set.getByTestId('website-settings-save').click();
   await expect(page.getByText('Einstellungen gespeichert').last()).toBeVisible();
-  await expect(set.getByTestId('website-secret-value').last()).toHaveValue('');
   // bestehende Website: Auslieferung braucht den CMX-Zugang, dann Freigabe
   await page.goto('/#/instances?module=shop');
   await waitList(page);

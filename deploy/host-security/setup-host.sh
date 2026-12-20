@@ -12,10 +12,9 @@ id "$user" >/dev/null 2>&1 || { echo "Benutzer $user fehlt" >&2; exit 1; }
 group=caddy
 getent group "$group" >/dev/null 2>&1 || group="$(id -gn "$user")"
 
-# Layout: Snippets je Domain und Websites (Modul „Websites“) schreibt der SSH-Benutzer; Caddy liest sie
-install -d -m 2775 -o "$user" -g "$group" /etc/caddy/cmx /etc/caddy/cmx/geoip /etc/caddy/cmx/sites /srv/cmx-sites
-# Websites mit Server laufen als rootless Podman-Dienste des SSH-Benutzers (Quadlet) – auch ohne Anmeldung
-command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$user" || true
+# Layout: Snippets je Domain schreibt der SSH-Benutzer; Caddy liest sie. Astro-Websites laufen über die Hosting-Server
+# (cmx-host-bootstrap.sh, cmx-instance), nicht über dieses Layout (Entscheid 20.12.2026: Astro immer statisch).
+install -d -m 2775 -o "$user" -g "$group" /etc/caddy/cmx /etc/caddy/cmx/geoip
 install -d -m 2770 -o caddy -g "$group" /var/log/caddy 2>/dev/null || install -d -m 2770 /var/log/caddy
 getent group caddy >/dev/null 2>&1 && usermod -a -G caddy "$user"
 
@@ -64,4 +63,4 @@ if [ "${2:-}" = "--docker" ]; then
   usermod -a -G docker "$user"
   echo "WARNUNG: $user ist jetzt in der Gruppe docker (faktisch root) – nur für die Host-Reparatur."
 fi
-echo "Fertig. Im Caddyfile „import /etc/caddy/cmx/sites/*.caddy“ ergänzen (Websites); in jeder übrigen Site „import /etc/caddy/cmx/<domain>.caddy“ (siehe README.md)."
+echo "Fertig. In jeder Site „import /etc/caddy/cmx/<domain>.caddy“ ergänzen (siehe README.md)."

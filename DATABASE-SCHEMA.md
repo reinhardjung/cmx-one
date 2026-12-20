@@ -6,7 +6,7 @@
 
 Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in historischen Migrationsdateien gefunden; diese sind keine geprüfte vollständige aktuelle Schemaaufnahme und werden nicht blind in das neue Modell übernommen.
 
-**Modul „Websites“ (Migration 0068):** `website` (1:1 zu `instance`, Art, Repo, verschlüsseltes CI-Geheimnis, Port), `website_domain`, `website_env`, `website_secret` (Werte verschlüsselt), `website_build`, `website_deploy` (höchstens eine aktive Auslieferung je Website). Migration 0067 entfernte die WordPress- und Wordfence-Tabellen und benannte `wp_security_policy`/`wp_waf_exclusion` in `instance_security_policy`/`instance_waf_exclusion` um.
+**Modul „Websites“ (Migration 0068):** `website` (1:1 zu `instance`, Repo, verschlüsseltes CI-Geheimnis), `website_domain`, `website_build`, `website_deploy` (höchstens eine aktive Auslieferung je Website). Migration 0114 entfernte die Art „mit Server“ (`site_type`, `port`, `website_env`, `website_secret`; Astro immer statisch, 20.12.2026). Migration 0067 entfernte die WordPress- und Wordfence-Tabellen und benannte `wp_security_policy`/`wp_waf_exclusion` in `instance_security_policy`/`instance_waf_exclusion` um.
 
 **Temp-Domain und Live (Migration 0102, 20.12.2026):** `instance_stage` (1:1 zu `instance`): Temp-Domain der Stage (eindeutig) und `live_at` (erstes „Auf Live übernehmen“). `hosting_run.kind` kennt zusätzlich `promote`.
 

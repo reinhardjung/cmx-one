@@ -17,10 +17,10 @@ describe('Modul „Websites“ – Mock', () => {
     expect(list.length).toBe(6);
     expect(list.every((w) => w.builds.length === 2 && w.repo)).toBe(true);
     const servers = (await api.servers.list({ page: 1, pageSize: 50 })).items;
-    const w = await api.websites.create({ name: 'Neue Seite', contactId: null, serverId: servers[0]!.id, domain: 'neu.example.ch', siteType: 'server' }, 'key-00000001');
-    expect(w).toMatchObject({ name: 'Neue Seite', domains: ['neu.example.ch'], port: 20000, builds: [], liveCommit: null });
+    const w = await api.websites.create({ name: 'Neue Seite', contactId: null, serverId: servers[0]!.id, domain: 'neu.example.ch' }, 'key-00000001');
+    expect(w).toMatchObject({ name: 'Neue Seite', domains: ['neu.example.ch'], builds: [], liveCommit: null });
     expect((await api.instances.get(w.instanceId)).application).toBe('Astro');
-    await expect(api.websites.create({ name: 'Doppelt', contactId: null, serverId: null, domain: 'neu.example.ch', siteType: 'static' }, 'key-00000002')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.websites.create({ name: 'Doppelt', contactId: null, serverId: null, domain: 'neu.example.ch' }, 'key-00000002')).rejects.toMatchObject({ code: 'validation' });
 
     const site = list.find((x) => x.serverId)!;
     const newest = site.builds[0]!.commit;
@@ -34,8 +34,7 @@ describe('Modul „Websites“ – Mock', () => {
     expect(after).toMatchObject({ liveCommit: newest, lastDeploy: { state: 'succeeded' } });
 
     const st = await api.websites.settings(site.instanceId);
-    const saved = await api.websites.saveSettings(site.instanceId, { domains: [...st.domains, 'www.zusatz.example.ch'], env: [{ name: 'A', value: '1' }], secrets: [{ name: 'GEHEIM', value: 'x' }], expectedVersion: st.version });
-    expect(saved.secrets).toEqual([{ name: 'GEHEIM', updatedAt: expect.any(String) }]);
-    expect(JSON.stringify(saved)).not.toContain('"value":"x"');
+    const saved = await api.websites.saveSettings(site.instanceId, { domains: [...st.domains, 'www.zusatz.example.ch'], expectedVersion: st.version });
+    expect(saved).toEqual({ domains: [...st.domains, 'www.zusatz.example.ch'], version: st.version + 1 });
   });
 });

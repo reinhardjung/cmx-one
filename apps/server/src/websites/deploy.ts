@@ -1,20 +1,18 @@
 /**
  * Modul „Websites“: Auslieferungen über den CMX-Zugang (Termix-Plugin). Höchstens eine je Website; Lease abgelaufen =
  * „Ergebnis unklar“.
- * - Statisch (Entscheid 20.12.2026): auf den vorbereiteten Hosting-Server über `cmx-instance deploy astro` (Auftrag
- *   `deploy` des Plugins, Artefakt `site.tar.zst` aus der Forgejo-Registry, nur lesendes Token). Die Instanz muss dort
- *   angelegt sein („Auf Server anlegen“), sonst lehnt cmx-instance ab.
- * - Mit Server: weiterhin Ablauf `site_deploy` (rootless Podman). Geheimnisse werden nur hier entschlüsselt und nur an
- *   das Plugin übergeben (nie gespeichert, nie in der Ausgabe).
+ * Astro-Websites sind immer statisch (Entscheid 20.12.2026, „mit Server“ gestrichen): auf den vorbereiteten
+ * Hosting-Server über `cmx-instance deploy astro` (Auftrag `deploy` des Plugins, Artefakt `site.tar.zst` aus der
+ * Forgejo-Registry, nur lesendes Token). Die Instanz muss dort angelegt sein („Auf Server anlegen“), sonst lehnt
+ * cmx-instance ab.
  */
 import { randomUUID } from 'node:crypto';
 import type { ServerConfig } from '../config';
-import { decField, type KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { parseLines } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
 import { withTermix, type TermixConfig } from '../termix/client';
-import { serverImageRef, staticArtifactUrl } from './forgejo';
+import { staticArtifactUrl } from './forgejo';
 
 const PLUGIN = '/plugin-api/cmx-one';
 const LEASE_SECONDS = 720;
@@ -28,19 +26,8 @@ const REASON: Record<string, string> = {
   host_key_unconfirmed: 'Der Host-Schlüssel ist nicht bestätigt. Bitte „Zugang prüfen“ am Server ausführen.',
   timeout: 'Zeitüberschreitung auf dem Server.',
   unreachable: 'Server nicht erreichbar.',
-  site_busy: 'Für diese Website läuft auf dem Server bereits eine Auslieferung.',
 };
-export const SITE_EXIT_TEXT: Record<number, string> = {
-  150: 'Website-Layout (/srv/cmx-sites bzw. Podman-Verzeichnisse) fehlt oder ist nicht beschreibbar – deploy/host-security/setup-host.sh ausführen.',
-  151: 'CMX-Layout /etc/caddy/cmx/sites fehlt oder ist im Caddyfile nicht eingebunden (import /etc/caddy/cmx/sites/*.caddy).',
-  152: 'Build konnte nicht aus der Forgejo-Registry geladen werden (Token, Netz oder Build fehlt).',
-  153: 'Build-Archiv ungültig oder mit unzulässigen Pfaden – nichts geändert.',
-  154: 'Build enthält keine index.html – nichts geändert.',
-  155: 'Release konnte nicht umgeschaltet werden.',
-  156: 'Der Dienst startete nicht oder bestand die Gesundheitsprüfung nicht – vorheriger Stand wieder aktiv.',
-  157: 'Podman ist auf dem Server nicht installiert.',
-  158: 'Caddy hat die Konfiguration abgelehnt – vorheriger Stand wieder aktiv.',
-};
+const PULL_FAILED = 'Build konnte nicht aus der Forgejo-Registry geladen werden (Token, Netz oder Build fehlt).';
 
 async function finish(q: Queryable, id: string, state: string, x: { exitCode?: number | null; output?: string; error?: string | null } = {}) {
   await q.query("UPDATE website_deploy SET state = $2, exit_code = $3, output = $4, error = $5, finished_at = now(), lease_until = NULL WHERE id = $1 AND state = 'running'", [
@@ -79,7 +66,7 @@ async function hostingDeploy(cfg: TermixConfig, hostId: number, fingerprint: str
   return { code: null, result: null, text, timedOut: true };
 }
 
-export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyRing, log: (m: string) => void = () => undefined): Promise<boolean> {
+export async function websiteDeployTick(db: Db, config: ServerConfig, log: (m: string) => void = () => undefined): Promise<boolean> {
   await db.query("UPDATE website_deploy SET state = 'unknown_result', error = 'Der Worker hat das Ergebnis nicht bestätigt.', finished_at = now(), lease_until = NULL WHERE state = 'running' AND lease_until < now()");
   const job = (
     await db.query(
@@ -129,79 +116,37 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyR
   };
   const hostOf = () => syncServer(db, cfg, { id: w.sid, name: w.server_name, hostname: w.hostname, ip_address: w.ip_address, ssh_port: w.ssh_port, ssh_user: w.ssh_user });
 
-  // Statisch: Hosting-Server mit cmx-instance (Entscheid 20.12.2026)
-  if (w.site_type === 'static') {
-    const ready = (
-      await db.query("SELECT 1 FROM server_hosting h JOIN server_capability c ON c.server_id = h.server_id AND c.capability = 'astro' WHERE h.server_id = $1 AND h.state = 'ready'", [w.sid])
-    ).rows.length;
-    if (!ready) return fail('Der Server ist nicht als Hosting-Server für Astro vorbereitet (Server → Karte „Hosting“ → „Server vorbereiten“).');
-    let h: Awaited<ReturnType<typeof hostingDeploy>>;
-    try {
-      h = await hostingDeploy(cfg, await hostOf(), w.access_fingerprint ?? null, { action: 'deploy', domain: w.instance_domain, artifact: staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit), token: fg.deployToken });
-    } catch (e) {
-      return failPlugin(e);
-    }
-    if (h.timedOut) {
-      await finish(db, job.id, 'unknown_result', { output: h.text, error: 'Zeitüberschreitung – Zustand auf dem Server prüfen.' });
-      return true;
-    }
-    if (h.code !== 0 || h.result?.ok !== true) {
-      const err = typeof h.result?.error === 'string' ? h.result.error : '';
-      const text = /zuerst create/.test(err)
-        ? 'Die Website ist auf dem Server noch nicht angelegt (Instanz → Karte „Auf dem Server“ → „Auf Server anlegen“).'
-        : err || (h.code === 152 ? SITE_EXIT_TEXT[152]! : `Fehlgeschlagen (Code ${h.code ?? 'unbekannt'}).`);
-      return fail(text, h.code, h.text);
-    }
-    return succeed(h.text);
-  }
-
-  // Mit Server: rootless Podman über den Ablauf site_deploy
-  let env: string[];
+  // Hosting-Server mit cmx-instance (Entscheid 20.12.2026)
+  const ready = (
+    await db.query("SELECT 1 FROM server_hosting h JOIN server_capability c ON c.server_id = h.server_id AND c.capability = 'astro' WHERE h.server_id = $1 AND h.state = 'ready'", [w.sid])
+  ).rows.length;
+  if (!ready) return fail('Der Server ist nicht als Hosting-Server für Astro vorbereitet (Server → Karte „Hosting“ → „Server vorbereiten“).');
+  let h: Awaited<ReturnType<typeof hostingDeploy>>;
   try {
-    const vars = (await db.query('SELECT name, value FROM website_env WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map((r) => `${r.name}=${r.value}`);
-    const secrets = (await db.query('SELECT name, value FROM website_secret WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map(
-      (r) => `${r.name}=${decField(ring.sharedKey(), 'website_secret', 'value', `${job.instance_id}:${r.name}`, r.value)}`,
-    );
-    env = [...vars, ...secrets];
-  } catch (e) {
-    return fail(`Geheimnisse nicht lesbar: ${(e as Error).message}`);
-  }
-  const params: Record<string, unknown> = {
-    action: 'site_deploy',
-    site: String(job.instance_id).replace(/-/g, '').slice(0, 12),
-    site_type: w.site_type,
-    domains,
-    release: job.commit,
-    token: fg.deployToken,
-    artifact: serverImageRef(fg, w.repo_owner, w.repo_name, job.commit),
-    port: w.port,
-    env,
-  };
-  let r: { exit_code: number | null; timed_out: boolean; stdout: string; stderr: string };
-  try {
-    const hostId = await hostOf();
-    r = await withTermix(cfg, (api) => api('POST', `${PLUGIN}/site/run`, { installation: cfg.installation, host_id: hostId, fingerprint: w.access_fingerprint ?? null, ...params }, 660_000));
+    h = await hostingDeploy(cfg, await hostOf(), w.access_fingerprint ?? null, { action: 'deploy', domain: w.instance_domain, artifact: staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit), token: fg.deployToken });
   } catch (e) {
     return failPlugin(e);
   }
-  const output = `${r.stdout}${r.stderr ? `\n${r.stderr}` : ''}`;
-  if (r.timed_out) {
-    await finish(db, job.id, 'unknown_result', { output, error: 'Zeitüberschreitung – Zustand auf dem Server prüfen.' });
+  if (h.timedOut) {
+    await finish(db, job.id, 'unknown_result', { output: h.text, error: 'Zeitüberschreitung – Zustand auf dem Server prüfen.' });
     return true;
   }
-  if (r.exit_code !== 0 || !r.stdout.includes(`CMX_SITE_LIVE:${job.commit}`)) {
-    const text = (r.exit_code !== null && SITE_EXIT_TEXT[r.exit_code]) || (r.exit_code === 0 ? 'Auslieferung nicht bestätigt.' : `Fehlgeschlagen (Code ${r.exit_code ?? 'unbekannt'}).`);
-    return fail(text, r.exit_code, output);
+  if (h.code !== 0 || h.result?.ok !== true) {
+    const err = typeof h.result?.error === 'string' ? h.result.error : '';
+    const text = /zuerst create/.test(err)
+      ? 'Die Website ist auf dem Server noch nicht angelegt (Instanz → Karte „Auf dem Server“ → „Auf Server anlegen“).'
+      : err || (h.code === 152 ? PULL_FAILED : `Fehlgeschlagen (Code ${h.code ?? 'unbekannt'}).`);
+    return fail(text, h.code, h.text);
   }
-  return succeed(output);
+  return succeed(h.text);
 }
 
-export function startWebsiteDeployWorker(db: Db, config: ServerConfig, ring: KeyRing, log: (m: string) => void): () => void {
+export function startWebsiteDeployWorker(db: Db, config: ServerConfig, log: (m: string) => void): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   const loop = async () => {
     try {
-      for (let i = 0; i < 10 && !stopped && (await websiteDeployTick(db, config, ring, log)); i++);
+      for (let i = 0; i < 10 && !stopped && (await websiteDeployTick(db, config, log)); i++);
     } catch (e) {
       log(`[website] Fehler: ${(e as Error).message}`);
     }
