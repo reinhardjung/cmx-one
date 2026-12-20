@@ -60,8 +60,8 @@ export const SSH_USER_RE = /^[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,127}$/;
 /** Snippet-Inhalt: höchstens 16 000 Zeichen, keine Steuerzeichen ausser Tab/Zeilenumbruch */
 export const snippetExecutable = (content: string) => content.trim().length > 0 && [...content].length <= 16000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(content);
 
-/** Adresse für SSH: Hostname, sonst IP */
-export const sshAddress = (s: { hostname: string; ipAddress: string }) => (s.hostname || s.ipAddress).trim();
+/** Adresse für SSH: NetBird-IP (Hosting-Server nach dem Vorbereiten, Regel 96), sonst Hostname, sonst IP */
+export const sshAddress = (s: { hostname: string; ipAddress: string; vpnIp?: string | null }) => (s.vpnIp || s.hostname || s.ipAddress).trim();
 
 /**
  * Fingerabdruck des Host-Schlüssels auf dem eigenen Computer prüfen (Regel 94): Termix bevorzugt ssh-ed25519,

@@ -19,4 +19,6 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **Rabatt pro Belegposition (Migration 0117, 20.12.2026, Issue 9):** `receipt_position.discount_amount` (Betrag in Belegwährung) neben `discount_percent`; höchstens eines von beiden gesetzt.
 
+**NetBird der Hosting-Server (Migration 0121, 20.12.2026, Regel 96):** `server_hosting.vpn_ip` (IPv4 aus 100.64.0.0/10, sonst leer) = NetBird-IP aus `state.json` des Bootstraps. Ist sie gesetzt, verbindet sich CMX (Termix) über diese Adresse statt über Hostname/IP des Servers.
+
 **Formulare auf Websites (Migration 0119, 20.12.2026, Regel 90):** `website_form` je Website (Instanz Typ Astro): `form_key` (zufällig, Teil der Adresse `forms.<Domain>/f/<form_key>`), Versandweg `mode` (`stalwart` = eigenes Absender-Postfach der Website `web-<domain>@<Maildomain>`, `mailbox_address`/`mailbox_password`; `custom` = eigener SMTP-Server `smtp_host`, `smtp_port`, `smtp_tls`, `smtp_user`, `smtp_password`, `from_address`), `recipients` (1–5 Adressen). Kennwörter mit dem gemeinsamen Feldschlüssel verschlüsselt (AAD Tabelle/Spalte/Instanz). Einsendungen werden nicht gespeichert. **Migration 0120:** `website_form` gilt für jede Instanz (Fremdschlüssel auf `instance`, auch WordPress: Mailversand von `wp_mail`), neue Spalte `from_name` (Absendername, höchstens 100 Zeichen, leer = Name der Instanz).

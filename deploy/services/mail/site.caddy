@@ -3,6 +3,8 @@
 # Wege, die Mail-Apps und das Webmail (Bulwark, JMAP direkt aus dem Browser) brauchen (JMAP, CalDAV/CardDAV, .well-known,
 # OAuth-Anmeldung der Apps, Autoconfig/Autodiscover).
 {$CMX_MAIL_HOST} {
+	# NetBird-Sperre: Verwaltung nur aus dem NetBird-Netz; Wege der Mail-Apps und des Webmails bleiben offen
+	import /etc/caddy/vpn/sperre*.caddy /jmap /jmap/* /dav /dav/* /.well-known/* /auth/* /autodiscover/* /Autodiscover/* /mail/config-v1.1.xml /api/oauth/* /login
 	encode zstd gzip
 	header -Server
 	@oauth path /oauth2/*
@@ -72,6 +74,8 @@ autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BA
 # Postfach ein Einmal-Token aus und schickt zurück an /api/auth/impersonate. Formular mit Passwort über /login?local=1;
 # keine erneute Weiterleitung innert 30 s (keine Schleife).
 {$CMX_WEBMAIL_HOST} {
+	# NetBird-Sperre: nur die Verwaltung von Bulwark (/admin) aus dem NetBird-Netz
+	import /etc/caddy/vpn/teil*.caddy /admin /admin/*
 	encode zstd gzip
 	header -Server
 	# Bulwark erlaubt nur Skripte vom eigenen Host (CSP mit Nonce): das Skript kommt daher als Datei von hier

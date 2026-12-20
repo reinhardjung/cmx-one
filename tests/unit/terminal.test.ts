@@ -19,6 +19,9 @@ describe('7.1 Terminal-Regeln', () => {
     expect(SSH_USER_RE.test('a b')).toBe(false);
     expect(sshAddress({ hostname: ' web1.example.ch ', ipAddress: '10.0.0.1' })).toBe('web1.example.ch');
     expect(sshAddress({ hostname: '', ipAddress: '10.0.0.1' })).toBe('10.0.0.1');
+    // NetBird-IP eines vorbereiteten Hosting-Servers geht vor (Regel 96)
+    expect(sshAddress({ hostname: 'web1.example.ch', ipAddress: '10.0.0.1', vpnIp: '100.92.10.7' })).toBe('100.92.10.7');
+    expect(sshAddress({ hostname: 'web1.example.ch', ipAddress: '10.0.0.1', vpnIp: null })).toBe('web1.example.ch');
   });
   it('Host-Schlüssel am eigenen Computer prüfen: ED25519, Port nur wenn nicht 22, nur saubere Adressen (Regel 94)', () => {
     expect(hostKeyCheckCommands({ hostname: '', ipAddress: '185.215.165.204', sshPort: 22 })).toEqual({

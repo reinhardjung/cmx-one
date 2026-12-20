@@ -84,6 +84,8 @@ dns_a() {
 [[ " $SERVICES " == *" forms "* || "${CMX_NO_FORMS:-0}" == "1" ]] || SERVICES+=" forms"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
 [[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
+# NetBird (VPN unter vpn.<Domain>, 20.12.2026) gehört zum Standard, auch bei bestehenden Installationen; abschalten mit CMX_NO_VPN=1
+[[ " $SERVICES " == *" vpn "* || "${CMX_NO_VPN:-0}" == "1" ]] || SERVICES+=" vpn"
 # Optionale Dienste einzeln abwählen: CMX_SERVICES_OFF="video fleet display meet" in deploy/.env. Wirkt nur bei
 # Diensten, die noch nie eingerichtet wurden (ohne Container) – eine bestehende Installation verliert so keinen Dienst.
 for off in ${CMX_SERVICES_OFF:-}; do
@@ -112,6 +114,13 @@ set_env CMX_UPTIME_HOST "uptime.$BASE"
 set_env CMX_BESZEL_HOST "beszel.$BASE"
 has patchmon && set_env CMX_PATCHMON_HOST "patch.$BASE"
 has wazuh && set_env CMX_WAZUH_HOST "secure.$BASE"
+if has vpn; then
+  set_env CMX_VPN_HOST "vpn.$BASE"
+  # NetBird-Clients erreichen den Server für STUN über UDP 3478 (Signal, Relay und Verwaltung laufen über 443)
+  if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
+    ufw allow 3478/udp comment 'cmx-vpn' >/dev/null && ok "NetBird: Port 3478/udp in der Firewall geöffnet"
+  fi
+fi
 if has meet; then
   # MiroTalk gibt es nur als „latest“: eine laufende Installation behält ihr aktuelles Abbild (per Digest), statt auf
   # den Standard-Digest in services/meet/compose.yaml zurückzufallen
@@ -166,7 +175,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token netbird_hosting_key; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 
@@ -211,6 +220,12 @@ if has newsletter; then
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://news.$BASE" --client-id cmx-newsletter --name "Newsletter (Listmonk)" \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://news.$BASE/auth/oidc" --launch "https://news.$BASE/admin" \
     --no-backchannel --no-pkce --secret-file secrets/newsletter_oidc_secret
+fi
+if has vpn; then
+  # NetBird: Anmeldung über Pocket ID (nur cmx_admin); der eingebaute Dex von NetBird sendet kein PKCE
+  printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://vpn.$BASE" --client-id cmx-netbird --name "NetBird (VPN)" \
+    --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://vpn.$BASE/oauth2/callback" --launch "https://vpn.$BASE/" \
+    --no-backchannel --no-pkce --secret-file secrets/netbird_oidc_secret
 fi
 if has git; then
   # Forgejo: Anmeldung über Pocket ID für Administratoren (cmx_admin → Forgejo-Admin) und Kunden (cmx_git)
@@ -305,7 +320,9 @@ fi
 
 # ------------------------------------------------------------------ PatchMon: Dienst-Administrator, eigener Server per Agent
 if has patchmon; then bash services/patchmon/bootstrap.sh </dev/null || { echo "✗ PatchMon nicht vollständig eingerichtet"; FAILED+=" patchmon"; }; fi
-# Hosting-Server: Anmeldung ihrer Beszel- und PatchMon-Agenten bereitstellen (App liest sie beim Neustart am Ende)
+# ------------------------------------------------------------------ NetBird: Server, Anmeldung über Pocket ID, Client dieses Servers, Sperre
+if has vpn; then bash services/vpn/setup.sh </dev/null || { echo "✗ NetBird nicht vollständig eingerichtet"; FAILED+=" vpn"; }; fi
+# Hosting-Server: Anmeldung ihrer Beszel-, PatchMon- und NetBird-Clients bereitstellen (App liest sie beim Neustart am Ende)
 ./cmx.sh hosting-agents </dev/null || true
 
 # ------------------------------------------------------------------ FleetDM: Administrator, eigener Server per fleetd

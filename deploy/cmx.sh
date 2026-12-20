@@ -29,6 +29,8 @@
 #   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
 #   termix-setup      (CMX_TERMIX=1) Termix einrichten: Pocket-ID-Client, Notfall-Administrator, Connector, CMX-Plugin
+#   vpn-sperre [auto|an|aus]  NetBird-Sperre prüfen bzw. umstellen (Verwaltung und SSH nur über NetBird, Notschalter „aus“;
+#                     services/vpn/lock.sh); läuft alle 5 Minuten über cmx-vpn-lock.timer
 # Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1,
 #   CMX_TERMIX=1 (+ CMX_TERMIX_HOST), CMX_TLS=1 …
 set -euo pipefail
@@ -211,12 +213,12 @@ fleet_reader() {
   if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
   elif [[ $rc != 0 ]]; then echo "WARNUNG: FleetDM-Lesezugang für CMX nicht angelegt (sudo bash services/fleet/reader.sh)." >&2; fi
 }
-# Hosting-Server (20.12.2026): Anmeldedaten für deren Beszel- und PatchMon-Agenten bereitstellen, damit „Server
+# Hosting-Server (20.12.2026): Anmeldedaten für deren Beszel- und PatchMon-Agenten und den NetBird-Client bereitstellen, damit „Server
 # vorbereiten“ beide ohne Handarbeit einrichtet – bei Neuinstallation, up und nach jedem Update. Neue Werte liest die
 # App erst nach einem Neustart.
 hosting_agents() {
   local rc new=0
-  for sv in beszel patchmon; do
+  for sv in beszel patchmon vpn; do
     [[ " ${CMX_SERVICES:-} " == *" $sv "* && " ${CMX_SKIP_SERVICES:-} " != *" $sv "* && -f services/$sv/hosting.sh ]] || continue
     rc=0; bash services/$sv/hosting.sh </dev/null || rc=$?
     if [[ $rc == 10 ]]; then new=1
@@ -233,6 +235,44 @@ newsletter_no_stalwart() {
   if python3 services/newsletter/listmonk.py; then (umask 077; : > secrets/newsletter_no_stalwart)
   else echo "WARNUNG: Listmonk nicht neu eingerichtet (sudo bash services/newsletter/bootstrap.sh)." >&2; fi
 }
+# NetBird gehört seit 20.12.2026 zum Standard: bestehende Installationen bekommen den Dienst beim nächsten up/Update
+# (Eintrag in CMX_SERVICES, Adresse vpn.<Domain>, UDP 3478, Pocket-ID-Client cmx-netbird). Abschalten mit CMX_NO_VPN=1.
+vpn_enable() {
+  [[ "${CMX_NO_VPN:-0}" != "1" && "${CMX_POCKETID:-0}" == "1" && -n "${CMX_SERVICES:-}" && -f services/vpn/compose.yaml ]] || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v docker >/dev/null 2>&1 || return 0
+  local base="${CMX_BASE_DOMAIN:-}"
+  [[ "$base" =~ ^[A-Za-z0-9.-]+$ ]] || return 0
+  if [[ -z "${CMX_VPN_HOST:-}" ]]; then set_env CMX_VPN_HOST "vpn.$base"; export CMX_VPN_HOST="vpn.$base"; fi
+  if [[ " $CMX_SERVICES " != *" vpn "* ]]; then
+    export CMX_SERVICES="$CMX_SERVICES vpn"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
+    echo "NetBird (VPN unter $CMX_VPN_HOST) wird eingerichtet."
+  fi
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then ufw allow 3478/udp comment 'cmx-vpn' >/dev/null || true; fi
+}
+# Pocket-ID-Client cmx-netbird (wie services/setup.sh), erst nach dem Start der Dienste (Pocket ID dann schon in der neuen Version)
+vpn_client() {
+  local base="${CMX_BASE_DOMAIN:-}" pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code
+  [[ "${CMX_POCKETID:-0}" == "1" && "$base" =~ ^[A-Za-z0-9.-]+$ ]] || return 1
+  key="$(openssl rand -hex 32)"
+  if CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null 2>&1; then
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "https://vpn.$base" --client-id cmx-netbird \
+      --name "NetBird (VPN)" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://vpn.$base/oauth2/callback" \
+      --launch "https://vpn.$base/" --no-backchannel --no-pkce --secret-file secrets/netbird_oidc_secret >/dev/null \
+      || echo "WARNUNG: Pocket-ID-Client cmx-netbird nicht angelegt (sudo services/setup.sh)." >&2
+  fi
+  CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+  code="$(pid_key_code "$pid_url" "$key")"
+  [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+  [[ -s secrets/netbird_oidc_secret ]]
+}
+# NetBird (VPN, 20.12.2026): bei up und nach jedem Update vollständig abgleichen (Konfiguration, Anmeldung über Pocket ID,
+# Client dieses Servers, DNS im NetBird-Netz, Sperre). Fehlt der Pocket-ID-Client noch, wird er hier angelegt.
+vpn_finish() {
+  [[ " ${CMX_SERVICES:-} " == *" vpn "* && " ${CMX_SKIP_SERVICES:-} " != *" vpn "* && -f services/vpn/setup.sh ]] || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
+  if [[ ! -s secrets/netbird_oidc_secret ]] && ! vpn_client; then echo "WARNUNG: NetBird noch nicht eingerichtet (sudo services/setup.sh)." >&2; return 0; fi
+  bash services/vpn/setup.sh </dev/null || echo "WARNUNG: NetBird nicht vollständig eingerichtet (sudo bash services/vpn/setup.sh)." >&2
+}
 hostsec_service() {
   release_mode || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
@@ -242,6 +282,7 @@ hostsec_service() {
 compose() {
   own_secrets
   update_dirs
+  mkdir -p vpn
   hostsec_dirs
   meet_dirs
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
@@ -278,6 +319,11 @@ compose() {
     # Hosting-Server: Platzhalter für die Anmeldung ihrer Agenten (von services/beszel|patchmon/hosting.sh gefüllt)
     if [[ "$svc" == "beszel" && -d secrets ]]; then for f in beszel_hosting_key beszel_hosting_token; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
     if [[ "$svc" == "patchmon" && -d secrets ]]; then for f in patchmon_hosting_enroll_key patchmon_hosting_enroll_secret; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
+    # NetBird: Konfiguration des Servers (services/vpn/config.sh) und Platzhalter für den Schlüssel der Hosting-Server
+    if [[ "$svc" == "vpn" && -d secrets ]]; then
+      [[ -s secrets/netbird.yaml ]] || bash services/vpn/config.sh >/dev/null 2>&1 || true
+      [[ -e secrets/netbird_hosting_key ]] || (umask 077; : > secrets/netbird_hosting_key)
+    fi
   done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
@@ -445,6 +491,7 @@ case "${1:-}" in
     fi
     record_images
     if release_mode; then
+      vpn_enable || true
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
@@ -458,6 +505,7 @@ case "${1:-}" in
       hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
+      vpn_finish || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
     else
@@ -590,6 +638,7 @@ case "${1:-}" in
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
+    vpn_enable || true
     # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
     if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
       bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
@@ -619,6 +668,7 @@ case "${1:-}" in
       hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
+      vpn_finish || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
@@ -1021,6 +1071,17 @@ PY
     python3 -c 'import json; print(json.load(open("termix-plugin/manifest.json"))["version"])' > secrets/termix_plugin_version
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
     echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
+    ;;
+  vpn-sperre)
+    # NetBird-Sperre: Benutzer/Schlüssel pflegen, dann Sperre prüfen; mit auto|an|aus vorher umstellen (Notschalter)
+    load_env
+    if [[ -n "${2:-}" ]]; then
+      [[ "$2" =~ ^(auto|an|aus)$ ]] || { echo "Erwartet: vpn-sperre [auto|an|aus]" >&2; exit 2; }
+      set_env CMX_VPN_SPERRE "$2"; export CMX_VPN_SPERRE="$2"
+    fi
+    [[ " ${CMX_SERVICES:-} " == *" vpn "* && -f services/vpn/lock.sh ]] || { echo "NetBird ist nicht aktiv."; exit 0; }
+    if [[ -s secrets/netbird_pat ]] && python3 services/vpn/netbird.py pflege; then hosting_agents >/dev/null || true; fi
+    bash services/vpn/lock.sh
     ;;
   hosting-agents)
     # Anmeldedaten der Agenten für Hosting-Server (Beszel, PatchMon) bereitstellen, App bei neuen Werten neu starten

@@ -23,4 +23,5 @@ __pycache__/
 *.pyc
 deploy/update/
 deploy/hostsec/
+deploy/vpn/
 deploy/meet-rec/

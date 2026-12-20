@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.1.0"
+BOOTSTRAP_VERSION="1.2.0"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -28,6 +28,8 @@ MARIADB_IMAGE="mariadb:11.4"
 WP_VERSION="6.8"
 PHP_VERSION="8.3"
 WP_CLI_VERSION="2.12.0"
+# NetBird-Client = Version des NetBird-Servers von CMX (deploy/services/vpn/compose.yaml, CMX_NETBIRD_IMAGE)
+NETBIRD_VERSION="0.85.2"
 
 NAME="" HOSTNAME_FQDN="" MODE=setup MONITOR_ENV=""
 while [ $# -gt 0 ]; do
@@ -65,9 +67,12 @@ mkdir -p "$CMX"
 exec 9>"$CMX/.bootstrap.lock"
 flock -n 9 || { emit preflight fail "Es läuft bereits eine Vorbereitung."; exit 1; }
 
+# NetBird-IP dieses Servers (Schnittstelle wt0), leer ohne NetBird
+nb_ip() { ip -o -4 addr show dev wt0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -E '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' | head -1; }
+
 # ---------------------------------------------------------------------------------------------------- state.json
 write_state() {
-  local os caps proxy runtime instances
+  local os caps proxy runtime instances vpn
   os=$(. /etc/os-release && printf '%s %s' "$ID" "$VERSION_ID")
   caps='"astro","wordpress"'
   command -v docker >/dev/null 2>&1 || caps=''
@@ -75,9 +80,10 @@ write_state() {
   runtime=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo missing)
   instances=$(find "$CMX/astro" "$CMX/wordpress" -mindepth 1 -maxdepth 1 -type d 2>/dev/null \
     | while read -r d; do printf '{"domain":"%s","type":"%s"},' "$(basename "$d")" "$(basename "$(dirname "$d")")"; done)
+  vpn=$(nb_ip)
   local tmp; tmp=$(mktemp "$CMX/.state.XXXX")
-  printf '{"bootstrap_version":"%s","os":"%s","capabilities":[%s],"proxy":"%s","runtime":{"engine":"docker","version":"%s"},"instances":[%s],"updated_at":"%s"}\n' \
-    "$BOOTSTRAP_VERSION" "$os" "$caps" "$proxy" "$runtime" "${instances%,}" "$(date -u +%FT%TZ)" >"$tmp"
+  printf '{"bootstrap_version":"%s","os":"%s","capabilities":[%s],"proxy":"%s","runtime":{"engine":"docker","version":"%s"},"instances":[%s],"vpn_ip":"%s","ssh_vpn_only":%s,"updated_at":"%s"}\n' \
+    "$BOOTSTRAP_VERSION" "$os" "$caps" "$proxy" "$runtime" "${instances%,}" "$vpn" "$([ -e "$CMX/netbird/ssh-vpn-only" ] && echo true || echo false)" "$(date -u +%FT%TZ)" >"$tmp"
   chmod 644 "$tmp"; mv -f "$tmp" "$CMX/state.json"
 }
 
@@ -106,6 +112,29 @@ if [ "$MODE" = harden ]; then
     echo "Kennwort- und Root-Login abgeschaltet."
   }
   step ssh_harden "SSH härten" s_harden
+  # NetBird (20.12.2026): SSH nur noch über NetBird und die Notzugang-IPs, aber nur, wenn CMX schon über NetBird
+  # verbunden ist (sonst würde CMX sich aussperren). Aufheben: Datei $CMX/netbird/ssh-vpn-only löschen, ufw allow 22/tcp.
+  s_sshvpn() {
+    local ip allow a n=0
+    ip=$(nb_ip)
+    [ -n "$ip" ] || { echo "WARN:SSH bleibt öffentlich: NetBird ist auf diesem Server nicht verbunden."; return 0; }
+    if ! ss -Htn state established '( sport = :22 )' 2>/dev/null | awk '{print $3}' | grep -q "^$ip:22$"; then
+      echo "WARN:SSH bleibt öffentlich: CMX ist noch nicht über NetBird verbunden."; return 0
+    fi
+    ufw allow in on wt0 to any port 22 proto tcp comment 'cmx-vpn' >/dev/null
+    allow=$(cat "$CMX/netbird/ssh-allow" 2>/dev/null || true)
+    # frühere Notzugang-Regeln entfernen, dann die aktuellen setzen
+    while n=$(ufw status numbered | grep 'cmx-vpn-notzugang' | head -1 | sed -E 's/^\[ *([0-9]+)\].*/\1/') && [ -n "$n" ]; do
+      ufw --force delete "$n" >/dev/null || break
+    done
+    n=0
+    for a in $allow; do ufw allow from "$a" to any port 22 proto tcp comment 'cmx-vpn-notzugang' >/dev/null && n=$((n + 1)); done
+    mkdir -p "$CMX/netbird"; : >"$CMX/netbird/ssh-vpn-only"
+    ufw delete allow 22/tcp >/dev/null 2>&1 || true
+    echo "SSH nur noch über NetBird ($ip)$([ $n -gt 0 ] && echo " und $n Notzugang-Adresse(n)")."
+  }
+  step ssh_vpn "SSH nur über NetBird" s_sshvpn
+  write_state
   finish
 fi
 
@@ -189,9 +218,11 @@ step updates "Automatische Sicherheitsupdates" s_updates
 
 s_firewall() {
   ufw default deny incoming >/dev/null; ufw default allow outgoing >/dev/null
-  for p in 22/tcp 80/tcp 443/tcp 443/udp; do ufw allow "$p" >/dev/null; done
+  for p in 80/tcp 443/tcp 443/udp; do ufw allow "$p" >/dev/null; done
+  # SSH: öffentlich bis zur Härtung; danach nur über NetBird (und Notzugang), siehe --harden
+  if [ -e "$CMX/netbird/ssh-vpn-only" ]; then ufw allow in on wt0 to any port 22 proto tcp comment 'cmx-vpn' >/dev/null; else ufw allow 22/tcp >/dev/null; fi
   ufw --force enable >/dev/null
-  echo "ufw: nur 22, 80, 443"
+  if [ -e "$CMX/netbird/ssh-vpn-only" ]; then echo "ufw: 80, 443; SSH nur über NetBird"; else echo "ufw: nur 22, 80, 443"; fi
 }
 step firewall "Firewall" s_firewall
 
@@ -486,7 +517,8 @@ step backup "Backup" s_backup
 #  - Beszel: Agent verbindet sich selbst zum Hub (WebSocket, HUB_URL + Universal-Token + Hub-Schlüssel), kein offener Port
 #  - Wazuh 5: Anmeldetoken (CMX_HOSTING_WAZUH_TOKEN), Port 1517
 #  - PatchMon: Auto-Enrollment-Token des CMX-Servers, danach Agent mit eigenen Zugangsdaten
-MON_KEYS="BESZEL_URL BESZEL_KEY BESZEL_TOKEN WAZUH_ENROLLMENT_TOKEN PATCHMON_URL PATCHMON_ENROLL_KEY PATCHMON_ENROLL_SECRET"
+#  - NetBird: Einrichtungsschlüssel der Hosting-Server (Gruppe CMX-Hosting), SSH_ALLOW = Notzugang-IPs
+MON_KEYS="BESZEL_URL BESZEL_KEY BESZEL_TOKEN WAZUH_ENROLLMENT_TOKEN PATCHMON_URL PATCHMON_ENROLL_KEY PATCHMON_ENROLL_SECRET NETBIRD_URL NETBIRD_SETUP_KEY SSH_ALLOW"
 # Werte nur zeilenweise übernehmen, nie als Shell-Code ausführen (der Beszel-Schlüssel enthält ein Leerzeichen)
 read_monitor_env() {
   local line k v
@@ -568,6 +600,42 @@ mon_patchmon() {
   else echo "PatchMon fehlgeschlagen (Installation, /var/log/cmx-patchmon-install.log)"; fi
   rm -f /tmp/cmx-patchmon-install.sh
 }
+# Fehler hier sind Warnungen: ohne NetBird läuft der Server weiter, SSH bleibt dann öffentlich (wie vor 1.2.0)
+s_netbird() {
+  local ip a allow="" name key
+  read_monitor_env
+  if [ -z "${NETBIRD_URL:-}" ] || [ -z "${NETBIRD_SETUP_KEY:-}" ]; then echo "WARN:NetBird übersprungen (CMX ohne VPN)"; return 0; fi
+  [[ "$NETBIRD_URL" =~ ^https://[a-z0-9.-]+$ ]] || { echo "WARN:NetBird-Adresse ungültig. SSH bleibt öffentlich."; return 0; }
+  [[ "$NETBIRD_SETUP_KEY" =~ ^[A-Za-z0-9-]{20,80}$ ]] || { echo "WARN:NetBird-Schlüssel ungültig. SSH bleibt öffentlich."; return 0; }
+  # Notzugang-IPs für SSH (gelten erst nach der Härtung)
+  for a in ${SSH_ALLOW:-}; do [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] && allow="$allow $a"; done
+  mkdir -p "$CMX/netbird"; printf '%s\n' "${allow# }" >"$CMX/netbird/ssh-allow"; chmod 644 "$CMX/netbird/ssh-allow"
+  if [ "$(dpkg-query -W -f='${Version}' netbird 2>/dev/null)" != "$NETBIRD_VERSION" ]; then
+    if [ ! -s /usr/share/keyrings/netbird-archive-keyring.gpg ]; then
+      curl -fsSL https://pkgs.netbird.io/debian/public.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/netbird-archive-keyring.gpg || { echo "WARN:NetBird-Schlüssel nicht geladen. SSH bleibt öffentlich."; return 0; }
+      chmod 644 /usr/share/keyrings/netbird-archive-keyring.gpg
+    fi
+    echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' >/etc/apt/sources.list.d/netbird.list
+    apt-get update -qq >/dev/null 2>&1 || true
+    apt-mark unhold netbird >/dev/null 2>&1 || true
+    apt-get install -y -qq --allow-downgrades "netbird=$NETBIRD_VERSION" >/dev/null 2>&1 || { echo "WARN:NetBird $NETBIRD_VERSION nicht installierbar. SSH bleibt öffentlich."; return 0; }
+    apt-mark hold netbird >/dev/null 2>&1 || true
+  fi
+  netbird service install >/dev/null 2>&1 || true
+  netbird service start >/dev/null 2>&1 || true
+  # Name im NetBird-Netz wie in CMX („Domain · Hosting“) als DNS-Name, z. B. blumio-ch-hosting
+  name=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
+  # Schlüssel nur als Datei an den Client (nie als Argument), danach löschen
+  key=$(mktemp); chmod 600 "$key"; printf '%s' "$NETBIRD_SETUP_KEY" >"$key"
+  netbird up --management-url "$NETBIRD_URL" --setup-key-file "$key" --hostname "${name:-cmx-hosting}" --disable-dns >/dev/null 2>&1 \
+    || { sleep 5; netbird up --management-url "$NETBIRD_URL" --setup-key-file "$key" --hostname "${name:-cmx-hosting}" --disable-dns >/dev/null 2>&1; }
+  rm -f "$key"
+  for _ in $(seq 1 20); do ip=$(nb_ip); [ -n "$ip" ] && break; sleep 3; done
+  [ -n "$ip" ] || { echo "WARN:NetBird verbindet sich nicht ($NETBIRD_URL, netbird status). SSH bleibt öffentlich."; return 0; }
+  echo "NetBird verbunden ($ip, Client $NETBIRD_VERSION)"
+}
+step netbird "NetBird (VPN)" s_netbird
+
 s_monitoring() {
   local notes
   read_monitor_env

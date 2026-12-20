@@ -33,7 +33,11 @@ describe('Hosting – Fortschritt und state.json', () => {
   it('liest JSON-Zeilen und Ergebnis, ignoriert Fremdes', () => {
     const out = ['Reading package lists...', '{"step":"os","state":"running","msg":"Betriebssystem prüfen"}', '{"step":"os","state":"ok","msg":"Ubuntu 24.04"}', '{"step":"x;rm","state":"ok"}', '{"ok":true,"domain":"kunde.ch"}', '{kaputt'].join('\n');
     expect(parseLines(out)).toEqual({ steps: [{ step: 'os', state: 'running', msg: 'Betriebssystem prüfen' }, { step: 'os', state: 'ok', msg: 'Ubuntu 24.04' }], result: { ok: true, domain: 'kunde.ch' } });
-    expect(parseState('{"bootstrap_version":"1.0.0","os":"ubuntu 24.04","capabilities":["astro","wordpress","Böse Sache"],"proxy":"running"}')).toEqual({ version: '1.0.0', os: 'ubuntu 24.04', capabilities: ['astro', 'wordpress'] });
+    expect(parseState('{"bootstrap_version":"1.0.0","os":"ubuntu 24.04","capabilities":["astro","wordpress","Böse Sache"],"proxy":"running"}')).toEqual({ version: '1.0.0', os: 'ubuntu 24.04', capabilities: ['astro', 'wordpress'], vpnIp: null });
+    // NetBird-IP (Bootstrap 1.2.0): nur 100.64.0.0/10
+    const st = (ip: string) => parseState(`{"bootstrap_version":"1.2.0","capabilities":[],"vpn_ip":"${ip}"}`)?.vpnIp;
+    expect(st('100.92.10.7')).toBe('100.92.10.7');
+    for (const bad of ['', '10.0.0.1', '100.63.0.1', '100.128.0.1', '100.64.0.256', '100.64.0.1; id']) expect(st(bad)).toBeNull();
     expect(parseState('nicht json')).toBeNull();
     expect(parseState('{"capabilities":[]}')).toBeNull();
   });

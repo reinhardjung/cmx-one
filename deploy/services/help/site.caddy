@@ -19,8 +19,11 @@
 		format json
 	}
 
-	@helpapi method GET HEAD
-	@helpapi path /api/v1/help/*
+	# ein Matcher, zwei Bedingungen (Caddy 2.11 lehnt denselben Namen auf zwei Zeilen ab)
+	@helpapi {
+		method GET HEAD
+		path /api/v1/help/*
+	}
 	handle @helpapi {
 		reverse_proxy app:8080
 	}

@@ -29,3 +29,16 @@ Online-Shop (20.12.2026): `shop.<Domain>` gibt nur `/api/v1/shop/*` an die App w
 Hilfeseite (20.12.2026): `help.<Domain>` gibt nur `GET`/`HEAD` auf `/api/v1/help/*` an die App weiter (alles andere 404). Diese Pfade brauchen keine Anmeldung und liefern ausschliesslich Wissenseinträge mit „Für Kunden sichtbar“ (nicht archiviert), deren Text bereinigt ist, und nur Dateien, die an einem solchen Eintrag hängen; interne Einträge, Kategorien ohne sichtbare Einträge und alle anderen Dateien bleiben unsichtbar (404).
 
 Formulare auf Websites (20.12.2026, Regel 90): `forms.<Domain>` gibt nur `POST /f/<Schlüssel>` (höchstens 64 KB) als `/api/v1/forms/<Schlüssel>` an die App weiter, alles andere 404. Die Route braucht keine Anmeldung und ist von der allgemeinen Herkunftsprüfung ausgenommen; sie nimmt nur Einsendungen an, deren Origin bzw. Referer eine Domain der Website (Live oder Temp-Domain) ist, nur `application/x-www-form-urlencoded` (keine Dateien), höchstens 30 Felder à 5000 Zeichen und 5 Einsendungen je IP in 10 Minuten. Fallenfeld `_falle` und Mindestzeit `_t` (≥ 3 s seit dem Laden) verwerfen Einsendungen still. Die Antwortadresse (Feld `email`) wird nur als geprüfte ASCII-Adresse in `Reply-To` übernommen; `_weiter` leitet nur auf eine Domain der Website. SMTP- und Postfach-Kennwörter sind verschlüsselt gespeichert und werden nie zurückgegeben; Einsendungen werden nicht gespeichert, Versandfehler nur ohne Inhalt protokolliert. WordPress-Mailversand (Regel 91): Das SMTP-Kennwort geht nur als `SMTP_PASSWORD_B64` (Base64, höchstens 1400 Zeichen) im geprüften Auftrag an das Termix-Plugin bzw. `cmx-wp setup`, das Steuerzeichen entfernt; Benutzername und Server werden gegen feste Muster geprüft, Ports nur 465 oder 587.
+
+## NetBird (VPN, 20.12.2026, Regel 96)
+
+- Verwaltung, Termix, Admin-Oberflächen der Zusatzdienste und SSH sind nur über das eigene NetBird-Netz (`vpn.<Domain>`)
+  und feste Notzugang-Adressen (`CMX_NOTZUGANG_IPS`) erreichbar; die Sperre greift erst, wenn ein Administrator-Gerät
+  verbunden war, und öffnet bei Ausfall von NetBird wieder (kein Aussperren durch einen Fehler).
+- Anmeldung bei NetBird nur über Pocket ID (cmx_admin); lokale Anmeldung aus; `/api/setup` ist von aussen gesperrt.
+- Zugriff nur in eine Richtung (Admins → Server, CMX-Server → Hosting); Hosting-Server erreichen den CMX-Server nicht.
+- Geheimnisse nur in `deploy/secrets/` (0600): `netbird_pat`, `netbird_owner_password`, `netbird_oidc_secret`,
+  `netbird_*_key`, `netbird_setup_key`, `netbird_hosting_setup_key` (für die App als `netbird_hosting_key`, 0644 wie die
+  anderen Agenten-Schlüssel). Einrichtungsschlüssel gehen nur als Datei an den Client, nie als Argument oder ins Protokoll.
+- Hosting-Server schliessen öffentliches SSH erst, wenn CMX schon über NetBird verbunden ist.
+

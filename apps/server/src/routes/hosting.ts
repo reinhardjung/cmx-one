@@ -45,7 +45,7 @@ import type { Router } from '../http/http';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
-import { syncServer } from './terminal';
+import { syncServer, vpnIpOf } from './terminal';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { removeFormMailbox } from '../websites/forms';
 import { wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive } from '../wordpress/setup';
@@ -271,7 +271,30 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
     if (res.code !== 0) return await finishRun(db, runId, 'fail', 'Bootstrap mit Fehler beendet.').then(() => db.query("UPDATE server_hosting SET state = 'failed', updated_at = now() WHERE server_id = $1", [server.id]));
 
-    // 4. Aussperr-Schutz: zweite, neue Verbindung als cloudmeister mit Schlüssel und sudo
+    // 4. NetBird (Regel 96): ab jetzt über die NetBird-IP verbinden; klappt das nicht, bleibt alles wie bisher (SSH öffentlich)
+    const st0 = parseState((await job(cfg, hostId, fingerprint, { action: 'state' }, 30_000).catch(() => ({ stdout: '' }))).stdout);
+    const vpnBefore = await vpnIpOf(db, server.id);
+    if (st0?.vpnIp && st0.vpnIp !== vpnBefore) {
+      await setStep(db, runId, { step: 'vpn_switch', state: 'running', msg: `Verbindung über NetBird (${st0.vpnIp}) prüfen` });
+      await db.query('UPDATE server_hosting SET vpn_ip = $2, updated_at = now() WHERE server_id = $1', [server.id, st0.vpnIp]);
+      let viaVpn = false;
+      try {
+        await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER });
+        const t = await job(cfg, hostId, fingerprint, { action: 'test' }, 30_000);
+        viaVpn = t.exit_code === 0 && t.stdout.includes('CMX_SUDO_OK');
+      } catch {
+        viaVpn = false;
+      }
+      if (viaVpn) {
+        await setStep(db, runId, { step: 'vpn_switch', state: 'ok', msg: `CMX verbindet sich über NetBird (${st0.vpnIp})` });
+      } else {
+        await db.query('UPDATE server_hosting SET vpn_ip = $2, updated_at = now() WHERE server_id = $1', [server.id, vpnBefore]);
+        await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER }).catch(() => undefined);
+        await setStep(db, runId, { step: 'vpn_switch', state: 'warn', msg: 'Über NetBird nicht erreichbar; SSH bleibt öffentlich.' });
+      }
+    }
+
+    // 5. Aussperr-Schutz: zweite, neue Verbindung als cloudmeister mit Schlüssel und sudo
     await setStep(db, runId, { step: 'lockout_test', state: 'running', msg: `Anmeldung als ${ADMIN_USER} mit Schlüssel und sudo prüfen` });
     let okSudo = false;
     try {
@@ -289,7 +312,7 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     for (const s of parseLines(h.stdout).steps) if (s.step !== 'done') await setStep(db, runId, s);
     if (h.exit_code !== 0) return await fail('ssh_harden', parseLines(h.stdout).steps.find((s) => s.state === 'fail')?.msg || 'SSH-Härtung fehlgeschlagen; Kennwort-Login bleibt aktiv.');
 
-    // 5. state.json lesen und speichern
+    // 6. state.json lesen und speichern
     await setStep(db, runId, { step: 'state_read', state: 'running', msg: 'state.json lesen' });
     const st = await job(cfg, hostId, fingerprint, { action: 'state' }, 30_000);
     const state = parseState(st.stdout);
@@ -348,7 +371,7 @@ export function parseDns(x: Record<string, unknown>): InstanceDns | null {
   return { domain: x.domain, expected: typeof x.expected === 'string' && IPV4.test(x.expected) ? x.expected : '', status: st(x.status), checks, checkedAt: new Date().toISOString() };
 }
 
-export function parseState(text: string): { version: string; os: string; capabilities: string[] } | null {
+export function parseState(text: string): { version: string; os: string; capabilities: string[]; vpnIp: string | null } | null {
   let x: unknown;
   try {
     x = JSON.parse(text.trim());
@@ -357,7 +380,10 @@ export function parseState(text: string): { version: string; os: string; capabil
   }
   if (!isRecord(x) || typeof x.bootstrap_version !== 'string' || !/^[0-9A-Za-z.+-]{1,32}$/.test(x.bootstrap_version) || !Array.isArray(x.capabilities)) return null;
   const caps = x.capabilities.filter((c): c is string => typeof c === 'string' && /^[a-z0-9-]{1,40}$/.test(c));
-  return { version: x.bootstrap_version, os: typeof x.os === 'string' ? x.os.slice(0, 80) : '', capabilities: [...new Set(caps)] };
+  // NetBird-IP (Bootstrap ab 1.2.0): nur 100.64.0.0/10
+  const vpn = typeof x.vpn_ip === 'string' ? /^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x.vpn_ip) : null;
+  const vpnIp = vpn && Number(vpn[1]) >= 64 && Number(vpn[1]) <= 127 && Number(vpn[2]) <= 255 && Number(vpn[3]) <= 255 ? x.vpn_ip as string : null;
+  return { version: x.bootstrap_version, os: typeof x.os === 'string' ? x.os.slice(0, 80) : '', capabilities: [...new Set(caps)], vpnIp };
 }
 
 /* -------------------------------------------------------------------------------------------- Instanzaufträge */

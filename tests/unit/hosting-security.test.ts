@@ -32,7 +32,7 @@ describe('Hosting – Bootstrap', () => {
     expect(BOOT).toContain('crowdsec-firewall-bouncer-iptables');
     expect(BOOT).toContain('DOCKER-USER');
     expect(BOOT).toContain('crowdsecurity/caddy');
-    const order = ['step docker ', 'step geoip ', 'step caddyimage ', 'step caddy ', 'step crowdsec ', 'step monitoring '].map((s) => BOOT.indexOf(s));
+    const order = ['step docker ', 'step geoip ', 'step caddyimage ', 'step caddy ', 'step crowdsec ', 'step netbird ', 'step monitoring '].map((s) => BOOT.indexOf(s));
     expect(order.every((x) => x > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Caddy-Image mit festen Modulen; Konfiguration vor dem Austausch geprüft
@@ -63,6 +63,46 @@ describe('Hosting – Bootstrap', () => {
   });
 });
 
+describe('Hosting – NetBird (Regel 96)', () => {
+  it('Client in der Version des NetBird-Servers von CMX, Schlüssel nur als Datei, SSH erst nach der Härtung und nur über NetBird zu', () => {
+    const compose = readFileSync(join(ROOT, 'deploy/services/vpn/compose.yaml'), 'utf8');
+    const server = /CMX_NETBIRD_IMAGE:-netbirdio\/netbird-server:v?([0-9.]+)\}/.exec(compose)?.[1];
+    expect(server).toBeTruthy();
+    expect(BOOT).toContain(`NETBIRD_VERSION="${server}"`);
+    const nb = part(BOOT, 's_netbird() {', 'step netbird ');
+    expect(nb).toContain('--setup-key-file "$key"');
+    expect(nb).not.toMatch(/--setup-key[ =]"?\$NETBIRD_SETUP_KEY/);
+    expect(nb).toContain('--disable-dns');
+    // Fehler sind Warnungen: ohne NetBird bleibt SSH öffentlich, die Vorbereitung läuft weiter
+    expect(nb).not.toContain('return 1');
+    // Firewall: 22 nur ohne Merker öffentlich
+    const fw = part(BOOT, 's_firewall() {', 'step firewall ');
+    expect(fw).toContain('ssh-vpn-only');
+    expect(fw).toContain("ufw allow in on wt0 to any port 22 proto tcp");
+    // Härtung: öffentliches SSH nur zu, wenn diese Verbindung schon über NetBird läuft
+    const h = part(BOOT, 's_sshvpn() {', 'step ssh_vpn ');
+    expect(h.indexOf('ss -Htn state established')).toBeLessThan(h.indexOf('ufw delete allow 22/tcp'));
+    expect(h.indexOf('ufw allow in on wt0')).toBeLessThan(h.indexOf('ufw delete allow 22/tcp'));
+  });
+
+  it('NetBird-IP nur aus 100.64.0.0/10', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cmx-nb-'));
+    const fn = part(BOOT, 'nb_ip() {', '# ----');
+    for (const [addr, want] of [['100.92.10.7/16', '100.92.10.7'], ['100.127.0.1/16', '100.127.0.1'], ['100.128.0.1/16', ''], ['10.0.0.1/8', '']] as const) {
+      const out = bash(`ip() { echo "5: wt0    inet ${addr} brd x scope global wt0"; }\n${fn}\nnb_ip`, dir);
+      expect(out.trim()).toBe(want);
+    }
+  });
+
+  it('Termix-Plugin reicht NetBird-Werte und Notzugang durch', () => {
+    const monitor = ['NETBIRD_URL=https://vpn.example.ch', 'NETBIRD_SETUP_KEY=A1B2C3D4-1111-2222-3333-444455556666', 'SSH_ALLOW=198.51.100.7 203.0.113.0/24'];
+    const boot = jobScript(validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor })) as string;
+    expect(boot).toContain('--monitor-env');
+    expect(boot).not.toContain('A1B2C3D4');
+    expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['SSH_ALLOW=$(id)'] })).toThrow();
+  });
+});
+
 describe('Hosting – Agenten-Werte aus der Konfiguration', () => {
   it('Beszel (URL, Schlüssel, Universal-Token), Wazuh und PatchMon (Auto-Enrollment); leere Secrets fallen weg', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cmx-cfg-'));
@@ -77,8 +117,11 @@ describe('Hosting – Agenten-Werte aus der Konfiguration', () => {
       CMX_HOSTING_PATCHMON_URL: 'https://patch.example.ch',
       CMX_HOSTING_PATCHMON_ENROLL_KEY_FILE: f('pk', 'patchmon_ae_ab12'),
       CMX_HOSTING_PATCHMON_ENROLL_SECRET_FILE: f('ps', 'cd34'),
+      CMX_HOSTING_NETBIRD_URL: 'https://vpn.example.ch',
+      CMX_HOSTING_NETBIRD_SETUP_KEY_FILE: f('nb', 'A1B2C3D4-1111-2222-3333-444455556666'),
+      CMX_HOSTING_SSH_ALLOW: '',
     } as never);
-    expect(c.hostingMonitor).toEqual(['BESZEL_URL=https://beszel.example.ch', 'BESZEL_KEY=ssh-ed25519 AAAAhub', 'BESZEL_TOKEN=0a1b2c3d-1111-2222-3333-444455556666', 'PATCHMON_URL=https://patch.example.ch', 'PATCHMON_ENROLL_KEY=patchmon_ae_ab12', 'PATCHMON_ENROLL_SECRET=cd34']);
+    expect(c.hostingMonitor).toEqual(['BESZEL_URL=https://beszel.example.ch', 'BESZEL_KEY=ssh-ed25519 AAAAhub', 'BESZEL_TOKEN=0a1b2c3d-1111-2222-3333-444455556666', 'PATCHMON_URL=https://patch.example.ch', 'PATCHMON_ENROLL_KEY=patchmon_ae_ab12', 'PATCHMON_ENROLL_SECRET=cd34', 'NETBIRD_URL=https://vpn.example.ch', 'NETBIRD_SETUP_KEY=A1B2C3D4-1111-2222-3333-444455556666']);
     // jede Zeile besteht die Prüfung im Termix-Plugin
     expect(() => validateJob({ installation: 'x', host_id: 1, fingerprint: null, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: c.hostingMonitor })).not.toThrow();
   });

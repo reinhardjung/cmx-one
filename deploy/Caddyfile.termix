@@ -1,5 +1,7 @@
 # Termix (Terminal) unter eigener Adresse – eingebunden über compose.termix.yaml. WebSockets leitet Caddy direkt weiter.
 {$CMX_TERMIX_SITE_ADDRESS} {
+	# NetBird-Sperre: nur aus dem NetBird-Netz (services/vpn/lock.sh)
+	import /etc/caddy/vpn/sperre*.caddy /.cmx-keine-ausnahme
 	encode zstd gzip
 	header -Server
 	# Termix verbietet das Einbetten (X-Frame-Options DENY, frame-ancestors 'none'). „In CMX One öffnen“ zeigt Termix

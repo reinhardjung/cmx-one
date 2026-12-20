@@ -33,7 +33,7 @@ const STATE = JSON.stringify({ bootstrap_version: '1.0.0', os: 'ubuntu 24.04', c
 /** Einstellungsdateien der Aufrufe „cmx-wp setup“ */
 const setups: string[] = [];
 /** simulierter VPS: antwortet auf die festen Abläufe des Plugins */
-function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCode?: number } = {}) {
+function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCode?: number; state?: string; sudoVia?: (ip: string) => boolean } = {}) {
   const commands: string[] = [];
   let polls = 0;
   const output = opts.jobOutput ?? [line('os', 'running', 'Betriebssystem prüfen'), line('os', 'ok', 'Ubuntu 24.04'), line('docker', 'ok', 'Docker 27 mit Compose'), line('done', 'ok', 'Fertig')];
@@ -57,9 +57,10 @@ function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCod
       return { stdout: `@@STATE done ${opts.jobCode ?? 0}\n` + output.slice(half).join('\n') + '\n', code: 0 };
     }
     if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
+    if (cmd.includes('CMX_SUDO_OK') && opts.sudoVia && !opts.sudoVia(f.hosts.at(-1)?.ip ?? '')) return { stdout: '', stderr: 'Zeitüberschreitung', code: 255 };
     if (cmd.includes('CMX_SUDO_OK')) return opts.sudo === false ? { stdout: '', stderr: 'sudo: a password is required', code: 1 } : { stdout: 'CMX_SUDO_OK\n', code: 0 };
     if (cmd.includes('--harden')) return { stdout: [line('ssh_harden', 'running', 'SSH härten'), line('ssh_harden', 'ok', 'Kennwort- und Root-Login abgeschaltet.'), line('done', 'ok', 'Fertig')].join('\n') + '\n', code: 0 };
-    if (cmd.includes('cat /srv/cmx/state.json')) return { stdout: STATE + '\n', code: 0 };
+    if (cmd.includes('cat /srv/cmx/state.json')) return { stdout: (opts.state ?? STATE) + '\n', code: 0 };
     return { stdout: '', stderr: 'unerwartet', code: 99 };
   };
   return commands;
@@ -191,6 +192,35 @@ describe('Hosting-Server vorbereiten', () => {
     expect(h.run!.steps.find((x) => x.step === 'keys')?.msg).toBe('Schlüssel bereits eingetragen');
     // keine Kennwort-Anmeldung, Skripte neu übertragen
     expect(cmds.some((x) => x.includes('/tmp/cmx-hosting/cmx-instance.new'))).toBe(true);
+  });
+
+  it('NetBird (Regel 96): mit NetBird-IP im state.json verbindet sich CMX danach darüber; klappt das nicht, bleibt die alte Adresse', async () => {
+    const vpnState = JSON.stringify({ ...JSON.parse(STATE), bootstrap_version: '1.2.0', vpn_ip: '100.92.10.7', ssh_vpn_only: false });
+    const { s, api, server, f } = await setup();
+    vps(f, { state: vpnState });
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    const h = await until(() => api.hosting.get(server.id), finished);
+    expect(h.state).toBe('ready');
+    const steps = h.run!.steps.map((x) => x.step);
+    expect(steps.indexOf('vpn_switch')).toBeLessThan(steps.indexOf('lockout_test'));
+    expect(h.run!.steps.find((x) => x.step === 'vpn_switch')).toMatchObject({ state: 'ok', msg: expect.stringContaining('100.92.10.7') });
+    expect((await s.db.query('SELECT host(vpn_ip) AS ip FROM server_hosting WHERE server_id = $1', [server.id])).rows[0].ip).toBe('100.92.10.7');
+    expect(f.hosts[0]!.ip).toBe('100.92.10.7');
+
+    // zweiter Server: über NetBird nicht erreichbar → Adresse zurück, Warnung, Vorbereitung trotzdem fertig
+    const other = await api.servers.save({ data: { name: 'zwei.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '' } });
+    vps(f, { state: vpnState, sudoVia: (ip) => !ip.startsWith('100.') });
+    // Termix-Einträge: der erste Server läuft weiter über NetBird, der zweite ist neu
+    const before = f.hosts.length;
+    await api.hosting.prepare(other.id, input);
+    await api.hosting.prepare(other.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    const h2 = await until(() => api.hosting.get(other.id), finished);
+    expect(h2.state).toBe('ready');
+    expect(h2.run!.steps.find((x) => x.step === 'vpn_switch')).toMatchObject({ state: 'warn' });
+    expect((await s.db.query('SELECT vpn_ip FROM server_hosting WHERE server_id = $1', [other.id])).rows[0].vpn_ip).toBeNull();
+    expect(f.hosts[before]!.ip).toBe('203.0.113.11');
   });
 
   it('falsches Kennwort: verständliche Meldung ohne Kennwort, nichts gestartet', async () => {
