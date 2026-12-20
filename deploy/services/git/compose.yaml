@@ -25,6 +25,8 @@ services:
       FORGEJO__openid__ENABLE_OPENID_SIGNIN: "false"
       FORGEJO__openid__ENABLE_OPENID_SIGNUP: "false"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      # ohne Sitzung direkt zur Anmeldung (und von dort automatisch zu Pocket ID, siehe site.caddy) statt Startseite
+      FORGEJO__server__LANDING_PAGE: login
       FORGEJO__service__DEFAULT_KEEP_EMAIL_PRIVATE: "true"
       FORGEJO__repository__DEFAULT_PRIVATE: private
       FORGEJO__repository__DEFAULT_BRANCH: main

@@ -1,4 +1,8 @@
 # Forgejo: eigene Anmeldung (Git über HTTPS mit Token, CI-Paketupload, Hosting-Server laden Builds)
+# Automatische Anmeldung (20.12.2026, wie PatchMon): Ohne Sitzung führt / auf /user/login (LANDING_PAGE=login in
+# compose.yaml), und ein Skript leitet die Anmeldeseite direkt zu Pocket ID (/user/oauth2/pocketid). Keine Weiterleitung
+# mit ?local=1 (lokales Formular, z. B. Notfall-Administrator cmx-admin), bei einer Fehlermeldung auf der Seite oder
+# innert 30 s nach dem letzten Versuch (keine Schleife). Git, API und Pakete sind nicht betroffen (keine HTML-Seiten).
 {$CMX_GIT_HOST} {
 	encode zstd gzip
 	header {
@@ -9,5 +13,21 @@
 	request_body {
 		max_size 512MB
 	}
-	reverse_proxy forgejo:3000
+	# Skript als eigene Datei (falls Forgejo eine CSP ohne Inline-Skripte setzt)
+	handle /cmx-sso.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `(function(){if(!/^\/user\/login\/?$/.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var k="cmxSso",go=function(){if(document.querySelector(".flash-error,.flash-warning"))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("/user/oauth2/pocketid")};if(document.readyState==="loading")addEventListener("DOMContentLoaded",go);else go()})()`
+	}
+	route {
+		@login path /user/login /user/login/
+		replace @login {
+			"</head>" `<script src="/cmx-sso.js"></script></head>`
+		}
+		# Anmeldeseite unkomprimiert vom Server, damit replace den Text findet (komprimiert wird danach von encode)
+		reverse_proxy @login forgejo:3000 {
+			header_up Accept-Encoding identity
+		}
+		reverse_proxy forgejo:3000
+	}
 }
