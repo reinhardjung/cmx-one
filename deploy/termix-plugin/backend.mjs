@@ -687,7 +687,7 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
 const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
@@ -760,6 +760,11 @@ export function jobBody(p) {
       ].join('\n');
     case 'backup':
       return `${bin} backup ${shQuote(p.domain)}`;
+    case 'backups': {
+      // Backup-Überwachung (20.12.2026): cmx-backup aus dem Upload-Ordner übernehmen (Stand dieser CMX-Version), dann Stand aller Instanzen
+      const b = '/srv/cmx/bin/cmx-backup';
+      return `if [ -f ${UP_DIR}/cmx-backup ]; then cmp -s ${UP_DIR}/cmx-backup ${b} || install -m 750 ${UP_DIR}/cmx-backup ${b}; fi; [ -x ${b} ] || { echo '{"ok":false,"error":"cmx-backup fehlt"}'; exit 1; }\n${b} --status`;
+    }
     case 'remove':
       return `${bin} remove ${shQuote(p.domain)} --confirm`;
   }

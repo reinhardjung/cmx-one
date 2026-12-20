@@ -40,7 +40,7 @@ import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
-import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
+import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerSiteBackupsCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
@@ -255,6 +255,7 @@ export function ServerEditor({ id }: { id: string }) {
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
+          {ed.record ? <ServerSiteBackupsCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
           {/* Notizen wie bei Kontakten (17.12.2026); Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab */}
           <NotesCard notes={d.noteEntries ?? []} onChange={(noteEntries) => set({ noteEntries })} pending={ed.pending} setPending={ed.setPending} disabled={ro} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />

@@ -4,7 +4,8 @@
  * (30 s); Fehler einer Quelle betreffen nur deren Kachel.
  *
  * Quellen: Uptime Kuma (/metrics), Beszel (PocketBase-API), Wazuh (Indexer, Benutzer cmx-reader, nur lesen),
- * PatchMon (Stand von services/patchmon/alarms.py in monitor_patch_host), Kopia (Sicherungsaufträge in CMX),
+ * PatchMon (Stand von services/patchmon/alarms.py in monitor_patch_host), Kopia (Sicherungsaufträge in CMX), die
+ * Website-Sicherungen der Hosting-Server (site_backup),
  * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, …).
  */
 import { listMailboxes, loadMailProvision } from '../mail/provision';
@@ -32,6 +33,7 @@ import { request as httpsRequest } from 'node:https';
 import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
 import { backupOverview } from '../routes/backup';
+import { siteBackups } from '../site-backups/watch';
 import { footerServices } from '../platform/footer-services';
 import { fetchBeszel, fetchKuma, SourceFailure, type BeszelSystem, type KumaMonitor } from './poller';
 
@@ -62,6 +64,7 @@ const ROUTE: Partial<Record<MonitorSourceKey, string>> = {
   'uptime-kuma': 'instances?module=server',
   beszel: 'servers?module=server',
   backup: 'backup?module=system',
+  'site-backups': 'servers?module=server',
   alarms: 'tickets?module=tickets',
   frigate: 'video?module=system',
   meet: 'meetings?module=meeting',
@@ -589,6 +592,71 @@ async function backup(db: Db, cfg: Cfg): Promise<Built> {
   };
 }
 
+/* ------------------------------------------------------------------------------- Website-Sicherungen (Hosting-Server) */
+async function siteBackupSource(db: Db, cfg: Cfg): Promise<Built> {
+  const t = base('site-backups', cfg);
+  const hosting = Number((await db.query("SELECT count(*)::int AS n FROM server_hosting h JOIN server s ON s.id = h.server_id AND s.deleted_at IS NULL WHERE h.state = 'ready'")).rows[0]?.n ?? 0);
+  if (!hosting) return off(t, 'Kein bereiter Hosting-Server (Server → Hosting).');
+  const sites = await siteBackups(db);
+  const checks = (
+    await db.query(
+      `SELECT s.id, s.name, c.checked_at, c.error, c.cron FROM server_hosting h JOIN server s ON s.id = h.server_id AND s.deleted_at IS NULL
+       LEFT JOIN site_backup_check c ON c.server_id = s.id WHERE h.state = 'ready' ORDER BY s.name`,
+    )
+  ).rows as { id: string; name: string; checked_at: string | null; error: string | null; cron: boolean | null }[];
+  const failedChecks = checks.filter((c) => c.error || !c.checked_at || c.cron === false);
+  const bad = sites.filter((x) => x.health !== 'ok');
+  const oldest = sites.reduce<string | null>((a, x) => (x.latestAt && (!a || x.latestAt < a) ? x.latestAt : a), null);
+  const health: MonitorHealth = !sites.length && !checks.some((c) => c.checked_at) ? 'unknown' : worstMonitorHealth([...sites.map((x) => x.health as MonitorHealth), failedChecks.length ? 'warning' : 'ok']);
+  const sizeOf = (b: number | null) => (b == null ? '—' : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+  const facts: MonitorFact[] = [
+    { label: 'Websites', value: String(sites.length) },
+    { label: 'Nicht aktuell', value: String(bad.length), health: bad.some((x) => x.health === 'critical') ? 'critical' : bad.length ? 'warning' : 'ok' },
+    { label: 'Älteste Sicherung', value: oldest ? fmtShort(oldest) : '—' },
+  ];
+  return {
+    tile: {
+      ...t,
+      health,
+      headline: bad.length ? `${bad.length} von ${sites.length} nicht aktuell` : sites.length ? 'Alle Websites gesichert' : 'Noch keine Websites',
+      figure: sites.length ? `${sites.length - bad.length} / ${sites.length}` : '—',
+      caption: failedChecks.length ? `aktuell gesichert · ${failedChecks.length} Server ohne Stand` : 'aktuell gesichert',
+      facts,
+      detail: true,
+    },
+    facts: [...facts, { label: 'Hosting-Server', value: String(checks.length), health: failedChecks.length ? 'warning' : undefined }],
+    tables: [
+      {
+        title: 'Websites',
+        columns: [
+          { key: 'domain', label: 'Website' },
+          { key: 'server', label: 'Server' },
+          { key: 'state', label: 'Stand' },
+          { key: 'latest', label: 'Jüngste Sicherung' },
+          { key: 'count', label: 'Aufbewahrt', align: 'right' },
+          { key: 'size', label: 'Grösse', align: 'right' },
+        ],
+        rows: sites.map((x) => ({ health: x.health, cells: { domain: x.domain, server: x.serverName, state: x.text, latest: fmtDate(x.latestAt), count: x.count, size: sizeOf(x.bytes) } })),
+        empty: 'Noch kein Stand von den Hosting-Servern (Abfrage stündlich).',
+      },
+      {
+        title: 'Hosting-Server',
+        columns: [
+          { key: 'name', label: 'Server' },
+          { key: 'checked', label: 'Abgefragt' },
+          { key: 'cron', label: 'Täglicher Lauf' },
+          { key: 'info', label: 'Hinweis' },
+        ],
+        rows: checks.map((c) => ({
+          health: c.error || c.cron === false ? 'warning' : c.checked_at ? 'ok' : 'unknown',
+          cells: { name: c.name, checked: fmtDate(c.checked_at), cron: c.cron == null ? '—' : c.cron ? 'eingerichtet' : 'fehlt', info: c.error ?? '' },
+        })),
+        empty: 'Keine Hosting-Server.',
+      },
+    ],
+  };
+}
+
 /* ------------------------------------------------------------------------------- CMX-Alarme */
 async function alarms(db: Db, cfg: Cfg): Promise<Built> {
   const t = base('alarms', cfg);
@@ -788,6 +856,9 @@ async function build(key: MonitorSourceKey, db: Db, cfg: Cfg, status: () => Prom
         break;
       case 'backup':
         value = await backup(db, cfg);
+        break;
+      case 'site-backups':
+        value = await siteBackupSource(db, cfg);
         break;
       case 'alarms':
         value = await alarms(db, cfg);

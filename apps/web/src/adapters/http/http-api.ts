@@ -298,6 +298,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       create: (label) => call('POST', '/me/app-passwords', { label }),
       revoke: (id) => call('DELETE', `/me/app-passwords/${encodeURIComponent(id)}`),
     },
+    siteBackups: {
+      server: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/site-backups`),
+    },
     monitor: {
       overview: () => call('GET', '/monitor/overview'),
       detail: (key) => call('GET', `/monitor/sources/${encodeURIComponent(key)}`),

@@ -16,6 +16,7 @@ Stand 13.12.2026. Eigener Bereich in der Icon-Leiste unter **Shop** (`#/monitori
 | Wazuh 5 | Indexer (`wazuh-findings-v5-*`): Meldungen 24 h nach Stufe, neueste der Stufen hoch und kritisch, häufigste Regeln, Schwachstellen; Agents aus der Wazuh-API (Benutzer `cmx-reader`, nur lesen); dazu offene Vorfälle W1–W6 | Stufe kritisch oder kritischer Vorfall → rot; Stufe hoch, getrennte Agents, kritische Schwachstellen → gelb |
 | PatchMon | Stand aller Hosts (Updates, Sicherheitsupdates, Neustart, letzte Meldung) | Host stumm > 24 h → rot; Sicherheitsupdates → gelb (überfällig > 7 Tage wird rot markiert) |
 | Kopia | letzte Sicherung, Aufträge, Snapshots | Fehler oder > 50 h → rot, > 26 h oder Sicherungsdienst still → gelb |
+| Website-Sicherungen | tägliche Sicherungen je Website auf den Hosting-Servern (`cmx-backup --status`, stündlich über den CMX-Zugang, Tabelle `site_backup`) | Lauf fehlgeschlagen, nie gesichert oder > 50 h → rot, > 26 h oder Server ohne Stand → gelb; ab 26 h, fehlend oder fehlgeschlagen System-Ticket (Regel S3) |
 | CMX Alarme | offene Vorfälle aller Quellen mit Ticket | kritisch → rot, Warnung → gelb |
 | FleetDM, Frigate, Stalwart, MiroTalk, Termix | Erreichbarkeit der Adresse | erreichbar → grün, sonst rot |
 

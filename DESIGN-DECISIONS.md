@@ -25,7 +25,7 @@
 
 20. **Keine eigenen Ablageflächen/Upload-Karten.** Wo Dateien angenommen werden (Dateien, SSH-Schlüssel …), ist die ganze Seite bzw. Liste Drag-&-Drop-Ziel; „+“ öffnet die Dateiauswahl.
 21. **Keine Zusatzlisten unter Tabellen** (z. B. „Verbundene Dienste“, „Deine Aufträge“, „Prüfabläufe“, „Begrenzter Supportzugang“ auf der SSH-Schlüssel-Seite entfernt). Zustände von Diensten gehören ins Monitoring.
-22. **Monitoring-Navigation** listet alle eingebundenen Dienste (Uptime Kuma, Beszel, Wazuh, PatchMon, Kopia, FleetDM, Frigate, Stalwart, MiroTalk, Termix, Alarme).
+22. **Monitoring-Navigation** listet alle eingebundenen Dienste (Uptime Kuma, Beszel, Wazuh, PatchMon, Kopia, Website-Sicherungen der Hosting-Server (20.12.2026), FleetDM, Frigate, Stalwart, MiroTalk, Termix, Alarme).
 23. **Snippets ausführen** über eine eigene Spalte „Ausführen“ in der Snippet-Liste (Ziel-Server/-Instanz wählen, Freigabe, Ausführung über Termix) – nicht versteckt im Zeilenmenü.
 24. **Instanztyp** ist eine Auswahl aus der Nachschlagetabelle „Instanztypen“ (Standard: WordPress, Astro), änderbar unter Nachschlagetabellen → Server.
 25. **Websites sind Instanzen vom Typ „Astro“** – kein eigener Menüpunkt „Websites“. Neue Website: Instanz anlegen, Typ „Astro“ wählen, Art wählen → beim Speichern wird auch das Repo in Forgejo angelegt. Repo, Auslieferungen und Einstellungen stehen im Instanz-Editor.

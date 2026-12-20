@@ -89,6 +89,7 @@ import type {
 import type { Session } from './identity';
 import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { WpOverview, WpSite, WpUpdateInput } from './wordpress';
+import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
@@ -341,6 +342,10 @@ export interface CmxApi {
     /** Bericht als PDF (laufender Monat bzw. JJJJ-MM) in Dateien ablegen, ohne Versand */
     report(instanceId: Id, month?: string): Promise<{ fileId: Id }>;
     overview(): Promise<WpOverview>;
+  };
+  /** Backup-Überwachung der Hosting-Server (20.12.2026): Stand der täglichen Website-Sicherungen, nur lesen */
+  siteBackups: {
+    server(serverId: Id): Promise<ServerSiteBackups>;
   };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
   platform: {

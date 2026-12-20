@@ -3,10 +3,20 @@
 # (aktives Release) nach /srv/cmx/backups/<domain>/. Läuft AUF DEM VPS als root. Gibt den Pfad der Sicherung aus.
 #   cmx-backup <domain>     eine Instanz
 #   cmx-backup --all        alle Instanzen (Cron, täglich), behält je Instanz 14 Sicherungen
+#   cmx-backup --status     Stand aller Instanzen als eine JSON-Zeile (Backup-Überwachung in CMX, 20.12.2026)
+# Jeder Lauf hält sein Ergebnis in /srv/cmx/backups/<domain>/.last fest (Zeit, ok, Fehlertext).
 set -euo pipefail
 CMX=/srv/cmx
 KEEP=14
-slug() { printf '%s' "$1" | tr '.-' '__'; }
+DOMAIN_RE='^[a-z0-9.-]+\.[a-z]{2,63}$'
+
+# Ergebnis des letzten Laufs (Fehlertexte sind feste Texte dieses Skripts)
+mark() {
+  local d=$1 ok=$2 err=${3:-}
+  install -d -m 700 "$CMX/backups/$d"
+  jq -cn --arg at "$(date -u +%Y%m%d%H%M%S)" --argjson ok "$ok" --arg err "$err" '{at: $at, ok: $ok, error: (if $err == "" then null else $err end)}' >"$CMX/backups/$d/.last.tmp" &&
+    mv -f "$CMX/backups/$d/.last.tmp" "$CMX/backups/$d/.last"
+}
 
 one() {
   local d=$1 ts out t
@@ -15,26 +25,62 @@ one() {
   if [ -d "$CMX/wordpress/$d" ]; then
     # vor dem ersten Livegang gibt es nur die Stage (Temp-Domain): dann sie sichern
     local w="$CMX/wordpress/$d"; [ -s "$w/.env" ] || w="$w/stage"
+    [ -s "$w/.env" ] || { mark "$d" false "Zugangsdaten der Instanz fehlen"; echo "Instanz $d ohne .env." >&2; return 1; }
     t="$CMX/backups/$d/.tmp-$ts"; install -d -m 700 "$t"
+    # Fehler einzeln prüfen: im Aufruf „one … ||“ greift set -e nicht
     # shellcheck disable=SC1091
-    . "$w/.env"
-    MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" | zstd -q -o "$t/db.sql.zst"
-    tar --zstd -cf "$t/wp-content.tar.zst" -C "$w/html" wp-content
+    if ! (. "$w/.env" && MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" | zstd -q -o "$t/db.sql.zst"); then
+      rm -rf "$t"; mark "$d" false "Datenbank-Sicherung fehlgeschlagen"; echo "Backup $d: Datenbank fehlgeschlagen." >&2; return 1
+    fi
+    if ! tar --zstd -cf "$t/wp-content.tar.zst" -C "$w/html" wp-content; then
+      rm -rf "$t"; mark "$d" false "Sicherung der Dateien fehlgeschlagen"; echo "Backup $d: Dateien fehlgeschlagen." >&2; return 1
+    fi
     out="$CMX/backups/$d/$ts"; mv "$t" "$out"
   elif [ -d "$CMX/astro/$d" ]; then
     out="$CMX/backups/$d/$ts.tar.zst"
-    tar --zstd -chf "$out" -C "$CMX/astro/$d" current
+    if ! tar --zstd -chf "$out.tmp" -C "$CMX/astro/$d" current; then
+      rm -f "$out.tmp"; mark "$d" false "Sicherung der Website fehlgeschlagen"; echo "Backup $d: Website fehlgeschlagen." >&2; return 1
+    fi
+    mv "$out.tmp" "$out"
   else
     echo "Instanz $d nicht gefunden." >&2; return 1
   fi
   chmod -R go-rwx "$out"
-  ls -1 "$CMX/backups/$d" | grep -v '^\.' | sort | head -n -"$KEEP" | while read -r old; do rm -rf "${CMX:?}/backups/$d/$old"; done
+  ls -1 "$CMX/backups/$d" | grep -E '^[0-9]{14}(\.tar\.zst)?$' | sort | head -n -"$KEEP" | while read -r old; do rm -rf "${CMX:?}/backups/$d/$old"; done
+  mark "$d" true
   echo "$out"
 }
 
-if [ "${1:-}" = --all ]; then
-  for d in $(ls -1 "$CMX/wordpress" "$CMX/astro" 2>/dev/null | grep -E '^[a-z0-9.-]+\.[a-z]{2,63}$' | sort -u); do one "$d" || echo "Backup $d fehlgeschlagen" >&2; done
-else
-  [[ "${1:-}" =~ ^[a-z0-9.-]+\.[a-z]{2,63}$ ]] || { echo "Domain fehlt." >&2; exit 2; }
-  one "$1"
-fi
+instances() { ls -1 "$CMX/wordpress" "$CMX/astro" 2>/dev/null | grep -E "$DOMAIN_RE" | sort -u; }
+
+# Stand je Instanz: Anzahl und jüngste tägliche Sicherung (Name = UTC-Zeitstempel), deren Grösse, letzter Lauf
+status() {
+  local d type list n latest bytes since last
+  {
+    for d in $(instances); do
+      if [ -d "$CMX/wordpress/$d" ]; then type=wordpress; else type=astro; fi
+      list=$(ls -1 "$CMX/backups/$d" 2>/dev/null | grep -E '^[0-9]{14}(\.tar\.zst)?$' | sort || true)
+      n=$(printf '%s' "$list" | grep -c . || true)
+      latest=$(printf '%s' "$list" | tail -n 1)
+      bytes=0; [ -z "$latest" ] || bytes=$(du -sb "$CMX/backups/$d/$latest" 2>/dev/null | cut -f1 || echo 0)
+      # seit wann die Instanz besteht (für „noch nie gesichert“)
+      since=$(stat -c %W "$CMX/$type/$d" 2>/dev/null || echo 0); [ "${since:-0}" -gt 0 ] 2>/dev/null || since=$(stat -c %Y "$CMX/$type/$d" 2>/dev/null || echo 0)
+      last=$(cat "$CMX/backups/$d/.last" 2>/dev/null || true); printf '%s' "$last" | jq -e 'type == "object"' >/dev/null 2>&1 || last=null
+      jq -cn --arg d "$d" --arg t "$type" --argjson n "${n:-0}" --arg l "${latest%%.*}" --argjson b "${bytes:-0}" --argjson s "${since:-0}" --argjson last "$last" \
+        '{domain: $d, type: $t, count: $n, latest: (if $l == "" then null else $l end), bytes: $b, since: $s, last: $last}'
+    done
+  } | jq -cs --argjson cron "$([ -s /etc/cron.d/cmx-backup ] && echo true || echo false)" --arg now "$(date -u +%Y%m%d%H%M%S)" '{ok: true, now: $now, cron: $cron, sites: .}'
+}
+
+case "${1:-}" in
+  --all)
+    for d in $(instances); do one "$d" || echo "Backup $d fehlgeschlagen" >&2; done
+    ;;
+  --status)
+    status
+    ;;
+  *)
+    [[ "${1:-}" =~ $DOMAIN_RE ]] || { echo "Domain fehlt." >&2; exit 2; }
+    one "$1"
+    ;;
+esac

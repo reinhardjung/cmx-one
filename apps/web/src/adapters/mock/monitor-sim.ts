@@ -137,6 +137,38 @@ const SIM: Record<MonitorSourceKey, Sim> = {
       { label: 'Snapshots', value: '42' },
     ],
   },
+  'site-backups': {
+    health: 'ok',
+    headline: 'Alle Websites gesichert',
+    figure: '3 / 3', caption: 'aktuell gesichert',
+    route: 'servers?module=server',
+    detail: true,
+    facts: [
+      { label: 'Websites', value: '3' },
+      { label: 'Nicht aktuell', value: '0', health: 'ok' },
+      { label: 'Älteste Sicherung', value: ago(8).replace(/\.\d{4},/, '') },
+    ],
+    extra: [{ label: 'Hosting-Server', value: '1' }],
+    tables: [
+      {
+        title: 'Websites',
+        columns: [
+          { key: 'domain', label: 'Website' },
+          { key: 'server', label: 'Server' },
+          { key: 'state', label: 'Stand' },
+          { key: 'latest', label: 'Jüngste Sicherung' },
+          { key: 'count', label: 'Aufbewahrt', align: 'right' },
+          { key: 'size', label: 'Grösse', align: 'right' },
+        ],
+        rows: [
+          { health: 'ok', cells: { domain: 'kunde.ch', server: 'kunde.ch · Hosting', state: 'Gesichert vor 8 h', latest: ago(8), count: 14, size: '212 MB' } },
+          { health: 'ok', cells: { domain: 'blog.kunde.ch', server: 'kunde.ch · Hosting', state: 'Gesichert vor 8 h', latest: ago(8), count: 14, size: '96 MB' } },
+          { health: 'ok', cells: { domain: 'praxis-muster.ch', server: 'kunde.ch · Hosting', state: 'Gesichert vor 8 h', latest: ago(8), count: 9, size: '4 MB' } },
+        ],
+        empty: '',
+      },
+    ],
+  },
   alarms: {
     health: 'warning',
     headline: '2 offene Vorfälle',

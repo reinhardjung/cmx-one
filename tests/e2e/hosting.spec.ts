@@ -97,3 +97,17 @@ test('Instanz: Installationsverzeichnis und URL aus der Domain, von Hand übersc
   await expect(path).toHaveValue('/home/kunde/web');
   await expect(url).toHaveValue('https://neu.example.ch');
 });
+
+test('Website-Sicherungen: Karte im Server-Editor des Hosting-Servers und Monitor-Detail', async ({ page }) => {
+  test.skip(BACKEND, 'Stand kommt nur von Hosting-Servern über Termix');
+  await boot(page, 'servers/00000000-0007-4000-8000-000000000002?module=server');
+  const card = page.getByTestId('server-site-backups');
+  await expect(card).toBeVisible();
+  await expect(card.getByText(/Gesichert vor 8 h|Keine Websites auf diesem Server\./).first()).toBeVisible();
+  // Server ohne Hosting: keine Karte
+  await boot(page, 'servers/00000000-0007-4000-8000-000000000001?module=server');
+  await expect(page.getByTestId('server-instances').or(page.getByTestId('server-monitoring')).first()).toBeVisible();
+  await expect(page.getByTestId('server-site-backups')).toHaveCount(0);
+  await boot(page, 'monitoring/site-backups?module=monitoring');
+  await expect(page.getByText('praxis-muster.ch')).toBeVisible();
+});
