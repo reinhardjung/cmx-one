@@ -1998,6 +1998,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     contacts: {
       ...contactsBase,
+      async netscan() {
+        await gate('contacts.write', 'write');
+        throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
+      },
       async report() {
         await gate('contacts.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');

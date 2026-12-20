@@ -51,6 +51,7 @@ import { DateField,
   FolderKanban,
   ChoiceMenu,
   MessageSquare,
+  Network,
   Phone,
   Send,
   Globe,
@@ -188,6 +189,8 @@ export function ContactEditor({ id }: { id: string }) {
   const { books } = useAddressBooks();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
+  const netscanInput = useRef<HTMLInputElement>(null);
+  const [netscanBusy, setNetscanBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
   // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
@@ -282,6 +285,22 @@ export function ContactEditor({ id }: { id: string }) {
   const setAddresses = (addresses: Address[]) => set({ addresses });
 
   /** Altversion: „Diesen Kontakt als vCard herunterladen“ – gespeicherter Stand inkl. Kontaktbild. */
+  /** Netzwerkdokumentation aus cmx-netscan: ZIP hochladen, PDF erzeugen, herunterladen, in Dateien ablegen */
+  const createNetscanDoc = async (file: File | undefined) => {
+    if (!file || !ed.record) return;
+    setNetscanBusy(true);
+    try {
+      const r = await api.contacts.netscan(ed.record.id, file);
+      saveBlob(await api.files.content(r.fileId), r.name);
+      notify.success('Netzwerkdokumentation erstellt', `${r.devices} Geräte, ${r.findings} Hinweise. Sie liegt auch in Dateien → Netzwerkdokumentationen.`);
+      ed.reload();
+    } catch (e) {
+      notify.error('Netzwerkdokumentation nicht erstellt', errorMessage(e));
+    } finally {
+      setNetscanBusy(false);
+      if (netscanInput.current) netscanInput.current.value = '';
+    }
+  };
   const exportVCard = async () => {
     const c = ed.record;
     if (!c) return;
@@ -351,6 +370,14 @@ export function ContactEditor({ id }: { id: string }) {
                   />
                 )}
                 <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
+                <IconButton
+                  icon={Network}
+                  label={netscanBusy ? 'Netzwerkdokumentation wird erstellt …' : 'Netzwerkdokumentation aus cmx-netscan (ZIP) erstellen'}
+                  isDisabled={ed.isNew || ro || ed.dirty || netscanBusy || !can('files.write')}
+                  onPress={() => netscanInput.current?.click()}
+                  data-testid="netscan-doc"
+                />
+                <input ref={netscanInput} type="file" accept=".zip,.json,application/zip,application/json" hidden onChange={(e) => void createNetscanDoc(e.target.files?.[0])} data-testid="netscan-file" />
               </>
             }
             afterDuplicate={<IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />}
