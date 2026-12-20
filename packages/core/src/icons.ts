@@ -60,6 +60,7 @@ export {
   Cpu,
   CreditCard,
   Database,
+  DatabaseBackup,
   Download,
   Eye,
   EyeOff,

@@ -2,8 +2,8 @@
  * G32 Server-/Instanz-Editor: Überwachung nur lesend (Beszel bzw. Uptime Kuma, bis Phase 6 simuliert), Instanzen auf
  * dem Server, Zugangsdaten, Tickets und SSH-Schlüssel („nur zugeordnete“ + „Schlüssel zuordnen“).
  */
-import { formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SshPublicKey, type Ticket } from '@cmx/contracts';
-import { Activity, Button, Cpu, HardDrive, IconButton, KeyRound, Layers, LockKeyhole, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
+import { formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SiteBackupHealth, type SshPublicKey, type Ticket } from '@cmx/contracts';
+import { Activity, Button, Cpu, DatabaseBackup, HardDrive, IconButton, KeyRound, Layers, LockKeyhole, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
@@ -149,6 +149,45 @@ export function ServerInstancesCard({ serverId, mod }: { serverId: string; mod: 
           </ul>
         ) : (
           <Empty>Keine Instanzen auf diesem Server.</Empty>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+const BACKUP_TONE: Record<SiteBackupHealth, 'success' | 'warning' | 'danger'> = { ok: 'success', warning: 'warning', critical: 'danger' };
+const sizeText = (b: number | null) => (b == null ? '' : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+
+/** Website-Sicherungen eines Hosting-Servers (Stand der stündlichen Abfrage; nur bei Hosting-Servern) */
+export function ServerSiteBackupsCard({ serverId, mod }: { serverId: string; mod: string }) {
+  const { api } = useApp();
+  const { value } = useLoad(() => api.siteBackups.server(serverId), [api, serverId]);
+  if (!value || (!value.checkedAt && !value.error && !value.sites.length)) return null;
+  return (
+    <SectionCard title="Website-Sicherungen" icon={DatabaseBackup} href={href('monitoring/site-backups', 'monitoring')}>
+      <div data-testid="server-site-backups">
+        {value.error ? <p className="text-sm text-[var(--danger)] mb-1">Abfrage fehlgeschlagen: {value.error}</p> : null}
+        {value.cron === false ? <p className="text-sm text-[var(--danger)] mb-1">Der tägliche Lauf ist auf dem Server nicht eingerichtet.</p> : null}
+        {value.sites.length ? (
+          <ul className="divide-y divide-[var(--separator)] text-sm">
+            {value.sites.map((x) => (
+              <li key={x.domain} className="flex items-center gap-2 py-1.5 min-w-0">
+                {x.instanceId ? (
+                  <a className="font-medium truncate hover:text-[var(--accent)] hover:underline" href={href(`instances/${x.instanceId}`, mod)}>
+                    {x.domain}
+                  </a>
+                ) : (
+                  <span className="font-medium truncate">{x.domain}</span>
+                )}
+                <span className="text-xs text-[var(--muted)] truncate">{[`${x.count} aufbewahrt`, sizeText(x.bytes)].filter(Boolean).join(' · ')}</span>
+                <span className="ml-auto shrink-0" title={x.lastError ?? undefined}>
+                  <StatusChip tone={BACKUP_TONE[x.health]}>{x.text}</StatusChip>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>Keine Websites auf diesem Server.</Empty>
         )}
       </div>
     </SectionCard>

@@ -1,7 +1,7 @@
 # Newsletter (16.12.2026, Regel 60): Listmonk unter news.<Domain> mit eigener Datenbank.
 # Verwaltung (/admin) mit Anmeldung über Pocket ID (OIDC, Gruppe cmx_admin); öffentlich bleiben nur Anmelde-,
 # Abmelde- und Archivseiten. CMX spricht intern mit http://listmonk:9000 (API-Benutzer „cmx“, von setup.sh angelegt).
-# Versand über Stalwart (newsletter@<Domain>), eingerichtet von services/setup.sh.
+# Versand nur über Amazon SES im AWS-Konto des Kunden (services/newsletter/ses.py), nie über Stalwart.
 services:
   listmonk:
     # Feste Version (16.12.2026). Vor einem Update die Release-Notes lesen; --upgrade läuft bei jedem Start.
@@ -53,6 +53,8 @@ services:
   web:
     environment:
       CMX_NEWSLETTER_HOST: ${CMX_NEWSLETTER_HOST:-news.invalid}
+      # Schlüssel für den SES-Webhook (leer = „gesperrt“; ohne SES verarbeitet Listmonk ohnehin keine SES-Meldungen)
+      CMX_SES_WEBHOOK_KEY: ${CMX_SES_WEBHOOK_KEY:-gesperrt}
     volumes:
       - ./services/newsletter/site.caddy:/etc/caddy/sites/10-newsletter.caddy:ro
 secrets:

@@ -22,7 +22,8 @@
 #                     speichern; Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen
 #   admin-sync        (CMX_POCKETID=1) nur Pocket-ID-Administratoren → Admin-Gruppe (nächtlich per systemd-Timer;
 #                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
-#   newsletter-smtp   Passwort des Newsletter-Versanddienstes (z. B. Amazon SES) verdeckt setzen, Listmonk neu einrichten
+#   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
+#                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
 #   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
@@ -175,6 +176,14 @@ fleet_reader() {
   bash services/fleet/reader.sh </dev/null || rc=$?
   if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
   elif [[ $rc != 0 ]]; then echo "WARNUNG: FleetDM-Lesezugang für CMX nicht angelegt (sudo bash services/fleet/reader.sh)." >&2; fi
+}
+# Newsletter nie über Stalwart (Reiny 20.12.2026), nur über Amazon SES (services/newsletter/ses.py). Bestehende Server
+# haben Stalwart noch als SMTP in Listmonk: einmalig bei up/update Listmonk neu einrichten (schaltet ohne SES den Versand
+# aus), danach Merker.
+newsletter_no_stalwart() {
+  [[ " ${CMX_SERVICES:-} " == *" newsletter "* && -s secrets/listmonk_api_token && ! -e secrets/newsletter_no_stalwart ]] || return 0
+  if python3 services/newsletter/listmonk.py; then (umask 077; : > secrets/newsletter_no_stalwart)
+  else echo "WARNUNG: Listmonk nicht neu eingerichtet (sudo bash services/newsletter/bootstrap.sh)." >&2; fi
 }
 hostsec_service() {
   release_mode || return 0
@@ -391,6 +400,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
     else
@@ -545,6 +555,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
