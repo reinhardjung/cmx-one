@@ -560,11 +560,11 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     return rows.map((r) => r.domain as string).filter((d) => d !== i.domain && DOMAIN_RE.test(d)).slice(0, 10);
   }
   /**
-   * Temp-Domain (Entscheid 20.12.2026, vorerst Astro): neue Instanz → <domain-mit-bindestrichen>.<Domain des Servers>.
+   * Temp-Domain (Entscheid 20.12.2026, Astro und WordPress): neue Instanz → <domain-mit-bindestrichen>.<Domain des Servers>.
    * Schon früher ohne Stage angelegte Instanzen bleiben ohne Stage.
    */
   async function stageFor(i: InstanceRow, type: string, s: ServerRow): Promise<string | null> {
-    if (type !== 'astro') return null;
+    if (type !== 'astro' && type !== 'wordpress') return null;
     const cur = (await db.query('SELECT stage_domain FROM instance_stage WHERE instance_id = $1', [i.id])).rows[0];
     if (cur) return cur.stage_domain as string;
     // schon ohne Stage angelegt (und nicht wieder entfernt): bleibt ohne Stage
@@ -618,7 +618,6 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     requireAdmin(actorOf(req), 'instances.write');
     const i = await instanceRow(req.params.id!);
     if (!(await db.query('SELECT 1 FROM instance_stage WHERE instance_id = $1', [i.id])).rowCount) throw new ApiError('validation', 'Diese Instanz hat keine Temp-Domain (Stage).');
-    if (capabilityOf(i.application) !== 'astro') throw new ApiError('validation', 'Übernehmen vorerst nur für Astro-Instanzen.');
     const aliases = await websiteAliases(i);
     return startInstance(req, 'promote', (x, type) => ({ action: 'promote', type, domain: x.domain, ...(aliases.length ? { aliases } : {}) }));
   });

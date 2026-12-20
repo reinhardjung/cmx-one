@@ -708,11 +708,11 @@ export function validateJob(p) {
     if (!['astro', 'wordpress'].includes(p.type)) throw hbad();
     if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
     if (p.php !== undefined && !/^8\.[1-4]$/.test(p.php)) throw hbad();
-    // Temp-Domain (Stage, 20.12.2026): nur Astro, nie gleich der Domain
-    if (p.stage !== undefined && (p.type !== 'astro' || !dom(p.stage) || p.stage === p.domain)) throw hbad('invalid_domain');
+    // Temp-Domain (Stage, 20.12.2026): Astro und WordPress, nie gleich der Domain
+    if (p.stage !== undefined && (!dom(p.stage) || p.stage === p.domain)) throw hbad('invalid_domain');
   }
   if (p.action === 'promote') {
-    if (p.type !== 'astro') throw hbad();
+    if (!['astro', 'wordpress'].includes(p.type)) throw hbad();
     if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
   }
   if (p.action === 'deploy' && (!HOSTING_ARTIFACT.test(p.artifact || '') || !TOKEN.test(p.token || ''))) throw hbad('invalid_artifact');
@@ -747,7 +747,7 @@ export function jobBody(p) {
     case 'create':
       return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}`;
     case 'promote':
-      return `${bin} promote astro ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
+      return `${bin} promote ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
     case 'deploy':
       // nur lesendes Paket-Token, nie als Programmargument (curl-Konfigurationsdatei)
       return [

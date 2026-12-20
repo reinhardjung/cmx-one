@@ -115,7 +115,7 @@ sudo bash /tmp/cmx-hosting/cmx-host-bootstrap.sh --state
 
 ## 5. Bedienung in CMX One
 
-**Temp-Domain, Stage und Live (Entscheid 20.12.2026, vorerst Astro):** Eine neue Astro-Instanz läuft zuerst unter einer
+**Temp-Domain, Stage und Live (Entscheid 20.12.2026, Astro und WordPress):** Eine neue Astro- oder WordPress-Instanz läuft zuerst unter einer
 Temp-Domain: gewünschte Domain mit Bindestrichen, direkt unter der Domain des Hosting-Servers aus seinem Namen
 („blumio.ch · Hosting“ → `www-kunde-ch.blumio.ch`). Dafür braucht die Server-Domain einen Wildcard-Eintrag
 (`*.blumio.ch` → IPv4 des Servers). Beim Anlegen prüft `cmx-instance create … --stage <temp>` nur die Temp-Domain, die
@@ -125,6 +125,14 @@ setzt Live auf den Stand von Stage; beim ersten Mal prüft es DNS der gewünscht
 Website) und holt das Zertifikat. Die Temp-Domain bleibt danach als Stage. In CMX bleibt es eine Instanz: Karte
 „Auf dem Server“ mit den Zeilen Stage und Live (Tabelle `instance_stage`). Früher ohne Stage angelegte Instanzen
 bleiben ohne Stage.
+
+**WordPress mit Stage:** Stage liegt in `/srv/cmx/wordpress/<domain>/stage` mit eigenem Container
+(`cmx-wp-<slug der Temp-Domain>`) und eigener Datenbank (Präfix `ws_`, Live `wp_`). Der erste „Auf Live übernehmen“
+richtet Live ein und übernimmt alles (Dateien, Uploads, Datenbank; Adressen per `wp search-replace` von der Temp-Domain
+auf die Domain). Danach (Entscheid Reiny 20.12.2026) nur noch Dateien: WordPress-Kern, Themes, Plugins, mu-plugins,
+Sprachen – vorher Sicherung von Live, danach `wp core update-db`. Datenbank und Uploads von Live bleiben unangetastet
+(Kommentare, Bestellungen, Formulare). Darum: neue Plugins nach dem Übernehmen auf Live in wp-admin aktivieren,
+Einstellungen und Inhalte auf Live pflegen.
 
 
 - **Modul Server** → Server öffnen → Karte „Hosting“ → „Server vorbereiten“. Nur die Administration.

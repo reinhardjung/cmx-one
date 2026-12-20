@@ -86,12 +86,13 @@ describe('Hosting – Termix-Plugin', () => {
     expect(create).toMatch(/--stage \S*www-kunde-ch\.blumio\.ch/);
     expect(() => validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch', stage: 'kunde.ch' })).toThrow();
     expect(() => validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch', stage: 'x;id' })).toThrow();
-    expect(() => validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'kunde.ch', stage: 'kunde-ch.blumio.ch' })).toThrow();
+    expect(jobScript(validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'kunde.ch', stage: 'kunde-ch.blumio.ch' })) as string).toMatch(/create wordpress \S*kunde\.ch\S* --stage /);
     const promote = jobScript(validateJob({ ...base, action: 'promote', type: 'astro', domain: 'www.kunde.ch', aliases: ['kunde.ch'] })) as string;
     syntax(promote);
     expect(promote).toContain('cmx-instance promote astro');
     expect(promote).toContain('setsid');
-    expect(() => validateJob({ ...base, action: 'promote', type: 'wordpress', domain: 'kunde.ch' })).toThrow();
+    expect(jobScript(validateJob({ ...base, action: 'promote', type: 'wordpress', domain: 'kunde.ch' })) as string).toContain('cmx-instance promote wordpress');
+    expect(() => validateJob({ ...base, action: 'promote', type: 'node', domain: 'kunde.ch' })).toThrow();
     expect(validatePoll({ ...base, job: 'promote-www_kunde_ch', offset: 0 }).job).toBe('promote-www_kunde_ch');
   });
 
