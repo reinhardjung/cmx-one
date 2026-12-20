@@ -8,7 +8,8 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
-import type { DisplayCommand, DisplayCommandResult, DisplayConfig, DisplayScreen, InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './display-feeds';
+import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
@@ -644,11 +645,16 @@ export interface CmxApi {
     /** Listen eines Kontakts setzen: neue Listen „Bestätigung offen“ (Double-Opt-in), Abmeldungen bleiben bestehen */
     setContact(contactId: Id, input: NewsletterContactInput): Promise<NewsletterContact>;
   };
-  /** G08 Display (ScreenTinker, Phase 6) – nur Administration, Befehle protokolliert */
+  /** Display: Bildschirme direkt in CMX (20.12.2026) – nur Administration, Änderungen protokolliert */
   displays: {
-    config(): Promise<DisplayConfig>;
-    list(): Promise<DisplayScreen[]>;
-    command(id: string, command: DisplayCommand): Promise<DisplayCommandResult>;
+    list(): Promise<DisplayDevice[]>;
+    get(id: Id): Promise<DisplayDevice>;
+    /** neues Gerät mit dem Code von seinem Bildschirm anmelden */
+    claim(input: DisplayClaimInput): Promise<DisplayDevice>;
+    save(id: Id, input: DisplayDeviceInput, version?: number): Promise<DisplayDevice>;
+    reload(id: Id): Promise<DisplayDevice>;
+    /** abmelden: das Gerät zeigt danach wieder einen Code */
+    remove(id: Id): Promise<void>;
   };
   backup: {
     overview(): Promise<BackupOverview>;

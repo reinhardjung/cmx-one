@@ -58,8 +58,6 @@ export interface ServerConfig {
   monitoring: MonitoringConfig;
   /** Phase 6 Video: Frigate (nur lesend); null = nicht angebunden */
   frigate: FrigateConfig | null;
-  /** Phase 6 Display: ScreenTinker; null = nicht angebunden */
-  screenTinker: ScreenTinkerConfig | null;
   /** Modul „Websites“: Forgejo (Repos aus Vorlage, Registry); null = nicht angebunden */
   forgejo: ForgejoConfig | null;
   /** Newsletter: Listmonk (16.12.2026); null = nicht angebunden */
@@ -91,15 +89,6 @@ export interface ListmonkConfig {
   user: string;
   token: string;
   /** Adresse der Listmonk-Oberfläche für den Browser ('' = keine Verweise) */
-  publicUrl: string;
-}
-
-export interface ScreenTinkerConfig {
-  /** Ursprung für Abfragen des Servers, z. B. http://screentinker:3001 (intern) oder https://signage.example.ch */
-  url: string;
-  /** persönliches API-Token (st_…), Stufe „write“ (Lesen + Neu laden, Bildschirm ein/aus) */
-  token: string;
-  /** Adresse der ScreenTinker-Oberfläche für den Browser ('' = keine Verweise) */
   publicUrl: string;
 }
 
@@ -325,13 +314,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (!!frigateUser !== !!frigatePassword) throw new ConfigError('Für die Anmeldung bei Frigate sind CMX_FRIGATE_USER und CMX_FRIGATE_PASSWORD(_FILE) gemeinsam erforderlich.');
   const frigatePublic = publicLink(e.CMX_FRIGATE_PUBLIC_URL, 'CMX_FRIGATE_PUBLIC_URL', frigateUrl, env === 'production');
   const frigate: FrigateConfig | null = frigateUrl ? { url: frigateUrl, publicUrl: frigatePublic, login: frigateUser ? { user: frigateUser, password: frigatePassword } : null } : null;
-  // Phase 6: ScreenTinker (Display) mit persönlichem API-Token (st_…, Stufe „write“)
-  const stUrl = serviceOrigin(e.CMX_SCREENTINKER_URL, env === 'production');
-  if (stUrl === null) throw new ConfigError('CMX_SCREENTINKER_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://screentinker:3001).');
-  const stToken = (secret(e, 'CMX_SCREENTINKER_TOKEN') ?? '').trim();
-  if (stUrl && !stToken) throw new ConfigError('Für ScreenTinker ist CMX_SCREENTINKER_TOKEN(_FILE) erforderlich (API-Token st_…).');
-  if (stToken && !/^st_[A-Za-z0-9_-]{20,200}$/.test(stToken)) throw new ConfigError('CMX_SCREENTINKER_TOKEN muss ein ScreenTinker-API-Token (st_…) sein.');
-  const screenTinker: ScreenTinkerConfig | null = stUrl ? { url: stUrl, token: stToken, publicUrl: publicLink(e.CMX_SCREENTINKER_PUBLIC_URL, 'CMX_SCREENTINKER_PUBLIC_URL', stUrl, env === 'production') } : null;
   const rdHost = (e.CMX_RUSTDESK_HOST ?? '').trim().toLowerCase();
   if (rdHost && !RUSTDESK_HOST_RE.test(rdHost)) throw new ConfigError('CMX_RUSTDESK_HOST muss ein Hostname (z. B. remote.example.ch) oder eine IPv4-Adresse sein.');
   const rdInternal = (e.CMX_RUSTDESK_INTERNAL ?? 'rustdesk-hbbs').trim();
@@ -394,7 +376,6 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     kopia: e.CMX_KOPIA === '1',
     monitoring,
     frigate,
-    screenTinker,
     forgejo,
     listmonk,
     hostingMonitor: (
@@ -423,7 +404,6 @@ export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
   terminal: 'CMX_TERMIX_HOST',
   meet: 'CMX_MEET_HOST',
   video: 'CMX_FRIGATE_HOST',
-  display: 'CMX_DISPLAY_HOST',
   mail: 'CMX_MAIL_HOST',
   webmail: 'CMX_WEBMAIL_HOST',
   newsletter: 'CMX_NEWSLETTER_HOST',

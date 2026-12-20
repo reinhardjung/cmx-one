@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { boot, mockOnly, selectOption, waitList } from './helpers';
 
-/** GUI-Welle 7: Oberflächen für Integrationen mit Testdaten (G32 Server/Instanzen, G04 Video, G08 Display). */
+/** GUI-Welle 7: Oberflächen für Integrationen mit Testdaten (G32 Server/Instanzen, G04 Video, Display). */
 const STAGING = '00000000-0007-4000-8000-000000000005';
 
 test('G32 Server-Editor: Monitoring nur lesend, Instanzen, Zugangsdaten, Tickets, SSH-Schlüssel zuordnen', async ({ page }) => {
@@ -91,32 +91,31 @@ test('G04/G08 für Mitglieder gesperrt', async ({ page }) => {
   await expect(page.getByTestId('state-forbidden')).toBeVisible();
 });
 
-test('G08 Display: Kennzahlen, offline meldet sich, Gerätedaten, Bildschirm ein/aus', async ({ page }) => {
+test('Display: Bildschirm mit Code anmelden, Tickets nach Gruppe, neu laden und abmelden (20.12.2026)', async ({ page }) => {
+  mockOnly(); // Code 123456 gibt es nur im Mock; die Anmeldung mit echtem Gerät deckt tests/server/display-devices.test.ts ab
   await boot(page, 'displays?module=display');
-  await expect(page.getByText('Testdaten · ScreenTinker nicht angebunden')).toBeVisible();
-  await expect(page.getByTestId('disp-total')).toContainText('4');
-  await expect(page.getByTestId('disp-online')).toContainText('3');
-  await expect(page.getByTestId('disp-offline')).toContainText('1');
-  const rows = page.getByTestId('display-row');
-  await expect(rows.filter({ hasText: 'Lager' })).toContainText('Offline');
-  // Offline → Benachrichtigung
-  await page.getByTestId('open-notifications').click();
-  await expect(page.getByText('Bildschirm offline: Lager').first()).toBeVisible();
-  await page.keyboard.press('Escape');
-  // Detail mit Gerätedaten; Befehl Bildschirm ein
-  await rows.filter({ hasText: 'Sitzungszimmer' }).getByRole('button', { name: 'Sitzungszimmer' }).click();
-  const dlg = page.getByTestId('display-detail');
-  await expect(dlg.getByTestId('display-Temperatur')).toHaveText('44 °C');
-  await expect(dlg.getByTestId('display-Bildschirm')).toHaveText('ausgeschaltet');
-  await expect(dlg.getByTestId('display-open')).toBeDisabled();
-  await dlg.getByTestId('display-cmd-power').click();
-  await expect(page.getByText('Bildschirm ein: Sitzungszimmer').first()).toBeVisible();
-  await expect(dlg.getByTestId('display-Bildschirm')).toHaveText('eingeschaltet');
-  await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
-  await expect(rows.filter({ hasText: 'Sitzungszimmer' }).getByTestId('display-power')).toHaveText('ein');
-  // offline: keine Befehle
-  await rows.filter({ hasText: 'Lager' }).getByRole('button', { name: 'Lager' }).click();
-  await expect(dlg.getByTestId('display-cmd-reload')).toBeDisabled();
+  await waitList(page);
+  await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('Online');
+  await expect(page.getByTestId('row').filter({ hasText: 'Serverraum' })).toContainText('Offline');
+  await page.getByTestId('page-add').click();
+  await expect(page.getByTestId('display-editor')).toContainText('/display');
+  await page.getByTestId('display-code').fill('999999');
+  await page.getByTestId('display-name').fill('Support-Ecke');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Code unbekannt oder abgelaufen.')).toBeVisible();
+  await page.getByTestId('display-code').fill('123 456');
+  await selectOption(page, 'display-screen-select', 'Tickets');
+  await page.getByTestId('display-ticket-groups').getByText('Support').click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Bildschirm angemeldet').first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/displays\/[0-9a-f-]{36}/);
+  await page.getByTestId('display-reload').click();
+  await expect(page.getByText('spätestens nach 2 Minuten').first()).toBeVisible();
+  await page.getByTestId('display-trash').click();
+  await page.getByTestId('confirm-ok').click();
+  await expect(page.getByText('Bildschirm abgemeldet').first()).toBeVisible();
+  await waitList(page);
+  await expect(page.getByTestId('row').filter({ hasText: 'Support-Ecke' })).toHaveCount(0);
 });
 
 test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen (nur Administration)', async ({ page }) => {

@@ -6,7 +6,8 @@
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
 import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
-import type { AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, VaultFolder, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
+import type {
+  DisplayDevice, AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, VaultFolder, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
 
 export interface MockControls {
@@ -112,8 +113,8 @@ export interface DbState {
   /** 6.4 frühere Dateiversionen (Metadaten; Inhalt nur in der Sitzung) */
   fileRevisions?: Record<string, (Omit<import('@cmx/contracts').FileRevision, 'current'> & { replacedAt: string; replacedByName: string })[]>;
   /** G08 Display (simuliert): Bildschirm ein/aus je Gerät, bereits gemeldete Offline-Zustände */
-  displayState?: Record<string, { screenOn: boolean }>;
-  displayNotified?: string[];
+  /** Bildschirme (Display, 20.12.2026) */
+  displayDevices?: DisplayDevice[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */

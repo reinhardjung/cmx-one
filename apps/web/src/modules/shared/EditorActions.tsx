@@ -26,6 +26,7 @@ export function EditorActions({
   onDuplicated,
   onDone,
   archiveHint,
+  permanent,
   testIdPrefix,
 }: {
   /** gespeicherter Datensatz; ohne (neu) sind die Standard-Aktionen gesperrt */
@@ -48,9 +49,12 @@ export function EditorActions({
   /** nach Archivieren und Papierkorb (zurück zur Liste) */
   onDone: () => void;
   archiveHint?: string;
+  /** endgültig entfernen statt Papierkorb (z. B. Bildschirm abmelden): Symbol-Text, Rückfrage, Meldung */
+  permanent?: { label: string; question: string; message: string; done: string };
   testIdPrefix?: string;
 }) {
   const [askArchive, setAskArchive] = useState(false);
+  const [askRemove, setAskRemove] = useState(false);
   const archived = !!record?.archived;
   const tid = (k: string) => (testIdPrefix ? `${testIdPrefix}-${k}` : `editor-${k}`);
   const run = async (fn: () => Promise<unknown>, ok: string, fail: string) => {
@@ -90,15 +94,28 @@ export function EditorActions({
       {canDelete ? (
         <IconButton
           icon={Trash2}
-          label={`${noun} in den Papierkorb`}
+          label={permanent ? permanent.label : `${noun} in den Papierkorb`}
           isDisabled={!record || dirty}
           onPress={async () => {
+            if (permanent) return setAskRemove(true);
             if (await run(() => onRemove(record!.id, record!.version), 'In den Papierkorb verschoben', 'Nicht verschoben')) onDone();
           }}
           data-testid={tid('trash')}
         />
       ) : null}
       {exports}
+      {permanent ? (
+        <ConfirmDialog
+          open={askRemove}
+          title={permanent.question}
+          message={permanent.message}
+          onClose={() => setAskRemove(false)}
+          onConfirm={async () => {
+            setAskRemove(false);
+            if (await run(() => onRemove(record!.id, record!.version), permanent.done, 'Nicht ausgeführt')) onDone();
+          }}
+        />
+      ) : null}
       {onArchive ? (
         <ConfirmDialog
           open={askArchive}

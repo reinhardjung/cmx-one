@@ -301,7 +301,6 @@ const ADD_TARGET: Partial<Record<MonitorSourceKey, { path: string; label: string
   wazuh: { path: '/app/endpoints-summary#/agents-preview/deploy', label: 'Agent in Wazuh hinzufügen' },
   patchmon: { path: '/hosts', label: 'Host in PatchMon hinzufügen' },
   beszel: { path: '/', label: 'System in Beszel hinzufügen' },
-  display: { path: '/app', label: 'Bildschirm in ScreenTinker hinzufügen' },
   mail: { path: '/', label: 'Postfach in Stalwart anlegen' },
   // Frigate: Kameras werden in der Konfiguration angelegt (Konfigurationseditor)
   frigate: { path: '/config', label: 'Kamera in Frigate anlegen' },

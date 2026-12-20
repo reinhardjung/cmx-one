@@ -269,9 +269,11 @@ import {
   simulatedCameras,
   simulatedStill,
   simulatedVideoEvents,
-  simulatedDisplays,
-  isDisplayCommand,
-  DISPLAY_COMMAND_TEXT,
+  displayDeviceIssues,
+  displayScreenTitle,
+  normalizeDisplayOptions,
+  DISPLAY_CODE_RE,
+  type DisplayDevice,
   BACKUP_EXTRACT_MAX_BYTES,
   isBackupEntryName,
   type BackupEntry,
@@ -720,6 +722,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     const u = user();
     db.state.audit.unshift({ id: uuid(), at: now(), actorId: u.id, actorName: u.displayName, entity, entityId, action, summary });
     if (db.state.audit.length > 500) db.state.audit.length = 500;
+  };
+
+  /** Display: zwei Testgeräte (eins online, eins seit einer Stunde offline) */
+  const displays = (): DisplayDevice[] => {
+    if (!db.state.displayDevices) {
+      const t = Date.now();
+      const iso = (ms: number) => new Date(t - ms).toISOString();
+      const o = normalizeDisplayOptions({ greeting: 'Willkommen', wifiSsid: 'Gaeste' });
+      db.state.displayDevices = [
+        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', options: o, online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
+        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', options: normalizeDisplayOptions({}), online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
+      ];
+    }
+    return db.state.displayDevices;
   };
 
   /** R13: vorgemerkte Nachschlagewerte atomar anlegen bzw. gleichwertige wiederverwenden. */
@@ -4865,35 +4881,60 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return nlState(id);
       },
     },
-    // G08: Display (ScreenTinker) – Testdaten; offline → Benachrichtigung; Befehle nur Administration
+    // Display (20.12.2026): Bildschirme direkt in CMX – Testdaten; ein Code „123456“ meldet ein Gerät an
     displays: {
-      async config() {
-        await gate('settings.manage', 'read');
-        return { configured: false, simulated: true, screenTinkerUrl: '' };
-      },
       async list() {
         await gate('settings.manage', 'read');
-        const list = simulatedDisplays(new Date()).map((d) => ({ ...d, screenOn: db.state.displayState?.[d.id]?.screenOn ?? d.screenOn }));
-        db.transaction(() => {
-          const seen = (db.state.displayNotified ??= []);
-          for (const d of list.filter((x) => !x.online && !seen.includes(x.id))) {
-            seen.push(d.id);
-            db.state.notifications.unshift({ id: uuid(), at: now(), title: `Bildschirm offline: ${d.name}`, body: `${d.location} – zuletzt gesehen ${d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }) : 'nie'} (simuliert)`, read: false, href: '#/displays?module=display' });
-          }
-        });
-        return list;
+        return [...displays()].sort((x, y) => x.name.localeCompare(y.name, 'de-CH'));
       },
-      async command(id, command) {
-        await gate('settings.manage', 'write');
-        if (!isDisplayCommand(command)) throw new ApiError('validation', 'Unbekannter Befehl.');
-        const d = simulatedDisplays(new Date()).find((x) => x.id === id);
+      async get(id) {
+        await gate('settings.manage', 'read');
+        const d = displays().find((x) => x.id === id);
         if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
-        if (!d.online) throw new ApiError('conflict', `„${d.name}“ ist offline – der Befehl kann nicht zugestellt werden.`);
+        return d;
+      },
+      async claim(input) {
+        await gate('settings.manage', 'write');
+        const code = String(input.code ?? '').replace(/\s+/g, '');
+        const issues = [...(DISPLAY_CODE_RE.test(code) ? [] : [{ field: 'code', message: 'Bitte den 6-stelligen Code vom Bildschirm eingeben.' }]), ...displayDeviceIssues(input)];
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        if (code !== '123456') throw new ApiError('validation', 'Diesen Code gibt es nicht (mehr). Der Bildschirm zeigt nach einem Neustart einen neuen.', [{ field: 'code', message: 'Code unbekannt oder abgelaufen.' }]);
         return db.transaction(() => {
-          const st = ((db.state.displayState ??= {})[id] ??= { screenOn: d.screenOn ?? false });
-          if (command !== 'reload') st.screenOn = command === 'screen_on';
-          audit('display', id, 'update', `${DISPLAY_COMMAND_TEXT[command]}: ${d.name} (simuliert)`);
-          return { screen: { ...d, screenOn: st.screenOn }, delivery: 'simulated' as const };
+          const at = now();
+          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
+          displays().push(d);
+          audit('display', d.id, 'create', `Bildschirm angemeldet: ${d.name} (${displayScreenTitle(d.screen)})`);
+          return d;
+        });
+      },
+      async save(id, input, version) {
+        await gate('settings.manage', 'write');
+        const issues = displayDeviceIssues(input);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        return db.transaction(() => {
+          const d = displays().find((x) => x.id === id);
+          if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
+          if (version !== undefined && version !== d.version) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
+          Object.assign(d, { name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), updatedAt: now(), version: d.version + 1 });
+          audit('display', d.id, 'update', `Bildschirm geändert: ${d.name} (${displayScreenTitle(d.screen)})`);
+          return { ...d };
+        });
+      },
+      async reload(id) {
+        await gate('settings.manage', 'write');
+        const d = displays().find((x) => x.id === id);
+        if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
+        audit('display', d.id, 'update', `Neu laden: ${d.name} (simuliert)`);
+        return { ...d };
+      },
+      async remove(id) {
+        await gate('settings.manage', 'write');
+        db.transaction(() => {
+          const list = displays();
+          const i = list.findIndex((x) => x.id === id);
+          if (i < 0) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
+          audit('display', id, 'delete', `Bildschirm abgemeldet: ${list[i]!.name}`);
+          list.splice(i, 1);
         });
       },
     },

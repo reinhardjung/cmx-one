@@ -557,9 +557,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       setContact: (id, input) => call('PUT', `/newsletter/contacts/${encodeURIComponent(id)}`, input),
     },
     displays: {
-      config: () => call('GET', '/displays/config'),
-      list: () => call('GET', '/displays'),
-      command: (id, command) => call('POST', `/displays/${encodeURIComponent(id)}/command`, { command }),
+      list: () => call('GET', '/display-devices'),
+      get: (id) => call('GET', `/display-devices/${encodeURIComponent(id)}`),
+      claim: (input) => call('POST', '/display-devices', input),
+      save: (id, input, version) => call('PUT', `/display-devices/${encodeURIComponent(id)}`, { ...input, version }),
+      reload: (id) => call('POST', `/display-devices/${encodeURIComponent(id)}/reload`),
+      remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
     },
     backup: {
       overview: () => call('GET', '/backup'),

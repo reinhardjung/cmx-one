@@ -11,7 +11,12 @@ CREATE TABLE display_device (
   id            uuid PRIMARY KEY,
   name          text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
   screen        text NOT NULL CHECK (screen ~ '^[a-z-]{1,40}$'),
-  options       jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- Empfang: Begrüssung, Zeile darunter, Gäste-WLAN (als QR-Code auf dem Bildschirm)
+  greeting      text NOT NULL DEFAULT 'Willkommen' CHECK (length(greeting) <= 80),
+  line          text NOT NULL DEFAULT '' CHECK (length(line) <= 160),
+  wifi_ssid     text NOT NULL DEFAULT '' CHECK (length(wifi_ssid) <= 32),
+  wifi_password text NOT NULL DEFAULT '' CHECK (length(wifi_password) <= 63),
+  wifi_show_password boolean NOT NULL DEFAULT false,
   secret_hash   text NOT NULL UNIQUE,
   -- „Neu laden“: die Anzeige lädt neu, sobald sich dieser Wert ändert
   reload_token  text NOT NULL DEFAULT '',
@@ -21,4 +26,11 @@ CREATE TABLE display_device (
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
   version       integer NOT NULL DEFAULT 1
+);
+
+-- Tickets-Bildschirm: gewählte Ticketgruppen (keine = alle)
+CREATE TABLE display_device_ticket_group (
+  device_id  uuid NOT NULL REFERENCES display_device(id) ON DELETE CASCADE,
+  group_id   uuid NOT NULL REFERENCES lookup_value(id) ON DELETE CASCADE,
+  PRIMARY KEY (device_id, group_id)
 );

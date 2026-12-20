@@ -148,11 +148,9 @@ test('Mobile: Navigation per Schublade', async ({ page }) => {
   await expect(page).toHaveURL(/module=business/);
 });
 
-test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04/G08 statt Platzhalter)', async ({ page }) => {
+test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04 statt Platzhalter)', async ({ page }) => {
   await boot(page, 'video?module=system');
   await expect(page.getByTestId('page-video')).toContainText('Testdaten · Frigate nicht angebunden');
-  await page.goto('/#/displays?module=display');
-  await expect(page.getByTestId('page-displays')).toContainText('Testdaten · ScreenTinker nicht angebunden');
 });
 
 test('Modulübersicht wie CMX One in allen Modulen: Kachelmenü links vom Modulnamen, Kacheln einzeln ausblendbar', async ({ page }) => {

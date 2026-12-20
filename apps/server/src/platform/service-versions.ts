@@ -15,7 +15,6 @@ const IMAGE_SERVICE: [RegExp, IntegrationServiceKey][] = [
   [/(^|\/)termix-ssh\/termix$/, 'terminal'],
   [/(^|\/)mirotalk\/sfu$/, 'meet'],
   [/(^|\/)blakeblackshear\/frigate$/, 'video'],
-  [/(^|\/)screentinker\/screentinker$/, 'display'],
   [/(^|\/)stalwartlabs\/stalwart$/, 'mail'],
   [/(^|\/)bulwarkmail\/webmail$/, 'webmail'],
   [/(^|\/)listmonk\/listmonk$/, 'newsletter'],

@@ -21,6 +21,7 @@ import {
   type DisplayDevice,
   type DisplayDeviceInput,
   type DisplayFeedKey,
+  type DisplayOptions,
   type DisplayPairStart,
   type DisplayScreenKey,
   type DisplayView,
@@ -52,13 +53,16 @@ const tooMany = () => new RawResponse(429, { 'Retry-After': '900', 'Content-Type
 
 /* ------------------------------------------------------------------------------- Abbildung */
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+const SELECT = `SELECT d.*, COALESCE((SELECT array_agg(g.group_id::text ORDER BY g.group_id) FROM display_device_ticket_group g WHERE g.device_id = d.id), '{}') AS ticket_groups FROM display_device d`;
+const optionsOf = (r: Record<string, unknown>): DisplayOptions =>
+  normalizeDisplayOptions({ greeting: r.greeting, line: r.line, wifiSsid: r.wifi_ssid, wifiPassword: r.wifi_password, wifiShowPassword: r.wifi_show_password, ticketGroups: r.ticket_groups });
 function toDevice(r: Record<string, unknown>): DisplayDevice {
   const seen = iso(r.last_seen_at);
   return {
     id: r.id as string,
     name: r.name as string,
     screen: r.screen as DisplayScreenKey,
-    options: normalizeDisplayOptions(r.options),
+    options: optionsOf(r),
     online: !!seen && Date.now() - Date.parse(seen) < DISPLAY_OFFLINE_MINUTES * 60_000,
     lastSeenAt: seen,
     userAgent: (r.user_agent as string) ?? '',
@@ -75,9 +79,18 @@ function validInput(b: unknown): DisplayDeviceInput {
 }
 async function loadDevice(q: Queryable, id: string): Promise<Record<string, unknown>> {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
-  const r = (await q.query('SELECT * FROM display_device WHERE id = $1', [id])).rows[0];
+  const r = (await q.query(`${SELECT} WHERE d.id = $1`, [id])).rows[0];
   if (!r) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
   return r;
+}
+
+/** Ticketgruppen setzen: nur vorhandene Werte der Nachschlagetabelle „Ticketgruppen“ */
+async function setGroups(q: Queryable, id: string, groups: string[]): Promise<void> {
+  await q.query('DELETE FROM display_device_ticket_group WHERE device_id = $1', [id]);
+  if (!groups.length) return;
+  const ok = (await q.query("SELECT id FROM lookup_value WHERE type = 'ticket.group' AND id = ANY($1::uuid[])", [groups])).rows.map((r) => r.id as string);
+  if (ok.length !== groups.length) throw new ApiError('validation', 'Unbekannte Ticketgruppe.', [{ field: 'options.ticketGroups', message: 'Unbekannte Ticketgruppe.' }]);
+  await q.query('INSERT INTO display_device_ticket_group (device_id, group_id) SELECT $1, unnest($2::uuid[])', [id, groups]);
 }
 
 /** Neuer Code: zufällig, unter den gültigen eindeutig */
@@ -116,7 +129,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
       if (over(key, 30)) return tooMany();
       const secret = /^Bearer\s+([A-Za-z0-9_-]{40,60})$/i.exec(String(req.raw.headers.authorization ?? ''))?.[1] ?? '';
       const h = secret ? sha(secret) : '';
-      const dev = h ? (await db.query('SELECT * FROM display_device WHERE secret_hash = $1', [h])).rows[0] : undefined;
+      const dev = h ? (await db.query(`${SELECT} WHERE d.secret_hash = $1`, [h])).rows[0] : undefined;
       if (!dev) {
         const p = h ? (await db.query('SELECT code, expires_at FROM display_pairing WHERE secret_hash = $1 AND expires_at > now()', [h])).rows[0] : undefined;
         if (p) return { state: 'pairing', code: p.code as string, expiresAt: iso(p.expires_at)! };
@@ -127,7 +140,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
       await db.query("UPDATE display_device SET last_seen_at = now(), user_agent = $2 WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '30 seconds' OR user_agent <> $2)", [dev.id, ua]);
       const screen = dev.screen as DisplayScreenKey;
       const keys: DisplayFeedKey[] = screen === 'it-wechsel' ? [...DISPLAY_ROTATION] : screen === 'wetter' ? ['empfang'] : isDisplayFeed(screen) ? [screen] : [];
-      const options = normalizeDisplayOptions(dev.options);
+      const options = optionsOf(dev);
       const feeds = [];
       for (const k of keys) feeds.push(await displayFeed(db, cfg, k, { ticketGroups: options.ticketGroups }));
       const weather = screen === 'empfang' || screen === 'wetter' ? await currentWeather(db) : null;
@@ -151,7 +164,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
   r.get('/api/v1/display-devices', async (req): Promise<DisplayDevice[]> => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
-    return (await db.query('SELECT * FROM display_device ORDER BY lower(name), created_at')).rows.map(toDevice);
+    return (await db.query(`${SELECT} ORDER BY lower(d.name), d.created_at`)).rows.map(toDevice);
   });
 
   r.get('/api/v1/display-devices/:id', async (req): Promise<DisplayDevice> => {
@@ -178,16 +191,13 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         throw new ApiError('validation', 'Diesen Code gibt es nicht (mehr). Der Bildschirm zeigt nach einem Neustart einen neuen.', [{ field: 'code', message: 'Code unbekannt oder abgelaufen.' }]);
       }
       const id = randomUUID();
-      const row = (
-        await q.query('INSERT INTO display_device (id, name, screen, options, secret_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [
-          id,
-          input.name,
-          input.screen,
-          JSON.stringify(input.options),
-          p.secret_hash,
-          actor.user.id,
-        ])
-      ).rows[0]!;
+      const o = input.options;
+      await q.query(
+        'INSERT INTO display_device (id, name, screen, greeting, line, wifi_ssid, wifi_password, wifi_show_password, secret_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, p.secret_hash, actor.user.id],
+      );
+      await setGroups(q, id, o.ticketGroups);
+      const row = await loadDevice(q, id);
       await audit(q, actor, 'display', id, 'create', `Bildschirm angemeldet: ${input.name} (${displayScreenTitle(input.screen)})`);
       return toDevice(row);
     });
@@ -201,14 +211,13 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
     return withTx(db, async (q) => {
       const cur = await loadDevice(q, req.params.id ?? '');
       if (typeof b?.version === 'number' && b.version !== Number(cur.version)) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
-      const row = (
-        await q.query('UPDATE display_device SET name = $2, screen = $3, options = $4, updated_at = now(), version = version + 1 WHERE id = $1 RETURNING *', [
-          cur.id,
-          input.name,
-          input.screen,
-          JSON.stringify(input.options),
-        ])
-      ).rows[0]!;
+      const o = input.options;
+      await q.query(
+        'UPDATE display_device SET name = $2, screen = $3, greeting = $4, line = $5, wifi_ssid = $6, wifi_password = $7, wifi_show_password = $8, updated_at = now(), version = version + 1 WHERE id = $1',
+        [cur.id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword],
+      );
+      await setGroups(q, cur.id as string, o.ticketGroups);
+      const row = await loadDevice(q, cur.id as string);
       await audit(q, actor, 'display', cur.id as string, 'update', `Bildschirm geändert: ${input.name} (${displayScreenTitle(input.screen)})`);
       return toDevice(row);
     });
@@ -218,7 +227,8 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
     const cur = await loadDevice(db, req.params.id ?? '');
-    const row = (await db.query('UPDATE display_device SET reload_token = $2 WHERE id = $1 RETURNING *', [cur.id, randomBytes(8).toString('hex')])).rows[0]!;
+    await db.query('UPDATE display_device SET reload_token = $2 WHERE id = $1', [cur.id, randomBytes(8).toString('hex')]);
+    const row = await loadDevice(db, cur.id as string);
     await audit(db, actor, 'display', cur.id as string, 'update', `Neu laden: ${cur.name as string}`);
     return toDevice(row);
   });
