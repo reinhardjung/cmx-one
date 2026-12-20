@@ -64,7 +64,7 @@ describe('Website-Sicherungen der Hosting-Server', () => {
     const { s, c, server, inst, f } = await setup();
     const h = (n: number) => stamp(new Date(Date.now() - n * 3600_000));
     const old = Math.floor((Date.now() - 72 * 3600_000) / 1000);
-    const st = {
+    const st: { sites: unknown[]; fail?: boolean } = {
       sites: [
         { domain: 'blog.kunde.ch', type: 'wordpress', count: 14, latest: h(30), bytes: 96_000_000, since: old, last: { at: h(30), ok: true, error: null } },
         { domain: 'kunde.ch', type: 'astro', count: 14, latest: h(5), bytes: 2_000_000, since: old, last: { at: h(5), ok: true, error: null } },
