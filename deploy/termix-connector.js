@@ -46,6 +46,26 @@ process.stdin.on('end', async () => {
       process.stdout.write(JSON.stringify({ active: true }));
       return;
     }
+    if (config.mode === 'plugin') {
+      // nach einem CMX-Update mit neuer Plugin-Version (cmx.sh termix_plugin_sync): mitgelieferte Version übernehmen,
+      // neue Rechte freigeben, aktivieren. Konten, Bindung und Schlüssel bleiben unberührt.
+      phase = 'plugin_update';
+      if (!(await login('cmx-admin', config.admin_password))) throw Error('administrator login');
+      const reviewed = config.plugin_manifest;
+      if (reviewed?.id !== 'cmx-one' || typeof reviewed.version !== 'string' || !Array.isArray(reviewed.capabilities)) throw Error('Plugin-Manifest fehlt');
+      let p = (await api('/plugins')).filter((x) => x.id === 'cmx-one');
+      if (p.length !== 1 || p[0].source !== 'bundled') throw Error('CMX-Plugin fehlt in Termix (deploy/cmx.sh termix-setup)');
+      if (p[0].version !== reviewed.version) {
+        await api('/plugins/cmx-one/restore-bundled', 'POST', {});
+        p = (await api('/plugins')).filter((x) => x.id === 'cmx-one');
+      }
+      if (p.length !== 1 || p[0].version !== reviewed.version || JSON.stringify([...p[0].capabilities].sort()) !== JSON.stringify([...reviewed.capabilities].sort()))
+        throw Error('CMX-Plugin in Termix weicht ab (Termix hat ' + String(p[0]?.version) + ')');
+      for (const capability of reviewed.capabilities) if (!p[0].grantedCapabilities.includes(capability)) await api('/plugins/cmx-one/grants', 'POST', { capability });
+      if (p[0].state !== 'active') await api('/plugins/cmx-one/state', 'PATCH', { enabled: true });
+      process.stdout.write(JSON.stringify({ version: reviewed.version }));
+      return;
+    }
     phase = 'administrator';
     if (!(await login('cmx-admin', config.admin_password))) {
       // nur während der Ersteinrichtung möglich (ALLOW_REGISTRATION kurzzeitig an); der erste Benutzer wird Administrator

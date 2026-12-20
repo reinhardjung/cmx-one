@@ -300,7 +300,9 @@ einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.12.1 (auf Digest festge
 ein: Pocket-ID-Client `cmx-termix` (nur Gruppe Administration, Secret in `secrets/termix_oidc_secret`), Notfall-
 Administrator `cmx-admin` (Passwort in `secrets/termix_admin`; Registrierung nur während der Ersteinrichtung kurz offen),
 Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix-plugin`, schreibgeschützt eingebunden).
-Der Befehl ist wiederholbar; bestehende Konten und Secrets bleiben erhalten.
+Der Befehl ist wiederholbar; bestehende Konten und Secrets bleiben erhalten. Bringt ein CMX-Update eine neue Plugin-Version
+(`termix-plugin/manifest.json`), übernimmt `up`/Update sie selbst: Termix neu starten, mitgelieferte Version
+wiederherstellen, neue Rechte freigeben, aktivieren, prüfen (Merker `secrets/termix_plugin_version`).
 
 CMX trägt einen Server beim ersten „Per SSH öffnen“ in Termix ein (Name, Adresse, Port, Benutzer; nie Passwörter oder
 Schlüssel) und gibt ihn der Termix-Administratorrolle mit „connect“ frei. SSH-Zugang und Host-Schlüssel werden in Termix

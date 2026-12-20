@@ -176,6 +176,31 @@ newsletter_no_pkce() {
   if [[ $rc == 0 ]]; then (umask 077; : > secrets/newsletter_pkce_off); echo "Newsletter: Anmeldung über Pocket ID ohne PKCE angeglichen."
   else echo "WARNUNG: Pocket-ID-Client cmx-newsletter nicht angeglichen (sudo services/setup.sh)." >&2; fi
 }
+# Termix lädt das CMX-Plugin (deploy/termix-plugin, schreibgeschützt eingebunden) als „mitgeliefert“ und behält die beim
+# Einrichten übernommene Version. Bringt ein CMX-Update eine neue Plugin-Version, hier übernehmen: Termix neu starten,
+# mitgelieferte Version wiederherstellen, neue Rechte freigeben, aktivieren, nach einem Neustart prüfen (20.12.2026).
+# Merker secrets/termix_plugin_version; nur wenn Termix eingerichtet ist (secrets/termix.json nicht leer).
+termix_plugin_sync() {
+  [[ "${CMX_TERMIX:-0}" == "1" && -s secrets/termix.json && -s secrets/termix_admin && -f termix-plugin/manifest.json ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  local want have
+  want="$(python3 -c 'import json; print(json.load(open("termix-plugin/manifest.json"))["version"])')" || return 0
+  have="$(cat secrets/termix_plugin_version 2>/dev/null || true)"
+  [[ "$want" != "$have" ]] || return 0
+  echo "Termix: CMX-Plugin $want übernehmen …"
+  run_termix() { compose exec -T termix node -e "$(cat termix-connector.js)"; }
+  compose restart termix >/dev/null && compose up -d --wait termix >/dev/null || { echo "WARNUNG: Termix startet nicht – Plugin $want nicht übernommen." >&2; return 1; }
+  python3 -c 'import json; print(json.dumps({"mode":"plugin","admin_password":open("secrets/termix_admin").read().strip(),"plugin_manifest":json.load(open("termix-plugin/manifest.json"))}))' \
+    | run_termix >/dev/null || { echo "WARNUNG: CMX-Plugin $want nicht übernommen (sudo ./cmx.sh termix-setup)." >&2; return 1; }
+  compose restart termix >/dev/null && compose up -d --wait termix >/dev/null || true
+  local sso=0; [[ -s secrets/termix.env ]] && grep -q '^OIDC_CLIENT_SECRET=.' secrets/termix.env && sso=1
+  if CMX_SSO="$sso" python3 -c 'import json,os; print(json.dumps({"mode":"verify","sso":os.environ["CMX_SSO"]=="1","admin_password":open("secrets/termix_admin").read().strip()}))' | run_termix >/dev/null; then
+    (umask 077; printf '%s\n' "$want" > secrets/termix_plugin_version)
+    echo "Termix: CMX-Plugin $want aktiv."
+  else
+    echo "WARNUNG: CMX-Plugin $want nach dem Neustart nicht aktiv (sudo ./cmx.sh termix-setup)." >&2; return 1
+  fi
+}
 # FleetDM: Lesezugang für CMX (Geräte pro Kunde, 20.12.2026) einmalig anlegen; neues Token → App neu starten
 fleet_reader() {
   [[ " ${CMX_SERVICES:-} " == *" fleet "* && " ${CMX_SKIP_SERVICES:-} " != *" fleet "* && -f services/fleet/reader.sh ]] || return 0
@@ -412,6 +437,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      termix_plugin_sync || true
       newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
@@ -571,6 +597,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      termix_plugin_sync || true
       newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
@@ -970,6 +997,8 @@ with os.fdopen(fd, 'w') as f:
     json.dump(cfg, f)
 print('Connector gespeichert (secrets/termix.json).')
 PY
+    # eingerichtete Plugin-Version merken (termix_plugin_sync übernimmt erst eine neuere)
+    python3 -c 'import json; print(json.load(open("termix-plugin/manifest.json"))["version"])' > secrets/termix_plugin_version
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
     echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
     ;;
