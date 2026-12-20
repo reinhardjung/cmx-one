@@ -125,7 +125,7 @@ const STATE_CHIP: Record<ServerHosting['state'], { tone: 'success' | 'warning' |
   failed: { tone: 'danger', text: 'Fehlgeschlagen' },
 };
 
-export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort, sshUser, dirty }: { serverId: string; name: string; hostname: string; ipAddress: string; sshPort: number; sshUser: string; dirty: boolean }) {
+export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort, sshUser, dirty, onReady }: { serverId: string; name: string; hostname: string; ipAddress: string; sshPort: number; sshUser: string; dirty: boolean; onReady?: () => void }) {
   const { api, session } = useApp();
   const can = useCan();
   const admin = session.user.role === 'admin' && can('servers.write');
@@ -135,14 +135,27 @@ export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Lauf eben fertig: Server-Datensatz neu laden (SSH-Benutzer cloudmeister, Status „Aktiv“ setzt CMX beim Abschluss)
+  const runState = h?.run?.kind === 'bootstrap' ? h.run.state : null;
+  const [seenRunning, setSeenRunning] = useState(false);
+  useEffect(() => {
+    if (runState === 'running') setSeenRunning(true);
+    else if (seenRunning && runState) {
+      setSeenRunning(false);
+      if (runState === 'ok') onReady?.();
+    }
+  }, [runState, seenRunning, onReady]);
   if (!h || !h.configured) return null;
   // CMX-Zugang geprüft (Host-Schlüssel bestätigt): Schlüssel reicht, z. B. bestehender Hosting-Server nach einer Neuinstallation (Regel 87)
   const firstLogin = !h.fingerprint;
   const chip = STATE_CHIP[h.state];
   const running = h.run?.state === 'running';
 
+  // Erneut vorbereiten (CMX-Zugang geprüft): Root- und Kennwort-Login sind nach dem ersten Lauf abgeschaltet; CMX meldet sich als
+  // SSH-Benutzer des Servers (cloudmeister) mit dem eingetragenen Schlüssel an – keine Felder für Benutzer, Kennwort und Schlüssel
+  const keyUser = sshUser || 'cloudmeister';
   const openForm = () => {
-    setForm({ ipv6: '', username: sshUser && sshUser !== 'cloudmeister' ? sshUser : 'root', password: '', publicKeys: '' });
+    setForm({ ipv6: '', username: !firstLogin ? keyUser : sshUser && sshUser !== 'cloudmeister' ? sshUser : 'root', password: '', publicKeys: '' });
     setErrors({});
     setOpen(true);
   };
@@ -229,28 +242,34 @@ export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort
           <p className="text-[var(--muted)]">
             {name || 'Ohne Name'} · {ipAddress || 'IPv4 fehlt'} · nur IPv4
           </p>
-          <TextField label="Benutzer" required value={form.username} onChange={(v) => setForm({ ...form, username: v.trim() })} error={errors.username} hint="Meist root." data-testid="hosting-username" />
-          <TextField
-            label="Kennwort"
-            type="password"
-            required={firstLogin}
-            value={form.password}
-            onChange={(v) => setForm({ ...form, password: v })}
-            error={errors.password}
-            hint={firstLogin ? 'Nur für die Erstanmeldung, wird nie gespeichert.' : 'Leer lassen: CMX nutzt den bereits eingetragenen Schlüssel.'}
-            autoComplete="new-password"
-            data-testid="hosting-password"
-          />
-          <TextArea
-            label="SSH-Public-Keys"
-            required
-            rows={4}
-            value={form.publicKeys}
-            onChange={(v) => setForm({ ...form, publicKeys: v })}
-            error={errors.publicKeys}
-            hint="Einer pro Zeile. Der Schlüssel von CMX kommt automatisch dazu."
-            data-testid="hosting-keys"
-          />
+          {firstLogin ? (
+            <>
+              <TextField label="Benutzer" required value={form.username} onChange={(v) => setForm({ ...form, username: v.trim() })} error={errors.username} hint="Meist root." data-testid="hosting-username" />
+              <TextField
+                label="Kennwort"
+                type="password"
+                required
+                value={form.password}
+                onChange={(v) => setForm({ ...form, password: v })}
+                error={errors.password}
+                hint="Nur für die Erstanmeldung, wird nie gespeichert."
+                autoComplete="new-password"
+                data-testid="hosting-password"
+              />
+              <TextArea
+                label="SSH-Public-Keys"
+                required
+                rows={4}
+                value={form.publicKeys}
+                onChange={(v) => setForm({ ...form, publicKeys: v })}
+                error={errors.publicKeys}
+                hint="Einer pro Zeile. Der Schlüssel von CMX kommt automatisch dazu."
+                data-testid="hosting-keys"
+              />
+            </>
+          ) : (
+            <p data-testid="hosting-key-login">Anmeldung als {keyUser} mit dem Schlüssel von CMX.</p>
+          )}
         </div>
       </Dialog>
       <Dialog

@@ -642,7 +642,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (r.kind === 'bootstrap') {
         Object.assign(h.servers[r.serverId]!, { state: 'ready', os: 'ubuntu 24.04', version: '1.0.0', capabilities: ['astro', 'wordpress'] });
         const s = db.state.collections.servers.find((x) => x.id === r.serverId);
-        if (s) s.sshUser = 'cloudmeister';
+        if (s) Object.assign(s, { sshUser: 'cloudmeister', status: 'active', version: s.version + 1, updatedAt: now() });
         audit('server', r.serverId, 'update', 'Server vorbereitet (simuliert, Setup-Protokoll in Dateien)');
       }
       const inst = r.instanceId ? db.state.collections.instances.find((x) => x.id === r.instanceId) : undefined;

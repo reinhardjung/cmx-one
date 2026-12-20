@@ -298,8 +298,8 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
       await tx.query("UPDATE server_hosting SET state = 'ready', os = $2, bootstrap_version = $3, ready_at = now(), updated_at = now() WHERE server_id = $1", [server.id, state.os, state.version]);
       await tx.query('DELETE FROM server_capability WHERE server_id = $1', [server.id]);
       for (const c of state.capabilities) await tx.query('INSERT INTO server_capability (server_id, capability) VALUES ($1, $2)', [server.id, c]);
-      // ab jetzt verbindet sich alles als cloudmeister
-      await tx.query("UPDATE server SET ssh_user = $2, os = CASE WHEN os = '' THEN $3 ELSE os END, updated_at = now() WHERE id = $1", [server.id, ADMIN_USER, state.os]);
+      // ab jetzt verbindet sich alles als cloudmeister; fertig eingerichtet = Status „Aktiv“ (Reiny 21.12.2026)
+      await tx.query("UPDATE server SET ssh_user = $2, os = CASE WHEN os = '' THEN $3 ELSE os END, status = 'active', version = version + 1, updated_at = now() WHERE id = $1", [server.id, ADMIN_USER, state.os]);
       await audit(tx, actor, 'server', server.id, 'update', `Server vorbereitet (Bootstrap ${state.version}, ${state.capabilities.join(', ') || 'keine Fähigkeiten'})`);
     });
     await setStep(db, runId, { step: 'state_read', state: 'ok', msg: `Bereit: ${state.capabilities.join(', ')}` });

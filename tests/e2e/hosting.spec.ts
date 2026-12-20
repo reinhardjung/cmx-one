@@ -44,11 +44,21 @@ test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt b
   await expect(card.getByTestId('hosting-capabilities')).toHaveText('astro, wordpress');
   await expect(card).toContainText('Bereit');
   await expect(card.getByTestId('hosting-step-network')).toHaveAttribute('data-state', 'ok');
+  // fertig eingerichtet: Status des Servers geht von selbst auf „Aktiv“, ohne neu zu laden
+  await expect(page.getByLabel('Status', { exact: true })).toContainText('Aktiv');
   // Kennwort taucht nirgends auf
   await expect(page.locator('body')).not.toContainText('Erst-Kennwort-123');
-  // zweiter Lauf ohne Kennwort möglich
+  // Erneut vorbereiten: Root- und Kennwort-Login sind jetzt aus – kein Benutzer, kein Kennwort, keine Schlüssel, Anmeldung mit dem CMX-Schlüssel
   await card.getByTestId('hosting-prepare').click();
-  await expect(page.getByTestId('hosting-prepare-dialog')).toContainText('Leer lassen: CMX nutzt den bereits eingetragenen Schlüssel.');
+  const again = page.getByTestId('hosting-prepare-dialog');
+  await expect(again.getByTestId('hosting-key-login')).toContainText('mit dem Schlüssel von CMX.');
+  await expect(again.getByTestId('hosting-username')).toHaveCount(0);
+  await expect(again.getByTestId('hosting-password')).toHaveCount(0);
+  await expect(again.getByTestId('hosting-keys')).toHaveCount(0);
+  await again.getByTestId('hosting-prepare-run').click();
+  await expect(page.getByTestId('hosting-confirm')).toHaveCount(0);
+  await expect(card.getByTestId('hosting-step-keys')).toContainText('Schlüssel bereits eingetragen');
+  await expect(card).toHaveAttribute('data-state', 'ready', { timeout: 40_000 });
 });
 
 test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit Live-Fortschritt, Entfernen mit Bestätigung', async ({ page }) => {
