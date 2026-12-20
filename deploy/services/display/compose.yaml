@@ -1,29 +1,10 @@
-# ScreenTinker (Digital Signage) unter display.<Domain>. Öffentlich, weil die Bildschirme den Server direkt erreichen.
-# Das erste Konto (Plattform-Administrator) legt services/setup.sh sofort an; CMX nutzt ein Token der Stufe „write“.
+# Display (Reiny 20.12.2026): Die Bildschirme laufen direkt in CMX One (Anzeige-Seite <CMX_PUBLIC_ORIGIN>/display).
+# display.<Domain> ist nur noch eine kurze Adresse für den Raspberry Pi bzw. TV-Browser und leitet dorthin weiter.
+# ScreenTinker ist entfernt; cmx.sh löscht einen alten ScreenTinker-Container samt Daten (retire_screentinker).
 services:
-  screentinker:
-    # Feste Version (13.12.2026). Neuer Stand: CMX_DISPLAY_IMAGE in deploy/.env oder hier anheben.
-    image: ${CMX_DISPLAY_IMAGE:-ghcr.io/screentinker/screentinker:3.3.2}
-    restart: unless-stopped
-    environment:
-      SELF_HOSTED: "true"
-      # Keine Selbstregistrierung; setup.sh öffnet sie nur kurz für das erste Konto (CMX_ST_REGISTRATION=open)
-      DISABLE_REGISTRATION: ${CMX_ST_DISABLE_REGISTRATION:-true}
-      TZ: ${CMX_TZ:-Europe/Zurich}
-      # Entscheid 14.12.2026: keine Werbe-Startseite – „/“ führt direkt in die Verwaltung (/app)
-      DISABLE_HOMEPAGE: "true"
-      APP_URL: https://${CMX_DISPLAY_HOST:-display.invalid}
-    # Anmeldung über Pocket ID (OIDC_POCKETID_*), von services/setup.sh erzeugt
-    # optional: fehlt die Datei (Update vor services/setup.sh), startet ScreenTinker ohne Pocket-ID-Anmeldung
-    env_file:
-      - path: secrets/display-oidc.env
-        required: false
-    volumes: [screentinker_data:/data]   # DATA_DIR=/data im Abbild (Datenbank, Uploads, Zertifikate)
-    networks: [internal]
   web:
     environment:
       CMX_DISPLAY_HOST: ${CMX_DISPLAY_HOST:-display.invalid}
+      CMX_DISPLAY_TARGET: ${CMX_PUBLIC_ORIGIN:-https://display.invalid}/display
     volumes:
       - ./services/display/site.caddy:/etc/caddy/sites/10-display.caddy:ro
-volumes:
-  screentinker_data:

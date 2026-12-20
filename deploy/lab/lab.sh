@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Testlabor einrichten (nur lokal, Mac mit OrbStack). Erzeugt Zugangsdaten (deploy/secrets/lab.env, nie ausgeben),
 # trägt den Labor-Block in deploy/.env ein, startet den Stack mit den Testdiensten und richtet Beszel, Stalwart und
-# MinIO per API ein. Uptime Kuma und ScreenTinker brauchen danach einmalig die Oberfläche (API-Schlüssel/Token):
-#   deploy/lab/lab.sh setkey kuma <schlüssel>   |   deploy/lab/lab.sh setkey screentinker <st_…>
+# MinIO per API ein. Uptime Kuma braucht danach einmalig die Oberfläche (API-Schlüssel):
+#   deploy/lab/lab.sh setkey kuma <schlüssel>
 set -euo pipefail
 cd "$(dirname "$0")/.."            # deploy/
 SEC=secrets/lab.env
@@ -29,9 +29,7 @@ wait_http() {  # wait_http <url> <name>
 if [[ "${1:-}" == "setkey" ]]; then
   case "${2:-}" in
     kuma) set_env CMX_UPTIME_KUMA_URL http://uptime-kuma:3001; set_env CMX_UPTIME_KUMA_API_KEY "$3" ;;
-    screentinker) set_env CMX_SCREENTINKER_URL http://screentinker:3001; set_env CMX_SCREENTINKER_TOKEN "$3"
-                  set_env CMX_SCREENTINKER_PUBLIC_URL https://display.cmx.local ;;
-    *) echo "setkey kuma|screentinker <wert>" >&2; exit 2 ;;
+    *) echo "setkey kuma <wert>" >&2; exit 2 ;;
   esac
   ./cmx.sh up; exit 0
 fi
@@ -42,7 +40,7 @@ if [[ ! -s $SEC ]]; then
     echo "LAB_S3_SECRET_KEY=$(rnd)"; echo "LAB_MAIL_PASSWORD=$(rnd)"; echo "LAB_KOPIA_PASSWORD=$(rnd)"; } > $SEC
   echo "Zugangsdaten erzeugt: deploy/$SEC"
 fi
-for k in LAB_MEET_JWT_SECRET LAB_KUMA_PASSWORD LAB_ST_PASSWORD; do grep -q "^$k=" $SEC || echo "$k=$(openssl rand -hex 32)" >> $SEC; done
+for k in LAB_MEET_JWT_SECRET LAB_KUMA_PASSWORD; do grep -q "^$k=" $SEC || echo "$k=$(openssl rand -hex 32)" >> $SEC; done
 set -a; . ./$SEC; set +a
 
 # 2) Labor-Block in deploy/.env
@@ -144,17 +142,6 @@ s.on("connect", async () => {
 setTimeout(() => fail("timeout"), 20000);' | tail -1)
   if [[ "$KK" == uk* ]]; then set_env CMX_UPTIME_KUMA_URL http://uptime-kuma:3001; set_env CMX_UPTIME_KUMA_API_KEY "$KK"; echo "✓ Uptime Kuma: Monitor und API-Schlüssel"; else echo "✗ Uptime Kuma nicht eingerichtet"; fi
 else echo "✓ Uptime Kuma schon eingerichtet"; fi
-
-# 8) ScreenTinker: erstes Konto (wird Plattform-Administrator) und Token Stufe „write“
-echo "== ScreenTinker einrichten =="
-if ! grep -q '^CMX_SCREENTINKER_TOKEN=st_' .env; then
-  T=http://screentinker:3001/api
-  J=$(ic -sS -X POST "$T/auth/register" -H 'Content-Type: application/json' -d "{\"email\":\"admin@cmx.lab\",\"password\":\"$LAB_ST_PASSWORD\",\"name\":\"CMX Testlabor\"}" | js 'd.get("token","")')
-  [[ -n "$J" ]] || J=$(ic -sS -X POST "$T/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"admin@cmx.lab\",\"password\":\"$LAB_ST_PASSWORD\"}" | js 'd.get("token","")')
-  TK=$(ic -sS -X POST "$T/tokens" -H "Authorization: Bearer $J" -H 'Content-Type: application/json' -d '{"name":"cmx-one","scope":"write"}' | js 'd.get("token","")')
-  if [[ "$TK" == st_* ]]; then set_env CMX_SCREENTINKER_URL http://screentinker:3001; set_env CMX_SCREENTINKER_TOKEN "$TK"; set_env CMX_SCREENTINKER_PUBLIC_URL https://display.cmx.local; echo "✓ ScreenTinker: Token (write)"
-  else echo "✗ ScreenTinker-Token nicht erstellt"; fi
-else echo "✓ ScreenTinker schon eingerichtet"; fi
 
 echo "== App mit den Anbindungen neu starten =="
 ./cmx.sh up

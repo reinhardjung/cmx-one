@@ -45,7 +45,6 @@ export_all() {
   # Forgejo (SQLite, Repos, Pakete): kurz angehalten für einen konsistenten Stand; Runner-Cache wird nicht gesichert
   if has git; then paused forgejo vol_tar forgejo_data forgejo.tgz; n=$((n+1)); fi
   if has beszel; then paused beszel vol_tar beszel_data beszel.tgz; n=$((n+1)); fi
-  if has display; then paused screentinker vol_tar screentinker_data screentinker.tgz; n=$((n+1)); fi
   if has video; then vol_tar frigate_config frigate-config.tgz; n=$((n+1)); fi
   if has wazuh; then
     vol_tar wazuh_etc wazuh-etc.tgz; vol_tar wazuh_api_configuration wazuh-api.tgz; n=$((n+1))
@@ -72,9 +71,9 @@ restore_all() {
     echo "  ✓ $1"
   }
   echo "Dienste werden angehalten und aus $D wiederhergestellt …"
-  for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix forgejo; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
+  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
   vol_in stalwart_store stalwart.tgz; vol_in stalwart_etc stalwart-etc.tgz; vol_in bulwark_data bulwark.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
-  vol_in screentinker_data screentinker.tgz; vol_in frigate_config frigate-config.tgz
+  vol_in frigate_config frigate-config.tgz
   vol_in wazuh_etc wazuh-etc.tgz; vol_in wazuh_api_configuration wazuh-api.tgz; vol_in termix_data termix.tgz
   vol_in forgejo_data forgejo.tgz
   if [[ -f "$D/patchmon.dump" ]] && running patchmon-db; then
@@ -83,7 +82,7 @@ restore_all() {
   if [[ -f "$D/fleet.sql.gz" ]] && running fleet-db; then
     gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null && echo "  ✓ fleet"
   fi
-  for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix forgejo; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
+  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
   echo "Fertig. secrets.tgz.age (falls vorhanden) entschlüsselt der Betreiber auf dem Mac – siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md."
 }
 

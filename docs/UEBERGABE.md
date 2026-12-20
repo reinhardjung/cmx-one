@@ -5,7 +5,7 @@ Zuerst lesen: `AGENTS.md`, `DEVELOPMENT-RULES.md`, `SECURITY.md`, `DEFINITION-OF
 
 ## 1. Wo wir stehen
 
-- Phasen 0–5 fertig, GUI-Wellen 1–7 fertig, **alle Phase-6-Anbindungen umgesetzt**: Kopia, Open-Meteo, MiroTalk, Beszel/Uptime Kuma, Stalwart CalDAV (persönlicher Kalender-Abgleich), Frigate (Video), ScreenTinker (Display).
+- Phasen 0–5 fertig, GUI-Wellen 1–7 fertig, **alle Phase-6-Anbindungen umgesetzt**: Kopia, Open-Meteo, MiroTalk, Beszel/Uptime Kuma, Stalwart CalDAV (persönlicher Kalender-Abgleich), Frigate (Video), Display (seit 20.12.2026 direkt in CMX, ScreenTinker entfernt).
 - G54 (Pocket-ID-Anmeldebild) fertig: Bahnhof 2 s unbeleuchtet → beleuchtet, passt bei jeder Fenstergrösse ganz hinein (`deploy/branding.sh`, `deploy/branding-align.py`), Caddy kürzt die Zwischenspeicherung der Branding-Bilder auf 5 Minuten (`deploy/Caddyfile.pocketid`).
 - **Laufende Arbeit: „alles so machen wie der damalige Stand war“** (Entscheid 06.12.2026 abends). Alle Listen und Masken in allen Modulen sollen aussehen wie das Original CMX One 1.17.39.
   - Fertig (Teil 1): **Belege, Artikel, Kontakte** – Details in `docs/GUI-AENDERUNGEN.md` (Absatz „Entscheid 06.12.2026 (abends)“).
@@ -34,7 +34,7 @@ E-Mail (SMTP/IMAP braucht ein echtes Zertifikat), Payrexx, SMSly, Websites mit F
 2. ~~Kopf der Kontakt-Maske bei Personen~~ – entschieden 06.12.2026: **bleibt wie heute** (Vor-/Nachname im Kopf, kein Umbau `persons[]`).
 3. ~~Felder ohne Gegenstück~~ – am 07.12.2026 nachgerüstet (Migration 0066, Details `docs/GUI-AENDERUNGEN.md`).
 3a. Visuelle Referenz **inventory** (8 Bilder) ändert sich gewollt (Spalten Zustand/Kontakt jetzt ausgeblendet) – Freigabe zum Erneuern nötig.
-4. **Abnahmen mit echten Diensten** stehen aus: Beszel/Uptime Kuma, Stalwart (CalDAV + CardDAV 1.12), Frigate, ScreenTinker, MiroTalk, Payrexx, SMSly, RustDesk.
+4. **Abnahmen mit echten Diensten** stehen aus: Beszel/Uptime Kuma, Stalwart (CalDAV + CardDAV 1.12), Frigate, MiroTalk, Payrexx, SMSly, RustDesk.
 5. G05/G14 warten auf den Umfang des Auftraggebers.
 6. Installer/VPS erst, wenn der Auftraggeber die lokale Arbeit für abgeschlossen erklärt. Entscheid: **ausschliesslich Podman ohne Root** für die Kundeninstallation (Details `docs/STATUS.md`, Phase 7).
 

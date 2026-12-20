@@ -67,7 +67,6 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Wazuh 4.14 | `secure.` | Schranke, danach automatisch als `admin` (Basic-Kopf aus `secrets/wazuh/web.env`) | Agent (Paket, gehalten), Agent-Gruppe `<Basisdomain>`; Agenten-Registrierung mit Passwort, Ports 1514/1515 |
 | MiroTalk SFU | `meet.` | Einladungslink aus CMX; Deutsch, Startseite nur Raum-Formular im CMX-Look; Verlassen beendet die Konferenz in CMX | – (Medien 40000–40100 UDP/TCP) |
 | Frigate | `video.` | Schranke | – (Kameras in der Oberfläche) |
-| ScreenTinker | `display.` | eigenes Konto (Admin-E-Mail, `secrets/screentinker_admin_password`); Registrierung geschlossen | – |
 | Stalwart 0.13 | `mail.` | eigenes Konto (`secrets/stalwart_admin_password`) | – (Zertifikat von Caddy, Ports 25/465/587/993/4190); Basisdomain mit DKIM und erstes Postfach `<Admin>@<Basisdomain>` (+ postmaster@, abuse@) automatisch, DNS-Vorgaben in `secrets/mail-dns-<Domain>.txt` |
 | FleetDM 4.89 | `fleet.` | Schranke über `/cmx-sso` (Sitzung des Administrators, täglich erneuert: `cmx-fleet-token.timer`); Formular `/login?local=1` | fleetd (Paket aus `fleetctl package`) |
 | RustDesk | `remote.` | folgt | – |
@@ -177,16 +176,16 @@ Wiedergabe, Zonen, Erkennung und Aufbewahrung bleiben in Frigate. Nur die Admini
 Abrufe werden protokolliert. Kameranamen prüft CMX gegen die Frigate-Konfiguration, bevor sie in eine Adresse
 gelangen. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste („Frigate (Video)“).
 
-## Display (ScreenTinker)
+## Display (Bildschirme im Büro)
 
-In ScreenTinker (ab Version 3.x) ein persönliches API-Token mit Stufe **write** erzeugen (`st_…`) und in
-`deploy/.env` eintragen: `CMX_SCREENTINKER_URL` (intern `http://screentinker:3001` oder https),
-`CMX_SCREENTINKER_TOKEN(_FILE)`, optional `CMX_SCREENTINKER_PUBLIC_URL` für „In ScreenTinker öffnen“; danach
-`deploy/cmx.sh up`. CMX liest Bildschirme, Gruppen und Playlists (`/api/devices`, `/api/groups`, `/api/playlists`)
-und sendet ausschliesslich `refresh`, `screen_on` und `screen_off` (`POST /api/devices/{id}/command`) – Neustart,
-Herunterfahren und Shell-Befehle bleiben in ScreenTinker, ein Token der Stufe „full“ ist nicht nötig. Den
-Ein/Aus-Zustand meldet die API nicht; CMX zeigt ihn als „nicht gemeldet“. Offline-Bildschirme werden beim Öffnen der
-Seite als Benachrichtigung gemeldet. Prüfen unter Server → SSH-Schlüssel → Verbundene Dienste.
+Bildschirme laufen direkt in CMX One (seit 20.12.2026, ScreenTinker entfernt). Ein Raspberry Pi (Chromium im
+Vollbild) oder der Browser eines TV-Geräts öffnet `https://display.<Domain>` – das leitet auf
+`<CMX_PUBLIC_ORIGIN>/display`. Dort erscheint ein 6-stelliger Code; in CMX unter Display mit „+“ den Code eingeben,
+Namen und Bildschirm wählen. Das Gerät speichert danach ein eigenes Geheimnis (in CMX nur als Hash), lädt die Daten
+alle 2 Minuten und zeigt bei Netzausfall die letzten Daten mit „Stand“. Meldet sich ein Gerät länger als 5 Minuten
+nicht, entsteht ein System-Ticket und eine Benachrichtigung; es schliesst sich, sobald das Gerät wieder da ist. Ein
+alter ScreenTinker-Container wird bei `cmx.sh up`/`update` ohne Sicherung gelöscht (samt Daten, Pocket-ID-Client
+`cmx-display`, Geheimnissen und `.env`-Einträgen).
 
 ## Newsletter (Listmonk)
 
@@ -447,8 +446,8 @@ bei Schemaänderungen die Sicherung von vorher mit `restore` zurückspielen.
 ## Sicherung
 
 **Zusatzdienste (deploy/services):** `services/export.sh` legt täglich um 01:45 (`cmx-services-export.timer`) einen
-Export nach `backups/services/` (Datenbank-Abzüge von PatchMon und FleetDM; Stalwart, Uptime Kuma, Beszel,
-ScreenTinker und Termix bei kurz angehaltenem Dienst; Frigate- und Wazuh-Konfiguration; `secrets/` und `.env` nur
+Export nach `backups/services/` (Datenbank-Abzüge von PatchMon und FleetDM; Stalwart, Uptime Kuma, Beszel
+und Termix bei kurz angehaltenem Dienst; Frigate- und Wazuh-Konfiguration; `secrets/` und `.env` nur
 verschlüsselt für den Betreiber). Nicht enthalten: Frigate-Aufnahmen, Ereignisse des Wazuh-Indexers. `cmx.sh backup`
 und Kopia sichern diesen Export mit; `cmx.sh restore` und `cmx.sh kopia-restore` spielen ihn wieder ein
 (`services/export.sh restore <verzeichnis>`).

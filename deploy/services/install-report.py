@@ -36,7 +36,6 @@ def notes(e):
         out.append({'key': key, 'title': title, 'text': '\n'.join([f'https://{host}', *lines, f'Passwort: {pw}'])})
     add('wazuh', 'Wazuh-Dashboard', e.get('CMX_WAZUH_HOST'), ['Benutzer: admin', 'Vorher Anmeldung über Pocket ID (Schranke).'], secret('wazuh/admin_password'))
     add('fleet', 'FleetDM', e.get('CMX_FLEET_HOST'), [f'Benutzer: {admin}'], secret('fleet_admin_password'))
-    add('screentinker', 'ScreenTinker', e.get('CMX_DISPLAY_HOST'), [f'Benutzer: {admin}'], secret('screentinker_admin_password'))
     add('stalwart-admin', 'Stalwart (Mailserver-Verwaltung)', e.get('CMX_MAIL_HOST'), [f"Benutzer: {secret('stalwart_admin_user') or 'admin'}", 'Nur für die Verwaltung, vorher Anmeldung über Pocket ID (Schranke).'], secret('stalwart_admin_password'))
     if user:
         add('mailbox', f'Postfach {user}@{base}', e.get('CMX_WEBMAIL_HOST') or e.get('CMX_MAIL_HOST'),
@@ -86,7 +85,7 @@ def mail(e):
     hosts = [('CMX One', e.get('CMX_PUBLIC_ORIGIN', '')), ('Anmeldung (Pocket ID)', e.get('CMX_OIDC_ISSUER', ''))]
     for label, k in [('Uptime Kuma', 'CMX_UPTIME_HOST'), ('Beszel', 'CMX_BESZEL_HOST'), ('PatchMon', 'CMX_PATCHMON_HOST'), ('Wazuh', 'CMX_WAZUH_HOST'),
                      ('FleetDM', 'CMX_FLEET_HOST'), ('Terminal (Termix)', 'CMX_TERMIX_HOST'), ('MiroTalk', 'CMX_MEET_HOST'), ('Frigate', 'CMX_FRIGATE_HOST'),
-                     ('ScreenTinker', 'CMX_DISPLAY_HOST'), ('Mail (Stalwart)', 'CMX_MAIL_HOST'), ('Webmail (Bulwark)', 'CMX_WEBMAIL_HOST')]:
+                     ('Bildschirme (Display)', 'CMX_DISPLAY_HOST'), ('Mail (Stalwart)', 'CMX_MAIL_HOST'), ('Webmail (Bulwark)', 'CMX_WEBMAIL_HOST')]:
         if e.get(k):
             hosts.append((label, f'https://{e[k]}'))
     admin = e.get('CMX_ADMIN_EMAIL', '')
@@ -96,7 +95,7 @@ def mail(e):
     lines += [f'  {l:24} {u}' for l, u in hosts]
     lines += ['', 'ANMELDUNG',
               f'  Alle Dienste: über Pocket ID mit Passkey ({admin}, Gruppe cmx_admin).',
-              '  Wazuh, FleetDM, ScreenTinker und das Postfach haben zusätzlich eigene Zugänge.',
+              '  Wazuh, FleetDM und das Postfach haben zusätzlich eigene Zugänge.',
               f'  Postfach: {user}@{base} (auch postmaster@ und abuse@), Anmeldung mit der vollen Adresse.' if user else '',
               '', 'PASSWÖRTER',
               '  Stehen nicht in dieser Mail. Sie liegen verschlüsselt im CMX-Tresor jedes Administrators',

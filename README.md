@@ -35,7 +35,7 @@ Die folgenden Abschnitte richten sich an Entwicklerinnen und Entwickler.
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
-| Display | ScreenTinker angebunden: Bildschirme mit Status, Gruppe, Playlist und Gerätedaten, Offline-Benachrichtigung, Neu laden und Bildschirm ein/aus |
+| Display | Bildschirme direkt in CMX (Raspberry Pi/TV-Browser unter `display.<Domain>`): Anmeldung per Code, fertige Übersichten und KPI-Dashboards, Wetter, Tickets nach Gruppe; offline → System-Ticket; Neu laden |
 | Video | Frigate angebunden (nur lesend): Live-Standbilder, Kameras mit Zustand und Erkennung, Ereignisse mit Vorschaubild und Filter; Wiedergabe in Frigate |
 | SMS, Alarmierung, Fernwartung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS; eigener RustDesk-Server mit Seite „Fernwartung“ |
 | Backup (8.6) | Kopia: verschlüsselte Sicherungen von Datenbank, Dateiablage, Pocket ID und RustDesk-Schlüssel auf eigenem S3, Zeitplan, Prüfung, Wiederherstellung mit `deploy/cmx.sh kopia-restore` |
@@ -46,7 +46,7 @@ Die folgenden Abschnitte richten sich an Entwicklerinnen und Entwickler.
 | Host-Sicherheit (7.4) | Sicherheitsstatus je Server (Caddy/Coraza, CrowdSec, Wazuh, Firewall, SSH, Updates), WAF und GeoBlocking je Instanz-Domain nach Freigabe (Caddy + Coraza/OWASP CRS, Rücknahme bei Ablehnung), Host-Reparatur gestoppter Container im 5-Minuten-Fenster; Zielserver-Bausatz `deploy/host-security` |
 | Websites | Shop → Websites: Astro-Websites aus Forgejo-Repos (Repo aus der Vorlage je Kunde, CI-Build signiert gemeldet), Auslieferung über den CMX-Zugang – statisch (Caddy, Releases mit Zurücksetzen) oder mit Server (rootless Podman, Gesundheitsprüfung) –, Domains, Variablen und verschlüsselte Geheimnisse je Website, Inhalte mit Keystatic unter `/admin`; siehe `docs/WEBSITES-PLAN.md` |
 
-Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12 Adressbücher, Kalender-Abgleich CalDAV), Frigate (Video), ScreenTinker (Display), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
+Live-Abnahmen mit echten Fremdsystemen stehen noch aus für Stalwart (1.12 Adressbücher, Kalender-Abgleich CalDAV), Frigate (Video), MiroTalk (1.13), Payrexx (3.6), SMSly, Monitoring-Quellen und RustDesk-Verbindungen (8.5);
 Details in `docs/ALT-NEU-ABGLEICH.md`.
 
 ## Entwicklung
@@ -114,7 +114,6 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Pocket ID | `CMX_OIDC_ISSUER`, `CMX_OIDC_CLIENT_ID`, `CMX_OIDC_CLIENT_SECRET(_FILE)`, `CMX_OIDC_GROUP_ADMIN/MEMBER/READONLY` |
 | Videokonferenzen | `CMX_MEET_URL` (MiroTalk, nur https-Ursprung) |
 | Stalwart-Abgleich | Zugänge je Adressbuch bzw. je Benutzer in der Oberfläche (verschlüsselt); `CMX_CARDDAV_SYNC_SECONDS`, `CMX_CALDAV_SYNC_SECONDS` (Vorgabe 300), `CMX_CARDDAV_WORKER=0`/`CMX_CALDAV_WORKER=0` zum Abschalten |
-| Display | `CMX_SCREENTINKER_URL`, `CMX_SCREENTINKER_TOKEN(_FILE)` (API-Token st_…, Stufe write), optional `CMX_SCREENTINKER_PUBLIC_URL` |
 | Video | `CMX_FRIGATE_URL`, optional `CMX_FRIGATE_USER`/`CMX_FRIGATE_PASSWORD(_FILE)`, `CMX_FRIGATE_PUBLIC_URL` |
 | Überwachung | `CMX_BESZEL_URL`, `CMX_BESZEL_EMAIL`, `CMX_BESZEL_PASSWORD(_FILE)`; `CMX_UPTIME_KUMA_URL`, `CMX_UPTIME_KUMA_API_KEY(_FILE)` |
 | KI | `CMX_OLLAMA=1`, `CMX_AI_URL`, `CMX_AI_MODEL`, `CMX_AI_MODEL_DIGEST` (Freigabe), optional `CMX_AI_TOKEN` |

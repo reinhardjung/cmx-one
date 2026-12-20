@@ -19,7 +19,6 @@ Echte Gegenstellen für die Einzelabnahme der Anbindungen, neben dem lokalen Sta
 | Beszel | Hub + Agent, System `cmx-lab`, Lesebenutzer `cmx@cmx.lab` | `http://beszel:8090` |
 | Uptime Kuma 1.x | Monitor „Testlabor CMX One“, API-Schlüssel `cmx-one` | `http://uptime-kuma:3001` |
 | Frigate | Testbild-Kamera `eingang` (go2rtc), CPU-Erkennung | `http://frigate:5000`, Oberfläche https://frigate.cmx.local |
-| ScreenTinker | erstes Konto `admin@cmx.lab`, Token Stufe „write“ | `http://screentinker:3001`, Oberfläche https://display.cmx.local |
 | MiroTalk SFU | Medienports 40000–40020 nur 127.0.0.1 | `https://meet.cmx.local` (App vertraut der OrbStack-CA) |
 | Stalwart v0.13.4 | Domain `cmx.lab`, Konto `reinhard@cmx.lab`, davor Caddy für https | CalDAV/CardDAV `https://mail.cmx.local/dav/…` (`deploy/lab/settings.mjs`) |
 | S3 (SeaweedFS) | Bucket `cmx-backup`, Schlüssel `cmxlab` | für Kopia: Endpunkt `http://s3:8333` |

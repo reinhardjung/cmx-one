@@ -10,7 +10,7 @@ deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch akt
 --sync-admins: jeden Pocket-ID-Administrator in die erste Gruppe aufnehmen (auch wenn sie nicht leer ist; niemand wird entfernt).
 --admins-only: nur den Abgleich der Administratoren, ohne Client (für den nächtlichen Timer, deploy/cmx.sh admin-sync).
 --verify-admin-emails: E-Mail der Mitglieder der Admin-Gruppe als bestätigt markieren. Pocket ID meldet sonst
-  email_verified=false, und Dienste wie ScreenTinker lehnen die Anmeldung ab (sso_error=email_unverified).
+  email_verified=false, und manche Dienste lehnen die Anmeldung dann ab (sso_error=email_unverified).
 Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
 """
@@ -94,6 +94,7 @@ def main():
     ap.add_argument('--no-backchannel', action='store_true', help='kein Back-Channel-Logout (Client ohne diese Schnittstelle)')
     ap.add_argument('--no-pkce', action='store_true', help='PKCE nicht verlangen (vertraulicher Client, dessen Anmeldung kein PKCE sendet, z. B. Forgejo)')
     ap.add_argument('--friendly', default='', help='Anzeigenamen neuer Gruppen „name=Text;name=Text“ (sonst nach Position Admin/Mitarbeit/Nur lesen)')
+    ap.add_argument('--delete', action='store_true', help='Client --client-id löschen, falls vorhanden (z. B. entfernter Dienst), sonst nichts')
     ap.add_argument('--secret-file', default='', help='Datei für das Client-Secret (Standard: deploy/secrets/oidc_client_secret)')
     a = ap.parse_args()
     global SECRET
@@ -107,6 +108,13 @@ def main():
         raise SystemExit('API-Schlüssel über stdin fehlt.')
     api = Pocket(a.pocket, key)
     cid = a.client_id
+    if a.delete:
+        if any(c['id'] == cid for c in api.all('/oidc/clients')):
+            api('DELETE', '/oidc/clients/' + cid)
+            print(f'Client {cid} gelöscht.')
+        else:
+            print(f'Client {cid} nicht vorhanden.')
+        return
 
     # Gruppen
     wanted = [g.strip() for g in a.groups.split(',') if g.strip()]
