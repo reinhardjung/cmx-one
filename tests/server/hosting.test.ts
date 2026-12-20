@@ -30,6 +30,8 @@ const fp = (hex: string) => 'SHA256:' + createHash('sha256').update(Buffer.from(
 const line = (step: string, state: string, msg: string) => JSON.stringify({ step, state, msg });
 const STATE = JSON.stringify({ bootstrap_version: '1.0.0', os: 'ubuntu 24.04', capabilities: ['astro', 'wordpress'], proxy: 'running', runtime: { engine: 'docker', version: '27' }, instances: [] });
 
+/** Einstellungsdateien der Aufrufe „cmx-wp setup“ */
+const setups: string[] = [];
 /** simulierter VPS: antwortet auf die festen Abläufe des Plugins */
 function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCode?: number } = {}) {
   const commands: string[] = [];
@@ -40,6 +42,14 @@ function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCod
     if (cmd.includes('CMX_KEYS_OK')) return { stdout: 'CMX_KEYS_OK\n', code: 0 };
     const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
     if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
+    // WordPress fertig einrichten (cmx-wp setup, 20.12.2026)
+    if (cmd.includes('@@STATE') && cmd.includes('wp_setup-')) return { stdout: '@@STATE done 0\n' + [line('install', 'ok', 'Installiert, Administrator admin'), JSON.stringify({ ok: true, host: 'x', installed: true })].join('\n') + '\n', code: 0 };
+    if (cmd.includes('cmx-wp setup')) {
+      // lange Aufträge sind zweifach in Anführungszeichen gesetzt
+      const m = /printf %s [^A-Za-z0-9]*([A-Za-z0-9+/=]{8,})[^A-Za-z0-9+/=]+\| base64 -d > "\$f"/.exec(cmd);
+      setups.push(m ? Buffer.from(m[1]!, 'base64').toString() : '');
+      return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
+    }
     if (cmd.includes('@@STATE')) {
       polls++;
       const half = Math.ceil(output.length / 2);
@@ -237,6 +247,13 @@ describe('Temp-Domain (Stage) und Live', () => {
     h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
     expect(h).toMatchObject({ stageDomain: 'blog-shop-ch.test.example.ch', liveAt: null, run: { kind: 'create', state: 'ok' } });
     expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create wordpress \S*blog\.shop\.ch\S* --stage \S*blog-shop-ch\.test\.example\.ch/);
+    // im selben Lauf fertig eingerichtet: Installation, Temp-Domain ohne Suchmaschinen, ohne Vorlage nackt
+    expect(h.run!.steps.map((x) => x.step)).toEqual(expect.arrayContaining(['install', 'mail', 'login']));
+    const first = setups.at(-1)!;
+    expect(first).toMatch(/^TITLE_B64=QmxvZw==$/m);
+    expect(first).toMatch(/^ADMIN_EMAIL=\S+@\S+$/m);
+    expect(first).toMatch(/^PUBLIC=0$/m);
+    expect(first).not.toMatch(/PLUGINS=|LOCALE=|TIMEZONE=|SMTP_/);
     expect(await until(() => api.instances.get(wp.id), (x) => x.status === 'active')).toMatchObject({ url: 'https://blog-shop-ch.test.example.ch' });
     expect(Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/')).toBe(false);
     cmds = vps(f, { jobOutput: [line('copy', 'ok', 'Dateien kopiert'), line('db', 'ok', 'Datenbank übernommen, Adressen auf blog.shop.ch'), JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', first: true })] });
@@ -245,6 +262,8 @@ describe('Temp-Domain (Stage) und Live', () => {
     expect(h.run).toMatchObject({ kind: 'promote', state: 'ok' });
     expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toContain('cmx-instance promote wordpress');
     expect(await until(() => api.instances.get(wp.id), (x) => x.url === 'https://blog.shop.ch')).toMatchObject({ url: 'https://blog.shop.ch' });
+    // erster Livegang: Suchmaschinen erlaubt
+    expect(setups.at(-1)).toBe('PUBLIC=1\n');
     await until(async () => Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/'), (x) => x);
     vps(f, { jobOutput: [line('backup', 'ok', '/srv/cmx/backups/blog.shop.ch/x.tar'), line('copy', 'ok', 'Dateien übernommen'), JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', backup: '/srv/cmx/backups/blog.shop.ch/x.tar' })] });
     await api.hosting.promote(wp.id);

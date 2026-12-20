@@ -73,10 +73,19 @@ test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit 
   await expect(card.getByTestId('instance-dns-ttl')).toContainText('Deine TTL ist hoch');
   await card.getByTestId('instance-dns-details').click();
   await expect(card.getByTestId('instance-dns-table')).toContainText('9.9.9.9');
+  // WordPress-Vorlage (20.12.2026): Plugins und Grundeinstellungen getrennt wählbar, ohne Häkchen nackt
+  await expect(card.getByTestId('instance-wp-template')).toBeVisible();
+  await card.getByTestId('instance-wp-settings').click();
   await card.getByTestId('instance-provision').click();
   await expect(card.getByTestId('hosting-step-dns')).toBeVisible();
   await expect(card.getByTestId('hosting-step-proxy')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
   await expect(card.getByTestId('hosting-step-db')).toHaveAttribute('data-state', 'ok');
+  // fertig eingerichtet im selben Lauf
+  await expect(card.getByTestId('hosting-step-install')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  await expect(card.getByTestId('hosting-step-settings')).toHaveAttribute('data-state', 'ok');
+  await expect(card.getByTestId('hosting-step-plugins')).toHaveCount(0);
+  await expect(card.getByTestId('hosting-step-login')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  await expect(card.getByTestId('instance-wp-template')).toHaveCount(0);
   await card.getByTestId('instance-remove').click();
   const dlg = page.getByTestId('instance-remove-dialog');
   await expect(dlg.getByTestId('instance-remove-run')).toBeDisabled();
@@ -110,4 +119,25 @@ test('Website-Sicherungen: Karte im Server-Editor des Hosting-Servers und Monito
   await expect(page.getByTestId('server-site-backups')).toHaveCount(0);
   await boot(page, 'monitoring/site-backups?module=monitoring');
   await expect(page.getByText('praxis-muster.ch')).toBeVisible();
+});
+
+test('Einstellungen Server → WordPress-Vorlage: Plugins aus wordpress.org, Grundeinstellungen speichern', async ({ page }) => {
+  if (BACKEND) return; // Testserver ohne Zugang zu wordpress.org; Ablauf im Servertest abgedeckt
+  await boot(page, 'instances?module=server');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'WordPress-Vorlage' }).click();
+  const box = dlg.getByTestId('wp-template');
+  await box.getByTestId('wp-plugin-search').fill('elementor');
+  await box.getByTestId('wp-plugin-hits').getByRole('button', { name: /Elementor/ }).click();
+  await expect(box.getByTestId('wp-template-plugin')).toHaveCount(1);
+  await box.getByTestId('wp-plugin-search').fill('seopress');
+  await expect(box.getByTestId('wp-plugin-hits')).toContainText('SEOPress');
+  await box.getByTestId('wp-plugin-search').press('Enter');
+  await expect(box.getByTestId('wp-template-plugin')).toHaveCount(2);
+  await expect(box.getByTestId('wp-template-save')).toBeDisabled();
+  await expect(box.getByTestId('wp-template-date')).toHaveValue('d.m.Y');
+  await box.getByTestId('wp-template-time').fill('H:i:s');
+  await box.getByTestId('wp-template-save').click();
+  await expect(box.getByTestId('wp-template-save')).toBeDisabled();
 });

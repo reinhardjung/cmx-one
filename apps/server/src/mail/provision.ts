@@ -196,3 +196,45 @@ async function provisionOnce(db: Db, instanceKey: Buffer, cfg: MailProvisionConf
   });
   return address;
 }
+
+/**
+ * Absender-Postfach einer Website (WordPress fertig einrichten, 20.12.2026): je Website ein eigenes Konto in Stalwart,
+ * damit ein Leck in einer Website nur deren Absender betrifft. Besteht es schon, bekommt es ein neues Passwort
+ * (das alte kennt CMX nicht). Gibt Adresse und Passwort zurück; das Passwort speichert CMX nicht.
+ */
+export async function ensureSiteMailbox(cfg: MailProvisionConfig, local: string, description: string): Promise<{ address: string; password: string }> {
+  if (!/^[a-z0-9][a-z0-9.-]{0,62}$/.test(local)) throw new Error('Ungültiger Name für das Postfach');
+  const { domainId } = await stalwartNames(cfg);
+  const existing = await siteMailboxId(cfg, local);
+  if (existing) await jmap(cfg, 'x:Account/set', { destroy: [existing] });
+  const password = newPassword();
+  await jmap(cfg, 'x:Account/set', {
+    create: {
+      w: {
+        '@type': 'User', name: local, domainId, description: description.slice(0, 200),
+        credentials: { '0': { '@type': 'Password', secret: password } },
+        roles: { '@type': 'User' }, permissions: { '@type': 'Inherit' }, quotas: {}, aliases: {}, memberGroupIds: {}, locale: 'de-CH',
+        encryptionAtRest: { '@type': 'Disabled' },
+      },
+    },
+  });
+  return { address: `${local}@${cfg.domain}`, password };
+}
+
+async function siteMailboxId(cfg: MailProvisionConfig, local: string): Promise<string | null> {
+  const aq = (await jmap(cfg, 'x:Account/query', {})).ids as string[] | undefined;
+  if (!aq?.length) return null;
+  const list = (await jmap(cfg, 'x:Account/get', { ids: aq, properties: ['id', 'name'] })).list as { id: string; name?: string }[];
+  return list.find((a) => (a.name ?? '').toLowerCase().split('@')[0] === local)?.id ?? null;
+}
+
+/** Absender-Postfach einer entfernten Website löschen (Fehler nur melden) */
+export async function removeSiteMailbox(cfg: MailProvisionConfig, local: string): Promise<boolean> {
+  const id = await siteMailboxId(cfg, local);
+  if (!id) return false;
+  await jmap(cfg, 'x:Account/set', { destroy: [id] });
+  return true;
+}
+
+/** Name des Absender-Postfachs einer Website: web-<domain mit Bindestrichen> */
+export const siteMailboxLocal = (domain: string) => `web-${domain.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`.slice(0, 63).replace(/-+$/, '');

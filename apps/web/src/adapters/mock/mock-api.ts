@@ -4,6 +4,9 @@
  */
 import {
   EMAIL_SIMPLE_RE,
+  DEFAULT_WP_TEMPLATE,
+  wpTemplateIssues,
+  type WpSetupChoice,
   isWordPress,
   wpUpdateCount,
   type FleetHost,
@@ -125,6 +128,7 @@ import {
   can,
   contactListName,
   contactChannels,
+  CONTACT_REPORT_SECTIONS,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -2009,6 +2013,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
       },
+      async reportSettings(id) {
+        await gate('contacts.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
+        if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+        const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
+        return { ...s, sections: [...s.sections], email };
+      },
+      async setReportSettings(id, input) {
+        await gate('contacts.write', 'write');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (input.enabled && !input.sections.length) throw new ApiError('validation', 'Mindestens einen Abschnitt wählen.', [{ field: 'sections', message: 'Mindestens einen Abschnitt wählen.' }]);
+        db.state.contactReports = { ...(db.state.contactReports ?? {}), [id]: { enabled: input.enabled, sections: CONTACT_REPORT_SECTIONS.filter((x) => input.sections.includes(x)) } };
+        db.persist();
+        return this.reportSettings(id);
+      },
       async duplicates() {
         await gate('contacts.read', 'read');
         const live = db.state.collections.contacts.filter((c) => !c.deletedAt && bookVisible(db.state, c.addressBookId));
@@ -2739,6 +2760,32 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           await gate('instances.read', 'read');
           const sites = Object.values(db.state.wordpress ?? {}).filter((s) => db.state.collections.instances.some((i) => i.id === s.instanceId && !i.deletedAt));
           return { sites: sites.length, vulnerable: sites.filter((s) => s.vulnerabilities.length).length, vulnerabilities: sites.reduce((n, s) => n + s.vulnerabilities.length, 0), updates: sites.reduce((n, s) => n + wpUpdateCount(s), 0) };
+        },
+        async template() {
+          await gate('instances.read', 'read');
+          return structuredClone(db.state.wpTemplate ?? DEFAULT_WP_TEMPLATE);
+        },
+        async saveTemplate(t) {
+          await hsAdmin('instances.write');
+          const issues = wpTemplateIssues(t);
+          if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+          db.state.wpTemplate = structuredClone(t);
+          db.persist();
+          return structuredClone(t);
+        },
+        async searchPlugins(q) {
+          await hsAdmin('instances.write');
+          // simuliertes Verzeichnis wordpress.org
+          const all = [
+            { slug: 'elementor', name: 'Elementor Website Builder', version: '3.26.0', activeInstalls: 10_000_000 },
+            { slug: 'wp-seopress', name: 'SEOPress', version: '8.4', activeInstalls: 300_000 },
+            { slug: 'fluent-smtp', name: 'FluentSMTP', version: '2.2.80', activeInstalls: 400_000 },
+            { slug: 'fluentform', name: 'Fluent Forms', version: '5.2.8', activeInstalls: 500_000 },
+            { slug: 'fluent-crm', name: 'FluentCRM', version: '2.9.30', activeInstalls: 40_000 },
+            { slug: 'contact-form-7', name: 'Contact Form 7', version: '6.0.2', activeInstalls: 10_000_000 },
+          ];
+          const n = q.trim().toLowerCase();
+          return n.length < 2 ? [] : all.filter((p) => p.slug.includes(n) || p.name.toLowerCase().includes(n));
         },
       } satisfies CmxApi['wordpress'];
     })(),
@@ -4784,6 +4831,18 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async provision(id, options) {
         await hsAdmin('instances.write');
+        // WordPress fertig einrichten (20.12.2026): Installation, Vorlage (getrennt wählbar), Temp-Domain ohne Suchmaschinen, Mail, Pocket ID
+        const wpSetupSteps = (c?: WpSetupChoice, onStage = true) => {
+          const tpl = db.state.wpTemplate ?? DEFAULT_WP_TEMPLATE;
+          return [
+            { step: 'install', state: 'ok' as const, msg: `Installiert, Administrator ${user().email}` },
+            ...(onStage ? [{ step: 'visibility', state: 'ok' as const, msg: 'Temp-Domain: Suchmaschinen ausgeschlossen' }] : []),
+            ...(c?.settings ? [{ step: 'settings', state: 'ok' as const, msg: '6 Grundeinstellungen gesetzt' }] : []),
+            ...(c?.plugins && tpl.plugins.length ? [{ step: 'plugins', state: 'ok' as const, msg: `Aktiv: ${tpl.plugins.map((p) => p.slug).join(' ')}` }] : []),
+            { step: 'mail', state: 'ok' as const, msg: 'Absender web-…@ (simuliert)' },
+            { step: 'login', state: 'ok' as const, msg: 'Anmeldung über Pocket ID („Im WordPress anmelden“)' },
+          ];
+        };
         const { i, h } = instanceTarget(id);
         if (h.runs.some((r) => r.serverId === i.serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
         const names = [i.domain, ...(options?.aliases ?? [])].join(', ');
@@ -4792,11 +4851,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const stage = ['astro', 'wordpress'].includes(capabilityOf(i.application) ?? '') && !h.runs.some((r) => r.instanceId === id && r.kind === 'create' && r.state === 'ok') ? (h.stages?.[id]?.domain ?? stageDomainFor(i.domain, hostingDomain(sName) ?? '')) : null;
         if (stage) (h.stages ??= {})[id] ??= { domain: stage, liveAt: null };
         if (stage) {
-          h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: `${stage} zeigt auf den Server (zuständige Nameserver)` }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'cert', state: 'ok', msg: "Zertifikat von Let's Encrypt (vorher Staging)" }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${stage}` }], error: null, startedAt: now(), finishedAt: null });
+          h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: `${stage} zeigt auf den Server (zuständige Nameserver)` }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'cert', state: 'ok', msg: "Zertifikat von Let's Encrypt (vorher Staging)" }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${stage}` }, ...(capabilityOf(i.application) === 'wordpress' ? wpSetupSteps(options?.wpTemplate) : [])], error: null, startedAt: now(), finishedAt: null });
           db.persist();
           return this.instance(id);
         }
-        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'Alle Namen zeigen auf den Server (zuständige Nameserver)' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'settle', state: 'ok', msg: 'Wartezeit vorbei' }, { step: 'cert', state: 'ok', msg: 'Zertifikat von Let\'s Encrypt (vorher Staging)' }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }], error: null, startedAt: now(), finishedAt: null });
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'Alle Namen zeigen auf den Server (zuständige Nameserver)' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'settle', state: 'ok', msg: 'Wartezeit vorbei' }, { step: 'cert', state: 'ok', msg: 'Zertifikat von Let\'s Encrypt (vorher Staging)' }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }, ...(capabilityOf(i.application) === 'wordpress' ? wpSetupSteps(options?.wpTemplate, false) : [])], error: null, startedAt: now(), finishedAt: null });
         db.persist();
         return this.instance(id);
       },

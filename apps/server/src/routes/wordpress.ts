@@ -11,6 +11,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { refreshStatus, setReportEmail, startRestore, startScan, startUpdate, updateIssues } from '../wordpress/care';
 import { wpLogin } from '../wordpress/login';
+import { loadWpTemplate, saveWpTemplate, searchPlugins } from '../wordpress/setup';
 import { createReport } from '../wordpress/report';
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
@@ -152,6 +153,21 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     if (!MONTH_RE.test(m)) throw new ApiError('validation', 'Monat im Format JJJJ-MM.');
     const fileId = await createReport(db, config, i.id, `${m}-01`, new Date(), false);
     return { fileId };
+  });
+
+  /** die eine WordPress-Vorlage (Plugins aus wordpress.org und Grundeinstellungen, 20.12.2026) */
+  r.get('/api/v1/wordpress/template', async (req) => {
+    requirePerm(actorOf(req), 'instances.read');
+    return loadWpTemplate(db);
+  });
+  r.put('/api/v1/wordpress/template', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor);
+    return saveWpTemplate(db, actor, await req.body());
+  });
+  r.get('/api/v1/wordpress/plugins', async (req) => {
+    requireAdmin(actorOf(req));
+    return searchPlugins(String(req.query.get('q') ?? ''));
   });
 
   /** Kacheln über Server → Instanzen */

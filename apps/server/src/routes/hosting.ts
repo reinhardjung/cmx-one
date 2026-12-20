@@ -28,6 +28,7 @@ import {
   type ServerHosting,
   type ServerPrepareInput,
   type ServerPrepareResult,
+  type WpSetupChoice,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -45,6 +46,7 @@ import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
 import { syncServer } from './terminal';
+import { wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive } from '../wordpress/setup';
 
 const PLUGIN = '/plugin-api/cmx-one';
 const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
@@ -381,13 +383,31 @@ async function kumaSync(db: Db, actor: Actor, inst: InstanceRow, kumaUrl: string
   }
 }
 
-async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null) {
+/** WordPress fertig einrichten nach dem Anlegen bzw. dem ersten Livegang (20.12.2026); null = nicht WordPress */
+type WpFollowUp = { config: ServerConfig; choice: WpSetupChoice } | null;
+
+async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null) {
   try {
     const started = await job(cfg, hostId, fingerprint, body);
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
     const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
-    const ok = res.code === 0 && res.result?.ok === true;
-    const error = ok ? null : typeof res.result?.error === 'string' ? res.result.error : 'Auftrag mit Fehler beendet.';
+    let ok = res.code === 0 && res.result?.ok === true;
+    let error = ok ? null : typeof res.result?.error === 'string' ? res.result.error : 'Auftrag mit Fehler beendet.';
+    if (ok && wp && body.type === 'wordpress' && (body.action === 'create' || (body.action === 'promote' && res.result?.first === true))) {
+      // Instanzdaten zuerst nachziehen (Stage/Live), dann im selben Lauf fertig einrichten – Schritte erscheinen im Lauf
+      const onStage = body.action === 'create' && typeof body.stage === 'string' && res.result?.live === false;
+      if (body.action === 'promote') await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
+      const onStep = (x: HostingStep) => setStep(db, runId, x);
+      try {
+        if (body.action === 'create') await wpSetupAfterCreate(db, wp.config, actor, inst.id, wp.choice, onStage, onStep);
+        else await wpSetupAfterFirstLive(db, wp.config, actor, inst.id, onStep);
+      } catch (e) {
+        ok = false;
+        error = `WordPress läuft, ist aber nicht fertig eingerichtet: ${e instanceof ApiError ? e.message : 'Fehler beim Einrichten.'}`;
+        await setStep(db, runId, { step: 'setup', state: 'fail', msg: error }).catch(() => undefined);
+        if (body.action === 'create') await db.query("UPDATE instance SET url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${onStage ? body.stage : inst.domain}`, `/srv/cmx/wordpress/${inst.domain}`]);
+      }
+    }
     await finishRun(db, runId, ok ? 'ok' : 'fail', error);
     if (!ok && res.result?.state === 'wartet-auf-dns') await db.query('UPDATE hosting_run SET waiting_dns = true WHERE id = $1', [runId]);
     if (ok && body.action === 'create') {
@@ -410,6 +430,13 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz vom Server entfernt (Backup: ${String(res.result?.backup ?? '').slice(0, 300)})`);
       await db.query('DELETE FROM instance_stage WHERE instance_id = $1', [inst.id]);
       await kumaSync(db, actor, inst, kumaUrl, 'remove');
+      if (wp) {
+        await db.query('UPDATE wp_site SET oidc = false WHERE instance_id = $1', [inst.id]);
+        await wpRemoveMailbox(wp.config, inst.domain).then(
+          (gone) => (gone ? audit(db, actor, 'instance', inst.id, 'update', 'Absender-Postfach der Website in Stalwart gelöscht') : undefined),
+          (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
+        );
+      }
     }
     if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
   } catch (e) {
@@ -587,7 +614,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const i = await instanceRow(req.params.id!);
     const t = await target(i);
     const runId = await startRun(db, actor, t.s.id, i.id, kind, i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type), config.monitoring.uptimeKuma?.url ?? null);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type), config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: { plugins: false, settings: false } } : null);
     return instanceHosting(i.id);
   }
 
@@ -602,6 +629,9 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const php = isRecord(b) && typeof b.php === 'string' && b.php ? b.php : undefined;
     if (aliases.length > 10 || aliases.some((a) => !DOMAIN_RE.test(a))) throw new ApiError('validation', 'Ungültiger Alias.', [{ field: 'aliases', message: 'Domains, z. B. www.kunde.ch.' }]);
     if (php && !/^8\.[1-4]$/.test(php)) throw new ApiError('validation', 'PHP 8.1–8.4.', [{ field: 'php', message: 'PHP 8.1–8.4.' }]);
+    // WordPress-Vorlage (20.12.2026): Plugins und Grundeinstellungen getrennt wählbar, ohne Auswahl nackt
+    const wt = isRecord(b) && isRecord(b.wpTemplate) ? b.wpTemplate : {};
+    const wpChoice: WpSetupChoice = { plugins: wt.plugins === true, settings: wt.settings === true };
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
     const i = await instanceRow(req.params.id!);
@@ -609,7 +639,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const stage = await stageFor(i, t.type, t.s);
     const names = aliases.length ? aliases : await websiteAliases(i);
     const runId = await startRun(db, actor, t.s.id, i.id, 'create', i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) }, config.monitoring.uptimeKuma?.url ?? null);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) }, config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: wpChoice } : null);
     return instanceHosting(i.id);
   });
 

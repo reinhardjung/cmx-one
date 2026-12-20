@@ -8,9 +8,9 @@ import type { Db } from '../../apps/server/src/db/pool';
 import { Client, startServer } from './helpers';
 
 /**
- * Kundenbericht pro Kontakt (Reiny 20.12.2026): am 25. für den Zeitraum 25. Vormonat bis 24. ein PDF je Kunde mit Daten
- * (Instanzen, Server, Tickets, Stunden, Geräte), Ablage in Dateien → „Kundenberichte“ am Kontakt, Versand an die
- * Standard-E-Mail; Knopf im Kontakt-Editor (nur Administration) ohne Versand.
+ * Kundenbericht pro Kontakt (Reiny 20.12.2026): am Kontakt aktivierbar mit wählbaren Abschnitten; am 25. für den
+ * Zeitraum 25. Vormonat bis 24. ein PDF je aktiviertem Kunden mit Daten, Ablage in Dateien → „Kundenberichte“ am
+ * Kontakt, Versand an die Standard-E-Mail; Knopf im Kontakt-Editor (nur Administration) ohne Versand.
  */
 afterEach(() => {
   alarmHooks.transport = undefined;
@@ -19,7 +19,7 @@ afterEach(() => {
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
 
 /** Kunde mit Server, Instanz, Ticket (heute erledigt), Stunden und Gerät */
-async function customer(db: Db, email: string | null) {
+async function customer(db: Db, email: string | null, enabled = true) {
   const id = randomUUID();
   await db.query("INSERT INTO contact (id, kind, display_name, company_name, customer_number) VALUES ($1, 'organization', 'Bäckerei Test AG', 'Bäckerei Test AG', 'K-4711')", [id]);
   if (email) await db.query("INSERT INTO contact_channel (id, contact_id, position, type, value, is_default) VALUES ($1, $2, 0, 'email', $3, true)", [randomUUID(), id, email]);
@@ -31,6 +31,7 @@ async function customer(db: Db, email: string | null) {
   await db.query("INSERT INTO ticket_status_history (ticket_id, status) VALUES ($1, 'closed')", [ticket]);
   await db.query("INSERT INTO time_entry (id, entry_date, minutes, description, billable, ticket_id) VALUES ($1, $2, 90, 'Druckertreiber ersetzt', true, $3)", [randomUUID(), today(), ticket]);
   await db.query("INSERT INTO inventory_item (id, name, part_status, contact_id) VALUES ($1, 'Laserdrucker', 'lent', $2)", [randomUUID(), id]);
+  if (enabled) await db.query('INSERT INTO contact_report_setting (contact_id, enabled) VALUES ($1, true)', [id]);
   return id;
 }
 
@@ -75,8 +76,10 @@ describe('Kundenbericht pro Kontakt', () => {
     const s = await startServer();
     const withMail = await customer(s.db, 'info@baeckerei.ch');
     const noMail = await customer(s.db, null);
+    const off = await customer(s.db, 'aus@example.ch', false);
     const empty = randomUUID();
     await s.db.query("INSERT INTO contact (id, kind, display_name) VALUES ($1, 'organization', 'Ohne Daten GmbH')", [empty]);
+    await s.db.query('INSERT INTO contact_report_setting (contact_id, enabled) VALUES ($1, true)', [empty]);
     await s.db.query("INSERT INTO contact_channel (id, contact_id, position, type, value, is_default) VALUES ($1, $2, 0, 'email', 'leer@example.ch', true)", [randomUUID(), empty]);
     // Stichtag so wählen, dass heute im Zeitraum liegt
     const [y, m, d] = today().split('-').map(Number) as [number, number, number];
@@ -100,6 +103,8 @@ describe('Kundenbericht pro Kontakt', () => {
     const [e] = await rows(empty);
     expect(e.file_id).toBeNull();
     expect(e.sent_to).toBeNull();
+    // nicht aktiviert: kein Bericht
+    expect(await rows(off)).toEqual([]);
     // eigene Firma nie
     expect((await s.db.query('SELECT count(*)::int AS n FROM contact_report r JOIN contact c ON c.id = r.contact_id WHERE c.is_own_company')).rows[0].n).toBe(0);
 
@@ -125,5 +130,30 @@ describe('Kundenbericht pro Kontakt', () => {
     const [a2] = await rows(withMail);
     expect(a2).toMatchObject({ file_id: fileId, sent_to: 'info@baeckerei.ch', error: null });
     expect(a2.sent_at).not.toBeNull();
+  });
+
+  it('Karte am Kontakt: aktivieren, Abschnitte wählen (mindestens einer), nur Administration; Bericht enthält nur Gewähltes', async () => {
+    const s = await startServer();
+    const id = await customer(s.db, 'info@baeckerei.ch', false);
+    const c = new Client(s.url);
+    await c.login();
+    const get = async () => (await c.req('GET', `/api/v1/contacts/${id}/report-settings`)).json();
+    expect(await get()).toEqual({ enabled: false, sections: ['websites', 'servers', 'tickets', 'hours', 'devices'], email: 'info@baeckerei.ch' });
+    expect((await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: [] })).status).toBe(422);
+    expect((await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: ['unbekannt'] })).status).toBe(422);
+    const saved = await (await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: ['tickets', 'devices'] })).json();
+    expect(saved).toEqual({ enabled: true, sections: ['tickets', 'devices'], email: 'info@baeckerei.ch' });
+    expect(await get()).toEqual(saved);
+    // Bericht nur mit Tickets und Geräten
+    const { fileId } = (await (await c.req('POST', `/api/v1/contacts/${id}/report`, {})).json()) as { fileId: string };
+    const key = (await s.db.query('SELECT storage_key FROM file WHERE id = $1', [fileId])).rows[0].storage_key;
+    const pdf = (await readFile(objectPath(s.config.storageDir, key))).toString('latin1');
+    for (const t of ['Drucker druckt nicht', 'Laserdrucker']) expect(pdf, t).toContain(t);
+    for (const t of ['baeckerei.ch)', 'vps1.baeckerei.ch', 'Druckertreiber ersetzt', 'Geleistete Stunden']) expect(pdf, t).not.toContain(t);
+
+    const m = new Client(s.url);
+    await m.login('member');
+    expect((await m.req('GET', `/api/v1/contacts/${id}/report-settings`)).status).toBe(403);
+    expect((await m.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: false, sections: [] })).status).toBe(403);
   });
 });

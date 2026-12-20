@@ -175,8 +175,12 @@ export interface DbState {
     started: string[];
     policies: Record<string, { policy: import('@cmx/contracts').SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
   };
+  /** Kundenbericht am Kontakt (aktiv, Abschnitte) */
+  contactReports?: Record<string, { enabled: boolean; sections: import('@cmx/contracts').ContactReportSection[] }>;
   /** WordPress-Wartung (simuliert) */
   wordpress?: Record<string, import('@cmx/contracts').WpSite>;
+  /** WordPress-Vorlage (simuliert) */
+  wpTemplate?: import('@cmx/contracts').WpTemplate;
   /** 7.2 Plattformdienste (simuliert) */
   platform?: {
     services: import('@cmx/contracts').PlatformService[];

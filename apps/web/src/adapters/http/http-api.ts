@@ -186,6 +186,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       merge: ({ keepId, expectedVersion, removeId, data, pendingLookups }) => call('POST', `/contacts/${keepId}/merge`, { removeId, expectedVersion, data, pendingLookups: pendingLookups ?? [] }),
       netscan: (id, file) => rawUpload(`${BASE}/contacts/${encodeURIComponent(id)}/netscan`, file),
       report: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report`, {}),
+      reportSettings: (id) => call('GET', `/contacts/${encodeURIComponent(id)}/report-settings`),
+      setReportSettings: (id, input) => call('PUT', `/contacts/${encodeURIComponent(id)}/report-settings`, input),
     },
     articles: resource('articles'),
     receipts: resource('receipts'),
@@ -273,6 +275,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       setReportEmail: (id, email) => call('PUT', `/instances/${encodeURIComponent(id)}/wordpress/report-email`, { email }),
       report: (id, month) => call('POST', `/instances/${encodeURIComponent(id)}/wordpress/report`, month ? { month } : {}),
       overview: () => call('GET', '/wordpress/overview'),
+      template: () => call('GET', '/wordpress/template'),
+      saveTemplate: (t) => call('PUT', '/wordpress/template', t),
+      searchPlugins: (q) => call('GET', `/wordpress/plugins?q=${encodeURIComponent(q)}`),
     },
     platform: {
       overview: () => call('GET', '/platform'),

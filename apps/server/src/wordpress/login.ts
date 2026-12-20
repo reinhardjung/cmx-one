@@ -38,6 +38,12 @@ async function readSecret(dir: string, domain: string): Promise<string | null> {
   }
 }
 
+/** Adresse, unter der WordPress gerade läuft: Temp-Domain, solange die Instanz nicht live ist */
+export async function currentHost(db: Db, instanceId: string, domain: string): Promise<string> {
+  const st = (await db.query('SELECT stage_domain, live_at FROM instance_stage WHERE instance_id = $1', [instanceId])).rows[0];
+  return st && !st.live_at && typeof st.stage_domain === 'string' ? st.stage_domain : domain;
+}
+
 /** Client beim Reparatur-Dienst anfordern und auf das Ergebnis warten */
 async function requestClient(db: Db, config: Pick<ServerConfig, 'hostsecDir'>, domain: string): Promise<void> {
   const dir = config.hostsecDir!;
@@ -77,29 +83,31 @@ async function requestClient(db: Db, config: Pick<ServerConfig, 'hostsecDir'>, d
  */
 export async function wpLogin(db: Db, config: ServerConfig, actor: Actor, instanceId: string, force = false): Promise<{ url: string; setup: boolean }> {
   const t = await wpTarget(db, config, instanceId);
+  // solange nicht live: Anmeldung auf der Temp-Domain (Stage); nach dem ersten Livegang eigener Client für die Domain
+  const host = await currentHost(db, instanceId, t.domain);
   const site = (await db.query('SELECT oidc FROM wp_site WHERE instance_id = $1', [instanceId])).rows[0];
   if (site?.oidc && !force) {
-    await audit(db, actor, 'instance', instanceId, 'access', `Im WordPress-Admin von ${t.domain} angemeldet (Pocket ID)`);
-    return { url: loginUrl(t.domain), setup: false };
+    await audit(db, actor, 'instance', instanceId, 'access', `Im WordPress-Admin von ${host} angemeldet (Pocket ID)`);
+    return { url: loginUrl(host), setup: false };
   }
   if (!config.oidc) throw new ApiError('unavailable', 'Pocket ID ist in dieser Installation nicht eingerichtet.');
   if (!config.oidc.issuer.startsWith('https://')) throw new ApiError('unavailable', 'Pocket ID muss über https erreichbar sein.');
   if (!(await hostsecReady(config))) throw new ApiError('unavailable', 'Der Reparatur-Dienst ist auf dem CMX-Server noch nicht eingerichtet. Er kommt mit dem nächsten Update von CMX One.');
-  let secret = force ? null : await readSecret(config.hostsecDir!, t.domain);
+  let secret = force ? null : await readSecret(config.hostsecDir!, host);
   if (!secret) {
-    await requestClient(db, config, t.domain);
-    secret = await readSecret(config.hostsecDir!, t.domain);
+    await requestClient(db, config, host);
+    secret = await readSecret(config.hostsecDir!, host);
     if (!secret) throw new ApiError('unavailable', 'Pocket ID hat kein Client-Secret geliefert.');
   }
   const admins = (await db.query("SELECT email FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 20")).rows.map((r) => String(r.email)).filter((e) => /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(e));
   let r: Record<string, unknown>;
   try {
-    r = await wpShort(t, { action: 'wp_oidc', oidc: { client_id: `wp-${t.domain}`, client_secret: secret, issuer: config.oidc.issuer.replace(/\/$/, ''), admins } });
+    r = await wpShort(t, { action: 'wp_oidc', oidc: { client_id: `wp-${host}`, client_secret: secret, issuer: config.oidc.issuer.replace(/\/$/, ''), admins } });
   } catch (e) {
     throw new ApiError('unavailable', reasonText(e));
   }
   if (r.ok !== true) throw new ApiError('unavailable', String(r.error ?? 'Anmeldung liess sich in WordPress nicht einrichten.').slice(0, 300));
   await db.query("INSERT INTO wp_site (instance_id, oidc, status_due_at) VALUES ($1, true, now()) ON CONFLICT (instance_id) DO UPDATE SET oidc = true", [instanceId]);
-  await audit(db, actor, 'instance', instanceId, 'update', `Anmeldung über Pocket ID in WordPress (${t.domain}) eingerichtet`);
-  return { url: loginUrl(t.domain), setup: true };
+  await audit(db, actor, 'instance', instanceId, 'update', `Anmeldung über Pocket ID in WordPress (${host}) eingerichtet`);
+  return { url: loginUrl(host), setup: true };
 }

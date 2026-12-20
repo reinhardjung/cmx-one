@@ -1,4 +1,5 @@
 import type { ShopSettings, ShopSettingsInput } from './shop';
+import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -91,7 +92,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
-import type { WpOverview, WpSite, WpUpdateInput } from './wordpress';
+import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpdateInput } from './wordpress';
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
@@ -159,6 +160,9 @@ export interface CmxApi {
     netscan(contactId: Id, file: File): Promise<NetscanDocResult>;
     /** Kundenbericht als PDF (letzter 25. bis heute) in Dateien → „Kundenberichte“ ablegen, ohne Versand; nur Administration (20.12.2026) */
     report(contactId: Id): Promise<{ fileId: Id; name: string }>;
+    /** Kundenbericht am Kontakt: aktiv (Lauf am 25.) und Abschnitte; Ändern nur Administration */
+    reportSettings(contactId: Id): Promise<ContactReportSettings>;
+    setReportSettings(contactId: Id, input: { enabled: boolean; sections: ContactReportSection[] }): Promise<ContactReportSettings>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {
@@ -175,7 +179,7 @@ export interface CmxApi {
     readyServers(type: string): Promise<HostingServerOption[]>;
     instance(instanceId: Id): Promise<InstanceHosting>;
     /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
-    provision(instanceId: Id, options?: { aliases?: string[]; php?: string }): Promise<InstanceHosting>;
+    provision(instanceId: Id, options?: { aliases?: string[]; php?: string; wpTemplate?: WpSetupChoice }): Promise<InstanceHosting>;
     rollback(instanceId: Id): Promise<InstanceHosting>;
     /** Stage auf Live übernehmen (Temp-Domain, 20.12.2026) */
     promote(instanceId: Id): Promise<InstanceHosting>;
@@ -357,6 +361,11 @@ export interface CmxApi {
     /** Bericht als PDF (laufender Monat bzw. JJJJ-MM) in Dateien ablegen, ohne Versand */
     report(instanceId: Id, month?: string): Promise<{ fileId: Id }>;
     overview(): Promise<WpOverview>;
+    /** die eine WordPress-Vorlage (Plugins und Grundeinstellungen, 20.12.2026) */
+    template(): Promise<WpTemplate>;
+    saveTemplate(template: WpTemplate): Promise<WpTemplate>;
+    /** Plugins im Verzeichnis wordpress.org suchen */
+    searchPlugins(query: string): Promise<WpPluginHit[]>;
   };
   /** Backup-Überwachung der Hosting-Server (20.12.2026): Stand der täglichen Website-Sicherungen, nur lesen */
   siteBackups: {
