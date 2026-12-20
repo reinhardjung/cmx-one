@@ -32,7 +32,9 @@ describe('Zuständig für Einträge der Installation', () => {
     const chef = await loginAs(srv, idp, 'chef', 'cmx_admin', 'Chef');
     const resp = await until(async () => (await srv.db.query('SELECT responsible_user_id FROM server WHERE id = $1', [own])).rows[0].responsible_user_id, (v) => !!v);
     expect(resp).toBe(chef.id);
-    expect((await srv.db.query('SELECT owner_user_id FROM ssh_public_key WHERE id = $1', [key])).rows[0].owner_user_id).toBe(chef.id);
+    // Schlüssel-Besitzer setzt derselbe Hintergrundlauf getrennt vom Server – ebenfalls abwarten (CI, 20.12.2026)
+    const keyOwner = await until(async () => (await srv.db.query('SELECT owner_user_id FROM ssh_public_key WHERE id = $1', [key])).rows[0].owner_user_id, (v) => !!v);
+    expect(keyOwner).toBe(chef.id);
 
     // „root (Notzugang)“: leerer Eintrag am eigenen Server, Besitzer Administrator, ohne Passwort; nur einmal
     const creds = await until(async () => (await chef.api.credentials.list({ page: 1, pageSize: 50 })).items, (v) => v.length > 0);
