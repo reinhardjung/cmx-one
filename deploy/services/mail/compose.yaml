@@ -76,6 +76,9 @@ services:
       CMX_PUBLIC_ORIGIN: ${CMX_PUBLIC_ORIGIN:-https://invalid}
     volumes:
       - ./services/mail/site.caddy:/etc/caddy/sites/10-mail.caddy:ro
+      # Zugang des Stalwart-Administrators für die automatische Anmeldung der Verwaltung (nur hinter der Schranke, site.caddy)
+      - ./secrets/stalwart_admin_user:/run/cmx/stalwart_admin_user:ro
+      - ./secrets/stalwart_admin_password:/run/cmx/stalwart_admin_password:ro
 secrets:
   stalwart_provision: { file: ./secrets/stalwart_provision.json }
 volumes:

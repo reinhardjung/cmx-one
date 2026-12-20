@@ -21,7 +21,42 @@
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
 			}
 		}
-		reverse_proxy stalwart:8080
+		# Automatische Anmeldung der Verwaltung (20.12.2026, Reiny: „immer direkt und automatisch anmelden“): Nur wer die
+		# Schranke passiert hat (Pocket ID, cmx_admin), bekommt Benutzer und Passwort des Stalwart-Administrators; ein
+		# Skript füllt damit die beiden Anmeldeschritte aus (Kontoname auf /admin/login, dann Passwort auf /login für den
+		# Client der Verwaltung). Postfächer, Mail-Apps und Webmail bleiben unberührt. Lokale Anmeldung: /admin/?local=1
+		# (gilt für die Sitzung im Tab); nach einem Fehlversuch keine erneute Eingabe innert 30 s (keine Schleife).
+		@ssoSecret path /cmx-sso/user /cmx-sso/secret
+		handle @ssoSecret {
+			header Cache-Control "no-store"
+			header Content-Type "text/plain; charset=utf-8"
+			@user path /cmx-sso/user
+			respond @user "{file./run/cmx/stalwart_admin_user}" 200
+			respond "{file./run/cmx/stalwart_admin_password}" 200
+		}
+		handle /cmx-sso.js {
+			header Content-Type "text/javascript; charset=utf-8"
+			header Cache-Control "no-store"
+			respond `(function(){var q=location.search,p=location.pathname;if(/[?&]local=/.test(q))sessionStorage.setItem("cmxSsoOff","1");if(sessionStorage.getItem("cmxSsoOff"))return;var admin=/^\/admin(\/|$)/.test(p),login=p==="/login"&&/[?&]client_id=[^&]*%2Fadmin%2Foauth-client\.json/.test(q);if(!admin&&!login)return;var k="cmxSso"+(login?"L":"A"),n=0,get=function(u){return fetch(u,{cache:"no-store",credentials:"same-origin"}).then(function(r){if(!r.ok)throw r.status;return r.text()}).then(function(t){return t.trim()})},set=function(el,v){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,v);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))},recent=function(){return Date.now()-(+sessionStorage.getItem(k)||0)<30000},go=function(){if(++n>100)return;var u=document.getElementById("username");if(login){var w=document.getElementById("password"),f=document.getElementById("login-form");if(!u||!w||!f)return setTimeout(go,100);if(recent())return;sessionStorage.setItem(k,String(Date.now()));Promise.all([get("/cmx-sso/user"),get("/cmx-sso/secret")]).then(function(a){if(!a[0]||!a[1])return;set(u,a[0]);set(w,a[1]);f.requestSubmit?f.requestSubmit():f.submit()}).catch(function(){});return}if(!/^\/admin\/login\/?$/.test(location.pathname))return setTimeout(go,300);var b=u&&u.form&&u.form.querySelector("button[type=submit]");if(!u||!b)return setTimeout(go,100);if(recent())return;sessionStorage.setItem(k,String(Date.now()));get("/cmx-sso/user").then(function(v){if(!v)return;set(u,v);setTimeout(function(){b.disabled||b.click()},50)}).catch(function(){})};if(document.readyState==="loading")addEventListener("DOMContentLoaded",go);else go()})()`
+		}
+		handle {
+			route {
+				@page {
+					path /admin /admin/* /login
+					not path *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+				}
+				replace @page {
+					"</head>" `<script src="/cmx-sso.js"></script></head>`
+				}
+				# Stalwart liefert diese Seiten immer gzip-komprimiert (auch bei „identity“). Ohne Accept-Encoding des Browsers
+				# fordert Caddys Transport selbst gzip an und entpackt die Antwort, damit replace den Text findet
+				# (komprimiert wird danach wieder von encode)
+				reverse_proxy @page stalwart:8080 {
+					header_up -Accept-Encoding
+				}
+				reverse_proxy stalwart:8080
+			}
+		}
 	}
 }
 
