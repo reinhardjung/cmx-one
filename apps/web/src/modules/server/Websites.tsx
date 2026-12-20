@@ -341,6 +341,9 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
   // keine Website zur Instanz → null (Karte „Website anlegen“)
   const site = useLoad(() => api.websites.get(instanceId).catch((e) => (isApiError(e) && e.code === 'not_found' ? null : Promise.reject(e))), [api, instanceId, tick]);
   const deploys = useLoad(() => api.websites.deploys(instanceId), [api, instanceId, tick]);
+  // mit Temp-Domain (20.12.2026) geht jede Auslieferung auf Stage; Live ändert „Auf Live übernehmen“
+  const hosting = useLoad(() => api.hosting.instance(instanceId).catch(() => null), [api, instanceId, tick]);
+  const target = hosting.value?.stageDomain ? 'Stage' : 'Live';
   const [intent, setIntent] = useState<(WebsiteIntent & { commit: string; key: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const open = (deploys.value ?? []).some((d) => d.state === 'queued' || d.state === 'running');
@@ -423,7 +426,7 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
                         <span className="font-mono">{shortCommit(b.commit)}</span>
                         <span className="text-xs text-[var(--muted)]">{fmt.dateTime(b.builtAt)}</span>
                         {n === 0 ? <StatusChip tone="accent">Neuester</StatusChip> : null}
-                        {isLive ? <StatusChip tone="success">Live</StatusChip> : null}
+                        {isLive ? <StatusChip tone="success">{target}</StatusChip> : null}
                       </div>
                       {admin ? (
                         <Button
