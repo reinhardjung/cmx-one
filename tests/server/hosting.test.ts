@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import { objectPath } from '../../apps/server/src/routes/files';
+import { kumaHooks } from '../../apps/server/src/monitoring/kuma-write';
+import { fakeKuma } from './fake-kuma';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer } from './helpers';
 
@@ -20,6 +22,7 @@ hostingHooks.dir = resolve(__dirname, '../../deploy/hosting');
 
 let fake: FakeTermix | null = null;
 afterEach(async () => {
+  kumaHooks.connect = undefined;
   await fake?.close();
   fake = null;
 });
@@ -192,8 +195,10 @@ describe('Hosting-Server vorbereiten', () => {
 });
 
 describe('Temp-Domain (Stage) und Live', () => {
-  it('neue Astro-Instanz zuerst unter der Temp-Domain, „Auf Live übernehmen“ schaltet die Domain auf; WordPress ohne Stage', async () => {
-    const { api, server, f } = await setup();
+  it('neue Astro-Instanz zuerst unter der Temp-Domain, „Auf Live übernehmen“ schaltet die Domain auf und legt den Uptime-Kuma-Monitor an; WordPress ebenso, danach nur Dateien', async () => {
+    const { s, api, server, f } = await setup();
+    const kuma = fakeKuma();
+    s.config.monitoring.uptimeKuma = { url: 'http://uptime-kuma:3001', apiKey: 'k' };
     vps(f);
     const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
     await api.hosting.prepare(server.id, input);
@@ -208,6 +213,8 @@ describe('Temp-Domain (Stage) und Live', () => {
     expect(h).toMatchObject({ stageDomain: 'www-shop-ch.test.example.ch', liveAt: null, run: { kind: 'create', state: 'ok' } });
     expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create astro \S*www\.shop\.ch\S* --stage \S*www-shop-ch\.test\.example\.ch/);
     expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ url: 'https://www-shop-ch.test.example.ch' });
+    // Stage bekommt keinen Monitor
+    expect(kuma.calls).toEqual([]);
     // erneutes Anlegen behält die Temp-Domain
     await api.hosting.provision(inst.id);
     h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
@@ -220,13 +227,33 @@ describe('Temp-Domain (Stage) und Live', () => {
     expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toContain('cmx-instance promote astro');
     expect((await until(() => api.hosting.instance(inst.id), (x) => !!x.liveAt)).liveAt).toBeTruthy();
     expect(await until(() => api.instances.get(inst.id), (x) => x.url === 'https://www.shop.ch')).toMatchObject({ url: 'https://www.shop.ch' });
+    await until(async () => kuma.calls.length, (n) => n >= 2);
+    expect(kuma.calls.at(-1)!.args[0]).toMatchObject({ type: 'http', url: 'https://www.shop.ch/' });
 
-    // WordPress vorerst ohne Temp-Domain
+    // WordPress ebenso mit Temp-Domain; „Auf Live übernehmen“ beim ersten Mal mit Datenbank, danach nur Dateien
     const wp = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.shop.ch', application: 'WordPress', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
-    cmds = vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress' })] });
+    cmds = vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', stage: 'blog-shop-ch.test.example.ch', live: false })] });
     await api.hosting.provision(wp.id);
     h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
-    expect(h.stageDomain).toBeNull();
-    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).not.toContain('--stage');
+    expect(h).toMatchObject({ stageDomain: 'blog-shop-ch.test.example.ch', liveAt: null, run: { kind: 'create', state: 'ok' } });
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create wordpress \S*blog\.shop\.ch\S* --stage \S*blog-shop-ch\.test\.example\.ch/);
+    expect(await until(() => api.instances.get(wp.id), (x) => x.status === 'active')).toMatchObject({ url: 'https://blog-shop-ch.test.example.ch' });
+    expect(Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/')).toBe(false);
+    cmds = vps(f, { jobOutput: [line('copy', 'ok', 'Dateien kopiert'), line('db', 'ok', 'Datenbank übernommen, Adressen auf blog.shop.ch'), JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', first: true })] });
+    await api.hosting.promote(wp.id);
+    h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
+    expect(h.run).toMatchObject({ kind: 'promote', state: 'ok' });
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toContain('cmx-instance promote wordpress');
+    expect(await until(() => api.instances.get(wp.id), (x) => x.url === 'https://blog.shop.ch')).toMatchObject({ url: 'https://blog.shop.ch' });
+    await until(async () => Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/'), (x) => x);
+    vps(f, { jobOutput: [line('backup', 'ok', '/srv/cmx/backups/blog.shop.ch/x.tar'), line('copy', 'ok', 'Dateien übernommen'), JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', backup: '/srv/cmx/backups/blog.shop.ch/x.tar' })] });
+    await api.hosting.promote(wp.id);
+    h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
+    expect(h).toMatchObject({ run: { kind: 'promote', state: 'ok' }, stageDomain: 'blog-shop-ch.test.example.ch' });
+    expect(h.liveAt).toBeTruthy();
+    // Entfernen löscht den Monitor wieder
+    vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', removed: true, backup: '/srv/cmx/backups/blog.shop.ch/x.tar' })] });
+    await api.hosting.remove(wp.id, 'blog.shop.ch');
+    await until(async () => Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/'), (x) => !x);
   });
 });

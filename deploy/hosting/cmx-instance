@@ -5,7 +5,8 @@
 #
 #   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>]
 #   cmx-instance deploy astro <domain> <archiv.tar.zst>    (mit Stage: geht auf Stage, Live bleibt)
-#   cmx-instance promote astro <domain> [--aliases a.ch,b.ch]  (Stage auf Live übernehmen; beim ersten Mal Live einrichten)
+#   cmx-instance promote astro|wordpress <domain> [--aliases a.ch,b.ch]  (Stage auf Live; beim ersten Mal Live einrichten,
+#                                         WordPress danach nur Dateien – Datenbank und Uploads von Live bleiben)
 #   cmx-instance rollback astro <domain>
 #   cmx-instance status [<domain>]
 #   cmx-instance dns <domain> [--aliases a.ch,b.ch]      (DNS-Prüfung beim zuständigen Nameserver, ändert nichts)
@@ -155,6 +156,78 @@ astro_body() { # domain link
 # Stage (Temp-Domain, Entscheid 20.12.2026): .stage enthält den Namen; Live ist erst nach dem ersten „promote“ da (.live)
 stage_of() { cat "$CMX/$1/$2/.stage" 2>/dev/null; }
 
+# ------------------------------------------------------------------- WordPress: Container, Netz und DB einer Instanz
+# wp_setup <ordner> <slug> <php> <präfix>: Präfix wp (Live) bzw. ws (Stage) trennt DB und Benutzer sicher,
+# auch wenn die Namen gekürzt werden. Idempotent; Caddy-Site schreibt der Aufrufer.
+wp_setup() {
+  local dir=$1 s=$2 php=$3 pre=$4 net="cmx-wp-$2" pw
+  emit files running "Verzeichnisse"
+  install -d -m 750 "$dir"
+  install -d -m 755 -o 33 -g 33 "$dir/html"
+  if [ ! -s "$dir/.env" ]; then
+    umask 077
+    pw=$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)
+    printf 'WORDPRESS_DB_HOST=cmx-mariadb\nWORDPRESS_DB_NAME=%s_%s\nWORDPRESS_DB_USER=%s_%s\nWORDPRESS_DB_PASSWORD=%s\n' "$pre" "${s:0:40}" "$pre" "${s:0:24}" "$pw" >"$dir/.env"
+    umask 022
+  fi
+  chmod 600 "$dir/.env"
+  printf '%s\n' "$php" >"$dir/.php"
+  emit files ok "Verzeichnisse bereit"
+  emit db running "Datenbank"
+  (
+    . "$dir/.env"; . "$CMX/db/.env"
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot <<SQL
+CREATE DATABASE IF NOT EXISTS \`$WORDPRESS_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
+ALTER USER '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
+GRANT ALL PRIVILEGES ON \`$WORDPRESS_DB_NAME\`.* TO '$WORDPRESS_DB_USER'@'%';
+FLUSH PRIVILEGES;
+SQL
+  ) || { emit db fail "Datenbank nicht angelegt."; fail "Datenbank nicht angelegt."; }
+  emit db ok "Eigene Datenbank und eigener Benutzer"
+  emit container running "Container"
+  docker network inspect "$net" >/dev/null 2>&1 || docker network create --internal "$net" >/dev/null
+  # Caddy erreicht den PHP-FPM-Container nur über das eigene Netz der Instanz
+  docker network connect "$net" cmx-caddy 2>/dev/null || true
+  cat >"$dir/compose.yaml" <<YAML
+# Instanz $s – von cmx-instance verwaltet
+services:
+  wp:
+    image: cmx/wordpress:${WP_VERSION:-6.8}-php$php
+    container_name: cmx-wp-$s
+    restart: unless-stopped
+    env_file: .env
+    volumes: ["./html:/var/www/html"]
+    networks: [inst, cmx-db]
+    cpus: "1.0"
+    mem_limit: 768m
+    pids_limit: 256
+    security_opt: ["no-new-privileges:true"]
+networks:
+  inst: { name: $net, external: true }
+  cmx-db: { external: true }
+YAML
+  docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" up -d --quiet-pull >/dev/null || { emit container fail "Container startet nicht."; fail "Container startet nicht."; }
+  emit container ok "Container cmx-wp-$s"
+}
+# Caddy-Inhalt einer WordPress-Site; Pfad relativ zu /srv/wordpress (Live: <domain>, Stage: <domain>/stage)
+wp_body() { # pfad slug
+  printf '\timport cmx_headers\n\troot * /srv/wordpress/%s/html\n\tencode zstd gzip\n\t@blocked path /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php\n\trespond @blocked 403\n\tphp_fastcgi cmx-wp-%s:9000 {\n\t\troot /var/www/html\n\t}' "$1" "$2"
+}
+# Container, Netz und DB einer WordPress-Instanz entfernen (Ordner bleibt beim Aufrufer)
+wp_teardown() { # ordner slug
+  local dir=$1 s=$2
+  [ -s "$dir/.env" ] || return 0
+  docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" down -v >/dev/null 2>&1
+  docker network disconnect "cmx-wp-$s" cmx-caddy 2>/dev/null; docker network rm "cmx-wp-$s" >/dev/null 2>&1
+  (
+    . "$dir/.env"; . "$CMX/db/.env"
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$WORDPRESS_DB_NAME\`; DROP USER IF EXISTS '$WORDPRESS_DB_USER'@'%';"
+  )
+}
+# DB-Zugang einer Instanz als „name benutzer passwort“
+wp_db() { ( . "$1/.env"; printf '%s %s %s' "$WORDPRESS_DB_NAME" "$WORDPRESS_DB_USER" "$WORDPRESS_DB_PASSWORD" ); }
+
 cmd=${1:-}; shift || true
 case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
@@ -163,7 +236,6 @@ create)
   aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage=""
   while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
   [ -z "$stage" ] || valid_domain "$stage" || fail "Ungültige Temp-Domain."
-  [ -z "$stage" ] || [ "$type" = astro ] || fail "Temp-Domain vorerst nur für Astro."
   [ -z "$stage" ] || [ "$stage" != "$domain" ] || fail 'Temp-Domain muss sich von der Domain unterscheiden.'
   [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   valid_domain "$domain" || fail "Ungültige Domain."
@@ -173,7 +245,7 @@ create)
   existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
   lock "$domain"
   # mit Temp-Domain: nur sie muss jetzt auf den Server zeigen (die gewünschte Domain zeigt meist noch auf die alte Website)
-  if [ -n "$stage" ] && [ ! -e "$CMX/astro/$domain/.live" ]; then gate="$stage"; else gate="$names"; fi
+  if [ -n "$stage" ] && [ ! -e "$CMX/$type/$domain/.live" ]; then gate="$stage"; else gate="$names"; fi
   emit dns running "DNS beim zuständigen Nameserver prüfen"
   if [ "$skipdns" -eq 0 ]; then dns_gate "$gate"; else emit dns ok "DNS-Prüfung übersprungen"; fi
   if [ "$type" = astro ]; then
@@ -198,64 +270,23 @@ create)
     ok "\"domain\":\"$domain\",\"type\":\"astro\"${stage:+,\"stage\":\"$stage\"},\"live\":true"
   fi
   # WordPress: eigener Container, eigenes Netz, eigene DB mit eigenem Benutzer, CPU-/RAM-Grenzen
-  dir="$CMX/wordpress/$domain"; s=$(slug "$domain"); net="cmx-wp-$s"
-  emit files running "Verzeichnisse"
+  dir="$CMX/wordpress/$domain"; s=$(slug "$domain")
   install -d -m 750 "$dir"
-  install -d -m 755 -o 33 -g 33 "$dir/html"
-  if [ ! -s "$dir/.env" ]; then
-    umask 077
-    pw=$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)
-    printf 'WORDPRESS_DB_HOST=cmx-mariadb\nWORDPRESS_DB_NAME=wp_%s\nWORDPRESS_DB_USER=wp_%s\nWORDPRESS_DB_PASSWORD=%s\n' "${s:0:40}" "${s:0:24}" "$pw" >"$dir/.env"
-    umask 022
+  if [ -n "$stage" ]; then
+    # Stage: eigene WordPress-Instanz unter der Temp-Domain (eigener Container, eigene DB)
+    printf '%s\n' "$stage" >"$dir/.stage"
+    wp_setup "$dir/stage" "$(slug "$stage")" "$php" ws
+    emit proxy running "Caddy-Site für die Temp-Domain $stage"
+    publish_site "$stage" "$stage" "$(wp_body "$domain/stage" "$(slug "$stage")")" wordpress "$dir"
+    [ -e "$dir/.live" ] || ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"stage\":\"$stage\",\"live\":false,\"container\":\"cmx-wp-$(slug "$stage")\""
   fi
-  chmod 600 "$dir/.env"
-  emit files ok "Verzeichnisse bereit"
-  emit db running "Datenbank"
-  . "$dir/.env"; . "$CMX/db/.env"
-  MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot <<SQL || { emit db fail "Datenbank nicht angelegt."; fail "Datenbank nicht angelegt."; }
-CREATE DATABASE IF NOT EXISTS \`$WORDPRESS_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
-ALTER USER '$WORDPRESS_DB_USER'@'%' IDENTIFIED BY '$WORDPRESS_DB_PASSWORD';
-GRANT ALL PRIVILEGES ON \`$WORDPRESS_DB_NAME\`.* TO '$WORDPRESS_DB_USER'@'%';
-FLUSH PRIVILEGES;
-SQL
-  emit db ok "Eigene Datenbank und eigener Benutzer"
-  emit container running "Container"
-  docker network inspect "$net" >/dev/null 2>&1 || docker network create --internal "$net" >/dev/null
-  # Caddy erreicht den PHP-FPM-Container nur über das eigene Netz der Instanz
-  docker network connect "$net" cmx-caddy 2>/dev/null || true
-  cat >"$dir/compose.yaml" <<EOF
-# Instanz $domain – von cmx-instance verwaltet
-services:
-  wp:
-    image: cmx/wordpress:${WP_VERSION:-6.8}-php$php
-    container_name: cmx-wp-$s
-    restart: unless-stopped
-    env_file: .env
-    volumes: ["./html:/var/www/html"]
-    networks: [inst, cmx-db]
-    cpus: "1.0"
-    mem_limit: 768m
-    pids_limit: 256
-    security_opt: ["no-new-privileges:true"]
-networks:
-  inst: { name: $net, external: true }
-  cmx-db: { external: true }
-EOF
-  docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" up -d --quiet-pull >/dev/null || { emit container fail "Container startet nicht."; fail "Container startet nicht."; }
-  emit container ok "Container cmx-wp-$s"
+  wp_setup "$dir" "$s" "$php" wp
   # Caddy sieht /srv/cmx/wordpress read-only (statische Dateien), PHP läuft nur im Container der Instanz.
   printf '%s\n' $names >"$dir/.names"
   emit proxy running "Caddy-Site"
-  publish_site "$domain" "$names" "	import cmx_headers
-	root * /srv/wordpress/$domain/html
-	encode zstd gzip
-	@blocked path /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php
-	respond @blocked 403
-	php_fastcgi cmx-wp-$s:9000 {
-		root /var/www/html
-	}" wordpress
-  ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"container\":\"cmx-wp-$s\""
+  publish_site "$domain" "$names" "$(wp_body "$domain" "$s")" wordpress
+  [ -n "$stage" ] && : >"$dir/.live"
+  ok "\"domain\":\"$domain\",\"type\":\"wordpress\"${stage:+,\"stage\":\"$stage\"},\"live\":true,\"container\":\"cmx-wp-$s\""
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
 deploy)
@@ -295,16 +326,62 @@ deploy)
   ;;
 # ------------------------------------------------------------------------------------------------------ promote
 promote)
-  [ "${1:-}" = astro ] || fail "Übernehmen vorerst nur für Astro."
-  domain=${2:-}; shift 2 2>/dev/null || true
+  type=${1:-}; domain=${2:-}; shift 2 2>/dev/null || true
+  [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   aliases=""
   while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
   valid_domain "$domain" || fail "Ungültige Domain."
-  [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt (zuerst create)."
-  [ -n "$(stage_of astro "$domain")" ] || fail "$domain hat keine Temp-Domain (Stage)."
+  [ -d "$CMX/$type/$domain" ] || fail "Instanz $domain fehlt (zuerst create)."
+  st=$(stage_of "$type" "$domain")
+  [ -n "$st" ] || fail "$domain hat keine Temp-Domain (Stage)."
+  valid_domain "$st" || fail "Ungültige Temp-Domain."
   names="$domain"
   for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
   lock "$domain"
+  if [ "$type" = wordpress ]; then
+    dir="$CMX/wordpress/$domain"; s=$(slug "$domain"); ss=$(slug "$st")
+    [ -s "$dir/stage/.env" ] || fail "Stage von $domain fehlt."
+    if [ ! -e "$dir/.live" ]; then
+      # erster Livegang: Live neu einrichten und alles von Stage übernehmen (Live hat noch keine eigenen Daten)
+      emit dns running "DNS der Live-Domain beim zuständigen Nameserver prüfen"
+      dns_gate "$names"
+      wp_setup "$dir" "$s" "$(cat "$dir/stage/.php" 2>/dev/null || echo "${PHP_VERSION:-8.3}")" wp
+      # der Container legt WordPress und wp-config.php (aus den Umgebungswerten) beim ersten Start an
+      for _ in $(seq 1 60); do [ -f "$dir/html/wp-config.php" ] && break; sleep 2; done
+      [ -f "$dir/html/wp-config.php" ] || fail "Live-WordPress startet nicht (wp-config.php fehlt)."
+      emit copy running "Dateien von Stage kopieren"
+      (cd "$dir/stage/html" && tar --exclude=./wp-config.php -cf - .) | (cd "$dir/html" && tar -xpf -) || fail "Dateien nicht kopiert."
+      emit copy ok "Dateien kopiert"
+      emit db running "Datenbank von Stage übernehmen"
+      read -r sdb susr spw <<<"$(wp_db "$dir/stage")"; read -r ldb lusr lpw <<<"$(wp_db "$dir")"
+      MYSQL_PWD="$spw" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$susr" "$sdb" \
+        | MYSQL_PWD="$lpw" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -u"$lusr" "$ldb" || fail "Datenbank nicht übernommen."
+      docker exec -u 33 "cmx-wp-$s" wp search-replace "$st" "$domain" --all-tables --skip-columns=guid --quiet >/dev/null 2>&1 || fail "Adressen nicht ersetzt."
+      emit db ok "Datenbank übernommen, Adressen auf $domain"
+      printf '%s\n' $names >"$dir/.names"
+      emit proxy running "Caddy-Site für $domain"
+      publish_site "$domain" "$names" "$(wp_body "$domain" "$s")" wordpress
+      : >"$dir/.live"
+      ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"first\":true"
+    fi
+    # danach (Entscheid Reiny 20.12.2026): nur Dateien – WordPress, Themes, Plugins, Sprachen. Datenbank und Uploads
+    # von Live bleiben unangetastet (Kommentare, Bestellungen, Formulare gehen nie verloren).
+    emit backup running "Sicherung von Live"
+    bk=$("$CMX/bin/cmx-backup" "$domain") || { emit backup fail "Sicherung fehlgeschlagen"; fail "Sicherung fehlgeschlagen, nichts übernommen."; }
+    emit backup ok "$bk"
+    emit copy running "Dateien von Stage übernehmen (ohne Datenbank und Uploads)"
+    for p in wp-admin wp-includes wp-content/themes wp-content/plugins wp-content/mu-plugins wp-content/languages; do
+      [ -d "$dir/stage/html/$p" ] || continue
+      rm -rf "$dir/html/$p.new" "$dir/html/$p.old"
+      cp -a "$dir/stage/html/$p" "$dir/html/$p.new" || fail "$p nicht kopiert."
+      [ -d "$dir/html/$p" ] && mv "$dir/html/$p" "$dir/html/$p.old"
+      mv "$dir/html/$p.new" "$dir/html/$p" && rm -rf "$dir/html/$p.old"
+    done
+    find "$dir/stage/html" -maxdepth 1 -type f -name '*.php' ! -name wp-config.php -exec cp -a {} "$dir/html/" \;
+    emit copy ok "Dateien übernommen"
+    docker exec -u 33 "cmx-wp-$s" wp core update-db --quiet >/dev/null 2>&1 || emit db warn "Datenbank-Update von WordPress nicht ausgeführt"
+    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"backup\":\"$(esc "$bk")\""
+  fi
   rel=$(readlink "$CMX/astro/$domain/stage")
   [ -n "$rel" ] || fail "Stage hat noch keinen Stand."
   ln -sfn "$rel" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
@@ -367,7 +444,9 @@ status)
         "$st" "$(basename "$(readlink "$CMX/astro/$d/stage" 2>/dev/null || echo -)")" "$(if [ -z "$st" ] || [ -e "$CMX/astro/$d/.live" ]; then echo true; else echo false; fi)"
     else
       local s; s=$(slug "$d")
-      printf '{"domain":"%s","type":"wordpress","exists":true,"container":"%s"}' "$d" "$(docker inspect -f '{{.State.Status}}' "cmx-wp-$s" 2>/dev/null || echo missing)"
+      local st; st=$(stage_of wordpress "$d")
+      printf '{"domain":"%s","type":"wordpress","exists":true,"container":"%s","stage":"%s","stage_container":"%s","live":%s}' "$d" "$(docker inspect -f '{{.State.Status}}' "cmx-wp-$s" 2>/dev/null || echo missing)" \
+        "$st" "$([ -n "$st" ] && { docker inspect -f '{{.State.Status}}' "cmx-wp-$(slug "$st")" 2>/dev/null || echo missing; })" "$(if [ -z "$st" ] || [ -e "$CMX/wordpress/$d/.live" ]; then echo true; else echo false; fi)"
     fi
   }
   if [ -n "${1:-}" ]; then valid_domain "$1" || fail "Ungültige Domain."; ok "\"instance\":$(one "$1")"; fi
@@ -394,11 +473,9 @@ remove)
   st=$(stage_of "$t" "$domain"); if [ -n "$st" ] && valid_domain "$st"; then rm -f "$CMX/proxy/sites/$st.caddy"; fi
   rm -f "$CMX/proxy/sites/$domain.caddy"; caddy_reload
   if [ "$t" = wordpress ]; then
-    s=$(slug "$domain"); dir="$CMX/wordpress/$domain"
-    . "$dir/.env"; . "$CMX/db/.env"
-    docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" down -v >/dev/null 2>&1
-    docker network disconnect "cmx-wp-$s" cmx-caddy 2>/dev/null; docker network rm "cmx-wp-$s" >/dev/null 2>&1
-    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$WORDPRESS_DB_NAME\`; DROP USER IF EXISTS '$WORDPRESS_DB_USER'@'%';"
+    dir="$CMX/wordpress/$domain"
+    wp_teardown "$dir" "$(slug "$domain")"
+    [ -n "$st" ] && wp_teardown "$dir/stage" "$(slug "$st")"
   fi
   rm -rf "${CMX:?}/$t/$domain"
   ok "\"domain\":\"$domain\",\"removed\":true,\"backup\":\"$(esc "$bk")\""

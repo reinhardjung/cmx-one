@@ -13,11 +13,13 @@ one() {
   ts=$(date -u +%Y%m%d%H%M%S)
   install -d -m 700 "$CMX/backups/$d"
   if [ -d "$CMX/wordpress/$d" ]; then
+    # vor dem ersten Livegang gibt es nur die Stage (Temp-Domain): dann sie sichern
+    local w="$CMX/wordpress/$d"; [ -s "$w/.env" ] || w="$w/stage"
     t="$CMX/backups/$d/.tmp-$ts"; install -d -m 700 "$t"
     # shellcheck disable=SC1091
-    . "$CMX/wordpress/$d/.env"
+    . "$w/.env"
     MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" | zstd -q -o "$t/db.sql.zst"
-    tar --zstd -cf "$t/wp-content.tar.zst" -C "$CMX/wordpress/$d/html" wp-content
+    tar --zstd -cf "$t/wp-content.tar.zst" -C "$w/html" wp-content
     out="$CMX/backups/$d/$ts"; mv "$t" "$out"
   elif [ -d "$CMX/astro/$d" ]; then
     out="$CMX/backups/$d/$ts.tar.zst"

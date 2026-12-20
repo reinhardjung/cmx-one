@@ -39,7 +39,7 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
     await expect(page.getByTestId('website-repo')).toContainText('Forgejo ist nicht angebunden');
     return;
   }
-  await expect(page.getByTestId('website-repo')).toContainText('cmx-websites/testseite-zuerich');
+  await expect(page.getByTestId('website-repo')).toContainText('cmx-websites/test.example.ch');
   await expect(page.getByTestId('website-edit-content')).toBeVisible();
   // Einstellungen: Geheimnis wird nie angezeigt
   const set = page.getByTestId('website-settings');
