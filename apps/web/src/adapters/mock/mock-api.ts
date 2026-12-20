@@ -4343,7 +4343,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         void requestKey;
         if (Object.values(db.state.websites ?? {}).some((w) => w.domains.includes(domain))) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
-        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx-sites/${domain}/current` : '', url: `https://${domain}`, tags: [] as string[] };
+        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx/astro/${domain}` : '', url: `https://${domain}`, tags: [] as string[] };
         // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen
         let inst;
         if (input.instanceId) {
@@ -4405,7 +4405,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           effects: `Liefert „${inst.name}“ (${SITE_TYPE_TEXT[w.siteType]}) mit Commit ${commit.slice(0, 8)} auf ${server} aus (simuliert).`,
           steps:
             w.siteType === 'static'
-              ? [`Build ${commit.slice(0, 8)} aus der Forgejo-Registry laden`, `Nach /srv/cmx-sites/${w.domains[0]}/releases/… entpacken, „current“ umschalten`, `Caddy-Site für ${w.domains.join(', ')} schreiben, caddy reload mit Rücknahme`]
+              ? [`Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden`, `cmx-instance deploy astro ${w.domains[0]}: neues Release unter /srv/cmx/astro/${w.domains[0]}/releases entpacken`, '„current“ ohne Unterbruch umschalten']
               : [`Abbild ${commit.slice(0, 8)} laden (podman pull)`, `Dienst per Quadlet auf 127.0.0.1:${w.port} neu starten, Gesundheitsprüfung`, `Caddy-Site für ${w.domains.join(', ')} schreiben, caddy reload mit Rücknahme`],
         };
       },

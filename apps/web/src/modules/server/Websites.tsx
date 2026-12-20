@@ -229,10 +229,12 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
+  // Statisch (20.12.2026): nur vorbereitete Hosting-Server mit Astro (wie im Instanz-Editor)
   useEffect(() => {
     if (!open) return;
-    api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items.map((s) => ({ value: s.id, label: s.name }))), () => undefined);
-  }, [api, open]);
+    const load = siteType === 'static' ? api.hosting.readyServers('Astro') : api.servers.list({ page: 1, pageSize: 500 }).then((r) => r.items);
+    load.then((r) => setServers(r.map((s) => ({ value: s.id, label: s.name }))), () => undefined);
+  }, [api, open, siteType]);
   const create = async () => {
     setBusy(true);
     try {

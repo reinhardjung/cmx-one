@@ -161,7 +161,7 @@ async function settingsOf(q: Queryable, instanceId: string): Promise<WebsiteSett
 async function deployIntent(q: Queryable, instanceId: string, commit: string): Promise<{ hash: Buffer; intent: WebsiteIntent; serverId: string }> {
   const w = (
     await q.query(
-      `SELECT w.site_type, w.version, w.port, i.name, i.server_id, s.name AS server_name, s.access_fingerprint, s.access_verified_at
+      `SELECT w.site_type, w.version, w.port, i.name, i.domain, i.server_id, s.name AS server_name, s.access_fingerprint, s.access_verified_at
          FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL WHERE w.instance_id = $1`,
       [instanceId],
     )
@@ -176,11 +176,10 @@ async function deployIntent(q: Queryable, instanceId: string, commit: string): P
   const steps =
     w.site_type === 'static'
       ? [
-          `Build ${commit.slice(0, 8)} aus der Forgejo-Registry laden (nur lesendes Paket-Token)`,
-          `Nach /srv/cmx-sites/${doms[0]}/releases/${commit.slice(0, 8)}… entpacken (Pfade geprüft), „current“ umschalten`,
-          `Caddy-Site /etc/caddy/cmx/sites/${doms[0]}.caddy für ${doms.join(', ')} schreiben (mit WAF/GeoBlocking-Snippet)`,
-          'caddy reload – lehnt Caddy ab, werden Site und vorheriges Release wiederhergestellt',
-          'Höchstens 5 ältere Releases behalten (für das Zurücksetzen)',
+          `Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden (nur lesendes Paket-Token)`,
+          `cmx-instance deploy astro ${w.domain}: Pfade prüfen, neues Release unter /srv/cmx/astro/${w.domain}/releases entpacken`,
+          '„current“ ohne Unterbruch umschalten (Caddy liefert aus, Domains und HTTPS wie beim Anlegen auf dem Server)',
+          'Höchstens 5 Releases behalten (für das Zurücksetzen)',
         ]
       : [
           `Abbild ${commit.slice(0, 8)} aus der Forgejo-Registry laden (podman pull, nur lesendes Token)`,
@@ -259,7 +258,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
         contactId: input.contactId,
         notes: '',
         responsibleUserId: actor.user.id,
-        installPath: input.siteType === 'static' ? `/srv/cmx-sites/${input.domain}/current` : '',
+        installPath: input.siteType === 'static' ? `/srv/cmx/astro/${input.domain}` : '',
         url: `https://${input.domain}`,
         tags: [],
       };

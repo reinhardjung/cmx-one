@@ -4,7 +4,7 @@ import { buildHookMessage } from '@cmx/contracts';
 import { KeyRing } from '../../apps/server/src/auth/keys';
 import type { ForgejoConfig } from '../../apps/server/src/config';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
-import { websiteDeployTick } from '../../apps/server/src/websites/deploy';
+import { deployHooks, websiteDeployTick } from '../../apps/server/src/websites/deploy';
 import { forgejoHooks } from '../../apps/server/src/websites/forgejo';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer, type TestServer } from './helpers';
@@ -18,6 +18,7 @@ const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHp
 const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
 const C1 = 'a'.repeat(40);
 const C2 = 'b'.repeat(40);
+deployHooks.pollMs = 5;
 let fake: FakeTermix | null = null;
 afterEach(async () => {
   await fake?.close();
@@ -75,6 +76,17 @@ async function setup(fg = fakeForgejo()) {
   return { s, c, api, server, f: fake, fg, ring: new KeyRing(s.config.instanceKey) };
 }
 
+/** Server als vorbereiteten Hosting-Server mit Astro markieren; Ersatz für cmx-instance deploy (losgelöster Auftrag) */
+async function hostingReady(s: TestServer, serverId: string) {
+  await s.db.query("INSERT INTO server_hosting (server_id, state) VALUES ($1, 'ready') ON CONFLICT (server_id) DO UPDATE SET state = 'ready'", [serverId]);
+  await s.db.query("INSERT INTO server_capability (server_id, capability) VALUES ($1, 'astro') ON CONFLICT DO NOTHING", [serverId]);
+}
+const hostingDeployOk = (cmd: string) => {
+  if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
+  if (cmd.includes('@@STATE')) return { stdout: `@@STATE done 0\n${JSON.stringify({ ok: true, release: '20261220000000-abc' })}\n`, code: 0 };
+  return { stdout: '', stderr: 'unerwartet', code: 99 };
+};
+
 const hook = async (s: TestServer, repo: string, commit: string, secret: string, ts = Math.floor(Date.now() / 1000)) => {
   const sig = createHmac('sha256', secret).update(buildHookMessage(repo, commit, ts)).digest('hex');
   const r = await fetch(`${s.url}/api/v1/websites/hooks/build`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo, commit, ts, sig }) });
@@ -112,7 +124,7 @@ describe('Modul „Websites“', () => {
     await expect(api.websites.get(inst.id)).rejects.toMatchObject({ code: 'not_found' });
     const w = await api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: inst.domain, siteType: 'static', instanceId: inst.id }, 'key-00000021');
     expect(w.instanceId).toBe(inst.id);
-    expect(await api.instances.get(inst.id)).toMatchObject({ notes: 'bleibt', url: 'https://spaeter.example.ch', installPath: '/srv/cmx-sites/spaeter.example.ch/current' });
+    expect(await api.instances.get(inst.id)).toMatchObject({ notes: 'bleibt', url: 'https://spaeter.example.ch', installPath: '/srv/cmx/astro/spaeter.example.ch' });
     await expect(api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: 'anders.example.ch', siteType: 'static', instanceId: inst.id }, 'key-00000022')).rejects.toMatchObject({ code: 'validation' });
   });
 
@@ -163,18 +175,41 @@ describe('Modul „Websites“', () => {
     expect(r1).toMatchObject({ status: 200, body: { state: 'queued' } });
     expect((await hook(s, repo, C1, secret)).body).toEqual({ state: 'known' });
 
+    // Statisch nur auf einen vorbereiteten Hosting-Server (Entscheid 20.12.2026)
+    expect(await websiteDeployTick(s.db, s.config, ring)).toBe(true);
+    let first = (await api.websites.deploys(w.instanceId))[0]!;
+    expect(first).toMatchObject({ state: 'failed' });
+    expect(first.error).toContain('Server vorbereiten');
+    await hostingReady(s, server.id);
+
+    // noch nicht auf dem Server angelegt: cmx-instance lehnt ab, Meldung zeigt den Weg
     const commands: string[] = [];
+    let created = false;
     f.execHandler.fn = (cmd) => {
       commands.push(cmd);
-      const rel = /rel='([a-f0-9]{40})'/.exec(cmd)?.[1];
-      return { stdout: `CMX_SITE_LIVE:${rel}\n`, code: 0 };
+      if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
+      if (cmd.includes('@@STATE')) {
+        const res = created ? { ok: true, domain: 'atelier.example.ch', release: '20261220000000-abc' } : { ok: false, error: 'Astro-Instanz atelier.example.ch fehlt (zuerst create).' };
+        return { stdout: `@@STATE done ${created ? 0 : 1}\n${JSON.stringify({ step: 'unpack', state: 'ok', msg: 'Release' })}\n${JSON.stringify(res)}\n`, code: 0 };
+      }
+      return { stdout: '', stderr: 'unerwartet', code: 99 };
     };
+    await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state) VALUES (gen_random_uuid(), $1, $2, 'build', 'queued')", [w.instanceId, C1]);
+    await websiteDeployTick(s.db, s.config, ring);
+    first = (await api.websites.deploys(w.instanceId))[0]!;
+    expect(first.error).toContain('Auf Server anlegen');
+
+    created = true;
+    await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state) VALUES (gen_random_uuid(), $1, $2, 'build', 'queued')", [w.instanceId, C1]);
     expect(await websiteDeployTick(s.db, s.config, ring)).toBe(true);
-    const cmd = commands.at(-1)!;
-    expect(cmd).toContain(`${FORGEJO.url}/api/packages/cmx-websites/generic/atelier/${C1}/site.tar.gz`);
+    const cmd = commands.find((x) => x.includes('CMX_JOB_STARTED'))!;
+    expect(cmd).toContain(`${FORGEJO.url}/api/packages/cmx-websites/generic/atelier/${C1}/site.tar.zst`);
     expect(cmd).toContain('curl -fsSL --proto =https');
-    expect(cmd).toContain("d='atelier.example.ch'");
-    // Token nie als curl-Argument
+    expect(cmd).toContain('/srv/cmx/bin/cmx-instance deploy astro');
+    expect(cmd).toContain('atelier.example.ch');
+    // nur lesendes Token, nie als curl-Argument
+    expect(cmd).toContain(FORGEJO.deployToken);
+    expect(cmd).not.toContain(FORGEJO.packageToken);
     expect(cmd).not.toMatch(new RegExp(`curl[^\\n]*${FORGEJO.deployToken}`));
     let live = await api.websites.get(w.instanceId);
     expect(live).toMatchObject({ liveCommit: C1, lastDeploy: { state: 'succeeded', trigger: 'build' } });
@@ -186,7 +221,7 @@ describe('Modul „Websites“', () => {
     expect((await api.websites.get(w.instanceId)).liveCommit).toBe(C2);
     await expect(api.websites.previewDeploy(w.instanceId, 'c'.repeat(40))).rejects.toMatchObject({ code: 'validation' });
     const pv = await api.websites.previewDeploy(w.instanceId, C1);
-    expect(pv.steps.join('\n')).toContain('/srv/cmx-sites/atelier.example.ch/releases/');
+    expect(pv.steps.join('\n')).toContain('/srv/cmx/astro/atelier.example.ch/releases');
     await expect(api.websites.deploy(w.instanceId, C1, 'f'.repeat(64), 'key-00000007')).rejects.toMatchObject({ code: 'conflict' });
     const d = await api.websites.deploy(w.instanceId, C1, pv.intentHash, 'key-00000008');
     expect(d).toMatchObject({ trigger: 'rollback', state: 'queued' });
@@ -194,7 +229,7 @@ describe('Modul „Websites“', () => {
     await websiteDeployTick(s.db, s.config, ring);
     live = await api.websites.get(w.instanceId);
     expect(live).toMatchObject({ liveCommit: C1, lastDeploy: { state: 'succeeded', trigger: 'rollback' } });
-    expect((await api.websites.deploys(w.instanceId)).map((x) => x.trigger)).toEqual(['rollback', 'build', 'build']);
+    expect((await api.websites.deploys(w.instanceId)).map((x) => x.trigger)).toEqual(['rollback', 'build', 'build', 'build', 'build']);
   });
 
   it('Auslieferung mit Server: Variablen und Geheimnisse nur an das Plugin, Fehlercodes verständlich', async () => {
@@ -235,7 +270,8 @@ describe('Modul „Websites“', () => {
     expect(w.data).toMatchObject({ name: 'Galerie', serverName: 'Web 1', repo: { owner: 'cmx-websites', name: 'galerie' } });
     expect((await mcp(write, 'list_websites', {})).data.map((x: { name: string }) => x.name)).toContain('Galerie');
     const secret = fg.secrets.get('cmx-websites/galerie:CMX_HOOK_SECRET')!;
-    f.execHandler.fn = (cmd) => ({ stdout: `CMX_SITE_LIVE:${/rel='([a-f0-9]{40})'/.exec(cmd)?.[1]}\n`, code: 0 });
+    await hostingReady(s, server.id);
+    f.execHandler.fn = hostingDeployOk;
     await hook(s, 'cmx-websites/galerie', C1, secret);
     await websiteDeployTick(s.db, s.config, ring);
     await hook(s, 'cmx-websites/galerie', C2, secret);

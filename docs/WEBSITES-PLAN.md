@@ -119,6 +119,12 @@ jobs:
 
 Astro mit Server: Node-Adapter im Modus `standalone`, lauscht auf `HOST`/`PORT` (CMX setzt `0.0.0.0:4321`).
 
+**20.12.2026 (Entscheid Inhaber):** Statische Websites werden nur noch auf vorbereitete Hosting-Server ausgeliefert
+(`cmx-instance deploy astro`, `docs/server-bootstrap.md`). Ablauf: Push → CI baut `site.tar.zst` in die Registry → signierte
+Build-Meldung → CMX startet auf dem Server den Auftrag `deploy` (nur lesendes Token) und fragt ihn bis zum Ende ab. Voraussetzung:
+Server „Bereit“ mit Fähigkeit `astro` und die Instanz ist dort angelegt („Auf Server anlegen“). Der alte statische Weg
+(`/srv/cmx-sites`, `setup-host.sh`) wird von CMX nicht mehr benutzt; Websites „mit Server“ laufen vorerst weiter über `site_deploy`.
+
 **13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`), nicht mehr je Kunde,
 weil der Runner nur dort registriert ist; Forgejo dient zugleich Kunden für eigene Repos (ohne Builds). Kein Werkstatt-VPS.
 

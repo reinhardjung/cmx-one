@@ -1,18 +1,25 @@
 /**
- * Modul „Websites“: Auslieferungen über den CMX-Zugang (Termix-Plugin, Ablauf `site_deploy`). Höchstens eine je
- * Website; Lease abgelaufen = „Ergebnis unklar“. Geheimnisse werden nur hier entschlüsselt und nur an das Plugin
- * übergeben (nie gespeichert, nie in der Ausgabe).
+ * Modul „Websites“: Auslieferungen über den CMX-Zugang (Termix-Plugin). Höchstens eine je Website; Lease abgelaufen =
+ * „Ergebnis unklar“.
+ * - Statisch (Entscheid 20.12.2026): auf den vorbereiteten Hosting-Server über `cmx-instance deploy astro` (Auftrag
+ *   `deploy` des Plugins, Artefakt `site.tar.zst` aus der Forgejo-Registry, nur lesendes Token). Die Instanz muss dort
+ *   angelegt sein („Auf Server anlegen“), sonst lehnt cmx-instance ab.
+ * - Mit Server: weiterhin Ablauf `site_deploy` (rootless Podman). Geheimnisse werden nur hier entschlüsselt und nur an
+ *   das Plugin übergeben (nie gespeichert, nie in der Ausgabe).
  */
 import { randomUUID } from 'node:crypto';
 import type { ServerConfig } from '../config';
 import { decField, type KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
+import { parseLines } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
-import { withTermix } from '../termix/client';
+import { withTermix, type TermixConfig } from '../termix/client';
 import { serverImageRef, staticArtifactUrl } from './forgejo';
 
 const PLUGIN = '/plugin-api/cmx-one';
 const LEASE_SECONDS = 720;
+/** Testersatz: Abfrage-Pause beim Hosting-Auftrag */
+export const deployHooks = { pollMs: 2000 };
 
 const REASON: Record<string, string> = {
   access_not_configured: 'CMX-Zugang ist für diesen Server nicht eingerichtet.',
@@ -45,6 +52,33 @@ async function finish(q: Queryable, id: string, state: string, x: { exitCode?: n
   ]);
 }
 
+/** Losgelösten Hosting-Auftrag „deploy“ starten und abfragen, bis er fertig ist (höchstens bis kurz vor Lease-Ende) */
+async function hostingDeploy(cfg: TermixConfig, hostId: number, fingerprint: string | null, body: Record<string, unknown>): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string; timedOut: boolean }> {
+  const call = <R>(path: string, b: Record<string, unknown>, t: number) =>
+    withTermix(cfg, (api) => api<R>('POST', `${PLUGIN}${path}`, { installation: cfg.installation, host_id: hostId, fingerprint, ...b }, t));
+  const started = await call<{ job: string | null; exit_code: number }>('/hosting/job', body, 90_000);
+  if (started.exit_code !== 0 || !started.job) return { code: started.exit_code, result: { ok: false, error: 'Auslieferung liess sich auf dem Server nicht starten.' }, text: '', timedOut: false };
+  const deadline = Date.now() + (LEASE_SECONDS - 60) * 1000;
+  let offset = 0;
+  let text = '';
+  let errors = 0;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, deployHooks.pollMs));
+    let p: { state: 'running' | 'done' | 'none'; exit_code: number | null; output: string; offset: number };
+    try {
+      p = await call('/hosting/poll', { job: started.job, offset }, 45_000);
+      errors = 0;
+    } catch (e) {
+      if ((e as { reason?: string }).reason === 'host_key_changed' || ++errors > 10) throw e;
+      continue;
+    }
+    offset = p.offset;
+    text += p.output;
+    if (p.state !== 'running') return { code: p.state === 'done' ? p.exit_code : null, result: parseLines(text).result, text, timedOut: false };
+  }
+  return { code: null, result: null, text, timedOut: true };
+}
+
 export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyRing, log: (m: string) => void = () => undefined): Promise<boolean> {
   await db.query("UPDATE website_deploy SET state = 'unknown_result', error = 'Der Worker hat das Ergebnis nicht bestätigt.', finished_at = now(), lease_until = NULL WHERE state = 'running' AND lease_until < now()");
   const job = (
@@ -67,7 +101,7 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyR
   if (!fg) return fail('Forgejo ist nicht angebunden (CMX_FORGEJO_URL).');
   const w = (
     await db.query(
-      `SELECT w.*, i.server_id, s.id AS sid, s.name AS server_name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user, s.access_fingerprint, s.access_verified_at
+      `SELECT w.*, i.server_id, i.domain AS instance_domain, s.id AS sid, s.name AS server_name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user, s.access_fingerprint, s.access_verified_at
          FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL WHERE w.instance_id = $1`,
       [job.instance_id],
     )
@@ -78,17 +112,59 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyR
   if (!w.repo_owner || !w.repo_name || w.repo_error) return fail('Das Repo der Website ist nicht eingerichtet.');
   const domains = (await db.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [job.instance_id])).rows.map((r) => r.domain as string);
   if (!domains.length) return fail('Die Website braucht mindestens eine Domain.');
-  let env: string[] = [];
-  if (w.site_type === 'server') {
+  const succeed = async (output: string) => {
+    await withTx(db, async (tx) => {
+      await finish(tx, job.id, 'succeeded', { exitCode: 0, output });
+      await tx.query("UPDATE instance SET status = 'active', app_version = $2, updated_at = now(), version = version + 1 WHERE id = $1", [job.instance_id, String(job.commit).slice(0, 8)]);
+      // Sicherheitsstatus des Servers nachlesen (Domains, WAF-Snippets)
+      await tx.query("INSERT INTO server_job (id, server_id, action, state) SELECT $1, $2, 'security_status', 'queued' WHERE NOT EXISTS (SELECT 1 FROM server_job WHERE server_id = $2 AND action = 'security_status' AND state IN ('queued','running'))", [randomUUID(), w.sid]);
+    });
+    log(`[website] ${job.instance_id}: ${String(job.commit).slice(0, 8)} live`);
+    return true;
+  };
+  const failPlugin = (e: unknown) => {
+    const reason = (e as { reason?: string }).reason ?? '';
+    log(`[website] ${job.instance_id}: ${reason || (e as Error).message}`);
+    return fail(REASON[reason] ?? (e as Error).message);
+  };
+  const hostOf = () => syncServer(db, cfg, { id: w.sid, name: w.server_name, hostname: w.hostname, ip_address: w.ip_address, ssh_port: w.ssh_port, ssh_user: w.ssh_user });
+
+  // Statisch: Hosting-Server mit cmx-instance (Entscheid 20.12.2026)
+  if (w.site_type === 'static') {
+    const ready = (
+      await db.query("SELECT 1 FROM server_hosting h JOIN server_capability c ON c.server_id = h.server_id AND c.capability = 'astro' WHERE h.server_id = $1 AND h.state = 'ready'", [w.sid])
+    ).rows.length;
+    if (!ready) return fail('Der Server ist nicht als Hosting-Server für Astro vorbereitet (Server → Karte „Hosting“ → „Server vorbereiten“).');
+    let h: Awaited<ReturnType<typeof hostingDeploy>>;
     try {
-      const vars = (await db.query('SELECT name, value FROM website_env WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map((r) => `${r.name}=${r.value}`);
-      const secrets = (await db.query('SELECT name, value FROM website_secret WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map(
-        (r) => `${r.name}=${decField(ring.sharedKey(), 'website_secret', 'value', `${job.instance_id}:${r.name}`, r.value)}`,
-      );
-      env = [...vars, ...secrets];
+      h = await hostingDeploy(cfg, await hostOf(), w.access_fingerprint ?? null, { action: 'deploy', domain: w.instance_domain, artifact: staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit), token: fg.deployToken });
     } catch (e) {
-      return fail(`Geheimnisse nicht lesbar: ${(e as Error).message}`);
+      return failPlugin(e);
     }
+    if (h.timedOut) {
+      await finish(db, job.id, 'unknown_result', { output: h.text, error: 'Zeitüberschreitung – Zustand auf dem Server prüfen.' });
+      return true;
+    }
+    if (h.code !== 0 || h.result?.ok !== true) {
+      const err = typeof h.result?.error === 'string' ? h.result.error : '';
+      const text = /zuerst create/.test(err)
+        ? 'Die Website ist auf dem Server noch nicht angelegt (Instanz → Karte „Auf dem Server“ → „Auf Server anlegen“).'
+        : err || (h.code === 152 ? SITE_EXIT_TEXT[152]! : `Fehlgeschlagen (Code ${h.code ?? 'unbekannt'}).`);
+      return fail(text, h.code, h.text);
+    }
+    return succeed(h.text);
+  }
+
+  // Mit Server: rootless Podman über den Ablauf site_deploy
+  let env: string[];
+  try {
+    const vars = (await db.query('SELECT name, value FROM website_env WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map((r) => `${r.name}=${r.value}`);
+    const secrets = (await db.query('SELECT name, value FROM website_secret WHERE instance_id = $1 ORDER BY name', [job.instance_id])).rows.map(
+      (r) => `${r.name}=${decField(ring.sharedKey(), 'website_secret', 'value', `${job.instance_id}:${r.name}`, r.value)}`,
+    );
+    env = [...vars, ...secrets];
+  } catch (e) {
+    return fail(`Geheimnisse nicht lesbar: ${(e as Error).message}`);
   }
   const params: Record<string, unknown> = {
     action: 'site_deploy',
@@ -97,17 +173,16 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyR
     domains,
     release: job.commit,
     token: fg.deployToken,
-    artifact: w.site_type === 'static' ? staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit) : serverImageRef(fg, w.repo_owner, w.repo_name, job.commit),
-    ...(w.site_type === 'server' ? { port: w.port, env } : {}),
+    artifact: serverImageRef(fg, w.repo_owner, w.repo_name, job.commit),
+    port: w.port,
+    env,
   };
   let r: { exit_code: number | null; timed_out: boolean; stdout: string; stderr: string };
   try {
-    const hostId = await syncServer(db, cfg, { id: w.sid, name: w.server_name, hostname: w.hostname, ip_address: w.ip_address, ssh_port: w.ssh_port, ssh_user: w.ssh_user });
+    const hostId = await hostOf();
     r = await withTermix(cfg, (api) => api('POST', `${PLUGIN}/site/run`, { installation: cfg.installation, host_id: hostId, fingerprint: w.access_fingerprint ?? null, ...params }, 660_000));
   } catch (e) {
-    const reason = (e as { reason?: string }).reason ?? '';
-    log(`[website] ${job.instance_id}: ${reason || (e as Error).message}`);
-    return fail(REASON[reason] ?? (e as Error).message);
+    return failPlugin(e);
   }
   const output = `${r.stdout}${r.stderr ? `\n${r.stderr}` : ''}`;
   if (r.timed_out) {
@@ -118,14 +193,7 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, ring: KeyR
     const text = (r.exit_code !== null && SITE_EXIT_TEXT[r.exit_code]) || (r.exit_code === 0 ? 'Auslieferung nicht bestätigt.' : `Fehlgeschlagen (Code ${r.exit_code ?? 'unbekannt'}).`);
     return fail(text, r.exit_code, output);
   }
-  await withTx(db, async (tx) => {
-    await finish(tx, job.id, 'succeeded', { exitCode: 0, output });
-    await tx.query("UPDATE instance SET status = 'active', app_version = $2, updated_at = now(), version = version + 1 WHERE id = $1", [job.instance_id, String(job.commit).slice(0, 8)]);
-    // Sicherheitsstatus des Servers nachlesen (Domains, WAF-Snippets)
-    await tx.query("INSERT INTO server_job (id, server_id, action, state) SELECT $1, $2, 'security_status', 'queued' WHERE NOT EXISTS (SELECT 1 FROM server_job WHERE server_id = $2 AND action = 'security_status' AND state IN ('queued','running'))", [randomUUID(), w.sid]);
-  });
-  log(`[website] ${job.instance_id}: ${String(job.commit).slice(0, 8)} live`);
-  return true;
+  return succeed(output);
 }
 
 export function startWebsiteDeployWorker(db: Db, config: ServerConfig, ring: KeyRing, log: (m: string) => void): () => void {

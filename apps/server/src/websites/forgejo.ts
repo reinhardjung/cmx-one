@@ -100,5 +100,5 @@ export async function setActionsVariable(cfg: ForgejoConfig, owner: string, repo
 /** Adressen in der Forgejo-Registry, wie die CI der Vorlage sie veröffentlicht */
 export const registryHost = (cfg: ForgejoConfig) => new URL(cfg.url).host;
 export const staticArtifactUrl = (cfg: ForgejoConfig, owner: string, repo: string, commit: string) =>
-  `${cfg.url}/api/packages/${encodeURIComponent(owner)}/generic/${encodeURIComponent(repo)}/${commit}/site.tar.gz`;
+  `${cfg.url}/api/packages/${encodeURIComponent(owner)}/generic/${encodeURIComponent(repo)}/${commit}/site.tar.zst`;
 export const serverImageRef = (cfg: ForgejoConfig, owner: string, repo: string, commit: string) => `${registryHost(cfg)}/${owner}/${repo}:${commit}`;

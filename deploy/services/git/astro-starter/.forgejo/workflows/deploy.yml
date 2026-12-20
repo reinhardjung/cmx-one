@@ -1,6 +1,6 @@
 # CMX One: bei jedem Push auf main bauen, Build in die Forgejo-Registry laden und CMX melden.
 # CMX setzt je Repo: Geheimnisse CMX_HOOK_SECRET, CMX_PACKAGE_TOKEN; Variablen CMX_HOOK_URL, CMX_SITE_TYPE.
-# CMX liefert danach selbst über den CMX-Zugang auf den Hosting-Server aus (statisch oder als Podman-Dienst).
+# CMX liefert danach selbst über den CMX-Zugang aus: statisch per cmx-instance auf den Hosting-Server, mit Server als Podman-Dienst.
 name: cmx-deploy
 on:
   push:
@@ -20,9 +20,10 @@ jobs:
       - run: npm run build
       - name: Build hochladen
         run: |
-          tar -czf site.tar.gz -C dist .
-          curl -fsS --user "$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}" --upload-file site.tar.gz \
-            "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.gz"
+          command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }
+          tar --zstd -cf site.tar.zst -C dist .
+          curl -fsS --user "$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}" --upload-file site.tar.zst \
+            "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.zst"
       - name: CMX melden
         run: |
           ts=$(date +%s)
