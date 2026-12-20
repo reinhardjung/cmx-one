@@ -202,8 +202,38 @@ Listmonk unter `news.<Domain>` (Dienst `newsletter`, gehört zum Standard, sobal
   API-Benutzer `cmx` (Super Admin) anlegen und das Token dort ablegen, dann `sudo ./cmx.sh up`.
 - Verwaltung: `https://news.<Domain>/admin`, die Anmeldeseite leitet direkt zu Pocket ID (nur `cmx_admin`);
   Formular mit Passwort über `/admin/login?local=1` (Benutzer `admin`, Passwort in `secrets/listmonk_admin_password`).
-- Versand über Stalwart (intern `stalwart:587`, STARTTLS). Vor der ersten Kampagne in Listmonk unter Einstellungen → SMTP
-  „Test“ ausführen.
+- Versand **nur über Amazon SES**, nie über Stalwart (Reiny 20.12.2026). Bis SES eingerichtet ist, ist jeder SMTP-Versand
+  in Listmonk aus (bestehende Server: einmalig bei `cmx.sh up`/`update`). Vor der ersten Kampagne in Listmonk unter
+  Einstellungen → SMTP „Test“ ausführen.
+
+### Newsletter über Amazon SES
+
+Jeder Kunde hat sein **eigenes AWS-Konto**; das DNS pflegt die Administration selbst, den Rest richtet
+`services/newsletter/ses.py` ein. Normale Mails (auch Antworten an `newsletter@`) bleiben bei Stalwart.
+
+1. Im AWS-Konto des Kunden einen IAM-Benutzer mit Zugangsschlüssel und dieser Richtlinie anlegen (nur für die
+   Einrichtung; danach Schlüssel löschen, das Skript speichert ihn nicht):
+   ```json
+   {"Version": "2012-10-17", "Statement": [
+     {"Effect": "Allow", "Resource": "*", "Action": ["ses:GetEmailIdentity", "ses:CreateEmailIdentity", "ses:GetAccount",
+       "ses:PutAccountDetails", "ses:SetIdentityNotificationTopic", "ses:SetIdentityHeadersInNotificationsEnabled",
+       "sns:CreateTopic", "sns:Subscribe", "sns:Unsubscribe", "sns:ListSubscriptionsByTopic"]},
+     {"Effect": "Allow", "Resource": "arn:aws:iam::*:user/cmx-newsletter-smtp", "Action": ["iam:GetUser", "iam:CreateUser",
+       "iam:PutUserPolicy", "iam:ListAccessKeys", "iam:CreateAccessKey", "iam:DeleteAccessKey"]}]}
+   ```
+2. `cd deploy && sudo python3 services/newsletter/ses.py` (Region mit `--region`, Standard `eu-central-2` Zürich).
+   Absender ist `CMX_NEWSLETTER_FROM`, sonst `newsletter@<Domain>`. Das Skript trägt dessen Domain in SES ein, legt den
+   SMTP-Benutzer `cmx-newsletter-smtp` an (darf nur als dieser Absender senden) und das SNS-Thema `cmx-newsletter-ses` für Bounces und Beschwerden. Es nennt die **3 CNAME-Einträge**
+   (`…._domainkey.<Domain>` → `….dkim.amazonses.com`), die ins DNS gehören. SPF und MX bleiben unverändert.
+3. Neue Konten sind in der Sandbox. Antrag auf Produktionszugang: `sudo python3 services/newsletter/ses.py --antrag`
+   (Standardtext: Newsletter mit Double-Opt-in, Abmeldelink, automatische Bounce-Verarbeitung). AWS antwortet per E-Mail.
+4. Sobald die Domain bestätigt ist und der Antrag durch: Skript erneut ausführen. Erst dann setzt es
+   `CMX_NEWSLETTER_SMTP_HOST=email-smtp.<Region>.amazonaws.com`, schaltet den Versand in Listmonk ein (Bounces: hart und Beschwerde → gesperrt, weich ab 2)
+   und meldet SNS an `https://news.<Domain>/webhooks/service/ses?k=<Schlüssel>` an. Caddy lässt von `/webhooks/` nur
+   diesen Weg mit dem Schlüssel aus `secrets/ses_webhook_key` durch.
+
+Versand anhalten: `CMX_NEWSLETTER_SMTP_HOST=` in `.env` leeren, dann `sudo bash services/newsletter/bootstrap.sh`.
+Neuer SMTP-Schlüssel: `ses.py --neuer-schluessel`.
 
 ## Überwachung (Beszel und Uptime Kuma)
 

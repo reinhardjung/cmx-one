@@ -13,6 +13,16 @@
 		header Cache-Control "no-store"
 		respond `(function(){if(!/^\/admin\/login\/?$/.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var k="cmxSso",t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;var n=0,go=function(){var f=document.querySelector('form[action*="/auth/oidc"]');if(f){sessionStorage.setItem(k,String(Date.now()));f.submit();return}if(++n<50)setTimeout(go,100)};if(document.readyState==="loading")addEventListener("DOMContentLoaded",go);else go()})()`
 	}
+	# Webhooks (20.12.2026): nur SES-Bounces über SNS, und nur mit dem Schlüssel aus services/newsletter/ses.py
+	# (Listmonk 6.2 prüft die Signatur von AWS, aber nicht, von welchem SNS-Thema die Meldung kommt).
+	@webhook_fremd {
+		path /webhooks/*
+		not {
+			path /webhooks/service/ses
+			query k={$CMX_SES_WEBHOOK_KEY}
+		}
+	}
+	respond @webhook_fremd 403
 	route {
 		@login path /admin/login /admin/login/
 		replace @login {
