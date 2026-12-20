@@ -156,6 +156,8 @@ export interface CmxApi {
      * „Netzwerkdokumentationen“, dem Kontakt zugeordnet. Nur mit dem echten Server.
      */
     netscan(contactId: Id, file: File): Promise<NetscanDocResult>;
+    /** Kundenbericht als PDF (letzter 25. bis heute) in Dateien → „Kundenberichte“ ablegen, ohne Versand; nur Administration (20.12.2026) */
+    report(contactId: Id): Promise<{ fileId: Id; name: string }>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {

@@ -57,6 +57,7 @@ import { DateField,
   Globe,
   Share2,
   X,
+  FileText,
 } from '@cmx/core';
 import { openMailCompose } from '../../app/nav';
 import { useRef, useState } from 'react';
@@ -66,6 +67,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { NoteTicketButton } from '../shared/NotesCard';
 import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
+import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
@@ -83,7 +85,6 @@ import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
 import { downloadContactVCard } from './vcardExport';
-import { saveBlob } from '../files/FileContent';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
@@ -191,6 +192,7 @@ export function ContactEditor({ id }: { id: string }) {
   const netscanInput = useRef<HTMLInputElement>(null);
   const [netscanBusy, setNetscanBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
   // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
   const smsSent = useRef(false);
   const d = ed.draft;
@@ -308,6 +310,21 @@ export function ContactEditor({ id }: { id: string }) {
       notify.error('vCard-Export fehlgeschlagen', errorMessage(e));
     }
   };
+  /** Kundenbericht (20.12.2026): letzter 25. bis heute als PDF, liegt danach auch in Dateien → Kundenberichte */
+  const downloadReport = async () => {
+    const c = ed.record;
+    if (!c) return;
+    setReportBusy(true);
+    try {
+      const { fileId, name } = await api.contacts.report(c.id);
+      saveBlob(await api.files.content(fileId), name);
+      notify.success('Kundenbericht erstellt', 'Er liegt auch in Dateien → Kundenberichte.');
+    } catch (e) {
+      notify.error('Kundenbericht nicht erstellt', errorMessage(e));
+    } finally {
+      setReportBusy(false);
+    }
+  };
   const save = async () => {
     const saved = await ed.save();
     if (saved) {
@@ -364,7 +381,12 @@ export function ContactEditor({ id }: { id: string }) {
               </>
             }
             afterDuplicate={<IconButton icon={GitMerge} label="Mit anderem Kontakt zusammenführen" isDisabled={ed.isNew || ro || ed.dirty || !can('contacts.delete')} onPress={() => setMergeOpen(true)} data-testid="open-merge" />}
-            exports={<IconButton icon={Download} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />}
+            exports={
+              <>
+                {session.user.role === 'admin' ? <IconButton icon={FileText} label="Kundenbericht als PDF" isDisabled={ed.isNew || ed.dirty || reportBusy} onPress={() => void downloadReport()} data-testid="contact-report" /> : null}
+                <IconButton icon={Download} label="Kontakt als vCard exportieren" isDisabled={ed.isNew || ed.dirty} onPress={() => void exportVCard()} data-testid="export-vcard" />
+              </>
+            }
             onDuplicate={(rid) => api.contacts.duplicate(rid)}
             onArchive={(rid, a) => api.contacts.setArchived(rid, a)}
             onRemove={(rid, v) => api.contacts.remove(rid, v).then(() => invalidateContactCache())}

@@ -2003,6 +2003,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.write', 'write');
         throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
       },
+      async report() {
+        await gate('contacts.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
+      },
       async duplicates() {
         await gate('contacts.read', 'read');
         const live = db.state.collections.contacts.filter((c) => !c.deletedAt && bookVisible(db.state, c.addressBookId));
