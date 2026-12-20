@@ -231,6 +231,8 @@ export function ArticleEditor({ id }: { id: string }) {
     setV(v.id, { ...p, costPrice: cost, ...(v.salesPrice == null || v.salesPrice === before ? { salesPrice: cost } : {}) });
   };
   const fmtPrice = (n: number | null) => (n == null ? '' : n.toFixed(2));
+  // Feldfehler in Varianten, Lieferanten und Notizen (Pfad wie vom Server, z. B. variants.0.unitId; Regel 86)
+  const fe = (path: string) => ed.fieldErrors[path];
   const setS = (sid: string, p: Partial<ArticleSupplier>) => set({ suppliers: d.suppliers.map((v) => (v.id === sid ? { ...v, ...p } : v)) });
 
   return (
@@ -280,7 +282,7 @@ export function ArticleEditor({ id }: { id: string }) {
               <div className="flex-1 min-w-0">
                 <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
                 <div className="mt-3">
-                  <RichTextField label="Beschreibung" value={d.description} onChange={(v) => set({ description: v })} disabled={ro} testId="article-description" />
+                  <RichTextField label="Beschreibung" value={d.description} onChange={(v) => set({ description: v })} error={fe('description')} disabled={ro} testId="article-description" />
                 </div>
               </div>
             </div>
@@ -291,7 +293,7 @@ export function ArticleEditor({ id }: { id: string }) {
           <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
             <div className="space-y-3">
-              {d.variants.map((v) => (
+              {d.variants.map((v, vi) => (
                 <SubCard
                   key={v.id}
                   title={v.number || 'Variante'}
@@ -303,12 +305,12 @@ export function ArticleEditor({ id }: { id: string }) {
                 >
                   {/* Original CMX One (kompakte Varianten): Artikel-Nummer, Menge, Einheit, EK, Aufwand / VK, SK, DB, Marge, Status */}
                   <FormGrid cols={5}>
-                    <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} disabled={ro} data-testid="variant-number" />
-                    <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} disabled={ro} />
-                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('article.unit')} />
-                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} disabled={ro} data-testid="variant-ek" />
-                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} disabled={ro} data-testid="variant-effort" />
-                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} disabled={ro} data-testid="variant-vk" />
+                    <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} error={fe(`variants.${vi}.number`)} disabled={ro} data-testid="variant-number" />
+                    <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} error={fe(`variants.${vi}.quantity`)} disabled={ro} />
+                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} error={fe(`variants.${vi}.unitId`)} isDisabled={ro} onCreate={ro ? undefined : createLookup('article.unit')} />
+                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} error={fe(`variants.${vi}.purchasePrice`)} disabled={ro} data-testid="variant-ek" />
+                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} error={fe(`variants.${vi}.effort`)} disabled={ro} data-testid="variant-effort" />
+                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} error={fe(`variants.${vi}.salesPrice`)} disabled={ro} data-testid="variant-vk" />
                     <TextField label="SK" aria-label="Selbstkosten (SK = EK + Aufwand)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
                     <TextField label="DB" aria-label="Deckungsbeitrag (DB = VK − SK)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
                     <TextField label="Marge" aria-label="Marge in % vom Verkaufspreis" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
@@ -318,14 +320,15 @@ export function ArticleEditor({ id }: { id: string }) {
                       value={v.status}
                       onChange={(x) => x && setV(v.id, { status: x })}
                       options={VARIANT_STATUS}
+                      error={fe(`variants.${vi}.status`)}
                       isDisabled={ro}
                       renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
                     />
                     {/* Grösse/Farbe nur, wenn die Nachschlagetabellen genutzt werden (Original: nicht kompakte Varianten) */}
-                    {lookupLabels('article.size').length || v.size ? <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} disabled={ro} list="dl-article-size" data-testid="variant-size" /> : null}
-                    {lookupLabels('article.color').length || v.color ? <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} disabled={ro} list="dl-article-color" data-testid="variant-color" /> : null}
+                    {lookupLabels('article.size').length || v.size ? <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} list="dl-article-size" data-testid="variant-size" /> : null}
+                    {lookupLabels('article.color').length || v.color ? <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} error={fe(`variants.${vi}.color`)} disabled={ro} list="dl-article-color" data-testid="variant-color" /> : null}
                   </FormGrid>
-                  <TextArea label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} disabled={ro} data-testid="variant-description" />
+                  <TextArea label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe(`variants.${vi}.receiptDescription`)} disabled={ro} data-testid="variant-description" />
                   <div className="mt-3 flex gap-4">
                     <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
                     {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
@@ -354,31 +357,31 @@ export function ArticleEditor({ id }: { id: string }) {
                           Lieferant
                         </a>
                       }
-                      value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} disabled={ro} />
-                    <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} disabled={ro} />
-                    <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} disabled={ro} />
+                      value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} error={fe(`suppliers.${i}.supplierContactId`)} disabled={ro} />
+                    <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} error={fe(`suppliers.${i}.supplierArticleNumber`)} disabled={ro} />
+                    <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} error={fe(`suppliers.${i}.supplierPrice`)} disabled={ro} />
                     {/* 15.12.2026: „Bezugsquelle /URL“ – nach dem Speichern öffnet ein Klick auf die Beschriftung die URL im neuen Tab */}
-                    <TextField label={<SourceLabel url={ed.record?.suppliers.find((x) => x.id === s.id)?.source} />} value={s.source} onChange={(x) => setS(s.id, { source: x })} disabled={ro} placeholder="https://…" data-testid="supplier-source" />
-                    <NumberField label="Lieferzeit (Tage)" value={s.leadTimeDays} onChange={(x) => setS(s.id, { leadTimeDays: x })} disabled={ro} />
-                    <NumberField label="Lagerbestand" value={s.stock} onChange={(x) => setS(s.id, { stock: x })} disabled={ro} />
+                    <TextField label={<SourceLabel url={ed.record?.suppliers.find((x) => x.id === s.id)?.source} />} value={s.source} onChange={(x) => setS(s.id, { source: x })} error={fe(`suppliers.${i}.source`)} disabled={ro} placeholder="https://…" data-testid="supplier-source" />
+                    <NumberField label="Lieferzeit (Tage)" value={s.leadTimeDays} onChange={(x) => setS(s.id, { leadTimeDays: x })} error={fe(`suppliers.${i}.leadTimeDays`)} disabled={ro} />
+                    <NumberField label="Lagerbestand" value={s.stock} onChange={(x) => setS(s.id, { stock: x })} error={fe(`suppliers.${i}.stock`)} disabled={ro} />
                   </FormGrid>
-                  <TextArea label="Lieferanten-Notiz" className="mt-3" rows={2} value={s.note} onChange={(x) => setS(s.id, { note: x })} disabled={ro} />
+                  <TextArea label="Lieferanten-Notiz" className="mt-3" rows={2} value={s.note} onChange={(x) => setS(s.id, { note: x })} error={fe(`suppliers.${i}.note`)} disabled={ro} />
                 </SubCard>
               ))}
             </div>
           </SectionCard>
           <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
             <div className="space-y-3">
-              {d.notes.map((n) => {
+              {d.notes.map((n, ni) => {
                 const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
                 return (
                   <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Artikel „${d.title}“`} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
+                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} error={fe(`notes.${ni}.subjectId`)} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
+                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={fe(`notes.${ni}.date`)} disabled={ro} />
+                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={fe(`notes.${ni}.time`)} disabled={ro} />
                     </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} disabled={ro} />
+                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={fe(`notes.${ni}.text`)} disabled={ro} />
                   </SubCard>
                 );
               })}
@@ -388,7 +391,7 @@ export function ArticleEditor({ id }: { id: string }) {
         <div className="space-y-4">
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
-            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={fe('responsibleUserId')} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
           <SectionCard title="Stammdaten" icon={Database}>
@@ -417,7 +420,7 @@ export function ArticleEditor({ id }: { id: string }) {
                 ]}
               />
               <div className="grid gap-3 grid-cols-2 items-start">
-                <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} isDisabled={ro} />
+                <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={fe('currency')} isDisabled={ro} />
                 {/* G13: Standard-MWST-Satz, in Belegpositionen übernommen und dort änderbar */}
                 <NumberField label="MWST-Satz %" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} list="dl-article-vat" placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} data-testid="field-article-vat" />
                 <datalist id="dl-article-vat">{lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)).map((n) => <option key={n} value={n} />)}</datalist>
@@ -426,7 +429,7 @@ export function ArticleEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Klassifikation" icon={Tags}>
             <div className="space-y-3">
-              <LookupField label="Kategorien" type="article.category" kind={d.kind} multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
+              <LookupField label="Kategorien" type="article.category" kind={d.kind} multiple value={d.categoryIds} onChange={(v) => set({ categoryIds: (v as string[]) ?? [] })} error={fe('categoryIds')} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-categories" />
               {/* 16.12.2026: Abrechnung ersetzt die Typen; Abo je Monat/Jahr, nach Aufwand je Stunde */}
               <div className="grid gap-3 grid-cols-2 items-start">
                 <SelectField
@@ -434,6 +437,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   value={d.billing}
                   onChange={(v) => v && set(normalizeArticleBilling({ billing: v, billingUnit: d.billingUnit }))}
                   options={(Object.keys(ARTICLE_BILLING_TEXT) as ArticleBilling[]).map((k) => ({ value: k, label: ARTICLE_BILLING_TEXT[k] }))}
+                  error={fe('billing')}
                   isDisabled={ro}
                   data-testid="field-article-billing"
                 />
@@ -443,6 +447,7 @@ export function ArticleEditor({ id }: { id: string }) {
                     value={d.billingUnit ?? ARTICLE_BILLING_UNITS[d.billing][0]!}
                     onChange={(v) => v && set({ billingUnit: v })}
                     options={ARTICLE_BILLING_UNITS[d.billing].map((k) => ({ value: k, label: ARTICLE_BILLING_UNIT_TEXT[k] }))}
+                    error={fe('billingUnit')}
                     isDisabled={ro || ARTICLE_BILLING_UNITS[d.billing].length < 2}
                     data-testid="field-article-billing-unit"
                   />
@@ -450,10 +455,10 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
               {/* SLAs (20.12.2026): Service-Level bei Abo-Artikeln – Tickets von Kunden mit diesem Abo bekommen dessen Fristen */}
               {d.billing === 'subscription' ? (
-                <LookupField label="Service-Level" type="ticket.slaLevel" value={d.slaLevelId ?? null} onChange={(v) => set({ slaLevelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-article-sla" />
+                <LookupField label="Service-Level" type="ticket.slaLevel" value={d.slaLevelId ?? null} onChange={(v) => set({ slaLevelId: v as string | null })} error={fe('slaLevelId')} pending={ed.pending} setPending={ed.setPending} disabled={ro} manageTable testId="field-article-sla" />
               ) : null}
               {d.kind === 'product' ? (
-                <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
+                <LookupField label="Marke" type="article.brand" value={d.brandId} onChange={(v) => set({ brandId: v as string | null })} error={fe('brandId')} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
               ) : null}
             </div>
           </SectionCard>
@@ -464,7 +469,7 @@ export function ArticleEditor({ id }: { id: string }) {
                 <Checkbox label="Digital (kein Versand)" checked={d.digital} onChange={(v) => set({ digital: v, ...(v ? { shippingMethodId: null, shippingCost: null } : {}) })} isDisabled={ro} data-testid="field-article-digital" />
                 {!d.digital ? (
                   <div className="grid gap-3 grid-cols-2 items-start">
-                    <LookupField label="Versandart" type="article.shipping" manageTable value={d.shippingMethodId} onChange={(v) => set({ shippingMethodId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-shipping" />
+                    <LookupField label="Versandart" type="article.shipping" manageTable value={d.shippingMethodId} onChange={(v) => set({ shippingMethodId: v as string | null })} error={fe('shippingMethodId')} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-shipping" />
                     <NumberField label="Versandkosten" value={d.shippingCost} onChange={(v) => set({ shippingCost: v })} error={ed.fieldErrors.shippingCost} disabled={ro} data-testid="field-article-shipping-cost" />
                   </div>
                 ) : null}

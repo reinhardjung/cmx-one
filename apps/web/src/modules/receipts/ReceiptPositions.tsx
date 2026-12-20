@@ -132,7 +132,7 @@ export function ReceiptPositions({
               {!ro ? <IconButton icon={Trash2} size="sm" label={`Position ${i + 1} entfernen`} onPress={() => onChange(positions.filter((x) => x.id !== p.id))} tooltip={false} data-testid="position-remove" /> : null}
             </div>
             {!amountKind(p.kind) ? (
-              <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} value={p.title} onChange={(v) => setP(p.id, { title: v })} disabled={ro} data-testid="position-title" />
+              <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} value={p.title} onChange={(v) => setP(p.id, { title: v })} error={errors[`positions.${i}.title`]} disabled={ro} data-testid="position-title" />
             ) : (
               <div className="grid gap-3 grid-cols-2 md:grid-cols-[minmax(0,1.7fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.1fr)] items-start">
                 {p.kind === 'article' ? (
@@ -144,6 +144,7 @@ export function ReceiptPositions({
                     onChange={(vid) => onVariant(p, variantOptions.find((o) => o.value === vid)?.articleId ?? null, vid)}
                     options={variantOptions.map(({ value, label }) => ({ value, label }))}
                     displayLabel={(l) => l.split(' · ')[0] ?? l}
+                    error={errors[`positions.${i}.variantId`] ?? errors[`positions.${i}.articleId`]}
                     isDisabled={ro}
                     data-testid="position-article-select"
                   />
@@ -155,11 +156,12 @@ export function ReceiptPositions({
                     value={p.serverId}
                     onChange={(sid) => setP(p.id, { serverId: sid })}
                     options={servers.map((s) => ({ value: s.id, label: s.name }))}
+                    error={errors[`positions.${i}.serverId`]}
                     isDisabled={ro}
                     data-testid="position-server-select"
                   />
                 )}
-                <NumberField label="Menge" aria-label={`Position ${i + 1} Menge`} value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} disabled={ro} data-testid="position-quantity" />
+                <NumberField label="Menge" aria-label={`Position ${i + 1} Menge`} value={p.quantity} onChange={(v) => setP(p.id, { quantity: v })} error={errors[`positions.${i}.quantity`]} disabled={ro} data-testid="position-quantity" />
                 <LookupField
                   label={<LookupLabel type="article.unit">Einheit</LookupLabel>}
                   type="article.unit"
@@ -167,11 +169,12 @@ export function ReceiptPositions({
                   onChange={(v) => setP(p.id, { unitId: (v as string | null) ?? null })}
                   pending={pending}
                   setPending={setPending}
+                  error={errors[`positions.${i}.unitId`]}
                   disabled={ro}
                   quiet
                   testId="position-unit"
                 />
-                <NumberField label="Einzelpreis" aria-label={`Position ${i + 1} Einzelpreis`} value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} disabled={ro} data-testid="position-price" />
+                <NumberField label="Einzelpreis" aria-label={`Position ${i + 1} Einzelpreis`} value={p.unitPrice} onChange={(v) => setP(p.id, { unitPrice: v })} error={errors[`positions.${i}.unitPrice`]} disabled={ro} data-testid="position-price" />
                 <TextField
                   label="Rabatt"
                   aria-label={`Position ${i + 1} Rabatt`}
@@ -186,12 +189,12 @@ export function ReceiptPositions({
                 <TextField label="Gesamt" aria-label={`Position ${i + 1} Gesamt`} value={total} onChange={() => undefined} readOnly disabled={ro} data-testid="position-total" />
                 {/* Freie Artikelposition ohne Artikelnummer: Bezeichnung von Hand */}
                 {p.kind === 'article' && !p.articleId ? (
-                  <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} className="col-span-2 md:col-span-6" value={p.title} onChange={(v) => setP(p.id, { title: v })} disabled={ro} data-testid="position-title" />
+                  <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} className="col-span-2 md:col-span-6" value={p.title} onChange={(v) => setP(p.id, { title: v })} error={errors[`positions.${i}.title`]} disabled={ro} data-testid="position-title" />
                 ) : null}
-                {errors[`positions.${i}.vatPercent`] ? <p className="col-span-2 md:col-span-6 text-xs text-[var(--danger)]">{errors[`positions.${i}.vatPercent`]}</p> : null}
+                {errors[`positions.${i}.vatPercent`] ? <p role="alert" data-field-label={`Position ${i + 1} MWST`} className="col-span-2 md:col-span-6 text-xs text-[var(--danger)]">{errors[`positions.${i}.vatPercent`]}</p> : null}
               </div>
             )}
-            <TextArea label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} disabled={ro} data-testid="position-note" />
+            <TextArea label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} error={errors[`positions.${i}.note`]} disabled={ro} data-testid="position-note" />
           </div>
         );
       })}

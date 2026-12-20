@@ -67,7 +67,10 @@ export function LookupField({
   kind,
   quiet,
   manageTable,
+  error,
 }: {
+  /** Grund unter dem Feld (z. B. Feldfehler beim Speichern, Regel 86) */
+  error?: string | null;
   /** Artikelkategorien (16.12.2026): nur Werte dieser Art (und solche ohne Art) anbieten. */
   kind?: string;
   /** Beschriftung öffnet die Nachschlagetabelle dieses Typs (Werte hinzufügen/bearbeiten, 15.12.2026) */
@@ -138,6 +141,7 @@ export function LookupField({
       isDisabled={disabled}
       placeholder={multiple || quiet ? '' : 'Bitte wählen'}
       quiet={quiet}
+      error={error}
       data-testid={testId}
     />
     </div>
@@ -145,7 +149,7 @@ export function LookupField({
 }
 
 /** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
-export function UserField({ label = 'Verantwortlicher', value, onChange, disabled }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
+export function UserField({ label = 'Verantwortlicher', value, onChange, disabled, error }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string | null }) {
   const { users } = useApp();
   // Label als Link (17.12.2026): gewählte Person → ihr Kontakt, sonst die Kontaktliste; immer neuer Tab, kein Tab-Stopp
   const contactId = users.find((u) => u.id === value)?.contactId;
@@ -163,7 +167,7 @@ export function UserField({ label = 'Verantwortlicher', value, onChange, disable
       {label}
     </a>
   );
-  return <SearchSelect label={link} aria-label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} data-testid="field-responsible" />;
+  return <SearchSelect label={link} aria-label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} error={error} data-testid="field-responsible" />;
 }
 
 let contactCache: { at: number; items: Contact[] } | null = null;
@@ -199,7 +203,7 @@ export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; c
   );
 }
 
-export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string }) {
+export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId, error }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string; error?: string | null }) {
   const opts = useContactOptions((c) => activeContactOption(c, value) && (!filter || filter(c)));
   return (
     <SearchSelect
@@ -209,6 +213,7 @@ export function ContactField({ label = 'Kontakt', value, onChange, filter, disab
       onChange={onChange}
       options={opts}
       isDisabled={disabled}
+      error={error}
       data-testid={testId}
     />
   );

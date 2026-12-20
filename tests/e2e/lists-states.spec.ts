@@ -78,7 +78,22 @@ test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ pag
   await page.getByTestId('field-firstName').fill('Neu');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Speichern fehlgeschlagen').first()).toBeVisible();
+  // Regel 86: liegt es am Server, sagt die Meldung das
+  await expect(page.getByText(/Fehler auf dem Server, nicht bei den Eingaben/).first()).toBeVisible();
   await expect(page.getByTestId('field-firstName')).toHaveValue('Neu');
+});
+
+test('Zustand: Speichern mit Eingabefehler nennt das Feld, zeigt den Grund und springt hin (Issue 11)', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'articles/new?module=business');
+  await page.getByLabel('Variante hinzufügen').click();
+  await page.getByTestId('variant-description').first().fill('Bleibt erhalten');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Bitte prüfen: Titel.').first()).toBeVisible();
+  await expect(page.getByText('Titel ist erforderlich.')).toBeVisible();
+  await expect(page.getByTestId('field-title')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('field-title')).toBeFocused();
+  await expect(page.getByTestId('variant-description').first()).toHaveValue('Bleibt erhalten');
 });
 
 test('Rechte: Nur-Lesen sieht keine Speicher-/Anlegeaktionen', async ({ page }) => {

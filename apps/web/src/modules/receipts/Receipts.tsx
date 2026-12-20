@@ -515,7 +515,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
               <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} disabled={ro} data-testid="field-intro" />
+            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
             <FormGrid cols={2} className="mt-3">
               {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
               <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
@@ -540,6 +540,7 @@ export function ReceiptEditor({ id }: { id: string }) {
             {contact && contact.addresses.length > 1 ? (
               <SelectField
                 label="Rechnungsadresse"
+                error={ed.fieldErrors.billingAddressId}
                 className="mt-3"
                 value={d.billingAddressId}
                 onChange={(aid) => {
@@ -550,7 +551,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 isDisabled={ro}
               />
             ) : null}
-            <TextArea label="Postanschrift" className="mt-3" rows={5} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} disabled={ro} data-testid="field-postal" />
+            <TextArea label="Postanschrift" className="mt-3" rows={5} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} error={ed.fieldErrors.postalAddress} disabled={ro} data-testid="field-postal" />
           </SectionCard>
 
           <SectionCard
@@ -591,16 +592,16 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: todayIso(), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
             <div className="space-y-3">
-              {d.notes.map((n) => {
+              {d.notes.map((n, ni) => {
                 const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
                 return (
                   <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
                     <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
+                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} error={ed.fieldErrors[`notes.${ni}.subjectId`]} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
+                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={ed.fieldErrors[`notes.${ni}.date`]} disabled={ro} />
+                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={ed.fieldErrors[`notes.${ni}.time`]} disabled={ro} />
                     </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} disabled={ro} />
+                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={ed.fieldErrors[`notes.${ni}.text`]} disabled={ro} />
                   </SubCard>
                 );
               })}
@@ -611,7 +612,7 @@ export function ReceiptEditor({ id }: { id: string }) {
         <div className="space-y-4">
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
-            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
@@ -643,15 +644,16 @@ export function ReceiptEditor({ id }: { id: string }) {
               {/* Entscheid 14.12.2026: Preise immer exklusiv MWST, MWST je Position. Ältere Belege mit „inkl.“ lassen sich nur noch umstellen. */}
               {d.vatIncluded ? <Checkbox label="Preise inkl. MWST (ältere Belege)" checked onChange={(v) => set({ vatIncluded: v })} isDisabled={ro} data-testid="field-vat-included" /> : null}
               {!d.positions.some((p) => positionHasAmount(p.kind)) ? (
-                <NumberField label="Belegbetrag" value={d.manualAmount ?? null} onChange={(v) => set({ manualAmount: v })} disabled={ro} data-testid="field-manual-amount" />
+                <NumberField label="Belegbetrag" value={d.manualAmount ?? null} onChange={(v) => set({ manualAmount: v })} error={ed.fieldErrors.manualAmount} disabled={ro} data-testid="field-manual-amount" />
               ) : null}
             </div>
           </SectionCard>
           <SectionCard title="Konditionen" icon={ClipboardList}>
             <div className="space-y-3">
-              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} disabled={ro} data-testid="field-receipt-date" />
+              <DateField label="Belegdatum" value={d.receiptDate} onChange={(v) => set({ receiptDate: v || todayIso() })} error={ed.fieldErrors.receiptDate} disabled={ro} data-testid="field-receipt-date" />
               <DateField
                 label="Fällig am"
+                error={ed.fieldErrors.dueDate}
                 value={d.dueDate ?? ''}
                 onChange={(v) => set({ dueDate: v || null })}
                 disabled={ro}
@@ -664,7 +666,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   )
                 }
               />
-              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} disabled={ro} /> : null}
+              {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} error={ed.fieldErrors.validUntil} disabled={ro} /> : null}
               <TextField
                 label="Leistungszeitraum"
                 type="month"
@@ -677,7 +679,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               />
               <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
               <div>
-                <SelectField searchable label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
+                <SelectField searchable label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} error={ed.fieldErrors.bankAccountId} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
                 {selectedBank ? (
                   <p className="mt-1 text-xs text-[var(--muted)] break-all">
                     {selectedBank.holder ? <span className="block">{selectedBank.holder}</span> : null}
@@ -690,9 +692,10 @@ export function ReceiptEditor({ id }: { id: string }) {
                 ) : null}
               </div>
               {d.type === 'invoice' ? <QrStandardField d={d} bank={banks.find((b) => b.id === d.bankAccountId) ?? null} contact={contact} error={ed.fieldErrors.qrStandard} onChange={(v) => set({ qrStandard: v })} disabled={ro} /> : null}
-              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} disabled={ro} data-testid="field-paid-on" />
+              <DateField label="Bezahlt am" value={d.paidOn ?? ''} onChange={(v) => set({ paidOn: v || null })} error={ed.fieldErrors.paidOn} disabled={ro} data-testid="field-paid-on" />
               <SelectField
                 label="Zahlungsstatus"
+                error={ed.fieldErrors.paymentStatus}
                 required
                 value={d.paymentStatus}
                 onChange={(v) => {
@@ -729,6 +732,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 searchable
                 label={<LookupLabel type="receipt.paymentMethod">Zahlungsart</LookupLabel>}
                 aria-label="Zahlungsart"
+                error={ed.fieldErrors.paymentMethod}
                 value={d.paymentMethod || null}
                 onChange={(v) => set({ paymentMethod: v ?? '' })}
                 options={withCurrent(lookupLabels('receipt.paymentMethod'), d.paymentMethod)}
@@ -739,13 +743,14 @@ export function ReceiptEditor({ id }: { id: string }) {
                 searchable
                 label={<LookupLabel type="receipt.paymentReason">Zahlungsgrund</LookupLabel>}
                 aria-label="Zahlungsgrund"
+                error={ed.fieldErrors.paymentReason}
                 value={d.paymentReason || null}
                 onChange={(v) => set({ paymentReason: v ?? '' })}
                 options={withCurrent(lookupLabels('receipt.paymentReason'), d.paymentReason)}
                 isDisabled={ro}
                 data-testid="field-paymentReason"
               />
-              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} disabled={ro} data-testid="field-paymentTerms" />
+              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
               {!ro && lookupLabels('receipt.paymentTerms').length ? (
                 <SelectField searchable
                   aria-label="Vorlage für Zahlungsbedingungen übernehmen"
@@ -756,14 +761,14 @@ export function ReceiptEditor({ id }: { id: string }) {
                   data-testid="payment-terms-template"
                 />
               ) : null}
-              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
+              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>
           </SectionCard>
           <SectionCard title="Teilzahlungen" icon={CreditCard} onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">
             {d.partialPayments.map((pp, i) => (
               <div key={pp.id} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end mb-2">
-                <DateField label={`Teilzahlung ${i + 1} Datum`} value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} disabled={ro} />
-                <NumberField label="Betrag" value={pp.amount} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, amount: v ?? 0 } : x)) })} disabled={ro} />
+                <DateField label={`Teilzahlung ${i + 1} Datum`} value={pp.date} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, date: v } : x)) })} error={ed.fieldErrors[`partialPayments.${i}.date`]} disabled={ro} />
+                <NumberField label="Betrag" value={pp.amount} onChange={(v) => set({ partialPayments: d.partialPayments.map((x) => (x.id === pp.id ? { ...x, amount: v ?? 0 } : x)) })} error={ed.fieldErrors[`partialPayments.${i}.amount`]} disabled={ro} />
                 {!ro ? <IconButton icon={Trash2} label={`Teilzahlung ${i + 1} entfernen`} size="sm" onPress={() => set({ partialPayments: d.partialPayments.filter((x) => x.id !== pp.id) })} /> : null}
               </div>
             ))}

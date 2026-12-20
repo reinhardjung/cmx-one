@@ -3,6 +3,7 @@ import { isApiError, type RecordMeta, type ResourceService } from '@cmx/contract
 import { notify, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
+import { notifySaveError } from '../../app/save-errors';
 import { errorMessage, useUnsavedGuard, type LoadStatus } from '../../app/hooks';
 
 const META_KEYS = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived'] as const;
@@ -98,7 +99,7 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
           if (e.code === 'conflict') setConflict(true);
           if (e.fieldErrors.length) setFieldErrors(Object.fromEntries(e.fieldErrors.map((f) => [f.field, f.message])));
         }
-        notify.error('Speichern fehlgeschlagen', errorMessage(e));
+        notifySaveError(e);
         return null;
       } finally {
         setSaving(false);

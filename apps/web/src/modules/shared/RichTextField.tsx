@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ClipboardEvent } from 'react';
  * Altversion „Rich-Text-Beschreibung“: Fett, Kursiv, Listen, Zitat, Links – ohne zusätzliche Bibliothek.
  * Gespeichert wird immer bereinigtes HTML (gleiche Erlaubnisliste wie Server und Mock); Einfügen wird bereinigt.
  */
-export function RichTextField({ label, value, onChange, disabled, testId, placeholder }: { label: string; value: string; onChange: (html: string) => void; disabled?: boolean; testId?: string; placeholder?: string }) {
+export function RichTextField({ label, value, onChange, disabled, testId, placeholder, error }: { label: string; value: string; onChange: (html: string) => void; disabled?: boolean; testId?: string; placeholder?: string; error?: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const saved = useRef<Range | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function RichTextField({ label, value, onChange, disabled, testId, placeh
 
   if (disabled)
     return (
-      <FieldShell label={label}>
+      <FieldShell label={label} error={error}>
         {() => <div className="cmx-rich min-h-10 py-2" data-testid={testId} dangerouslySetInnerHTML={{ __html: clean || '<p>—</p>' }} />}
       </FieldShell>
     );
@@ -69,7 +69,7 @@ export function RichTextField({ label, value, onChange, disabled, testId, placeh
     </span>
   );
   return (
-    <FieldShell label={label}>
+    <FieldShell label={label} error={error}>
       {({ inputId }) => (
         <div>
           <div className="flex flex-wrap items-center gap-0.5 mb-1" role="toolbar" aria-label={`${label}: Formatierung`}>
