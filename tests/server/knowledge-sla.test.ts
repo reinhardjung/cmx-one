@@ -103,6 +103,17 @@ describe('SLAs', () => {
     expect((await api.tickets.save({ data: ticket({ contactId: null }) })).sla ?? null).toBeNull();
   });
 
+  it('Signal „neues Ticket“ liefert die neuen Tickets mit Zeitpunkt (Zeitstempel kommen als Text aus der Datenbank)', async () => {
+    const { s, c, api } = await setup();
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const t = await api.tickets.save({ data: ticket({ subject: 'Signal-Test' }) });
+    const res = await c.fetch(`${s.url}/api/v1/me/ticket-signals?since=${encodeURIComponent(since)}`);
+    expect(res.status).toBe(200);
+    const rows = (await res.json()) as { id: string; createdAt: string }[];
+    const hit = rows.find((x) => x.id === t.id);
+    expect(hit?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
   it('Minutentakt: Übernahme für Tickets ohne Editor, Warnung bei 75 % und bei Überschreitung je genau einmal, „Wartet“ hält an', async () => {
     const { s, api } = await setup();
     await withSla(api);

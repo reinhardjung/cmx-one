@@ -345,7 +345,7 @@ export function registerMailDashboardRoutes(r: Router, { db, config }: AppDeps):
         [since < floor ? floor : since, actor.user.role === 'admin', actor.user.id],
       )
     ).rows;
-    return rows.map((x) => ({ id: x.id, number: x.number, subject: x.subject, system: x.system, priority: x.priority, createdAt: (x.created_at as Date).toISOString() }));
+    return rows.map((x) => ({ id: x.id, number: x.number, subject: x.subject, system: x.system, priority: x.priority, createdAt: new Date(x.created_at as string).toISOString() }));
   });
 
   // SLA-Fristen (20.12.2026): eigene Mitteilungen „bald fällig“ (75 %) und „überschritten“ seit `since`

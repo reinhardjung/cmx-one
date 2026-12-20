@@ -6,7 +6,7 @@
  * - Änderungen aus CMX: Name und E-Mail des verknüpften Kontakts gehen an Listmonk (Listen bleiben unverändert).
  * Listen, Einwilligungen und Abmeldungen ändert der Abgleich nie.
  */
-import { DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, permissionsForRole, type Contact } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, isApiError, permissionsForRole, type Contact } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import type { ListmonkConfig } from '../config';
@@ -74,7 +74,8 @@ export async function runNewsletterSync(db: Db, lm: ListmonkClient, log: (m: str
         const { firstName, lastName } = splitName(s.name, email);
         data.firstName = firstName;
         data.lastName = lastName;
-        data.channels = [{ id: randomUUID(), type: 'email', value: email, isDefault: true }];
+        // Kontaktdaten einer Person gehören zum Ansprechpartner, nicht zu den allgemeinen Kontaktdaten (sonst „Bitte Eingaben prüfen“)
+        data.persons = [{ id: randomUUID(), isDefault: true, salutationId: null, firstName, lastName, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [{ id: randomUUID(), type: 'email', value: email, isDefault: true }] }];
         const now = new Date();
         data.notes = [{ id: randomUUID(), subjectId: null, date: now.toISOString().slice(0, 10), time: now.toISOString().slice(11, 16), text: `Über den Newsletter angemeldet (${s.lists.filter((l) => l.status !== 'unsubscribed').map((l) => l.name).join(', ')}).` }];
         const saved = await withTx(db, (tx) => saveRecordTx(tx, contacts, { data, pendingLookups: [] }, actor));
@@ -96,7 +97,8 @@ export async function runNewsletterSync(db: Db, lm: ListmonkClient, log: (m: str
         res.updated++;
       }
     } catch (e) {
-      log(`[newsletter] Abonnent ${s.id}: ${(e as Error).message}`);
+      const fields = isApiError(e) && e.fieldErrors.length ? ` (${e.fieldErrors.map((f) => `${f.field}: ${f.message}`).join('; ')})` : '';
+      log(`[newsletter] Abonnent ${s.id}: ${(e as Error).message}${fields}`);
     }
   }
   return res;

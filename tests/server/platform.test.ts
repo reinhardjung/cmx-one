@@ -63,6 +63,13 @@ describe('7.2 Plattformdienste', () => {
     await expect(api.platform.preview(byKey(after.services, 'termix').id)).rejects.toMatchObject({ code: 'validation' });
   });
 
+  it('Newsletter (Listmonk) als verbundener Dienst lässt sich übernehmen (Schlüssel in der erlaubten Liste, Migration 0118)', async () => {
+    const { s, api } = await setup();
+    s.config.listmonk = { url: 'http://listmonk.test', user: 'cmx', token: 't'.repeat(20), publicUrl: 'https://news.example.ch' };
+    const after = await api.platform.sync();
+    expect(after.services.map((x) => x.key)).toContain('listmonk');
+  });
+
   it('Prüfung: Vorschau, Einplanen (idempotent), Worker bestätigt Zustand und Version', async () => {
     const { s, api } = await setup();
     const ollama = byKey((await api.platform.overview()).services, 'ollama');
