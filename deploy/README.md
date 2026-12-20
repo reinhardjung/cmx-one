@@ -72,6 +72,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | RustDesk | `remote.` | folgt | – |
 | Forgejo 15 LTS (`git`) | `git.` | Pocket ID direkt (OIDC-Client `cmx-git`, ohne PKCE): `cmx_admin` = Forgejo-Admin, Kunden in Gruppe `cmx_git` (Konto entsteht beim ersten Anmelden); Notfall `cmx-admin` (`secrets/forgejo_admin_password`, im Tresor) | – (Kunden-Repos; Website-Repos von CMX in `cmx-websites`, Vorlage `cmx/astro-starter`, Registry; Tokens in `secrets/forgejo_*`; täglich gesichert) |
 | Forgejo-Runner (`gitrunner`) | – | nur für die Organisation `cmx-websites` registriert (Website-Repos aus CMX) | Docker in Docker, Builds nie mit Host-Socket; Kunden-Repos bekommen keine Builds |
+| Online-Shop (`shop`) | `shop.` | Shop-Kunden mit eigener Registrierung (E-Mail-Bestätigung); kein eigener Container, das Schaufenster kommt aus dem CMX-Frontend, nur `/api/v1/shop/*` geht an die App | – (Freischaltung in CMX unter Einstellungen → Online-Shop; Payrexx-Webhook dort angezeigt) |
 
 Alarmregeln: CMX fragt Wazuh 5 jede Minute ab (`cmx-wazuh-alarms.timer`, Wazuh 5 hat keine Integrationen), PatchMon stündlich
 (`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.
