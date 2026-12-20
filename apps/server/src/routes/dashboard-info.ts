@@ -66,7 +66,7 @@ async function getJson(url: URL): Promise<unknown> {
 }
 
 /* ------------------------------------------------------------------------------- Wetter */
-async function loadWeatherSettings(q: Queryable): Promise<WeatherSettings> {
+export async function loadWeatherSettings(q: Queryable): Promise<WeatherSettings> {
   const raw = (await q.query("SELECT value FROM system_setting WHERE key = 'weather'")).rows[0]?.value as string | undefined;
   if (raw) {
     try {
@@ -127,7 +127,7 @@ export const resetDashboardCaches = () => {
   unreadCache.clear();
 };
 
-async function forecastFor(place: WeatherPlace): Promise<{ data: Forecast; at: number; stale: boolean }> {
+export async function forecastFor(place: WeatherPlace): Promise<{ data: Forecast; at: number; stale: boolean }> {
   const key = `${place.latitude},${place.longitude},${place.timezone}`;
   const hit = weatherCache.get(key);
   if (hit && now() - hit.at < WEATHER_TTL) return { ...hit, stale: false };
@@ -310,11 +310,9 @@ async function systemStatus(db: Db, actor: Actor, storageDir: string): Promise<S
   return { state: worstHealth(checks.map((c) => c.state)), checkedAt: new Date(now()).toISOString(), version: __CMX_VERSION__, uptimeSeconds: Math.round(process.uptime()), checks };
 }
 
-/* ------------------------------------------------------------------------------- Routen */
-export function registerDashboardInfoRoutes(r: Router, { db, config }: AppDeps): void {
-  r.get('/api/v1/weather', async (req): Promise<Weather> => {
-    actorOf(req);
-    const s = await loadWeatherSettings(db);
+/** Wetter am eingestellten Ort (Dashboard und Bildschirme unter Display) */
+export async function currentWeather(q: Queryable): Promise<Weather> {
+    const s = await loadWeatherSettings(q);
     if (!s.enabled) return { enabled: false, place: s.place, current: null, hourly: [], fetchedAt: null, stale: false, error: null };
     try {
       const f = await forecastFor(s.place);
@@ -322,6 +320,13 @@ export function registerDashboardInfoRoutes(r: Router, { db, config }: AppDeps):
     } catch (e) {
       return { enabled: true, place: s.place, current: null, hourly: [], fetchedAt: null, stale: false, error: e instanceof ApiError ? e.message : 'Der Wetterdienst ist derzeit nicht erreichbar.' };
     }
+}
+
+/* ------------------------------------------------------------------------------- Routen */
+export function registerDashboardInfoRoutes(r: Router, { db, config }: AppDeps): void {
+  r.get('/api/v1/weather', async (req): Promise<Weather> => {
+    actorOf(req);
+    return currentWeather(db);
   });
 
   r.get('/api/v1/weather/settings', async (req) => (actorOf(req), loadWeatherSettings(db)));

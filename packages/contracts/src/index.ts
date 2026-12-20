@@ -16,6 +16,7 @@ export * from './sms';
 export * from './alerts';
 export * from './alert-rules';
 export * from './monitor';
+export * from './display-feeds';
 export * from './remote-support';
 export * from './backup';
 export * from './newsletter';
