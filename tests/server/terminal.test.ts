@@ -31,7 +31,7 @@ async function setup() {
   return { s, c, api, server, fake };
 }
 
-/** wie der Browser in Termix: Sitzung öffnen, Freigabe einlösen, Ergebnis über CMX abfragen */
+/** wie der Browser in Termix: Sitzung öffnen, Freigabe einlösen, Fortschritt abfragen, Ergebnis über CMX abfragen */
 async function runInTermix(f: FakeTermix, api: ReturnType<Client['api']>, url: string, execution: SnippetExecution, drop = false): Promise<SnippetExecution> {
   const u = new URL(url);
   const frag = new URLSearchParams(u.hash.slice(1));
@@ -41,6 +41,8 @@ async function runInTermix(f: FakeTermix, api: ReturnType<Client['api']>, url: s
   expect(claimed.body.state).toBe('running');
   if (drop) f.dropSession(session);
   for (let i = 0; i < 100; i++) {
+    // wie das Plugin-Frontend: Fortschritt als angemeldeter Termix-Benutzer abfragen (prüft dort die Sitzung)
+    await f.pluginCall('native-admin', '/executions/progress', { id: frag.get('execution') });
     const x = await api.terminal.execution(execution.id);
     if (!['prepared', 'running'].includes(x.state)) return x;
     await new Promise((r) => setTimeout(r, 100));

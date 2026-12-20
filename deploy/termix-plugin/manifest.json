@@ -1,7 +1,7 @@
 {
   "id": "cmx-one",
   "name": "CMX One",
-  "version": "2.11.0",
+  "version": "3.0.0",
   "description": "CMX One: Terminal, freigegebene Snippets, Host-Sicherheitsaufträge und WordPress-Wartung über den CMX-Zugang und das Theme „CMX Blau“.",
   "author": {
     "name": "CLOUD Meister"
@@ -9,11 +9,14 @@
   "license": "AGPL-3.0-only",
   "category": "Infrastructure",
   "engine": {
-    "termix": ">=26.10.5",
-    "api": "1"
+    "termix": ">=26.12.1",
+    "api": "^2.0.0"
   },
   "backend": "backend.mjs",
   "frontend": "frontend.js",
+  "sandbox": {
+    "alwaysOn": true
+  },
   "dependencies": {
     "ssh-terminal": "^1.1.0"
   },
@@ -28,6 +31,7 @@
     "kv:own",
     "hosts:read",
     "credentials:use",
+    "credentials:read",
     "ssh:connect",
     "network:serve",
     "ui:theme"

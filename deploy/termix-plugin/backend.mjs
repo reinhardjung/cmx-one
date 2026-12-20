@@ -63,9 +63,8 @@ export function createExecutions(ctx, binding, router) {
     await store(row);
     const running = active.get(row.id);
     if (running) {
-      clearInterval(running.timer);
-      running.unsubscribe();
       active.delete(row.id);
+      await Promise.resolve(running.unsubscribe()).catch(() => undefined);
     }
     await ctx.audit.record({
       action: 'cmx_snippet_' + state,
@@ -74,6 +73,28 @@ export function createExecutions(ctx, binding, router) {
       details: JSON.stringify({ cmx_actor: row.actor_id, execution: row.id, server: row.server_id, content_sha256: row.content_sha256, exit_code: code }),
       success: state === 'succeeded',
     });
+  }
+  // Ergebnis einer laufenden Ausführung auswerten: Markierung in der Ausgabe; Sitzungsprüfung nur für den Benutzer der
+  // Sitzung (progress), CMX (status) erkennt eine verlassene Ausführung daran, dass seit 30 s niemand mehr nachfragt.
+  async function evaluate(row, viewer) {
+    const running = active.get(row.id);
+    if (row.state !== 'running' || !running) return;
+    const result = running.buffer.match(new RegExp(running.prefix + 'DONE:([0-9]{1,3})\x1f'));
+    if (result) {
+      const code = Number(result[1]);
+      return finish(row, code === 0 ? 'succeeded' : 'failed', code);
+    }
+    if (viewer) {
+      running.seen = Date.now();
+      if (Date.now() - running.checked < 2000) return;
+      running.checked = Date.now();
+      try {
+        const current = await running.live.getSession(row.session_id);
+        if (!current?.isConnected || current.userId !== row.native_user || current.hostId !== row.host_id) await finish(row, 'unknown');
+      } catch {
+        await finish(row, 'unknown');
+      }
+    } else if (Date.now() - running.seen > 30_000) await finish(row, 'unknown');
   }
   async function guarded(req, res, connector, run) {
     try {
@@ -131,6 +152,7 @@ export function createExecutions(ctx, binding, router) {
           if (row.installation !== config.installation) throw invalid(403, 'installation_mismatch');
           if (row.state === 'prepared' && row.expires_at <= now()) await finish(row, 'expired');
           if (row.state === 'running' && !active.has(row.id)) await finish(row, 'unknown');
+          if (operation === 'status') await evaluate(row, false);
           if (operation === 'cancel') await finish(row, row.started_at ? 'unknown' : 'failed');
           return publicStatus(row);
         });
@@ -145,7 +167,8 @@ export function createExecutions(ctx, binding, router) {
         const row = await read(p.id);
         if (row.state !== 'prepared' || row.expires_at <= now()) throw invalid(409, 'execution_used');
         if (!timingSafeEqual(Buffer.from(digest(p.token), 'hex'), Buffer.from(row.token_hash, 'hex'))) throw invalid(403, 'execution_token');
-        const live = ctx.services.get('sessions.live', { provider: 'ssh', userId: req.userId });
+        // Plugin-API 2: Dienste anderer Plugins liefern Promises
+        const live = await ctx.services.get('sessions.live', { provider: 'ssh', userId: req.userId });
         const session = await live.getSession(p.session_id);
         if (!session || session.userId !== req.userId || session.hostId !== row.host_id || !session.isConnected) throw invalid(403, 'session_mismatch');
         // Metadaten ohne Geheimnisse; null, wenn der angemeldete Benutzer den Server nicht verbinden darf
@@ -159,37 +182,20 @@ export function createExecutions(ctx, binding, router) {
         row.started_at = now();
         delete row.token_hash;
         await store(row);
-        let buffer = '';
-        let checking = false;
-        const unsubscribe = await live.subscribe(session.id, (data) => {
-          buffer = (buffer + (Buffer.isBuffer(data) ? data.toString('utf8') : String(data))).slice(-32768);
+        // Plugin-API 2: kein eigener Zeitgeber mehr – Aufrufe ausserhalb einer Anfrage hätten keinen angemeldeten Benutzer.
+        // Die Ausgabe wird hier nur gesammelt; ausgewertet wird bei „progress“ (Benutzer im Terminal) und „status“ (CMX).
+        const running = { buffer: '', prefix, live, checked: 0, seen: Date.now(), unsubscribe: () => undefined };
+        running.unsubscribe = await live.subscribe(session.id, (data) => {
+          running.buffer = (running.buffer + (Buffer.isBuffer(data) ? data.toString('utf8') : String(data))).slice(-32768);
         });
-        const timer = setInterval(async () => {
-          if (checking) return;
-          checking = true;
-          try {
-            const current = await live.getSession(session.id);
-            if (!current?.isConnected || current.userId !== row.native_user || current.hostId !== row.host_id) return void (await finish(row, 'unknown'));
-            const result = buffer.match(new RegExp(prefix + 'DONE:([0-9]{1,3})\x1f'));
-            if (result) {
-              const code = Number(result[1]);
-              await finish(row, code === 0 ? 'succeeded' : 'failed', code);
-            }
-          } catch {
-            await finish(row, 'unknown');
-          } finally {
-            checking = false;
-          }
-        }, 200);
-        timer.unref?.();
-        active.set(row.id, { timer, unsubscribe });
+        active.set(row.id, running);
         const script =
           (row.path === null ? '' : 'cd ' + quote(row.path) + ' || exit 125\n') +
           'CMX_SERVER_ID=' + quote(row.server_id) + ' CMX_INSTANCE_ID=' + quote(row.object_type === 'instance' ? row.object_id : '') + ' CMX_INSTANCE_PATH=' + quote(row.path || '') +
           ' sh -c ' + quote(row.content || ':') + '\n';
         // Kind-Shell: exit/set -e beenden nur das Snippet; die interaktive Shell bleibt offen
         const line = command(script) + "; printf '\\036CMX_" + nonce + "_DONE:%s\\037\\n' \"$?\"\r";
-        await ctx.audit.record({ action: 'cmx_snippet_started', resourceType: row.object_type, resourceId: row.object_id, details: JSON.stringify({ cmx_actor: row.actor_id, execution: row.id, server: row.server_id, content_sha256: row.content_sha256 }), success: true, request: req });
+        await ctx.audit.record({ action: 'cmx_snippet_started', resourceType: row.object_type, resourceId: row.object_id, details: JSON.stringify({ cmx_actor: row.actor_id, execution: row.id, server: row.server_id, content_sha256: row.content_sha256 }), success: true });
         if (!(await live.write(session.id, line))) await finish(row, 'unknown');
         return publicStatus(row);
       }),
@@ -201,14 +207,13 @@ export function createExecutions(ctx, binding, router) {
       check(Object.keys(req.body).every((n) => n === 'id'));
       const row = await read(req.body.id);
       if (row.native_user && row.native_user !== req.userId) throw invalid(403, 'execution_owner');
+      if (row.state === 'running' && !active.has(row.id)) await finish(row, 'unknown');
+      await evaluate(row, true);
       return publicStatus(row);
     }),
   );
   ctx.disposables.add(() => {
-    for (const item of active.values()) {
-      clearInterval(item.timer);
-      item.unsubscribe();
-    }
+    for (const item of active.values()) Promise.resolve(item.unsubscribe()).catch(() => undefined);
     active.clear();
   });
 }
@@ -223,11 +228,15 @@ export const hostFingerprint = (hex) => 'SHA256:' + createHash('sha256').update(
 export function hostKeyGuard(expected) {
   const listeners = new Set();
   let observed = null;
+  // Plugin-API 2: Termix ruft diese Funktionen über die Prozessgrenze auf (Rückgaben ohne Klasseninstanzen);
+  // die Prüfung vergleicht readyState mit OPEN und meldet sich mit once('close') an.
   const ws = {
     readyState: 1,
-    on: (event, fn) => event === 'message' && listeners.add(fn),
-    off: (event, fn) => listeners.delete(fn),
-    removeListener: (event, fn) => listeners.delete(fn),
+    OPEN: 1,
+    on: (event, fn) => void (event === 'message' && listeners.add(fn)),
+    once: () => undefined,
+    off: (event, fn) => void listeners.delete(fn),
+    removeListener: (event, fn) => void listeners.delete(fn),
     send(raw) {
       let message;
       try {
@@ -695,8 +704,12 @@ export function createHosting(ctx, binding, router) {
       throw failure(503, 'unreachable');
     }
   }
+  // Ein von Termix ausgegebener Host (Feld hostRef) wird beim Verbinden auf den gespeicherten Eintrag zurückgeführt; dabei
+  // übernimmt Termix nur Geheimnisse, nie einen anderen Benutzernamen. Eigene Varianten daher ohne hostRef
+  // (Plugin-API 2; den CMX-Schlüssel liefert resolveHost dank credentials:read mit).
+  const own = ({ hostRef, ...host }) => host;
   // alle Aufträge nach der Erstanmeldung: CMX-Schlüssel als cloudmeister
-  const asAdmin = (host) => ({ ...host, username: ADMIN_USER, overrideCredentialUsername: true });
+  const asAdmin = (host) => ({ ...own(host), username: ADMIN_USER, overrideCredentialUsername: true });
 
   router.post('/hosting/keys', ctx.rbac.require('execute'), (req, res) =>
     respond(
@@ -705,7 +718,7 @@ export function createHosting(ctx, binding, router) {
         const p = validateKeys(req.body);
         const host = await hostOf(p.host_id, config);
         // einmalige Anmeldung mit Kennwort: nur im Speicher dieses Aufrufs
-        const once = { ...host, username: p.username, authType: 'password', password: p.password, credentialId: null, key: null };
+        const once = { ...own(host), username: p.username, authType: 'password', password: p.password, credentialId: null, key: null, privateKey: null, keyPassword: null };
         try {
           const out = await exec(once, keysScript(p), p.fingerprint, 60_000);
           if (out.code !== 0 || !String(out.stdout).includes('CMX_KEYS_OK')) throw failure(422, 'keys_failed');

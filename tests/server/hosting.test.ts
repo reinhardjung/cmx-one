@@ -128,6 +128,11 @@ describe('Hosting-Server vorbereiten', () => {
     expect(keys).toContain(USER_KEY);
     expect(keys).toContain(PUB);
     expect(keysCmd).toContain('cloudmeister');
+    // Erstanmeldung mit dem eingegebenen Benutzer, danach alles als cloudmeister – auch der Aussperr-Test (Termix 26.12
+    // übernimmt bei ausgegebenen Hosts keinen anderen Benutzernamen, daher eigene Host-Variante im Plugin)
+    // (Kennwort-Aufrufe: Rückfrage, falscher Fingerabdruck, bestätigt)
+    expect(f.execUsers.slice(0, 3)).toEqual(['root', 'root', 'root']);
+    expect(new Set(f.execUsers.slice(3))).toEqual(new Set(['cloudmeister']));
     // Agenten-Werte nur als Datei
     expect(cmds.find((x) => x.includes('cmx-host-bootstrap.sh --name'))).toContain('monitor.env');
     // Kennwort genau einmal angemeldet (beim ersten Aufruf bricht die Host-Schlüssel-Rückfrage vor der Anmeldung ab), nie in DB oder Protokoll

@@ -98,9 +98,16 @@ process.stdin.on('end', async () => {
     }
     if (fs.lstatSync(parent).isSymbolicLink()) throw Error('Plugin-Datenpfad ist ein Link');
     const directory = path.join(parent, 'cmx-one');
+    // Ab Termix 26.12 (Plugin-API 2) läuft das Plugin als eigener Benutzer (uid 61000–61999): Termix übergibt ihm den
+    // Ordner (Gruppe = Termix, Modus 2770) und die Dateien darin. Vorher gehört alles Termix selbst (Modus 700).
+    const pluginUser = (uid) => uid >= 61000 && uid <= 61999;
+    const fileOwner = { uid: owner.uid, gid: owner.gid };
     if (fs.existsSync(directory)) {
       const stat = fs.lstatSync(directory);
-      if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== owner.uid || stat.mode & 0o077) throw Error('Plugin-Datenordner unerwartet');
+      const legacy = stat.uid === owner.uid && !(stat.mode & 0o077);
+      const sandboxed = pluginUser(stat.uid) && stat.gid === owner.gid && !(stat.mode & 0o007);
+      if (stat.isSymbolicLink() || !stat.isDirectory() || !(legacy || sandboxed)) throw Error('Plugin-Datenordner unerwartet');
+      if (sandboxed) Object.assign(fileOwner, { uid: stat.uid, gid: stat.gid });
     } else {
       fs.mkdirSync(directory, { mode: 0o700 });
       fs.chownSync(directory, owner.uid, owner.gid);
@@ -110,14 +117,16 @@ process.stdin.on('end', async () => {
     if (typeof binding.installation !== 'string' || !binding.installation || !/^https:\/\//.test(binding.dashboard || '')) throw Error('Plugin-Bindung ungültig');
     if (fs.existsSync(file)) {
       const stat = fs.lstatSync(file);
-      if (stat.isSymbolicLink() || stat.uid !== owner.uid || (stat.mode & 0o777) !== 0o600) throw Error('Plugin-Bindung unerwartet');
+      // von Termix übergeben: Eigentümer Plugin-Benutzer, Termix-Gruppe darf lesen/schreiben (660)
+      const mode = stat.mode & 0o777;
+      if (stat.isSymbolicLink() || !((stat.uid === owner.uid && mode === 0o600) || (pluginUser(stat.uid) && stat.uid === fileOwner.uid && (mode === 0o600 || mode === 0o660)))) throw Error('Plugin-Bindung unerwartet');
       const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (previous.user_id !== binding.user_id || previous.installation !== binding.installation) throw Error('Plugin-Bindung gehört zu einer anderen Installation');
     }
     const tmp = file + '.tmp';
     fs.rmSync(tmp, { force: true });
     fs.writeFileSync(tmp, JSON.stringify(binding) + '\n', { flag: 'wx', mode: 0o600 });
-    fs.chownSync(tmp, owner.uid, owner.gid);
+    fs.chownSync(tmp, fileOwner.uid, fileOwner.gid);
     fs.renameSync(tmp, file);
     phase = 'plugin';
     const reviewed = config.plugin_manifest;
@@ -134,7 +143,7 @@ process.stdin.on('end', async () => {
     phase = 'plugin_activation';
     if (plugins[0].state !== 'active') await api('/plugins/cmx-one/state', 'PATCH', { enabled: true });
     plugins = (await api('/plugins')).filter((p) => p.id === 'cmx-one');
-    if (plugins.length !== 1 || plugins[0].state !== 'active') throw Error('CMX-Plugin nicht aktiv');
+    if (plugins.length !== 1 || plugins[0].state !== 'active') throw Error('CMX-Plugin nicht aktiv: ' + String(plugins[0]?.lastError || plugins[0]?.state || 'fehlt').slice(0, 160));
     // Anmeldung über Pocket ID: Termix schaltet „sso“ nur bei der Erstinbetriebnahme mit OIDC ein – hier nachholen
     if (config.sso === true) {
       phase = 'sso';
