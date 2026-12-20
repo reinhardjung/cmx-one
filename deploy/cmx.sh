@@ -167,6 +167,15 @@ newsletter_no_pkce() {
   if [[ $rc == 0 ]]; then (umask 077; : > secrets/newsletter_pkce_off); echo "Newsletter: Anmeldung über Pocket ID ohne PKCE angeglichen."
   else echo "WARNUNG: Pocket-ID-Client cmx-newsletter nicht angeglichen (sudo services/setup.sh)." >&2; fi
 }
+# FleetDM: Lesezugang für CMX (Geräte pro Kunde, 20.12.2026) einmalig anlegen; neues Token → App neu starten
+fleet_reader() {
+  [[ " ${CMX_SERVICES:-} " == *" fleet "* && " ${CMX_SKIP_SERVICES:-} " != *" fleet "* && -f services/fleet/reader.sh ]] || return 0
+  [[ -s secrets/fleet_api_token ]] && return 0
+  local rc=0
+  bash services/fleet/reader.sh </dev/null || rc=$?
+  if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
+  elif [[ $rc != 0 ]]; then echo "WARNUNG: FleetDM-Lesezugang für CMX nicht angelegt (sudo bash services/fleet/reader.sh)." >&2; fi
+}
 hostsec_service() {
   release_mode || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
@@ -207,6 +216,8 @@ compose() {
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
     # Newsletter: Platzhalter für das Token des API-Benutzers (von services/newsletter/listmonk.py gefüllt)
     if [[ "$svc" == "newsletter" && ! -e secrets/listmonk_api_token && -d secrets ]]; then (umask 077; : > secrets/listmonk_api_token); fi
+    # FleetDM: Platzhalter für das Token des Lesebenutzers (von services/fleet/reader.sh gefüllt)
+    if [[ "$svc" == "fleet" && ! -e secrets/fleet_api_token && -d secrets ]]; then (umask 077; : > secrets/fleet_api_token); fi
   done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
@@ -379,6 +390,7 @@ case "${1:-}" in
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
+      fleet_reader || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
     else
@@ -532,6 +544,7 @@ case "${1:-}" in
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
+      fleet_reader || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
@@ -669,6 +682,7 @@ for n,s in json.load(sys.stdin)["services"].items():
       if [[ -s secrets/stalwart013_admin_password && ! -e secrets/stalwart_migrated ]]; then fail "Postfächer aus Stalwart 0.13 noch nicht übernommen"; hint "cd $PWD && sudo python3 services/mail/stalwart.py migrate"; fi
     fi
     [[ " ${CMX_SERVICES:-} " == *" newsletter "* ]] && chk "Newsletter (Listmonk, Token für CMX)" listmonk_api_token "cd $PWD && sudo bash services/newsletter/bootstrap.sh"
+    [[ " ${CMX_SERVICES:-} " == *" fleet "* ]] && chk "FleetDM (Geräte pro Kunde, Token für CMX)" fleet_api_token "cd $PWD && sudo bash services/fleet/reader.sh && sudo ./cmx.sh up"
     [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && sudo services/setup.sh"
     [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && sudo services/setup.sh"
     if [[ " ${CMX_SERVICES:-} " == *" meet "* ]]; then [[ -n "${CMX_MEET_URL:-}" ]] && pass "MiroTalk ($CMX_MEET_URL)" || { fail "MiroTalk-Adresse fehlt"; hint "cd $PWD && sudo services/setup.sh"; }; fi

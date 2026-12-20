@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { BACKEND, boot } from './helpers';
 
 /**
- * Kundenbericht pro Kontakt (20.12.2026, Regel 78): Symbol „Kundenbericht als PDF“ in der Aktionsleiste des Kontakts
+ * Kundenbericht pro Kontakt (20.12.2026, Regel 79): Symbol „Kundenbericht als PDF“ in der Aktionsleiste des Kontakts
  * (vor der vCard), nur für die Administration. Mit Backend entsteht das PDF und wird heruntergeladen.
  */
 const BERGWERK = '00000000-0003-4000-8000-000000000066';

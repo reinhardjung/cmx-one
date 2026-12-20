@@ -21,7 +21,7 @@ export const monitoringHooks: { fetch?: typeof fetch } = {};
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 
-async function get(url: string, init: RequestInit = {}): Promise<string> {
+export async function get(url: string, init: RequestInit = {}): Promise<string> {
   let res: Response;
   try {
     res = await (monitoringHooks.fetch ?? fetch)(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -34,7 +34,7 @@ async function get(url: string, init: RequestInit = {}): Promise<string> {
   if (text.length > MAX_BYTES) throw new SourceFailure('invalid_response');
   return text;
 }
-const json = (text: string): unknown => {
+export const json = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {
