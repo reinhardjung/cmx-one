@@ -689,7 +689,7 @@ export const uploadScript = (p) =>
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
 export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
-const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_MANAGER|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
   hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();

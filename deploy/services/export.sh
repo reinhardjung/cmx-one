@@ -48,7 +48,10 @@ export_all() {
   if has display; then paused screentinker vol_tar screentinker_data screentinker.tgz; n=$((n+1)); fi
   if has video; then vol_tar frigate_config frigate-config.tgz; n=$((n+1)); fi
   if has wazuh; then
-    vol_tar wazuh_etc wazuh-etc.tgz; vol_tar wazuh_api_configuration wazuh-api.tgz; n=$((n+1))
+    # Wazuh 5: Konfiguration und Schlüsselspeicher (etc), API-Benutzer (api) und Agenten-Register (queue: global.db
+    # gehört zu client.keys in etc – beide zusammen, sonst passen Agenten und Register nicht mehr zusammen)
+    # (wie bisher bei laufendem Manager: ein Anhalten dauert bei Wazuh 5 bis zu einer Minute)
+    vol_tar wazuh5_etc wazuh5-etc.tgz; vol_tar wazuh5_api_configuration wazuh5-api.tgz; vol_tar wazuh5_queue wazuh5-queue.tgz; n=$((n+1))
   fi
   if [[ "${CMX_TERMIX:-0}" == "1" ]]; then paused termix vol_tar termix_data termix.tgz; n=$((n+1)); fi
   # Zugänge und Zertifikate nur verschlüsselt für den Betreiber
@@ -75,7 +78,7 @@ restore_all() {
   for c in stalwart uptime-kuma beszel screentinker frigate wazuh-manager termix forgejo; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
   vol_in stalwart_store stalwart.tgz; vol_in stalwart_etc stalwart-etc.tgz; vol_in bulwark_data bulwark.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
   vol_in screentinker_data screentinker.tgz; vol_in frigate_config frigate-config.tgz
-  vol_in wazuh_etc wazuh-etc.tgz; vol_in wazuh_api_configuration wazuh-api.tgz; vol_in termix_data termix.tgz
+  vol_in wazuh5_etc wazuh5-etc.tgz; vol_in wazuh5_api_configuration wazuh5-api.tgz; vol_in wazuh5_queue wazuh5-queue.tgz; vol_in termix_data termix.tgz
   vol_in forgejo_data forgejo.tgz
   if [[ -f "$D/patchmon.dump" ]] && running patchmon-db; then
     docker exec -i "$P-patchmon-db-1" pg_restore -U patchmon -d patchmon --clean --if-exists --no-owner < "$D/patchmon.dump" && echo "  ✓ patchmon"

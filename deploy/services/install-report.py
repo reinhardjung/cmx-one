@@ -34,7 +34,7 @@ def notes(e):
         if not host or not pw:
             return
         out.append({'key': key, 'title': title, 'text': '\n'.join([f'https://{host}', *lines, f'Passwort: {pw}'])})
-    add('wazuh', 'Wazuh-Dashboard', e.get('CMX_WAZUH_HOST'), ['Benutzer: admin', 'Vorher Anmeldung über Pocket ID (Schranke).'], secret('wazuh/admin_password'))
+    add('wazuh', 'Wazuh-Dashboard', e.get('CMX_WAZUH_HOST'), ['Benutzer: admin', 'Vorher Anmeldung über Pocket ID (Schranke).'], secret('wazuh5/admin_password'))
     add('fleet', 'FleetDM', e.get('CMX_FLEET_HOST'), [f'Benutzer: {admin}'], secret('fleet_admin_password'))
     add('screentinker', 'ScreenTinker', e.get('CMX_DISPLAY_HOST'), [f'Benutzer: {admin}'], secret('screentinker_admin_password'))
     add('stalwart-admin', 'Stalwart (Mailserver-Verwaltung)', e.get('CMX_MAIL_HOST'), [f"Benutzer: {secret('stalwart_admin_user') or 'admin'}", 'Nur für die Verwaltung, vorher Anmeldung über Pocket ID (Schranke).'], secret('stalwart_admin_password'))

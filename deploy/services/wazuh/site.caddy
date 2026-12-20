@@ -18,7 +18,7 @@
 		# die Anmeldeseite des Dashboards wird übersprungen.
 		@login path /app/login
 		redir @login /app/wz-home 302
-		reverse_proxy https://wazuh.dashboard:5601 {
+		reverse_proxy https://wazuh.dashboard:443 {
 			header_up Authorization "Basic {$CMX_WAZUH_BASIC}"
 			transport http {
 				tls_insecure_skip_verify

@@ -117,8 +117,11 @@ export interface MonitoringConfig {
   beszel: { url: string; email: string; password: string } | null;
   /** Uptime Kuma: /metrics mit API-Schlüssel */
   uptimeKuma: { url: string; apiKey: string } | null;
-  /** Bereich Monitoring: Wazuh-Indexer (OpenSearch) nur lesend, Benutzer cmx-reader; ca = PEM der Wazuh-Stammzertifizierung */
-  wazuh?: { url: string; user: string; password: string; ca: string | null } | null;
+  /**
+   * Bereich Monitoring: Wazuh-Indexer (OpenSearch) nur lesend, Benutzer cmx-reader; ca = PEM der Wazuh-Stammzertifizierung.
+   * api: Wazuh-API (Wazuh 5, Agentenstatus), Benutzer cmx-reader mit der Rolle agents_readonly; gleiche CA.
+   */
+  wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null } | null;
 }
 
 /**
@@ -312,10 +315,17 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const wazuhPassword = secret(e, 'CMX_WAZUH_INDEXER_PASSWORD') ?? '';
   if (wazuhUrl && (!wazuhUser || !wazuhPassword)) throw new ConfigError('Für Wazuh sind CMX_WAZUH_INDEXER_USER und CMX_WAZUH_INDEXER_PASSWORD(_FILE) erforderlich.');
   const wazuhCaFile = (e.CMX_WAZUH_INDEXER_CA_FILE ?? '').trim();
+  const wazuhApiUrl = serviceOrigin(e.CMX_WAZUH_API_URL, env === 'production');
+  if (wazuhApiUrl === null) throw new ConfigError('CMX_WAZUH_API_URL muss ein https-Ursprung sein, z. B. https://wazuh.manager:55000.');
+  const wazuhApiUser = (e.CMX_WAZUH_API_USER ?? '').trim();
+  const wazuhApiPassword = secret(e, 'CMX_WAZUH_API_PASSWORD') ?? '';
+  if (wazuhApiUrl && (!wazuhApiUser || !wazuhApiPassword)) throw new ConfigError('Für die Wazuh-API sind CMX_WAZUH_API_USER und CMX_WAZUH_API_PASSWORD(_FILE) erforderlich.');
   const monitoring: MonitoringConfig = {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
-    wazuh: wazuhUrl ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null } : null,
+    wazuh: wazuhUrl
+      ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null }
+      : null,
   };
   // Phase 6: Frigate (Video)
   const frigateUrl = serviceOrigin(e.CMX_FRIGATE_URL, env === 'production');
@@ -400,7 +410,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     hostingMonitor: (
       [
         ['BESZEL_KEY', secret(e, 'CMX_HOSTING_BESZEL_KEY')],
-        ['WAZUH_MANAGER', e.CMX_HOSTING_WAZUH_MANAGER],
+        ['WAZUH_ENROLLMENT_TOKEN', secret(e, 'CMX_HOSTING_WAZUH_TOKEN')],
         ['PATCHMON_URL', e.CMX_HOSTING_PATCHMON_URL],
         ['PATCHMON_API_ID', e.CMX_HOSTING_PATCHMON_API_ID],
         ['PATCHMON_API_KEY', secret(e, 'CMX_HOSTING_PATCHMON_API_KEY')],

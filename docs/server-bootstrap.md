@@ -151,7 +151,7 @@ Einstellungen und Inhalte auf Live pflegen.
 1. **[Mac]** Plugin-Version 2.4.0 ausrollen (wie bisher `deploy/cmx.sh termix-setup` bzw. Plugin-Update in Termix).
 2. **[CMX]** Optional die Agenten-Werte in der `.env` von CMX setzen (nur diese Namen werden übertragen, als Datei
    mit Rechten 600, nach dem Lauf gelöscht):
-   `CMX_HOSTING_BESZEL_KEY(_FILE)`, `CMX_HOSTING_WAZUH_MANAGER`, `CMX_HOSTING_PATCHMON_URL`,
+   `CMX_HOSTING_BESZEL_KEY(_FILE)`, `CMX_HOSTING_WAZUH_TOKEN(_FILE)` (Anmeldetoken von Wazuh 5, setzt `services/setup.sh` selbst), `CMX_HOSTING_PATCHMON_URL`,
    `CMX_HOSTING_PATCHMON_API_ID`, `CMX_HOSTING_PATCHMON_API_KEY(_FILE)`.
 3. **[CMX]** Migration `0090_hosting_bootstrap.sql` läuft beim Start von CMX automatisch.
 

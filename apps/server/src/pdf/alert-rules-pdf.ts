@@ -2,7 +2,7 @@
  * PDF „Alarmregeln CMX One“ aus dem Regelkatalog (packages/contracts/src/alert-rules.ts). Der Inhalt hängt nur vom
  * Katalog ab; alertRulesHash() ändert sich genau dann, wenn sich die Regeln ändern (→ neue Version im Modul Dateien).
  */
-import { ALERT_PRINCIPLES, ALERT_RULES, ALERT_RULES_CHANGELOG, ALARM_SOURCES, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_CRITICAL_LEVEL, WAZUH_MIN_LEVEL, type AlertRule } from '@cmx/contracts';
+import { ALERT_PRINCIPLES, ALERT_RULES, ALERT_RULES_CHANGELOG, ALARM_SOURCES, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_DISCONNECTED_MINUTES, type AlertRule } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { PdfDoc, wrap, type Rgb } from './simple-pdf';
 
@@ -18,7 +18,7 @@ const PRIO: Record<string, string> = { urgent: 'dringend', high: 'hoch', normal:
 export const ALERT_RULES_FILE_NAME = 'Alarmregeln CMX One.pdf';
 
 export function alertRulesHash(): Buffer {
-  const input = { GENERATOR, ALERT_RULES, ALERT_PRINCIPLES, ALERT_RULES_CHANGELOG, WAZUH_MIN_LEVEL, WAZUH_CRITICAL_LEVEL, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS };
+  const input = { GENERATOR, ALERT_RULES, ALERT_PRINCIPLES, ALERT_RULES_CHANGELOG, WAZUH_DISCONNECTED_MINUTES, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS };
   return createHash('sha256').update(JSON.stringify(input), 'utf8').digest();
 }
 
@@ -132,7 +132,7 @@ export function buildAlertRulesPdf(now: Date, installation = ''): Buffer {
   para('Farbstreifen links: rot = dringend, orange = Warnung, grau = Hinweis.', { size: 7.5, color: MUTED });
 
   heading('Schwellen');
-  para(`Wazuh meldet ab Stufe ${WAZUH_MIN_LEVEL} an CMX; ab Stufe ${WAZUH_CRITICAL_LEVEL} gilt eine Meldung als dringend.`, { bullet: true });
+  para(`Wazuh 5: CMX holt Meldungen der Stufen „kritisch“ (dringend) und „hoch“ jede Minute ab; ein Server ohne Verbindung meldet sich nach ${WAZUH_DISCONNECTED_MINUTES} Minuten.`, { bullet: true });
   para(`PatchMon wird stündlich abgefragt: Sicherheitsupdates gelten nach ${PATCHMON_SECURITY_DAYS} Tagen als überfällig, ein Agent nach ${PATCHMON_STALE_HOURS} Stunden ohne Meldung als ausgefallen.`, { bullet: true });
   para('Empfänger von E-Mail und SMS: CMX One → Einstellungen → SMS und Alarmierung.', { bullet: true });
 

@@ -11,28 +11,28 @@ afterEach(async () => {
   await fake?.close();
   fake = null;
   wazuhHooks.search = undefined;
+  wazuhHooks.agents = undefined;
   resetMonitorCache();
   resetFooterCache();
   resetAlarmFailures();
 });
 
+// Wazuh 5: Meldungen („findings“) mit Stufen als Wort, Agenten aus der Wazuh-API
 const WAZUH_ALERTS = {
   hits: { total: { value: 412 }, hits: [] },
   aggregations: {
-    levels: { buckets: [{ key: 'niedrig', doc_count: 380 }, { key: 'mittel', doc_count: 27 }, { key: 'hoch', doc_count: 5 }, { key: 'kritisch', doc_count: 0 }] },
-    rules: { buckets: [{ key: '5712', doc_count: 5, d: { hits: { hits: [{ _source: { rule: { description: 'sshd: Brute-Force', level: 10 } } }] } } }] },
+    levels: { buckets: [{ key: 'low', doc_count: 380 }, { key: 'medium', doc_count: 27 }, { key: 'high', doc_count: 5 }] },
+    rules: { buckets: [{ key: '0b7c1f6e-5712-4c1e-9d0e-000000005712', doc_count: 5, d: { hits: { hits: [{ _source: { wazuh: { rule: { title: 'sshd: Brute-Force', level: 'high' } } } }] } } }] },
     agents: { buckets: [{ key: 'web1', doc_count: 300 }, { key: 'web2', doc_count: 112 }] },
   },
 };
-const WAZUH_LATEST = { hits: { hits: [{ _source: { timestamp: '2026-12-13T08:00:00.000Z', rule: { level: 10, description: 'sshd: Brute-Force', id: '5712' }, agent: { name: 'web1' } } }] } };
+const WAZUH_LATEST = { hits: { hits: [{ _source: { '@timestamp': '2026-12-13T08:00:00.000Z', wazuh: { rule: { level: 'high', title: 'sshd: Brute-Force', id: '0b7c1f6e' }, agent: { name: 'web1', id: '001' } } } }] } };
 const WAZUH_AGENTS = {
-  aggregations: {
-    agents: {
-      buckets: [
-        { key: 'web1', doc_count: 3, last: { hits: { hits: [{ _source: { status: 'active', ip: '10.0.0.1', os: { name: 'Ubuntu', version: '24.04' }, version: 'v4.14.1' } }] } } },
-        { key: 'web2', doc_count: 3, last: { hits: { hits: [{ _source: { status: 'disconnected', ip: '10.0.0.2' } }] } } },
-      ],
-    },
+  data: {
+    affected_items: [
+      { id: '001', name: 'web1', status: 'active', ip: '10.0.0.1', os: { name: 'Ubuntu', version: '24.04' }, version: 'Wazuh v5.0.0' },
+      { id: '002', name: 'web2', status: 'disconnected', ip: '10.0.0.2' },
+    ],
   },
 };
 
@@ -48,10 +48,10 @@ async function setup(withWazuh = true) {
   const calls: string[] = [];
   wazuhHooks.search = async (index, body) => {
     calls.push(index);
-    if (index === 'wazuh-monitoring-*') return WAZUH_AGENTS;
     if (index.startsWith('wazuh-states-vulnerabilities')) throw new Error('kein Index');
     return (body as { size?: number }).size ? WAZUH_LATEST : WAZUH_ALERTS;
   };
+  wazuhHooks.agents = async () => WAZUH_AGENTS;
   const c = new Client(s.url);
   await c.login();
   return { s, api: c.api(), calls };
@@ -73,7 +73,7 @@ describe('Monitoring-Übersicht', () => {
     expect(t.alarms).toMatchObject({ health: 'ok', headline: 'Keine offenen Vorfälle' });
     expect(t.fleet?.health).toBe('off');
     expect(o.health).toBe('critical');
-    expect(calls).toContain('wazuh-alerts-*');
+    expect(calls).toContain('wazuh-findings-v5-*');
   });
 
   it('Detailansicht: Tabellen der Quelle, sortiert nach Dringlichkeit; unbekannte Quelle → 404', async () => {
@@ -113,7 +113,7 @@ describe('Monitoring-Übersicht', () => {
   it('Alarme: offene Vorfälle erscheinen mit Ticket; Wazuh ohne Indexer zeigt nur die Vorfälle', async () => {
     const { s, api } = await setup(false);
     const { key } = await api.alarms.createKey('Wazuh', 'wazuh');
-    await fetch(`${s.url}/api/v1/monitoring/wazuh`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: '1', rule: { id: '5712', level: 12, description: 'Kritisch' }, agent: { name: 'web1' } }) });
+    await fetch(`${s.url}/api/v1/monitoring/wazuh`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ schema: 1, event_id: 'wazuh:1', incident_key: 'rule:abc:web1', resource: 'web1', summary: 'Kritisch (web1)', state: 'firing', severity: 'critical' }) });
     const a = await api.monitor.detail('alarms');
     expect(a.tile).toMatchObject({ health: 'critical', headline: '1 offene Vorfälle' });
     expect(a.tables[0]!.rows[0]!.cells.ticket).toMatch(/\S/);

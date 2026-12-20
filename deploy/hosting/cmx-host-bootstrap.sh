@@ -385,12 +385,23 @@ EOF
     chmod 600 "$CMX/monitor/compose.yaml"
     docker compose -f "$CMX/monitor/compose.yaml" -p cmx-monitor up -d --quiet-pull >/dev/null && notes+="Beszel ok; "
   else notes+="Beszel übersprungen; "; fi
-  if [ -n "${WAZUH_MANAGER:-}" ]; then
-    if ! dpkg -s wazuh-agent >/dev/null 2>&1; then
-      curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --dearmor -o /usr/share/keyrings/wazuh.gpg --yes
-      echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
+  # Wazuh 5 (20.12.2026): Anmeldung nur mit Token (CMX_HOSTING_WAZUH_TOKEN, von CMX erzeugt), Port 1517. Ein Agent 4.x
+  # wird entfernt und neu angemeldet: der neue Manager kennt die alten Agentenschlüssel nicht
+  if [ -n "${WAZUH_ENROLLMENT_TOKEN:-}" ]; then
+    if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ]; then
+      rm -f /usr/share/keyrings/wazuh.gpg
+      curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1
+      chmod 644 /usr/share/keyrings/wazuh.gpg
+      grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
+      echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
       apt-get update -qq
-      WAZUH_MANAGER="$WAZUH_MANAGER" WAZUH_AGENT_NAME="$NAME" apt-get install -y -qq wazuh-agent >/dev/null
+      if dpkg -s wazuh-agent >/dev/null 2>&1; then
+        apt-mark unhold wazuh-agent >/dev/null 2>&1 || true; systemctl stop wazuh-agent 2>/dev/null || true
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq wazuh-agent >/dev/null 2>&1 || true; rm -rf /var/ossec
+      fi
+      WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$NAME" DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null
+      apt-mark hold wazuh-agent >/dev/null 2>&1 || true
     fi
     systemctl enable --now wazuh-agent >/dev/null 2>&1 && notes+="Wazuh ok; "
   else notes+="Wazuh übersprungen; "; fi

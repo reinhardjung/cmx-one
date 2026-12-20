@@ -142,6 +142,13 @@ if has fleet; then
   [[ -s secrets/fleet-db.env ]] || (umask 077; FP="$(rnd 24)"; printf 'MYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\n' "$FP" "$(rnd 24)" > secrets/fleet-db.env
     printf 'FLEET_MYSQL_PASSWORD=%s\nFLEET_SERVER_PRIVATE_KEY=%s\n' "$FP" "$(rnd 32)" > secrets/fleet.env)
 fi
+# Wazuh 4 → 5 (20.12.2026): eine in System → Updates gewählte 4.x-Version passt nicht mehr zu Konfiguration und
+# Zertifikaten von Wazuh 5 – solche Einträge entfernen, dann gilt die Vorgabe aus services/wazuh/compose.yaml
+if grep -qE '^CMX_WAZUH_(MANAGER|INDEXER|DASHBOARD)_IMAGE=.*:4\.' .env; then
+  sed -i -E '/^CMX_WAZUH_(MANAGER|INDEXER|DASHBOARD)_IMAGE=.*:4\./d' .env
+  unset CMX_WAZUH_MANAGER_IMAGE CMX_WAZUH_INDEXER_IMAGE CMX_WAZUH_DASHBOARD_IMAGE
+  ok "Wazuh: Versionswahl 4.x aus .env entfernt (Umstieg auf Wazuh 5)"
+fi
 . ./.env
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
@@ -282,6 +289,19 @@ for sv in $SERVICES; do
   done
 done
 
+# ------------------------------------------------------------------ Wazuh 4 → 5 (20.12.2026): alte Daten entfernen
+# Wazuh 5 läuft mit eigenen Volumes (wazuh5_*) und liest die Daten von 4.x nicht. Sobald der neue Manager läuft, werden
+# die Volumes und Zugänge von 4.x entfernt (Entscheid: kein Weiterbetrieb der alten Daten). Der Agent des eigenen
+# Servers wird von services/wazuh/agent.sh auf 5.0 umgestellt; Agenten auf Hosting-Servern brauchen das neue Token.
+if has wazuh && [[ " $DOWN " != *" wazuh "* ]]; then
+  old="$(docker volume ls -q | grep -E '^cmx-one_wazuh_(api_configuration|etc|logs|queue|var_multigroups|integrations|active_response|agentless|wodles|filebeat_etc|filebeat_var|indexer_data|dashboard_config|dashboard_custom)$' || true)"
+  if [[ -n "$old" ]]; then
+    gone=0; for v in $old; do docker volume rm "$v" >/dev/null 2>&1 && gone=$((gone+1)); done
+    ok "Wazuh: Daten von Wazuh 4 entfernt ($gone Volumes)"
+  fi
+  [[ -d secrets/wazuh ]] && rm -rf secrets/wazuh && ok "Wazuh: Zugänge und Zertifikate von Wazuh 4 entfernt"
+fi
+
 # ------------------------------------------------------------------ Beszel: Lesebenutzer, Agent, eigener Server
 if has beszel; then
   BASE="$BASE" ADMIN_EMAIL="$ADMIN_EMAIL" HOSTNAME_FQDN="$HOSTNAME_FQDN" ORIGIN="${CMX_PUBLIC_ORIGIN}" bash services/beszel/setup.sh </dev/null \
@@ -302,14 +322,14 @@ if has newsletter; then bash services/newsletter/bootstrap.sh </dev/null || { ec
 
 # ------------------------------------------------------------------ Wazuh: Agent auf dem eigenen Server
 if has wazuh; then bash services/wazuh/agent.sh </dev/null || { echo "✗ Wazuh-Agent nicht eingerichtet"; FAILED+=" wazuh"; }; fi
-# Wazuh: neue Indexer-Benutzer (cmx-reader für den Bereich Monitoring) in die laufende Sicherheitskonfiguration übernehmen
-if has wazuh && [[ -e secrets/wazuh/reload_users ]]; then
-  C=/usr/share/wazuh-indexer/config/certs
-  if ./cmx.sh compose exec -T wazuh-indexer bash -c "JAVA_HOME=/usr/share/wazuh-indexer/jdk /usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh \
-      -f /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml -t internalusers -icl -nhnv \
-      -cacert $C/root-ca.pem -cert $C/admin.pem -key $C/admin-key.pem" </dev/null >/dev/null 2>&1; then
-    rm -f secrets/wazuh/reload_users; ok "Wazuh: Lesebenutzer cmx-reader für das Monitoring eingerichtet"
-  else echo "✗ Wazuh: Indexer-Benutzer nicht übernommen (wird beim nächsten Lauf wiederholt)"; fi
+# Wazuh: Lesezugänge für CMX (Indexer und API) und Anmeldetoken für Hosting-Server; der Indexer braucht nach dem
+# ersten Start etwas, bis seine Sicherheitskonfiguration steht – darum mit Wiederholung
+if has wazuh && [[ " $DOWN " != *" wazuh "* ]]; then
+  tok_before="$(cat secrets/wazuh5/hosting_enrollment_token 2>/dev/null)"
+  for i in 1 2 3 4 5 6 7 8 9 10; do out="$(bash services/wazuh/users.sh </dev/null 2>&1)" && break; sleep 20; done
+  printf '%s\n' "$out"; [[ "$out" == *"✗"* ]] && FAILED+=" wazuh"
+  # neues Hosting-Token: CMX liest es beim Start
+  [[ "$(cat secrets/wazuh5/hosting_enrollment_token 2>/dev/null)" != "$tok_before" ]] && ./cmx.sh compose up -d --force-recreate app >/dev/null 2>&1
 fi
 
 # ------------------------------------------------------------------ ScreenTinker: erstes Konto sofort belegen, Token für CMX
@@ -486,6 +506,28 @@ WantedBy=timers.target
 UNIT
   systemctl daemon-reload; systemctl enable --now cmx-patchmon-alarms.timer >/dev/null 2>&1
   ok "Alarmregeln/Monitoring: PatchMon-Abfrage alle 15 Minuten (cmx-patchmon-alarms.timer)"
+fi
+if has wazuh; then
+  # Wazuh 5 hat keine Integrationen mehr: CMX holt die Meldungen jede Minute selbst ab (Alarmregeln W1–W5)
+  cat > /etc/systemd/system/cmx-wazuh-alarms.service <<UNIT
+[Unit]
+Description=CMX One: Wazuh-Meldungen an den Alarm-Eingang (Alarmregeln W1-W5)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=$PWD/services/wazuh/alarms.sh
+UNIT
+  cat > /etc/systemd/system/cmx-wazuh-alarms.timer <<UNIT
+[Unit]
+Description=CMX One: Wazuh-Alarme jede Minute
+[Timer]
+OnCalendar=*:*:30
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload; systemctl enable --now cmx-wazuh-alarms.timer >/dev/null 2>&1
+  ok "Alarmregeln: Wazuh-Abfrage jede Minute (cmx-wazuh-alarms.timer)"
 fi
 
 # ------------------------------------------------------------------ Forgejo (Modul „Websites“): Tokens, Vorlage, Runner

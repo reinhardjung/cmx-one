@@ -127,22 +127,23 @@ describe('8.5 Alarmierung', () => {
     await expect(ro.api().alarms.settings()).rejects.toMatchObject({ code: 'forbidden' });
   });
 
-  it('Alarmregeln: Wazuh je Regel und Server ein Ticket, Stufe 10 nur E-Mail, Stufe 12 E-Mail und SMS; PatchMon ohne Benachrichtigung', async () => {
+  it('Alarmregeln: Wazuh je Regel und Server ein Ticket, „hoch“ nur E-Mail, „kritisch“ E-Mail und SMS; PatchMon ohne Benachrichtigung', async () => {
     const { api, mails, sms, s } = await setup();
     const { key: wKey } = await api.alarms.createKey('Wazuh', 'wazuh');
     const { key: pKey } = await api.alarms.createKey('PatchMon', 'patchmon');
     const post = (source: string, k: string, body: unknown) => fetch(`${s.url}/api/v1/monitoring/${source}`, { method: 'POST', headers: { Authorization: `Bearer ${k}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-    const alert = (id: string, level: number, agent = 'web1', ruleId = '5712') => ({ id, rule: { id: ruleId, level, description: 'sshd: Brute-Force-Versuch' }, agent: { name: agent }, full_log: `Versuch ${id}` });
-    const a = await post('wazuh', wKey, alert('1', 10));
-    const b = await post('wazuh', wKey, alert('2', 10));
-    const c = await post('wazuh', wKey, alert('3', 10, 'web2'));
+    // so meldet deploy/services/wazuh/alarms.py (Wazuh 5) – kanonische Ereignisse
+    const alert = (id: string, severity: string, agent = 'web1', ruleId = 'a1b2') => ({ schema: 1, event_id: `wazuh:${id}`, incident_key: `rule:${ruleId}:${agent}`, resource: agent, summary: `sshd: Brute-Force-Versuch (${agent})`, message: `Versuch ${id}`, state: 'firing', severity });
+    const a = await post('wazuh', wKey, alert('1', 'warning'));
+    const b = await post('wazuh', wKey, alert('2', 'warning'));
+    const c = await post('wazuh', wKey, alert('3', 'warning', 'web2'));
     expect(a.ticket_id).toBe(b.ticket_id);
     expect(c.ticket_id).not.toBe(a.ticket_id);
     expect(await api.tickets.get(a.ticket_id)).toMatchObject({ subject: '[System] sshd: Brute-Force-Versuch (web1)', priority: 'high' });
     await flushAlarmDeliveries();
     expect(mails).toHaveLength(2);
     expect(sms.sent).toHaveLength(0);
-    const d = await post('wazuh', wKey, alert('4', 12, 'web1', '40112'));
+    const d = await post('wazuh', wKey, alert('4', 'critical', 'web1', 'c3d4'));
     await flushAlarmDeliveries();
     expect(await api.tickets.get(d.ticket_id)).toMatchObject({ priority: 'urgent' });
     expect(mails).toHaveLength(3);

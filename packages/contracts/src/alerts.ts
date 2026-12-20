@@ -5,7 +5,7 @@
  */
 import type { Id, IsoDateTime } from './common';
 
-import { defaultChannels, WAZUH_CMX_RULES, WAZUH_CRITICAL_LEVEL, WAZUH_MIN_LEVEL, type AlarmChannel, type TicketPriority } from './alert-rules';
+import { defaultChannels, type AlarmChannel, type TicketPriority } from './alert-rules';
 
 export type AlarmSource = 'system' | 'uptime-kuma' | 'beszel' | 'wazuh' | 'crowdsec' | 'kopia' | 'cmx-guard' | 'patchmon';
 export const ALARM_SOURCES: Record<AlarmSource, string> = {
@@ -148,35 +148,6 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
   if (source === 'beszel' && typeof o.title === 'string') {
     const title = str(o.title, 200);
     return { eventId: `beszel:${stableKey(`${title}|${str(o.message, 5000)}|${now}`)}`, incidentKey: `beszel:${stableKey(title)}`, resource: title, summary: title, message: str(o.message, 5000), state: 'firing', occurredAt: now, sequence: 0, severity: 'warning', priority: 'high', channels: defaultChannels('warning') };
-  }
-  if (source === 'wazuh' && o.id !== undefined && o.rule && typeof o.rule === 'object') {
-    // Alarmregeln W1-W5 (alert-rules.ts): ein Vorfall je Regel und Server, Schwachstellen je Server und Tag,
-    // Agent getrennt je Server – sonst würde jede einzelne Meldung (z. B. bei Brute-Force) ein eigenes Ticket öffnen
-    const rule = o.rule as Record<string, unknown>;
-    const agent = (o.agent && typeof o.agent === 'object' ? o.agent : {}) as Record<string, unknown>;
-    const level = num(rule.level) ?? 0;
-    const ruleId = str(rule.id, 20) || '0';
-    const agentName = str(agent.name, 150) || 'unbekannt';
-    const groups = Array.isArray(rule.groups) ? rule.groups.map(String) : [];
-    const id = String(o.id).slice(0, 100);
-    const sev: AlarmSeverity = level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'info';
-    const day = new Date(now * 1000).toISOString().slice(0, 10);
-    const vuln = groups.includes('vulnerability-detector');
-    const incidentKey = vuln ? `vuln:${agentName}:${day}` : ruleId === String(WAZUH_CMX_RULES.agentDisconnected) ? `agent:${agentName}` : `rule:${ruleId}:${agentName}`;
-    const description = str(rule.description, 180) || 'Wazuh-Alarm';
-    return {
-      eventId: `wazuh:${id}`,
-      incidentKey,
-      resource: agentName,
-      summary: vuln ? `Schwachstellen auf ${agentName}` : `${description} (${agentName})`.slice(0, 200),
-      message: [vuln ? description : '', str(o.full_log, 4500), `Wazuh-Regel ${ruleId}, Stufe ${level}`].filter(Boolean).join('\n\n'),
-      state: 'firing',
-      occurredAt: now,
-      sequence: 0,
-      severity: sev,
-      priority: alarmPriority(sev),
-      channels: defaultChannels(sev),
-    };
   }
   if (source === 'crowdsec' && (o.uuid !== undefined || o.id !== undefined)) {
     const id = String(o.uuid ?? o.id).slice(0, 100);

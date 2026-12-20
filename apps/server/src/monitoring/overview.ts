@@ -15,8 +15,6 @@ import {
   MONITOR_SOURCES,
   PATCHMON_SECURITY_DAYS,
   PATCHMON_STALE_HOURS,
-  WAZUH_CRITICAL_LEVEL,
-  WAZUH_MIN_LEVEL,
   worstMonitorHealth,
   type ExternalServiceStatus,
   type IntegrationServiceKey,
@@ -210,23 +208,23 @@ async function beszel(cfg: Cfg): Promise<Built> {
   };
 }
 
-/* ------------------------------------------------------------------------------- Wazuh (Indexer) */
+/* ------------------------------------------------------------------------------- Wazuh 5 (Indexer, API) */
 const MAX_BYTES = 5 * 1024 * 1024;
-/** Testersatz für den Indexer */
-export const wazuhHooks: { search?: (index: string, body: unknown) => Promise<unknown> } = {};
-function search(c: NonNullable<ServerConfig['monitoring']['wazuh']>, index: string, body: unknown): Promise<unknown> {
-  if (wazuhHooks.search) return wazuhHooks.search(index, body);
+/** Testersatz für den Indexer und die Wazuh-API (Agentenliste) */
+export const wazuhHooks: { search?: (index: string, body: unknown) => Promise<unknown>; agents?: () => Promise<unknown> } = {};
+type WazuhCfg = NonNullable<ServerConfig['monitoring']['wazuh']>;
+
+/** Ein HTTPS-Aufruf an Indexer oder API: Zeit- und Grössengrenze, CA der Installation, feste Fehlercodes */
+function wazuhCall(c: WazuhCfg, url: URL, method: string, auth: { basic?: string; bearer?: string }, body?: string): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const u = new URL(`/${index}/_search?ignore_unavailable=true`, c.url);
-    const data = JSON.stringify(body);
     const opts = {
-      method: 'POST',
-      auth: `${c.user}:${c.password}`,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
+      method,
+      ...(auth.basic ? { auth: auth.basic } : {}),
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}), ...(auth.bearer ? { Authorization: `Bearer ${auth.bearer}` } : {}) },
       timeout: 10_000,
-      ...(u.protocol === 'https:' && c.ca ? { ca: c.ca } : {}),
+      ...(url.protocol === 'https:' && c.ca ? { ca: c.ca } : {}),
     };
-    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(u, opts, (res) => {
+    const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, opts, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on('data', (b: Buffer) => {
@@ -238,17 +236,38 @@ function search(c: NonNullable<ServerConfig['monitoring']['wazuh']>, index: stri
         const st = res.statusCode ?? 0;
         if (st === 401 || st === 403) return reject(new SourceFailure('denied'));
         if (st < 200 || st >= 300) return reject(new SourceFailure('http_error'));
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        } catch {
-          reject(new SourceFailure('invalid_response'));
-        }
+        resolve({ status: st, text: Buffer.concat(chunks).toString('utf8') });
       });
     });
     req.on('timeout', () => req.destroy(new SourceFailure('timeout')));
     req.on('error', (e) => reject(e instanceof SourceFailure ? e : new SourceFailure('unreachable')));
-    req.end(data);
+    req.end(body);
   });
+}
+
+async function search(c: WazuhCfg, index: string, body: unknown): Promise<unknown> {
+  if (wazuhHooks.search) return wazuhHooks.search(index, body);
+  const r = await wazuhCall(c, new URL(`/${index}/_search?ignore_unavailable=true&allow_no_indices=true`, c.url), 'POST', { basic: `${c.user}:${c.password}` }, JSON.stringify(body));
+  try {
+    return JSON.parse(r.text);
+  } catch {
+    throw new SourceFailure('invalid_response');
+  }
+}
+
+/** Agenten aus der Wazuh-API (Wazuh 5 schreibt keinen Agentenstatus mehr in den Indexer); null = API nicht angebunden */
+async function wazuhAgents(c: WazuhCfg): Promise<unknown> {
+  if (wazuhHooks.agents) return wazuhHooks.agents();
+  if (!c.api) return null;
+  const login = await wazuhCall(c, new URL('/security/user/authenticate?raw=true', c.api.url), 'POST', { basic: `${c.api.user}:${c.api.password}` });
+  const token = login.text.trim();
+  if (!/^[A-Za-z0-9._-]{20,4000}$/.test(token)) throw new SourceFailure('invalid_response');
+  const r = await wazuhCall(c, new URL('/agents?select=id,name,status,ip,os.name,os.version,version,lastKeepAlive&limit=500', c.api.url), 'GET', { bearer: token });
+  try {
+    return JSON.parse(r.text);
+  } catch {
+    throw new SourceFailure('invalid_response');
+  }
 }
 type Bucket = { key: string | number; doc_count: number; [k: string]: unknown };
 const buckets = (r: unknown, path: string): Bucket[] => {
@@ -308,68 +327,78 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
       tables: [incidentTable('Offene Vorfälle aus Wazuh', open)],
     };
   }
-  const range = { range: { timestamp: { gte: 'now-24h' } } };
+  // Wazuh 5: Meldungen = „findings“ der Erkennungsregeln (Stufen informational, low, medium, high, critical)
+  const range = { range: { '@timestamp': { gte: 'now-24h' } } };
+  const FIND = 'wazuh-findings-v5-*';
   let alerts: unknown;
   let latest: unknown;
   try {
     [alerts, latest] = await Promise.all([
-      search(c, 'wazuh-alerts-*', {
+      search(c, FIND, {
         size: 0,
         track_total_hits: true,
         query: range,
         aggs: {
-          levels: { range: { field: 'rule.level', ranges: [{ key: 'niedrig', to: 7 }, { key: 'mittel', from: 7, to: WAZUH_MIN_LEVEL }, { key: 'hoch', from: WAZUH_MIN_LEVEL, to: WAZUH_CRITICAL_LEVEL }, { key: 'kritisch', from: WAZUH_CRITICAL_LEVEL }] } },
-          rules: { terms: { field: 'rule.id', size: 10 }, aggs: { d: { top_hits: { size: 1, _source: ['rule.description', 'rule.level'] } } } },
-          agents: { terms: { field: 'agent.name', size: 50 }, aggs: { max: { max: { field: 'rule.level' } } } },
+          levels: { terms: { field: 'wazuh.rule.level', size: 10 } },
+          rules: { terms: { field: 'wazuh.rule.id', size: 10 }, aggs: { d: { top_hits: { size: 1, _source: ['wazuh.rule.title', 'wazuh.rule.level'] } } } },
+          agents: { terms: { field: 'wazuh.agent.name', size: 50 } },
         },
       }),
-      search(c, 'wazuh-alerts-*', { size: 15, sort: [{ timestamp: 'desc' }], query: { bool: { filter: [range, { range: { 'rule.level': { gte: WAZUH_MIN_LEVEL } } }] } }, _source: ['timestamp', 'rule.level', 'rule.description', 'rule.id', 'agent.name', 'agent.id'] }),
+      search(c, FIND, { size: 15, sort: [{ '@timestamp': 'desc' }], query: { bool: { filter: [range, { terms: { 'wazuh.rule.level': ['critical', 'high'] } }] } }, _source: ['@timestamp', 'wazuh.rule.level', 'wazuh.rule.title', 'wazuh.rule.id', 'wazuh.agent.name', 'wazuh.agent.id'] }),
     ]);
   } catch (e) {
     const b = failed(t, e);
     return { ...b, facts: [openFacts], tables: [incidentTable('Offene Vorfälle aus Wazuh', open)] };
   }
-  // Schwachstellen (Wazuh 4.8+) und Agentenstatus sind optional – fehlende Indizes ergeben leere Tabellen
-  const [vulns, mon] = await Promise.all([
-    search(c, 'wazuh-states-vulnerabilities-*', { size: 0, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } }, agents: { terms: { field: 'agent.name', size: 30 }, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } } } } } }).catch(() => null),
-    search(c, 'wazuh-monitoring-*', { size: 0, query: { range: { timestamp: { gte: 'now-2h' } } }, aggs: { agents: { terms: { field: 'name', size: 200 }, aggs: { last: { top_hits: { size: 1, sort: [{ timestamp: 'desc' }], _source: ['id', 'status', 'ip', 'os.name', 'os.version', 'version', 'lastKeepAlive'] } } } } } }).catch(() => null),
+  // Schwachstellen und Agentenstatus (Wazuh-API) sind optional – fehlende Quellen ergeben leere Tabellen
+  const [vulns, agentList] = await Promise.all([
+    search(c, 'wazuh-states-vulnerabilities-*', { size: 0, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } }, agents: { terms: { field: 'wazuh.agent.name', size: 30 }, aggs: { sev: { terms: { field: 'vulnerability.severity', size: 10 } } } } } }).catch(() => null),
+    wazuhAgents(c).catch(() => null),
   ]);
-  const lv = Object.fromEntries(buckets(alerts, 'levels').map((b) => [String(b.key), b.doc_count])) as Record<string, number>;
+  const lv = Object.fromEntries(buckets(alerts, 'levels').map((b) => [String(b.key).toLowerCase(), b.doc_count])) as Record<string, number>;
   const total = Number(pick(alerts, 'hits.total.value') ?? 0);
-  const crit = lv.kritisch ?? 0;
-  const high = lv.hoch ?? 0;
+  const crit = lv.critical ?? 0;
+  const high = lv.high ?? 0;
   const vsev = Object.fromEntries(buckets(vulns, 'sev').map((b) => [String(b.key).toLowerCase(), b.doc_count])) as Record<string, number>;
-  const agentRows = buckets(mon, 'agents').map((b) => {
-    const src = hits((b as { last?: unknown }).last ?? null)[0] ?? (pick(b, 'last.hits.hits.0._source') as Record<string, unknown>) ?? {};
-    return { name: String(b.key), id: str(src.id, 10), status: str(src.status, 40), ip: str(src.ip, 60), os: [str(pick(src, 'os.name'), 60), str(pick(src, 'os.version'), 40)].filter(Boolean).join(' '), version: str(src.version, 40), last: str(src.lastKeepAlive, 40) };
-  });
+  const items = pick(agentList, 'data.affected_items');
+  const agentRows = (Array.isArray(items) ? (items as Record<string, unknown>[]) : []).map((a) => ({
+    name: str(a.name, 150),
+    id: str(a.id, 10),
+    status: str(a.status, 40),
+    ip: str(a.ip, 60),
+    os: [str(pick(a, 'os.name'), 60), str(pick(a, 'os.version'), 40)].filter(Boolean).join(' '),
+    version: str(a.version, 40),
+    last: str(a.lastKeepAlive, 40),
+  })).filter((a) => a.name);
   const activeAgents = agentRows.filter((a) => a.status === 'active').length;
-  const disconnected = agentRows.filter((a) => a.status && a.status !== 'active' && a.status !== 'never_connected').length;
+  const disconnected = agentRows.filter((a) => a.status && a.status !== 'active' && a.status !== 'never_connected' && a.status !== 'pending').length;
   const health = worstMonitorHealth([crit || open.some((i) => i.severity === 'critical') ? 'critical' : 'ok', high || open.length || disconnected ? 'warning' : 'ok', (vsev.critical ?? 0) > 0 ? 'warning' : 'ok']);
   const facts: MonitorFact[] = [
-    { label: `Kritisch (≥ ${WAZUH_CRITICAL_LEVEL})`, value: String(crit), health: crit ? 'critical' : 'ok' },
-    { label: `Hoch (${WAZUH_MIN_LEVEL}–${WAZUH_CRITICAL_LEVEL - 1})`, value: String(high), health: high ? 'warning' : 'ok' },
+    { label: 'Kritisch', value: String(crit), health: crit ? 'critical' : 'ok' },
+    { label: 'Hoch', value: String(high), health: high ? 'warning' : 'ok' },
     agentRows.length ? { label: 'Agents aktiv', value: `${activeAgents} / ${agentRows.length}`, health: disconnected ? 'warning' : 'ok' } : openFacts,
   ];
-  // Sprungziele im Wazuh-Dashboard (neuer Tab): Regel, Agent, Schwachstellen des Agents (15.12.2026)
+  // Sprungziele im Wazuh-Dashboard (neuer Tab): Agent, Schwachstellen des Agents (15.12.2026). Regeln haben in Wazuh 5
+  // eine UUID statt einer Nummer; dafür gibt es keinen festen Einsprung mehr.
   const wz = t.externalUrl?.replace(/\/$/, '') ?? null;
   const agentIdOf = (name: string) => agentRows.find((a) => a.name === name)?.id || '';
-  const ruleLink = (id: string) => (wz && /^\d{1,7}$/.test(id) ? { id: `${wz}/app/rules#/manager/?tab=rules&redirectRule=${id}` } : undefined);
   const agentLink = (id: string) => (wz && /^\d{1,6}$/.test(id) ? `${wz}/app/endpoints-summary#/agents?tab=welcome&agent=${id}` : null);
   const vulnLink = (id: string) => (wz && /^\d{1,6}$/.test(id) ? `${wz}/app/vulnerability-detection#/overview/?tab=vuls&tabView=inventory&agentId=${id}` : null);
+  const LEVEL: Record<string, string> = { critical: 'Kritisch', high: 'Hoch', medium: 'Mittel', low: 'Niedrig', informational: 'Info' };
+  const levelHealth = (l: string): MonitorHealth => (l === 'critical' ? 'critical' : l === 'high' ? 'warning' : 'ok');
   const ruleRows: MonitorRow[] = buckets(alerts, 'rules').map((b) => {
-    const s = (pick(b, 'd.hits.hits.0._source') ?? {}) as Record<string, unknown>;
-    const level = Number(pick(s, 'rule.level') ?? 0);
-    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : level >= WAZUH_MIN_LEVEL ? 'warning' : 'ok', cells: { id: String(b.key), description: str(pick(s, 'rule.description'), 200) || '—', level, count: b.doc_count }, links: ruleLink(String(b.key)) };
+    const src = (pick(b, 'd.hits.hits.0._source') ?? {}) as Record<string, unknown>;
+    const level = str(pick(src, 'wazuh.rule.level'), 20).toLowerCase();
+    return { health: levelHealth(level), cells: { description: str(pick(src, 'wazuh.rule.title'), 200) || '—', level: LEVEL[level] ?? (level || '—'), count: b.doc_count } };
   });
   const latestRows: MonitorRow[] = hits(latest).map((h) => {
-    const level = Number(pick(h, 'rule.level') ?? 0);
-    return { health: level >= WAZUH_CRITICAL_LEVEL ? 'critical' : 'warning', cells: { at: fmtDate(str(h.timestamp, 40) || null), agent: str(pick(h, 'agent.name'), 120) || '—', level, description: str(pick(h, 'rule.description'), 200) || '—' },
-      links: (() => {
-        const a = agentLink(str(pick(h, 'agent.id'), 10) || agentIdOf(str(pick(h, 'agent.name'), 120)));
-        const r = ruleLink(str(pick(h, 'rule.id'), 10))?.id;
-        return { ...(a ? { agent: a } : {}), ...(r ? { description: r } : {}) };
-      })() };
+    const level = str(pick(h, 'wazuh.rule.level'), 20).toLowerCase();
+    const a = agentLink(str(pick(h, 'wazuh.agent.id'), 10) || agentIdOf(str(pick(h, 'wazuh.agent.name'), 120)));
+    return {
+      health: levelHealth(level) === 'ok' ? 'warning' : levelHealth(level),
+      cells: { at: fmtDate(str(h['@timestamp'], 40) || null), agent: str(pick(h, 'wazuh.agent.name'), 120) || '—', level: LEVEL[level] ?? (level || '—'), description: str(pick(h, 'wazuh.rule.title'), 200) || '—' },
+      links: a ? { agent: a } : undefined,
+    };
   });
   const tables: MonitorTable[] = [
     {
@@ -377,20 +406,19 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
       columns: [
         { key: 'at', label: 'Zeit' },
         { key: 'agent', label: 'Agent' },
-        { key: 'level', label: 'Stufe', align: 'right' },
+        { key: 'level', label: 'Stufe' },
         { key: 'description', label: 'Meldung' },
       ],
       rows: latestRows,
-      empty: `Keine Meldungen ab Stufe ${WAZUH_MIN_LEVEL} in den letzten 24 Stunden.`,
+      empty: 'Keine Meldungen der Stufen hoch oder kritisch in den letzten 24 Stunden.',
     },
     // kompakt neben „Schwachstellen hoch“, damit „Häufigste Regeln“ neben „Neueste wichtige Meldungen“ steht (17.12.2026)
     { ...incidentTable('Offene Vorfälle (Alarmregeln W1–W6)', open), besideFacts: true },
     {
       title: 'Häufigste Regeln (24 h)',
       columns: [
-        { key: 'id', label: 'Regel' },
-        { key: 'description', label: 'Beschreibung' },
-        { key: 'level', label: 'Stufe', align: 'right' },
+        { key: 'description', label: 'Regel' },
+        { key: 'level', label: 'Stufe' },
         { key: 'count', label: 'Anzahl', align: 'right' },
       ],
       rows: ruleRows,
@@ -406,10 +434,11 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
         { key: 'version', label: 'Version' },
         { key: 'alerts', label: 'Meldungen 24 h', align: 'right' },
       ],
-      rows: (agentRows.length ? agentRows : buckets(alerts, 'agents').map((b) => ({ name: String(b.key), status: '', ip: '', os: '', version: '', last: '' }))).map((a) => {
+      rows: (agentRows.length ? agentRows : buckets(alerts, 'agents').map((b) => ({ name: String(b.key), id: '', status: '', ip: '', os: '', version: '', last: '' }))).map((a) => {
         const count = buckets(alerts, 'agents').find((b) => String(b.key) === a.name)?.doc_count ?? 0;
-        const status = a.status === 'active' ? 'Aktiv' : a.status === 'disconnected' ? 'Getrennt' : a.status === 'never_connected' ? 'Nie verbunden' : a.status || '—';
-        return { health: a.status && a.status !== 'active' ? 'warning' : 'ok', cells: { name: a.name, status, ip: a.ip || '—', os: a.os || '—', version: a.version || '—', alerts: count }, links: (() => { const l = agentLink((a as { id?: string }).id || ''); return l ? { name: l } : undefined; })() };
+        const status = a.status === 'active' ? 'Aktiv' : a.status === 'disconnected' ? 'Getrennt' : a.status === 'never_connected' ? 'Nie verbunden' : a.status === 'pending' ? 'Wartet' : a.status || '—';
+        const l = agentLink(a.id);
+        return { health: a.status && a.status !== 'active' ? 'warning' : 'ok', cells: { name: a.name, status, ip: a.ip || '—', os: a.os || '—', version: a.version || '—', alerts: count }, links: l ? { name: l } : undefined };
       }),
       empty: 'Keine Agents gemeldet.',
     },
@@ -425,8 +454,8 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
         { key: 'low', label: 'Niedrig', align: 'right' },
       ],
       rows: buckets(vulns, 'agents').map((b) => {
-        const s = Object.fromEntries(buckets({ aggregations: { sev: (b as { sev?: unknown }).sev } }, 'sev').map((x) => [String(x.key).toLowerCase(), x.doc_count])) as Record<string, number>;
-        return { health: s.critical ? 'critical' : s.high ? 'warning' : 'ok', cells: { agent: String(b.key), critical: s.critical ?? 0, high: s.high ?? 0, medium: s.medium ?? 0, low: s.low ?? 0 }, links: (() => { const l = vulnLink(agentIdOf(String(b.key))); return l ? { agent: l } : undefined; })() };
+        const sv = Object.fromEntries(buckets({ aggregations: { sev: (b as { sev?: unknown }).sev } }, 'sev').map((x) => [String(x.key).toLowerCase(), x.doc_count])) as Record<string, number>;
+        return { health: sv.critical ? 'critical' : sv.high ? 'warning' : 'ok', cells: { agent: String(b.key), critical: sv.critical ?? 0, high: sv.high ?? 0, medium: sv.medium ?? 0, low: sv.low ?? 0 }, links: (() => { const l = vulnLink(agentIdOf(String(b.key))); return l ? { agent: l } : undefined; })() };
       }),
       empty: 'Keine Schwachstellen gemeldet.',
     });
@@ -436,7 +465,7 @@ async function wazuh(db: Db, cfg: Cfg): Promise<Built> {
     facts: [
       { label: 'Meldungen 24 h', value: String(total) },
       ...facts.slice(0, 2),
-      { label: `Mittel (7–${WAZUH_MIN_LEVEL - 1})`, value: String(lv.mittel ?? 0) },
+      { label: 'Mittel', value: String(lv.medium ?? 0) },
       openFacts,
       ...(agentRows.length ? [facts[2]!] : []),
       ...(vulns ? [{ label: 'Schwachstellen kritisch', value: String(vsev.critical ?? 0), health: (vsev.critical ?? 0) ? ('warning' as const) : ('ok' as const) }, { label: 'Schwachstellen hoch', value: String(vsev.high ?? 0) }] : []),

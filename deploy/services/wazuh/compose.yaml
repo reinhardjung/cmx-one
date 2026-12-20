@@ -1,9 +1,11 @@
-# Wazuh 4.14 (Manager, Indexer, Dashboard) nach dem offiziellen single-node-Stack.
-# Öffentlich sind nur 1514/1515 (Agenten); Dashboard über secure.<Domain> hinter der Schranke (Gruppe cmx_admin).
-# Passwörter, Zertifikate und erzeugte Konfiguration liegen unter secrets/wazuh/ (services/wazuh/bootstrap.sh).
+# Wazuh 5 (Manager, Indexer, Dashboard) nach dem offiziellen single-node-Stack (wazuh-docker v5.0.0), seit 20.12.2026.
+# Öffentlich sind nur 1517 (Agenten 5.x: Verbindung und Anmeldung mit Token) und 1514 (Agenten 4.x bis zu ihrem Update);
+# Dashboard über secure.<Domain> hinter der Schranke (Gruppe cmx_admin). Zertifikate, Zugänge und Konfiguration
+# liegen unter secrets/wazuh5/ (services/wazuh/prepare.sh). Die Volumes heissen wazuh5_*: Wazuh 5 liest die
+# Daten von 4.x nicht (andere Pfade und Formate); services/setup.sh entfernt die alten Volumes nach dem Umstieg.
 services:
   wazuh-manager:
-    image: ${CMX_WAZUH_MANAGER_IMAGE:-wazuh/wazuh-manager:4.14.11}
+    image: ${CMX_WAZUH_MANAGER_IMAGE:-wazuh/wazuh-manager:5.0.0}
     hostname: wazuh.manager
     restart: unless-stopped
     ulimits:
@@ -11,79 +13,81 @@ services:
       nofile: { soft: 655360, hard: 655360 }
     ports:
       - "1514:1514"
-      - "1515:1515"
-    env_file: secrets/wazuh/manager.env
+      - "1517:1517"
+    secrets:
+      - { source: wazuh_manager_credentials, target: wazuh-credentials }
     environment:
-      INDEXER_URL: https://wazuh.indexer:9200
-      INDEXER_USERNAME: admin
-      FILEBEAT_SSL_VERIFICATION_MODE: full
-      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
-      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
-      SSL_KEY: /etc/ssl/filebeat.key
-      API_USERNAME: wazuh-wui
+      WAZUH_INDEXER_HOSTS: wazuh.indexer:9200
+      WAZUH_NODE_NAME: manager
+      WAZUH_CLUSTER_NODES: wazuh.manager
+      WAZUH_CLUSTER_BIND_ADDR: wazuh.manager
     volumes:
-      - wazuh_api_configuration:/var/ossec/api/configuration
-      - wazuh_etc:/var/ossec/etc
-      - wazuh_logs:/var/ossec/logs
-      - wazuh_queue:/var/ossec/queue
-      - wazuh_var_multigroups:/var/ossec/var/multigroups
-      - wazuh_integrations:/var/ossec/integrations
-      - wazuh_active_response:/var/ossec/active-response/bin
-      - wazuh_agentless:/var/ossec/agentless
-      - wazuh_wodles:/var/ossec/wodles
-      - wazuh_filebeat_etc:/etc/filebeat
-      - wazuh_filebeat_var:/var/lib/filebeat
-      - ./secrets/wazuh/certs/root-ca-manager.pem:/etc/ssl/root-ca.pem:ro
-      - ./secrets/wazuh/certs/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
-      - ./secrets/wazuh/certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
-      - ./services/wazuh/config/wazuh_cluster/wazuh_manager.conf:/wazuh-config-mount/etc/ossec.conf:ro
-      - ./secrets/wazuh/authd.pass:/wazuh-config-mount/etc/authd.pass:ro
-      # Alarmregeln (alert-rules.ts): eigene Regeln, Weiterleitung an CMX und deren Alarm-Schlüssel
-      - ./services/wazuh/config/wazuh_cluster/local_rules.xml:/wazuh-config-mount/etc/rules/local_rules.xml:ro
-      - ./services/wazuh/integrations/custom-cmx:/wazuh-config-mount/integrations/custom-cmx:ro
-      - ./secrets/wazuh_cmx_alarm_key:/wazuh-config-mount/etc/cmx_alarm_key:ro
+      - wazuh5_api_configuration:/var/wazuh-manager/api/configuration
+      - wazuh5_etc:/etc/wazuh-manager
+      - wazuh5_logs:/var/wazuh-manager/logs
+      - wazuh5_queue:/var/wazuh-manager/queue
+      - wazuh5_var_multigroups:/var/wazuh-manager/var/multigroups
+      - wazuh5_data:/var/wazuh-manager/data
+      - ./secrets/wazuh5/certs/root-ca.pem:/etc/wazuh-manager/ca/root-ca.pem:ro
+      - ./secrets/wazuh5/certs/root-ca.pem:/etc/wazuh-manager/certs/root-ca.pem:ro
+      - ./secrets/wazuh5/certs/root-ca.pem:/etc/wazuh-manager/certs/indexer-ca.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.manager-remoted.pem:/etc/wazuh-manager/certs/remoted.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.manager-remoted-key.pem:/etc/wazuh-manager/certs/remoted-key.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.manager-apid.pem:/etc/wazuh-manager/certs/apid.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.manager-apid-key.pem:/etc/wazuh-manager/certs/apid-key.pem:ro
     networks:
       internal:
         aliases: [wazuh.manager]
   wazuh-indexer:
-    image: ${CMX_WAZUH_INDEXER_IMAGE:-wazuh/wazuh-indexer:4.14.11}
+    image: ${CMX_WAZUH_INDEXER_IMAGE:-wazuh/wazuh-indexer:5.0.0}
     hostname: wazuh.indexer
     restart: unless-stopped
+    secrets:
+      - { source: wazuh_indexer_credentials, target: wazuh-credentials }
     environment:
       OPENSEARCH_JAVA_OPTS: -Xms2g -Xmx2g
+      bootstrap.memory_lock: "true"
+      network.host: 0.0.0.0
+      node.name: wazuh.indexer
+      cluster.initial_cluster_manager_nodes: wazuh.indexer
+      discovery.seed_hosts: wazuh.indexer
+      node.max_local_storage_nodes: "1"
+      plugins.security.allow_default_init_securityindex: "true"
+      NODES_DN: CN=wazuh.indexer,OU=Wazuh,O=Wazuh,L=California,C=US
     ulimits:
       memlock: { soft: -1, hard: -1 }
       nofile: { soft: 65536, hard: 65536 }
     volumes:
-      - wazuh_indexer_data:/var/lib/wazuh-indexer
-      - ./secrets/wazuh/certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro
-      - ./secrets/wazuh/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key:ro
-      - ./secrets/wazuh/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem:ro
-      - ./secrets/wazuh/certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro
-      - ./secrets/wazuh/certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro
-      - ./services/wazuh/config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml:ro
-      - ./secrets/wazuh/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml:ro
+      - wazuh5_indexer_data:/var/lib/wazuh-indexer
+      - ./secrets/wazuh5/certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/indexer-key.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/indexer.pem:ro
+      - ./secrets/wazuh5/certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro
+      - ./secrets/wazuh5/certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro
     networks:
       internal:
         aliases: [wazuh.indexer]
   wazuh-dashboard:
-    image: ${CMX_WAZUH_DASHBOARD_IMAGE:-wazuh/wazuh-dashboard:4.14.11}
+    image: ${CMX_WAZUH_DASHBOARD_IMAGE:-wazuh/wazuh-dashboard:5.0.0}
     hostname: wazuh.dashboard
     restart: unless-stopped
-    env_file: secrets/wazuh/dashboard.env
+    secrets:
+      - { source: wazuh_dashboard_credentials, target: wazuh-credentials }
     environment:
-      INDEXER_USERNAME: admin
+      SERVER_HOST: 0.0.0.0
+      OPENSEARCH_HOSTS: https://wazuh.indexer:9200
       WAZUH_API_URL: https://wazuh.manager
-      DASHBOARD_USERNAME: kibanaserver
-      API_USERNAME: wazuh-wui
+      SERVER_SSL_CERTIFICATE: /usr/share/wazuh-dashboard/config/certs/dashboard.pem
+      SERVER_SSL_KEY: /usr/share/wazuh-dashboard/config/certs/dashboard-key.pem
+      OPENSEARCH_SSL_CERTIFICATE_AUTHORITIES: /usr/share/wazuh-dashboard/config/certs/indexer-ca.pem
+      WAZUH_API_CA: /usr/share/wazuh-dashboard/config/certs/manager-ca.pem
     volumes:
-      - ./secrets/wazuh/certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
-      - ./secrets/wazuh/certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
-      - ./secrets/wazuh/certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
-      - ./services/wazuh/config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml:ro
-      - ./secrets/wazuh/wazuh.yml:/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
-      - wazuh_dashboard_config:/usr/share/wazuh-dashboard/data/wazuh/config
-      - wazuh_dashboard_custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+      - ./secrets/wazuh5/certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/config/certs/dashboard.pem:ro
+      - ./secrets/wazuh5/certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/config/certs/dashboard-key.pem:ro
+      - ./secrets/wazuh5/certs/root-ca.pem:/usr/share/wazuh-dashboard/config/certs/indexer-ca.pem:ro
+      - ./secrets/wazuh5/certs/root-ca.pem:/usr/share/wazuh-dashboard/config/certs/manager-ca.pem:ro
+      - wazuh5_dashboard_config:/usr/share/wazuh-dashboard/config
+      - wazuh5_dashboard_custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
     depends_on: [wazuh-indexer, wazuh-manager]
     networks:
       internal:
@@ -91,35 +95,41 @@ services:
   web:
     # CMX_WAZUH_BASIC (admin:Passwort, Base64) für die automatische Anmeldung hinter der Schranke
     env_file:
-      - path: secrets/wazuh/web.env
+      - path: secrets/wazuh5/web.env
         required: false
     environment:
       CMX_WAZUH_HOST: ${CMX_WAZUH_HOST:-secure.invalid}
     volumes:
       - ./services/wazuh/site.caddy:/etc/caddy/sites/10-wazuh.caddy:ro
-  # Bereich Monitoring: CMX liest Meldungen und Schwachstellen nur lesend aus dem Indexer (Benutzer cmx-reader)
+  # Bereich Monitoring: CMX liest Meldungen und Schwachstellen nur lesend aus dem Indexer (Benutzer cmx-reader, Rolle
+  # readall) und den Agentenstatus aus der Wazuh-API (Benutzer cmx-reader, Rolle agents_readonly)
   app:
     environment:
       CMX_WAZUH_INDEXER_URL: https://wazuh.indexer:9200
       CMX_WAZUH_INDEXER_USER: cmx-reader
       CMX_WAZUH_INDEXER_PASSWORD_FILE: /run/secrets/wazuh_reader_password
       CMX_WAZUH_INDEXER_CA_FILE: /run/secrets/wazuh_root_ca
-    secrets: [wazuh_reader_password, wazuh_root_ca]
+      CMX_WAZUH_API_URL: https://wazuh.manager:55000
+      CMX_WAZUH_API_USER: cmx-reader
+      CMX_WAZUH_API_PASSWORD_FILE: /run/secrets/wazuh_api_reader_password
+      # Hosting-Server: Anmeldetoken für deren Wazuh-Agenten (services/setup.sh erzeugt es, 365 Tage gültig)
+      CMX_HOSTING_WAZUH_TOKEN_FILE: /run/secrets/wazuh_hosting_token
+    secrets: [wazuh_reader_password, wazuh_api_reader_password, wazuh_root_ca, wazuh_hosting_token]
 volumes:
-  wazuh_api_configuration:
-  wazuh_etc:
-  wazuh_logs:
-  wazuh_queue:
-  wazuh_var_multigroups:
-  wazuh_integrations:
-  wazuh_active_response:
-  wazuh_agentless:
-  wazuh_wodles:
-  wazuh_filebeat_etc:
-  wazuh_filebeat_var:
-  wazuh_indexer_data:
-  wazuh_dashboard_config:
-  wazuh_dashboard_custom:
+  wazuh5_api_configuration:
+  wazuh5_etc:
+  wazuh5_logs:
+  wazuh5_queue:
+  wazuh5_var_multigroups:
+  wazuh5_data:
+  wazuh5_indexer_data:
+  wazuh5_dashboard_config:
+  wazuh5_dashboard_custom:
 secrets:
-  wazuh_reader_password: { file: ./secrets/wazuh/cmx_reader_password }
-  wazuh_root_ca: { file: ./secrets/wazuh/certs/root-ca.pem }
+  wazuh_indexer_credentials: { file: ./secrets/wazuh5/credentials/indexer.env }
+  wazuh_manager_credentials: { file: ./secrets/wazuh5/credentials/manager.env }
+  wazuh_dashboard_credentials: { file: ./secrets/wazuh5/credentials/dashboard.env }
+  wazuh_reader_password: { file: ./secrets/wazuh5/cmx_reader_password }
+  wazuh_api_reader_password: { file: ./secrets/wazuh5/cmx_api_reader_password }
+  wazuh_root_ca: { file: ./secrets/wazuh5/root-ca-cmx.pem }
+  wazuh_hosting_token: { file: ./secrets/wazuh5/hosting_enrollment_token }

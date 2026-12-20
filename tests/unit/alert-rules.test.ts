@@ -1,4 +1,4 @@
-import { ALERT_RULES, normalizeAlarm, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_CMX_RULES, WAZUH_CRITICAL_LEVEL, WAZUH_MIN_LEVEL } from '@cmx/contracts';
+import { ALERT_RULES, normalizeAlarm, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_CRITICAL_FILES, WAZUH_DISCONNECTED_MINUTES } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,21 +8,21 @@ import { alertRulesHash, buildAlertRulesPdf } from '../../apps/server/src/pdf/al
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
 describe('Alarmregeln (Katalog)', () => {
-  it('Wazuh: eigene Regeln mit den Stufen aus dem Katalog', () => {
-    const xml = read('deploy/services/wazuh/config/wazuh_cluster/local_rules.xml');
-    const level = (id: number) => Number(new RegExp(`<rule id="${id}" level="(\\d+)"`).exec(xml)?.[1]);
-    expect(level(WAZUH_CMX_RULES.criticalFile)).toBe(WAZUH_CRITICAL_LEVEL);
-    expect(level(WAZUH_CMX_RULES.agentDisconnected)).toBe(WAZUH_MIN_LEVEL);
-    expect(level(WAZUH_CMX_RULES.newUser)).toBe(WAZUH_MIN_LEVEL);
+  it('Wazuh 5: Abfrage (alarms.py) mit den Schwellen und Schweren aus dem Katalog', () => {
+    const py = read('deploy/services/wazuh/alarms.py');
+    const files = /^CRITICAL_FILES = \(([^)]*)\)$/m.exec(py)?.[1] ?? '';
+    expect(files.replace(/'/g, '').split(',').map((x) => x.trim()).filter(Boolean)).toEqual([...WAZUH_CRITICAL_FILES]);
+    expect(Number(/^DISCONNECTED_MIN = (\d+)$/m.exec(py)?.[1])).toBe(WAZUH_DISCONNECTED_MINUTES);
+    expect(py).toContain("CMX = 'http://app:8080/api/v1/monitoring/wazuh'");
+    expect(py).toContain("'critical' if level == 'critical' else 'warning'");
+    const sev = (id: string) => ALERT_RULES.find((r) => r.id === id)?.severity;
+    expect([sev('W1'), sev('W2'), sev('W3'), sev('W4'), sev('W5')]).toEqual(['critical', 'critical', 'warning', 'warning', 'warning']);
   });
-  it('Wazuh: Integration ab der Mindeststufe an den Alarm-Eingang', () => {
-    const conf = read('deploy/services/wazuh/config/wazuh_cluster/wazuh_manager.conf');
-    const block = /<integration>\s*<name>custom-cmx<\/name>([\s\S]*?)<\/integration>/.exec(conf)?.[1] ?? '';
-    expect(block).toContain('<hook_url>http://app:8080/api/v1/monitoring/wazuh</hook_url>');
-    expect(Number(/<level>(\d+)<\/level>/.exec(block)?.[1])).toBe(WAZUH_MIN_LEVEL);
+  it('Wazuh 5: keine Integration und keine 4.x-Reste mehr', () => {
     const compose = read('deploy/services/wazuh/compose.yaml');
-    expect(compose).toContain('/wazuh-config-mount/etc/rules/local_rules.xml');
-    expect(compose).toContain('/wazuh-config-mount/integrations/custom-cmx');
+    expect(compose).not.toMatch(/integrations|wazuh-config-mount|filebeat/);
+    expect(compose).toMatch(/wazuh\/wazuh-manager:5\./);
+    expect(read('deploy/services/setup.sh')).toContain('cmx-wazuh-alarms.timer');
   });
   it('PatchMon: Schwellen der Abfrage wie im Katalog', () => {
     const py = read('deploy/services/patchmon/alarms.py');
@@ -43,23 +43,16 @@ describe('Alarmregeln (Katalog)', () => {
 });
 
 describe('Alarmregeln (Wazuh-Meldungen)', () => {
-  const alert = (id: string, ruleId: string, level: number, agent = 'web1', groups: string[] = []) => ({ id, rule: { id: ruleId, level, description: 'sshd: Brute-Force', groups }, agent: { name: agent }, full_log: 'log' });
-  it('gleiche Regel auf gleichem Server = ein Vorfall; Stufen → Schwere, Priorität, Kanäle', () => {
-    const a = normalizeAlarm('wazuh', alert('1', '5712', 10), 1_800_000_000);
-    const b = normalizeAlarm('wazuh', alert('2', '5712', 10), 1_800_000_100);
-    const c = normalizeAlarm('wazuh', alert('3', '5712', 10, 'web2'), 1_800_000_100);
+  const ev = (id: string, key: string, severity: string) => ({ schema: 1, event_id: id, incident_key: key, resource: 'web1', summary: 's', state: 'firing', severity });
+  it('Wazuh 5 meldet kanonisch: gleiche Regel auf gleichem Server = ein Vorfall; Schwere → Priorität, Kanäle', () => {
+    const a = normalizeAlarm('wazuh', ev('wazuh:1', 'rule:abc:web1', 'warning'), 0);
+    const b = normalizeAlarm('wazuh', ev('wazuh:2', 'rule:abc:web1', 'warning'), 0);
     expect(a.incidentKey).toBe(b.incidentKey);
-    expect(a.incidentKey).not.toBe(c.incidentKey);
-    expect(a.eventId).not.toBe(b.eventId);
     expect(a).toMatchObject({ severity: 'warning', priority: 'high', channels: ['email'] });
-    expect(normalizeAlarm('wazuh', alert('4', '40112', 12), 0)).toMatchObject({ severity: 'critical', priority: 'urgent', channels: ['email', 'sms'] });
+    expect(normalizeAlarm('wazuh', ev('wazuh:3', 'rule:cmx-critical-file:web1', 'critical'), 0)).toMatchObject({ priority: 'urgent', channels: ['email', 'sms'] });
   });
-  it('Schwachstellen je Server und Tag, Agent getrennt je Server', () => {
-    const v1 = normalizeAlarm('wazuh', alert('5', '23505', 13, 'web1', ['vulnerability-detector']), 1_800_000_000);
-    const v2 = normalizeAlarm('wazuh', alert('6', '23506', 10, 'web1', ['vulnerability-detector']), 1_800_000_500);
-    expect(v1.incidentKey).toBe(v2.incidentKey);
-    expect(v1.summary).toBe('Schwachstellen auf web1');
-    expect(normalizeAlarm('wazuh', alert('7', String(WAZUH_CMX_RULES.agentDisconnected), 10), 0).incidentKey).toBe('agent:web1');
+  it('altes Wazuh-4-Format wird abgelehnt', () => {
+    expect(() => normalizeAlarm('wazuh', { id: '1', rule: { id: '5712', level: 10 }, agent: { name: 'web1' } }, 0)).toThrow();
   });
   it('kanonisches Ereignis: Priorität und Kanäle aus der Meldung', () => {
     const e = normalizeAlarm('patchmon', { schema: 1, event_id: 'x', incident_key: 'P2:1', summary: 'Neustart nötig', state: 'firing', severity: 'info', priority: 'low', channels: [] }, 0);

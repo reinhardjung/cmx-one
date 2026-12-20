@@ -75,8 +75,8 @@ const SIM: Record<MonitorSourceKey, Sim> = {
     figure: '3', caption: 'wichtige Meldungen (24 h) · 0 kritisch',
     detail: true,
     facts: [
-      { label: 'Kritisch (≥ 12)', value: '0', health: 'ok' },
-      { label: 'Hoch (10–11)', value: '3', health: 'warning' },
+      { label: 'Kritisch', value: '0', health: 'ok' },
+      { label: 'Hoch', value: '3', health: 'warning' },
       { label: 'Agents aktiv', value: '6 / 6', health: 'ok' },
     ],
     extra: [{ label: 'Schwachstellen kritisch', value: '2', health: 'warning' }],
@@ -86,12 +86,12 @@ const SIM: Record<MonitorSourceKey, Sim> = {
         columns: [
           { key: 'at', label: 'Zeit' },
           { key: 'agent', label: 'Agent' },
-          { key: 'level', label: 'Stufe', align: 'right' },
+          { key: 'level', label: 'Stufe' },
           { key: 'description', label: 'Meldung' },
         ],
         rows: [
-          { health: 'warning', cells: { at: ago(2), agent: 'web-02', level: 10, description: 'sshd: brute force trying to get access to the system.' } },
-          { health: 'warning', cells: { at: ago(9), agent: 'cmx-one', level: 10, description: 'Multiple authentication failures.' } },
+          { health: 'warning', cells: { at: ago(2), agent: 'web-02', level: 'Hoch', description: 'sshd: brute force trying to get access to the system.' } },
+          { health: 'warning', cells: { at: ago(9), agent: 'cmx-one', level: 'Hoch', description: 'Multiple authentication failures.' } },
         ],
         empty: '',
       },

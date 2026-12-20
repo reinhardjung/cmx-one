@@ -64,7 +64,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Uptime Kuma | `uptime.` | Schranke (eigene Kuma-Anmeldung abgeschaltet) | Monitore aller Dienste in der Gruppe `<Basisdomain>` |
 | Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf; Spalte „System“ breit (CSS über Caddy) | Agent (Socket), Name `<Basisdomain> · ONE` |
 | PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin), `/login` leitet sofort weiter (`/login?local=1` = Formular) | Agent per Auto-Enrollment, Host-Gruppe `<Basisdomain>` |
-| Wazuh 4.14 | `secure.` | Schranke, danach automatisch als `admin` (Basic-Kopf aus `secrets/wazuh/web.env`) | Agent (Paket, gehalten), Agent-Gruppe `<Basisdomain>`; Agenten-Registrierung mit Passwort, Ports 1514/1515 |
+| Wazuh 5.0 | `secure.` | Schranke, danach automatisch als `admin` (Basic-Kopf aus `secrets/wazuh5/web.env`) | Agent 5.0 (Paket, gehalten), Agent-Gruppe `<Basisdomain>`; Anmeldung nur mit Token (`wazuh-manager-authd --create-enrollment-token`), Port 1517 (1514 nur für alte 4.x-Agenten) |
 | MiroTalk SFU | `meet.` | Einladungslink aus CMX; Deutsch, Startseite nur Raum-Formular im CMX-Look; Verlassen beendet die Konferenz in CMX | – (Medien 40000–40100 UDP/TCP) |
 | Frigate | `video.` | Schranke | – (Kameras in der Oberfläche) |
 | ScreenTinker | `display.` | eigenes Konto (Admin-E-Mail, `secrets/screentinker_admin_password`); Registrierung geschlossen | – |
@@ -74,7 +74,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Forgejo 15 LTS (`git`) | `git.` | Pocket ID direkt (OIDC-Client `cmx-git`, ohne PKCE): `cmx_admin` = Forgejo-Admin, Kunden in Gruppe `cmx_git` (Konto entsteht beim ersten Anmelden); Notfall `cmx-admin` (`secrets/forgejo_admin_password`, im Tresor) | – (Kunden-Repos; Website-Repos von CMX in `cmx-websites`, Vorlage `cmx/astro-starter`, Registry; Tokens in `secrets/forgejo_*`; täglich gesichert) |
 | Forgejo-Runner (`gitrunner`) | – | nur für die Organisation `cmx-websites` registriert (Website-Repos aus CMX) | Docker in Docker, Builds nie mit Host-Socket; Kunden-Repos bekommen keine Builds |
 
-Alarmregeln: Wazuh meldet ab Stufe 10 über die Integration `custom-cmx` an CMX, PatchMon wird stündlich abgefragt
+Alarmregeln: CMX fragt Wazuh 5 jede Minute ab (`cmx-wazuh-alarms.timer`, Wazuh 5 hat keine Integrationen), PatchMon stündlich
 (`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.
 
 Gruppen: Server heissen überall `<Domain> · <Typ>` (eigener Server `<Basisdomain> · ONE`); die Domain ist die Gruppe in

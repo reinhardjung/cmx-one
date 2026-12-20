@@ -3,10 +3,10 @@
  *
  * Aus diesem Katalog entstehen:
  * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Ordner „CMX One“), bei jeder Änderung als neue Version
- * - die Schwellen in Wazuh (deploy/services/wazuh/config/wazuh_cluster/local_rules.xml und die Integration in
- *   wazuh_manager.conf) und in der PatchMon-Abfrage (deploy/services/patchmon/alarms.py)
+ * - die Schwellen der Wazuh-Abfrage (deploy/services/wazuh/alarms.py, Wazuh 5 hat keine Integrationen mehr) und der
+ *   PatchMon-Abfrage (deploy/services/patchmon/alarms.py)
  * - die Ticket-Priorität und die Kanäle (E-Mail, SMS) im Alarm-Eingang von CMX
- * Tests (tests/unit/alert-rules.test.ts) prüfen, dass Wazuh-Regeln, PatchMon-Schwellen und Katalog übereinstimmen.
+ * Tests (tests/unit/alert-rules.test.ts) prüfen, dass Wazuh- und PatchMon-Abfrage und Katalog übereinstimmen.
  * Regeln nie nur in Wazuh oder PatchMon ändern: immer hier, dann Release – das PDF folgt von selbst.
  */
 import type { AlarmSeverity } from './alerts';
@@ -33,12 +33,10 @@ export interface AlertRule {
   autoResolves: boolean;
 }
 
-/** Wazuh: ab dieser Stufe schickt Wazuh Meldungen an CMX (Integration custom-cmx) */
-export const WAZUH_MIN_LEVEL = 10;
-/** Wazuh: ab dieser Stufe gilt eine Meldung als dringend */
-export const WAZUH_CRITICAL_LEVEL = 12;
-/** eigene Wazuh-Regeln (local_rules.xml) */
-export const WAZUH_CMX_RULES = { criticalFile: 100100, agentDisconnected: 100110, newUser: 100112 } as const;
+/** Wazuh 5: sicherheitskritische Dateien (Dateiüberwachung, W2); Pfade mit / am Ende gelten für den ganzen Ordner */
+export const WAZUH_CRITICAL_FILES = ['/etc/ssh/', '/etc/sudoers', '/etc/passwd', '/etc/shadow'] as const;
+/** Wazuh 5: Agent gilt nach so vielen Minuten ohne Verbindung als ausgefallen (W4) */
+export const WAZUH_DISCONNECTED_MINUTES = 10;
 /** PatchMon: Sicherheitsupdates gelten nach so vielen Tagen als überfällig */
 export const PATCHMON_SECURITY_DAYS = 7;
 /** PatchMon: Agent gilt nach so vielen Stunden ohne Meldung als ausgefallen */
@@ -52,8 +50,8 @@ export const ALERT_RULES: readonly AlertRule[] = [
     id: 'W1',
     source: 'wazuh',
     title: 'Schwerer Sicherheitsvorfall',
-    trigger: 'Rootkit- oder Malware-Fund, erfolgreiche Anmeldung nach vielen Fehlversuchen und alle anderen Wazuh-Meldungen ab Stufe 12.',
-    technical: `Wazuh-Stufe >= ${WAZUH_CRITICAL_LEVEL} (u. a. Regeln 510-519, 40112)`,
+    trigger: 'Rootkit- oder Malware-Fund, erfolgreiche Anmeldung nach vielen Fehlversuchen und alle anderen Wazuh-Meldungen der Stufe „kritisch“.',
+    technical: 'Wazuh-Meldungen (wazuh-findings-v5) mit wazuh.rule.level critical; Abfrage jede Minute (alarms.py)',
     severity: 'critical',
     priority: 'urgent',
     channels: ['email', 'sms'],
@@ -65,7 +63,7 @@ export const ALERT_RULES: readonly AlertRule[] = [
     source: 'wazuh',
     title: 'Änderung an sicherheitskritischer Datei',
     trigger: 'Eine Datei unter /etc/ssh, /etc/sudoers, /etc/passwd oder /etc/shadow wurde geändert, angelegt oder gelöscht.',
-    technical: `Eigene Regel ${WAZUH_CMX_RULES.criticalFile} auf Dateiüberwachung (550, 553, 554), Stufe 12`,
+    technical: `Dateiüberwachung (wazuh-events-v5, event.dataset wazuh.fim) für ${WAZUH_CRITICAL_FILES.join(', ')}`,
     severity: 'critical',
     priority: 'urgent',
     channels: ['email', 'sms'],
@@ -76,8 +74,8 @@ export const ALERT_RULES: readonly AlertRule[] = [
     id: 'W3',
     source: 'wazuh',
     title: 'Angriffe und Kontoänderungen',
-    trigger: 'Brute-Force auf SSH (viele Fehlversuche), neuer Benutzer auf einem Server und andere Meldungen der Stufen 10 und 11.',
-    technical: `Wazuh-Stufe ${WAZUH_MIN_LEVEL}-${WAZUH_CRITICAL_LEVEL - 1} (u. a. 5712, 5720; eigene Regel ${WAZUH_CMX_RULES.newUser} auf 5902)`,
+    trigger: 'Brute-Force auf SSH (viele Fehlversuche), neuer Benutzer auf einem Server und andere Wazuh-Meldungen der Stufe „hoch“.',
+    technical: 'Wazuh-Meldungen mit wazuh.rule.level high; neue Benutzer aus dem Inventar (wazuh-states-inventory-users)',
     severity: 'warning',
     priority: 'high',
     channels: ['email'],
@@ -88,8 +86,8 @@ export const ALERT_RULES: readonly AlertRule[] = [
     id: 'W4',
     source: 'wazuh',
     title: 'Server meldet sich nicht',
-    trigger: 'Der Wazuh-Agent eines Servers ist seit mehr als 10 Minuten getrennt.',
-    technical: `Eigene Regel ${WAZUH_CMX_RULES.agentDisconnected} auf 504, Stufe 10 (agents_disconnection_time 10m)`,
+    trigger: `Der Wazuh-Agent eines Servers ist seit mehr als ${WAZUH_DISCONNECTED_MINUTES} Minuten getrennt.`,
+    technical: `Wazuh-API /agents: Status disconnected oder letzte Meldung älter als ${WAZUH_DISCONNECTED_MINUTES} Minuten; ein Vorfall je Ausfall`,
     severity: 'warning',
     priority: 'high',
     channels: ['email'],
@@ -101,7 +99,7 @@ export const ALERT_RULES: readonly AlertRule[] = [
     source: 'wazuh',
     title: 'Kritische Schwachstelle',
     trigger: 'Die Schwachstellenprüfung findet auf einem Server ein Paket mit kritischer oder hoher Schwachstelle (CVE).',
-    technical: `Wazuh-Gruppe vulnerability-detector ab Stufe ${WAZUH_MIN_LEVEL}`,
+    technical: 'Neue Einträge in wazuh-states-vulnerabilities mit vulnerability.severity Critical oder High',
     severity: 'warning',
     priority: 'high',
     channels: ['email'],
@@ -112,8 +110,8 @@ export const ALERT_RULES: readonly AlertRule[] = [
     id: 'W6',
     source: 'wazuh',
     title: 'Übrige Wazuh-Meldungen',
-    trigger: 'Alle Meldungen unter Stufe 10.',
-    technical: `Wazuh-Stufe < ${WAZUH_MIN_LEVEL}: nicht an CMX gesendet`,
+    trigger: 'Alle Meldungen der Stufen „mittel“, „niedrig“ und „Info“.',
+    technical: 'wazuh.rule.level medium, low, informational: nicht an CMX gesendet, nur im Wazuh-Dashboard',
     severity: 'info',
     priority: null,
     channels: [],
@@ -254,6 +252,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-20', text: 'Wazuh 5: CMX holt die Meldungen jede Minute selbst ab (keine Integration mehr). Stufen heissen jetzt kritisch/hoch/mittel/niedrig/Info statt Zahlen; W1 = kritisch, W3 = hoch. Neue Benutzer aus dem Inventar, getrennte Agenten über die Wazuh-API.' },
   { date: '2026-12-17', text: 'Eigene Prüfung von CMX (S1, S2): stündlicher Sicherheitsstatus der Server, Ticket wenn ein Schutz fehlt oder nicht läuft; Firewall aus und Caddy aus sind dringend (auch SMS).' },
   { date: '2026-12-15', text: 'Uptime Kuma (K1) und Beszel (B1-B4) melden an CMX: Ticket je ausgefallenem Monitor bzw. Server-Auslastung.' },
   { date: '2026-12-13', text: 'Erste Fassung: Wazuh an CMX angeschlossen (W1-W6), PatchMon-Abfrage (P1-P3), SMS nur bei dringenden Vorfällen.' },
