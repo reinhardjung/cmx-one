@@ -437,7 +437,8 @@ aus (einzelnes Update, CMX-Update, `cmx.sh up`); erledigte Schritte ändern nich
 Benutzer 65532 statt root → Daten und neuer Zwischenspeicher `/app/cache` gehören 65532, `secrets/pocketid_encryption_key`
 ist lesbar (0644, `secrets/` bleibt 0700). Die Daten von v2 stellt Pocket ID beim ersten Start selbst um (Werkzeug lädt es
 von GitHub). Zurück auf v2 geht nur über die Sicherung (Kachel „Letztes Update“). `pocket-client.py` und `cmx.sh`
-erkennen v2/v3 selbst (Verwaltung bei v3 unter `/api/admin/…`).
+erkennen v2/v3 selbst (Verwaltung bei v3 unter `/api/admin/…`). Zweiter Fall: **FleetDM 5** stellt nur Datenbanken ab Fleet 4.95 um → Zwischenschritt `via`: vor dem Start von 5.x
+läuft einmal `fleet prepare db` mit `fleetdm/fleet:v4.96.1` (nur beim Sprung von 4.x; Datenbank wird vorher gesichert).
 
 **Ein CMX-Release ist ein getestetes Paket:** Die Vorgaben `${CMX_X_IMAGE:-…}` in den Compose-Dateien sind die mit dieser
 CMX-Version getesteten Dienst-Versionen (Spalte „Getestet“). `deploy/cmx.sh update` bringt sie automatisch mit: Vor dem

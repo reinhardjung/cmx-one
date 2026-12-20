@@ -29,6 +29,11 @@ Vorbereitung vor dem Start (Katalog „prestart“, 20.12.2026 – z. B. Pocket 
     {"from": 3, "owner": "65532:65532"}               alle Volumes der data-Dienste (auch skip) diesem Benutzer geben
     {"from": 3, "readable": ["secrets/datei"]}        Datei für den Dienst-Benutzer lesbar (0644; secrets/ selbst bleibt 0700)
     {"from": 3, "script": "services/x/prestart.sh"}   eigenes Skript (bash, aus deploy/; CMX_PRESTART_TAG = Zielversion)
+    {"from": 5, "via": "repo:tag", "service": "s", "command": [...], "needs": ["db"]}
+                                                      Zwischenschritt beim Sprung über die Hauptversion „from“ (nur wenn
+                                                      die bisherige Version älter ist): „needs“ starten, dann „command“
+                                                      einmal mit dem Abbild „via“ im Dienst „service“ (z. B. Fleet 5:
+                                                      Datenbank zuerst mit der letzten Fleet-4-Version umstellen)
 
 Ausgaben gehen ins Protokoll (update/update.log); Exit 0 = erledigt bzw. in Überwachung, 1 = fehlgeschlagen.
 """
@@ -342,8 +347,17 @@ def after_change():
 MAJOR = re.compile(r'^v?(\d+)(?:\.|$)')
 
 
-def prestart(entry, cfg, stop=False):
-    """Katalog-Schritte „prestart“ für die Version, die cfg starten wird (stop: laufenden Dienst vor Besitzerwechsel anhalten)"""
+def previous_tag(entry):
+    """Version der vorhandenen Container (laufend oder angehalten) vor dem Start; '' = keine"""
+    for c in containers([entry['images'][0]['service']]):
+        if c.get('Image'):
+            return split_image(c['Image'])[1]
+    return ''
+
+
+def prestart(entry, cfg, stop=False, old_tag=None):
+    """Katalog-Schritte „prestart“ für die Version, die cfg starten wird (stop: laufenden Dienst vor Besitzerwechsel
+    anhalten; old_tag: bisherige Version, für Zwischenschritte „via“)"""
     steps = entry.get('prestart') or []
     if not steps:
         return
@@ -354,6 +368,29 @@ def prestart(entry, cfg, stop=False):
     m = MAJOR.match(tag or '')
     for step in steps:
         if 'from' in step and (not m or int(m.group(1)) < int(step['from'])):
+            continue
+        if step.get('via'):
+            prev = old_tag if old_tag is not None else previous_tag(entry)
+            pm = MAJOR.match(prev or '')
+            if not pm or int(pm.group(1)) >= int(step.get('from', 0)):
+                continue  # schon auf der neuen Hauptversion oder neu eingerichtet
+            svc = step['service']
+            env = next(i['env'] for i in entry['images'] if i['service'] == svc)
+            say(f"    {entry['label']} {prev} → {tag}: Zwischenschritt mit {step['via']}")
+            if run(['docker', 'pull', '--quiet', step['via']], check=False, capture=True).returncode != 0:
+                raise RuntimeError(f"Abbild {step['via']} nicht ladbar")
+            if step.get('needs'):
+                compose('up', '-d', '--wait', *step['needs'])
+            before = env_get(env)
+            env_set(env, step['via'])
+            try:
+                r = compose('run', '--rm', '--no-deps', '-T', '--entrypoint', step['command'][0], svc, *step['command'][1:], capture=True, check=False)
+            finally:
+                env_set(env, before)
+            for line in (r.stdout or '').strip().splitlines()[-3:]:
+                say(f'      {line[:200]}')
+            if r.returncode != 0:
+                raise RuntimeError(f"Zwischenschritt fehlgeschlagen ({r.returncode}): {(r.stderr or '').strip()[-300:]}")
             continue
         if step.get('owner'):
             owner = step['owner']
@@ -387,7 +424,10 @@ def prestart_all():
     """cmx.sh up/_finish-update: alle eingerichteten Dienste für die Version vorbereiten, die gleich startet"""
     cfg = compose_config()
     rc = 0
+    done = {p['key'] for p in jload(PREPARED, [])}   # beim CMX-Update schon in prepare vorbereitet
     for entry in catalog().values():
+        if entry['key'] in done:
+            continue
         try:
             prestart(entry, cfg, stop=True)
         except Exception as e:  # noqa: BLE001
@@ -441,7 +481,7 @@ def apply(key, tag):
     history_add(key, {'at': at, 'from': st['tag'], 'to': new_tag, 'backup': os.path.basename(d), 'state': 'running'})
     svcs = list(dict.fromkeys([i['service'] for i in entry['images']] + [s for s in entry.get('data', []) if s in cfg['services']]))
     try:
-        prestart(entry, compose_config())
+        prestart(entry, compose_config(), old_tag=st['tag'] or '')
     except Exception as e:  # noqa: BLE001
         say(f'    Vorbereitung für {new_tag} fehlgeschlagen: {e} – zurück auf {st["tag"]}.')
         restore_from(entry, compose_config(), d)
@@ -610,7 +650,7 @@ def prepare():
         prepared.append({'key': key, 'at': at, 'backup': d})
         jsave(PREPARED, prepared)
         say(f'      gesichert: {d}')
-        prestart(entry, cfg)
+        prestart(entry, cfg, old_tag=old_tag or '')
     jsave(PREPARED, prepared)
     return 0
 
