@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# CMX One – /srv/cmx/bin/cmx-wp: Wartung der WordPress-Instanzen eines Hosting-Servers (Ersatz für WP Remote, 20.12.2026).
+# Läuft AUF DEM VPS als root (sudo), nur mit geprüften Werten aus dem CMX-Termix-Plugin. Jeder Befehl schreibt am Ende
+# genau eine JSON-Zeile {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-instance).
+#
+#   cmx-wp status <domain>                                    Core, Plugins, Themes, Updates, PHP-Fehler (24 h), Erreichbarkeit
+#   cmx-wp update <domain> [--core] [--plugins a,b|--all-plugins] [--themes a,b|--all-themes]
+#                                                             Sicherung → Update → Prüfung → bei Fehler automatisch zurück
+#   cmx-wp restore <domain> <sicherung>                       eine Update-Sicherung zurückspielen (Programm und Datenbank)
+#   cmx-wp scan <domain>                                      Malware-Prüfung (Prüfsummen, PHP in uploads, Muster, ClamAV)
+#   cmx-wp oidc <domain> <datei>                              Anmeldung über Pocket ID einrichten (Datei: KEY=Wert je Zeile)
+#
+# Der PHP-Container einer Instanz hängt nur an internen Netzen. Alles, was wordpress.org braucht (Update-Prüfung,
+# Downloads, Prüfsummen), läuft in einem kurzlebigen Wartungs-Container mit demselben Verzeichnis und Internet.
+set -uo pipefail
+export LC_ALL=C
+CMX=/srv/cmx
+KEEP_SNAPSHOTS=3
+OIDC_PLUGIN=daggerhart-openid-connect-generic
+
+esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; s=${s//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "$s"; }
+emit() { printf '{"step":"%s","state":"%s","msg":"%s"}\n' "$1" "$2" "$(esc "${3:-}")"; }
+ok() { printf '{"ok":true%s}\n' "${1:+,$1}"; exit 0; }
+fail() { printf '{"ok":false,"error":"%s"%s}\n' "$(esc "$1")" "${2:+,$2}"; exit 1; }
+[ "$(id -u)" -eq 0 ] || fail "Muss als root laufen (sudo)."
+command -v jq >/dev/null 2>&1 || fail "jq fehlt auf dem Server."
+
+DOMAIN_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+SLUG_RE='^[a-z0-9][a-z0-9._-]{0,99}$'
+valid_domain() { [[ "$1" =~ $DOMAIN_RE ]] && [ ${#1} -le 253 ]; }
+slug() { printf '%s' "$1" | tr '.-' '__'; }
+
+cmd=${1:-}; shift || true
+domain=${1:-}; shift || true
+valid_domain "$domain" || fail "Ungültige Domain."
+DIR="$CMX/wordpress/$domain"
+[ -d "$DIR/html" ] || fail "$domain ist keine WordPress-Instanz auf diesem Server."
+S=$(slug "$domain")
+CT="cmx-wp-$S"
+IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CT" 2>/dev/null) || fail "Container $CT fehlt."
+TMP=$(mktemp -d /var/tmp/cmx-wp.XXXXXX); chmod 700 "$TMP"
+trap 'rm -rf "$TMP"' EXIT
+lock() { exec 8>"$CMX/.instance-$domain.lock"; flock -w 600 8 || fail "Instanz $domain ist gesperrt."; }
+
+# WP-CLI im laufenden Container (ohne Internet) bzw. im Wartungs-Container (mit Internet und Datenbank)
+wpl() { docker exec -u 33 -w /var/www/html "$CT" wp "$@"; }
+wpm() {
+  local id rc
+  id=$(docker create -u 33:33 --env-file "$DIR/.env" -v "$DIR/html:/var/www/html" -w /var/www/html --network cmx-db \
+    --cpus 1 --memory 768m --pids-limit 256 --security-opt no-new-privileges:true "$IMAGE" wp "$@" 2>/dev/null) || return 125
+  docker network connect bridge "$id" >/dev/null 2>&1
+  docker start -a "$id"; rc=$?
+  docker rm -f "$id" >/dev/null 2>&1
+  return $rc
+}
+
+# Erreichbarkeit über den Caddy dieses Servers (ohne öffentliches DNS): Startseite, Anmeldeseite, PHP lädt alle Plugins
+health() { # schreibt $TMP/health.json, Rückgabe 0 = gesund
+  local home login evald body ms
+  home=$(curl -sk -o "$TMP/home.html" -w '%{http_code} %{time_total}' --max-time 30 --resolve "$domain:443:127.0.0.1" "https://$domain/" 2>/dev/null || echo "000 0")
+  login=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 --resolve "$domain:443:127.0.0.1" "https://$domain/wp-login.php" 2>/dev/null || echo 000)
+  evald=$(wpl eval 'echo "CMX_WP_OK";' 2>&1 | tail -c 2000)
+  body=0; grep -qiE 'critical error|fatal error|parse error|error establishing a database connection' "$TMP/home.html" 2>/dev/null && body=1
+  ms=$(awk '{printf "%d", $2 * 1000}' <<<"$home")
+  jq -cn --arg home "${home%% *}" --arg login "$login" --argjson ms "${ms:-0}" --argjson body "$body" --arg eval "$evald" \
+    '{home: ($home|tonumber), login: ($login|tonumber), ms: $ms, errorPage: ($body == 1), php: ($eval | contains("CMX_WP_OK")), detail: (if ($eval | contains("CMX_WP_OK")) then "" else ($eval | .[0:500]) end)}' >"$TMP/health.json"
+  jq -e '(.home >= 200 and .home < 400) and (.login == 200) and (.errorPage | not) and .php' "$TMP/health.json" >/dev/null
+}
+health_text() { jq -r '"Startseite \(.home), Anmeldung \(.login), PHP \(if .php then "ok" else "Fehler" end)\(if .errorPage then ", Fehlerseite" else "" end)\(if .detail != "" then ": " + .detail else "" end)"' "$TMP/health.json"; }
+
+db_env() { set -a; . "$DIR/.env"; set +a; }
+db_dump() { db_env; MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick --add-drop-table -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME"; }
+db_load() { db_env; MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME"; }
+
+# Sicherung vor dem Update: Programm (ohne uploads) und Datenbank
+snapshot() {
+  local ts out
+  ts=$(date -u +%Y%m%d%H%M%S)
+  out="$CMX/backups/$domain/update-$ts"
+  install -d -m 700 "$CMX/backups/$domain" "$out.tmp" || return 1
+  db_dump | zstd -q -o "$out.tmp/db.sql.zst" || return 1
+  [ -s "$out.tmp/db.sql.zst" ] || return 1
+  tar --zstd -cf "$out.tmp/code.tar.zst" -C "$DIR/html" --exclude=./wp-content/uploads --exclude=./wp-content/cache . || return 1
+  mv "$out.tmp" "$out" && chmod -R go-rwx "$out"
+  ls -1d "$CMX/backups/$domain"/update-* 2>/dev/null | grep -v '\.tmp$' | sort | head -n -"$KEEP_SNAPSHOTS" | while read -r old; do rm -rf "$old"; done
+  echo "update-$ts"
+}
+# Programm und Datenbank aus einer Sicherung zurück; uploads und Cache bleiben unangetastet
+restore_snapshot() {
+  local snap="$CMX/backups/$domain/$1" x
+  [ -f "$snap/code.tar.zst" ] && [ -f "$snap/db.sql.zst" ] || return 1
+  install -d -m 700 "$TMP/restore"
+  tar --zstd -xf "$snap/code.tar.zst" -C "$TMP/restore" || return 1
+  # Inhalt der Sicherung ersetzt alles ausser uploads/cache (der Container behält sein eingebundenes Verzeichnis)
+  find "$DIR/html" -mindepth 1 -maxdepth 1 ! -name wp-content -exec rm -rf {} +
+  for x in "$DIR/html/wp-content"/* "$DIR/html/wp-content"/.[!.]*; do
+    [ -e "$x" ] || continue
+    case "$(basename "$x")" in uploads | cache) ;; *) rm -rf "$x" ;; esac
+  done
+  cp -a "$TMP/restore/." "$DIR/html/" || return 1
+  chown -R 33:33 "$DIR/html"
+  zstd -dc "$snap/db.sql.zst" | db_load || return 1
+  wpl cache flush >/dev/null 2>&1 || true
+  return 0
+}
+
+csv_ok() { local IFS=,; for x in $1; do [[ "$x" =~ $SLUG_RE ]] || return 1; done; }
+
+case "$cmd" in
+# ------------------------------------------------------------------------------------------------------ status
+status)
+  core=$(wpl core version 2>/dev/null | tr -d '\r') || fail "WP-CLI im Container antwortet nicht."
+  coreup=$(wpm core check-update --format=json 2>/dev/null | jq -r '[.[]? | select(.update_type != null) | .version] | first // ""' 2>/dev/null)
+  plugins=$(wpm plugin list --format=json --fields=name,title,status,version,update_version,auto_update 2>/dev/null) || plugins=$(wpl plugin list --format=json --fields=name,title,status,version 2>/dev/null)
+  themes=$(wpm theme list --format=json --fields=name,title,status,version,update_version 2>/dev/null) || themes=$(wpl theme list --format=json --fields=name,title,status,version 2>/dev/null)
+  php=$(docker exec "$CT" php -r 'echo PHP_VERSION;' 2>/dev/null)
+  dbv=$(wpl db query 'SELECT VERSION();' --skip-column-names 2>/dev/null | head -1 | tr -d '\r')
+  admins=$(wpl user list --role=administrator --format=count 2>/dev/null || echo 0)
+  dd=$(wpl config get WP_DEBUG_DISPLAY 2>/dev/null | tr -d '\r'); wd=$(wpl config get WP_DEBUG 2>/dev/null | tr -d '\r')
+  debug_display=false; { [ "$wd" = 1 ] || [ "$wd" = true ]; } && [ "$dd" != 0 ] && [ "$dd" != false ] && debug_display=true
+  oidc=$(wpl plugin is-active "$OIDC_PLUGIN" >/dev/null 2>&1 && echo true || echo false)
+  # PHP-Fehler der letzten 24 Stunden: Ausgabe des PHP-FPM-Containers und wp-content/debug.log (ohne Serverpfade)
+  { docker logs --since 24h "$CT" 2>&1; f="$DIR/html/wp-content/debug.log"; [ -f "$f" ] && tail -c 2000000 "$f"; } \
+    | grep -aE 'PHP (Fatal error|Parse error|Warning|Notice|Deprecated|Recoverable fatal error)|PHP Error' \
+    | sed -E 's#/var/www/html/##g; s#/srv/cmx/wordpress/[^/]+/html/##g' | tail -n 400 >"$TMP/errors.txt"
+  errs=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | map({
+      level: (if test("Fatal|Parse error|Recoverable"; "i") then "fatal" elif test("PHP Error") then "error" elif test("Warning") then "warning" elif test("Deprecated") then "deprecated" else "notice" end),
+      message: (sub("^\\[[^\\]]*\\] ?"; "") | sub("^.*?PHP "; "PHP ") | .[0:400])
+    })' "$TMP/errors.txt" 2>/dev/null || echo '[]')
+  health || true
+  disk=$(du -sb "$DIR/html" 2>/dev/null | cut -f1)
+  # tägliche Sicherungen (cmx-backup --all): Anzahl und jüngste (Ordnername = UTC-Zeitstempel)
+  bk=$(ls -1 "$CMX/backups/$domain" 2>/dev/null | grep -E '^[0-9]{14}$' | sort || true)
+  bkn=$(printf '%s' "$bk" | grep -c . || true); bkl=$(printf '%s' "$bk" | tail -n 1)
+  jq -cn --arg core "$core" --arg coreup "$coreup" --argjson plugins "${plugins:-[]}" --argjson themes "${themes:-[]}" --arg php "$php" --arg db "$dbv" \
+    --arg admins "${admins:-0}" --argjson dd "$debug_display" --argjson oidc "$oidc" --argjson errs "$errs" --slurpfile health "$TMP/health.json" --arg disk "${disk:-0}" \
+    --arg bkn "${bkn:-0}" --arg bkl "$bkl" \
+    '{ok: true, backups: {count: ($bkn|tonumber? // 0), latest: (if $bkl == "" then null else $bkl end)}, core: $core, coreUpdate: $coreup, php: $php, db: $db, admins: ($admins|tonumber? // 0), debugDisplay: $dd, oidc: $oidc, diskBytes: ($disk|tonumber? // 0),
+      plugins: ($plugins | map({slug: .name, name: (.title // .name), status: .status, version: (.version // ""), update: (if (.update_version // "") == "" then null else .update_version end)})),
+      themes: ($themes | map({slug: .name, name: (.title // .name), status: .status, version: (.version // ""), update: (if (.update_version // "") == "" then null else .update_version end)})),
+      errors: $errs, health: $health[0]}'
+  ;;
+# ------------------------------------------------------------------------------------------------------ update
+update)
+  core=0 plugins="" themes="" allp=0 allt=0
+  while [ $# -gt 0 ]; do case "$1" in
+    --core) core=1; shift ;;
+    --plugins) plugins=${2:-}; csv_ok "$plugins" || fail "Ungültige Plugin-Liste."; shift 2 ;;
+    --themes) themes=${2:-}; csv_ok "$themes" || fail "Ungültige Theme-Liste."; shift 2 ;;
+    --all-plugins) allp=1; shift ;;
+    --all-themes) allt=1; shift ;;
+    *) fail "Unbekannte Option $1" ;;
+  esac; done
+  [ $core -eq 1 ] || [ -n "$plugins$themes" ] || [ $allp -eq 1 ] || [ $allt -eq 1 ] || fail "Nichts zu aktualisieren."
+  lock
+  emit before running "Website vor dem Update prüfen"
+  if ! health; then emit before fail "$(health_text)"; fail "Die Website ist schon vor dem Update fehlerhaft ($(health_text)). Nichts geändert."; fi
+  emit before ok "$(health_text)"
+  emit backup running "Sicherung von Programm und Datenbank"
+  snap=$(snapshot) || { emit backup fail "Sicherung fehlgeschlagen"; fail "Sicherung fehlgeschlagen, nichts geändert."; }
+  emit backup ok "$snap"
+  before=$(wpl plugin list --format=json --fields=name,version 2>/dev/null; wpl theme list --format=json --fields=name,version 2>/dev/null; wpl core version 2>/dev/null)
+  failed=""
+  if [ $core -eq 1 ]; then
+    emit core running "WordPress aktualisieren"
+    if out=$(wpm core update 2>&1) && out2=$(wpm core update-db 2>&1); then emit core ok "$(wpl core version 2>/dev/null)"; else emit core fail "$(tail -c 400 <<<"$out ${out2:-}")"; failed="core"; fi
+  fi
+  if [ -z "$failed" ] && { [ -n "$plugins" ] || [ $allp -eq 1 ]; }; then
+    emit plugins running "Plugins aktualisieren"
+    if [ $allp -eq 1 ]; then set -- --all; else IFS=, read -r -a list <<<"$plugins"; set -- "${list[@]}"; fi
+    if out=$(wpm plugin update "$@" --format=json 2>&1); then emit plugins ok "$(jq -r '[.[]? | "\(.name) \(.old_version) → \(.new_version)"] | join(", ")' <<<"$(grep -E '^\[' <<<"$out" | tail -1)" 2>/dev/null)"; else emit plugins fail "$(tail -c 400 <<<"$out")"; failed="plugins"; fi
+  fi
+  if [ -z "$failed" ] && { [ -n "$themes" ] || [ $allt -eq 1 ]; }; then
+    emit themes running "Themes aktualisieren"
+    if [ $allt -eq 1 ]; then set -- --all; else IFS=, read -r -a list <<<"$themes"; set -- "${list[@]}"; fi
+    if out=$(wpm theme update "$@" --format=json 2>&1); then emit themes ok "$(jq -r '[.[]? | "\(.name) \(.old_version) → \(.new_version)"] | join(", ")' <<<"$(grep -E '^\[' <<<"$out" | tail -1)" 2>/dev/null)"; else emit themes fail "$(tail -c 400 <<<"$out")"; failed="themes"; fi
+  fi
+  wpl cache flush >/dev/null 2>&1 || true
+  emit after running "Website nach dem Update prüfen"
+  sleep 3
+  if [ -z "$failed" ] && health; then
+    emit after ok "$(health_text)"
+    ok "\"snapshot\":\"$snap\",\"rolledBack\":false"
+  fi
+  [ -z "$failed" ] && { emit after fail "$(health_text)"; failed="check"; }
+  emit rollback running "Automatisch zurück auf den Stand vor dem Update"
+  if restore_snapshot "$snap" && health; then
+    emit rollback ok "Zurückgesetzt, $(health_text)"
+    fail "Update fehlgeschlagen ($failed) – automatisch zurückgesetzt." "\"snapshot\":\"$snap\",\"rolledBack\":true"
+  fi
+  emit rollback fail "$(health_text)"
+  fail "Update fehlgeschlagen ($failed) und Zurücksetzen nicht bestätigt – bitte sofort prüfen." "\"snapshot\":\"$snap\",\"rolledBack\":false,\"critical\":true"
+  ;;
+# ------------------------------------------------------------------------------------------------------ restore
+restore)
+  snap=${1:-}; [[ "$snap" =~ ^update-[0-9]{14}$ ]] || fail "Ungültige Sicherung."
+  lock
+  emit rollback running "Sicherung $snap zurückspielen"
+  restore_snapshot "$snap" || { emit rollback fail "Zurückspielen fehlgeschlagen"; fail "Zurückspielen fehlgeschlagen."; }
+  health && emit rollback ok "$(health_text)" || emit rollback warn "$(health_text)"
+  ok "\"snapshot\":\"$snap\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ scan
+scan)
+  emit core running "Prüfsummen von WordPress (wordpress.org)"
+  out=$(wpm core verify-checksums --format=json 2>&1); core_rc=$?
+  core_bad=$(grep -aoE "(File doesn't verify against checksum|File should not exist): [^\"]+" <<<"$out" | sed -E 's/^[^:]+: //' | head -50 | jq -R -s -c 'split("\n")|map(select(length>0))')
+  [ $core_rc -eq 0 ] && emit core ok "Alle Core-Dateien unverändert" || emit core warn "$(jq -r 'length' <<<"$core_bad") Abweichungen"
+  emit plugins running "Prüfsummen der Plugins (nur aus wordpress.org)"
+  out=$(wpm plugin verify-checksums --all --format=json 2>/dev/null | grep -E '^\[' | tail -1)
+  plug_bad=$(jq -c '[.[]? | select((.message // "") | test("Could not retrieve|not found|private") | not) | {plugin: .plugin_name, file: .file, message: .message}] | .[0:100]' <<<"${out:-[]}" 2>/dev/null || echo '[]')
+  emit plugins ok "$(jq -r 'length' <<<"$plug_bad") Abweichungen"
+  emit uploads running "PHP-Dateien im Upload-Ordner"
+  up_php=$(find "$DIR/html/wp-content/uploads" -type f \( -iname '*.php' -o -iname '*.phtml' -o -iname '*.php[0-9]' -o -iname '*.phar' \) 2>/dev/null | sed "s#^$DIR/html/##" | head -100 | jq -R -s -c 'split("\n")|map(select(length>0))')
+  emit uploads ok "$(jq -r 'length' <<<"$up_php") gefunden"
+  emit patterns running "Typische Schadcode-Muster"
+  pat='eval\s*\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|strrev)\s*\(|assert\s*\(\s*\$_(POST|GET|REQUEST|COOKIE)|preg_replace\s*\(\s*["'"'"'][^"'"'"']*/e["'"'"']|\$_(POST|GET|REQUEST|COOKIE)\s*\[[^]]+\]\s*\(\s*\$_(POST|GET|REQUEST|COOKIE)|(FilesMan|WSO [0-9]|r57shell|c99shell|b374k|IndoXploit)'
+  hits=$(grep -rlaEi --include='*.php' --include='*.phtml' --include='*.inc' "$pat" "$DIR/html" 2>/dev/null | sed "s#^$DIR/html/##" | head -100 | jq -R -s -c 'split("\n")|map(select(length>0))')
+  emit patterns ok "$(jq -r 'length' <<<"$hits") Dateien"
+  clam=null
+  if command -v clamscan >/dev/null 2>&1; then
+    emit clamav running "ClamAV"
+    cl=$(nice -n 10 clamscan -r -i --no-summary --max-filesize=20M "$DIR/html" 2>/dev/null | sed "s#^$DIR/html/##" | head -100)
+    clam=$(jq -R -s -c 'split("\n")|map(select(length>0))' <<<"$cl")
+    emit clamav ok "$(jq -r 'length' <<<"$clam") Funde"
+  fi
+  ok "\"coreModified\":$core_bad,\"pluginModified\":$plug_bad,\"uploadsPhp\":$up_php,\"patterns\":$hits,\"clamav\":$clam"
+  ;;
+# ------------------------------------------------------------------------------------------------------ oidc
+oidc)
+  f=${1:-}; [ -f "$f" ] || fail "Datei mit den Anmeldedaten fehlt."
+  # nur feste Schlüssel, Werte ohne Anführungszeichen/Steuerzeichen (vom Plugin geprüft)
+  declare -A V=()
+  val_re='^[A-Za-z0-9@.,:/_+=-]{1,2000}$'
+  while IFS='=' read -r k v; do
+    case "$k" in OIDC_CLIENT_ID | OIDC_CLIENT_SECRET | OIDC_ISSUER | ADMIN_EMAILS) [[ "$v" =~ $val_re ]] && V[$k]=$v ;; esac
+  done <"$f"
+  shred -u "$f" 2>/dev/null || rm -f "$f"
+  [ -n "${V[OIDC_CLIENT_ID]:-}" ] && [ -n "${V[OIDC_CLIENT_SECRET]:-}" ] && [[ "${V[OIDC_ISSUER]:-}" =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || fail "Anmeldedaten unvollständig."
+  iss=${V[OIDC_ISSUER]}
+  lock
+  emit plugin running "Plugin „OpenID Connect Generic“ installieren"
+  if wpl plugin is-installed "$OIDC_PLUGIN" >/dev/null 2>&1 || wpm plugin install "$OIDC_PLUGIN" >/dev/null 2>&1; then
+    wpl plugin activate "$OIDC_PLUGIN" >/dev/null 2>&1 || { emit plugin fail "Aktivieren fehlgeschlagen"; fail "Plugin liess sich nicht aktivieren."; }
+    emit plugin ok "Aktiv"
+  else
+    emit plugin fail "Installation fehlgeschlagen"; fail "Plugin liess sich nicht installieren."
+  fi
+  emit config running "Pocket ID eintragen (wp-config.php)"
+  set_c() { wpl config set "$1" "$2" --type=constant ${3:+--raw} >/dev/null 2>&1; }
+  set_c OIDC_CLIENT_ID "${V[OIDC_CLIENT_ID]}" && set_c OIDC_CLIENT_SECRET "${V[OIDC_CLIENT_SECRET]}" \
+    && set_c OIDC_ENDPOINT_LOGIN_URL "$iss/authorize" && set_c OIDC_ENDPOINT_TOKEN_URL "$iss/api/oidc/token" \
+    && set_c OIDC_ENDPOINT_USERINFO_URL "$iss/api/oidc/userinfo" && set_c OIDC_ENDPOINT_JWKS_URL "$iss/.well-known/jwks.json" \
+    && set_c OIDC_ENDPOINT_LOGOUT_URL "$iss/api/oidc/end-session" && set_c OIDC_ISSUER "$iss" \
+    && set_c OIDC_CLIENT_SCOPE "openid email profile" && set_c OIDC_LOGIN_TYPE button \
+    && set_c OIDC_LINK_EXISTING_USERS true raw && set_c OIDC_CREATE_IF_DOES_NOT_EXIST false raw \
+    && set_c OIDC_ENABLE_PKCE true raw && set_c OIDC_REDIRECT_USER_BACK true raw \
+    || { emit config fail "wp-config.php nicht beschreibbar"; fail "Einstellungen liessen sich nicht schreiben."; }
+  wpl option patch insert openid_connect_generic_settings login_button_text "Mit CMX One anmelden" >/dev/null 2>&1 \
+    || wpl option patch update openid_connect_generic_settings login_button_text "Mit CMX One anmelden" >/dev/null 2>&1 || true
+  emit config ok "Knopf „Mit CMX One anmelden“, normales Passwort bleibt möglich"
+  # Administratoren von CMX One als WordPress-Administratoren (Verknüpfung über die E-Mail-Adresse)
+  n=0
+  for e in ${V[ADMIN_EMAILS]//,/ }; do
+    [[ "$e" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || continue
+    if ! wpl user get "$e" --field=ID >/dev/null 2>&1; then
+      u=$(printf '%s' "${e%%@*}" | tr -cd 'A-Za-z0-9._-' | cut -c1-40)
+      wpl user get "$u" --field=ID >/dev/null 2>&1 && u="$u-cmx"
+      wpl user create "$u" "$e" --role=administrator --user_pass="$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)" >/dev/null 2>&1 && n=$((n + 1))
+    fi
+  done
+  emit users ok "$n Administrator(en) neu angelegt"
+  ok "\"plugin\":\"$OIDC_PLUGIN\""
+  ;;
+*) fail "Befehl: status|update|restore|scan|oidc" ;;
+esac

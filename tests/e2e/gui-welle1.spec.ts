@@ -2481,10 +2481,13 @@ test('7.4 Host-Sicherheit: Status, Host-Reparatur im Fenster, WAF/GeoBlocking-Ri
   await page.getByText('Bergwerk Shop', { exact: true }).first().click();
   const sec = page.getByTestId('site-security');
   await selectOption(page, 'site-sec-geo', 'Nur diese Länder erlauben');
-  await sec.getByTestId('site-sec-countries').fill('de, at');
+  // Länder mit der Suchauswahl anklicken (20.12.2026)
+  await selectOption(page, 'site-sec-countries', 'Deutschland (DE)');
+  await selectOption(page, 'site-sec-countries', 'Österreich (AT)');
+  await expect(sec.getByTestId('site-sec-country')).toHaveCount(2);
   await sec.getByTestId('site-sec-save').click();
   await expect(sec).toContainText('Schweiz (CH)');
-  await sec.getByTestId('site-sec-countries').fill('ch, de, at');
+  await selectOption(page, 'site-sec-countries', 'Schweiz (CH)');
   await sec.getByTestId('site-sec-save').click();
   await expect(sec).toContainText('Gespeichert: Fassung 1');
   await sec.getByTestId('site-sec-apply').click();
@@ -2492,7 +2495,7 @@ test('7.4 Host-Sicherheit: Status, Host-Reparatur im Fenster, WAF/GeoBlocking-Ri
     await expect(page.getByText('Zuerst am Server den CMX-Zugang prüfen.').last()).toBeVisible();
     return;
   }
-  await expect(page.getByTestId('host-approve').getByTestId('host-approve-steps')).toContainText('GeoBlocking: Nur diese Länder erlauben (CH, DE, AT)');
+  await expect(page.getByTestId('host-approve').getByTestId('host-approve-steps')).toContainText('GeoBlocking: Nur diese Länder erlauben (DE, AT, CH)');
   await page.getByTestId('host-approve-run').click();
   await expect(sec).toContainText('Angewendet: Fassung 1');
 });

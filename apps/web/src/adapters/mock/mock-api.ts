@@ -3,6 +3,11 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  EMAIL_SIMPLE_RE,
+  isWordPress,
+  wpUpdateCount,
+  type WpRun,
+  type WpSite,
   capabilityOf,
   hostingDomain,
   stageDomainFor,
@@ -2479,6 +2484,140 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return hsOut(j);
       },
     },
+    wordpress: (() => {
+      /** simulierter Zustand: ein Plugin mit bekannter Sicherheitslücke, Update behebt sie */
+      const wpInst = (id: Id) => {
+        const inst = db.state.collections.instances.find((x) => x.id === id && !x.deletedAt);
+        if (!inst) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+        if (!isWordPress(inst.application)) throw new ApiError('validation', 'Nur für WordPress-Instanzen.');
+        return inst;
+      };
+      const wpOf = (id: Id): WpSite => {
+        const inst = wpInst(id);
+        const all = (db.state.wordpress ??= {});
+        return (all[id] ??= {
+          instanceId: id,
+          domain: inst.domain,
+          checkedAt: now(),
+          error: null,
+          core: '6.7.1',
+          coreUpdate: null,
+          php: '8.3.14',
+          db: '11.4.4-MariaDB',
+          admins: 2,
+          debugDisplay: false,
+          oidc: false,
+          diskBytes: 182_000_000,
+          plugins: [
+            { kind: 'plugin', slug: 'akismet', name: 'Akismet Anti-spam', version: '5.3.5', active: true, update: null },
+            { kind: 'plugin', slug: 'contact-form-7', name: 'Contact Form 7', version: '5.9.0', active: true, update: '5.9.8' },
+          ],
+          themes: [{ kind: 'theme', slug: 'twentytwentyfour', name: 'Twenty Twenty-Four', version: '1.3', active: true, update: null }],
+          errors24h: { fatal: 0, total: 0, recent: [] },
+          health: { home: 200, login: 200, ms: 180, errorPage: false, php: true },
+          vulnerabilities: [{ kind: 'plugin', slug: 'contact-form-7', version: '5.9.0', title: 'Contact Form 7 < 5.9.5 – Open Redirect (simuliert)', cve: 'CVE-2024-4704', cvss: 6.1, severity: 'medium', fixedIn: '5.9.5', link: 'https://www.cve.org/CVERecord?id=CVE-2024-4704', firstSeenAt: now() }],
+          scan: null,
+          domainExpiry: null,
+          runs: [],
+          reportEmail: '',
+          visual: [],
+          backups: { count: 14, latest: now() },
+          reports: [],
+        });
+      };
+      const out = (id: Id) => structuredClone(wpOf(id));
+      const run = (id: Id, kind: WpRun['kind'], summary: string, steps: WpRun['steps'], snapshot: string | null = null): { runId: Id } => {
+        const r: WpRun = { id: uuid(), kind, state: 'ok', summary, startedAt: now(), finishedAt: now(), snapshot, visualDiff: kind === 'update' ? 0.4 : null, steps, error: null };
+        wpOf(id).runs.unshift(r);
+        return { runId: r.id };
+      };
+      return {
+        async site(id) {
+          await gate('instances.read', 'read');
+          return out(id);
+        },
+        async refresh(id) {
+          await hsAdmin('instances.write');
+          wpOf(id).checkedAt = now();
+          db.persist();
+          return out(id);
+        },
+        async update(id, input) {
+          await hsAdmin('instances.write');
+          const s = wpOf(id);
+          const slugs = new Set(input.plugins ?? []);
+          if (!input.core && !slugs.size && !input.themes?.length) throw new ApiError('validation', 'Nichts zum Aktualisieren gewählt.');
+          for (const p of s.plugins) if (slugs.has(p.slug) && p.update) [p.version, p.update] = [p.update, null];
+          s.vulnerabilities = s.vulnerabilities.filter((v) => !slugs.has(v.slug));
+          s.visual = [{ path: '/', diff: 0.4 }];
+          const snap = `update-${now().replace(/\D/g, '').slice(0, 14)}`;
+          const r = run(id, 'update', `Update: ${slugs.size} Plugin(s)`, [
+            { step: 'before', state: 'ok', msg: 'Startseite 200, Anmeldung 200 (simuliert)' },
+            { step: 'backup', state: 'ok', msg: snap },
+            { step: 'plugins', state: 'ok', msg: [...slugs].join(', ') },
+            { step: 'after', state: 'ok', msg: 'Startseite 200, Anmeldung 200' },
+            { step: 'shots_after', state: 'ok', msg: 'Keine sichtbaren Unterschiede (höchstens 0.4 %)' },
+          ], snap);
+          audit('instance', id, 'update', 'Sicheres Update (simuliert)');
+          db.persist();
+          return r;
+        },
+        async restore(id, snapshot) {
+          await hsAdmin('instances.write');
+          if (!wpOf(id).runs.some((r) => r.snapshot === snapshot)) throw new ApiError('not_found', 'Sicherung nicht gefunden.');
+          const r = run(id, 'restore', `Zurückspielen: Stand vor ${snapshot.slice(7, 15)}`, [{ step: 'rollback', state: 'ok', msg: 'Zurückgespielt (simuliert)' }], snapshot);
+          db.persist();
+          return r;
+        },
+        async scan(id) {
+          await hsAdmin('instances.write');
+          wpOf(id).scan = { checkedAt: now(), coreModified: [], pluginModified: [], uploadsPhp: [], patterns: [], clamav: null };
+          const r = run(id, 'scan', 'Malware-Prüfung: nichts gefunden', [{ step: 'core', state: 'ok', msg: 'Alle Core-Dateien unverändert' }]);
+          db.persist();
+          return r;
+        },
+        async login(id) {
+          await hsAdmin('instances.write');
+          const s = wpOf(id);
+          const setup = !s.oidc;
+          s.oidc = true;
+          db.persist();
+          return { url: `https://${s.domain}/wp-login.php?force_redirect=1&redirect_to=${encodeURIComponent(`https://${s.domain}/wp-admin/`)}`, setup };
+        },
+        async setReportEmail(id, email) {
+          await hsAdmin('instances.write');
+          const e = email.trim();
+          if (e && !EMAIL_SIMPLE_RE.test(e)) throw new ApiError('validation', 'Ungültige E-Mail-Adresse.', [{ field: 'reportEmail', message: 'Gültige E-Mail-Adresse, z. B. info@kunde.ch.' }]);
+          wpOf(id).reportEmail = e;
+          db.persist();
+          return out(id);
+        },
+        async report() {
+          await hsAdmin('instances.write');
+          throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
+        },
+        async refreshDomainExpiry(id) {
+          await hsAdmin('instances.write');
+          const s = wpOf(id);
+          s.domainExpiry = { domain: s.domain, expiresAt: s.domainExpiry?.expiresAt ?? null, source: s.domainExpiry?.source ?? null, checkedAt: now(), error: s.domainExpiry?.expiresAt ? null : 'Kein Ablaufdatum gefunden (simuliert).' };
+          db.persist();
+          return structuredClone(s.domainExpiry);
+        },
+        async setDomainExpiry(id, expiresAt) {
+          await hsAdmin('instances.write');
+          if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) throw new ApiError('validation', 'Ungültiges Datum.', [{ field: 'expiresAt', message: 'Datum im Format JJJJ-MM-TT.' }]);
+          const s = wpOf(id);
+          s.domainExpiry = { domain: s.domain, expiresAt, source: expiresAt ? 'manual' : null, checkedAt: now(), error: null };
+          db.persist();
+          return structuredClone(s.domainExpiry);
+        },
+        async overview() {
+          await gate('instances.read', 'read');
+          const sites = Object.values(db.state.wordpress ?? {}).filter((s) => db.state.collections.instances.some((i) => i.id === s.instanceId && !i.deletedAt));
+          return { sites: sites.length, vulnerable: sites.filter((s) => s.vulnerabilities.length).length, vulnerabilities: sites.reduce((n, s) => n + s.vulnerabilities.length, 0), updates: sites.reduce((n, s) => n + wpUpdateCount(s), 0) };
+        },
+      } satisfies CmxApi['wordpress'];
+    })(),
     platform: {
       async overview() {
         await gate('servers.read', 'read');

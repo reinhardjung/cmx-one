@@ -725,6 +725,25 @@ for n,s in json.load(sys.stdin)["services"].items():
     chmod 600 secrets/oidc_client_secret
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit neuem Secret neu gestartet."; fi
     ;;
+  wp-oidc-client)
+    # WordPress-Anmeldung über Pocket ID (20.12.2026): je WordPress-Instanz ein eigener Client „wp-<domain>“, nur Gruppe
+    # Administration. Aufruf durch den Reparatur-Dienst (cmx-hostsec.sh, Aktion wp_oidc <domain>), Secret in die
+    # angegebene Datei (nur für die App lesbar). Kurzlebiger API-Schlüssel wie bei pocket-setup.
+    load_env
+    [[ "${CMX_POCKETID:-0}" == "1" ]] || { echo "Nur mit Pocket ID im Stack (CMX_POCKETID=1)." >&2; exit 1; }
+    d="${2:-}"; out="${3:-}"
+    [[ "$d" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ && ${#d} -le 253 ]] || { echo "Ungültige Domain." >&2; exit 2; }
+    [[ -n "$out" ]] || { echo "Zieldatei fehlt." >&2; exit 2; }
+    pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}"
+    key="$(openssl rand -hex 32)"
+    close_api() { CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true; }
+    trap close_api EXIT
+    CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null
+    ( umask 077; : > "$out" )
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "https://$d" --client-id "wp-$d" --name "WordPress $d" \
+      --callback "https://$d/wp-admin/admin-ajax.php?action=openid-connect-authorize" --logout-callback "https://$d/" --launch "https://$d/wp-admin/" \
+      --no-backchannel --secret-file "$out" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}"
+    ;;
   admin-sync)
     load_env
     [[ "${CMX_POCKETID:-0}" == "1" ]] || { echo "Nur mit Pocket ID im Stack (CMX_POCKETID=1)." >&2; exit 1; }

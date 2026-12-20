@@ -49,3 +49,4 @@ export * from './integrations';
 export * from './mailbox-address';
 export * from './mail-dashboard';
 export * from './hosting';
+export * from './wordpress';

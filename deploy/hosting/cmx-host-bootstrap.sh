@@ -241,7 +241,7 @@ step dirs "Verzeichnisse" s_dirs
 s_helpers() {
   # cmx-instance, Backup-Skript und DNS-Prüfung liegen neben diesem Skript (von CMX übertragen)
   local here; here=$(dirname "$(readlink -f "$0")")
-  for f in cmx-instance cmx-backup cmx-dns-check; do
+  for f in cmx-instance cmx-backup cmx-dns-check cmx-wp; do
     [ -f "$here/$f" ] || { echo "$f fehlt neben dem Bootstrap-Skript."; return 1; }
     cmp -s "$here/$f" "$CMX/bin/$f" 2>/dev/null || install -m 750 "$here/$f" "$CMX/bin/$f"
   done

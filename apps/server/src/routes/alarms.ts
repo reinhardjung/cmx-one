@@ -69,6 +69,12 @@ async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ c
   return { cfg: { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password }, from: { address: s.from_address, name: s.from_name || 'CMX One' } };
 }
 
+/** SMTP-Konto der Systemnachrichten (wie Alarme: persönlicher Versand des gewählten Absenders); null = nicht eingerichtet */
+export async function systemSmtp(db: Db, keys: KeyRing): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
+  const s = (await db.query('SELECT sender_user_id FROM alarm_settings WHERE id = 1')).rows[0];
+  return smtpOf(db, keys, (s?.sender_user_id as string | null) ?? null);
+}
+
 /** An alle eingerichteten Alarmempfänger senden; je (Vorfall, Art, Zyklus, Kanal) höchstens einmal */
 async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyUrl'>, incidentId: string | null, kind: 'firing' | 'resolved' | 'test', cycle: number, subject: string, text: string, only?: 'email' | 'sms', allowed?: readonly ('email' | 'sms')[]) {
   const s = await settingsRow(db);

@@ -1,4 +1,4 @@
-import { isApiError, SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, type WpOverview, SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -30,15 +30,15 @@ import {
   Terminal,
   IconButton,
   type ColumnDef,
-  type Tone, Globe, Users,
+  type Tone, Globe, Users, LogIn, CircleArrowUp, FileText,
 } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useDraftBaseline } from '../../app/hooks';
+import { errorMessage, useDraftBaseline, useLoad } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
-import { defaultOverviewTiles, useModuleOverview } from '../shared/ModuleOverview';
+import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -49,6 +49,7 @@ import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
+import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
@@ -324,9 +325,21 @@ export function InstancesList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(s) => navigate(href(`instances/${s.id}`, mod))}
       onNew={() => navigate(href('instances/new', mod))}
+      overview={(defaults) => [...defaults, ...wpTiles]}
     />
   );
 }
+
+/** WordPress-Wartung (20.12.2026): je Kennzahl eine Kachel über der Instanzliste (Regel 31) */
+const wpOverviewStat = (pick: (o: WpOverview) => StatValue) => () => {
+  const { api } = useApp();
+  const { value } = useLoad(() => api.wordpress.overview(), [api]);
+  return value ? pick(value) : null;
+};
+const wpTiles: OverviewTileDef[] = [
+  statTile('wp-vulns', 'Sicherheitslücken', wpOverviewStat((o) => ({ value: o.vulnerabilities, hint: o.vulnerabilities ? `in ${o.vulnerable} von ${o.sites} WordPress-Websites` : `${o.sites} WordPress-Websites geprüft`, tone: o.vulnerabilities ? 'danger' : undefined, testId: 'instances-kpi-wp-vulns' }))),
+  statTile('wp-updates', 'Updates offen', wpOverviewStat((o) => ({ value: o.updates, hint: 'WordPress, Plugins und Themes', testId: 'instances-kpi-wp-updates' }))),
+];
 
 export function InstanceEditor({ id }: { id: string }) {
   const { api, session, lookups } = useApp();
@@ -358,6 +371,9 @@ export function InstanceEditor({ id }: { id: string }) {
   const ro = !can('instances.write');
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
+  // WordPress-Wartung (20.12.2026): Aktionen in der Aktionsleiste, Auswahl der Updates im Dialog der Karte
+  const [wpUpdate, setWpUpdate] = useState(false);
+  const [wpBusy, setWpBusy] = useState('');
   // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
   const [siteType, setSiteType] = useState<SiteType>('static');
   const [createKey] = useState(() => crypto.randomUUID());
@@ -418,6 +434,7 @@ export function InstanceEditor({ id }: { id: string }) {
     set(patch);
   };
   // „Website öffnen“: URL der Instanz, sonst die Domain (gespeicherter Stand)
+  const wp = !!ed.record && isWordPress(ed.record.application);
   const siteUrl = ed.record ? (ed.record.url.trim() || (ed.record.domain.trim() ? `https://${ed.record.domain.trim()}` : '')) || null : null;
   return (
     <div className="pb-6" data-testid="instance-editor">
@@ -438,6 +455,13 @@ export function InstanceEditor({ id }: { id: string }) {
                 {ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
                 <IconButton icon={ExternalLink} label="Website öffnen" isDisabled={!siteUrl} onPress={() => window.open(siteUrl!, '_blank', 'noopener,noreferrer')} data-testid="instance-open-site" />
                 {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Uptime Kuma)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/uptime-kuma', 'monitoring'))} data-testid="instance-monitor" /> : null}
+                {isAdmin && wp ? (
+                  <>
+                    <IconButton icon={LogIn} label="Im WordPress anmelden" isDisabled={ed.dirty || !!wpBusy} onPress={() => (setWpBusy('login'), void openWordPressLogin(api, ed.record!.id).finally(() => setWpBusy('')))} data-testid="instance-wp-login" />
+                    <IconButton icon={CircleArrowUp} label="Sichere Updates …" isDisabled={ed.dirty} onPress={() => setWpUpdate(true)} data-testid="instance-wp-update" />
+                    <IconButton icon={FileText} label="Bericht als PDF" isDisabled={ed.dirty || !!wpBusy} onPress={() => (setWpBusy('report'), void downloadWordPressReport(api, ed.record!.id, ed.record!.domain).finally(() => setWpBusy('')))} data-testid="instance-wp-report" />
+                  </>
+                ) : null}
               </>
             }
             onDuplicate={(rid) => api.instances.duplicate(rid)}
@@ -508,6 +532,7 @@ export function InstanceEditor({ id }: { id: string }) {
           ) : null}
           {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} instance={ed.record} onCreated={ed.reload} /> : null}
           {ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} /> : null}
+          {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
           {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
         </div>
         <div className="space-y-4">

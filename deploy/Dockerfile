@@ -21,12 +21,14 @@ ENV NODE_ENV=production \
     CMX_STORAGE_DIR=/data/storage
 WORKDIR /app
 # 6.4 Texterkennung wie Altversion: Poppler (pdfinfo/pdftotext/pdftoppm) und Tesseract mit Deutsch/Englisch aus den
-# Debian-Paketquellen; Prüfung von Werkzeugen und Sprachdaten beim Bauen
+# Debian-Paketquellen; Prüfung von Werkzeugen und Sprachdaten beim Bauen.
+# WordPress-Wartung (20.12.2026): Chromium (headless) für den Bildvergleich der wichtigsten Seiten vor/nach Updates.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng chromium fonts-liberation \
  && rm -rf /var/lib/apt/lists/* \
  && pdfinfo -v >/dev/null 2>&1 && pdftoppm -v >/dev/null 2>&1 \
- && tesseract --list-langs 2>/dev/null | grep -qx deu && tesseract --list-langs 2>/dev/null | grep -qx eng
+ && tesseract --list-langs 2>/dev/null | grep -qx deu && tesseract --list-langs 2>/dev/null | grep -qx eng \
+ && test -x /usr/bin/chromium
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/migrations ./migrations
 # Hosting-Server: Skripte, die CMX beim Vorbereiten über das Termix-Plugin auf den VPS überträgt

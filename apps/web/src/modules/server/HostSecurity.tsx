@@ -11,7 +11,8 @@ import {
   type HostActionRun,
   GEO_MODE_TEXT,
   hostIssues,
-  parseCountries,
+  COUNTRY_CATALOG,
+  countryName,
   SERVER_JOB_STATE_TEXT,
   WAF_MODE_TEXT,
   type GeoMode,
@@ -388,15 +389,11 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
   const [tick, setTick] = useState(0);
   const data = useLoad(() => api.hostSecurity.site(instanceId), [api, instanceId, tick]);
   const [draft, setDraft] = useState<SiteSecurityPolicy | null>(null);
-  const [countries, setCountries] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [intent, setIntent] = useState<(HostIntent & { key: string }) | null>(null);
   useEffect(() => {
-    if (data.value && !draft) {
-      setDraft(structuredClone(data.value.policy));
-      setCountries(data.value.policy.geoCountries.join(', '));
-    }
+    if (data.value && !draft) setDraft(structuredClone(data.value.policy));
   }, [data.value, draft]);
   const d = data.value;
   if (!d || !draft)
@@ -405,7 +402,7 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
         <p className="text-sm text-[var(--muted)]">{data.status === 'error' ? data.error : 'Wird geladen …'}</p>
       </SectionCard>
     );
-  const policy = { ...draft, geoCountries: parseCountries(countries) };
+  const policy = draft;
   const dirty = JSON.stringify(policy) !== JSON.stringify(d.policy);
   const save = async () => {
     setBusy(true);
@@ -413,7 +410,6 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
       const saved = await api.hostSecurity.savePolicy(instanceId, policy, d.version);
       setErrors({});
       setDraft(structuredClone(saved.policy));
-      setCountries(saved.policy.geoCountries.join(', '));
       data.setValue({ ...d, ...saved });
       setTick((n) => n + 1);
       notify.success('Richtlinie gespeichert', 'Sie wirkt erst nach „Auf Server anwenden“.');
@@ -436,15 +432,41 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
             {d.observed ? ` · Auf dem Server gelesen: WAF ${COMPONENT_STATE_TEXT[d.observed.wafMode] ?? d.observed.wafMode}, GeoBlocking ${d.observed.geo === 'off' ? 'aus' : d.observed.geo}${d.observed.imported ? '' : ', nicht eingebunden'}` : ''}
           </p>
         </div>
+        {/* GeoBlocking einfach (Reiny 20.12.2026): Länder mit der bestehenden Suchauswahl anklicken, WAF-Feinheiten unter „Erweitert“ */}
         <FormGrid cols={2}>
-          <SelectField label="WAF-Modus" value={draft.wafMode} onChange={(v) => v && setDraft({ ...draft, wafMode: v as WafMode })} options={(Object.keys(WAF_MODE_TEXT) as WafMode[]).map((k) => ({ value: k, label: WAF_MODE_TEXT[k] }))} isDisabled={!admin} />
-          <NumberField label="Anomalielimit (OWASP CRS)" value={draft.anomalyThreshold} onChange={(v) => setDraft({ ...draft, anomalyThreshold: v ?? 5 })} error={errors.anomalyThreshold} disabled={!admin} hint="Vorgabe 5; höher = toleranter" />
           <SelectField label="GeoBlocking" value={draft.geoMode} onChange={(v) => v && setDraft({ ...draft, geoMode: v as GeoMode })} options={(Object.keys(GEO_MODE_TEXT) as GeoMode[]).map((k) => ({ value: k, label: GEO_MODE_TEXT[k] }))} isDisabled={!admin} data-testid="site-sec-geo" />
-          <TextField label="Länder (ISO-Codes)" value={countries} onChange={setCountries} error={errors.geoCountries} disabled={!admin || draft.geoMode === 'off'} placeholder="CH, DE, AT" data-testid="site-sec-countries" />
+          <SelectField
+            searchable
+            label="Land hinzufügen"
+            value={null}
+            onChange={(c) => c && !draft.geoCountries.includes(c) && setDraft({ ...draft, geoCountries: [...draft.geoCountries, c] })}
+            options={COUNTRY_CATALOG.filter((c) => !draft.geoCountries.includes(c.code)).map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
+            placeholder="Land suchen …"
+            error={errors.geoCountries}
+            isDisabled={!admin || draft.geoMode === 'off'}
+            data-testid="site-sec-countries"
+          />
         </FormGrid>
+        {draft.geoCountries.length ? (
+          <div className="flex flex-wrap gap-1.5" data-testid="site-sec-country-list" aria-label="Gewählte Länder">
+            {draft.geoCountries.map((c) => (
+              <span key={c} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-secondary)] py-0.5 pl-3 pr-1 text-sm" data-testid="site-sec-country">
+                {countryName(c)} ({c})
+                {admin ? <IconButton icon={X} size="sm" label={`${countryName(c)} entfernen`} onPress={() => setDraft({ ...draft, geoCountries: draft.geoCountries.filter((x) => x !== c) })} /> : null}
+              </span>
+            ))}
+          </div>
+        ) : draft.geoMode !== 'off' ? (
+          <p className="text-xs text-[var(--muted)]">Noch kein Land gewählt.</p>
+        ) : null}
         <details open={draft.exclusions.length > 0}>
-          <summary className="cursor-pointer">Eng begrenzte WAF-Ausnahmen ({draft.exclusions.length})</summary>
-          <div className="mt-2 space-y-2">
+          <summary className="cursor-pointer">Erweitert: WAF ({WAF_MODE_TEXT[draft.wafMode]}{draft.exclusions.length ? `, ${draft.exclusions.length} Ausnahmen` : ''})</summary>
+          <div className="mt-2 space-y-3">
+            <FormGrid cols={2}>
+              <SelectField label="WAF-Modus" value={draft.wafMode} onChange={(v) => v && setDraft({ ...draft, wafMode: v as WafMode })} options={(Object.keys(WAF_MODE_TEXT) as WafMode[]).map((k) => ({ value: k, label: WAF_MODE_TEXT[k] }))} isDisabled={!admin} />
+              <NumberField label="Anomalielimit (OWASP CRS)" value={draft.anomalyThreshold} onChange={(v) => setDraft({ ...draft, anomalyThreshold: v ?? 5 })} error={errors.anomalyThreshold} disabled={!admin} hint="Vorgabe 5; höher = toleranter" />
+            </FormGrid>
+            <p className="text-sm font-medium">Eng begrenzte WAF-Ausnahmen ({draft.exclusions.length})</p>
             {draft.exclusions.map((x, i) => (
               <div key={i} className="grid grid-cols-[110px_1fr_1fr_auto] items-end gap-2">
                 <NumberField label="CRS-Regel" value={x.ruleId} onChange={(v) => setEx(i, { ruleId: v ?? 0 })} error={errors[`exclusions.${i}.ruleId`]} disabled={!admin} />

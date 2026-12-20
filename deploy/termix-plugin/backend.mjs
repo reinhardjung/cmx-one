@@ -641,7 +641,7 @@ export const ADMIN_USER = 'cloudmeister';
 const PUBKEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,1000}={0,2}( [^\x00-\x1f\x7f]{0,200})?$/;
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check'];
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
@@ -880,6 +880,102 @@ export function createHosting(ctx, binding, router) {
       res,
       connector(req, async (config) => {
         const p = validatePoll(req.body);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), pollScript(p), p.fingerprint, 30_000);
+        const r = parsePoll(String(out.stdout), p.offset);
+        if (!r) throw failure(503, 'poll_failed');
+        return r;
+      }),
+    ),
+  );
+
+  createWordPress(ctx, router, { connector, respond, hostOf, exec, asAdmin, failure });
+}
+
+// WordPress-Wartung (20.12.2026, Ersatz für WP Remote): /srv/cmx/bin/cmx-wp mit festen Befehlen und geprüften Werten.
+// Status und Anmeldung kurz, Update/Scan/Zurückspielen losgelöst (Fortschritt über /wordpress/poll).
+export const WP_ACTIONS = ['wp_status', 'wp_update', 'wp_scan', 'wp_restore', 'wp_oidc'];
+export const WP_LONG = ['wp_update', 'wp_scan', 'wp_restore'];
+const WP_SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+const WP_VALUE = /^[A-Za-z0-9@.,:/_+=-]{1,2000}$/;
+const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const slugList = (v) => v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === 'string' && WP_SLUG.test(x)));
+export function validateWp(p) {
+  hostingBase(p, ['action', 'domain', 'core', 'plugins', 'themes', 'all_plugins', 'all_themes', 'snapshot', 'oidc']);
+  if (!WP_ACTIONS.includes(p.action)) throw hbad();
+  if (typeof p.domain !== 'string' || p.domain.length > 253 || !DOMAIN.test(p.domain)) throw hbad('invalid_domain');
+  if (p.action === 'wp_update') {
+    if (!slugList(p.plugins) || !slugList(p.themes)) throw hbad();
+    for (const k of ['core', 'all_plugins', 'all_themes']) if (p[k] !== undefined && typeof p[k] !== 'boolean') throw hbad();
+    if (!p.core && !p.plugins?.length && !p.themes?.length && !p.all_plugins && !p.all_themes) throw hbad();
+  }
+  if (p.action === 'wp_restore' && !/^update-\d{14}$/.test(p.snapshot || '')) throw hbad();
+  if (p.action === 'wp_oidc') {
+    const o = p.oidc;
+    if (!o || typeof o !== 'object' || Object.keys(o).some((k) => !['client_id', 'client_secret', 'issuer', 'admins'].includes(k))) throw hbad();
+    if (!WP_VALUE.test(o.client_id || '') || !WP_VALUE.test(o.client_secret || '') || !/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(o.issuer || '')) throw hbad();
+    if (!Array.isArray(o.admins) || o.admins.length > 50 || o.admins.some((e) => typeof e !== 'string' || !EMAIL.test(e))) throw hbad();
+  }
+  return p;
+}
+export const wpJobId = (p) => p.action + '-' + p.domain.replaceAll('.', '_');
+export function wpBody(p) {
+  // Skript aus dem Upload-Ordner übernehmen (immer der Stand dieser CMX-Version)
+  const bin = '/srv/cmx/bin/cmx-wp';
+  const install = `if [ -f ${UP_DIR}/cmx-wp ]; then cmp -s ${UP_DIR}/cmx-wp ${bin} || install -m 750 ${UP_DIR}/cmx-wp ${bin}; fi; [ -x ${bin} ] || { echo '{"ok":false,"error":"cmx-wp fehlt"}'; exit 1; }`;
+  const d = shQuote(p.domain);
+  switch (p.action) {
+    case 'wp_status':
+      return `${install}\n${bin} status ${d}`;
+    case 'wp_scan':
+      return `${install}\n${bin} scan ${d}`;
+    case 'wp_restore':
+      return `${install}\n${bin} restore ${d} ${shQuote(p.snapshot)}`;
+    case 'wp_update': {
+      const a = [p.core ? '--core' : '', p.all_plugins ? '--all-plugins' : p.plugins?.length ? '--plugins ' + shQuote(p.plugins.join(',')) : '', p.all_themes ? '--all-themes' : p.themes?.length ? '--themes ' + shQuote(p.themes.join(',')) : ''];
+      return `${install}\n${bin} update ${d} ${a.filter(Boolean).join(' ')}`;
+    }
+    case 'wp_oidc': {
+      // Client-Secret nur über eine Datei (0600), nie als Programmargument; cmx-wp löscht sie nach dem Lesen
+      const env = Buffer.from(`OIDC_CLIENT_ID=${p.oidc.client_id}\nOIDC_CLIENT_SECRET=${p.oidc.client_secret}\nOIDC_ISSUER=${p.oidc.issuer}\nADMIN_EMAILS=${p.oidc.admins.join(',')}\n`).toString('base64');
+      return [install, 'f=$(mktemp /var/tmp/cmx-oidc.XXXXXX)', `(umask 077; printf %s ${shQuote(env)} | base64 -d > "$f")`, `${bin} oidc ${d} "$f"; rc=$?`, 'rm -f "$f"; exit $rc'].join('\n');
+    }
+  }
+  throw hbad();
+}
+export function wpScript(p) {
+  const body = wpBody(p);
+  if (!WP_LONG.includes(p.action)) return `sudo -n bash -c ${shQuote(body)}`;
+  const f = `${JOB_DIR}/${wpJobId(p)}`;
+  const runner = [`mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`, `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`, `: > ${f}.log; printf '' > ${f}.rc`, `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; echo $? > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`, 'echo CMX_JOB_STARTED'].join('\n');
+  return `sudo -n bash -c ${shQuote(runner)}`;
+}
+export function validateWpPoll(p) {
+  hostingBase(p, ['job', 'offset']);
+  if (!/^wp_(update|scan|restore)-[a-z0-9_-]{1,253}$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  return p;
+}
+
+function createWordPress(ctx, router, { connector, respond, hostOf, exec, asAdmin, failure }) {
+  router.post('/wordpress/job', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateWp(req.body);
+        const long = WP_LONG.includes(p.action);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), wpScript(p), p.fingerprint, long ? 60_000 : 300_000);
+        await ctx.audit.record({ action: 'cmx_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain, exit_code: out.code }), success: out.code === 0 });
+        const secret = p.oidc?.client_secret;
+        const scrub = (t) => (secret ? String(t).split(secret).join('***') : String(t));
+        if (p.oidc) p.oidc.client_secret = '';
+        return { job: long ? wpJobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-262144), stderr: scrub(out.stderr).slice(-8192) };
+      }),
+    ),
+  );
+  router.post('/wordpress/poll', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateWpPoll(req.body);
         const out = await exec(asAdmin(await hostOf(p.host_id, config)), pollScript(p), p.fingerprint, 30_000);
         const r = parsePoll(String(out.stdout), p.offset);
         if (!r) throw failure(503, 'poll_failed');

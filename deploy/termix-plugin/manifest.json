@@ -1,8 +1,8 @@
 {
   "id": "cmx-one",
   "name": "CMX One",
-  "version": "2.7.0",
-  "description": "CMX One: Terminal, freigegebene Snippets, Host-Sicherheitsaufträge über den CMX-Zugang und das Theme „CMX Blau“.",
+  "version": "2.8.0",
+  "description": "CMX One: Terminal, freigegebene Snippets, Host-Sicherheitsaufträge und WordPress-Wartung über den CMX-Zugang und das Theme „CMX Blau“.",
   "author": {
     "name": "CLOUD Meister"
   },

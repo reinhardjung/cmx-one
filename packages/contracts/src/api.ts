@@ -86,6 +86,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
+import type { WpDomainExpiry, WpOverview, WpSite, WpUpdateInput } from './wordpress';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
@@ -315,6 +316,24 @@ export interface CmxApi {
     /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026) */
     actions(serverId: Id): Promise<HostActions>;
     runAction(serverId: Id, action: HostActionKind): Promise<HostActionRun>;
+  };
+  /** WordPress-Wartung (20.12.2026, Ersatz für WP Remote); Ändern nur Administration */
+  wordpress: {
+    site(instanceId: Id): Promise<WpSite>;
+    /** Zustand sofort neu lesen (cmx-wp status, danach Sicherheitslücken) */
+    refresh(instanceId: Id): Promise<WpSite>;
+    /** sicheres Update starten (Sicherung → Update → Prüfung → bei Fehler zurück) */
+    update(instanceId: Id, input: WpUpdateInput): Promise<{ runId: Id }>;
+    restore(instanceId: Id, snapshot: string): Promise<{ runId: Id }>;
+    scan(instanceId: Id): Promise<{ runId: Id }>;
+    /** Anmelde-Adresse (richtet die Anmeldung über Pocket ID beim ersten Mal ein) */
+    login(instanceId: Id, renew?: boolean): Promise<{ url: string; setup: boolean }>;
+    setReportEmail(instanceId: Id, email: string): Promise<WpSite>;
+    /** Bericht als PDF (laufender Monat bzw. JJJJ-MM) in Dateien ablegen, ohne Versand */
+    report(instanceId: Id, month?: string): Promise<{ fileId: Id }>;
+    refreshDomainExpiry(instanceId: Id): Promise<WpDomainExpiry>;
+    setDomainExpiry(instanceId: Id, expiresAt: string | null): Promise<WpDomainExpiry | null>;
+    overview(): Promise<WpOverview>;
   };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */
   platform: {

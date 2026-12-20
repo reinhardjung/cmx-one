@@ -1,5 +1,6 @@
 import { startPlatformWorker } from './platform/worker';
 import { startServerJobWorker } from './hostsec/jobs';
+import { startWordPressWorker } from './wordpress/worker';
 import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
 import { createServer } from 'node:http';
@@ -70,6 +71,8 @@ async function main(): Promise<void> {
   const stopPlatform = config.env === 'test' || process.env.CMX_PLATFORM_WORKER === '0' ? () => undefined : startPlatformWorker(db, config, (m) => console.log(m));
   // 7.4 Serveraufträge (Sicherheitsstatus, Host-Reparatur, WAF)
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
+  // WordPress-Wartung: Zustand, Sicherheitslücken, Malware-Prüfung, Domain-Ablauf, Monatsbericht (20.12.2026)
+  const stopWp = config.env === 'test' || process.env.CMX_WORDPRESS_WORKER === '0' ? () => undefined : startWordPressWorker(db, config, (m) => console.log(m));
   // Meeting-Transkript: Aufnahmen aus MiroTalk mit dem lokalen Whisper abschreiben (19.12.2026)
   const stopTranscript = config.env === 'test' || !config.meetRecDir || !config.whisperUrl ? () => undefined : startMeetingTranscriptWorker(db, config, (m) => console.log(m));
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
@@ -89,6 +92,7 @@ async function main(): Promise<void> {
     stopTrash();
     stopMonitoring();
     stopHost();
+    stopWp();
     stopTranscript();
     stopSites();
     stopTermix();

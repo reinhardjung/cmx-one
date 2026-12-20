@@ -189,6 +189,13 @@ export async function pollKuma(db: Db, c: NonNullable<MonitoringConfig['uptimeKu
          ON CONFLICT (instance_id) DO UPDATE SET state = $2, response_ms = $3, checked_at = now(), monitor_name = $4, polled_at = now()`,
         [i.id, mon.state, mon.state === 'up' ? mon.responseMs : null, mon.name],
       );
+      // Verfügbarkeit je Tag (Monatsbericht der Websites)
+      if (mon.state !== 'unknown')
+        await db.query(
+          `INSERT INTO instance_uptime_day (instance_id, day, up, total) VALUES ($1, (now() AT TIME ZONE 'Europe/Zurich')::date, $2, 1)
+           ON CONFLICT (instance_id, day) DO UPDATE SET up = instance_uptime_day.up + $2, total = instance_uptime_day.total + 1`,
+          [i.id, mon.state === 'up' ? 1 : 0],
+        );
     }
     await record(db, 'uptime-kuma', null, matched, monitors.length);
     return { matched, total: monitors.length };

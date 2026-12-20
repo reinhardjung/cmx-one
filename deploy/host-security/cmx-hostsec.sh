@@ -104,6 +104,17 @@ a_reboot() {
 
 a_doctor() { bash "$DEPLOY/cmx.sh" doctor 2>&1; }
 
+# WordPress-Anmeldung über Pocket ID (20.12.2026): Client „wp-<domain>“ anlegen; Secret nur für die App lesbar
+a_wp_oidc() {
+  local d=$1 dir="$HS/wp-oidc" out
+  install -d -m 750 "$dir"; chown root:1000 "$dir" 2>/dev/null || true
+  out="$dir/$d.secret"
+  bash "$DEPLOY/cmx.sh" wp-oidc-client "$d" "$out" 2>&1 || return 1
+  [[ -s "$out" ]] || { echo "Kein Secret erhalten."; return 1; }
+  chown 1000:1000 "$out"; chmod 600 "$out"
+  echo "Pocket-ID-Client wp-$d bereit."
+}
+
 # ---------------------------------------------------------------------------------------------- Stand des CMX-Caddy
 write_status() {
   dirs
@@ -185,7 +196,10 @@ UNIT
     id="${line%% *}"; action="${line#* }"
     [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "Ungültiger Auftrag – nichts ausgeführt." >&2; exit 0; }
     st="$HS/runs/$id.state"; log="$HS/runs/$id.log"
-    if [[ " $ACTIONS " != *" $action "* ]]; then
+    arg=''
+    # einzige Aktion mit Wert: „wp_oidc <domain>“ (Domain streng geprüft)
+    if [[ "$action" =~ ^wp_oidc\ (([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$ && ${#BASH_REMATCH[1]} -le 253 ]]; then arg="${BASH_REMATCH[1]}"; action=wp_oidc; fi
+    if [[ " $ACTIONS wp_oidc " != *" $action "* || ( "$action" == wp_oidc && -z "$arg" ) ]]; then
       echo "Unbekannte Aktion – nichts ausgeführt." | put "$log"
       printf 'state=failed\nexit=2\nfinished=%s\n' "$(now)" | put "$st"
       exit 0
@@ -193,7 +207,7 @@ UNIT
     printf 'state=running\naction=%s\nstarted=%s\n' "$action" "$(now)" | put "$st"
     : > "$log"; chmod 644 "$log"
     rc=0
-    "a_$action" >> "$log" 2>&1 </dev/null || rc=$?
+    if [[ -n "$arg" ]]; then "a_$action" "$arg" >> "$log" 2>&1 </dev/null || rc=$?; else "a_$action" >> "$log" 2>&1 </dev/null || rc=$?; fi
     # Ausgabe ohne Farbcodes, höchstens 200 KB
     sed -i 's/\x1b\[[0-9;]*m//g' "$log"; tail -c 204800 "$log" | put "$log"
     if [[ $rc -eq 0 ]]; then s=succeeded; else s=failed; fi
