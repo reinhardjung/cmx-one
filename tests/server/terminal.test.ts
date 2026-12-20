@@ -88,6 +88,16 @@ describe('7.1 Terminal (Termix)', () => {
     await expect(api.terminal.open('server', server.id)).rejects.toMatchObject({ code: 'conflict' });
   });
 
+  it('Connector bleibt angemeldet (Termix 26.12: höchstens 10 Anmeldungen pro Minute), meldet sich nach Ablauf neu an', async () => {
+    const { api, server, fake: f } = await setup();
+    for (let i = 0; i < 15; i++) await api.terminal.open('server', server.id);
+    expect(f.logins.count).toBe(1);
+    // abgelaufene Sitzung: einmal neu anmelden, kein Fehler
+    f.expireSessions();
+    await api.terminal.open('server', server.id);
+    expect(f.logins.count).toBe(2);
+  });
+
   it('ohne SSH-Benutzer oder Adresse: Hinweis statt Termix-Eintrag', async () => {
     const { api, server, fake: f } = await setup();
     await api.servers.save({ id: server.id, expectedVersion: server.version, data: { ...server, sshUser: '' } });

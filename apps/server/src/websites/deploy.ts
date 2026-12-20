@@ -56,7 +56,7 @@ async function hostingDeploy(cfg: TermixConfig, hostId: number, fingerprint: str
       p = await call('/hosting/poll', { job: started.job, offset }, 45_000);
       errors = 0;
     } catch (e) {
-      if ((e as { reason?: string }).reason === 'host_key_changed' || ++errors > 10) throw e;
+      if ((e as { reason?: string }).reason === 'host_key_changed' || ++errors > 30) throw e;
       continue;
     }
     offset = p.offset;

@@ -70,53 +70,106 @@ export const termixHooks: { fetch?: typeof fetch } = {};
 
 const UNAVAILABLE = 'Termix ist nicht erreichbar. Der Server bleibt gespeichert.';
 
-/** Eine Connector-Sitzung je Vorgang: anmelden → Aufrufe → abmelden */
+/**
+ * Connector-Sitzung, über Vorgänge hinweg wiederverwendet. Termix 26.12 begrenzt Anmeldungen auf 10 pro Minute und
+ * Konto (429); früher meldete sich jeder Vorgang neu an, und das Abfragen langer Aufträge (alle 2 s) lief in die
+ * Sperre. Jetzt: einmal anmelden, Cookie behalten, bei 401/403 einmal neu anmelden; bei 429 kurz warten.
+ */
 export type TermixApi = <R = unknown>(method: string, path: string, body?: unknown, timeoutMs?: number) => Promise<R>;
 
+const SESSION_MAX_MS = 30 * 60_000;
+const sessions = new Map<string, { cookie: string; at: number }>();
+const logins = new Map<string, Promise<string>>();
+const sessionKey = (cfg: TermixConfig) => `${cfg.url}\n${cfg.username}\n${cfg.password}`;
+/** Testersatz: zwischengespeicherte Sitzungen verwerfen */
+export function resetTermixSessions(): void {
+  sessions.clear();
+  logins.clear();
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type Raw = { status: number; text: string; cookie: string | null; retryAfter: number | null };
+async function request(cfg: TermixConfig, method: string, path: string, body: unknown, timeoutMs: number, cookie: string): Promise<Raw> {
+  let res: Response;
+  try {
+    res = await (termixHooks.fetch ?? fetch)(cfg.url.replace(/\/$/, '') + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new ApiError('unavailable', UNAVAILABLE);
+  }
+  const set = res.headers.getSetCookie?.() ?? [];
+  const jwt = set.map((v) => v.split(';')[0]!).find((v) => v.startsWith('jwt='));
+  const after = Number(res.headers.get('retry-after'));
+  return { status: res.status, text: await res.text(), cookie: jwt ?? null, retryAfter: Number.isFinite(after) && after > 0 ? after : null };
+}
+/** wie request, aber bei 429 bis zu dreimal warten (Retry-After, höchstens 20 s) */
+async function patient(cfg: TermixConfig, method: string, path: string, body: unknown, timeoutMs: number, cookie: string): Promise<Raw> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await request(cfg, method, path, body, timeoutMs, cookie);
+    if (r.status !== 429 || attempt >= 3) return r;
+    await wait(Math.min(20, r.retryAfter ?? 2 * (attempt + 1)) * 1000);
+  }
+}
+function failure(r: Raw): ApiError {
+  let reason = '';
+  try {
+    reason = String((JSON.parse(r.text) as { reason?: string }).reason ?? '');
+  } catch {
+    /* kein JSON */
+  }
+  const e = new ApiError(r.status === 409 ? 'conflict' : 'unavailable', reason ? `Termix: ${reason}` : `Termix antwortet mit ${r.status}.`);
+  (e as ApiError & { status?: number; reason?: string }).status = r.status;
+  (e as ApiError & { reason?: string }).reason = reason;
+  return e;
+}
+async function login(cfg: TermixConfig, fresh: boolean): Promise<string> {
+  const key = sessionKey(cfg);
+  const cached = sessions.get(key);
+  if (!fresh && cached && Date.now() - cached.at < SESSION_MAX_MS) return cached.cookie;
+  const running = logins.get(key);
+  if (running) return running;
+  const p = (async () => {
+    const r = await patient(cfg, 'POST', '/users/auth/password/verify', { username: cfg.username, password: cfg.password }, 15_000, '');
+    if (r.status !== 200 && r.status !== 201) throw failure(r);
+    if (!r.cookie) throw new ApiError('unavailable', 'Termix-Anmeldung des Connectors fehlgeschlagen.');
+    sessions.set(key, { cookie: r.cookie, at: Date.now() });
+    return r.cookie;
+  })();
+  logins.set(key, p);
+  try {
+    return await p;
+  } finally {
+    logins.delete(key);
+  }
+}
+
 export async function withTermix<T>(cfg: TermixConfig, run: (api: TermixApi) => Promise<T>): Promise<T> {
-  let cookie = '';
+  let cookie = await login(cfg, false);
   const api = async <R,>(method: string, path: string, body?: unknown, timeoutMs = 15_000): Promise<R> => {
-    let res: Response;
-    try {
-      res = await (termixHooks.fetch ?? fetch)(cfg.url.replace(/\/$/, '') + path, {
-        method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch {
-      throw new ApiError('unavailable', UNAVAILABLE);
+    let r = await patient(cfg, method, path, body, timeoutMs, cookie);
+    // abgelaufene oder von Termix verworfene Sitzung: einmal neu anmelden
+    if (r.status === 401) {
+      sessions.delete(sessionKey(cfg));
+      cookie = await login(cfg, true);
+      r = await patient(cfg, method, path, body, timeoutMs, cookie);
     }
-    const set = res.headers.getSetCookie?.() ?? [];
-    const jwt = set.map((v) => v.split(';')[0]!).find((v) => v.startsWith('jwt='));
-    if (jwt) cookie = jwt;
-    const text = await res.text();
-    if (res.status !== 200 && res.status !== 201) {
-      let reason = '';
-      try {
-        reason = String((JSON.parse(text) as { reason?: string }).reason ?? '');
-      } catch {
-        /* kein JSON */
-      }
-      const e = new ApiError(res.status === 409 ? 'conflict' : 'unavailable', reason ? `Termix: ${reason}` : `Termix antwortet mit ${res.status}.`);
-      (e as ApiError & { status?: number; reason?: string }).status = res.status;
-      (e as ApiError & { reason?: string }).reason = reason;
-      throw e;
+    if (r.cookie) {
+      cookie = r.cookie;
+      sessions.set(sessionKey(cfg), { cookie, at: sessions.get(sessionKey(cfg))?.at ?? Date.now() });
     }
+    if (r.status !== 200 && r.status !== 201) throw failure(r);
     try {
-      return (text ? JSON.parse(text) : {}) as R;
+      return (r.text ? JSON.parse(r.text) : {}) as R;
     } catch {
       throw new ApiError('unavailable', 'Termix-Antwort nicht lesbar.');
     }
   };
-  await api('POST', '/users/auth/password/verify', { username: cfg.username, password: cfg.password });
-  if (!cookie) throw new ApiError('unavailable', 'Termix-Anmeldung des Connectors fehlgeschlagen.');
-  try {
-    return await run(api);
-  } finally {
-    await api('POST', '/users/logout', {}).catch(() => undefined);
-  }
+  return run(api);
 }
 
 /** Kennzeichen eines von CMX angelegten Termix-Eintrags (unveränderlich, für Wiederfinden nach Abbruch) */

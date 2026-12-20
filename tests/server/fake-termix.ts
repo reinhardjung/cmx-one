@@ -61,6 +61,10 @@ export interface FakeTermix {
   execHandler: { fn: ((command: string) => { stdout: string; stderr?: string; code: number } | null) | null };
   /** SSH-Benutzer je ctx.ssh.exec-Aufruf (wie Termix ihn verbindet) */
   execUsers: string[];
+  /** Anzahl Anmeldungen (Termix 26.12 begrenzt auf 10/min und Konto) */
+  logins: { count: number };
+  /** alle Sitzungen verwerfen (wie abgelaufenes JWT) */
+  expireSessions(): void;
   /** native Termix-Sitzung des Browser-Benutzers (lokale sh) öffnen */
   openSession(userId: string, hostId: number): string;
   /** wie der Browser: Freigabe einlösen und Fortschritt abfragen */
@@ -85,6 +89,8 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
   const loginPassword = { value: 'Erst-Kennwort-123', seen: [] as string[] };
   const execHandler: FakeTermix['execHandler'] = { fn: null };
   const execUsers: string[] = [];
+  const loginTimes = new Map<string, number[]>();
+  const logins = { count: 0 };
   const routes: { path: string; handlers: Handler[] }[] = [];
   let nextHost = 1;
 
@@ -231,6 +237,12 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     const userId = who(req);
     const p = u.pathname;
     if (req.method === 'POST' && p === '/users/auth/password/verify') {
+      // wie Termix 26.12: höchstens 10 Anmeldungen pro Minute und Konto, sonst 429
+      const now = Date.now();
+      const recent = (loginTimes.get(String(body.username)) ?? []).filter((t) => now - t < 60_000);
+      if (recent.length >= 10) return send(res, 429, { error: 'Too many requests' }, { 'Retry-After': '1' });
+      loginTimes.set(String(body.username), [...recent, now]);
+      logins.count++;
       const user = users.get(String(body.username));
       if (!user || user.password !== body.password) return send(res, 401, { error: 'invalid' });
       const t = randomBytes(16).toString('hex');
@@ -281,6 +293,8 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     loginPassword,
     execHandler,
     execUsers,
+    logins,
+    expireSessions: () => tokens.clear(),
     openSession(user, hostId) {
       const id = 'sess-' + randomBytes(4).toString('hex');
       const sh = spawn('sh', [], { stdio: ['pipe', 'pipe', 'pipe'] });

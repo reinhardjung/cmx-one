@@ -184,7 +184,7 @@ async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: st
       p = await plugin(cfg, '/hosting/poll', { host_id: hostId, fingerprint, job, offset }, 45_000);
       errors = 0;
     } catch (e) {
-      if ((e as PluginError).reason === 'host_key_changed' || ++errors > 10) throw e;
+      if ((e as PluginError).reason === 'host_key_changed' || ++errors > 30) throw e;
       continue;
     }
     offset = p.offset;
