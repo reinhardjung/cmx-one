@@ -79,6 +79,8 @@ export function positionTotal(p: ReceiptPosition): number {
   if (p.kind === 'section' || p.kind === 'text') return 0;
   const q = p.quantity ?? 0;
   const price = p.unitPrice ?? 0;
+  // Rabatt als Betrag („50“ = CHF 50.00) oder in Prozent („10%“), Issue 9 (20.12.2026)
+  if (p.discountAmount != null) return round2(q * price - p.discountAmount);
   const disc = p.discountPercent ?? 0;
   return round2(q * price * (1 - disc / 100));
 }

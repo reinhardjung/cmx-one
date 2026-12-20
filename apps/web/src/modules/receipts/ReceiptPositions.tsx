@@ -11,13 +11,17 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 export const POSITION_CARD_LABEL: Record<PositionKind, string> = { article: 'Artikel', section: 'Abschnitt', server: 'Server', text: 'Text' };
 
 const amountKind = (k: PositionKind) => k === 'article' || k === 'server';
-/** Rabatt wie im Original mit Prozentzeichen anzeigen und eingeben („20%“) */
-const discountText = (v: number | null) => (v === null ? '' : `${v}%`);
-const parseDiscount = (s: string): number | null => {
-  const t = s.replace('%', '').trim().replace(',', '.');
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+/**
+ * Rabatt (Issue 9, 20.12.2026): Zahl ohne Zusatz = Betrag („50“ = CHF 50.00), Zahl mit Prozentzeichen = Prozentsatz („10%“).
+ */
+const discountText = (p: Pick<ReceiptPosition, 'discountPercent' | 'discountAmount'>) =>
+  p.discountAmount != null ? p.discountAmount.toFixed(2) : p.discountPercent != null ? `${p.discountPercent}%` : '';
+const parseDiscount = (s: string): Pick<ReceiptPosition, 'discountPercent' | 'discountAmount'> => {
+  const pct = s.includes('%');
+  const t = s.replace(/%/g, '').replace(/'/g, '').trim().replace(',', '.');
+  const n = t ? Number(t) : NaN;
+  if (!Number.isFinite(n)) return { discountPercent: null, discountAmount: null };
+  return pct ? { discountPercent: n, discountAmount: null } : { discountPercent: null, discountAmount: n };
 };
 const amountText = (n: number) => n.toFixed(2);
 
@@ -47,6 +51,8 @@ export function ReceiptPositions({
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
+  // Rabatt-Eingabe während der Bearbeitung unverändert anzeigen („10%“, „12.5“), erst beim Verlassen formatiert
+  const [discDraft, setDiscDraft] = useState<{ id: string; text: string } | null>(null);
   const handles = useRef(new Map<string, HTMLButtonElement | null>());
   const setP = (id: string, patch: Partial<ReceiptPosition>) => onChange(positions.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const move = (from: number, to: number) => {
@@ -169,8 +175,9 @@ export function ReceiptPositions({
                 <TextField
                   label="Rabatt"
                   aria-label={`Position ${i + 1} Rabatt`}
-                  value={discountText(p.discountPercent)}
-                  onChange={(v) => setP(p.id, { discountPercent: parseDiscount(v) })}
+                  value={discDraft?.id === p.id ? discDraft.text : discountText(p)}
+                  onChange={(v) => (setDiscDraft({ id: p.id, text: v }), setP(p.id, parseDiscount(v)))}
+                  onBlur={() => setDiscDraft(null)}
                   error={errors[`positions.${i}.discountPercent`]}
                   disabled={ro}
                   inputMode="decimal"

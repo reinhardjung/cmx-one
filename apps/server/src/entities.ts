@@ -450,7 +450,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('vatPercent', 'vat_percent'), text('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), text('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
@@ -523,6 +523,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     r.positions.forEach((p, i) => {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
       if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });
+      if (p.discountAmount != null && p.discountAmount < 0) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt darf nicht negativ sein.' });
+      if (p.discountAmount != null && p.discountPercent != null) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt entweder als Betrag oder in %, nicht beides.' });
     });
     return errs;
   },

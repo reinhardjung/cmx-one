@@ -358,6 +358,8 @@ export interface ReceiptPosition {
   quantity: number | null;
   unitPrice: number | null;
   discountPercent: number | null;
+  /** Rabatt als Betrag in Belegwährung (Issue 9, 20.12.2026); schliesst discountPercent aus. */
+  discountAmount?: number | null;
   /** Einheit (Nachschlagetabelle „Einheiten“); beim Wählen einer Artikelnummer aus der Variante vorbelegt (14.12.2026). */
   unitId?: Id | null;
   /** Entscheidung O7 (27.11.2026): MWST-Satz je Position; bei section/text ohne Bedeutung (null). */
