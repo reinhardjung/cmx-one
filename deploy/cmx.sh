@@ -120,6 +120,8 @@ meet_dirs() {
 # ScreenTinker entfernen (Entscheid Reiny 20.12.2026: Bildschirme laufen direkt in CMX unter /display). Ohne Sicherung:
 # Container, Datenvolume, Pocket-ID-Client cmx-display, Geheimnisse und .env-Einträge. Läuft bei up/update und tut
 # nichts mehr, sobald alles weg ist.
+# Wazuh läuft auf dieser Installation (Zusatzdienst gewählt und nicht für diesen Lauf ausgelassen)
+wazuh_on() { [[ " ${CMX_SERVICES:-} " == *" wazuh "* && " ${CMX_SKIP_SERVICES:-} " != *" wazuh "* ]]; }
 retire_screentinker() {
   command -v docker >/dev/null 2>&1 || return 0
   local ids vols
@@ -376,6 +378,8 @@ case "${1:-}" in
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
+      # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
+      if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
     else
       CMX_TAG="$(version)" compose up -d --build
     fi
@@ -506,7 +510,11 @@ case "${1:-}" in
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
-    if [[ -f update-catalog.json && -f update-services.py ]]; then
+    # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
+    if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
+      bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
+    fi
+    if [[ $svc_ok == 1 && -f update-catalog.json && -f update-services.py ]]; then
       echo "    Zusatzdienste auf die getesteten Versionen von $new …"
       update_dirs
       python3 update-services.py align && python3 update-services.py prepare || svc_ok=0
@@ -523,6 +531,8 @@ case "${1:-}" in
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
+      # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
+      if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2

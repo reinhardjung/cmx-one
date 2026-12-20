@@ -22,7 +22,12 @@ describe('Alarmregeln (Katalog)', () => {
     const compose = read('deploy/services/wazuh/compose.yaml');
     expect(compose).not.toMatch(/integrations|wazuh-config-mount|filebeat/);
     expect(compose).toMatch(/wazuh\/wazuh-manager:5\./);
-    expect(read('deploy/services/setup.sh')).toContain('cmx-wazuh-alarms.timer');
+    expect(read('deploy/services/wazuh/finish.sh')).toContain('cmx-wazuh-alarms.timer');
+    // Umstieg auch beim Update ohne setup.sh: vor dem Start Zertifikate, danach Agent, Zugänge, Alarm-Abfrage
+    const cmx = read('deploy/cmx.sh');
+    expect(cmx).toContain('bash services/wazuh/prepare.sh');
+    expect(cmx).toContain('bash services/wazuh/finish.sh');
+    expect(read('deploy/services/setup.sh')).toContain('bash services/wazuh/finish.sh');
   });
   it('PatchMon: Schwellen der Abfrage wie im Katalog', () => {
     const py = read('deploy/services/patchmon/alarms.py');
