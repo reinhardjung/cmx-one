@@ -22,6 +22,7 @@
 #                     speichern; Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen
 #   admin-sync        (CMX_POCKETID=1) nur Pocket-ID-Administratoren → Admin-Gruppe (nächtlich per systemd-Timer;
 #                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
+#   newsletter-smtp   Passwort des Newsletter-Versanddienstes (z. B. Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
 #   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
@@ -930,6 +931,17 @@ print('Connector gespeichert (secrets/termix.json).')
 PY
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
     echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
+    ;;
+  newsletter-smtp)
+    # Passwort des Versanddienstes (z. B. SES-SMTP) verdeckt einlesen, dann Listmonk neu einrichten
+    load_env
+    [[ -n "${CMX_NEWSLETTER_SMTP_HOST:-}" ]] || { echo "Zuerst CMX_NEWSLETTER_SMTP_HOST, _USER und CMX_NEWSLETTER_FROM in deploy/.env eintragen." >&2; exit 1; }
+    umask 077; mkdir -p secrets
+    read -rsp "SMTP-Passwort für ${CMX_NEWSLETTER_SMTP_USER:-?}: " s; echo
+    [[ -n "$s" ]] || { echo "Kein Passwort eingegeben." >&2; exit 1; }
+    printf '%s' "$s" > secrets/newsletter_smtp_password; unset s
+    chmod 600 secrets/newsletter_smtp_password
+    python3 services/newsletter/listmonk.py
     ;;
   ai-model)
     load_env

@@ -5,7 +5,9 @@ wiederholbar. Spricht nur mit http://127.0.0.1:<CMX_LISTMONK_LOCAL_PORT> (nicht 
 
 1. Token des API-Benutzers „cmx“ sichern: Listmonk legt ihn beim ersten Start an (LISTMONK_ADMIN_API_USER) und
    schreibt das Token einmalig ins Protokoll; es landet in secrets/listmonk_api_token (für CMX).
-2. Einstellungen: Adresse (news.<Domain>), Absender newsletter@<Domain> über Stalwart (SMTP 587, STARTTLS),
+2. Einstellungen: Adresse (news.<Domain>), Absender newsletter@<Domain> über Stalwart (SMTP 587, STARTTLS) –
+   oder über einen Versanddienst wie Amazon SES, wenn CMX_NEWSLETTER_SMTP_HOST gesetzt ist (Passwort in
+   secrets/newsletter_smtp_password, Absender CMX_NEWSLETTER_FROM),
    Anmeldung über Pocket ID (OIDC, neue Konten als Super Admin – nur cmx_admin kommt durch Pocket ID),
    List-Unsubscribe-Kopfzeile.
 Gibt nie Passwörter oder Tokens aus.
@@ -118,8 +120,26 @@ def main():
         s['app.root_url'] = f'https://news.{BASE}'
         s['app.from_email'] = f'Newsletter <newsletter@{BASE}>'
         s['privacy.unsubscribe_header'] = True
+        relay = E.get('CMX_NEWSLETTER_SMTP_HOST', '').strip()
+        relay_pw = read('newsletter_smtp_password')
         pw = read('stalwart_newsletter_password')
-        if pw:
+        if relay:
+            # Versanddienst (z. B. Amazon SES): bessere Zustellung als eigener Mailserver bei Massenversand
+            if not (E.get('CMX_NEWSLETTER_SMTP_USER') and relay_pw):
+                fail('Versanddienst: CMX_NEWSLETTER_SMTP_USER oder secrets/newsletter_smtp_password fehlt '
+                     '(./cmx.sh newsletter-smtp)'); errors += 1
+            else:
+                sender = E.get('CMX_NEWSLETTER_FROM', '').strip() or f'newsletter@{BASE}'
+                s['app.from_email'] = sender if '<' in sender else f'Newsletter <{sender}>'
+                smtp = (s.get('smtp') or [{}])[0]
+                smtp.update({'name': 'Versanddienst', 'enabled': True, 'host': relay,
+                             'port': int(E.get('CMX_NEWSLETTER_SMTP_PORT', '587') or 587), 'auth_protocol': 'login',
+                             'username': E['CMX_NEWSLETTER_SMTP_USER'], 'password': relay_pw, 'tls_type': 'STARTTLS',
+                             'tls_skip_verify': False, 'hello_hostname': f'news.{BASE}'})
+                smtp.setdefault('max_conns', 5); smtp.setdefault('max_msg_retries', 2); smtp.setdefault('idle_timeout', '15s')
+                smtp.setdefault('wait_timeout', '5s'); smtp.setdefault('msg_retry_delay', '5s'); smtp.setdefault('email_headers', [])
+                s['smtp'] = [smtp] + [dict(x, enabled=False) for x in (s.get('smtp') or [])[1:]]
+        elif pw:
             smtp = (s.get('smtp') or [{}])[0]
             smtp.update({'name': 'Stalwart', 'enabled': True, 'host': 'stalwart', 'port': 587, 'auth_protocol': 'login',
                          'username': f'newsletter@{BASE}', 'password': pw, 'tls_type': 'STARTTLS',
@@ -138,7 +158,8 @@ def main():
                                   'provider_name': 'CMX One', 'client_id': 'cmx-newsletter', 'client_secret': sec,
                                   'auto_create_users': True, 'default_user_role_id': admin.get('id') if admin else None}
         api('PUT', '/settings', s)
-        ok(f'Listmonk: https://news.{BASE}, Absender newsletter@{BASE}, Anmeldung über Pocket ID')
+        via = f'über {relay}' if relay else 'über Stalwart'
+        ok(f'Listmonk: https://news.{BASE}, Absender {s["app.from_email"]} {via}, Anmeldung über Pocket ID')
     except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as e:
         fail(f'Listmonk-Einstellungen nicht gesetzt: {e}'); errors += 1
     if restart_app:
