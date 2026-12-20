@@ -57,6 +57,19 @@ test('Zeilenmenü: Papierkorb und Wiederherstellung', async ({ page }) => {
   await expect(page.getByTestId('trash-row')).toHaveCount(0);
 });
 
+test('Zeilenmenü: Duplizieren öffnet die Kopie im Editor (Regel 88)', async ({ page }) => {
+  await boot(page, 'contacts?module=start');
+  await waitList(page);
+  await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplizieren' }).click();
+  await expect(page.getByText('Duplikat angelegt')).toBeVisible();
+  await expect(page).toHaveURL(/contacts\/[0-9a-f-]{36}/);
+  await expect(page.getByTestId('editor-title')).toContainText('Kim Berger');
+  await page.getByTestId('editor-back').click();
+  await waitList(page);
+  await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(2);
+});
+
 test('Zustand: Ladefehler mit Wiederholen', async ({ page }) => {
   mockOnly();
   await boot(page, 'contacts?module=start', { failure: 'lists' });

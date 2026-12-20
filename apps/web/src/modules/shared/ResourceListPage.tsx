@@ -279,7 +279,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const rowActions = (r: T): MenuAction[] => [
     ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
-    ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void run(() => svc.duplicate(r.id), 'Duplikat angelegt') }]),
+    ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }]),
     ...(p.noArchive
       ? []
       : [{ key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') }]),
@@ -325,6 +325,21 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       await fn();
       notify.success(ok);
       reload();
+    } catch (e) {
+      notify.error('Aktion fehlgeschlagen', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Regel 88: Nach dem Duplizieren direkt die Kopie im Editor öffnen (wie das Duplizieren-Symbol im Editor). */
+  async function duplicateAndOpen(r: T) {
+    setBusy(true);
+    try {
+      const copy = await svc.duplicate(r.id);
+      notify.success('Duplikat angelegt');
+      reload();
+      if (p.onOpen && copy?.id) p.onOpen(copy);
     } catch (e) {
       notify.error('Aktion fehlgeschlagen', errorMessage(e));
     } finally {
