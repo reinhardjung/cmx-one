@@ -144,6 +144,26 @@ retire_screentinker() {
     echo "ScreenTinker-Einträge aus deploy/.env entfernt."
   fi
 }
+
+# Listmonk sendet kein PKCE (18.12.2026, setup.sh legt cmx-newsletter mit --no-pkce an). Bestehende Installationen haben den
+# Client noch mit PKCE („invalid_grant“ bei „Login with CMX One“): einmalig bei up/update angleichen, danach Merker.
+newsletter_no_pkce() {
+  [[ "${CMX_POCKETID:-0}" == "1" && -s secrets/newsletter_oidc_secret && ! -e secrets/newsletter_pkce_off ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  local pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" base="${CMX_BASE_DOMAIN:-}" key code rc=1
+  [[ -n "$base" ]] || return 0
+  key="$(openssl rand -hex 32)"
+  if CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null 2>&1; then
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "https://news.$base" --client-id cmx-newsletter \
+      --name "Newsletter (Listmonk)" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://news.$base/auth/oidc" \
+      --launch "https://news.$base/admin" --no-backchannel --no-pkce --secret-file secrets/newsletter_oidc_secret >/dev/null && rc=0
+  fi
+  CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+  [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+  if [[ $rc == 0 ]]; then (umask 077; : > secrets/newsletter_pkce_off); echo "Newsletter: Anmeldung über Pocket ID ohne PKCE angeglichen."
+  else echo "WARNUNG: Pocket-ID-Client cmx-newsletter nicht angeglichen (sudo services/setup.sh)." >&2; fi
+}
 hostsec_service() {
   release_mode || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
@@ -355,6 +375,7 @@ case "${1:-}" in
       hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
+      newsletter_no_pkce || true
     else
       CMX_TAG="$(version)" compose up -d --build
     fi
@@ -501,6 +522,7 @@ case "${1:-}" in
       hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
+      newsletter_no_pkce || true
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
