@@ -133,7 +133,7 @@ function cmxLatestTile(v: SystemUpdateOverview, free: boolean, onAsk: (a: Ask) =
     key: 'latest',
     label: 'Neueste',
     value: v.latest ?? '–',
-    hint: !v.latest ? (v.releasesError ?? 'keine Versionen gefunden') : latestNewer ? (free ? 'Klicken, um sie zu installieren' : 'neuer als die installierte') : 'installiert – aktuell',
+    hint: !v.latest ? (v.releasesError ?? 'keine Versionen gefunden') : latestNewer ? (free ? 'Klicken, um sie zu installieren' : 'neuer als die installierte') : v.latest === v.installed ? 'installiert – aktuell' : `installiert ist ${v.installed}`,
     testId: 'updates-latest',
     onPress: v.latest && latestNewer && free ? () => onAsk({ target: 'cmx', version: v.latest! }) : undefined,
   };

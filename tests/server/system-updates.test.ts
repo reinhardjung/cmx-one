@@ -54,6 +54,11 @@ describe('System → Updates', () => {
     expect(parseReleases({ message: 'rate limit' })).toEqual([]);
   });
 
+  it('als „Pre-release“ markierte Releases mit normaler Versionsnummer zählen mit (20.12.2026)', () => {
+    const r = parseReleases([...RELEASES, { tag_name: 'v1.0.29', draft: false, prerelease: true, published_at: '2026-12-20T11:26:52Z', body: '' }]);
+    expect(r.map((x) => x.version)).toEqual(['1.0.29', '1.0.24', '1.0.23', '1.0.22']);
+  });
+
   it('Zustand des Dienstes: laufend, fertig, hängengeblieben', () => {
     const now = Date.parse('2026-12-17T21:00:00Z');
     expect(parseState('state=running\nversion=1.0.24\nfrom=1.0.23\nstarted=2026-12-17T20:55:00Z\n', 'log', now)).toMatchObject({ state: 'running', version: '1.0.24', from: '1.0.23', log: 'log' });

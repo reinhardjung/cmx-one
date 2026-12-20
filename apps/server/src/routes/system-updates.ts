@@ -40,12 +40,15 @@ export function older(a: string, b: string): boolean {
   return false;
 }
 
-/** GitHub-Releases → Versionen (neueste zuerst; Entwürfe, Vorabversionen und fremde Tags weg) */
+/**
+ * GitHub-Releases → Versionen (neueste zuerst; Entwürfe und fremde Tags weg). Als „Pre-release“ markierte Releases mit
+ * normaler Versionsnummer zählen mit (20.12.2026: 1.0.27–1.0.29 waren so markiert, die Seite zeigte 1.0.26 als neueste).
+ */
 export function parseReleases(json: unknown): SystemUpdateRelease[] {
   if (!Array.isArray(json)) return [];
   const out: SystemUpdateRelease[] = [];
   for (const r of json as Record<string, unknown>[]) {
-    if (!r || r.draft || r.prerelease) continue;
+    if (!r || r.draft) continue;
     const version = String(r.tag_name ?? '').replace(/^v/, '');
     if (!VERSION_RE.test(version)) continue;
     const notes = typeof r.body === 'string' ? r.body.trim() : '';
