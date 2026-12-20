@@ -742,6 +742,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return r;
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
+  const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/shop/payrexx`, version: 1 } });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -2389,6 +2390,27 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.read', 'read');
         const admin = user().role === 'admin';
         return structuredClone(smsState().messages.filter((m) => admin || m.userId === user().id).slice(0, 200).map(({ key: _k, userId: _u, ...m }) => m));
+      },
+    },
+    /* Online-Shop (simuliert): nur Einstellungen, Schaufenster braucht den Server */
+    shop: {
+      async settings() {
+        await gate('settings.manage', 'read');
+        return structuredClone(shopState().settings);
+      },
+      async saveSettings(input) {
+        await gate('settings.manage', 'write');
+        const st = shopState();
+        const errs: FieldError[] = [];
+        if (!Number.isInteger(input.paymentDays) || input.paymentDays < 0 || input.paymentDays > 120) errs.push({ field: 'paymentDays', message: 'Zahlungsfrist 0 bis 120 Tage.' });
+        if (input.enabled && !input.senderUserId) errs.push({ field: 'senderUserId', message: 'Bitte wählen.' });
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        if (st.settings.version !== input.version) throw new ApiError('conflict', 'Die Shop-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const payrexxConfigured = input.payrexxSecret === undefined ? st.settings.payrexxConfigured : input.payrexxSecret.trim() !== '';
+        st.settings = { ...st.settings, enabled: input.enabled, senderUserId: input.senderUserId, paymentDays: input.paymentDays, payrexxConfigured, version: st.settings.version + 1 };
+        audit('settings', user().id, 'update', 'Online-Shop-Einstellungen gespeichert');
+        db.persist();
+        return structuredClone(st.settings);
       },
     },
     /* 8.5 Alarmierung (simuliert): Regeln wie Backend; Monitoring-Eingang nur mit Server */

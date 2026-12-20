@@ -105,6 +105,7 @@ export interface DbState {
   /** 8.5 SMS (simuliert, ohne Schlüssel und ohne Versand) */
   sms?: { settings: import('@cmx/contracts').SmsSettings; messages: (import('@cmx/contracts').SmsMessage & { key: string; userId: string })[] };
   /** 8.5 Alarmierung (simuliert: kein Alarmeingang, Testversand nur angezeigt) */
+  shop?: { settings: import('@cmx/contracts').ShopSettings };
   alarms?: { settings: import('@cmx/contracts').AlarmSettings; keys: import('@cmx/contracts').AlarmKey[]; lastTest?: Record<string, number> };
   /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
   appPasswords?: (import('@cmx/contracts').AppPassword & { userId: string })[];

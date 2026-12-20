@@ -1,3 +1,4 @@
+import type { ShopSettings, ShopSettingsInput } from './shop';
 import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -303,6 +304,11 @@ export interface CmxApi {
     send(input: SmsSendInput): Promise<SmsMessage>;
     /** Postausgang: Administration alle, sonst eigene (neueste zuerst, höchstens 200) */
     outbox(): Promise<SmsMessage[]>;
+  };
+  /** Online-Shop (20.12.2026): Freischaltung, Absender, Zahlungsfrist, Payrexx-API-Schlüssel (nur Administration) */
+  shop: {
+    settings(): Promise<ShopSettings>;
+    saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
   };
   /** 8.5 Alarmierung: Systemalarme als Tickets, Alarmempfänger (nur Administration) */
   alarms: {

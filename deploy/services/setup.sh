@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git shop}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
 rnd() { openssl rand -hex "${1:-24}"; }
@@ -76,6 +76,8 @@ dns_a() {
 
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
+# Online-Shop (20.12.2026) gehört zum Standard, auch für ältere Installationen; freigeschaltet wird er in CMX (Einstellungen)
+[[ " $SERVICES " == *" shop "* || "${CMX_NO_SHOP:-0}" == "1" ]] || SERVICES+=" shop"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
 [[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
 # Optionale Dienste einzeln abwählen: CMX_SERVICES_OFF="video fleet display meet" in deploy/.env. Wirkt nur bei
@@ -123,6 +125,8 @@ fi
 # Display: display.<Domain> leitet auf die Anzeige-Seite von CMX One (Bildschirme laufen in CMX, ScreenTinker entfernt 20.12.2026)
 has display && set_env CMX_DISPLAY_HOST "display.$BASE"
 has git && set_env CMX_GIT_HOST "git.$BASE"
+# Online-Shop: shop.<Domain> zeigt das Schaufenster aus CMX (Einstellungen → Online-Shop schaltet ihn frei)
+has shop && set_env CMX_SHOP_HOST "shop.$BASE"
 if has mail; then
   set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"
   # Adressschema der automatischen Postfächer (install.sh fragt; ältere Installationen: Vorname)

@@ -232,6 +232,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       send: (input) => call('POST', '/sms/send', input),
       outbox: () => call('GET', '/sms/outbox'),
     },
+    shop: {
+      settings: () => call('GET', '/shop-settings'),
+      saveSettings: (input) => call('PUT', '/shop-settings', input),
+    },
     alarms: {
       settings: () => call('GET', '/alarms/settings'),
       saveSettings: (input) => call('PUT', '/alarms/settings', input),

@@ -83,10 +83,14 @@ test('Nachschlagetabellen und Einstellungen je Bereich (Original): Titel mit Ber
   await expect(set.getByRole('tab', { name: 'Banken' })).toBeVisible();
   await expect(set.getByRole('tab', { name: 'Postfach' })).toHaveCount(0);
   await set.getByRole('button', { name: 'Schliessen' }).last().click();
-  // Dateien gehören seit 16.12.2026 zu Business; Platzhalter an einem Bereich ohne eigene Einstellungen (Shop)
+  // Shop hat seit 20.12.2026 „Online-Shop“; Platzhalter an einem Bereich ohne eigene Einstellungen (Inventar)
   await page.goto('/#/dashboard?module=shop');
   await page.getByTestId('open-settings').click();
-  await expect(set.getByTestId('settings-placeholder')).toContainText('Einstellungen für Shop sind noch nicht festgelegt.');
+  await expect(set.getByRole('tab', { name: 'Online-Shop' })).toBeVisible();
+  await set.getByRole('button', { name: 'Schliessen' }).last().click();
+  await page.goto('/#/inventory?module=inventory');
+  await page.getByTestId('open-settings').click();
+  await expect(set.getByTestId('settings-placeholder')).toContainText('Einstellungen für Inventar sind noch nicht festgelegt.');
   await set.getByTestId('settings-show-all').click();
   await expect(set.getByRole('heading', { name: 'Einstellungen · Start' })).toBeVisible();
   await expect(set.getByRole('tab', { name: 'Postfach' })).toBeVisible();

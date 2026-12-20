@@ -17,6 +17,15 @@ if (/^\/display\/?$/.test(window.location.pathname)) {
       </StrictMode>,
     ),
   );
+} else if (/^shop\./.test(window.location.hostname) || /^\/shop\/?$/.test(window.location.pathname)) {
+  // Online-Shop (20.12.2026): shop.<Domain> zeigt das Schaufenster (lokal unter /shop), ohne CMX-Anmeldung
+  void import('./shop/ShopApp').then(({ ShopApp }) =>
+    root.render(
+      <StrictMode>
+        <ShopApp />
+      </StrictMode>,
+    ),
+  );
 } else {
   root.render(
     <StrictMode>

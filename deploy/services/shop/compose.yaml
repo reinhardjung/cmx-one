@@ -1,0 +1,12 @@
+# Online-Shop (Reiny 20.12.2026): Schaufenster für Geschäftskunden unter shop.<Domain>, direkt auf dem CMX-One-Server.
+# Das Schaufenster ist Teil des CMX-Frontends (gleiches Abbild, erkennt shop.* am Hostnamen); die API nimmt von dieser
+# Herkunft nur /api/v1/shop/* an. Freigeschaltet wird der Shop in CMX unter Einstellungen → Online-Shop.
+services:
+  web:
+    environment:
+      CMX_SHOP_HOST: ${CMX_SHOP_HOST:-shop.invalid}
+    volumes:
+      - ./services/shop/site.caddy:/etc/caddy/sites/10-shop.caddy:ro
+  app:
+    environment:
+      CMX_SHOP_ORIGIN: https://${CMX_SHOP_HOST:-shop.invalid}

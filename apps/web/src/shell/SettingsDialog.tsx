@@ -13,6 +13,7 @@ import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { SignalSettingsPanel } from './Signals';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
+import { ShopSettingsPanel } from '../modules/articles/ShopSettings';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -26,7 +27,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -37,6 +38,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   banks: 'Banken',
   receipts: 'Belege',
   tickets: 'Tickets',
+  shop: 'Online-Shop',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
   signals: 'Töne und Hinweise',
@@ -53,6 +55,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   tickets: ['tickets', 'signals'],
   server: ['sms', 'ai'],
   system: ['backup'],
+  shop: ['articles', 'shop'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -207,6 +210,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           ) : (
             <ForbiddenState what="die SMS- und Alarm-Einstellungen" />
           )
+        ) : active === 'shop' ? (
+          manage ? <ShopSettingsPanel /> : <ForbiddenState what="die Einstellungen des Online-Shops" />
         ) : active === 'tickets' ? (
           manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />
         ) : active === 'articles' ? (
