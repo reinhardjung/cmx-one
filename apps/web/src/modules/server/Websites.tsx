@@ -1,17 +1,15 @@
 /**
  * Modul „Websites“ (Entscheid 07.12.2026): Astro-Websites aus Forgejo-Repos. Übersicht unter Shop → Websites, neue
  * Website (Repo aus der Vorlage), im Instanz-Editor Repository, Auslieferungen (erneut / zurücksetzen, nur nach
- * Freigabe) sowie Domains, Variablen und Geheimnisse.
+ * Freigabe) sowie Domains. Astro-Websites sind immer statisch (20.12.2026).
  */
 import {
   isApiError,
   type Instance,
   DEPLOY_STATE_TEXT,
   shortCommit,
-  SITE_TYPE_TEXT,
   websiteIssues,
   type DeployState,
-  type SiteType,
   type Website,
   type WebsiteDeploy,
   type WebsiteIntent,
@@ -171,10 +169,6 @@ function WebsiteCard({ s, onOpen }: { s: Website; onOpen: () => void }) {
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div>
-          <div className="text-xs text-[var(--muted)]">Art</div>
-          {SITE_TYPE_TEXT[s.siteType]}
-        </div>
-        <div>
           <div className="text-xs text-[var(--muted)]">Server</div>
           {s.serverName || '–'}
         </div>
@@ -224,21 +218,19 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
   const [domain, setDomain] = useState('');
   const [contactId, setContactId] = useState<string | null>(null);
   const [serverId, setServerId] = useState<string | null>(null);
-  const [siteType, setSiteType] = useState<SiteType>('static');
   const [servers, setServers] = useState<{ value: string; label: string }[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
-  // Statisch (20.12.2026): nur vorbereitete Hosting-Server mit Astro (wie im Instanz-Editor)
+  // Nur vorbereitete Hosting-Server mit Astro (wie im Instanz-Editor); Astro ist immer statisch (20.12.2026)
   useEffect(() => {
     if (!open) return;
-    const load = siteType === 'static' ? api.hosting.readyServers('Astro') : api.servers.list({ page: 1, pageSize: 500 }).then((r) => r.items);
-    load.then((r) => setServers(r.map((s) => ({ value: s.id, label: s.name }))), () => undefined);
-  }, [api, open, siteType]);
+    api.hosting.readyServers('Astro').then((r) => setServers(r.map((s) => ({ value: s.id, label: s.name }))), () => undefined);
+  }, [api, open]);
   const create = async () => {
     setBusy(true);
     try {
-      const w = await api.websites.create({ name, domain, contactId, serverId, siteType }, key);
+      const w = await api.websites.create({ name, domain, contactId, serverId }, key);
       setErrors({});
       if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
       else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
@@ -274,22 +266,12 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
         <TextField label="Domain" required value={domain} onChange={setDomain} error={errors.domain} placeholder="www.beispiel.ch" hint="Daraus entsteht der Repo-Name." data-testid="website-new-domain" />
         <ContactField label="Kunde" value={contactId} onChange={setContactId} testId="website-new-contact" />
         <SelectField searchable label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
-        <SelectField
-          label="Art"
-          required
-          value={siteType}
-          onChange={(v) => v && setSiteType(v)}
-          options={(Object.keys(SITE_TYPE_TEXT) as SiteType[]).map((k) => ({ value: k, label: SITE_TYPE_TEXT[k] }))}
-          error={errors.siteType}
-          data-testid="website-new-type"
-        />
       </FormGrid>
-      <p className="mt-3 text-xs text-[var(--muted)]">„Statisch“ liefert Caddy direkt aus. „Mit Server“ läuft als rootless Podman-Dienst (z. B. für Formulare oder einen Shop).</p>
     </Dialog>
   );
 }
 
-/** Instanz-Editor einer Website: Repository, Auslieferungen, Domains/Variablen/Geheimnisse */
+/** Instanz-Editor einer Website: Repository, Auslieferungen, Domains */
 /**
  * Instanz vom Typ Astro ohne Website (z. B. gespeichert, obwohl die Website-Anlage scheiterte): Website hier nachholen.
  * Name, Domain, Kunde und Server kommen aus der gespeicherten Instanz (17.12.2026).
@@ -297,13 +279,12 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
 function WebsiteMissingCard({ instance, dirty, onCreated }: { instance: Instance; dirty: boolean; onCreated: () => void }) {
   const { api } = useApp();
   const admin = useSiteAdmin();
-  const [siteType, setSiteType] = useState<SiteType>('static');
   const [key] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
     try {
-      const w = await api.websites.create({ name: instance.name, domain: instance.domain, contactId: instance.contactId, serverId: instance.serverId, siteType, instanceId: instance.id }, key);
+      const w = await api.websites.create({ name: instance.name, domain: instance.domain, contactId: instance.contactId, serverId: instance.serverId, instanceId: instance.id }, key);
       if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
       else notify.success('Website angelegt', w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : undefined);
       onCreated();
@@ -317,11 +298,6 @@ function WebsiteMissingCard({ instance, dirty, onCreated }: { instance: Instance
     <SectionCard title="Website" icon={Globe} actions={<StatusChip tone="warning">Noch nicht angelegt</StatusChip>}>
       <div className="space-y-3 text-sm" data-testid="website-missing">
         <p className="text-[var(--muted)]">Repo und Auslieferung fehlen noch. Name und Domain der Instanz werden übernommen.</p>
-        {admin ? (
-          <FormGrid cols={2}>
-            <SelectField label="Art" required value={siteType} onChange={(v) => v && setSiteType(v)} options={(Object.keys(SITE_TYPE_TEXT) as SiteType[]).map((k) => ({ value: k, label: SITE_TYPE_TEXT[k] }))} data-testid="website-missing-type" />
-          </FormGrid>
-        ) : null}
         {admin ? (
           <Button size="sm" variant="primary" onPress={() => void create()} isPending={busy} isDisabled={dirty} data-testid="website-missing-create">
             Website anlegen
@@ -394,8 +370,7 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
           ) : null}
           {w.repoError ? <p className="text-[var(--danger)]">{w.repoError}</p> : null}
           <p className="text-xs text-[var(--muted)]">
-            {SITE_TYPE_TEXT[w.siteType]}
-            {w.port ? ` · Dienst auf 127.0.0.1:${w.port}` : ''}. Push auf den Haupt-Branch → Forgejo Actions baut → CMX liefert automatisch aus.
+            Push auf den Haupt-Branch → Forgejo Actions baut → CMX liefert automatisch aus.
           </p>
           <div className="flex flex-wrap gap-2">
             {w.domains[0] ? (
@@ -525,28 +500,22 @@ function DeployRow({ d, admin, onCancel }: { d: WebsiteDeploy; admin: boolean; o
 
 function WebsiteSettingsCard({ instanceId, admin, onSaved }: { instanceId: string; admin: boolean; onSaved: () => void }) {
   const { api } = useApp();
-  const fmt = useFormat();
   const data = useLoad(() => api.websites.settings(instanceId), [api, instanceId]);
-  const [draft, setDraft] = useState<{ domains: string[]; env: { name: string; value: string }[]; secrets: { name: string; value?: string; remove?: boolean; known: boolean }[] } | null>(null);
+  const [draft, setDraft] = useState<{ domains: string[] } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const load = (s: WebsiteSettings) => setDraft({ domains: [...s.domains], env: s.env.map((x) => ({ ...x })), secrets: s.secrets.map((x) => ({ name: x.name, known: true })) });
+  const load = (s: WebsiteSettings) => setDraft({ domains: [...s.domains] });
   useEffect(() => {
     if (data.value && !draft) load(data.value);
   }, [data.value, draft]);
   const s = data.value;
   if (!s || !draft) return null;
-  const dirty =
-    JSON.stringify(draft.domains) !== JSON.stringify(s.domains) ||
-    JSON.stringify(draft.env) !== JSON.stringify(s.env) ||
-    draft.secrets.some((x) => x.value !== undefined || x.remove || !x.known);
+  const dirty = JSON.stringify(draft.domains) !== JSON.stringify(s.domains);
   const save = async () => {
     setBusy(true);
     try {
       const saved = await api.websites.saveSettings(instanceId, {
         domains: draft.domains.map((d) => d.trim()).filter(Boolean),
-        env: draft.env.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), value: x.value })),
-        secrets: draft.secrets.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), ...(x.value !== undefined ? { value: x.value } : {}), ...(x.remove ? { remove: true } : {}) })),
         expectedVersion: s.version,
       });
       setErrors({});
@@ -563,10 +532,9 @@ function WebsiteSettingsCard({ instanceId, admin, onSaved }: { instanceId: strin
     }
   };
   return (
-    <SectionCard title="Domains, Variablen und Geheimnisse" icon={Lock}>
+    <SectionCard title="Domains" icon={Lock}>
       <div className="space-y-4 text-sm" data-testid="website-settings">
         <div>
-          <h3 className="mb-2 font-medium">Domains</h3>
           <div className="space-y-2">
             {draft.domains.map((d, n) => (
               <div key={n} className="flex items-end gap-2">
@@ -590,53 +558,6 @@ function WebsiteSettingsCard({ instanceId, admin, onSaved }: { instanceId: strin
               </Button>
             ) : null}
           </div>
-        </div>
-        <div>
-          <h3 className="mb-2 font-medium">Variablen</h3>
-          <div className="space-y-2">
-            {draft.env.map((x, n) => (
-              <div key={n} className="grid grid-cols-[1fr_2fr_auto] items-end gap-2">
-                <TextField aria-label="Name" placeholder="NAME" value={x.name} onChange={(v) => setDraft({ ...draft, env: draft.env.map((y, j) => (j === n ? { ...y, name: v.toUpperCase() } : y)) })} error={errors[`env.${n}.name`]} disabled={!admin} />
-                <TextField aria-label="Wert" value={x.value} onChange={(v) => setDraft({ ...draft, env: draft.env.map((y, j) => (j === n ? { ...y, value: v } : y)) })} error={errors[`env.${n}.value`]} disabled={!admin} />
-                {admin ? <IconButton icon={X} label="Variable entfernen" onPress={() => setDraft({ ...draft, env: draft.env.filter((_, j) => j !== n) })} /> : null}
-              </div>
-            ))}
-            {admin ? (
-              <Button size="sm" variant="ghost" icon={Plus} onPress={() => setDraft({ ...draft, env: [...draft.env, { name: '', value: '' }] })} data-testid="website-env-add">
-                Variable hinzufügen
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <div>
-          <h3 className="mb-2 font-medium">Geheimnisse</h3>
-          <div className="space-y-2">
-            {draft.secrets.map((x, n) =>
-              x.remove ? null : (
-                <div key={n} className="grid grid-cols-[1fr_2fr_auto] items-end gap-2">
-                  <TextField aria-label="Name" placeholder="NAME" value={x.name} onChange={(v) => setDraft({ ...draft, secrets: draft.secrets.map((y, j) => (j === n ? { ...y, name: v.toUpperCase() } : y)) })} error={errors[`secrets.${n}.name`]} disabled={!admin || x.known} />
-                  <TextField
-                    aria-label="Wert"
-                    type="password"
-                    placeholder={x.known ? `Gespeichert ${s.secrets.find((y) => y.name === x.name) ? fmt.dateTime(s.secrets.find((y) => y.name === x.name)!.updatedAt) : ''} – leer lassen zum Behalten` : 'Wert'}
-                    value={x.value ?? ''}
-                    onChange={(v) => setDraft({ ...draft, secrets: draft.secrets.map((y, j) => (j === n ? { ...y, value: v || undefined } : y)) })}
-                    error={errors[`secrets.${n}.value`]}
-                    disabled={!admin}
-                    data-testid="website-secret-value"
-                  />
-                  {admin ? <IconButton icon={X} label="Geheimnis entfernen" onPress={() => setDraft({ ...draft, secrets: x.known ? draft.secrets.map((y, j) => (j === n ? { ...y, remove: true, value: undefined } : y)) : draft.secrets.filter((_, j) => j !== n) })} /> : null}
-                </div>
-              ),
-            )}
-            {errors.secrets ? <p className="text-xs text-[var(--danger)]">{errors.secrets}</p> : null}
-            {admin ? (
-              <Button size="sm" variant="ghost" icon={Plus} onPress={() => setDraft({ ...draft, secrets: [...draft.secrets, { name: '', value: '', known: false }] })} data-testid="website-secret-add">
-                Geheimnis hinzufügen
-              </Button>
-            ) : null}
-          </div>
-          <p className="mt-2 text-xs text-[var(--muted)]">Verschlüsselt gespeichert, nie angezeigt. Nur Websites mit Server erhalten Variablen und Geheimnisse zur Laufzeit; statische Websites nutzen Variablen beim Build in Forgejo.</p>
         </div>
         {admin ? (
           <div className="flex gap-2">

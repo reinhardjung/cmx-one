@@ -1,6 +1,5 @@
-// CMX One – Kunden-Website. Art kommt aus CMX (Actions-Variable CMX_SITE_TYPE):
-//   static → reines HTML in dist/ (Caddy liefert aus)
-//   server → Node-Server (Formulare, Shop), rootless Podman auf dem Hosting-Server, lauscht auf HOST/PORT
+// CMX One – Kunden-Website, immer statisch: reines HTML in dist/, der Hosting-Server liefert aus (Entscheid 20.12.2026).
+// Formulare, Shop und Login laufen über CMX One, nicht in der Website.
 // Inhalte pflegen: `npm run cms` startet Keystatic unter http://localhost:4321/keystatic (schreibt ins Repo, dann pushen).
 import { defineConfig } from 'astro/config';
 import node from '@astrojs/node';
@@ -8,13 +7,13 @@ import react from '@astrojs/react';
 import keystatic from '@keystatic/astro';
 import tailwindcss from '@tailwindcss/vite';
 
-const server = process.env.CMX_SITE_TYPE === 'server';
 const cms = process.env.KEYSTATIC === '1';
 
 export default defineConfig({
   site: process.env.SITE_URL,
-  output: server ? 'server' : 'static',
-  adapter: server || cms ? node({ mode: 'standalone' }) : undefined,
+  output: 'static',
+  // nur für Keystatic im Entwicklungsmodus
+  adapter: cms ? node({ mode: 'standalone' }) : undefined,
   integrations: [react(), ...(cms ? [keystatic()] : [])],
   vite: { plugins: [tailwindcss()] },
   server: { host: true },

@@ -234,25 +234,24 @@ export const TOOLS: Tool[] = [
     name: 'create_website',
     title: 'Website anlegen',
     description:
-      'Legt eine neue Astro-Website an: Instanz in CMX, Repo aus der Starter-Vorlage in Forgejo (Organisation je Kunde), CI-Geheimnis. siteType „static“ (nur HTML) oder „server“ (Formulare, Shop). Vorher mit list_records (contacts, servers) Kunde und Server bestimmen.',
+      'Legt eine neue Astro-Website an: Instanz in CMX, Repo aus der Starter-Vorlage in Forgejo (Organisation je Kunde), CI-Geheimnis. Astro-Websites sind immer statisch. Vorher mit list_records (contacts, servers) Kunde und Server bestimmen.',
     scope: 'write',
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'Name, wird zum Repo-Namen' },
         domain: { type: 'string', description: 'Hauptdomain, z. B. www.beispiel.ch' },
-        siteType: { type: 'string', enum: ['static', 'server'] },
         contactId: { type: 'string', description: 'Kunde (Kontakt-ID)' },
         serverId: { type: 'string', description: 'Hosting-Server (Server-ID)' },
       },
-      required: ['name', 'domain', 'siteType'],
+      required: ['name', 'domain'],
       additionalProperties: false,
     },
     run: async (a, { call }) =>
       call('POST', '/api/v1/websites', {
         body: {
           requestKey: `mcp-${randomUUID()}`,
-          input: { name: str(a.name, 'name', 120), domain: str(a.domain, 'domain', 253), siteType: a.siteType, contactId: a.contactId ? uuid(a.contactId, 'contactId') : null, serverId: a.serverId ? uuid(a.serverId, 'serverId') : null },
+          input: { name: str(a.name, 'name', 120), domain: str(a.domain, 'domain', 253), contactId: a.contactId ? uuid(a.contactId, 'contactId') : null, serverId: a.serverId ? uuid(a.serverId, 'serverId') : null },
         },
       }),
   },

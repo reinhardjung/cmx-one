@@ -23,6 +23,10 @@ Stand: 07.12.2026. Teil B des Umbaus nach dem Entfernen der WordPress-Verwaltung
 
 ## 3. Vorschlag
 
+> **20.12.2026 (Entscheid Inhaber):** Die Art „mit Server“ (`site_type` server, Podman, Port, Laufzeit-Variablen und
+> -Geheimnisse) ist gestrichen. Astro-Websites sind immer statisch; Formulare, Shop und Login laufen über CMX One.
+> Migration 0114 entfernt `site_type`, `port`, `website_env` und `website_secret`. Der Plan unten ist der Stand vom 07.12.
+
 ### Datenmodell (Migration 0068, keine JSON-Spalten)
 - `website` (1:1 zu `instance`): `forgejo_owner`, `forgejo_repo`, `default_branch`, `site_type` (static/server), `webhook_id`, `last_commit`, `manifest_checked_at`, `manifest_error`
 - `website_domain` (Domain, Haupt-Domain ja/nein, Position)
@@ -73,57 +77,29 @@ Stand: 07.12.2026. Teil B des Umbaus nach dem Entfernen der WordPress-Verwaltung
 | API, Build-Meldung (öffentlich, HMAC, 10 Minuten, Fehlversuchsbremse) | `apps/server/src/routes/websites.ts` |
 | Forgejo-Client | `apps/server/src/websites/forgejo.ts` |
 | Auslieferungs-Worker | `apps/server/src/websites/deploy.ts` (`CMX_WEBSITE_WORKER=0` schaltet ab) |
-| Plugin-Ablauf `site_deploy` | `deploy/termix-plugin/backend.mjs` (`validateSite`, `siteCaddy`, `siteScript`) |
-| Zielserver | `deploy/host-security/setup-host.sh`, `README.md` Abschnitt 4 |
+| Auslieferung auf den Hosting-Server | Termix-Plugin, Auftrag `deploy` → `cmx-instance deploy astro` (`deploy/hosting/`) |
+| Zielserver | Hosting-Server „Bereit“ mit Fähigkeit `astro` (`docs/server-bootstrap.md`) |
 | Oberfläche | `apps/web/src/modules/server/Websites.tsx` (Shop → Websites, Dialog, Karten im Instanz-Editor) |
-| Tests | `tests/unit/websites*.test.ts` (inkl. echter Shell-Auslieferung unter Linux), `tests/server/websites.test.ts`, `tests/e2e/websites.spec.ts` |
+| Tests | `tests/unit/websites*.test.ts`, `tests/server/websites.test.ts`, `tests/e2e/websites.spec.ts` |
 
 Abweichungen vom Plan, bewusst:
-- **Kein eigener Linux-Benutzer je Website:** Websites mit Server laufen als rootless Podman-Dienste des SSH-Benutzers. Eigene Benutzer brauchen zusätzliche sudo-Regeln – sinnvoll, sobald Kunden mit unterschiedlichem Vertrauen auf einem Server liegen.
 - **Kein Push-Webhook:** Die CI meldet erst den fertigen Build (sonst würde CMX ausliefern, bevor gebaut ist).
-- **`cmx.yaml`:** Prüfung ist da (`parseCmxManifest`), wird aber noch nicht aus dem Repo gelesen – massgebend sind Art und Domains in CMX.
+- **`cmx.yaml`:** Prüfung ist da (`parseCmxManifest`), wird aber noch nicht aus dem Repo gelesen – massgebend sind die Domains in CMX; `type` ist immer `static`.
 - **Vorschau-Deployments je Branch:** noch nicht (Phase 2).
 
 ### CI der Starter-Vorlage (`cmx/astro-starter`, `.forgejo/workflows/deploy.yml`)
 
-CMX setzt beim Anlegen je Repo das Actions-Geheimnis `CMX_HOOK_SECRET` und die Variablen `CMX_HOOK_URL` und
-`CMX_SITE_TYPE`. Für das Hochladen in die Registry braucht die CI ein Token mit `write:package` (Actions-Geheimnis
-`CMX_PACKAGE_TOKEN`, je Organisation). Ablauf:
+CMX setzt beim Anlegen je Repo das Actions-Geheimnis `CMX_HOOK_SECRET` und die Variable `CMX_HOOK_URL` (dazu
+`CMX_SITE_TYPE=static` nur noch für ältere Stände der Vorlage). Für das Hochladen in die Registry braucht die CI ein
+Token mit `write:package` (Actions-Geheimnis `CMX_PACKAGE_TOKEN`). Ablauf (siehe `deploy/services/git/astro-starter`):
+Push auf `main` → `npm run build` → `site.tar.zst` in die Registry → signierte Build-Meldung an CMX.
 
-```yaml
-on:
-  push:
-    branches: [main]
-jobs:
-  build:
-    runs-on: docker
-    container: node:22
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm ci && npm run build
-      - name: Statisch – Build hochladen
-        if: vars.CMX_SITE_TYPE == 'static'
-        run: |
-          tar -czf site.tar.gz -C dist .
-          curl -fsS --user "cmx:${{ secrets.CMX_PACKAGE_TOKEN }}" --upload-file site.tar.gz \
-            "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.gz"
-      # Mit Server: Abbild bauen und als <host>/<owner>/<repo>:<commit> in die Registry schieben (buildah/podman)
-      - name: CMX melden
-        run: |
-          ts=$(date +%s)
-          sig=$(printf '%s' "${{ github.repository }}:${{ github.sha }}:$ts" | openssl dgst -sha256 -hmac "${{ secrets.CMX_HOOK_SECRET }}" -hex | sed 's/^.* //')
-          curl -fsS -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"${{ github.repository }}\",\"commit\":\"${{ github.sha }}\",\"ts\":$ts,\"sig\":\"$sig\"}" \
-            "${{ vars.CMX_HOOK_URL }}"
-```
-
-Astro mit Server: Node-Adapter im Modus `standalone`, lauscht auf `HOST`/`PORT` (CMX setzt `0.0.0.0:4321`).
 
 **20.12.2026 (Entscheid Inhaber):** Statische Websites werden nur noch auf vorbereitete Hosting-Server ausgeliefert
 (`cmx-instance deploy astro`, `docs/server-bootstrap.md`). Ablauf: Push → CI baut `site.tar.zst` in die Registry → signierte
 Build-Meldung → CMX startet auf dem Server den Auftrag `deploy` (nur lesendes Token) und fragt ihn bis zum Ende ab. Voraussetzung:
 Server „Bereit“ mit Fähigkeit `astro` und die Instanz ist dort angelegt („Auf Server anlegen“). Der alte statische Weg
-(`/srv/cmx-sites`, `setup-host.sh`) wird von CMX nicht mehr benutzt; Websites „mit Server“ laufen vorerst weiter über `site_deploy`.
+(`/srv/cmx-sites`, Plugin-Ablauf `site_deploy`) ist entfernt, ebenso die Art „mit Server“ (siehe oben).
 
 **13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`, seit 20.12.2026 die Domain, z. B. `cmx-websites/www.kunde.ch`), nicht mehr je Kunde,
 weil der Runner nur dort registriert ist; Forgejo dient zugleich Kunden für eigene Repos (ohne Builds). Kein Werkstatt-VPS.
@@ -133,5 +109,5 @@ Ablauf mit Befehlen: `docs/GO-LIVE.md`. Forgejo, Tokens (inkl. `CMX_FORGEJO_PACK
 `CMX_PACKAGE_TOKEN` setzt) und die Vorlage richtet `services/git/setup.sh` ein; die Vorlage liegt in
 `deploy/services/git/astro-starter`.
 1. Forgejo mit Vorlage `cmx/astro-starter` (inkl. Workflow oben), Tokens in `deploy/.env`.
-2. Hosting-Server mit `setup-host.sh`, Caddyfile mit `import /etc/caddy/cmx/sites/*.caddy`, CMX-Zugang geprüft.
-3. Neue Website anlegen → Push → Build-Meldung → Auslieferung → Zurücksetzen → Website mit Server und Geheimnis.
+2. Hosting-Server vorbereitet („Server vorbereiten“, Fähigkeit `astro`), CMX-Zugang geprüft.
+3. Neue Website anlegen → „Auf Server anlegen“ → Push → Build-Meldung → Auslieferung → Zurücksetzen.

@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, SITE_TYPE_TEXT, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, type SiteType, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -376,7 +376,6 @@ export function InstanceEditor({ id }: { id: string }) {
   const [wpUpdate, setWpUpdate] = useState(false);
   const [wpBusy, setWpBusy] = useState('');
   // Entscheid 14.12.2026: Websites sind Instanzen vom Typ „Astro“ – neue Astro-Instanz legt beim Speichern auch das Repo an
-  const [siteType, setSiteType] = useState<SiteType>('static');
   const [createKey] = useState(() => crypto.randomUUID());
   const [creatingSite, setCreatingSite] = useState(false);
   const back = () => navigate(href('instances', mod));
@@ -390,7 +389,7 @@ export function InstanceEditor({ id }: { id: string }) {
     const notReady = !!(readyServers && x.serverId && !readyServers.some((r) => r.id === x.serverId));
     const readyHint = notReady ? 'Der gewählte Server ist noch nicht bereit – im Server-Editor „Server vorbereiten“.' : undefined;
     try {
-      const w = await api.websites.create({ name: x.name, domain: x.domain, contactId: x.contactId, serverId: x.serverId, siteType }, createKey);
+      const w = await api.websites.create({ name: x.name, domain: x.domain, contactId: x.contactId, serverId: x.serverId }, createKey);
       if (w.repoError) notify.error('Website angelegt, Repo fehlt', w.repoError);
       else notify.success('Website angelegt', [w.repo ? `Repo ${w.repo.owner}/${w.repo.name} aus der Vorlage erstellt.` : '', readyHint ?? ''].filter(Boolean).join(' ') || undefined);
       leaveGuard.markSaved();
@@ -515,19 +514,8 @@ export function InstanceEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.isNew && d.application === WEBSITE_APPLICATION ? (
             <SectionCard title="Website" icon={Globe}>
-              <FormGrid cols={2}>
-                <SelectField
-                  label="Art"
-                  required
-                  value={siteType}
-                  onChange={(v) => v && setSiteType(v)}
-                  options={(Object.keys(SITE_TYPE_TEXT) as SiteType[]).map((k) => ({ value: k, label: SITE_TYPE_TEXT[k] }))}
-                  isDisabled={ro}
-                  data-testid="website-new-type"
-                />
-              </FormGrid>
-              <p className="mt-3 text-xs text-[var(--muted)]">
-                Beim Speichern wird zusätzlich das Repo aus der Starter-Vorlage in Forgejo angelegt (Name, Domain, Kunde und Server werden übernommen). „Statisch“ liefert Caddy direkt aus, „Mit Server“ läuft als rootless Podman-Dienst. Weitere Felder danach ergänzen.
+              <p className="text-xs text-[var(--muted)]">
+                Beim Speichern wird zusätzlich das Repo aus der Starter-Vorlage in Forgejo angelegt (Name, Domain, Kunde und Server werden übernommen). Die Website wird statisch gebaut und vom Hosting-Server ausgeliefert. Weitere Felder danach ergänzen.
               </p>
             </SectionCard>
           ) : null}

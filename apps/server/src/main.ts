@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)
   const stopTermix = config.env === 'test' ? () => undefined : startTermixAutoSync(db, config.termix, (m) => console.log(m));
-  const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, ring, (m) => console.log(m));
+  const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
   const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring }, (m) => console.log(m));

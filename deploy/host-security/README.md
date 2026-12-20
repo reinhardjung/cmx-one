@@ -37,8 +37,6 @@ sh setup-host.sh deploy --docker   # mit Host-Reparatur (Docker-Gruppe = faktisc
 ```
 
 - `/etc/caddy/cmx` (Snippets) und `/etc/caddy/cmx/geoip/country.mmdb` (DB-IP Lite, monatlich per Cron)
-- Modul „Websites“: `/etc/caddy/cmx/sites` (Caddy-Site je Website) und `/srv/cmx-sites` (Releases statischer Websites),
-  `loginctl enable-linger` für die Podman-Dienste von Websites mit Server
 - Coraza-Protokolle `/var/log/caddy/cmx-coraza-<domain>.log` (für den Benutzer lesbar)
 - `/etc/sudoers.d/cmx-one`: nur lesende Befehle (CrowdSec-Entscheidungen und -Bouncer, ufw/nft-Status,
   Wazuh-Status und -Konfiguration). Ohne diese Regeln zeigt CMX „Keine Berechtigung (sudo)“.
@@ -55,19 +53,7 @@ Auf anderen Servern:
 
 ## 4. Websites (Modul „Websites“)
 
-Im Caddyfile einmal auf oberster Ebene die Websites einbinden – CMX schreibt je Website eine eigene Datei:
-
-```caddyfile
-import /etc/caddy/cmx/sites/*.caddy
-```
-
-- **Statisch:** Build aus der Forgejo-Registry nach `/srv/cmx-sites/<domain>/releases/<commit>`, Symlink `current`,
-  die 5 neuesten Releases bleiben (Zurücksetzen ohne neuen Download). Braucht `curl` und `tar`.
-- **Mit Server:** Abbild aus der Forgejo-Registry, rootless Podman per Quadlet
-  (`~/.config/containers/systemd/cmx-site-<id>.container`) unter dem SSH-Benutzer, nur auf `127.0.0.1:<Port>`,
-  Variablen und Geheimnisse in `~/.config/cmx-sites/cmx-site-<id>.env` (Rechte 600), Gesundheitsprüfung mit Rücknahme.
-  Braucht Podman ≥ 4.4 und systemd im Benutzerkontext.
-- Jede Website importiert das WAF/GeoBlocking-Snippet ihrer Haupt-Domain; ohne Richtlinie bleibt es leer.
-- Das nur lesende Paket-Token (`CMX_FORGEJO_DEPLOY_TOKEN`) steht nie in einem Programmaufruf (curl-Konfigurationsdatei,
-  `podman login --password-stdin`), wohl aber kurz im Befehl der SSH-Sitzung. Auf Servern mit mehreren
-  Benutzern `/proc` mit `hidepid=invisible` einhängen.
+Astro-Websites sind immer statisch (Entscheid 20.12.2026) und laufen auf vorbereiteten Hosting-Servern: CMX lädt den
+Build (`site.tar.zst`) mit dem nur lesenden Paket-Token und liefert ihn über `cmx-instance deploy astro` aus (siehe
+`deploy/hosting/` und `docs/WEBSITES-PLAN.md`). Das frühere Layout `/etc/caddy/cmx/sites` und `/srv/cmx-sites` sowie
+Websites „mit Server“ (rootless Podman) gibt es nicht mehr.

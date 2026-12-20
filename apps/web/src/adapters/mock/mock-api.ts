@@ -22,7 +22,6 @@ import {
   DEPLOY_TRIGGER_TEXT,
   normalizeDomain,
   siteSlug,
-  SITE_TYPE_TEXT,
   WEBSITE_APPLICATION,
   websiteCreateIssues,
   websiteSettingsIssues,
@@ -526,19 +525,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     // nur Testdaten (feste IDs) bekommen automatisch eine Website; neue Astro-Instanzen ohne Website wie im Backend (17.12.2026)
     if (!all[instanceId] && !instanceId.startsWith('00000000-')) return null;
     if (!all[instanceId]) {
-      // Testdaten: Astro-Instanzen bekommen Repo, zwei Builds und – mit Server – die ältere Fassung live
+      // Testdaten: Astro-Instanzen bekommen Repo, zwei Builds und die ältere Fassung live
       const owner = siteSlug(contactName(db.state, inst.contactId) || '') || 'cmx-websites';
       const b1 = fakeCommit(inst.id + 'a');
       const b2 = fakeCommit(inst.id + 'b');
       const t = Date.parse('2026-12-01T09:00:00Z');
       all[instanceId] = {
-        siteType: 'static',
         repoOwner: owner,
         repoName: inst.domain || siteSlug(inst.name),
-        port: null,
         domains: inst.domain ? [inst.domain] : [],
-        env: [],
-        secrets: [],
         version: 1,
         builds: [
           { commit: b2, builtAt: new Date(t + 86_400_000).toISOString() },
@@ -575,14 +570,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       instanceId,
       name: inst.name,
       status: inst.status,
-      siteType: w.siteType,
       domains: [...w.domains],
       serverId: inst.serverId,
       serverName: db.state.collections.servers.find((x) => x.id === inst.serverId && !x.deletedAt)?.name ?? '',
       contactId: inst.contactId,
       repo: { owner: w.repoOwner, name: w.repoName, url: `https://git.example.invalid/${w.repoOwner}/${w.repoName}`, defaultBranch: 'main' },
       repoError: null,
-      port: w.port,
       builds: structuredClone(w.builds),
       liveCommit: live?.commit ?? null,
       liveAt: live?.finishedAt ?? null,
@@ -597,7 +590,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (!db.state.cmxAccess?.[inst.serverId]) throw new ApiError('validation', 'Zuerst am Server den CMX-Zugang prüfen.');
     if (!w.builds.some((b) => b.commit === commit)) throw new ApiError('validation', 'Für diesen Commit liegt kein Build vor.');
     if (!w.domains.length) throw new ApiError('validation', 'Die Website braucht mindestens eine Domain.');
-    return { w, inst, hash: sha256(JSON.stringify(['site_deploy', instanceId, commit, inst.serverId, w.domains, w.version, w.siteType])) };
+    return { w, inst, hash: sha256(JSON.stringify(['site_deploy', instanceId, commit, inst.serverId, w.domains, w.version])) };
   };
 
   /* 7.4 Host-Sicherheit (simuliert): Status nach „Abrufen“, ein gestoppter Container, Richtlinien */
@@ -4677,7 +4670,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         void requestKey;
         if (Object.values(db.state.websites ?? {}).some((w) => w.domains.includes(domain))) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
-        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: input.siteType === 'static' ? `/srv/cmx/astro/${domain}` : '', url: `https://${domain}`, tags: [] as string[] };
+        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: `/srv/cmx/astro/${domain}`, url: `https://${domain}`, tags: [] as string[] };
         // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen
         let inst;
         if (input.instanceId) {
@@ -4685,11 +4678,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (db.state.websites?.[old.id]) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: 'Diese Instanz ist schon eine Website.' }]);
           inst = await instances.save({ id: old.id, expectedVersion: old.version, data: { ...base, status: old.status, appVersion: old.appVersion, notes: old.notes, responsibleUserId: old.responsibleUserId, tags: old.tags, installPath: old.installPath || base.installPath } });
         } else inst = await instances.save({ data: base });
-        const used = new Set(Object.values(db.state.websites ?? {}).map((w) => w.port));
-        let port = 20000;
-        while (used.has(port)) port++;
-        (db.state.websites ??= {})[inst.id] = { siteType: input.siteType, repoOwner: 'cmx-websites', repoName: domain, port: input.siteType === 'server' ? port : null, domains: [domain], env: [], secrets: [], version: 1, builds: [], deploys: [] };
-        audit('instance', inst.id, 'create', `Website angelegt (${SITE_TYPE_TEXT[input.siteType]}, simuliert)`);
+        (db.state.websites ??= {})[inst.id] = { repoOwner: 'cmx-websites', repoName: domain, domains: [domain], version: 1, builds: [], deploys: [] };
+        audit('instance', inst.id, 'create', 'Website angelegt (simuliert)');
         db.persist();
         return siteDto(inst.id)!;
       },
@@ -4701,7 +4691,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('instances.read', 'read');
         const w = siteState(instanceId);
         if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
-        return { domains: [...w.domains], env: structuredClone(w.env), secrets: structuredClone(w.secrets), version: w.version };
+        return { domains: [...w.domains], version: w.version };
       },
       async saveSettings(instanceId, input) {
         await hsAdmin('instances.write');
@@ -4713,15 +4703,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (w.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
         const taken = clean.domains.filter((d) => Object.entries(db.state.websites ?? {}).some(([id, x]) => id !== instanceId && x.domains.includes(d)));
         if (taken.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domains', message: `Schon bei einer anderen Website: ${taken.join(', ')}` }]);
-        const known = new Map(w.secrets.map((s) => [s.name, s]));
-        for (const s of clean.secrets) if (s.value === undefined && !s.remove && !known.has(s.name)) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'secrets', message: `Geheimnis ${s.name} braucht einen Wert.` }]);
-        w.secrets = clean.secrets.filter((s) => !s.remove).map((s) => (s.value !== undefined ? { name: s.name, updatedAt: now() } : known.get(s.name)!)).sort((a, b) => a.name.localeCompare(b.name));
         w.domains = clean.domains;
-        w.env = clean.env.map((x) => ({ name: x.name, value: x.value })).sort((a, b) => a.name.localeCompare(b.name));
         w.version++;
         const inst = db.state.collections.instances.find((x) => x.id === instanceId)!;
         Object.assign(inst, { domain: w.domains[0], url: `https://${w.domains[0]}` });
-        audit('instance', instanceId, 'update', 'Website-Einstellungen gespeichert (simuliert)');
+        audit('instance', instanceId, 'update', 'Website-Domains gespeichert (simuliert)');
         db.persist();
         return this.settings(instanceId);
       },
@@ -4736,11 +4722,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const server = db.state.collections.servers.find((x) => x.id === inst.serverId)?.name ?? '';
         return {
           intentHash: await hash,
-          effects: `Liefert „${inst.name}“ (${SITE_TYPE_TEXT[w.siteType]}) mit Commit ${commit.slice(0, 8)} auf ${server} aus (simuliert).`,
-          steps:
-            w.siteType === 'static'
-              ? [`Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden`, `cmx-instance deploy astro ${w.domains[0]}: neues Release unter /srv/cmx/astro/${w.domains[0]}/releases entpacken`, '„current“ ohne Unterbruch umschalten']
-              : [`Abbild ${commit.slice(0, 8)} laden (podman pull)`, `Dienst per Quadlet auf 127.0.0.1:${w.port} neu starten, Gesundheitsprüfung`, `Caddy-Site für ${w.domains.join(', ')} schreiben, caddy reload mit Rücknahme`],
+          effects: `Liefert „${inst.name}“ mit Commit ${commit.slice(0, 8)} auf ${server} aus (simuliert).`,
+          steps: [`Build ${commit.slice(0, 8)} (site.tar.zst) aus der Forgejo-Registry laden`, `cmx-instance deploy astro ${w.domains[0]}: neues Release unter /srv/cmx/astro/${w.domains[0]}/releases entpacken`, '„current“ ohne Unterbruch umschalten'],
         };
       },
       async deploy(instanceId, commit, intentHash, requestKey) {

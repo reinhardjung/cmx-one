@@ -101,4 +101,3 @@ export async function setActionsVariable(cfg: ForgejoConfig, owner: string, repo
 export const registryHost = (cfg: ForgejoConfig) => new URL(cfg.url).host;
 export const staticArtifactUrl = (cfg: ForgejoConfig, owner: string, repo: string, commit: string) =>
   `${cfg.url}/api/packages/${encodeURIComponent(owner)}/generic/${encodeURIComponent(repo)}/${commit}/site.tar.zst`;
-export const serverImageRef = (cfg: ForgejoConfig, owner: string, repo: string, commit: string) => `${registryHost(cfg)}/${owner}/${repo}:${commit}`;

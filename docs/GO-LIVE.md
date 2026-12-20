@@ -49,15 +49,12 @@ Monitoring prüfen (`docs/MONITORING.md`):
 
 ## 3. Hosting-Server für Kunden-Websites (hosttech)
 
-```bash
-sudo bash setup-host.sh            # aus deploy/host-security, legt /srv/cmx-sites und Caddy-Import an
-```
-
-In CMX: Server anlegen → „Zugang prüfen“ (CMX-Schlüssel in Termix).
+In CMX: Server anlegen → „Zugang prüfen“ (CMX-Schlüssel in Termix) → Karte „Hosting“ → „Server vorbereiten“ (Astro).
+Websites sind immer statisch (20.12.2026).
 
 ## 4. Abnahme (Demo für hosttech)
 
-1. CMX → Shop → Websites → „Neue Website“ (statisch, Testdomain) → Repo erscheint in Forgejo.
+1. CMX → Shop → Websites → „Neue Website“ (Testdomain) → Repo erscheint in Forgejo.
 2. In Forgejo eine Zeile in `src/content/start.json` ändern → CI baut → CMX zeigt „live“ → Seite im Browser.
 3. Zurücksetzen auf den ersten Build.
 4. Einstellungen → KI-Zugang → Schlüssel „deploy“ erstellen, in die Claude-App eintragen, dann in Claude:
@@ -67,6 +64,5 @@ In CMX: Server anlegen → „Zugang prüfen“ (CMX-Schlüssel in Termix).
 
 - Keystatic arbeitet lokal (`npm run cms`) und schreibt ins Repo; ein `/admin` auf der Live-Site gibt es mit Forgejo
   nicht (Keystatic kennt nur GitHub/Cloud als Online-Speicher).
-- Websites „mit Server“: Build per buildah in der CI ist vorbereitet, aber noch nie gegen echtes Forgejo gelaufen.
 - MCP nur mit API-Schlüssel (kein OAuth) – für claude.ai im Browser fehlt damit der direkte Connector, die
   Claude-App (Desktop) und Claude Code funktionieren.

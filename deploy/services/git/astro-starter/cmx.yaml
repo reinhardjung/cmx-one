@@ -1,5 +1,5 @@
-# Manifest für CMX One. Massgebend sind derzeit Art und Domains in CMX; dieses Manifest dokumentiert die Website.
-type: static        # static | server – muss zur Art in CMX passen
+# Manifest für CMX One. Massgebend sind die Domains in CMX; dieses Manifest dokumentiert die Website.
+type: static        # Astro-Websites sind immer statisch
 domains:
   - www.example.ch
 database: false
