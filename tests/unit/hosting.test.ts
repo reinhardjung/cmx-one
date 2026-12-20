@@ -170,9 +170,9 @@ describe('WordPress fertig einrichten – Plugin-Auftrag wp_setup (20.12.2026)',
   it('nur feste Schlüssel mit geprüften Werten, Werte nur über eine Datei, lang laufend, gültiges Bash', async () => {
     // @ts-expect-error – Plugin-Modul ohne Typen
     const m = await import('../../deploy/termix-plugin/backend.mjs');
-    const ok = { ...base, action: 'wp_setup', domain: 'blog.kunde.ch', setup: { TITLE_B64: 'QmxvZw==', ADMIN_EMAIL: 'a@b.ch', PUBLIC: '0', PLUGINS: 'elementor,wp-seopress', DATE_FORMAT: 'd.m.Y', TIMEZONE: 'Europe/Zurich', SMTP_PASSWORD: 'Geheim-Passwort_42' } };
+    const ok = { ...base, action: 'wp_setup', domain: 'blog.kunde.ch', setup: { TITLE_B64: 'QmxvZw==', ADMIN_EMAIL: 'a@b.ch', PUBLIC: '0', PLUGINS: 'elementor,wp-seopress', DATE_FORMAT: 'd.m.Y', TIMEZONE: 'Europe/Zurich', SMTP_PASSWORD: 'Geheim-Passwort_42', SMTP_PASSWORD_B64: 'UGEkJHcwcmQhIw==', SMTP_USER: 'web%kunde@x.ch' } };
     expect(() => m.validateWp(structuredClone(ok))).not.toThrow();
-    for (const bad of [{ PLUGINS: '../x' }, { DATE_FORMAT: 'd.m.Y; rm -rf /' }, { TIMEZONE: '$(id)' }, { UNBEKANNT: '1' }, { PUBLIC: 2 }, { SMTP_PASSWORD: "a'b" }])
+    for (const bad of [{ PLUGINS: '../x' }, { DATE_FORMAT: 'd.m.Y; rm -rf /' }, { TIMEZONE: '$(id)' }, { UNBEKANNT: '1' }, { PUBLIC: 2 }, { SMTP_PASSWORD: "a'b" }, { SMTP_PASSWORD_B64: 'a b' }])
       expect(() => m.validateWp({ ...structuredClone(ok), setup: { ...ok.setup, ...bad } })).toThrow();
     const script = m.wpScript(m.validateWp(structuredClone(ok)));
     expect(script).toContain('CMX_JOB_STARTED');

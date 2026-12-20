@@ -13,7 +13,9 @@ import { audit } from '../audit';
 import type { ServerConfig } from '../config';
 import type { Db, Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
-import { ensureSiteMailbox, loadMailProvision, removeSiteMailbox, siteMailboxLocal } from '../mail/provision';
+import { KeyRing } from '../auth/keys';
+import { loadMailProvision, removeSiteMailbox, siteMailboxLocal } from '../mail/provision';
+import { wordPressMailEnv } from '../websites/forms';
 import { wpLogin } from './login';
 import { reasonText, wpLong, wpTarget, type StepSink } from './remote';
 
@@ -75,20 +77,36 @@ async function firstAdminEmail(db: Db): Promise<string | null> {
   return r.find((e) => /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(e)) ?? null;
 }
 
-/** Absender-Postfach in Stalwart anlegen; ohne Mailserver null (dann sendet WordPress nicht) */
-async function mailAccess(config: ServerConfig, domain: string, title: string, onStep: StepSink): Promise<Record<string, string>> {
-  const cfg = await loadMailProvision(config.mailProvisionFile ?? undefined);
-  if (!cfg) {
-    await onStep({ step: 'mail', state: 'warn', msg: 'Kein Mailserver (Stalwart) eingerichtet – WordPress sendet keine Mails.' });
-    return {};
-  }
+/** Versandweg der Instanz (Regel 91: Absender-Postfach in Stalwart oder SMTP-Zugang des Kunden); leer = WordPress sendet nicht */
+async function mailAccess(db: Db, config: ServerConfig, instanceId: string, onStep: StepSink): Promise<Record<string, string>> {
   try {
-    const m = await ensureSiteMailbox(cfg, siteMailboxLocal(domain), `WordPress ${domain}`);
-    return { SMTP_HOST: cfg.imapHost, SMTP_PORT: '465', SMTP_USER: m.address, SMTP_PASSWORD: m.password, SMTP_FROM: m.address, SMTP_FROM_NAME_B64: b64(title) };
+    const env = await wordPressMailEnv(db, config, new KeyRing(config.instanceKey ?? null), instanceId);
+    if (!Object.keys(env).length) await onStep({ step: 'mail', state: 'warn', msg: 'Kein Versandweg (Mailserver oder SMTP-Zugang) – WordPress sendet keine Mails.' });
+    return env;
   } catch (e) {
-    await onStep({ step: 'mail', state: 'warn', msg: `Absender-Postfach nicht angelegt: ${(e as Error).message}`.slice(0, 300) });
+    await onStep({ step: 'mail', state: 'warn', msg: `Mailversand nicht eingerichtet: ${(e as Error).message}`.slice(0, 300) });
     return {};
   }
+}
+
+/** SMTP-Zugang der Instanz auf WordPress übernehmen (nach dem Speichern im Instanz-Editor, Regel 91) */
+export async function wpApplyMail(db: Db, config: ServerConfig, instanceId: string, env: Record<string, string>): Promise<{ ok: boolean; message: string }> {
+  let t: Awaited<ReturnType<typeof wpTarget>>;
+  try {
+    t = await wpTarget(db, config, instanceId);
+  } catch (e) {
+    return { ok: false, message: `Gespeichert, noch nicht auf WordPress übernommen: ${(e as Error).message}`.slice(0, 300) };
+  }
+  let mail: { state: string; msg: string } | null = null;
+  try {
+    await run(t, env, async (x) => {
+      if (x.step === 'mail' && x.state !== 'running') mail = x;
+    });
+  } catch (e) {
+    return { ok: false, message: `Nicht auf WordPress übernommen: ${(e as Error).message}`.slice(0, 300) };
+  }
+  const m = mail as { state: string; msg: string } | null;
+  return m && m.state === 'ok' ? { ok: true, message: `WordPress sendet jetzt so (${m.msg}).` } : { ok: false, message: m?.msg ?? 'WordPress hat den Mailversand nicht bestätigt.' };
 }
 
 async function run(t: Awaited<ReturnType<typeof wpTarget>>, setup: Record<string, string>, onStep: StepSink): Promise<void> {
@@ -125,7 +143,7 @@ export async function wpSetupAfterCreate(db: Db, config: ServerConfig, actor: Ac
     Object.assign(setup, { LOCALE: s.locale, TIMEZONE: s.timezone, START_OF_WEEK: String(s.startOfWeek), UPLOADS_YEARMONTH: s.uploadsByMonth ? '1' : '0', DATE_FORMAT: s.dateFormat, TIME_FORMAT: s.timeFormat });
   }
   if (tpl && choice.plugins && tpl.plugins.length) setup.PLUGINS = tpl.plugins.map((p) => p.slug).join(',');
-  Object.assign(setup, await mailAccess(config, t.domain, name, onStep));
+  Object.assign(setup, await mailAccess(db, config, instanceId, onStep));
   await run(t, setup, onStep);
   await audit(db, actor, 'instance', instanceId, 'update', `WordPress eingerichtet${choice.plugins ? ', Plugins der Vorlage' : ''}${choice.settings ? ', Grundeinstellungen der Vorlage' : ''}`);
   await oidc(db, config, actor, instanceId, onStep);

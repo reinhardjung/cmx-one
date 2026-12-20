@@ -440,11 +440,11 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
           (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
         );
       }
-      // Formulare (Regel 90): Absender-Postfach der Astro-Website in Stalwart löschen
-      if (!wp && appConfig) {
+      // SMTP pro Instanz (Regel 91): Absender-Postfach in Stalwart löschen und die gespeicherten Zugangsdaten entfernen
+      if (appConfig) {
         await removeFormMailbox(db, appConfig, inst.id).then(
-          (gone) => (gone ? audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach der Formulare gelöscht (${gone})`) : undefined),
-          (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach der Formulare nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
+          (gone) => (gone ? audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach ${gone} gelöscht`) : undefined),
+          (e) => audit(db, actor, 'instance', inst.id, 'update', `Absender-Postfach nicht gelöscht: ${(e as Error).message}`.slice(0, 300)),
         );
       }
     }

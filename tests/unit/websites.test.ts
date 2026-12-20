@@ -30,7 +30,7 @@ describe('Modul „Websites“ – Regeln', () => {
   });
 
   it('Formulare (Regel 90): Empfänger, eigener SMTP-Server nur mit Server und Absender', () => {
-    const base = { mode: 'stalwart' as 'stalwart' | 'custom', smtpHost: '', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: '', fromAddress: '', recipients: ['info@example.ch'] };
+    const base = { mode: 'stalwart' as 'stalwart' | 'custom', smtpHost: '', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: '', fromAddress: '', fromName: '', recipients: ['info@example.ch'] };
     const f = (i: Partial<typeof base> & { password?: string }) => websiteFormsIssues({ ...base, ...i }).map((e) => e.field);
     expect(f({})).toEqual([]);
     expect(f({ recipients: [] })).toEqual(['recipients']);

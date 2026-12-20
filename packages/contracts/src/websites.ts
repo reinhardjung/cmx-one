@@ -88,14 +88,16 @@ export interface WebsiteSettingsInput {
   expectedVersion: number;
 }
 
-/* ---------------------------------------------------------------------------------- Formulare (Regel 90) */
+/* ---------------------------------------------------------------------------------- SMTP pro Instanz (Regel 91) */
 /**
- * Formulare auf Astro-Websites (Reiny 20.12.2026): Die statische Website schickt ein normales HTML-Formular an
- * forms.<Domain>/f/<Schlüssel>; CMX sendet den Inhalt als E-Mail an die Empfänger der Website. Versand über das eigene
- * Absender-Postfach der Website in Stalwart (Standard) oder einen eigenen SMTP-Server. Kein Ticket, keine Ablage.
+ * SMTP pro Instanz (Reiny 20.12.2026): Versandweg einer Website-Instanz – eigenes Absender-Postfach in Stalwart (Standard)
+ * oder der SMTP-Zugang des Kunden. Astro: Formulare schicken an forms.<Domain>/f/<Schlüssel>, CMX sendet den Inhalt als
+ * E-Mail an die Empfänger (kein Ticket, keine Ablage). WordPress: wp_mail sendet über diese Zugangsdaten (ohne Plugin).
  */
 export type WebsiteFormMode = 'stalwart' | 'custom';
 export interface WebsiteForms {
+  /** astro: Formulare der Website; wordpress: Mailversand von WordPress (wp_mail) über diese Zugangsdaten */
+  kind: 'astro' | 'wordpress';
   /** Adresse für das Attribut action des Formulars; null = forms.<Domain> ist auf dieser Installation nicht eingerichtet */
   endpoint: string | null;
   mode: WebsiteFormMode;
@@ -109,8 +111,12 @@ export interface WebsiteForms {
   smtpUser: string;
   passwordConfigured: boolean;
   fromAddress: string;
+  /** angezeigter Absendername (leer = Name der Instanz) */
+  fromName: string;
   recipients: string[];
   version: number;
+  /** nur nach dem Speichern bei WordPress: Ergebnis der Übernahme auf den Server */
+  applied?: { ok: boolean; message: string } | null;
 }
 export interface WebsiteFormsInput {
   mode: WebsiteFormMode;
@@ -121,16 +127,17 @@ export interface WebsiteFormsInput {
   /** leer/fehlend = gespeichertes Kennwort behalten */
   password?: string;
   fromAddress: string;
+  fromName: string;
   recipients: string[];
   expectedVersion: number;
 }
 export const MAX_FORM_RECIPIENTS = 5;
 
-export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>): { field: string; message: string }[] {
+export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>, needRecipients = true): { field: string; message: string }[] {
   const e: { field: string; message: string }[] = [];
   if (i.mode !== 'stalwart' && i.mode !== 'custom') e.push({ field: 'mode', message: 'Versandweg wählen.' });
   const rec = i.recipients.map((r) => r.trim()).filter(Boolean);
-  if (!rec.length) e.push({ field: 'recipients', message: 'Mindestens einen Empfänger angeben.' });
+  if (needRecipients && !rec.length) e.push({ field: 'recipients', message: 'Mindestens einen Empfänger angeben.' });
   if (rec.length > MAX_FORM_RECIPIENTS) e.push({ field: 'recipients', message: `Höchstens ${MAX_FORM_RECIPIENTS} Empfänger.` });
   i.recipients.forEach((r, n) => {
     if (r.trim() && !isEmail(r.trim())) e.push({ field: `recipients.${n}`, message: 'Ungültige E-Mail-Adresse.' });
@@ -143,6 +150,7 @@ export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>
     if (/[\r\n]/.test(i.smtpUser) || i.smtpUser.length > 255) e.push({ field: 'smtpUser', message: 'Ungültiger Benutzername.' });
     if (!isEmail(i.fromAddress.trim())) e.push({ field: 'fromAddress', message: 'Absender-E-Mail angeben.' });
   }
+  if (/[\r\n]/.test(i.fromName) || i.fromName.trim().length > 100) e.push({ field: 'fromName', message: 'Absendername mit höchstens 100 Zeichen.' });
   if (i.password !== undefined && (i.password.length > 1000 || /[\r\n]/.test(i.password))) e.push({ field: 'password', message: 'Ungültiges Kennwort.' });
   return e;
 }

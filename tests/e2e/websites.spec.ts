@@ -56,7 +56,7 @@ test('Websites: Übersicht, neue Website, Auslieferung nach Freigabe, Einstellun
   await forms.getByTestId('website-forms-recipient').first().fill('info@test.example.ch');
   await forms.getByTestId('website-forms-save').click();
   await expect(page.getByText('Formulare gespeichert').last()).toBeVisible();
-  await expect(forms.getByRole('textbox', { name: 'Absender' })).toHaveValue('web-test-example-ch@example.invalid');
+  await expect(forms.getByRole('textbox', { name: 'Absender', exact: true })).toHaveValue('web-test-example-ch@example.invalid');
   await page.getByTestId('website-forms-test').click();
   await expect(page.getByText('Testmail gesendet').last()).toBeVisible();
   await selectOption(page, 'website-forms-mode', 'Eigener SMTP-Server');

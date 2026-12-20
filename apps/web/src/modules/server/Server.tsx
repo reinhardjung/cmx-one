@@ -48,6 +48,7 @@ import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
+import { WebsiteFormsCard } from './WebsiteForms';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
@@ -532,6 +533,8 @@ export function InstanceEditor({ id }: { id: string }) {
               <SectionCard title="Zuständig" icon={Users}>
                 <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
               </SectionCard>
+              {/* WordPress: Mailversand über die SMTP-Zugangsdaten der Instanz (Regel 91) */}
+              {wp ? <WebsiteFormsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
               {/* Astro-Website: Auslieferungen, Domains und „Auf dem Server“ rechts (Regel 90) */}
               {site.side}
               {isSite ? hostingCard : null}

@@ -168,7 +168,7 @@ export interface DbState {
     }
   >;
   /** Formulare der Websites (simuliert, Regel 90) */
-  websiteForms?: Record<string, Omit<import('@cmx/contracts').WebsiteForms, 'endpoint' | 'mailServer'> & { key: string }>;
+  websiteForms?: Record<string, Omit<import('@cmx/contracts').WebsiteForms, 'endpoint' | 'mailServer' | 'kind' | 'applied'> & { key: string }>;
   /** 7.4 Host-Sicherheit (simuliert) */
   hostSec?: {
     checked: Record<string, string>;

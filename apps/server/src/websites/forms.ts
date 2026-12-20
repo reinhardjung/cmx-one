@@ -23,6 +23,7 @@ import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 export const formHooks: {
   transport?: (cfg: SmtpConfig, msg: MailMessage) => Promise<unknown>;
   mailProvision?: () => Promise<MailProvisionConfig | null>;
+  applyWordPress?: (db: Db, config: ServerConfig, instanceId: string, env: Record<string, string>) => Promise<{ ok: boolean; message: string }>;
   ensureMailbox?: (local: string) => Promise<{ address: string; password: string }>;
 } = {};
 
@@ -38,12 +39,19 @@ const MAX_VALUE = 5000;
 const mailProvision = (config: ServerConfig) => (formHooks.mailProvision ? formHooks.mailProvision() : loadMailProvision(config.mailProvisionFile ?? undefined));
 
 /* ------------------------------------------------------------------------------------------- Einstellungen */
+/** Art der Instanz: Astro-Website (mit Website-Zeile) oder WordPress; sonst „nicht gefunden“ */
+export async function formKindOf(q: Queryable, instanceId: string): Promise<{ kind: 'astro' | 'wordpress'; name: string; domain: string }> {
+  const i = (await q.query('SELECT i.name, i.domain, i.application, w.instance_id IS NOT NULL AS site FROM instance i LEFT JOIN website w ON w.instance_id = i.id WHERE i.id = $1 AND i.deleted_at IS NULL', [instanceId])).rows[0];
+  if (i?.site) return { kind: 'astro', name: i.name, domain: i.domain };
+  if (i && /^\s*wordpress\b/i.test(String(i.application))) return { kind: 'wordpress', name: i.name, domain: i.domain };
+  throw new ApiError('not_found', 'Website nicht gefunden.');
+}
 async function rowOf(q: Queryable, instanceId: string, lock = false) {
-  const w = (await q.query('SELECT 1 FROM website WHERE instance_id = $1', [instanceId])).rows[0];
-  if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
-  // Schlüssel beim ersten Bedarf (Websites von vor Regel 90 haben noch keine Zeile)
+  const k = await formKindOf(q, instanceId);
+  // Zeile beim ersten Bedarf (Instanzen von vor Regel 91 haben noch keine)
   await q.query('INSERT INTO website_form (instance_id, form_key) VALUES ($1, $2) ON CONFLICT (instance_id) DO NOTHING', [instanceId, randomBytes(18).toString('base64url')]);
-  return (await q.query(`SELECT * FROM website_form WHERE instance_id = $1${lock ? ' FOR UPDATE' : ''}`, [instanceId])).rows[0] as FormRow;
+  const r = (await q.query(`SELECT * FROM website_form WHERE instance_id = $1${lock ? ' FOR UPDATE' : ''}`, [instanceId])).rows[0] as FormRow;
+  return Object.assign(r, { kind: k.kind, instance_name: k.name, instance_domain: k.domain });
 }
 interface FormRow {
   instance_id: string;
@@ -59,11 +67,16 @@ interface FormRow {
   mailbox_password: Buffer | null;
   recipients: string[];
   version: number;
+  from_name: string;
+  kind?: 'astro' | 'wordpress';
+  instance_name?: string;
+  instance_domain?: string;
 }
 
 function dto(r: FormRow, config: ServerConfig, mailServer: boolean): WebsiteForms {
   return {
-    endpoint: config.formsOrigin ? `${config.formsOrigin}/f/${r.form_key}` : null,
+    kind: r.kind ?? 'astro',
+    endpoint: r.kind === 'astro' && config.formsOrigin ? `${config.formsOrigin}/f/${r.form_key}` : null,
     mode: r.mode,
     mailbox: r.mailbox_address,
     mailServer,
@@ -73,6 +86,7 @@ function dto(r: FormRow, config: ServerConfig, mailServer: boolean): WebsiteForm
     smtpUser: r.smtp_user,
     passwordConfigured: !!r.smtp_password,
     fromAddress: r.from_address,
+    fromName: r.from_name,
     recipients: [...r.recipients],
     version: r.version,
   };
@@ -89,33 +103,32 @@ export async function saveForms(db: Db, config: ServerConfig, keys: KeyRing, act
     smtpHost: input.smtpHost.trim().toLowerCase(),
     smtpUser: input.smtpUser.trim(),
     fromAddress: input.fromAddress.trim(),
+    fromName: input.fromName.trim(),
     recipients: input.recipients.map((x) => x.trim()).filter(Boolean),
     password: input.password ? input.password : undefined,
   };
-  const errs = websiteFormsIssues(clean);
+  const cur = await rowOf(db, instanceId);
+  const wp = cur.kind === 'wordpress';
+  const errs = websiteFormsIssues(clean, !wp);
+  // WordPress: der Weiterleiter auf dem Hosting-Server kennt nur die Mail-Ports 465 und 587
+  if (wp && clean.mode === 'custom' && clean.smtpPort !== 465 && clean.smtpPort !== 587) errs.push({ field: 'smtpPort', message: 'Für WordPress Port 465 oder 587.' });
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
   if (!keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
-  const cur = await rowOf(db, instanceId);
   if (cur.version !== clean.expectedVersion) throw new ApiError('conflict', 'Die Formular-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
   // Absender-Postfach in Stalwart beim ersten Speichern anlegen (ausserhalb der Transaktion: Netzwerk)
   let mailbox: { address: string; password: string } | null = null;
   const mail = await mailProvision(config).catch(() => null);
   if (clean.mode === 'stalwart' && !cur.mailbox_address) {
     if (!mail) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'mode', message: 'Kein Mailserver (Stalwart) eingerichtet – eigenen SMTP-Server wählen.' }]);
-    const domain = (await db.query('SELECT domain FROM instance WHERE id = $1', [instanceId])).rows[0]?.domain as string;
-    try {
-      mailbox = formHooks.ensureMailbox ? await formHooks.ensureMailbox(siteMailboxLocal(domain)) : await ensureSiteMailbox(mail, siteMailboxLocal(domain), `Formulare ${domain}`);
-    } catch (e) {
-      throw new ApiError('unavailable', `Absender-Postfach nicht angelegt: ${(e as Error).message}`.slice(0, 300));
-    }
+    mailbox = await createMailbox(mail, cur.instance_domain!, wp);
   }
   const key = keys.sharedKey();
-  return withTx(db, async (tx) => {
+  const saved = await withTx(db, async (tx) => {
     const r = await rowOf(tx, instanceId, true);
     if (r.version !== clean.expectedVersion) throw new ApiError('conflict', 'Die Formular-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
     await tx.query(
       `UPDATE website_form SET mode = $2, smtp_host = $3, smtp_port = $4, smtp_tls = $5, smtp_user = $6, smtp_password = coalesce($7, smtp_password),
-              from_address = $8, recipients = $9, mailbox_address = coalesce($10, mailbox_address), mailbox_password = coalesce($11, mailbox_password),
+              from_address = $8, recipients = $9, mailbox_address = coalesce($10, mailbox_address), mailbox_password = coalesce($11, mailbox_password), from_name = $12,
               version = version + 1, updated_at = now() WHERE instance_id = $1`,
       [
         instanceId,
@@ -129,17 +142,68 @@ export async function saveForms(db: Db, config: ServerConfig, keys: KeyRing, act
         clean.recipients,
         mailbox?.address ?? null,
         mailbox ? encField(key, 'website_form', 'mailbox_password', instanceId, mailbox.password) : null,
+        clean.fromName,
       ],
     );
-    await audit(tx, actor, 'instance', instanceId, 'update', `Formulare gespeichert (${clean.mode === 'stalwart' ? 'Absender-Postfach' : `SMTP ${clean.smtpHost}`}, ${clean.recipients.length} Empfänger)${mailbox ? `; Absender-Postfach ${mailbox.address} angelegt` : ''}`);
+    await audit(tx, actor, 'instance', instanceId, 'update', `${wp ? 'Mailversand' : 'Formulare'} gespeichert (${clean.mode === 'stalwart' ? 'Absender-Postfach' : `SMTP ${clean.smtpHost}`}, ${clean.recipients.length} Empfänger)${mailbox ? `; Absender-Postfach ${mailbox.address} angelegt` : ''}`);
     return dto(await rowOf(tx, instanceId), config, !!mail);
   });
+  // WordPress: Zugangsdaten gleich auf den Server übernehmen (wp_mail sendet damit, ohne SMTP-Plugin)
+  if (wp) saved.applied = await applyToWordPress(db, config, keys, actor, instanceId);
+  return saved;
+}
+
+async function createMailbox(mail: MailProvisionConfig, domain: string, wp: boolean): Promise<{ address: string; password: string }> {
+  try {
+    return formHooks.ensureMailbox ? await formHooks.ensureMailbox(siteMailboxLocal(domain)) : await ensureSiteMailbox(mail, siteMailboxLocal(domain), `${wp ? 'WordPress' : 'Formulare'} ${domain}`);
+  } catch (e) {
+    throw new ApiError('unavailable', `Absender-Postfach nicht angelegt: ${(e as Error).message}`.slice(0, 300));
+  }
+}
+
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+
+/**
+ * Werte für cmx-wp setup (SMTP_*) aus dem Versandweg der Instanz. Beim Absender-Postfach legt CMX es an, falls noch
+ * keines gespeichert ist (z. B. WordPress von vor Regel 91: dessen Kennwort kennt CMX nicht, das Postfach bekommt ein neues).
+ * Leeres Ergebnis = kein Versandweg (ohne Mailserver und ohne eigenen SMTP-Server).
+ */
+export async function wordPressMailEnv(db: Db, config: ServerConfig, keys: KeyRing, instanceId: string): Promise<Record<string, string>> {
+  if (!keys.available) return {};
+  let r = await rowOf(db, instanceId);
+  const key = keys.sharedKey();
+  const name = r.from_name || r.instance_name || r.instance_domain || '';
+  if (r.mode === 'custom') {
+    if (!r.smtp_host || !r.from_address || !r.smtp_user || !r.smtp_password) return {};
+    const pw = decField(key, 'website_form', 'smtp_password', instanceId, r.smtp_password);
+    return { SMTP_HOST: r.smtp_host, SMTP_PORT: String(r.smtp_port), SMTP_USER: r.smtp_user, SMTP_PASSWORD_B64: b64(pw), SMTP_FROM: r.from_address, SMTP_FROM_NAME_B64: b64(name.slice(0, 100)) };
+  }
+  const mail = await mailProvision(config).catch(() => null);
+  if (!mail) return {};
+  if (!r.mailbox_address || !r.mailbox_password) {
+    const m = await createMailbox(mail, r.instance_domain!, true);
+    await db.query('UPDATE website_form SET mailbox_address = $2, mailbox_password = $3, updated_at = now() WHERE instance_id = $1', [instanceId, m.address, encField(key, 'website_form', 'mailbox_password', instanceId, m.password)]);
+    r = await rowOf(db, instanceId);
+  }
+  const pw = decField(key, 'website_form', 'mailbox_password', instanceId, r.mailbox_password);
+  return { SMTP_HOST: mail.imapHost, SMTP_PORT: '465', SMTP_USER: r.mailbox_address!, SMTP_PASSWORD_B64: b64(pw), SMTP_FROM: r.mailbox_address!, SMTP_FROM_NAME_B64: b64(name.slice(0, 100)) };
+}
+
+/** Übernahme auf den Hosting-Server; ohne bereiten Server bleibt es beim Speichern (Einrichten übernimmt es später) */
+async function applyToWordPress(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, instanceId: string): Promise<{ ok: boolean; message: string }> {
+  const env = await wordPressMailEnv(db, config, keys, instanceId);
+  if (!Object.keys(env).length) return { ok: false, message: 'Kein vollständiger Versandweg – WordPress sendet so nicht.' };
+  const run = formHooks.applyWordPress ?? (await import('../wordpress/setup')).wpApplyMail;
+  const res = await run(db, config, instanceId, env);
+  await audit(db, actor, 'instance', instanceId, 'update', `Mailversand auf WordPress übernommen: ${res.message}`.slice(0, 300));
+  return res;
 }
 
 /** Versandweg einer Website; null = nicht vollständig eingerichtet */
-async function transportOf(config: ServerConfig, keys: KeyRing, r: FormRow, name: string): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
+async function transportOf(config: ServerConfig, keys: KeyRing, r: FormRow, instanceName: string): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
   if (!keys.available) return null;
   const key = keys.sharedKey();
+  const name = r.from_name || instanceName;
   if (r.mode === 'stalwart') {
     const mail = await mailProvision(config).catch(() => null);
     if (!mail || !r.mailbox_address || !r.mailbox_password) return null;
@@ -176,9 +240,10 @@ export async function removeFormMailbox(db: Db, config: ServerConfig, instanceId
   const r = (await db.query('SELECT mailbox_address FROM website_form WHERE instance_id = $1', [instanceId])).rows[0];
   if (!r?.mailbox_address) return null;
   const mail = await mailProvision(config);
-  if (mail) await removeSiteMailbox(mail, String(r.mailbox_address).split('@')[0]!);
+  // bei WordPress hat es wpRemoveMailbox meist schon gelöscht: dann nur die gespeicherten Zugangsdaten entfernen
+  const gone = mail ? await removeSiteMailbox(mail, String(r.mailbox_address).split('@')[0]!) : false;
   await db.query("UPDATE website_form SET mailbox_address = NULL, mailbox_password = NULL, version = version + 1, updated_at = now() WHERE instance_id = $1", [instanceId]);
-  return r.mailbox_address as string;
+  return gone ? (r.mailbox_address as string) : null;
 }
 
 /* ------------------------------------------------------------------------------------------- Annahme (öffentlich) */

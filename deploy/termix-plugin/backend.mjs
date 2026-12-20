@@ -826,8 +826,10 @@ const WP_SETUP = {
   PLUGINS: /^[a-z0-9][a-z0-9._-]{0,99}(,[a-z0-9][a-z0-9._-]{0,99}){0,49}$/,
   SMTP_HOST: DOMAIN,
   SMTP_PORT: /^(465|587)$/,
-  SMTP_USER: /^[A-Za-z0-9@._+=-]{1,200}$/,
+  SMTP_USER: /^[A-Za-z0-9@._%+=-]{1,200}$/,
   SMTP_PASSWORD: /^[A-Za-z0-9@._+=-]{1,200}$/,
+  // SMTP-Zugang des Kunden (Regel 91): Kennwort mit Sonderzeichen als Base64
+  SMTP_PASSWORD_B64: /^[A-Za-z0-9+/=]{1,1400}$/,
 };
 export const wpJobId = (p) => p.action + '-' + p.domain.replaceAll('.', '_');
 export function wpBody(p) {

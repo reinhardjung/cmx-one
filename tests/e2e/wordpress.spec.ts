@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { BACKEND, boot, selectOption, waitList } from './helpers';
 
 /**
- * WordPress-Wartung (20.12.2026, Ersatz für WP Remote): Karten „WordPress“ und „Prüfungen“ im Instanz-Editor,
+ * WordPress-Wartung (20.12.2026, Ersatz für WP Remote): Karten „WordPress“, „Prüfungen“ und „Mailversand“ im Instanz-Editor,
  * Sicherheitslücke sichtbar, sichere Updates über das Symbol der Aktionsleiste, Bericht-Adresse prüfen, Kacheln.
  */
 test('Instanz WordPress: Sicherheitslücke, sichere Updates, Prüfungen, Kacheln', async ({ page }) => {
@@ -20,6 +20,14 @@ test('Instanz WordPress: Sicherheitslücke, sichere Updates, Prüfungen, Kacheln
   await expect(card).toContainText('WordPress 6.7.1');
   await expect(card.getByTestId('wp-vuln')).toContainText('Contact Form 7 5.9.0');
   await expect(card.getByTestId('wp-vuln')).toContainText('behoben ab 5.9.5');
+  // Mailversand (Regel 91): SMTP der Instanz für wp_mail, ohne Formular-Adresse und Empfänger
+  const mail = page.getByTestId('website-forms');
+  await expect(mail).toContainText('ohne SMTP-Plugin');
+  await expect(mail.getByTestId('website-forms-endpoint')).toHaveCount(0);
+  await expect(mail.getByTestId('website-forms-recipient')).toHaveCount(0);
+  await mail.getByTestId('website-forms-from-name').fill('Team Wiki');
+  await mail.getByTestId('website-forms-save').click();
+  await expect(mail.getByRole('textbox', { name: 'Absender', exact: true })).toHaveValue(/^web-.*@example\.invalid$/);
   // sichere Updates: Komponente mit Sicherheitslücke steht oben und ist vorgewählt
   await page.getByTestId('instance-wp-update').click();
   const dlg = page.getByTestId('wp-update');

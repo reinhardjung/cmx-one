@@ -338,6 +338,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       smtpUser: str(b.smtpUser),
       password: typeof b.password === 'string' ? b.password : undefined,
       fromAddress: str(b.fromAddress),
+      fromName: str(b.fromName),
       recipients: Array.isArray(b.recipients) ? b.recipients.map(str) : [],
       expectedVersion: Number(b.expectedVersion),
     });

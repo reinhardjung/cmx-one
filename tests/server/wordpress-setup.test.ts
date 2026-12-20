@@ -157,14 +157,43 @@ describe('WordPress fertig einrichten', () => {
     expect(env).not.toHaveProperty('LOCALE');
     expect(env).not.toHaveProperty('TIMEZONE');
     expect(mail.accounts.map((a) => a.name)).toEqual(['web-blog-kunde-ch']);
-    expect(env.SMTP_PASSWORD).toBe(mail.secrets[0]);
+    expect(Buffer.from(env.SMTP_PASSWORD_B64!, 'base64').toString('utf8')).toBe(mail.secrets[0]);
+    expect(env).not.toHaveProperty('SMTP_PASSWORD');
     // Passwort weder in Datenbank noch Protokoll
     const dump = JSON.stringify((await s.db.query('SELECT summary FROM audit_log')).rows) + JSON.stringify((await s.db.query('SELECT * FROM hosting_run_step')).rows) + JSON.stringify(f.audits);
     expect(dump).not.toContain(mail.secrets[0]!);
+    expect(dump).not.toContain(env.SMTP_PASSWORD_B64!);
 
     // Entfernen löscht das Absender-Postfach
     await api.hosting.remove(inst.id, 'blog.kunde.ch');
     await until(async () => mail.accounts.length, (n) => n === 0);
+  });
+
+  it('SMTP-Zugang des Kunden an der Instanz (Regel 91): verschlüsselt gespeichert, als Base64 an WordPress übernommen; zurück zum Absender-Postfach', async () => {
+    const { s, api, inst, f } = await setup();
+    const setups = vps(f);
+    const mail = fakeStalwart();
+    await api.hosting.provision(inst.id);
+    await until(() => api.hosting.instance(inst.id), (x) => !!x.run && x.run.state !== 'running');
+    const f0 = await api.websites.forms(inst.id);
+    expect(f0).toMatchObject({ kind: 'wordpress', endpoint: null, mode: 'stalwart', mailbox: 'web-blog-kunde-ch@example.ch', recipients: [] });
+    // WordPress: Empfänger nicht nötig, nur Port 465/587
+    await expect(api.websites.saveForms(inst.id, { ...f0, mode: 'custom', smtpHost: 'smtp.kunde.ch', smtpPort: 2525, smtpUser: 'web@kunde.ch', password: 'x', fromAddress: 'web@kunde.ch', expectedVersion: f0.version })).rejects.toMatchObject({ code: 'validation' });
+    const pw = `Pa$$w0rd!#'"ä`;
+    const f1 = await api.websites.saveForms(inst.id, { ...f0, mode: 'custom', smtpHost: 'smtp.kunde.ch', smtpPort: 587, smtpTls: 'starttls', smtpUser: 'web@kunde.ch', password: pw, fromAddress: 'web@kunde.ch', fromName: 'Kunde AG', expectedVersion: f0.version });
+    expect(f1.applied).toMatchObject({ ok: true });
+    const env = Object.fromEntries(setups.at(-1)!.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    expect(env).toMatchObject({ SMTP_HOST: 'smtp.kunde.ch', SMTP_PORT: '587', SMTP_USER: 'web@kunde.ch', SMTP_FROM: 'web@kunde.ch', SMTP_FROM_NAME_B64: Buffer.from('Kunde AG').toString('base64') });
+    expect(Buffer.from(env.SMTP_PASSWORD_B64!, 'base64').toString('utf8')).toBe(pw);
+    expect(env).not.toHaveProperty('ADMIN_EMAIL');
+    const row = (await s.db.query('SELECT smtp_password FROM website_form WHERE instance_id = $1', [inst.id])).rows[0];
+    expect(Buffer.from(row.smtp_password).toString('utf8')).not.toContain('Pa$$w0rd');
+    // zurück zum Absender-Postfach: gespeichertes Postfach wird wieder verwendet (kein neues)
+    const n = mail.accounts.length;
+    const f2 = await api.websites.saveForms(inst.id, { ...f1, mode: 'stalwart', expectedVersion: f1.version });
+    expect(f2.applied).toMatchObject({ ok: true });
+    expect(mail.accounts.length).toBe(n);
+    expect(setups.at(-1)).toContain('SMTP_USER=web-blog-kunde-ch@example.ch');
   });
 
   it('ohne Vorlage nackt: nur Installation, keine Plugins und Grundeinstellungen; ohne Mailserver Hinweis', async () => {

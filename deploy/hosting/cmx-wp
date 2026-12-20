@@ -289,7 +289,7 @@ oidc)
 # über das eigene SMTP-Konto der Website. Idempotent: Einstellungen und Plugins nur bei der Erstinstallation.
 # Datei (KEY=Wert je Zeile, nur feste Schlüssel, jeder Wert einzeln geprüft):
 #   TITLE_B64, ADMIN_EMAIL, PUBLIC (0|1), LOCALE, TIMEZONE, START_OF_WEEK, UPLOADS_YEARMONTH, DATE_FORMAT, TIME_FORMAT,
-#   PLUGINS (a,b,c), SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, SMTP_FROM_NAME_B64
+#   PLUGINS (a,b,c), SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD bzw. SMTP_PASSWORD_B64, SMTP_FROM, SMTP_FROM_NAME_B64
 setup)
   f=${1:-}; [ -f "$f" ] || fail "Datei mit den Einstellungen fehlt."
   declare -A V=()
@@ -306,7 +306,10 @@ setup)
       PLUGINS) [[ "$v" =~ ^[a-z0-9][a-z0-9._-]{0,99}(,[a-z0-9][a-z0-9._-]{0,99}){0,49}$ ]] && V[$k]=$v ;;
       SMTP_HOST) valid_domain "$v" && V[$k]=$v ;;
       SMTP_PORT) [[ "$v" =~ ^(465|587)$ ]] && V[$k]=$v ;;
-      SMTP_USER | SMTP_PASSWORD) [[ "$v" =~ ^[A-Za-z0-9@._+=-]{1,200}$ ]] && V[$k]=$v ;;
+      SMTP_USER) [[ "$v" =~ ^[A-Za-z0-9@._%+=-]{1,200}$ ]] && V[$k]=$v ;;
+      SMTP_PASSWORD) [[ "$v" =~ ^[A-Za-z0-9@._+=-]{1,200}$ ]] && V[$k]=$v ;;
+      # Kennwort des Kunden mit Sonderzeichen (Regel 91): Base64, nach dem Dekodieren ohne Steuerzeichen
+      SMTP_PASSWORD_B64) [[ "$v" =~ ^[A-Za-z0-9+/=]{1,1400}$ ]] && V[SMTP_PASSWORD]=$(printf '%s' "$v" | base64 -d 2>/dev/null | tr -d '\000-\037\177') ;;
     esac
   done <"$f"
   shred -u "$f" 2>/dev/null || rm -f "$f"

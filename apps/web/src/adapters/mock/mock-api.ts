@@ -4763,16 +4763,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async forms(instanceId) {
         await gate('instances.read', 'read');
-        if (!siteState(instanceId)) throw new ApiError('not_found', 'Website nicht gefunden.');
-        const f = ((db.state.websiteForms ??= {})[instanceId] ??= { key: `sim${instanceId.replace(/-/g, '').slice(0, 21)}`, mode: 'stalwart', mailbox: null, smtpHost: '', smtpPort: 587, smtpTls: 'starttls', smtpUser: '', passwordConfigured: false, fromAddress: '', recipients: [], version: 1 });
+        const fi = db.state.collections.instances.find((x) => x.id === instanceId);
+        const kind = siteState(instanceId) ? 'astro' : fi && isWordPress(fi.application) ? 'wordpress' : null;
+        if (!kind) throw new ApiError('not_found', 'Website nicht gefunden.');
+        const f = ((db.state.websiteForms ??= {})[instanceId] ??= { key: `sim${instanceId.replace(/-/g, '').slice(0, 21)}`, mode: 'stalwart', mailbox: null, smtpHost: '', smtpPort: 587, smtpTls: 'starttls', smtpUser: '', passwordConfigured: false, fromAddress: '', fromName: '', recipients: [], version: 1 });
         const { key, ...rest } = f;
-        return { ...rest, recipients: [...f.recipients], endpoint: `https://forms.example.invalid/f/${key}`, mailServer: true };
+        return { ...rest, kind, recipients: [...f.recipients], endpoint: kind === 'astro' ? `https://forms.example.invalid/f/${key}` : null, mailServer: true };
       },
       async saveForms(instanceId, input) {
         await hsAdmin('instances.write');
         const cur = await this.forms(instanceId);
         const clean = { ...input, recipients: input.recipients.map((x) => x.trim()).filter(Boolean), password: input.password || undefined };
-        const errs = websiteFormsIssues(clean);
+        const wp = cur.kind === 'wordpress';
+        const errs = websiteFormsIssues(clean, !wp);
+        if (wp && clean.mode === 'custom' && clean.smtpPort !== 465 && clean.smtpPort !== 587) errs.push({ field: 'smtpPort', message: 'Für WordPress Port 465 oder 587.' });
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Formular-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
         const f = db.state.websiteForms![instanceId]!;
@@ -4785,13 +4789,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           smtpUser: clean.smtpUser.trim(),
           passwordConfigured: f.passwordConfigured || !!clean.password,
           fromAddress: clean.fromAddress.trim(),
+          fromName: clean.fromName.trim(),
           recipients: clean.recipients,
           mailbox: f.mailbox ?? (clean.mode === 'stalwart' ? `web-${inst.domain.replace(/[^a-z0-9]+/g, '-')}@example.invalid` : null),
           version: f.version + 1,
         });
-        audit('instance', instanceId, 'update', 'Formulare gespeichert (simuliert)');
+        audit('instance', instanceId, 'update', wp ? 'Mailversand gespeichert (simuliert)' : 'Formulare gespeichert (simuliert)');
         db.persist();
-        return this.forms(instanceId);
+        const saved = await this.forms(instanceId);
+        return wp ? { ...saved, applied: { ok: true, message: 'WordPress sendet jetzt so (simuliert).' } } : saved;
       },
       async testForms(instanceId) {
         await hsAdmin('instances.write');

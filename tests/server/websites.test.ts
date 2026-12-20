@@ -297,6 +297,7 @@ describe('Formulare auf Websites (Regel 90)', () => {
     expect(await api.websites.testForms(w.instanceId)).toEqual({ sentTo: ['info@baeckerei.ch'] });
     expect(sent[0]!.cfg).toMatchObject({ host: 'mail.example.ch', port: 465, tls: 'smtps', user: 'web-www-baeckerei-ch@example.ch', password: 'postfach-kennwort' });
     expect(sent[0]!.msg.from).toEqual({ address: 'web-www-baeckerei-ch@example.ch', name: 'Bäckerei' });
+    await expect(api.websites.saveForms(w.instanceId, { ...f1, fromName: 'x'.repeat(101), expectedVersion: f1.version })).rejects.toMatchObject({ code: 'validation' });
     await expect(api.websites.saveForms(w.instanceId, { ...f1, expectedVersion: f0.version })).rejects.toMatchObject({ code: 'conflict' });
     await expect(api.websites.saveForms(w.instanceId, { ...f1, mode: 'custom', smtpHost: '', expectedVersion: f1.version })).rejects.toMatchObject({ code: 'validation' });
     const f2 = await api.websites.saveForms(w.instanceId, { ...f1, mode: 'custom', smtpHost: 'smtp.example.net', smtpPort: 587, smtpTls: 'starttls', smtpUser: 'formular', password: 'geheim-123', fromAddress: 'web@baeckerei.ch', expectedVersion: f1.version });
@@ -308,7 +309,11 @@ describe('Formulare auf Websites (Regel 90)', () => {
     const f3 = await api.websites.saveForms(w.instanceId, { ...f2, password: '', expectedVersion: f2.version });
     await api.websites.testForms(w.instanceId);
     expect(sent.at(-1)!.cfg).toMatchObject({ host: 'smtp.example.net', port: 587, tls: 'starttls', user: 'formular', password: 'geheim-123' });
-    expect(sent.at(-1)!.msg.from.address).toBe('web@baeckerei.ch');
+    expect(sent.at(-1)!.msg.from).toEqual({ address: 'web@baeckerei.ch', name: 'Bäckerei' });
+    const f4 = await api.websites.saveForms(w.instanceId, { ...f3, fromName: 'Bäckerei Müller AG', expectedVersion: f3.version });
+    expect(f4.fromName).toBe('Bäckerei Müller AG');
+    await api.websites.testForms(w.instanceId);
+    expect(sent.at(-1)!.msg.from).toEqual({ address: 'web@baeckerei.ch', name: 'Bäckerei Müller AG' });
     expect(f3.version).toBe(f2.version + 1);
   });
 
