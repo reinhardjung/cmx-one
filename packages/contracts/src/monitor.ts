@@ -11,6 +11,7 @@ export const MONITOR_SOURCES = [
   { key: 'wazuh', name: 'Wazuh', label: 'Sicherheit' },
   { key: 'patchmon', name: 'PatchMon', label: 'Updates' },
   { key: 'backup', name: 'Kopia', label: 'Sicherung' },
+  { key: 'site-backups', name: 'Website-Sicherungen', label: 'Hosting-Server' },
   { key: 'alarms', name: 'CMX Alarme', label: 'Offene Vorfälle' },
   { key: 'fleet', name: 'FleetDM', label: 'Geräte' },
   { key: 'frigate', name: 'Frigate', label: 'Videoüberwachung' },

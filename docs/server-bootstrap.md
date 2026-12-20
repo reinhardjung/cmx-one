@@ -67,7 +67,7 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
   `no-new-privileges`. Kein Zugriff auf andere Instanzen, Astro oder das DB-Root.
 - **Überwachung**: Beszel-, Wazuh- und PatchMon-Agent, wenn CMX die Werte hat (siehe 6). Termix-Verbindung legt CMX
   im Ordner der Domain an (Name „Domain · Typ“).
-- **Backup**: `cmx-backup --all` täglich 03:17 nach `/srv/cmx/backups/<domain>/`, 14 Stände je Instanz.
+- **Backup**: `cmx-backup --all` täglich 03:17 nach `/srv/cmx/backups/<domain>/`, 14 Stände je Instanz. Jeder Lauf hält sein Ergebnis in `.last` fest; CMX liest stündlich `cmx-backup --status` (Monitor → Website-Sicherungen, Karte im Server-Editor, Ticket nach Regel S3).
 
 ## 4. Befehle auf dem Server
 

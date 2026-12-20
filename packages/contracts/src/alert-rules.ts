@@ -44,6 +44,9 @@ export const PATCHMON_STALE_HOURS = 24;
 /** Beszel: Auslastung in Prozent, ab der ein Alarm entsteht, und Dauer in Minuten (deploy/services/beszel/setup.sh) */
 export const BESZEL_LOAD_PERCENT = 90;
 export const BESZEL_LOAD_MINUTES = 10;
+/** Website-Sicherungen auf Hosting-Servern (S3): jüngste tägliche Sicherung älter als so viele Stunden → Ticket; ab der zweiten Grenze rot */
+export const SITE_BACKUP_STALE_HOURS = 26;
+export const SITE_BACKUP_CRITICAL_HOURS = 50;
 
 export const ALERT_RULES: readonly AlertRule[] = [
   {
@@ -239,6 +242,18 @@ export const ALERT_RULES: readonly AlertRule[] = [
     groupedBy: 'Server',
     autoResolves: true,
   },
+  {
+    id: 'S3',
+    source: 'system',
+    title: 'Website-Sicherung fehlt oder ist fehlgeschlagen',
+    trigger: `Auf einem Hosting-Server ist die jüngste tägliche Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden, es gibt noch keine oder der letzte Lauf ist fehlgeschlagen.`,
+    technical: 'CMX liest den Stand jede Stunde über den CMX-Zugang (cmx-backup --status auf dem Hosting-Server); ein Vorfall je Website',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Website',
+    autoResolves: true,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -252,6 +267,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },
   { date: '2026-12-20', text: 'Wazuh 5: CMX holt die Meldungen jede Minute selbst ab (keine Integration mehr). Stufen heissen jetzt kritisch/hoch/mittel/niedrig/Info statt Zahlen; W1 = kritisch, W3 = hoch. Neue Benutzer aus dem Inventar, getrennte Agenten über die Wazuh-API.' },
   { date: '2026-12-17', text: 'Eigene Prüfung von CMX (S1, S2): stündlicher Sicherheitsstatus der Server, Ticket wenn ein Schutz fehlt oder nicht läuft; Firewall aus und Caddy aus sind dringend (auch SMS).' },
   { date: '2026-12-15', text: 'Uptime Kuma (K1) und Beszel (B1-B4) melden an CMX: Ticket je ausgefallenem Monitor bzw. Server-Auslastung.' },

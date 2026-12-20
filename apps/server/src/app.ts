@@ -42,6 +42,7 @@ import { registerTerminalRoutes } from './routes/terminal';
 import { registerPlatformRoutes } from './routes/platform';
 import { registerHostSecurityRoutes } from './routes/host-security';
 import { registerWordPressRoutes } from './routes/wordpress';
+import { registerSiteBackupRoutes } from './routes/site-backups';
 import { registerNetscanRoutes } from './routes/netscan';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
@@ -110,6 +111,7 @@ export function createApp(deps: AppDeps) {
   registerPlatformRoutes(router, deps);
   registerHostSecurityRoutes(router, deps);
   registerWordPressRoutes(router, deps);
+  registerSiteBackupRoutes(router, deps);
   registerNetscanRoutes(router, deps);
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)

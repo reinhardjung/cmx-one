@@ -292,6 +292,7 @@ import {
   periodMonths,
   addMonths,
   addDays,
+  siteBackupState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
@@ -2933,6 +2934,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* KI-Zugang (simuliert): Schlüssel nur bei der Erstellung, MCP selbst nur mit Server */
+    /* Backup-Überwachung (simuliert): bereite Hosting-Server zeigen ihre Websites mit einer Sicherung von heute Nacht */
+    siteBackups: {
+      async server(serverId) {
+        await gate('servers.read', 'read');
+        const server = db.state.collections.servers.find((x) => x.id === serverId && !x.deletedAt);
+        if (!server) throw new ApiError('not_found', 'Server nicht gefunden.');
+        if (hostingState().servers[serverId]?.state !== 'ready') return { serverId, checkedAt: null, error: null, cron: null, sites: [] };
+        const latest = new Date(Date.now() - 8 * 3600_000).toISOString();
+        const sites = db.state.collections.instances
+          .filter((i) => i.serverId === serverId && !i.deletedAt && i.domain)
+          .map((i) => ({ domain: i.domain.toLowerCase(), type: /wordpress/i.test(i.application) ? ('wordpress' as const) : ('astro' as const), serverId, serverName: server.name, instanceId: i.id, instanceName: i.name, count: 14, latestAt: latest, bytes: 96_000_000, lastRunAt: latest, lastOk: true, lastError: null, ...siteBackupState({ latestAt: latest, lastOk: true, lastError: null, since: null }, Date.now()) }));
+        return { serverId, checkedAt: new Date(Date.now() - 20 * 60_000).toISOString(), error: null, cron: true, sites };
+      },
+    },
     monitor: {
       async overview() {
         await gate('servers.read', 'read');
