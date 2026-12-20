@@ -186,6 +186,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       merge: ({ keepId, expectedVersion, removeId, data, pendingLookups }) => call('POST', `/contacts/${keepId}/merge`, { removeId, expectedVersion, data, pendingLookups: pendingLookups ?? [] }),
       netscan: (id, file) => rawUpload(`${BASE}/contacts/${encodeURIComponent(id)}/netscan`, file),
       report: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report`, {}),
+      reportSettings: (id) => call('GET', `/contacts/${encodeURIComponent(id)}/report-settings`),
+      setReportSettings: (id, input) => call('PUT', `/contacts/${encodeURIComponent(id)}/report-settings`, input),
     },
     articles: resource('articles'),
     receipts: resource('receipts'),

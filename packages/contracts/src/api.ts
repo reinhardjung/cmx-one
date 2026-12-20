@@ -1,3 +1,4 @@
+import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -158,6 +159,9 @@ export interface CmxApi {
     netscan(contactId: Id, file: File): Promise<NetscanDocResult>;
     /** Kundenbericht als PDF (letzter 25. bis heute) in Dateien → „Kundenberichte“ ablegen, ohne Versand; nur Administration (20.12.2026) */
     report(contactId: Id): Promise<{ fileId: Id; name: string }>;
+    /** Kundenbericht am Kontakt: aktiv (Lauf am 25.) und Abschnitte; Ändern nur Administration */
+    reportSettings(contactId: Id): Promise<ContactReportSettings>;
+    setReportSettings(contactId: Id, input: { enabled: boolean; sections: ContactReportSection[] }): Promise<ContactReportSettings>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {

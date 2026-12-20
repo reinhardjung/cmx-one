@@ -3,7 +3,7 @@ import { BACKEND, boot } from './helpers';
 
 /**
  * Kundenbericht pro Kontakt (20.12.2026, Regel 80): Symbol „Kundenbericht als PDF“ in der Aktionsleiste des Kontakts
- * (vor der vCard), nur für die Administration. Mit Backend entsteht das PDF und wird heruntergeladen.
+ * (vor der vCard) und Karte „Kundenbericht“, nur für die Administration. Mit Backend entsteht das PDF und wird heruntergeladen.
  */
 const BERGWERK = '00000000-0003-4000-8000-000000000066';
 
@@ -28,9 +28,28 @@ test('Kontakt: Kundenbericht als PDF (Administration)', async ({ page }) => {
   }
 });
 
+test('Kontakt: Karte „Kundenbericht“ – aktivieren und Abschnitte wählen, sofort gespeichert', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const card = page.getByTestId('contact-report-card');
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('contact-report-section-tickets')).toHaveCount(0);
+  await card.getByText('Monatlich am 25. erstellen').click();
+  for (const x of ['websites', 'servers', 'tickets', 'hours', 'devices']) await expect(card.getByTestId(`contact-report-section-${x}`).getByRole('checkbox')).toBeChecked();
+  await card.getByTestId('contact-report-section-hours').getByText('Geleistete Stunden').click();
+  await expect(card.getByTestId('contact-report-section-hours').getByRole('checkbox')).not.toBeChecked();
+  await expect(card.getByTestId('contact-report-recipient')).toContainText('Kundenberichte');
+  // gespeichert: nach dem Neuladen gleich
+  await page.reload();
+  await expect(page.getByTestId('contact-report-card').getByTestId('contact-report-section-hours').getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByTestId('contact-report-card').getByTestId('contact-report-section-tickets').getByRole('checkbox')).toBeChecked();
+  // Editor bleibt ohne ungespeicherte Änderungen
+  await expect(page.getByTestId('contact-report')).toBeEnabled();
+});
+
 test('Kontakt: kein Kundenbericht ohne Administration', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`, { role: 'member' });
   await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
   await expect(page.getByTestId('export-vcard')).toBeVisible();
   await expect(page.getByTestId('contact-report')).toHaveCount(0);
+  await expect(page.getByTestId('contact-report-card')).toHaveCount(0);
 });

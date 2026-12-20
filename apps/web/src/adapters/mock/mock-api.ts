@@ -125,6 +125,7 @@ import {
   can,
   contactListName,
   contactChannels,
+  CONTACT_REPORT_SECTIONS,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -2007,6 +2008,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('contacts.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
+      },
+      async reportSettings(id) {
+        await gate('contacts.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
+        if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+        const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
+        return { ...s, sections: [...s.sections], email };
+      },
+      async setReportSettings(id, input) {
+        await gate('contacts.write', 'write');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (input.enabled && !input.sections.length) throw new ApiError('validation', 'Mindestens einen Abschnitt wählen.', [{ field: 'sections', message: 'Mindestens einen Abschnitt wählen.' }]);
+        db.state.contactReports = { ...(db.state.contactReports ?? {}), [id]: { enabled: input.enabled, sections: CONTACT_REPORT_SECTIONS.filter((x) => input.sections.includes(x)) } };
+        db.persist();
+        return this.reportSettings(id);
       },
       async duplicates() {
         await gate('contacts.read', 'read');
