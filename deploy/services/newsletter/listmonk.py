@@ -7,7 +7,8 @@ wiederholbar. Spricht nur mit http://127.0.0.1:<CMX_LISTMONK_LOCAL_PORT> (nicht 
    schreibt das Token einmalig ins Protokoll; es landet in secrets/listmonk_api_token (für CMX).
 2. Einstellungen: Adresse (news.<Domain>), Versand nur über Amazon SES (Reiny 20.12.2026: nie über Stalwart), sobald
    CMX_NEWSLETTER_SMTP_HOST gesetzt ist (services/newsletter/ses.py; Passwort in secrets/newsletter_smtp_password,
-   Absender CMX_NEWSLETTER_FROM, Bounces über SNS). Vorher ist jeder SMTP-Versand in Listmonk ausgeschaltet,
+   Absender CMX_NEWSLETTER_FROM, Bounces über SNS). Vorher zeigt der einzige eingeschaltete SMTP-Block auf eine nie
+   auflösbare Adresse (Listmonk verlangt einen eingeschalteten Block), es wird also nichts versendet,
    Anmeldung über Pocket ID (OIDC, neue Konten als Super Admin – nur cmx_admin kommt durch Pocket ID),
    List-Unsubscribe-Kopfzeile.
 Gibt nie Passwörter oder Tokens aus.
@@ -136,8 +137,17 @@ def main():
             smtp.setdefault('wait_timeout', '5s'); smtp.setdefault('msg_retry_delay', '5s'); smtp.setdefault('email_headers', [])
             s['smtp'] = [smtp] + [dict(x, enabled=False) for x in (s.get('smtp') or [])[1:]]
         else:
-            # Nie über Stalwart (20.12.2026): ohne SES sendet Listmonk gar nicht
-            s['smtp'] = [dict(x, enabled=False) for x in (s.get('smtp') or [])]
+            # Nie über Stalwart (20.12.2026): ohne SES sendet Listmonk gar nicht. Listmonk verlangt aber einen
+            # eingeschalteten SMTP-Block (sonst HTTP 400 „At least one SMTP block should be enabled“): der erste zeigt
+            # darum auf eine nie auflösbare Adresse (.invalid, RFC 2606), alle anderen sind aus.
+            blocks = s.get('smtp') or [{}]
+            off = dict(blocks[0])
+            off.update({'name': 'Kein Versand (Amazon SES fehlt)', 'enabled': True, 'host': 'ses-nicht-eingerichtet.invalid',
+                        'port': 25, 'auth_protocol': 'none', 'username': '', 'password': '', 'tls_type': 'none',
+                        'tls_skip_verify': False, 'hello_hostname': f'news.{BASE}'})
+            off.setdefault('max_conns', 1); off.setdefault('max_msg_retries', 0); off.setdefault('idle_timeout', '15s')
+            off.setdefault('wait_timeout', '5s'); off.setdefault('msg_retry_delay', '5s'); off.setdefault('email_headers', [])
+            s['smtp'] = [off] + [dict(x, enabled=False) for x in blocks[1:]]
             print('! Newsletter-Versand aus, bis Amazon SES eingerichtet ist (sudo python3 services/newsletter/ses.py)')
         # Bounces und Beschwerden von SES über SNS (Empfehlung der Listmonk-Doku); Caddy lässt den Webhook nur mit
         # Schlüssel durch (CMX_SES_WEBHOOK_KEY)
