@@ -16,6 +16,7 @@ const input = (over: Partial<AgreementInput> = {}): AgreementInput => ({
   monthlyPrice: 69,
   interval: 'year',
   freeMonths: 1,
+  discountPercent: 0,
   vatPercent: null,
   startDate: '2027-01-01',
   noticeMonths: 3,
@@ -123,5 +124,15 @@ describe('Verträge', () => {
     expect((d[0].pdf_bytes as Buffer).subarray(0, 5).toString('latin1')).toBe('%PDF-');
     // gleicher Tag nochmals: nichts doppelt
     expect((await runAgreementTick(s.db, '2027-04-20', send)).invoices).toBe(0);
+  });
+
+  it('Jahresrabatt 10 % für alle anderen Dienste: Rabatt auf der Rechnungsposition', async () => {
+    const { api } = await setup();
+    const a = await api.agreements.save({ data: input({ title: 'Backup', freeMonths: 0, discountPercent: 10, monthlyPrice: 100, nextInvoiceDate: '2099-01-01', startDate: '2099-01-01' }) });
+    expect(a.periodAmount).toBe(1080);
+    const r: Receipt = await api.agreements.invoiceNow(a.id);
+    expect(r.positions[0]).toMatchObject({ unitPrice: 1200, discountPercent: 10 });
+    expect(r.positions[0]!.title).toContain('10 % Rabatt');
+    await expect(api.agreements.save({ data: input({ freeMonths: 1, discountPercent: 10 }) })).rejects.toMatchObject({ code: 'validation' });
   });
 });

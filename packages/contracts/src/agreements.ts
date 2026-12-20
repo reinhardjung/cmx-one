@@ -22,8 +22,10 @@ export interface Agreement extends RecordMeta {
   /** Preis je Einheit und Monat (ohne MWST) */
   monthlyPrice: number;
   interval: AgreementInterval;
-  /** Jahresrabatt: geschenkte Monate bei jährlicher Zahlung (0–6) */
+  /** Jahresrabatt: geschenkte Monate bei jährlicher Zahlung (0–6), z. B. Websites und Concierge 12 für 11 */
   freeMonths: number;
+  /** Jahresrabatt in % bei jährlicher Zahlung (0–50), Standard 10 % für alle anderen Dienste (Reiny 20.12.2026) */
+  discountPercent: number;
   /** MWST-Satz in %, null = Satz des Artikels bzw. Standard */
   vatPercent: number | null;
   startDate: IsoDate;
@@ -69,7 +71,8 @@ export const emptyAgreement = (today: IsoDate): AgreementInput => ({
   quantity: 1,
   monthlyPrice: 0,
   interval: 'month',
-  freeMonths: 1,
+  freeMonths: 0,
+  discountPercent: 10,
   vatPercent: null,
   startDate: today,
   noticeMonths: 0,
@@ -142,15 +145,20 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Verrechnete Monate je Periode: monatlich 1, jährlich 12 minus geschenkte Monate. */
 export const billedMonths = (a: Pick<Agreement, 'interval' | 'freeMonths'>) => (a.interval === 'year' ? 12 - Math.max(0, Math.min(6, a.freeMonths)) : 1);
 
+/** Rabatt in % auf die Rechnung (nur jährlich) */
+export const agreementDiscount = (a: Pick<Agreement, 'interval' | 'discountPercent'>) => (a.interval === 'year' ? Math.max(0, Math.min(50, a.discountPercent ?? 0)) : 0);
+
 /** Betrag je Periode ohne MWST */
-export const agreementPeriodAmount = (a: Pick<Agreement, 'interval' | 'freeMonths' | 'quantity' | 'monthlyPrice'>) => round2(a.quantity * a.monthlyPrice * billedMonths(a));
+export const agreementPeriodAmount = (a: Pick<Agreement, 'interval' | 'freeMonths' | 'quantity' | 'monthlyPrice' | 'discountPercent'>) =>
+  round2(round2(a.quantity * a.monthlyPrice * billedMonths(a)) * (1 - agreementDiscount(a) / 100));
 
 /** Text der Rechnungsposition, z. B. „Attika · Jahresabo 2027 (12 Monate, 1 Monat geschenkt)“ */
-export function agreementPositionText(a: Pick<Agreement, 'title' | 'interval' | 'freeMonths'>, period: { from: IsoDate; to: IsoDate }): string {
+export function agreementPositionText(a: Pick<Agreement, 'title' | 'interval' | 'freeMonths'> & { discountPercent?: number }, period: { from: IsoDate; to: IsoDate }): string {
   const d = (x: IsoDate) => { const [y, m, day] = parts(x); return `${day}.${m}.${y}`; };
   if (a.interval === 'month') return `${a.title} · ${d(period.from)}–${d(period.to)}`;
   const free = billedMonths(a) < 12 ? `, ${12 - billedMonths(a)} ${12 - billedMonths(a) === 1 ? 'Monat' : 'Monate'} geschenkt` : '';
-  return `${a.title} · Jahresabo ${d(period.from)}–${d(period.to)} (12 Monate${free})`;
+  const pct = a.discountPercent ? `, ${a.discountPercent} % Rabatt` : '';
+  return `${a.title} · Jahresabo ${d(period.from)}–${d(period.to)} (12 Monate${free}${pct})`;
 }
 
 /* ------------------------------------------------------------------------------------- Kündigung */
@@ -198,6 +206,8 @@ export function agreementIssues(a: AgreementInput): AgreementIssue[] {
   if (!(a.monthlyPrice >= 0)) e.push({ field: 'monthlyPrice', message: 'Preis darf nicht negativ sein.' });
   if (a.interval !== 'month' && a.interval !== 'year') e.push({ field: 'interval', message: 'Zahlung monatlich oder jährlich wählen.' });
   if (!Number.isInteger(a.freeMonths) || a.freeMonths < 0 || a.freeMonths > 6) e.push({ field: 'freeMonths', message: 'Geschenkte Monate: 0 bis 6.' });
+  if (!(a.discountPercent >= 0 && a.discountPercent <= 50)) e.push({ field: 'discountPercent', message: 'Jahresrabatt: 0 bis 50 %.' });
+  if (a.interval === 'year' && a.freeMonths > 0 && a.discountPercent > 0) e.push({ field: 'discountPercent', message: 'Entweder geschenkte Monate oder Rabatt in %, nicht beides.' });
   if (!Number.isInteger(a.noticeMonths) || a.noticeMonths < 0 || a.noticeMonths > 12) e.push({ field: 'noticeMonths', message: 'Kündigungsfrist: 0 bis 12 Monate.' });
   if (!Number.isInteger(a.paymentDays) || a.paymentDays < 0 || a.paymentDays > 365) e.push({ field: 'paymentDays', message: 'Zahlungsfrist: 0 bis 365 Tage.' });
   if (a.vatPercent !== null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST-Satz zwischen 0 und 100 %.' });

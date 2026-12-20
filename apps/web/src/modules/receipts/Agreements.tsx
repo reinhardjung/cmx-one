@@ -210,16 +210,27 @@ export function AgreementEditor({ id }: { id: string }) {
               <NumberField label="Preis pro Monat" value={d.monthlyPrice} onChange={(v) => ed.update({ monthlyPrice: v ?? 0 })} error={ed.fieldErrors.monthlyPrice} hint="ohne MWST, je Einheit" disabled={ro} data-testid="agreement-price" />
               <SelectField label="Zahlung" value={d.interval} onChange={setInterval} options={INTERVAL_OPTIONS} allowEmpty={false} isDisabled={ro} data-testid="agreement-interval" />
               {d.interval === 'year' ? (
-                <NumberField
-                  label="Jahresrabatt (geschenkte Monate)"
-                  value={d.freeMonths}
-                  onChange={(v) => ed.update({ freeMonths: Math.max(0, Math.round(v ?? 0)) })}
-                  error={ed.fieldErrors.freeMonths}
-                  hint={`${billedMonths(d)} von 12 Monaten verrechnet`}
-                  step={1}
-                  disabled={ro}
-                  data-testid="agreement-free-months"
-                />
+                <>
+                  <NumberField
+                    label="Jahresrabatt (geschenkte Monate)"
+                    value={d.freeMonths}
+                    onChange={(v) => ed.update({ freeMonths: Math.max(0, Math.round(v ?? 0)) })}
+                    error={ed.fieldErrors.freeMonths}
+                    hint={`${billedMonths(d)} von 12 Monaten verrechnet · Websites und Concierge: 1`}
+                    step={1}
+                    disabled={ro}
+                    data-testid="agreement-free-months"
+                  />
+                  <NumberField
+                    label="Jahresrabatt (%)"
+                    value={d.discountPercent ?? 0}
+                    onChange={(v) => ed.update({ discountPercent: Math.max(0, v ?? 0) })}
+                    error={ed.fieldErrors.discountPercent}
+                    hint="alle anderen Dienste: 10 %"
+                    disabled={ro}
+                    data-testid="agreement-discount"
+                  />
+                </>
               ) : null}
               <TextField label={d.interval === 'year' ? 'Betrag pro Jahr' : 'Betrag pro Monat'} value={formatMoney(amount)} onChange={() => undefined} readOnly hint="ohne MWST" data-testid="agreement-amount" />
               <NumberField label="MWST %" value={d.vatPercent} onChange={(v) => ed.update({ vatPercent: v })} error={ed.fieldErrors.vatPercent} hint="leer = Satz des Artikels" disabled={ro} />

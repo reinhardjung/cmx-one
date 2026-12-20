@@ -291,6 +291,7 @@ import {
   periodOf,
   nextPeriodStart,
   agreementDueDate,
+  agreementDiscount,
   siteBackupState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
@@ -1272,7 +1273,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
         subject: `${a.title} ${a.number}`, number: '', introText: '', projectId: null, contactId: a.contactId,
         billingAddressId: null, postalAddress: '',
-        positions: [{ id: uuid(), kind: 'article', title: agreementPositionText(a, period), articleId: a.articleId, variantId: null, serverId: null, quantity: a.quantity, unitPrice: Math.round(a.monthlyPrice * months * 100) / 100, discountPercent: null, vatPercent: a.vatPercent ?? art?.vatPercent ?? DEFAULT_VAT_PERCENT, note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}` }],
+        positions: [{ id: uuid(), kind: 'article', title: agreementPositionText(a, period), articleId: a.articleId, variantId: null, serverId: null, quantity: a.quantity, unitPrice: Math.round(a.monthlyPrice * months * 100) / 100, discountPercent: agreementDiscount(a) || null, vatPercent: a.vatPercent ?? art?.vatPercent ?? DEFAULT_VAT_PERCENT, note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}` }],
         receiptDate: todayIso(), dueDate: agreementDueDate(period.from, todayIso(), a.paymentDays), validUntil: null, servicePeriod: '',
         serviceFrom: period.from, serviceTo: period.to, currency,
         bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,

@@ -23,9 +23,12 @@ describe('Verträge: Datum und Perioden', () => {
   });
 
   it('Jahresrabatt: 12 für 11', () => {
-    expect(agreementPeriodAmount({ interval: 'year', freeMonths: 1, quantity: 1, monthlyPrice: 69 })).toBe(759);
-    expect(agreementPeriodAmount({ interval: 'month', freeMonths: 1, quantity: 2, monthlyPrice: 29 })).toBe(58);
-    expect(agreementPeriodAmount({ interval: 'year', freeMonths: 0, quantity: 1, monthlyPrice: 99 })).toBe(1188);
+    expect(agreementPeriodAmount({ interval: 'year', freeMonths: 1, quantity: 1, monthlyPrice: 69, discountPercent: 0 })).toBe(759);
+    expect(agreementPeriodAmount({ interval: 'month', freeMonths: 1, quantity: 2, monthlyPrice: 29, discountPercent: 10 })).toBe(58);
+    expect(agreementPeriodAmount({ interval: 'year', freeMonths: 0, quantity: 1, monthlyPrice: 99, discountPercent: 0 })).toBe(1188);
+    // alle anderen Dienste: 10 % bei jährlicher Zahlung
+    expect(agreementPeriodAmount({ interval: 'year', freeMonths: 0, quantity: 1, monthlyPrice: 100, discountPercent: 10 })).toBe(1080);
+    expect(agreementPositionText({ title: 'Backup', interval: 'year', freeMonths: 0, discountPercent: 10 }, { from: '2027-01-01', to: '2027-12-31' })).toBe('Backup · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 10 % Rabatt)');
   });
 
   it('Positionstext nennt Zeitraum und geschenkte Monate', () => {
@@ -97,6 +100,8 @@ describe('Verträge: Prüfung und Nummer', () => {
   it('verlangt Bezeichnung und Kunde', () => {
     const fields = agreementIssues(emptyAgreement('2027-01-01')).map((x) => x.field);
     expect(fields).toEqual(['title', 'contactId']);
+    expect(emptyAgreement('2027-01-01')).toMatchObject({ freeMonths: 0, discountPercent: 10 });
+    expect(agreementIssues({ ...emptyAgreement('2027-01-01'), title: 'X', contactId: 'c', interval: 'year', freeMonths: 1, discountPercent: 10 }).map((x) => x.field)).toEqual(['discountPercent']);
   });
 
   it('Nummer VT-JJ-NNNN', () => {

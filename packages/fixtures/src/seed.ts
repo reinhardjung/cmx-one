@@ -725,6 +725,7 @@ export const agreements: Agreement[] = [
     monthlyPrice: 49,
     interval: 'year',
     freeMonths: 1,
+    discountPercent: 0,
     vatPercent: null,
     startDate: '2026-01-01',
     noticeMonths: 3,
