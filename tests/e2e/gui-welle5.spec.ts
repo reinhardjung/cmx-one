@@ -218,3 +218,27 @@ test('Globale Suche (16.12.2026): Treffer nach Modul gruppiert, „nur hier such
   await expect(page.getByTestId('search-scope')).toHaveCount(0);
   await expect(groups.first()).toBeVisible();
 });
+
+test('Issue 10 (20.12.2026): Dateien – Klick auf den zugeordneten Beleg in „Zugeordnet“ öffnet den Beleg direkt', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await page.getByTestId('row').first().click();
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+  const receiptUrl = page.url();
+  await page.getByTestId('file-choose').first().click();
+  await page.getByRole('menuitem', { name: 'Vorhandene verknüpfen' }).click();
+  const hit = page.getByTestId('link-file-hit').first();
+  const name = (await hit.locator('span').first().textContent())!.trim();
+  await hit.click();
+  await expect(page.getByTestId('record-files')).toContainText(name);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.evaluate(() => (window.location.hash = '#/files?module=business'));
+  await expect(page.getByTestId('editor-title')).toHaveCount(0);
+  await waitList(page);
+  const row = page.getByTestId('row').filter({ hasText: name }).first();
+  await row.getByTestId('file-linked-open').click();
+  const receiptPath = receiptUrl.split('#')[1]!.split('?')[0]!;
+  await expect.poll(() => page.url().split('#')[1]!.split('?')[0]).toBe(receiptPath);
+  await expect(page.getByTestId('editor-title')).toBeVisible();
+});

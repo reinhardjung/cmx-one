@@ -1395,6 +1395,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (f) => f.name,
     href: (f) => `#/files?module=business&id=${f.id}`,
     searchKeys: ['name', 'correspondent', 'description', 'content'],
+    // wie Backend decorate: Verknüpfungen aus den Dateilisten der Datensätze, „Zugeordnet“ = Titel des ersten
+    decorate: (f, st) => {
+      if (f.links.length) return f;
+      const c = st.collections as unknown as Record<string, { id: Id; fileIds?: Id[]; displayName?: string; title?: string; name?: string; number?: string; subject?: string }[] | undefined>;
+      const src: [string, string][] = [['article', 'articles'], ['contact', 'contacts'], ['inventory', 'inventory'], ['knowledge', 'knowledge'], ['project', 'projects'], ['receipt', 'receipts'], ['server', 'servers'], ['ticket', 'tickets']];
+      const hits = src.flatMap(([entity, coll]) => (c[coll] ?? []).filter((r) => r.fileIds?.includes(f.id)).map((r) => ({ entity, r })));
+      if (!hits.length) return f;
+      const first = hits[0]!.r;
+      return { ...f, links: hits.map((h) => `${h.entity}:${h.r.id}`), linkTitle: first.displayName ?? first.number ?? first.title ?? first.name ?? first.subject ?? '' };
+    },
     text: (f, k, st) =>
       k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });

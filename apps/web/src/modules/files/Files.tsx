@@ -3,6 +3,7 @@ import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { href } from '../../app/router';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
@@ -35,6 +36,23 @@ function Thumb({ f, size = 28 }: { f: FileRecord; size?: number }) {
       <Icon size={size * 0.55} />
     </span>
   );
+}
+
+/** Zieladresse eines verknüpften Datensatzes ("<entity>:<id>") für die Spalte „Zugeordnet“ */
+const LINK_ROUTES: Record<string, [string, string]> = {
+  contact: ['contacts', 'start'],
+  article: ['articles', 'business'],
+  receipt: ['receipts', 'business'],
+  project: ['projects', 'projects'],
+  ticket: ['tickets', 'tickets'],
+  inventory: ['inventory', 'inventory'],
+  server: ['servers', 'server'],
+  knowledge: ['knowledge', 'tickets'],
+};
+function linkTarget(link: string): string | null {
+  const i = link.indexOf(':');
+  const route = LINK_ROUTES[link.slice(0, i)];
+  return route && i > 0 ? href(`${route[0]}/${link.slice(i + 1)}`, route[1]) : null;
 }
 
 /** Bereiche der einheitlichen Dateien-Seite (Entscheid 15.12.2026): Herkunft der Dateien, links als Auswahl mit Anzahl */
@@ -244,7 +262,19 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       width: 200,
       filter: 'none',
       sortable: false,
-      render: (f) => (f.links.length ? <span className="text-[var(--accent)] truncate">{f.linkTitle || `${f.links.length} Verknüpfung${f.links.length === 1 ? '' : 'en'}`}{f.links.length > 1 && f.linkTitle ? ` +${f.links.length - 1}` : ''}</span> : <span className="text-[var(--muted)]">–</span>),
+      render: (f) => {
+        if (!f.links.length) return <span className="text-[var(--muted)]">–</span>;
+        const text = `${f.linkTitle || `${f.links.length} Verknüpfung${f.links.length === 1 ? '' : 'en'}`}${f.links.length > 1 && f.linkTitle ? ` +${f.links.length - 1}` : ''}`;
+        // Issue 10: Klick auf den zugeordneten Datensatz (z. B. Beleg) öffnet ihn direkt
+        const target = linkTarget(f.links[0]);
+        return target ? (
+          <a href={target} className="text-[var(--accent)] truncate hover:underline" onClick={(e) => e.stopPropagation()} data-testid="file-linked-open">
+            {text}
+          </a>
+        ) : (
+          <span className="text-[var(--accent)] truncate">{text}</span>
+        );
+      },
     },
     { key: 'modifiedAt', label: 'Geändert', width: 170, filter: 'date', render: (f) => fmt.dateTime(f.modifiedAt) },
     { key: 'type', label: 'Dateityp', width: 120, defaultVisible: false, render: (f) => <span className="text-[var(--muted)]">{ext(f.name)}</span> },
