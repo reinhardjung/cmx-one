@@ -1196,7 +1196,7 @@ test('Altversion: Zusatzfelder Ganzzahl und geschützter Wert', async ({ page })
   const secret = page.getByTestId('cf-secret');
   await expect(secret.locator('input')).toHaveAttribute('type', 'password');
   await secret.locator('input').fill('4711');
-  await secret.getByRole('button', { name: 'Anzeigen' }).click();
+  await secret.getByRole('button', { name: 'Kennwort anzeigen' }).click();
   await expect(secret.locator('input')).toHaveAttribute('type', 'text');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();

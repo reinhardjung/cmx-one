@@ -386,7 +386,6 @@ export function useCurrencyOptions(module: CountryModule, keep: string | null | 
 
 /** Altversion „geschützter Wert“: verdeckt angezeigt, nur mit Berechtigung sichtbar und änderbar. */
 function SecretField({ label, value, redacted, onChange, disabled }: { label: string; value: string; redacted: boolean; onChange: (v: string) => void; disabled?: boolean }) {
-  const [show, setShow] = useState(false);
   if (redacted)
     return (
       <div data-testid="cf-secret-redacted">
@@ -395,11 +394,8 @@ function SecretField({ label, value, redacted, onChange, disabled }: { label: st
       </div>
     );
   return (
-    <div className="relative" data-testid="cf-secret">
-      <TextField label={label} type={show ? 'text' : 'password'} value={value} onChange={onChange} disabled={disabled} autoComplete="off" />
-      <button type="button" className="absolute right-2 bottom-2 text-xs text-[var(--accent)]" onClick={() => setShow((x) => !x)} aria-pressed={show}>
-        {show ? 'Verbergen' : 'Anzeigen'}
-      </button>
+    <div data-testid="cf-secret">
+      <TextField label={label} type="password" value={value} onChange={onChange} disabled={disabled} autoComplete="off" />
     </div>
   );
 }

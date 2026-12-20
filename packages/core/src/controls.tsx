@@ -9,8 +9,8 @@ import {
   Switch as HSwitch,
   Tooltip,
 } from '@heroui/react';
-import { useId, type ComponentProps, type ReactNode } from 'react';
-import { ChevronDown, X } from './icons';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { ChevronDown, Eye, EyeOff, X } from './icons';
 import { SearchSelect } from './creatable-select';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
@@ -190,6 +190,21 @@ export interface TextFieldProps extends NativeInputProps {
 const nowHm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
+  // Kennwortfelder: Auge im Feld schaltet die Eingabe sichtbar/verdeckt (20.12.2026, Regel 89)
+  const [revealed, setRevealed] = useState(false);
+  const isPassword = type === 'password';
+  const eye = isPassword ? (
+    <IconButton
+      icon={revealed ? EyeOff : Eye}
+      label={revealed ? 'Kennwort verbergen' : 'Kennwort anzeigen'}
+      size="sm"
+      onPress={() => setRevealed((x) => !x)}
+      isDisabled={rest.disabled}
+      tooltip={false}
+      data-testid="password-toggle"
+    />
+  ) : null;
+  const end = eye && endContent ? <span className="flex">{eye}{endContent}</span> : eye ?? endContent;
   return (
     <FieldShell
       label={label}
@@ -206,8 +221,8 @@ export function TextField({ label, value, onChange, error, hint, required, type 
         <div className="relative">
           <input
             id={inputId}
-            type={type}
-            className={cx('cmx-field', endContent ? 'pr-10' : undefined, fieldClassName)}
+            type={isPassword && revealed ? 'text' : type}
+            className={cx('cmx-field', end ? (eye && endContent ? 'pr-20' : 'pr-10') : undefined, fieldClassName)}
             value={value ?? ''}
             onChange={(e) => onChange(e.target.value)}
             aria-invalid={invalid || undefined}
@@ -215,7 +230,7 @@ export function TextField({ label, value, onChange, error, hint, required, type 
             aria-required={required || undefined}
             {...rest}
           />
-          {endContent ? <div className="absolute inset-y-0 right-1 flex items-center">{endContent}</div> : null}
+          {end ? <div className="absolute inset-y-0 right-1 flex items-center">{end}</div> : null}
         </div>
       )}
     </FieldShell>

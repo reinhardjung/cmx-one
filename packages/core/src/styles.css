@@ -155,6 +155,11 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
     outline: none;
   }
+  /* Kennwortfelder haben ein eigenes Auge (Regel 89) – Edge-eigenes Auge ausblenden */
+  .cmx-field::-ms-reveal,
+  .cmx-field::-ms-clear {
+    display: none;
+  }
   .cmx-field[aria-invalid='true'] {
     border-color: var(--danger);
   }
