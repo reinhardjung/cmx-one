@@ -32,7 +32,7 @@ import {
   type ColumnDef,
   type Tone, Globe, Users, LogIn, CircleArrowUp, FileText,
 } from '@cmx/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useDraftBaseline, useLoad } from '../../app/hooks';
@@ -482,57 +482,73 @@ export function InstanceEditor({ id }: { id: string }) {
         }}
         saving={ed.saving || creatingSite}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
-        {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
-        <div className="space-y-4">
-          <SectionCard title="Instanz" icon={Boxes}>
-            <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
-            <FormGrid cols={3} className="mt-3">
-              <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
-              {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
-              <SelectField searchable
-                label="Instanztyp"
-                value={d.application || null}
-                onChange={(v) => setApplication(v ?? '')}
-                options={[
-                  ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
-                  ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
-                ]}
-                isDisabled={ro}
-                onCreate={ro ? undefined : createLookup('instance.type', 'label')}
-                data-testid="field-application"
-              />
-              <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
-              <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
-              <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
-              <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
-              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
-              <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
-            </FormGrid>
-            <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
-          </SectionCard>
-          {ed.isNew && d.application === WEBSITE_APPLICATION ? (
-            <SectionCard title="Website" icon={Globe}>
-              <p className="text-xs text-[var(--muted)]">
-                Beim Speichern wird zusätzlich das Repo aus der Starter-Vorlage in Forgejo angelegt (Name, Domain, Kunde und Server werden übernommen). Die Website wird statisch gebaut und vom Hosting-Server ausgeliefert. Weitere Felder danach ergänzen.
-              </p>
-            </SectionCard>
-          ) : null}
-          {ed.record && ed.record.application === WEBSITE_APPLICATION ? <WebsiteCards instanceId={ed.record.id} dirty={ed.dirty} instance={ed.record} onCreated={ed.reload} /> : null}
-          {ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} /> : null}
-          {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
-          {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
-        </div>
-        <div className="space-y-4">
-          <SectionCard title="Zuständig" icon={Users}>
-            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-          </SectionCard>
-          {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
-          {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
-          {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
-        </div>
-      </div>
+      {(() => {
+        const isSite = !!ed.record && ed.record.application === WEBSITE_APPLICATION;
+        const hostingCard = ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
+        const grid = (site: { main: ReactNode; side: ReactNode }) => (
+          <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+            {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
+            <div className="space-y-4">
+              <SectionCard title="Instanz" icon={Boxes}>
+                <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
+                <FormGrid cols={3} className="mt-3">
+                  <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
+                  {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
+                  <SelectField searchable
+                    label="Instanztyp"
+                    value={d.application || null}
+                    onChange={(v) => setApplication(v ?? '')}
+                    options={[
+                      ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
+                      ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
+                    ]}
+                    isDisabled={ro}
+                    onCreate={ro ? undefined : createLookup('instance.type', 'label')}
+                    data-testid="field-application"
+                  />
+                  <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
+                  <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
+                  <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
+                  <TextField label="URL" value={d.url ?? ''} onChange={(v) => set({ url: v.trim() })} error={ed.fieldErrors.url} disabled={ro} placeholder="https://" data-testid="field-url" />
+                  <TextField label="Installierte Version" value={d.appVersion} onChange={(v) => set({ appVersion: v })} disabled={ro} />
+                  <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
+                  <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
+                </FormGrid>
+                <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
+              </SectionCard>
+              {ed.isNew && d.application === WEBSITE_APPLICATION ? (
+                <SectionCard title="Website" icon={Globe}>
+                  <p className="text-xs text-[var(--muted)]">
+                    Beim Speichern wird zusätzlich das Repo aus der Starter-Vorlage in Forgejo angelegt (Name, Domain, Kunde und Server werden übernommen). Die Website wird statisch gebaut und vom Hosting-Server ausgeliefert. Weitere Felder danach ergänzen.
+                  </p>
+                </SectionCard>
+              ) : null}
+              {site.main}
+              {isSite ? null : hostingCard}
+              {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
+              {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+            </div>
+            <div className="space-y-4">
+              <SectionCard title="Zuständig" icon={Users}>
+                <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+              </SectionCard>
+              {/* Astro-Website: Auslieferungen, Domains und „Auf dem Server“ rechts (Regel 90) */}
+              {site.side}
+              {isSite ? hostingCard : null}
+              {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
+              {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
+              {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
+            </div>
+          </div>
+        );
+        return isSite ? (
+          <WebsiteCards instanceId={ed.record!.id} dirty={ed.dirty} instance={ed.record!} onCreated={ed.reload}>
+            {grid}
+          </WebsiteCards>
+        ) : (
+          grid({ main: null, side: null })
+        );
+      })()}
     </div>
   );
 }

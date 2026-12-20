@@ -44,7 +44,7 @@ import {
   X,
   type Tone,
 } from '@cmx/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
@@ -308,7 +308,23 @@ function WebsiteMissingCard({ instance, dirty, onCreated }: { instance: Instance
   );
 }
 
-export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { instanceId: string; dirty: boolean; instance?: Instance; onCreated?: () => void }) {
+/**
+ * Karten einer Website im Instanz-Editor. Links (main): Repository bzw. „Website anlegen“; rechts (side, Regel 90):
+ * Auslieferungen und Domains. Der Editor setzt beide Teile über children in seine Spalten.
+ */
+export function WebsiteCards({
+  instanceId,
+  dirty,
+  instance,
+  onCreated,
+  children,
+}: {
+  instanceId: string;
+  dirty: boolean;
+  instance?: Instance;
+  onCreated?: () => void;
+  children: (parts: { main: ReactNode; side: ReactNode }) => ReactNode;
+}) {
   const { api } = useApp();
   const fmt = useFormat();
   const admin = useSiteAdmin();
@@ -329,9 +345,9 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
     return () => clearTimeout(t);
   }, [open, tick]);
   const w = site.value;
-  if (site.status === 'error') return <ErrorState message={site.error} onRetry={reload} />;
-  if (!w && site.status === 'ready' && instance) return <WebsiteMissingCard instance={instance} dirty={dirty} onCreated={() => (reload(), onCreated?.())} />;
-  if (!w) return <LoadingState rows={3} />;
+  if (site.status === 'error') return <>{children({ main: <ErrorState message={site.error} onRetry={reload} />, side: null })}</>;
+  if (!w && site.status === 'ready' && instance) return <>{children({ main: <WebsiteMissingCard instance={instance} dirty={dirty} onCreated={() => (reload(), onCreated?.())} />, side: null })}</>;
+  if (!w) return <>{children({ main: <LoadingState rows={3} />, side: null })}</>;
   const preview = (commit: string) =>
     void api.websites.previewDeploy(instanceId, commit).then(
       (i) => setIntent({ ...i, commit, key: crypto.randomUUID() }),
@@ -351,42 +367,43 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
       setBusy(false);
     }
   };
-  return (
-    <>
-      <SectionCard
-        title="Repository"
-        icon={GitBranch}
-        actions={w.repoError ? <StatusChip tone="danger">Fehlt</StatusChip> : w.repo ? <StatusChip tone="success">Forgejo</StatusChip> : null}
-      >
-        <div className="space-y-2 text-sm" data-testid="website-repo">
-          {w.repo ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono">
-                {w.repo.owner}/{w.repo.name}
-              </span>
-              <span className="text-xs text-[var(--muted)]">Branch {w.repo.defaultBranch}</span>
-              {w.repo.url ? <IconButton icon={ExternalLink} size="sm" label="Repo in Forgejo öffnen" onPress={() => window.open(w.repo!.url, '_blank', 'noopener')} /> : null}
-            </div>
-          ) : null}
-          {w.repoError ? <p className="text-[var(--danger)]">{w.repoError}</p> : null}
-          <p className="text-xs text-[var(--muted)]">
-            Push auf den Haupt-Branch → Forgejo Actions baut → CMX liefert automatisch aus.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {w.domains[0] ? (
-              <Button size="sm" icon={ExternalLink} onPress={() => window.open(`https://${w.domains[0]}/admin`, '_blank', 'noopener')} data-testid="website-edit-content">
-                Inhalte bearbeiten
-              </Button>
-            ) : null}
-            {admin && w.repoError ? (
-              <Button size="sm" isPending={busy} onPress={() => void api.websites.repairRepo(instanceId).then((x) => (site.setValue(x), notify[x.repoError ? 'error' : 'success'](x.repoError ? 'Repo weiterhin fehlerhaft' : 'Repo eingerichtet', x.repoError ?? undefined)), (e) => notify.error('Nicht möglich', errorMessage(e)))}>
-                Repo erneut einrichten
-              </Button>
-            ) : null}
+  const main = (
+    <SectionCard
+      title="Repository"
+      icon={GitBranch}
+      actions={w.repoError ? <StatusChip tone="danger">Fehlt</StatusChip> : w.repo ? <StatusChip tone="success">Forgejo</StatusChip> : null}
+    >
+      <div className="space-y-2 text-sm" data-testid="website-repo">
+        {w.repo ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono">
+              {w.repo.owner}/{w.repo.name}
+            </span>
+            <span className="text-xs text-[var(--muted)]">Branch {w.repo.defaultBranch}</span>
+            {w.repo.url ? <IconButton icon={ExternalLink} size="sm" label="Repo in Forgejo öffnen" onPress={() => window.open(w.repo!.url, '_blank', 'noopener')} /> : null}
           </div>
+        ) : null}
+        {w.repoError ? <p className="text-[var(--danger)]">{w.repoError}</p> : null}
+        <p className="text-xs text-[var(--muted)]">
+          Push auf den Haupt-Branch → Forgejo Actions baut → CMX liefert automatisch aus.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {w.domains[0] ? (
+            <Button size="sm" icon={ExternalLink} onPress={() => window.open(`https://${w.domains[0]}/admin`, '_blank', 'noopener')} data-testid="website-edit-content">
+              Inhalte bearbeiten
+            </Button>
+          ) : null}
+          {admin && w.repoError ? (
+            <Button size="sm" isPending={busy} onPress={() => void api.websites.repairRepo(instanceId).then((x) => (site.setValue(x), notify[x.repoError ? 'error' : 'success'](x.repoError ? 'Repo weiterhin fehlerhaft' : 'Repo eingerichtet', x.repoError ?? undefined)), (e) => notify.error('Nicht möglich', errorMessage(e)))}>
+              Repo erneut einrichten
+            </Button>
+          ) : null}
         </div>
-      </SectionCard>
-
+      </div>
+    </SectionCard>
+  );
+  const side = (
+    <>
       <SectionCard title="Auslieferungen" icon={Upload} actions={<IconButton icon={RefreshCw} size="sm" label="Aktualisieren" onPress={reload} />}>
         <div className="space-y-4 text-sm" data-testid="website-deploys">
           <div>
@@ -471,6 +488,7 @@ export function WebsiteCards({ instanceId, dirty, instance, onCreated }: { insta
       </Dialog>
     </>
   );
+  return <>{children({ main, side })}</>;
 }
 
 function DeployRow({ d, admin, onCancel }: { d: WebsiteDeploy; admin: boolean; onCancel: () => void }) {

@@ -61,15 +61,16 @@ const LED: Record<HostingStep['state'] | 'pending', string> = {
 const LED_LABEL: Record<HostingStep['state'] | 'pending', string> = { pending: 'offen', running: 'läuft', ok: 'erledigt', warn: 'Warnung', fail: 'Fehler' };
 
 /** Fortschritt eines Laufs: pro Schritt eine Zeile mit LED; läuft = Spinner */
-export function HostingSteps({ run }: { run: HostingRun }) {
+/** narrow: schmale rechte Spalte (Regel 90) – Meldung unter dem Schritt statt daneben */
+export function HostingSteps({ run, narrow = false }: { run: HostingRun; narrow?: boolean }) {
   const steps = run.steps.filter((s) => s.step !== 'done');
   return (
     <ul className="text-sm" data-testid="hosting-steps" aria-live="polite">
       {steps.map((s) => (
-        <li key={s.step} className="flex items-center gap-2 py-1.5 border-b border-[var(--border)] last:border-b-0" data-testid={`hosting-step-${s.step}`} data-state={s.state}>
+        <li key={s.step} className={`flex items-center gap-2 py-1.5 border-b border-[var(--border)] last:border-b-0 ${narrow ? 'flex-wrap' : ''}`} data-testid={`hosting-step-${s.step}`} data-state={s.state}>
           <span className={`size-2.5 rounded-full shrink-0 ${LED[s.state]}`} role="img" aria-label={LED_LABEL[s.state]} />
-          <span className="font-medium w-44 shrink-0 truncate">{STEP_TEXT[s.step] ?? s.step}</span>
-          <span className="text-xs text-[var(--muted)] min-w-0 flex-1 [overflow-wrap:anywhere]">{s.msg}</span>
+          <span className={`font-medium shrink-0 truncate ${narrow ? 'flex-1' : 'w-44'}`}>{STEP_TEXT[s.step] ?? s.step}</span>
+          <span className={`text-xs text-[var(--muted)] min-w-0 [overflow-wrap:anywhere] ${narrow ? 'basis-full order-last pl-[18px]' : 'flex-1'}`}>{s.msg}</span>
           {s.state === 'running' ? <Spinner size="sm" aria-label="läuft" /> : null}
         </li>
       ))}
@@ -289,7 +290,7 @@ const DNS_TEXT: Record<DnsStatus, string> = {
 const fmtTtl = (s: number | null) => (s === null ? '–' : s >= 3600 ? `${Math.round(s / 360) / 10} h` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
 
 /** DNS beim zuständigen Nameserver: LED, Details mit Nameservern und öffentlichen Resolvern (nur Info) */
-function DnsPanel({ instanceId, disabled }: { instanceId: string; disabled: boolean }) {
+function DnsPanel({ instanceId, disabled, narrow }: { instanceId: string; disabled: boolean; narrow: boolean }) {
   const { api } = useApp();
   const [dns, setDns] = useState<InstanceDns | null>(null);
   const [busy, setBusy] = useState(false);
@@ -307,10 +308,10 @@ function DnsPanel({ instanceId, disabled }: { instanceId: string; disabled: bool
   const highTtl = dns?.checks.some((c) => c.ttl > DNS_HIGH_TTL);
   return (
     <div className="space-y-2" data-testid="instance-dns" data-status={dns?.status ?? 'offen'}>
-      <div className="flex items-center gap-2">
+      <div className={`flex items-center gap-2 ${narrow ? 'flex-wrap' : ''}`}>
         <span className={`size-2.5 rounded-full shrink-0 ${dns ? DNS_LED[dns.status] : LED.pending}`} role="img" aria-label={dns ? DNS_TEXT[dns.status] : 'nicht geprüft'} />
-        <span className="font-medium w-44 shrink-0">DNS</span>
-        <span className="text-xs text-[var(--muted)] min-w-0 flex-1">
+        <span className={`font-medium shrink-0 ${narrow ? 'flex-1' : 'w-44'}`}>DNS</span>
+        <span className={`text-xs text-[var(--muted)] min-w-0 ${narrow ? 'basis-full order-last pl-[18px]' : 'flex-1'}`}>
           {dns ? `${DNS_TEXT[dns.status]} (${dns.expected}, zuständige Nameserver)` : 'Noch nicht geprüft. Gefragt wird der zuständige Nameserver, ohne Cache.'}
         </span>
         {dns ? (
@@ -387,7 +388,7 @@ function DnsPanel({ instanceId, disabled }: { instanceId: string; disabled: bool
 }
 
 /** Instanz auf dem Server anlegen (cmx-instance create) und entfernen (mit Backup, Bestätigung über die Domain) */
-export function InstanceHostingCard({ instanceId, domain, type, dirty }: { instanceId: string; domain: string; type: string; dirty: boolean }) {
+export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = false }: { instanceId: string; domain: string; type: string; dirty: boolean; narrow?: boolean }) {
   const { api, session } = useApp();
   const can = useCan();
   const admin = session.user.role === 'admin' && can('instances.write');
@@ -453,9 +454,9 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
             </li>
           </ul>
         ) : null}
-        {h.run ? <HostingSteps run={h.run} /> : null}
+        {h.run ? <HostingSteps run={h.run} narrow={narrow} /> : null}
         {h.run?.error && !running ? <p className={`text-xs ${h.run.waitingDns ? 'text-[var(--warning)]' : 'text-[var(--danger)]'}`}>{h.run.error}</p> : null}
-        {h.serverReady && domain ? <DnsPanel instanceId={instanceId} disabled={dirty} /> : null}
+        {h.serverReady && domain ? <DnsPanel instanceId={instanceId} disabled={dirty} narrow={narrow} /> : null}
         {admin && cap === 'wordpress' && !h.liveAt && !(h.run && (h.run.kind !== 'create' || h.run.state !== 'fail') && h.run.kind !== 'remove') ? (
           <div className="flex flex-wrap gap-x-5 gap-y-1" data-testid="instance-wp-template">
             <Checkbox label="Plugins aus der WordPress-Vorlage" checked={wpTemplate.plugins} onChange={(v) => setWpTemplate((x) => ({ ...x, plugins: v }))} isDisabled={running} data-testid="instance-wp-plugins" />
