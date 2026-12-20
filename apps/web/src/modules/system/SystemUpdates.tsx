@@ -1,4 +1,5 @@
 import type { SystemServiceUpdate, SystemUpdateOverview, SystemUpdateRun } from '@cmx/contracts';
+import type { Tone } from '@cmx/core';
 import { Button, CircleArrowUp, Dialog, ErrorState, LoadingState, notify, PageHeader, RefreshCw, RotateCcw, SectionCard, StatusChip, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -42,6 +43,12 @@ const hasNewer = (s: SystemServiceUpdate) => {
 };
 /** Neueste Version ist eine neue Hauptversion (Regel 73): rot, mit Erklärung im Tooltip */
 const majorNewer = (s: SystemServiceUpdate) => !!s.versions[0]?.major && hasNewer(s);
+/** Zustand eines Dienstes wie in der Spalte „Zustand“ (Text und Tag-Farbe) */
+const zustand = (s: SystemServiceUpdate): readonly [string, Tone] =>
+  s.watchUntil ? ['Überwacht', 'warning'] : s.health !== 'healthy' ? HEALTH[s.health] : hasNewer(s) ? ['Update verfügbar', 'accent'] : ['Aktuell', 'success'];
+/** Kachelfarbe = schlechtester Zustand (rot vor gelb vor blau vor grün), Regel 92 */
+const RANK: Record<Tone, number> = { danger: 4, warning: 3, accent: 2, success: 1, neutral: 0 };
+const worst = (tones: Tone[]): Tone => tones.reduce<Tone>((a, t) => (RANK[t] > RANK[a] ? t : a), 'success');
 const MAJOR_HINT = 'Neue Hauptversion – kann Einstellungen und Daten umbauen. Vorher einzeln testen; kommt nicht automatisch mit einem CMX-Release.';
 
 /** Übersicht laden und während eines Laufs alle 3 s nachfragen (die App startet beim CMX-Update kurz neu) */
@@ -136,12 +143,16 @@ function cmxLatestTile(v: SystemUpdateOverview, free: boolean, onAsk: (a: Ask) =
     hint: !v.latest ? (v.releasesError ?? 'keine Versionen gefunden') : latestNewer ? (free ? 'Klicken, um sie zu installieren' : 'neuer als die installierte') : v.latest === v.installed ? 'installiert – aktuell' : `installiert ist ${v.installed}`,
     testId: 'updates-latest',
     onPress: v.latest && latestNewer && free ? () => onAsk({ target: 'cmx', version: v.latest! }) : undefined,
+    tone: (!v.latest ? 'neutral' : latestNewer ? 'accent' : v.latest === v.installed ? 'success' : 'neutral') as Tone,
   };
 }
 
 function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; onAsk: (a: Ask) => void }) {
   const fmt = useFormat();
-  const newer = v.services.filter(hasNewer).length + (v.latest && older(v.installed, v.latest) ? 1 : 0);
+  const cmxNewer = !!v.latest && older(v.installed, v.latest);
+  const newer = v.services.filter(hasNewer).length + (cmxNewer ? 1 : 0);
+  const tones = [cmxNewer ? 'accent' : 'success', ...v.services.map((s) => zustand(s)[1])] as Tone[];
+  const broken = v.services.filter((s) => HEALTH[s.health][1] === 'danger').length;
   return (
     <KpiTiles
       scope="system-updates"
@@ -150,12 +161,13 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
       items={[
         { key: 'installed', label: 'CMX One', value: v.installed, hint: 'installiert auf diesem Server' },
         cmxLatestTile(v, free, onAsk),
-        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten` },
+        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten${broken ? ` · ${broken} ${broken === 1 ? 'läuft' : 'laufen'} nicht` : ''}`, tone: worst(tones) },
         {
           key: 'last',
           label: 'Letztes Update',
           value: v.run ? RUN_TEXT[v.run.state] : 'keines',
           hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${show(v.run.version)}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
+          tone: v.run ? RUN_TONE[v.run.state] : 'neutral',
         },
       ]}
     />
@@ -198,15 +210,7 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
                 {show(newest(s))}
               </td>
               <td>
-                {s.watchUntil ? (
-                  <StatusChip tone="warning">Überwacht</StatusChip>
-                ) : s.health !== 'healthy' ? (
-                  <StatusChip tone={HEALTH[s.health][1]}>{HEALTH[s.health][0]}</StatusChip>
-                ) : hasNewer(s) ? (
-                  <StatusChip tone="accent">Update verfügbar</StatusChip>
-                ) : (
-                  <StatusChip tone="success">Aktuell</StatusChip>
-                )}
+                <StatusChip tone={zustand(s)[1]}>{zustand(s)[0]}</StatusChip>
               </td>
             </tr>
           ))}
@@ -284,7 +288,7 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
       scope="system-updates-service"
       label={s.label}
       items={[
-        { key: 'installed', label: 'Installiert', value: show(s.installed), hint: `${HEALTH[s.health][0]}${s.override ? ' · von Hand gewählt' : ''}` },
+        { key: 'installed', label: 'Installiert', value: show(s.installed), hint: `${HEALTH[s.health][0]}${s.override ? ' · von Hand gewählt' : ''}`, tone: HEALTH[s.health][1] },
         {
           key: 'tested',
           label: 'Getestet',
@@ -293,7 +297,7 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
           testId: 'updates-tested',
           onPress: s.override && free ? () => onAsk({ target: s, version: 'tested' }) : undefined,
         },
-        { key: 'latest', label: 'Neueste', value: show(top), hint: s.versionsError ?? (majorNewer(s) ? MAJOR_HINT : top && hasNewer(s) ? 'beim Hersteller verfügbar' : 'installiert – aktuell') },
+        { key: 'latest', label: 'Neueste', value: show(top), hint: s.versionsError ?? (majorNewer(s) ? MAJOR_HINT : top && hasNewer(s) ? 'beim Hersteller verfügbar' : 'installiert – aktuell'), tone: !top ? 'neutral' : majorNewer(s) ? 'danger' : hasNewer(s) ? 'accent' : 'success' },
         {
           key: 'last',
           label: 'Letztes Update',
@@ -303,6 +307,7 @@ function ServiceTiles({ s, free, onAsk }: { s: SystemServiceUpdate; free: boolea
             : last
               ? `von ${last.from || '?'} · ${HIST_TEXT[last.state]} · ${fmt.dateTime(last.at)}${s.canRestore && free ? ' · Klicken: Programm und Daten zurück' : ''}`
               : 'über CMX One',
+          tone: s.watchUntil ? 'warning' : last ? TRIED[last.state][1] : 'neutral',
           testId: 'updates-restore',
           onPress: s.canRestore && free ? () => onAsk({ target: s, restore: true }) : undefined,
         },

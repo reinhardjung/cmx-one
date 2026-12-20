@@ -384,7 +384,8 @@ export function ForbiddenState({ what = 'diesen Bereich' }: { what?: string }) {
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 
-const toneClass: Record<Tone, string> = {
+/** Farben der Zustands-Tags (hell hinterlegt, Schrift in derselben Farbe) – auch für Kennzahl-Kacheln (Regel 92) */
+export const toneClass: Record<Tone, string> = {
   neutral: 'bg-[var(--default)] text-[var(--muted)]',
   accent: 'bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)]',
   success: 'bg-[var(--success-soft)] text-[var(--success-soft-foreground)]',

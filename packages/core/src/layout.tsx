@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
-import { ActionMenu, ConfirmDialog, type MenuAction } from './feedback';
+import { ActionMenu, ConfirmDialog, type MenuAction, type Tone, toneClass } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -343,6 +343,7 @@ export function StatTile({
   onRemove,
   onPress,
   testId,
+  tone,
 }: {
   value: ReactNode;
   label: string;
@@ -351,19 +352,22 @@ export function StatTile({
   onRemove?: () => void;
   onPress?: () => void;
   testId?: string;
+  /** Zustandsfarbe der ganzen Kachel wie die Zustands-Tags (Regel 92); ohne = neutral */
+  tone?: Tone;
 }) {
+  const colored = !!tone && tone !== 'neutral';
   const body = (
     <>
       <strong className="text-sm font-semibold pr-6">{label}</strong>
       <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
-      {hint ? <small className="text-xs text-[var(--muted)]">{hint}</small> : null}
+      {hint ? <small className={cx('text-xs', colored ? 'opacity-80' : 'text-[var(--muted)]')}>{hint}</small> : null}
     </>
   );
-  const cls = 'cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left';
+  const cls = cx('cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left', colored && cx(toneClass[tone], 'border-transparent'));
   return (
-    <div className="relative min-w-0" data-testid={testId}>
+    <div className="relative min-w-0" data-testid={testId} data-tone={colored ? tone : undefined}>
       {onPress ? (
-        <button type="button" onClick={onPress} className={cx(cls, 'hover:border-[var(--accent)] hover:bg-[var(--default)]')} aria-label={`${label} öffnen`}>
+        <button type="button" onClick={onPress} className={cx(cls, colored ? 'hover:border-[var(--accent)]' : 'hover:border-[var(--accent)] hover:bg-[var(--default)]')} aria-label={`${label} öffnen`}>
           {body}
         </button>
       ) : (

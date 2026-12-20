@@ -1,5 +1,5 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
-import { Clock, Database, type LucideIcon, StatTile, useFormat, X } from '@cmx/core';
+import { Clock, Database, type LucideIcon, StatTile, type Tone, useFormat, X } from '@cmx/core';
 import { useEffect, type ReactNode } from 'react';
 import { DashboardScope, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
@@ -85,6 +85,8 @@ export interface KpiItem {
   hint?: ReactNode;
   testId?: string;
   onPress?: () => void;
+  /** Zustandsfarbe der Kachel wie die Zustands-Tags (Regel 92) */
+  tone?: Tone;
 }
 /**
  * Kennzahl-Kacheln einer Seite ohne Modulübersicht (Assistent, Backup, Websites, Display …): gleiche StatTile wie
@@ -96,7 +98,7 @@ export function KpiTiles({ scope, label, items, testId }: { scope: string; label
       <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-4" data-testid={testId}>
         {items.map((i) => (
           <DashTile key={i.key} id={i.key} label={i.label}>
-            <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} />
+            <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} tone={i.tone} />
           </DashTile>
         ))}
       </div>
