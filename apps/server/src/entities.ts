@@ -89,7 +89,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { decField, encField } from './auth/keys';
@@ -1194,6 +1194,60 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
   },
 };
 
+/* ================================================================== Verträge und Abos (20.12.2026) */
+
+const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
+const AG_STATE = `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
+
+export const agreements: EntityDef<Agreement, AgreementInput> = {
+  resource: 'agreements',
+  entity: 'agreement',
+  module: 'receipts',
+  table: 'agreement',
+  cols: [
+    { f: 'number', c: 'number', t: 'text', readOnly: true },
+    text('title', 'title'),
+    ref('contactId', 'contact_id'),
+    ref('articleId', 'article_id'),
+    num('quantity', 'quantity', false),
+    num('monthlyPrice', 'monthly_price', false),
+    oneOf('interval', 'interval', ['month', 'year']),
+    int('freeMonths', 'free_months', false),
+    num('vatPercent', 'vat_percent'),
+    date('startDate', 'start_date', false),
+    int('noticeMonths', 'notice_months', false),
+    date('cancelledOn', 'cancelled_on'),
+    date('endDate', 'end_date'),
+    date('nextInvoiceDate', 'next_invoice_date'),
+    bool('autoInvoice', 'auto_invoice'),
+    int('paymentDays', 'payment_days', false),
+    text('note', 'note'),
+    ref('responsibleUserId', 'responsible_user_id'),
+  ],
+  listExpr: {
+    contact: contactNameOf('t.contact_id'),
+    article: '(SELECT a.title FROM article a WHERE a.id = t.article_id)',
+    responsible: userNameOf('t.responsible_user_id'),
+    state: `(CASE ${AG_STATE} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`,
+    interval: labelExpr('t.interval', AGREEMENT_INTERVAL_TEXT),
+    periodAmount: `lpad(round(t.quantity * t.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END), 2)::text, 14, '0')`,
+  },
+  searchKeys: ['number', 'title', 'contact'],
+  titleExpr: `t.number || ' ' || t.title`,
+  title: (a) => `${a.number} ${a.title}`,
+  href: (id) => `#/agreements/${id}?module=business`,
+  validate(a) {
+    return agreementIssues(a);
+  },
+  async decorate(recs) {
+    const today = zurichToday();
+    for (const a of recs) {
+      a.state = agreementState(a, today);
+      a.periodAmount = agreementPeriodAmount(a);
+    }
+  },
+};
+
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
 const health = ['active', 'warning', 'error', 'unknown'] as const;
 export const servers: EntityDef<Server, ServerInput> = {
@@ -1396,6 +1450,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

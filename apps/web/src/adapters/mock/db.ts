@@ -38,6 +38,7 @@ export type Collections = {
   contacts: typeof seed.contacts;
   articles: typeof seed.articles;
   receipts: typeof seed.receipts;
+  agreements: import('@cmx/contracts').Agreement[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
   inventory: typeof seed.inventory;
@@ -125,7 +126,9 @@ export interface DbState {
   addressBooks?: MockAddressBook[];
   /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */
   calendarSync?: Record<string, import('@cmx/contracts').CalendarSync>;
-  counters: { inventory: number; sets?: number; receipt: Record<string, number> };
+  counters: { inventory: number; sets?: number; agreements?: number; receipt: Record<string, number> };
+  /** Verträge (Mock): verrechnete Perioden */
+  agreementInvoices?: { agreementId: string; from: string; to: string; receiptId: string }[];
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */
   vault: (VaultItem & { text?: string; contentB64?: string })[];
   vaultFolders?: (VaultFolder & { ownerUserId: string })[];
@@ -195,6 +198,7 @@ export function initialState(): DbState {
       contacts: seed.contacts,
       articles: seed.articles,
       receipts: seed.receipts,
+      agreements: seed.agreements,
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
       inventory: seed.inventory,
