@@ -1,5 +1,5 @@
 /** Frontend Edition: Testdaten für den Bereich Monitoring (keine Verbindung zu den Diensten). */
-import { MONITOR_SOURCES, worstMonitorHealth, type MonitorDetail, type MonitorFact, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
+import { MONITOR_SOURCES, worstMonitorHealth, type FleetHost, type MonitorDetail, type MonitorFact, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
 
 const at = () => new Date().toISOString();
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -149,7 +149,8 @@ const SIM: Record<MonitorSourceKey, Sim> = {
       { label: 'Neu (7 Tage)', value: '5' },
     ],
   },
-  fleet: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'devices.cloudmeister.one' }] },
+  // Geräte pro Kunde: Kachel und Detail aus simulatedFleetDetail (Zuordnung ändert sich mit dem Inventar)
+  fleet: { health: 'ok', headline: '2 / 3 online', figure: '2 / 3', caption: 'online · 2 nicht zugeordnet', detail: true, facts: [] },
   frigate: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'video?module=system', facts: [{ label: 'Adresse', value: 'video.cloudmeister.one' }] },
   mail: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'mail.cloudmeister.one' }] },
   meet: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'meetings?module=meeting', facts: [{ label: 'Adresse', value: 'meet.cloudmeister.one' }] },
@@ -170,4 +171,44 @@ export function simulatedMonitorOverview(): MonitorOverview {
 export function simulatedMonitorDetail(key: MonitorSourceKey): MonitorDetail {
   const d = SIM[key];
   return { tile: tile(key), facts: [...d.facts, ...(d.extra ?? [])], tables: d.tables ?? [] };
+}
+
+/** Geräte pro Kunde (FleetDM, 20.12.2026): Testgeräte; das erste passt per Seriennummer zum Inventar-Notebook */
+export const SIM_FLEET_HOSTS: FleetHost[] = [
+  { id: 1, name: 'Toni ThinkPad', os: 'Ubuntu 24.04.1 LTS', platform: 'ubuntu', serial: 'SN-T14-0001', model: 'ThinkPad T14', status: 'online', seenAt: null, failingPolicies: 1, vulnerabilities: 4, url: null, contactId: null, assignment: null },
+  { id: 2, name: 'MacBook Empfang', os: 'macOS 15.2', platform: 'darwin', serial: 'C02ZK1ABMD6M', model: 'MacBookAir10,1', status: 'offline', seenAt: new Date(Date.now() - 26 * 3600_000).toISOString(), failingPolicies: 0, vulnerabilities: 0, url: null, contactId: null, assignment: null },
+  { id: 3, name: 'WIN-BUERO-02', os: 'Windows 11 Pro 24H2', platform: 'windows', serial: 'PF3XK2Q9', model: 'ThinkCentre M70q', status: 'online', seenAt: null, failingPolicies: 2, vulnerabilities: 11, url: null, contactId: null, assignment: null },
+];
+
+export function simulatedFleetDetail(hosts: FleetHost[]): MonitorDetail {
+  const online = hosts.filter((h) => h.status === 'online').length;
+  const open = hosts.filter((h) => !h.contactId);
+  const t = tile('fleet');
+  return {
+    tile: { ...t, headline: `${online} / ${hosts.length} online`, figure: `${online} / ${hosts.length}`, caption: `online · ${open.length} nicht zugeordnet`, facts: [{ label: 'Geräte', value: String(hosts.length) }, { label: 'Nicht zugeordnet', value: String(open.length) }] },
+    facts: [
+      { label: 'Geräte', value: String(hosts.length) },
+      { label: 'Online', value: String(online) },
+      { label: 'Offline', value: String(hosts.length - online) },
+      { label: 'Nicht zugeordnet', value: String(open.length) },
+      { label: 'Abgleich', value: new Date(Date.now() - 360_000).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) },
+    ],
+    tables: [
+      {
+        title: 'Nicht zugeordnet',
+        columns: [
+          { key: 'name', label: 'Gerät' },
+          { key: 'os', label: 'System' },
+          { key: 'serial', label: 'Seriennummer' },
+          { key: 'seen', label: 'Zuletzt gesehen' },
+        ],
+        rows: open.map((h) => ({
+          health: h.status === 'online' ? ('ok' as const) : undefined,
+          cells: { name: h.name, os: h.os, serial: h.serial || '—', seen: h.status === 'online' ? 'Online' : ago(26) },
+          assign: { kind: 'fleet-host' as const, id: h.id },
+        })),
+        empty: 'Alle Geräte sind einem Kunden zugeordnet.',
+      },
+    ],
+  };
 }

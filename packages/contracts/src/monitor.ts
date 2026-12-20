@@ -69,6 +69,8 @@ export interface MonitorRow {
   links?: Record<string, string>;
   /** Start-Knopf mit Auswahl (z. B. Termix: Terminal, Dateien, Serverstatus); jede Wahl öffnet einen neuen Tab */
   launch?: { label: string; hint: string; url: string }[];
+  /** Zeile einem Kontakt zuweisen (FleetDM „Nicht zugeordnet“, 20.12.2026): Auswahl in der letzten Spalte */
+  assign?: { kind: 'fleet-host'; id: number };
 }
 export interface MonitorTable {
   title: string;

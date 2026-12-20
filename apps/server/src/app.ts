@@ -36,6 +36,7 @@ import { registerMonitorRoutes } from './routes/monitor';
 import { registerRemoteSupportRoutes } from './routes/remote-support';
 import { registerIntegrationRoutes } from './routes/integrations';
 import { registerDisplayDeviceRoutes } from './routes/display-devices';
+import { registerFleetRoutes } from './routes/fleet';
 import { registerBackupRoutes } from './routes/backup';
 import { registerTerminalRoutes } from './routes/terminal';
 import { registerPlatformRoutes } from './routes/platform';
@@ -102,6 +103,7 @@ export function createApp(deps: AppDeps) {
   registerRemoteSupportRoutes(router, deps);
   registerIntegrationRoutes(router, deps);
   registerDisplayDeviceRoutes(router, deps);
+  registerFleetRoutes(router, deps);
   registerBackupRoutes(router, deps);
   registerTerminalRoutes(router, deps);
   registerPlatformRoutes(router, deps);

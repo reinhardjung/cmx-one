@@ -17,7 +17,8 @@ Stand 13.12.2026. Eigener Bereich in der Icon-Leiste unter **Shop** (`#/monitori
 | PatchMon | Stand aller Hosts (Updates, Sicherheitsupdates, Neustart, letzte Meldung) | Host stumm > 24 h → rot; Sicherheitsupdates → gelb (überfällig > 7 Tage wird rot markiert) |
 | Kopia | letzte Sicherung, Aufträge, Snapshots | Fehler oder > 50 h → rot, > 26 h oder Sicherungsdienst still → gelb |
 | CMX Alarme | offene Vorfälle aller Quellen mit Ticket | kritisch → rot, Warnung → gelb |
-| FleetDM, Frigate, Stalwart, MiroTalk, Termix | Erreichbarkeit der Adresse | erreichbar → grün, sonst rot |
+| FleetDM | Geräte aus dem Abgleich alle 15 Minuten (API-Benutzer `cmx-reader`, Rolle observer, nur lesen): online/offline, Liste „Nicht zugeordnet“ mit Zuweisung an einen Kontakt; ohne Token nur Erreichbarkeit | nicht erreichbar → rot; letzter Abgleich fehlgeschlagen → gelb |
+| Frigate, Stalwart, MiroTalk, Termix | Erreichbarkeit der Adresse | erreichbar → grün, sonst rot |
 
 Schwellen der Alarmregeln (Stufen 10/12, 7 Tage, 24 h) kommen aus `packages/contracts/src/alert-rules.ts` – Monitoring und Alarmregeln bleiben deckungsgleich.
 

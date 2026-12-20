@@ -111,6 +111,8 @@ export interface MonitoringConfig {
    * api: Wazuh-API (Wazuh 5, Agentenstatus), Benutzer cmx-reader mit der Rolle agents_readonly; gleiche CA.
    */
   wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null } | null;
+  /** FleetDM: Geräte pro Kunde (20.12.2026), API-Benutzer mit Rolle „observer“ (Token aus services/fleet/bootstrap.sh) */
+  fleet?: { url: string; token: string } | null;
 }
 
 /**
@@ -309,12 +311,18 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const wazuhApiUser = (e.CMX_WAZUH_API_USER ?? '').trim();
   const wazuhApiPassword = secret(e, 'CMX_WAZUH_API_PASSWORD') ?? '';
   if (wazuhApiUrl && (!wazuhApiUser || !wazuhApiPassword)) throw new ConfigError('Für die Wazuh-API sind CMX_WAZUH_API_USER und CMX_WAZUH_API_PASSWORD(_FILE) erforderlich.');
+  // FleetDM: ohne Token (Einrichtung noch nicht gelaufen) nur Erreichbarkeit wie bisher, kein Startfehler
+  const fleetUrl = serviceOrigin(e.CMX_FLEET_URL, env === 'production');
+  if (fleetUrl === null) throw new ConfigError('CMX_FLEET_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://fleet:8080).');
+  const fleetToken = (secret(e, 'CMX_FLEET_TOKEN') ?? '').trim();
+  if (fleetToken && !/^[A-Za-z0-9+/=_-]{16,512}$/.test(fleetToken)) throw new ConfigError('CMX_FLEET_TOKEN muss ein API-Token aus FleetDM sein.');
   const monitoring: MonitoringConfig = {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
     wazuh: wazuhUrl
       ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null }
       : null,
+    fleet: fleetUrl && fleetToken ? { url: fleetUrl, token: fleetToken } : null,
   };
   // Phase 6: Frigate (Video)
   const frigateUrl = serviceOrigin(e.CMX_FRIGATE_URL, env === 'production');

@@ -9,6 +9,7 @@ import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
+import type { FleetContactHosts } from './fleet';
 import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './display-feeds';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
@@ -652,6 +653,12 @@ export interface CmxApi {
     contact(contactId: Id): Promise<NewsletterContact>;
     /** Listen eines Kontakts setzen: neue Listen „Bestätigung offen“ (Double-Opt-in), Abmeldungen bleiben bestehen */
     setContact(contactId: Id, input: NewsletterContactInput): Promise<NewsletterContact>;
+  };
+  /** Geräte-Überwachung pro Kunde (FleetDM, 20.12.2026): Geräte eines Kontakts; Zuweisung von Hand (Server-Rechte) */
+  fleet: {
+    contactHosts(contactId: Id): Promise<FleetContactHosts>;
+    /** Gerät einem Kontakt zuweisen; null entfernt die Zuweisung von Hand (dann gilt wieder die Seriennummer) */
+    assign(hostId: number, contactId: Id | null): Promise<void>;
   };
   /** Display: Bildschirme direkt in CMX (20.12.2026) – nur Administration, Änderungen protokolliert */
   displays: {
