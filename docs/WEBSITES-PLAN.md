@@ -125,7 +125,7 @@ Build-Meldung → CMX startet auf dem Server den Auftrag `deploy` (nur lesendes 
 Server „Bereit“ mit Fähigkeit `astro` und die Instanz ist dort angelegt („Auf Server anlegen“). Der alte statische Weg
 (`/srv/cmx-sites`, `setup-host.sh`) wird von CMX nicht mehr benutzt; Websites „mit Server“ laufen vorerst weiter über `site_deploy`.
 
-**13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`), nicht mehr je Kunde,
+**13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`, seit 20.12.2026 die Domain, z. B. `cmx-websites/www.kunde.ch`), nicht mehr je Kunde,
 weil der Runner nur dort registriert ist; Forgejo dient zugleich Kunden für eigene Repos (ohne Builds). Kein Werkstatt-VPS.
 
 ### Live-Abnahme (offen)

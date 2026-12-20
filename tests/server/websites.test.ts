@@ -97,11 +97,11 @@ describe('Modul „Websites“', () => {
   it('Anlegen: Instanz, Repo aus der Vorlage in cmx-websites, CI-Geheimnis und -Variablen; Domain eindeutig', async () => {
     const { api, server, fg } = await setup();
     const w = await api.websites.create({ name: 'Bäckerei Müller', contactId: null, serverId: server.id, domain: 'https://www.baeckerei.ch/', siteType: 'static' }, 'key-00000001');
-    expect(w).toMatchObject({ name: 'Bäckerei Müller', siteType: 'static', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'baeckerei-mueller', defaultBranch: 'main' } });
-    expect(fg.repos.has('cmx-websites/baeckerei-mueller')).toBe(true);
-    expect(fg.secrets.get('cmx-websites/baeckerei-mueller:CMX_HOOK_SECRET')).toMatch(/^[a-f0-9]{64}$/);
-    expect(fg.secrets.get('cmx-websites/baeckerei-mueller:CMX_PACKAGE_TOKEN')).toBe('P'.repeat(40));
-    expect(fg.vars.get('cmx-websites/baeckerei-mueller:CMX_HOOK_URL')).toMatch(/\/api\/v1\/websites\/hooks\/build$/);
+    expect(w).toMatchObject({ name: 'Bäckerei Müller', siteType: 'static', domains: ['www.baeckerei.ch'], serverName: 'Web 1', repoError: null, repo: { owner: 'cmx-websites', name: 'www.baeckerei.ch', defaultBranch: 'main' } });
+    expect(fg.repos.has('cmx-websites/www.baeckerei.ch')).toBe(true);
+    expect(fg.secrets.get('cmx-websites/www.baeckerei.ch:CMX_HOOK_SECRET')).toMatch(/^[a-f0-9]{64}$/);
+    expect(fg.secrets.get('cmx-websites/www.baeckerei.ch:CMX_PACKAGE_TOKEN')).toBe('P'.repeat(40));
+    expect(fg.vars.get('cmx-websites/www.baeckerei.ch:CMX_HOOK_URL')).toMatch(/\/api\/v1\/websites\/hooks\/build$/);
     const inst = await api.instances.get(w.instanceId);
     expect(inst).toMatchObject({ application: 'Astro', domain: 'www.baeckerei.ch', url: 'https://www.baeckerei.ch' });
     await expect(api.websites.create({ name: 'Andere', contactId: null, serverId: server.id, domain: 'www.baeckerei.ch', siteType: 'static' }, 'key-00000002')).rejects.toMatchObject({ code: 'validation' });
@@ -109,11 +109,11 @@ describe('Modul „Websites“', () => {
     const n = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000003');
     expect(n.port).toBe(20000);
     expect((await api.websites.list()).map((x) => x.name)).toEqual(['Bäckerei Müller', 'Shop']);
-    // mit Kunde: trotzdem in der Organisation cmx-websites (nur dort läuft der Runner), Kundenname im Repo-Namen
+    // mit Kunde: trotzdem in der Organisation cmx-websites (nur dort läuft der Runner), Repo heisst wie die Domain
     const kunde = (await api.contacts.list({ page: 1, pageSize: 1, filters: {} } as never)).items[0]!;
     const wk = await api.websites.create({ name: 'Blog', contactId: kunde.id, serverId: server.id, domain: 'blog.example.ch', siteType: 'static' }, 'key-00000009');
     expect(wk.repo?.owner).toBe('cmx-websites');
-    expect(wk.repo?.name).toMatch(/^[a-z0-9-]+-blog$/);
+    expect(wk.repo?.name).toBe('blog.example.ch');
     expect(fg.orgs.has('cmx-websites')).toBe(true);
     expect([...fg.orgs]).toEqual(['cmx-websites']);
   });
@@ -137,7 +137,7 @@ describe('Modul „Websites“', () => {
     fakeForgejo();
     const ok = await api.websites.repairRepo(w.instanceId);
     expect(ok.repoError).toBeNull();
-    expect(ok.repo?.name).toBe('kaputt');
+    expect(ok.repo?.name).toBe('kaputt.example.ch');
   });
 
   it('Einstellungen: Domains, Variablen, Geheimnisse verschlüsselt und nie zurückgegeben; Version', async () => {
@@ -166,7 +166,7 @@ describe('Modul „Websites“', () => {
   it('Build-Meldung: nur mit gültiger Signatur und frischer Zeit; plant die Auslieferung; Auslieferung über das Plugin; Zurücksetzen', async () => {
     const { s, api, server, f, fg, ring } = await setup();
     const w = await api.websites.create({ name: 'Atelier', contactId: null, serverId: server.id, domain: 'atelier.example.ch', siteType: 'static' }, 'key-00000006');
-    const repo = 'cmx-websites/atelier';
+    const repo = 'cmx-websites/atelier.example.ch';
     const secret = fg.secrets.get(`${repo}:CMX_HOOK_SECRET`)!;
     expect((await hook(s, repo, C1, 'x'.repeat(64))).status).toBe(401);
     expect((await hook(s, repo, C1, secret, Math.floor(Date.now() / 1000) - 3600)).status).toBe(401);
@@ -203,7 +203,7 @@ describe('Modul „Websites“', () => {
     await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state) VALUES (gen_random_uuid(), $1, $2, 'build', 'queued')", [w.instanceId, C1]);
     expect(await websiteDeployTick(s.db, s.config, ring)).toBe(true);
     const cmd = commands.find((x) => x.includes('CMX_JOB_STARTED'))!;
-    expect(cmd).toContain(`${FORGEJO.url}/api/packages/cmx-websites/generic/atelier/${C1}/site.tar.zst`);
+    expect(cmd).toContain(`${FORGEJO.url}/api/packages/cmx-websites/generic/atelier.example.ch/${C1}/site.tar.zst`);
     expect(cmd).toContain('curl -fsSL --proto =https');
     expect(cmd).toContain('/srv/cmx/bin/cmx-instance deploy astro');
     expect(cmd).toContain('atelier.example.ch');
@@ -237,13 +237,13 @@ describe('Modul „Websites“', () => {
     const w = await api.websites.create({ name: 'Shop', contactId: null, serverId: server.id, domain: 'shop.example.ch', siteType: 'server' }, 'key-00000009');
     const st = await api.websites.settings(w.instanceId);
     await api.websites.saveSettings(w.instanceId, { domains: st.domains, env: [{ name: 'SHOP_CURRENCY', value: 'CHF' }], secrets: [{ name: 'PAYREXX_SECRET', value: 'ganz-geheim-123' }], expectedVersion: st.version });
-    const secret = fg.secrets.get('cmx-websites/shop:CMX_HOOK_SECRET')!;
-    await hook(s, 'cmx-websites/shop', C1, secret);
+    const secret = fg.secrets.get('cmx-websites/shop.example.ch:CMX_HOOK_SECRET')!;
+    await hook(s, 'cmx-websites/shop.example.ch', C1, secret);
     const commands: string[] = [];
     f.execHandler.fn = (cmd) => (commands.push(cmd), { stdout: 'Gesundheitsprüfung fehlgeschlagen', code: 156 });
     await websiteDeployTick(s.db, s.config, ring);
     const cmd = commands.at(-1)!;
-    expect(cmd).toContain(`git.example.ch/cmx-websites/shop:${C1}`);
+    expect(cmd).toContain(`git.example.ch/cmx-websites/shop.example.ch:${C1}`);
     expect(cmd).toContain('PublishPort=127.0.0.1:20000:4321');
     expect(cmd).toContain('--password-stdin');
     const envB64 = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > "\$e\/\$n\.env\.new"/.exec(cmd)?.[1];
@@ -267,14 +267,14 @@ describe('Modul „Websites“', () => {
     const deploy = await key('deploy');
     const w = await mcp(write, 'create_website', { name: 'Galerie', domain: 'galerie.example.ch', siteType: 'static', serverId: server.id });
     expect(w.isError).toBe(false);
-    expect(w.data).toMatchObject({ name: 'Galerie', serverName: 'Web 1', repo: { owner: 'cmx-websites', name: 'galerie' } });
+    expect(w.data).toMatchObject({ name: 'Galerie', serverName: 'Web 1', repo: { owner: 'cmx-websites', name: 'galerie.example.ch' } });
     expect((await mcp(write, 'list_websites', {})).data.map((x: { name: string }) => x.name)).toContain('Galerie');
-    const secret = fg.secrets.get('cmx-websites/galerie:CMX_HOOK_SECRET')!;
+    const secret = fg.secrets.get('cmx-websites/galerie.example.ch:CMX_HOOK_SECRET')!;
     await hostingReady(s, server.id);
     f.execHandler.fn = hostingDeployOk;
-    await hook(s, 'cmx-websites/galerie', C1, secret);
+    await hook(s, 'cmx-websites/galerie.example.ch', C1, secret);
     await websiteDeployTick(s.db, s.config, ring);
-    await hook(s, 'cmx-websites/galerie', C2, secret);
+    await hook(s, 'cmx-websites/galerie.example.ch', C2, secret);
     await websiteDeployTick(s.db, s.config, ring);
     const pv = await mcp(write, 'preview_website_deploy', { id: w.data.instanceId, commit: C1 });
     expect(pv.data.intentHash).toMatch(/^[a-f0-9]{64}$/);

@@ -498,7 +498,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       all[instanceId] = {
         siteType: 'static',
         repoOwner: owner,
-        repoName: siteSlug(inst.name),
+        repoName: inst.domain || siteSlug(inst.name),
         port: null,
         domains: inst.domain ? [inst.domain] : [],
         env: [],
@@ -4361,7 +4361,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const used = new Set(Object.values(db.state.websites ?? {}).map((w) => w.port));
         let port = 20000;
         while (used.has(port)) port++;
-        (db.state.websites ??= {})[inst.id] = { siteType: input.siteType, repoOwner: siteSlug(contactName(db.state, input.contactId) || '') || 'cmx-websites', repoName: siteSlug(input.name), port: input.siteType === 'server' ? port : null, domains: [domain], env: [], secrets: [], version: 1, builds: [], deploys: [] };
+        (db.state.websites ??= {})[inst.id] = { siteType: input.siteType, repoOwner: 'cmx-websites', repoName: domain, port: input.siteType === 'server' ? port : null, domains: [domain], env: [], secrets: [], version: 1, builds: [], deploys: [] };
         audit('instance', inst.id, 'create', `Website angelegt (${SITE_TYPE_TEXT[input.siteType]}, simuliert)`);
         db.persist();
         return siteDto(inst.id)!;

@@ -9,7 +9,6 @@ import {
   COMMIT_RE,
   DEPLOY_TRIGGER_TEXT,
   normalizeDomain,
-  siteSlug,
   SITE_TYPE_TEXT,
   WEBSITE_APPLICATION,
   websiteCreateIssues,
@@ -246,8 +245,9 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       if (input.contactId && !contact) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'contactId', message: 'Kontakt nicht gefunden.' }]);
       // Alle Website-Repos in einer Organisation: nur dort läuft der Runner (Kunden-Repos in Forgejo bekommen keinen)
       const owner = WEBSITES_ORG;
-      const repo = [siteSlug(contact?.display_name ?? ''), siteSlug(input.name)].filter(Boolean).join('-').slice(0, 100);
-      if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2', [owner, repo])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: `Repo ${owner}/${repo} gibt es schon – anderen Namen wählen.` }]);
+      // Repo heisst wie die Domain (Reiny 20.12.2026), unabhängig von Kunde und Name
+      const repo = input.domain;
+      if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2', [owner, repo])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: `Repo ${owner}/${repo} gibt es schon.` }]);
       const data: InstanceInput = {
         name: input.name,
         status: 'unknown',

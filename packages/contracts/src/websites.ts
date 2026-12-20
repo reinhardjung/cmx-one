@@ -140,7 +140,7 @@ export const normalizeDomain = (d: string) => d.trim().toLowerCase().replace(/^h
 export function websiteCreateIssues(i: WebsiteCreateInput): { field: string; message: string }[] {
   const e: { field: string; message: string }[] = [];
   if (!i.name.trim() || i.name.length > 200) e.push({ field: 'name', message: 'Name angeben (höchstens 200 Zeichen).' });
-  else if (!siteSlug(i.name)) e.push({ field: 'name', message: 'Der Name braucht Buchstaben oder Ziffern (daraus entsteht der Repo-Name).' });
+  else if (!siteSlug(i.name)) e.push({ field: 'name', message: 'Der Name braucht Buchstaben oder Ziffern.' });
   if (!SITE_DOMAIN_RE.test(normalizeDomain(i.domain))) e.push({ field: 'domain', message: 'Vollständige Domain angeben, z. B. www.beispiel.ch.' });
   if (!['static', 'server'].includes(i.siteType)) e.push({ field: 'siteType', message: 'Art wählen.' });
   return e;
