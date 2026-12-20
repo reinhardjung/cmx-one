@@ -1,0 +1,430 @@
+{
+ "name": "Familie Muster",
+ "erstellt": "2026-12-18T14:32:10",
+ "erstellt_von": "cmx-netscan 3.0 · macOS",
+ "netz": {
+  "cidr": "192.168.10.0/24",
+  "router": "192.168.10.1"
+ },
+ "scanner": {
+  "rechner": "macbook-muster.local"
+ },
+ "aussen": {
+  "oeffentliche_ip": "203.0.113.7",
+  "ports": [
+   443,
+   5900
+  ],
+  "vulns": [
+   "CVE-2023-1234",
+   "CVE-2022-9999"
+  ],
+  "upnp_lesbar": true,
+  "upnp_weiterleitungen": [
+   {
+    "extern": "5900",
+    "ziel_ip": "192.168.10.20",
+    "ziel_port": 5900,
+    "protokoll": "TCP"
+   },
+   {
+    "extern": "51820",
+    "ziel_ip": "192.168.10.30",
+    "ziel_port": 51820,
+    "protokoll": "UDP"
+   },
+   {
+    "extern": "40000",
+    "ziel_ip": "192.168.10.77",
+    "ziel_port": 40000,
+    "protokoll": "UDP"
+   },
+   {
+    "extern": "40001",
+    "ziel_ip": "192.168.10.77",
+    "ziel_port": 40000,
+    "protokoll": "UDP"
+   }
+  ]
+ },
+ "geraete": [
+  {
+   "ip": "192.168.10.1",
+   "mac": "44:4E:6D:00:00:01",
+   "hersteller": "AVM GmbH",
+   "ist_router": true,
+   "namen": [
+    "fritz.box"
+   ],
+   "dienste": [
+    {
+     "port": 53,
+     "proto": "tcp",
+     "dienst": "domain"
+    },
+    {
+     "port": 80,
+     "proto": "tcp",
+     "dienst": "http"
+    },
+    {
+     "port": 445,
+     "proto": "tcp",
+     "dienst": "netbios-ssn",
+     "produkt": "Samba smbd",
+     "version": "3.X - 4.X"
+    },
+    {
+     "port": 1900,
+     "proto": "udp",
+     "dienst": "upnp",
+     "produkt": "AVM FRITZ!Box UPnP",
+     "version": "1.0",
+     "skripte": {
+      "upnp-info": "Server: FRITZ!Box\n  modelName: FRITZ!Box 7590\n"
+     }
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.20",
+   "mac": "A4:83:E7:11:22:33",
+   "hersteller": "Apple, Inc.",
+   "namen": [
+    "Mac mini Büro"
+   ],
+   "bonjour_dienste": [
+    "rfb",
+    "smb"
+   ],
+   "dienste": [
+    {
+     "port": 5900,
+     "proto": "tcp",
+     "dienst": "vnc"
+    },
+    {
+     "port": 445,
+     "proto": "tcp",
+     "dienst": "microsoft-ds"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.11",
+   "mac": "AC:DE:48:00:11:22",
+   "hersteller": "Apple, Inc.",
+   "ist_scanner": true,
+   "dienste": [
+    {
+     "port": 22,
+     "proto": "tcp",
+     "dienst": "ssh"
+    },
+    {
+     "port": 5900,
+     "proto": "tcp",
+     "dienst": "vnc"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.30",
+   "mac": "00:11:32:AA:BB:CC",
+   "hersteller": "Synology Incorporated",
+   "namen": [
+    "DiskStation"
+   ],
+   "system": "Linux 4.X",
+   "system_genauigkeit": 96,
+   "dienste": [
+    {
+     "port": 21,
+     "proto": "tcp",
+     "dienst": "ftp"
+    },
+    {
+     "port": 80,
+     "proto": "tcp",
+     "dienst": "http"
+    },
+    {
+     "port": 443,
+     "proto": "tcp",
+     "dienst": "https"
+    },
+    {
+     "port": 445,
+     "proto": "tcp",
+     "dienst": "microsoft-ds",
+     "produkt": "Samba smbd",
+     "version": "3.6.25"
+    },
+    {
+     "port": 5000,
+     "proto": "tcp",
+     "dienst": "upnp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.41",
+   "mac": "8C:85:80:12:34:56",
+   "hersteller": "Smart Innovation LLC",
+   "modell": "T8410",
+   "dienste": [
+    {
+     "port": 554,
+     "proto": "tcp",
+     "dienst": "rtsp"
+    },
+    {
+     "port": 9000,
+     "proto": "tcp",
+     "dienst": "cslistener"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.42",
+   "mac": "C0:56:E3:01:02:03",
+   "hersteller": "Hangzhou Hikvision Digital Technology",
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp",
+     "dienst": "http",
+     "skripte": {
+      "http-title": "Login"
+     }
+    },
+    {
+     "port": 554,
+     "proto": "tcp",
+     "dienst": "rtsp"
+    },
+    {
+     "port": 23,
+     "proto": "tcp",
+     "dienst": "telnet"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.50",
+   "mac": "48:A6:B8:01:02:03",
+   "hersteller": "Sonos, Inc.",
+   "modell": "Arc",
+   "namen": [
+    "Wohnzimmer"
+   ],
+   "dienste": [
+    {
+     "port": 1400,
+     "proto": "tcp"
+    },
+    {
+     "port": 1443,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.51",
+   "mac": "48:A6:B8:04:05:06",
+   "hersteller": "Sonos, Inc.",
+   "modell": "Era 100",
+   "namen": [
+    "Küche"
+   ],
+   "dienste": [
+    {
+     "port": 1400,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.60",
+   "mac": "F0:B3:EC:00:00:60",
+   "hersteller": "Apple, Inc.",
+   "modell": "AppleTV11,1",
+   "namen": [
+    "Apple TV Wohnzimmer"
+   ],
+   "bonjour_dienste": [
+    "airplay",
+    "hap"
+   ],
+   "dienste": [
+    {
+     "port": 7000,
+     "proto": "tcp"
+    },
+    {
+     "port": 62078,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.61",
+   "mac": "54:EF:44:00:00:61",
+   "hersteller": "Lumi United Technology Co., Ltd",
+   "modell": "DMWG03LM",
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.62",
+   "mac": "00:17:88:AA:00:62",
+   "hersteller": "Signify Netherlands B.V.",
+   "namen": [
+    "Hue Bridge"
+   ],
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp"
+    },
+    {
+     "port": 443,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.70",
+   "mac": "00:80:77:01:02:03",
+   "hersteller": "Brother Industries, LTD.",
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp",
+     "skripte": {
+      "http-title": "Brother HL-L2350DW series"
+     }
+    },
+    {
+     "port": 631,
+     "proto": "tcp"
+    },
+    {
+     "port": 9100,
+     "proto": "tcp"
+    },
+    {
+     "port": 161,
+     "proto": "udp",
+     "skripte": {
+      "snmp-sysdescr": "Brother NC-8300w, Firmware Ver.1.10"
+     }
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.71",
+   "mac": "9C:93:4E:00:00:71",
+   "hersteller": "Xerox Corporation",
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp",
+     "skripte": {
+      "http-title": "Xerox(R) B230 Printer"
+     }
+    },
+    {
+     "port": 9100,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.77",
+   "mac": "DE:AD:BE:EF:00:77",
+   "dienste": [
+    {
+     "port": 62078,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.78",
+   "mac": "DA:00:11:22:33:78",
+   "dienste": []
+  },
+  {
+   "ip": "192.168.10.90",
+   "mac": "D8:3A:DD:00:00:90",
+   "hersteller": "AzureWave Technology Inc.",
+   "dienste": [
+    {
+     "port": 80,
+     "proto": "tcp",
+     "skripte": {
+      "http-title": "Shelly Plus 1PM"
+     }
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.91",
+   "mac": "70:B3:D5:00:00:91",
+   "hersteller": "Unbekannt AG",
+   "dienste": [
+    {
+     "port": 3389,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.100",
+   "mac": "00:00:00:00:01:00",
+   "hersteller": "Apple, Inc.",
+   "namen": [
+    "iPad Anna"
+   ],
+   "dienste": [
+    {
+     "port": 445,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.101",
+   "mac": "00:00:00:00:01:01",
+   "hersteller": "Hon Hai Precision Ind. Co.,Ltd.",
+   "namen": [
+    "Laptop Ben"
+   ],
+   "dienste": [
+    {
+     "port": 445,
+     "proto": "tcp"
+    }
+   ]
+  },
+  {
+   "ip": "192.168.10.102",
+   "mac": "00:00:00:00:01:02",
+   "hersteller": "QNAP Systems, Inc.",
+   "namen": [
+    "NAS Backup"
+   ],
+   "dienste": [
+    {
+     "port": 445,
+     "proto": "tcp"
+    }
+   ]
+  }
+ ]
+}

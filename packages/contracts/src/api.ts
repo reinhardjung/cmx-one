@@ -1,3 +1,4 @@
+import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
@@ -150,6 +151,11 @@ export interface CmxApi {
      * (Belege, Projekte, Aufgaben, Server, Inventar, Beziehungen …) zeigen danach auf A, B liegt im Papierkorb.
      */
     merge(cmd: { keepId: Id; expectedVersion: number; removeId: Id; data: ContactInput; pendingLookups?: PendingLookup[] }): Promise<Contact>;
+    /**
+     * Netzwerkdokumentation aus cmx-netscan (20.12.2026): ZIP bzw. inventur.json hochladen → PDF in Dateien →
+     * „Netzwerkdokumentationen“, dem Kontakt zugeordnet. Nur mit dem echten Server.
+     */
+    netscan(contactId: Id, file: File): Promise<NetscanDocResult>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {
