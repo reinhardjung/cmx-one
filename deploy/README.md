@@ -214,8 +214,12 @@ In `deploy/.env` die Ursprünge und Zugänge eintragen, danach `deploy/cmx.sh up
   einen eigenen Benutzer mit Rolle „readonly“ anlegen und die zu überwachenden Systeme freigeben. CMX ordnet ein System
   einem Server über Hostname, IP-Adresse oder Namen zu (ohne Gross-/Kleinschreibung).
 - **Uptime Kuma** (Erreichbarkeit der Instanzen): `CMX_UPTIME_KUMA_URL`, `CMX_UPTIME_KUMA_API_KEY(_FILE)` – API-Schlüssel
-  unter Einstellungen → API-Schlüssel. CMX liest nur `/metrics` und ordnet Monitore über die Domain der überwachten
-  Adresse oder den Namen zu.
+  unter Einstellungen → API-Schlüssel. CMX liest `/metrics` und ordnet Monitore über die Domain der überwachten
+  Adresse oder den Namen zu. Seit 20.12.2026 legt CMX für jede Website auf einem Hosting-Server (Astro, WordPress)
+  beim Livegang selbst einen Monitor `https://<domain>/` in der Gruppe „Websites“ an (mit Alarm-Webhook „CMX One
+  Alarme“) und löscht ihn beim Entfernen; die Temp-Domain (Stage) wird nicht überwacht. Dafür spricht CMX Socket.IO
+  über `CMX_UPTIME_KUMA_URL` und braucht die abgeschaltete Kuma-Anmeldung (macht `services/setup.sh`, Schranke davor).
+  Ergebnis und Fehler stehen im Verlauf der Instanz.
 
 CMX fragt jede Minute ab, nur lesend, ohne Weiterleitungen, mit Zeitgrenze. CPU, RAM, Festplatte, Laufzeit und
 „zuletzt gemeldet“ erscheinen im Server-Editor, RAM und Festplatte zusätzlich in Liste und Dashboard; Fehler nur als

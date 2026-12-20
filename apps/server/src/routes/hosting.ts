@@ -42,6 +42,7 @@ import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { withTermix, type TermixConfig } from '../termix/client';
+import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
 import { syncServer } from './terminal';
 
@@ -361,7 +362,26 @@ interface InstanceRow {
   application: string;
 }
 
-async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>) {
+/**
+ * Uptime Kuma (Wunsch Reiny 20.12.2026): Live-Domain jeder Website automatisch überwachen, beim Entfernen wieder
+ * löschen. Stage bekommt keinen Monitor. Fehler halten den Auftrag nicht auf, sie stehen im Verlauf der Instanz.
+ */
+async function kumaSync(db: Db, actor: Actor, inst: InstanceRow, kumaUrl: string | null, op: 'ensure' | 'remove') {
+  if (!kumaUrl) return;
+  try {
+    if (op === 'ensure') {
+      const r = await kumaEnsureWebsite(kumaUrl, inst.domain);
+      if (r.created) await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: Monitor für https://${inst.domain}/ angelegt`);
+    } else {
+      const r = await kumaRemoveWebsite(kumaUrl, inst.domain);
+      if (r.removed) await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: Monitor für ${inst.domain} entfernt`);
+    }
+  } catch (e) {
+    await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: ${(e as Error).message}`.slice(0, 300)).catch(() => undefined);
+  }
+}
+
+async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null) {
   try {
     const started = await job(cfg, hostId, fingerprint, body);
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
@@ -376,16 +396,20 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
       await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${onStage ? body.stage : inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
       if (!onStage && typeof body.stage === 'string') await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${onStage ? `Temp-Domain ${String(body.stage)}` : inst.domain})`);
+      if (!onStage) await kumaSync(db, actor, inst, kumaUrl, 'ensure');
     }
     if (ok && body.action === 'promote') {
       await db.query("UPDATE instance SET status = 'active', url = $2, updated_at = now() WHERE id = $1", [inst.id, `https://${inst.domain}`]);
       await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
       await audit(db, actor, 'instance', inst.id, 'update', `Stage auf Live übernommen (${inst.domain}, ${String(res.result?.release ?? '').slice(0, 100)})`);
+      await kumaSync(db, actor, inst, kumaUrl, 'ensure');
     }
     if (ok && body.action === 'remove') {
       await db.query("UPDATE instance SET status = 'unknown', install_path = '', updated_at = now() WHERE id = $1", [inst.id]);
       await db.query('DELETE FROM instance_removal_request WHERE instance_id = $1', [inst.id]);
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz vom Server entfernt (Backup: ${String(res.result?.backup ?? '').slice(0, 300)})`);
+      await db.query('DELETE FROM instance_stage WHERE instance_id = $1', [inst.id]);
+      await kumaSync(db, actor, inst, kumaUrl, 'remove');
     }
     if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
   } catch (e) {
@@ -543,7 +567,9 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     if (type !== 'astro') return null;
     const cur = (await db.query('SELECT stage_domain FROM instance_stage WHERE instance_id = $1', [i.id])).rows[0];
     if (cur) return cur.stage_domain as string;
-    if ((await db.query("SELECT 1 FROM hosting_run WHERE instance_id = $1 AND kind = 'create' AND state = 'ok'", [i.id])).rowCount) return null;
+    // schon ohne Stage angelegt (und nicht wieder entfernt): bleibt ohne Stage
+    const last = (await db.query("SELECT kind FROM hosting_run WHERE instance_id = $1 AND kind IN ('create','remove') AND state = 'ok' ORDER BY started_at DESC LIMIT 1", [i.id])).rows[0];
+    if (last?.kind === 'create') return null;
     const serverDomain = hostingDomain(s.name) ?? (DOMAIN_RE.test(s.hostname) ? s.hostname : null);
     const stage = serverDomain ? stageDomainFor(i.domain, serverDomain) : null;
     if (!stage || stage === i.domain || !DOMAIN_RE.test(stage)) throw new ApiError('validation', 'Für die Temp-Domain braucht der Server einen Namen nach „Domain · Hosting“ (z. B. blumio.ch · Hosting).', [{ field: 'serverId', message: 'Server-Name ohne Domain.' }]);
@@ -561,7 +587,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const i = await instanceRow(req.params.id!);
     const t = await target(i);
     const runId = await startRun(db, actor, t.s.id, i.id, kind, i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type));
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, body(i, t.type), config.monitoring.uptimeKuma?.url ?? null);
     return instanceHosting(i.id);
   }
 
@@ -583,7 +609,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const stage = await stageFor(i, t.type, t.s);
     const names = aliases.length ? aliases : await websiteAliases(i);
     const runId = await startRun(db, actor, t.s.id, i.id, 'create', i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) });
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) }, config.monitoring.uptimeKuma?.url ?? null);
     return instanceHosting(i.id);
   });
 
