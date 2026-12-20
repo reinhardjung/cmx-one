@@ -5,7 +5,7 @@
  *
  * Quellen: Uptime Kuma (/metrics), Beszel (PocketBase-API), Wazuh (Indexer, Benutzer cmx-reader, nur lesen),
  * PatchMon (Stand von services/patchmon/alarms.py in monitor_patch_host), Kopia (Sicherungsaufträge in CMX),
- * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, ScreenTinker, …).
+ * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, …).
  */
 import { listMailboxes, loadMailProvision } from '../mail/provision';
 import { meetingJoinUrl } from '@cmx/contracts';
@@ -54,7 +54,6 @@ const LINK_KEY: Partial<Record<MonitorSourceKey, IntegrationServiceKey>> = {
   patchmon: 'patch',
   fleet: 'devices',
   frigate: 'video',
-  display: 'display',
   mail: 'mail',
   meet: 'meet',
   terminal: 'terminal',
@@ -65,7 +64,6 @@ const ROUTE: Partial<Record<MonitorSourceKey, string>> = {
   backup: 'backup?module=system',
   alarms: 'tickets?module=tickets',
   frigate: 'video?module=system',
-  display: 'displays?module=display',
   meet: 'meetings?module=meeting',
 };
 const SOURCE_ERROR_TEXT: Record<string, string> = {

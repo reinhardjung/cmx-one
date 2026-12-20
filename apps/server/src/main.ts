@@ -14,6 +14,7 @@ import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
 import { startTrashPurgeWorker } from './trash';
 import { startMonitoringWorker } from './monitoring/poller';
+import { startDisplayWatch } from './display/watch';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
@@ -85,7 +86,10 @@ async function main(): Promise<void> {
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
   // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)
   const stopMonitoring = config.env === 'test' ? () => undefined : startMonitoringWorker(db, config.monitoring, (m) => console.log(m));
+  // Bildschirme: offline → Meldung im Dashboard und System-Ticket (jede Minute)
+  const stopDisplay = config.env === 'test' ? () => undefined : startDisplayWatch(db, config, (m) => console.log(m));
   const stop = () => {
+    stopDisplay();
     stopCal();
     stopNews();
     stopReminders();

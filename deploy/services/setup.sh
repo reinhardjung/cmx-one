@@ -120,6 +120,7 @@ fi
 if has video; then
   set_env CMX_FRIGATE_HOST "video.$BASE"; set_env CMX_FRIGATE_URL http://frigate:5000; set_env CMX_FRIGATE_PUBLIC_URL "https://video.$BASE"
 fi
+# Display: display.<Domain> leitet auf die Anzeige-Seite von CMX One (Bildschirme laufen in CMX, ScreenTinker entfernt 20.12.2026)
 has display && set_env CMX_DISPLAY_HOST "display.$BASE"
 has git && set_env CMX_GIT_HOST "git.$BASE"
 if has mail; then
@@ -153,7 +154,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password display-oidc.env wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 
@@ -193,14 +194,6 @@ if has patchmon; then
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://patch.$BASE" --client-id cmx-patchmon --name PatchMon \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://patch.$BASE/api/v1/auth/oidc/callback" --no-backchannel --secret-file secrets/patchmon_oidc_secret
 fi
-if has display; then
-  # ScreenTinker: Anmeldung über Pocket ID (Knopf „Mit CMX One anmelden“), nur cmx_admin; Konto wird über die E-Mail verknüpft
-  printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://display.$BASE" --client-id cmx-display --name "ScreenTinker" \
-    --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://display.$BASE/api/auth/oidc/pocketid/callback" --launch "https://display.$BASE/app" \
-    --no-backchannel --secret-file secrets/display_oidc_secret
-  (umask 077; printf 'OIDC_PROVIDERS=pocketid\nOIDC_POCKETID_ISSUER=https://login.%s\nOIDC_POCKETID_CLIENT_ID=cmx-display\nOIDC_POCKETID_CLIENT_SECRET=%s\nOIDC_POCKETID_NAME=Mit CMX One anmelden\nOIDC_POCKETID_ASSUME_EMAIL_VERIFIED=true\n' \
-    "$BASE" "$(cat secrets/display_oidc_secret)" > secrets/display-oidc.env)
-fi
 if has newsletter; then
   # Listmonk: Verwaltung mit Anmeldung über Pocket ID (nur cmx_admin, Konto wird beim ersten Mal angelegt); Listmonk sendet kein PKCE
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://news.$BASE" --client-id cmx-newsletter --name "Newsletter (Listmonk)" \
@@ -216,7 +209,7 @@ fi
 ADMIN_EMAIL="$(curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
 [[ -n "$ADMIN_EMAIL" ]] || { echo "✗ Kein Pocket-ID-Administrator mit E-Mail gefunden"; exit 1; }
 set_env CMX_ADMIN_EMAIL "$ADMIN_EMAIL"
-# Pocket ID meldet email_verified=false, solange niemand die Adresse bestätigt hat; ScreenTinker lehnt die Anmeldung
+# Pocket ID meldet email_verified=false, solange niemand die Adresse bestätigt hat; manche Dienste lehnen die Anmeldung
 # dann ab. Die Administratoren (Gruppe cmx_admin) legt der Betreiber selbst an – ihre Adressen gelten als bestätigt.
 printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" \
   --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --admins-only --verify-admin-emails || echo "✗ Pocket ID: E-Mail der Administratoren nicht bestätigt"
@@ -332,35 +325,6 @@ if has wazuh && [[ " $DOWN " != *" wazuh "* ]]; then
   [[ "$(cat secrets/wazuh5/hosting_enrollment_token 2>/dev/null)" != "$tok_before" ]] && ./cmx.sh compose up -d --force-recreate app >/dev/null 2>&1
 fi
 
-# ------------------------------------------------------------------ ScreenTinker: erstes Konto sofort belegen, Token für CMX
-if has display && ! grep -q '^CMX_SCREENTINKER_TOKEN=st_' .env; then
-  [[ -s secrets/screentinker_admin_password ]] || (umask 077; rnd 24 > secrets/screentinker_admin_password)
-  SP="$(cat secrets/screentinker_admin_password)"; T=http://screentinker:3001/api
-  CMX_ST_DISABLE_REGISTRATION=false ./cmx.sh compose up -d screentinker >/dev/null 2>&1
-  wait_for screentinker "$WAIT" ic -fsS -o /dev/null http://screentinker:3001/ || true
-  J=$(ic -sS -X POST "$T/auth/register" -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$SP\",\"name\":\"CMX Administrator\"}" | js 'd.get("token","")')
-  [[ -n "$J" ]] || J=$(ic -sS -X POST "$T/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$SP\"}" | js 'd.get("token","")')
-  TK=$(ic -sS -X POST "$T/tokens" -H "Authorization: Bearer $J" -H 'Content-Type: application/json' -d '{"name":"cmx-one","scope":"write"}' | js 'd.get("token","")')
-  if [[ "$TK" == st_* ]]; then
-    set_env CMX_SCREENTINKER_URL http://screentinker:3001; set_env CMX_SCREENTINKER_TOKEN "$TK"; set_env CMX_SCREENTINKER_PUBLIC_URL "https://display.$BASE"
-    ok "ScreenTinker: Administrator $ADMIN_EMAIL, Token für CMX"
-  else echo "✗ ScreenTinker: Konto oder Token nicht angelegt"; fi
-fi
-# Registrierung immer geschlossen (auch nach einem früheren Lauf mit offener Registrierung)
-if has display; then ./cmx.sh compose up -d screentinker >/dev/null 2>&1; ok "ScreenTinker: Registrierung geschlossen"; fi
-# ScreenTinker übernimmt ein Konto mit Passwort nie per SSO (sso_error=account_exists_local). Das Administratorkonto
-# braucht kein Passwort (CMX arbeitet mit dem Token), daher Passwort entfernen: „Mit CMX One anmelden“ übernimmt es dann.
-if has display && [[ -s secrets/display_oidc_secret ]]; then
-  wait_for screentinker "$WAIT" ic -fsS -o /dev/null http://screentinker:3001/ || true
-  n=$(./cmx.sh compose exec -T -e E="$ADMIN_EMAIL" screentinker node -e '
-const path = require("path"); const { Database } = require("/app/server/db/sqlite-driver");
-const db = new Database(process.env.DB_PATH || path.join(process.env.DATA_DIR || "/data", "db", "remote_display.db"));
-const r = db.prepare("UPDATE users SET password_hash = NULL WHERE lower(email) = lower(?) AND auth_provider = ? AND password_hash IS NOT NULL").run(process.env.E, "local");
-console.log(r.changes);' </dev/null 2>/dev/null | tail -1 || true)
-  if [[ "$n" =~ ^[0-9]+$ ]]; then ok "ScreenTinker: Anmeldung über Pocket ID für $ADMIN_EMAIL"
-  else echo "✗ ScreenTinker: Konto nicht für Pocket ID freigegeben"; FAILED+=" display"; fi
-fi
-
 # ------------------------------------------------------------------ Termix (Terminal) und Ollama (KI), falls aktiv
 if [[ "${CMX_TERMIX:-0}" == "1" ]] && { [[ ! -s secrets/termix.json ]] || { [[ "${CMX_POCKETID:-0}" == "1" ]] && ! grep -q '^OIDC_CLIENT_SECRET=.' secrets/termix.env 2>/dev/null; }; }; then
   if ./cmx.sh termix-setup </dev/null; then ok "Termix eingerichtet (Anmeldung über Pocket ID)"
@@ -381,7 +345,7 @@ if has uptime; then
   add_t "Uptime Kuma" "${CMX_UPTIME_HOST:-}"; add_t "Beszel" "${CMX_BESZEL_HOST:-}"
   [[ "${CMX_TERMIX:-0}" == "1" ]] && add_t "Termix" "${CMX_TERMIX_HOST:-}"
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
-  add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"; add_t "ScreenTinker" "${CMX_DISPLAY_HOST:-}"
+  add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"
   wait_for uptime-kuma "$WAIT" ic -fsS -o /dev/null http://uptime-kuma:3001/ || FAILED+=" uptime"
   KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e G="$BASE" -e HOOK="${CMX_PUBLIC_ORIGIN}/api/v1/monitoring/uptime-kuma" -e HOOKKEY="$(tr -d '\n' < secrets/uptime-kuma_cmx_alarm_key)" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });

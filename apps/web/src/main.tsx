@@ -7,8 +7,20 @@ import { installEscClear } from '@cmx/core';
 // Escape leert Felder mit Vorschlagsliste (15.12.2026)
 installEscClear();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+// Anzeige-Seite der Bildschirme (Pi/TV, ohne Anmeldung): eigener, schlanker Teil statt der App
+if (/^\/display\/?$/.test(window.location.pathname)) {
+  void import('./display/DisplayApp').then(({ DisplayApp }) =>
+    root.render(
+      <StrictMode>
+        <DisplayApp />
+      </StrictMode>,
+    ),
+  );
+} else {
+  root.render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}

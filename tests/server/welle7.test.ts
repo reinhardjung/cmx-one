@@ -51,21 +51,3 @@ describe('G04 Video', () => {
   });
 });
 
-describe('G08 Display', () => {
-  it('offline → genau eine Benachrichtigung; Befehle protokolliert, offline abgewiesen; nur Administration', async () => {
-    const { api } = await setup();
-    const list = await api.displays.list();
-    expect(list.filter((d) => !d.online).map((d) => d.name)).toEqual(['Lager']);
-    await api.displays.list();
-    const notes = (await api.notifications.list()).filter((n) => n.title === 'Bildschirm offline: Lager');
-    expect(notes).toHaveLength(1);
-    const on = await api.displays.command('scr-sitzung', 'screen_on');
-    expect(on).toMatchObject({ delivery: 'simulated', screen: { screenOn: true } });
-    expect((await api.displays.list()).find((d) => d.id === 'scr-sitzung')!.screenOn).toBe(true);
-    await expect(api.displays.command('scr-lager', 'reload')).rejects.toMatchObject({ code: 'conflict' });
-    await expect(api.displays.command('scr-sitzung', 'reboot' as never)).rejects.toMatchObject({ code: 'validation' });
-    expect((await api.audit('display', 'scr-sitzung')).some((x) => x.summary.startsWith('Bildschirm ein: Sitzungszimmer'))).toBe(true);
-    const member = (await setup('member')).api;
-    await expect(member.displays.command('scr-sitzung', 'reload')).rejects.toMatchObject({ code: 'forbidden' });
-  });
-});

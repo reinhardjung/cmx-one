@@ -5,7 +5,7 @@
  */
 import type { Id, IsoDateTime } from './common';
 
-export const PLATFORM_SERVICE_KEYS = ['cmx-one', 'pocket-id', 'termix', 'ollama', 'rustdesk', 'backup', 'mirotalk', 'beszel', 'uptime-kuma', 'frigate', 'screentinker', 'listmonk'] as const;
+export const PLATFORM_SERVICE_KEYS = ['cmx-one', 'pocket-id', 'termix', 'ollama', 'rustdesk', 'backup', 'mirotalk', 'beszel', 'uptime-kuma', 'frigate', 'listmonk'] as const;
 export type PlatformServiceKey = (typeof PLATFORM_SERVICE_KEYS)[number];
 
 export type PlatformServiceState = 'not_configured' | 'reachable' | 'authorized' | 'incompatible' | 'degraded' | 'denied' | 'unknown' | 'stale' | 'disabled';

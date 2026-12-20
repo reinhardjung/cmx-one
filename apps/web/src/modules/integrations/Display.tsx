@@ -1,198 +1,295 @@
 /**
- * G08 Display (ScreenTinker): in CMX nur das Wichtigste – Playlists, Inhalte, Zeitpläne und Layouts in ScreenTinker.
- * Liste mit Kennzahlen, Detail mit Gerätedaten und „In ScreenTinker öffnen“; Befehle für die Administration:
- * Neu laden, Bildschirm ein/aus (kein Neustart/Herunterfahren). Offline-Geräte lösen eine Benachrichtigung aus.
- * Phase 6: ScreenTinker angebunden (CMX_SCREENTINKER_*); den Ein/Aus-Zustand meldet ScreenTinker nicht → „nicht gemeldet“.
+ * Display (Reiny 20.12.2026, ersetzt ScreenTinker): Bildschirme direkt in CMX. Ein Raspberry Pi oder TV-Browser öffnet
+ * die Anzeige-Seite und zeigt einen Code; „+“ meldet ihn mit Code, Name und Bildschirm an. Liste mit Status, Editor mit
+ * den Optionen des Bildschirms (Empfang: Begrüssung und WLAN, Tickets: Gruppen). „Neu laden“ lädt die Anzeige neu,
+ * Abmelden sperrt das Gerät (es zeigt danach wieder einen Code). Offline-Geräte meldet der Server (Dashboard + System-Ticket).
  */
-import { DISPLAY_COMMAND_TEXT, frigateLink, screenTinkerDevicePath, type DisplayCommand, type DisplayScreen } from '@cmx/contracts';
-import { Button, Dialog, ErrorState, ExternalLink, ForbiddenState, LoadingState, notify, PageHeader, SimulatedBadge, StatusChip, useFormat } from '@cmx/core';
-import { useState } from 'react';
-import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
-import { PAGE_TEXT } from '../../app/nav';
-import { DashboardSettingsButton } from '../../app/dashboard-config';
-import { KpiTiles } from '../shared/ModuleOverview';
+import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_SCREENS, displayScreenTitle, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type RecordMeta } from '@cmx/contracts';
+import {
+  Checkbox,
+  EditorHeader,
+  ErrorState,
+  ForbiddenState,
+  FormGrid,
+  IconButton,
+  LoadingState,
+  Monitor,
+  notify,
+  RefreshCw,
+  SectionCard,
+  SelectField,
+  StatusChip,
+  TextArea,
+  TextField,
+  Ticket,
+  useFormat,
+  Wifi,
+  type ColumnDef,
+} from '@cmx/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp, useCan, useLookups } from '../../app/context';
+import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
+import { href, leaveGuard, navigate, useRoute } from '../../app/router';
+import { EditorActions } from '../shared/EditorActions';
+import { localListService } from '../shared/localList';
+import { ResourceListPage } from '../shared/ResourceListPage';
+
+type Row = DisplayDevice & RecordMeta;
+const toRow = (d: DisplayDevice): Row => ({ ...d, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
+const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
+const SCREEN_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key, label: s.title }));
+/** Adresse, die der Pi im Vollbild öffnet */
+export const displayPageUrl = () => `${window.location.origin}/display`;
+
+function StateChip({ d }: { d: DisplayDevice }) {
+  if (!d.lastSeenAt) return <StatusChip tone="neutral">Noch nie gemeldet</StatusChip>;
+  return (
+    <StatusChip tone={d.online ? 'success' : 'danger'} dot>
+      {d.online ? 'Online' : 'Offline'}
+    </StatusChip>
+  );
+}
 
 export function DisplaysPage() {
+  const route = useRoute();
+  const [, id] = route.segments;
+  return id ? <DisplayEditor id={id} key={id} /> : <DisplaysList />;
+}
+
+function DisplaysList() {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const admin = can('settings.manage');
-  const t = PAGE_TEXT.displays!;
-  const cfg = useLoad(() => (admin ? api.displays.config() : Promise.resolve(null)), [api, admin]);
-  const list = useLoad(() => (admin ? api.displays.list() : Promise.resolve([] as DisplayScreen[])), [api, admin]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [busy, setBusy] = useState<DisplayCommand | null>(null);
-  const screens = list.value ?? [];
-  const current = screens.find((s) => s.id === open) ?? null;
-  const online = screens.filter((s) => s.online).length;
-  const run = async (s: DisplayScreen, c: DisplayCommand) => {
-    setBusy(c);
+  const { value, reload } = useLoad<DisplayDevice[]>(() => (admin ? api.displays.list() : Promise.resolve([])), [api, admin]);
+  const rows = useRef<Row[]>([]);
+  rows.current = (value ?? []).map(toRow);
+  const signature = rows.current.map((r) => `${r.id}:${r.version}:${r.online}`).join('|');
+  const service = useMemo(() => {
+    const text = (r: Row, k: string) => (k === 'screen' ? displayScreenTitle(r.screen) : k === 'state' ? (!r.lastSeenAt ? 'Noch nie gemeldet' : r.online ? 'Online' : 'Offline') : k === 'lastSeenAt' ? (r.lastSeenAt ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
+    return localListService<Row>({
+      rows: () => rows.current,
+      text,
+      search: (r) => `${r.name} ${displayScreenTitle(r.screen)}`,
+      remove: async (rid) => {
+        await api.displays.remove(rid);
+        reload();
+      },
+      what: 'Bildschirme',
+    });
+  }, [api, reload]);
+  if (!admin) return <ForbiddenState what="die Bildschirme (nur Administration)" />;
+  const columns: ColumnDef<Row>[] = [
+    { key: 'name', label: 'Name', width: 240, primary: true, render: (d) => <span className="truncate">{d.name}</span> },
+    { key: 'screen', label: 'Bildschirm', width: 220, render: (d) => displayScreenTitle(d.screen) },
+    { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
+    { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
+  ];
+  return (
+    <ResourceListPage<Row>
+      listKey="displays"
+      pageKey="displays"
+      perm="settings"
+      entity="display"
+      service={service}
+      columns={columns}
+      rowLabel={(d) => d.name}
+      onOpen={(d) => navigate(href(`displays/${d.id}`, 'display'))}
+      onNew={() => navigate(href('displays/new', 'display'))}
+      defaultSort={{ field: 'name', direction: 'asc' }}
+      reloadKey={signature}
+      noDuplicate
+      noArchive
+      permanentDelete
+      emptyTitle="Noch keine Bildschirme."
+      renderCard={(d) => (
+        <div className="flex items-start gap-3">
+          <span className="size-10 rounded-lg grid place-items-center bg-[var(--cmx-icon-tile)] text-[var(--accent)] shrink-0" aria-hidden>
+            <Monitor size={18} />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-semibold truncate">{d.name}</span>
+            <span className="block text-sm text-[var(--muted)] truncate">{displayScreenTitle(d.screen)}</span>
+          </span>
+        </div>
+      )}
+    />
+  );
+}
+
+type Draft = DisplayDeviceInput & { code: string };
+const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', options: DEFAULT_DISPLAY_OPTIONS };
+
+function DisplayEditor({ id }: { id: string }) {
+  const { api } = useApp();
+  const can = useCan();
+  const fmt = useFormat();
+  const admin = can('settings.manage');
+  const isNew = id === 'new';
+  const groups = useLookups('ticket.group');
+  const [rec, setRec] = useState<DisplayDevice | null>(null);
+  const [d, setD] = useState<Draft>(EMPTY);
+  const [base, setBase] = useState(JSON.stringify(EMPTY));
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isNew ? 'ready' : 'loading');
+  const [loadError, setLoadError] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+
+  const apply = (r: DisplayDevice) => {
+    const next: Draft = { code: '', name: r.name, screen: r.screen, options: r.options };
+    setRec(r);
+    setD(next);
+    setBase(JSON.stringify(next));
+  };
+  useEffect(() => {
+    if (isNew || !admin) return;
+    api.displays.get(id).then(
+      (r) => (apply(r), setStatus('ready')),
+      (e) => (setLoadError(errorMessage(e)), setStatus('error')),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, id]);
+  const dirty = status === 'ready' && JSON.stringify(d) !== base;
+  const saveRef = useRef<() => Promise<unknown>>(async () => null);
+  useUnsavedGuard(dirty, () => saveRef.current());
+  if (!admin) return <ForbiddenState what="die Bildschirme (nur Administration)" />;
+  if (status === 'loading') return <LoadingState rows={6} />;
+  if (status === 'error') return <ErrorState message={loadError} />;
+
+  const back = () => navigate(href('displays', 'display'));
+  const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
+  const setOpt = (p: Partial<Draft['options']>) => setD((x) => ({ ...x, options: { ...x.options, ...p } }));
+  const save = async (): Promise<DisplayDevice | null> => {
+    setSaving(true);
+    setErr(null);
     try {
-      const r = await api.displays.command(s.id, c);
-      notify.success(
-        `${DISPLAY_COMMAND_TEXT[c]}: ${s.name}`,
-        r.delivery === 'simulated' ? 'Simuliert – keine Verbindung zu ScreenTinker.' : r.delivery === 'queued' ? 'Wird zugestellt, sobald sich der Bildschirm wieder meldet.' : 'An den Bildschirm zugestellt.',
-      );
-      list.reload();
+      const input = { name: d.name, screen: d.screen, options: d.options };
+      const r = rec ? await api.displays.save(rec.id, input, rec.version) : await api.displays.claim({ ...input, code: d.code });
+      apply(r);
+      leaveGuard.markSaved();
+      notify.success(rec ? 'Gespeichert' : 'Bildschirm angemeldet', rec ? undefined : 'Er zeigt den gewählten Bildschirm in wenigen Sekunden.');
+      if (isNew) navigate(href(`displays/${r.id}`, 'display'), { replace: true });
+      return r;
     } catch (e) {
-      notify.error('Befehl nicht ausgeführt', errorMessage(e));
+      setErr(e);
+      notify.error(rec ? 'Nicht gespeichert' : 'Nicht angemeldet', errorMessage(e));
+      return null;
     } finally {
-      setBusy(null);
+      setSaving(false);
     }
   };
-  const link = (path: string) => frigateLink(cfg.value?.screenTinkerUrl ?? '', path);
-  const power = (v: boolean | null, long = false) => (v === null ? (long ? 'nicht gemeldet' : '—') : v ? (long ? 'eingeschaltet' : 'ein') : long ? 'ausgeschaltet' : 'aus');
-  const dash = (v: string) => v || '—';
+  saveRef.current = save;
+  const reloadScreen = async () => {
+    if (!rec) return;
+    try {
+      apply(await api.displays.reload(rec.id));
+      notify.success('Neu laden', 'Der Bildschirm lädt beim nächsten Abruf neu (spätestens nach 2 Minuten).');
+    } catch (e) {
+      notify.error('Nicht ausgeführt', errorMessage(e));
+    }
+  };
+  const toggleGroup = (gid: string, on: boolean) => setOpt({ ticketGroups: on ? [...d.options.ticketGroups, gid] : d.options.ticketGroups.filter((x) => x !== gid) });
+
   return (
-    <div data-testid="page-displays">
-      <PageHeader title={t.title} subtitle={t.subtitle} iconSlot={admin ? <DashboardSettingsButton rootId="display" /> : undefined} />
-      {!admin ? (
-        <ForbiddenState what="die Bildschirme (nur Administration)" />
-      ) : (
-        <>
-          {cfg.value?.simulated ? (
-            <p className="-mt-3 mb-4">
-              <SimulatedBadge>Testdaten · ScreenTinker nicht angebunden</SimulatedBadge>
-            </p>
-          ) : cfg.value?.configured ? (
-            <p className="-mt-3 mb-4 text-xs text-[var(--muted)]" data-testid="display-source">
-              Quelle: ScreenTinker{cfg.value.screenTinkerUrl ? '' : ' · keine Adresse für Verweise eingerichtet (CMX_SCREENTINKER_PUBLIC_URL)'}
-            </p>
-          ) : cfg.value && !cfg.value.configured ? (
-            <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]" data-testid="display-not-connected">
-              ScreenTinker ist nicht angebunden. Die Bildschirme erscheinen hier, sobald die Installation ScreenTinker einträgt (CMX_SCREENTINKER_URL).
-            </p>
+    <div className="pb-6" data-testid="display-editor">
+      <EditorHeader
+        title={isNew ? 'Bildschirm anmelden' : rec?.name || 'Bildschirm'}
+        subtitle={rec ? displayScreenTitle(rec.screen) : 'Code vom Bildschirm eingeben, Namen und Bildschirm wählen'}
+        onAdd={() => navigate(href('displays/new', 'display'), { force: true })}
+        addLabel="Bildschirm: neu anmelden"
+        dirty={dirty}
+        onBack={back}
+        onCancel={() => (dirty && rec ? (apply(rec), notify.info('Änderungen verworfen')) : back())}
+        onSave={() => void save()}
+        saving={saving}
+        extraActions={
+          <EditorActions
+            record={rec}
+            noun="Bildschirm"
+            readOnly={false}
+            canDelete
+            dirty={dirty}
+            actions={<IconButton icon={RefreshCw} label="Neu laden" onPress={() => void reloadScreen()} isDisabled={!rec || dirty} data-testid="display-reload" />}
+            onRemove={(rid) => api.displays.remove(rid)}
+            onDuplicated={() => undefined}
+            onDone={back}
+            permanent={{ label: 'Bildschirm abmelden', question: 'Bildschirm abmelden?', message: 'Das Gerät zeigt danach wieder einen Code und muss neu angemeldet werden.', done: 'Bildschirm abgemeldet' }}
+            testIdPrefix="display"
+          />
+        }
+      />
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Bildschirm" icon={Monitor}>
+            <FormGrid cols={2}>
+              {isNew ? (
+                <TextField
+                  label="Code vom Bildschirm"
+                  required
+                  value={d.code}
+                  onChange={(v) => set({ code: v.replace(/[^0-9 ]/g, '') })}
+                  error={fieldError(err, 'code')}
+                  maxLength={7}
+                  inputMode="numeric"
+                  autoFocus
+                  className="sm:col-span-2"
+                  data-testid="display-code"
+                />
+              ) : null}
+              <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
+              <SelectField<DisplayScreenKey> label="Bildschirm" required allowEmpty={false} value={d.screen} onChange={(v) => v && set({ screen: v })} options={SCREEN_OPTIONS} error={fieldError(err, 'screen')} data-testid="display-screen-select" />
+            </FormGrid>
+          </SectionCard>
+          {d.screen === 'empfang' ? (
+            <SectionCard title="Empfang" icon={Wifi}>
+              <FormGrid cols={2}>
+                <TextField label="Begrüssung" value={d.options.greeting} onChange={(v) => setOpt({ greeting: v })} maxLength={80} error={fieldError(err, 'options.greeting')} data-testid="display-greeting" />
+                <TextArea label="Zeile darunter" rows={2} value={d.options.line} onChange={(v) => setOpt({ line: v })} error={fieldError(err, 'options.line')} data-testid="display-line" />
+                <TextField label="Gäste-WLAN (Name)" value={d.options.wifiSsid} onChange={(v) => setOpt({ wifiSsid: v })} maxLength={32} hint="leer = kein WLAN-Code" error={fieldError(err, 'options.wifiSsid')} data-testid="display-wifi-ssid" />
+                <TextField label="WLAN-Passwort" value={d.options.wifiPassword} onChange={(v) => setOpt({ wifiPassword: v })} maxLength={63} error={fieldError(err, 'options.wifiPassword')} data-testid="display-wifi-password" />
+              </FormGrid>
+              <Checkbox className="mt-3" label="Passwort zusätzlich als Text anzeigen" checked={d.options.wifiShowPassword} onChange={(v) => setOpt({ wifiShowPassword: v })} data-testid="display-wifi-show" />
+            </SectionCard>
           ) : null}
-          {list.status === 'loading' ? (
-            <LoadingState rows={4} />
-          ) : list.status === 'error' ? (
-            <ErrorState message={list.error} onRetry={list.reload} />
-          ) : (
-            <>
-              <KpiTiles
-                scope="display"
-                label="Display"
-                items={[
-                  { key: 'total', label: 'Bildschirme', value: screens.length, hint: 'gesamt', testId: 'disp-total' },
-                  { key: 'online', label: 'Online', value: online, hint: 'melden sich regelmässig', testId: 'disp-online' },
-                  { key: 'offline', label: 'Offline', value: screens.length - online, hint: screens.length - online ? 'Benachrichtigung gesendet' : 'alle erreichbar', testId: 'disp-offline' },
-                ]}
-              />
-              <div className="cmx-card cmx-table-scroll">
-                <table className="w-full text-sm">
-                  <caption className="sr-only">Bildschirme</caption>
-                  <thead>
-                    <tr className="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
-                      {['Name', 'Standort', 'Gruppe', 'Status', 'Zuletzt gesehen', 'Playlist', 'Bildschirm'].map((h) => (
-                        <th key={h} className="p-3 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {screens.map((s) => (
-                      <tr key={s.id} className="border-b border-[var(--separator)] last:border-0 hover:bg-[var(--default)] cursor-pointer" onClick={() => setOpen(s.id)} data-testid="display-row">
-                        <td className="p-3 font-medium">
-                          <button type="button" className="hover:text-[var(--accent)] hover:underline" onClick={(e) => (e.stopPropagation(), setOpen(s.id))}>
-                            {s.name}
-                          </button>
-                        </td>
-                        <td className="p-3">{dash(s.location)}</td>
-                        <td className="p-3">{dash(s.group)}</td>
-                        <td className="p-3">
-                          <StatusChip tone={s.online ? 'success' : 'danger'} dot>
-                            {s.online ? 'Online' : 'Offline'}
-                          </StatusChip>
-                        </td>
-                        <td className="p-3 text-[var(--muted)] tabular-nums">{s.lastSeenAt ? fmt.dateTime(s.lastSeenAt) : 'nie'}</td>
-                        <td className="p-3">{dash(s.playlist)}</td>
-                        <td className="p-3" data-testid="display-power">
-                          {power(s.screenOn)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!screens.length ? <p className="p-4 text-sm text-[var(--muted)]">Keine Bildschirme vorhanden.</p> : null}
-                <p className="p-3 text-xs text-[var(--muted)] border-t border-[var(--border)]">Playlists, Inhalte, Zeitpläne und Layouts pflegst Du in ScreenTinker.</p>
+          {d.screen === 'tickets' ? (
+            <SectionCard title="Tickets" icon={Ticket}>
+              <div className="flex flex-wrap gap-x-6 gap-y-2" data-testid="display-ticket-groups">
+                {groups.map((g) => (
+                  <Checkbox key={g.id} label={g.label} checked={d.options.ticketGroups.includes(g.id)} onChange={(v) => toggleGroup(g.id, v)} />
+                ))}
               </div>
-            </>
-          )}
-          <Dialog
-            open={!!current}
-            onClose={() => setOpen(null)}
-            title={current?.name ?? ''}
-            size="md"
-            testId="display-detail"
-            footer={
-              <>
-                <Button onPress={() => setOpen(null)}>Schliessen</Button>
-                {current && link(screenTinkerDevicePath(current.id)) ? (
-                  <a className="inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)]" href={link(screenTinkerDevicePath(current.id))} target="_blank" rel="noopener noreferrer">
-                    In ScreenTinker öffnen <ExternalLink size={14} aria-hidden />
-                  </a>
-                ) : (
-                  <Button isDisabled data-testid="display-open">
-                    In ScreenTinker öffnen (keine Adresse)
-                  </Button>
-                )}
-              </>
-            }
-          >
-            {current ? (
-              <div className="space-y-4">
-                <StatusChip tone={current.online ? 'success' : 'danger'} dot>
-                  {current.online ? 'Online' : 'Offline'}
-                </StatusChip>
-                <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-                  {(
-                    [
-                      ['Standort', dash(current.location)],
-                      ['Gruppe', dash(current.group)],
-                      ['Playlist', dash(current.playlist)],
-                      ['Bildschirm', power(current.screenOn, true)],
-                      ['Plattform', dash(current.platform)],
-                      ['IP-Adresse', dash(current.ipAddress)],
-                      ['Auflösung', dash(current.resolution)],
-                      ['Speicher belegt', current.storageUsedPercent != null ? `${current.storageUsedPercent} %` : '—'],
-                      ['Temperatur', current.temperatureC != null ? `${current.temperatureC} °C` : '—'],
-                      ['App-Version', dash(current.appVersion)],
-                      ['Zuletzt gesehen', current.lastSeenAt ? fmt.dateTime(current.lastSeenAt) : 'nie'],
-                    ] as const
-                  ).map(([k, v]) => (
-                    <div key={k}>
-                      <dt className="text-xs text-[var(--muted)]">{k}</dt>
-                      <dd className="font-medium" data-testid={`display-${k}`}>
-                        {v}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-                  <Button onPress={() => void run(current, 'reload')} isPending={busy === 'reload'} isDisabled={!current.online || !!busy} data-testid="display-cmd-reload">
-                    {DISPLAY_COMMAND_TEXT.reload}
-                  </Button>
-                  {current.screenOn === null ? (
-                    // Zustand nicht gemeldet: beide Befehle anbieten statt zu raten
-                    (['screen_on', 'screen_off'] as const).map((c) => (
-                      <Button key={c} onPress={() => void run(current, c)} isPending={busy === c} isDisabled={!current.online || !!busy} data-testid={`display-cmd-${c === 'screen_on' ? 'on' : 'off'}`}>
-                        {DISPLAY_COMMAND_TEXT[c]}
-                      </Button>
-                    ))
-                  ) : (
-                    <Button onPress={() => void run(current, current.screenOn ? 'screen_off' : 'screen_on')} isPending={busy === 'screen_on' || busy === 'screen_off'} isDisabled={!current.online || !!busy} data-testid="display-cmd-power">
-                      {current.screenOn ? DISPLAY_COMMAND_TEXT.screen_off : DISPLAY_COMMAND_TEXT.screen_on}
-                    </Button>
-                  )}
-                  {!current.online ? <p className="text-xs text-[var(--muted)] self-center">Offline – Befehle können nicht zugestellt werden.</p> : null}
+              <p className="mt-2 text-xs text-[var(--muted)]">Ohne Auswahl zeigt der Bildschirm die Tickets aller Gruppen.</p>
+            </SectionCard>
+          ) : null}
+        </div>
+        <div className="space-y-4">
+          <SectionCard title="Status" icon={Monitor}>
+            {rec ? (
+              <dl className="space-y-2 text-sm">
+                <div>
+                  <StateChip d={rec} />
                 </div>
-              </div>
-            ) : null}
-          </Dialog>
-        </>
-      )}
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Zuletzt gemeldet</dt>
+                  <dd>{rec.lastSeenAt ? fmt.dateTime(rec.lastSeenAt) : '–'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Browser</dt>
+                  <dd className="break-words">{rec.userAgent || '–'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[var(--muted)]">Angemeldet</dt>
+                  <dd>{fmt.dateTime(rec.createdAt)}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="text-sm text-[var(--muted)]">
+                Am Gerät im Vollbild <span className="font-medium text-[var(--foreground)]">{displayPageUrl()}</span> öffnen. Es zeigt einen 6-stelligen Code, den du hier eingibst.
+              </p>
+            )}
+          </SectionCard>
+        </div>
+      </div>
     </div>
   );
 }

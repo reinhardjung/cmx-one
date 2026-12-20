@@ -77,15 +77,6 @@ services:
     labels: { dev.orbstack.domains: frigate.cmx.local, dev.orbstack.http-port: "5000" }
     networks: [internal]
 
-  screentinker:
-    image: ${CMX_DISPLAY_IMAGE:-ghcr.io/screentinker/screentinker:3.3.2}
-    restart: unless-stopped
-    environment:
-      SELF_HOSTED: "true"
-    volumes: [lab_screentinker:/app/data]
-    labels: { dev.orbstack.domains: display.cmx.local, dev.orbstack.http-port: "3001" }
-    networks: [internal]
-
   s3:
     # S3-Ersatz für Kopia (SeaweedFS; MinIO-Abbilder gibt es nicht mehr öffentlich)
     image: chrislusf/seaweedfs:latest
@@ -102,5 +93,4 @@ volumes:
   lab_beszel:
   lab_stalwart:
   lab_frigate:
-  lab_screentinker:
   lab_s3:

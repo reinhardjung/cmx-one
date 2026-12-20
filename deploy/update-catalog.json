@@ -14,7 +14,6 @@
     { "key": "meet", "label": "MiroTalk (Meetings)", "images": [{ "service": "mirotalk", "env": "CMX_MEET_IMAGE" }], "data": [], "superseded": ["mirotalk/sfu@sha256:59e7c46ed397a7001490ed94193fc1078db46eb88ef022c6ba4a5ac223503bdb"] },
     { "key": "whisper", "label": "Whisper (Meeting-Transkript)", "images": [{ "service": "whisper", "env": "CMX_WHISPER_IMAGE" }], "data": [] },
     { "key": "rustdesk", "label": "RustDesk (Fernwartung)", "images": [{ "service": "rustdesk-hbbs", "env": "CMX_RUSTDESK_IMAGE" }, { "service": "rustdesk-hbbr", "env": "CMX_RUSTDESK_IMAGE" }], "data": ["rustdesk-hbbs", "rustdesk-hbbr"] },
-    { "key": "display", "label": "ScreenTinker (Display)", "images": [{ "service": "screentinker", "env": "CMX_DISPLAY_IMAGE" }], "data": ["screentinker"] },
     { "key": "frigate", "label": "Frigate (Video)", "images": [{ "service": "frigate", "env": "CMX_FRIGATE_IMAGE" }], "data": ["frigate"], "skip": ["frigate_media"] },
     { "key": "forgejo", "label": "Forgejo (Websites)", "images": [{ "service": "forgejo", "env": "CMX_FORGEJO_IMAGE" }], "data": ["forgejo"] },
     { "key": "runner", "label": "Forgejo Runner", "images": [{ "service": "gitrunner", "env": "CMX_FORGEJO_RUNNER_IMAGE" }], "data": ["gitrunner"] },

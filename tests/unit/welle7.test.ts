@@ -1,4 +1,4 @@
-import { formatUptime, frigateLink, isBackupEntryName, simulatedCameras, simulatedDisplays, simulatedReachability, simulatedServerMonitoring, simulatedVideoEvents, stableRandom } from '@cmx/contracts';
+import { formatUptime, frigateLink, isBackupEntryName, simulatedCameras, simulatedReachability, simulatedServerMonitoring, simulatedVideoEvents, stableRandom } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
 describe('Welle 7: simulierte Adapter (gleiche Werte in Mock, Server und Tests)', () => {
@@ -21,13 +21,12 @@ describe('Welle 7: simulierte Adapter (gleiche Werte in Mock, Server und Tests)'
     expect(formatUptime(3 * 3600 + 120)).toBe('3 h 2 min');
     expect(formatUptime(12 * 86_400 + 3 * 3600)).toBe('12 Tage 3 h');
   });
-  it('Video- und Display-Testdaten', () => {
+  it('Video-Testdaten', () => {
     const now = new Date('2026-11-26T09:00:00Z');
     expect(simulatedVideoEvents(now)).toHaveLength(8);
     const cams = simulatedCameras(now);
     expect(cams.find((c) => c.id === 'lager')).toMatchObject({ detect: false, lastDetectionAt: null });
     expect(cams.find((c) => c.id === 'eingang')?.lastDetectionLabel).toBe('Person');
-    expect(simulatedDisplays(now).filter((d) => !d.online).map((d) => d.id)).toEqual(['scr-lager']);
     expect(frigateLink('', 'cameras/x')).toBe('');
     expect(frigateLink('https://nvr.example.ch/', '/cameras/x')).toBe('https://nvr.example.ch/cameras/x');
   });

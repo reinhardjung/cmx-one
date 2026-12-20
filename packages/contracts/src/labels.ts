@@ -61,7 +61,6 @@ export const INTEGRATION_SERVICES = [
   { key: 'terminal', label: 'Terminal', integration: 'Termix' },
   { key: 'meet', label: 'Videokonferenz', integration: 'MiroTalk' },
   { key: 'video', label: 'Videoüberwachung', integration: 'Frigate' },
-  { key: 'display', label: 'Digital Signage', integration: 'ScreenTinker' },
   { key: 'mail', label: 'Mailserver-Verwaltung', integration: 'Stalwart' },
   { key: 'webmail', label: 'Webmail', integration: 'Bulwark' },
   // Newsletter (16.12.2026): Symbol neben der Stalwart-Verwaltung

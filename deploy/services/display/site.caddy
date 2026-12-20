@@ -1,28 +1,6 @@
-# ScreenTinker ohne Schranke (Bildschirme und eigene Anmeldung von ScreenTinker).
+# Display: kurze Adresse für Bildschirme (Raspberry Pi, TV-Browser) → Anzeige-Seite von CMX One.
+# Die Anzeige selbst läuft unter <CMX_PUBLIC_ORIGIN>/display (gleiche Herkunft wie CMX, Anmeldung mit Code).
 {$CMX_DISPLAY_HOST} {
-	encode zstd gzip
 	header -Server
-	# Registrierung von aussen gesperrt (zusätzlich zu DISABLE_REGISTRATION); CMX legt das Konto intern an
-	@register path /api/auth/register* /register*
-	respond @register "Registrierung geschlossen" 403
-	# keine Werbe-Startseite: direkt in die Verwaltung (zusätzlich zu DISABLE_HOMEPAGE)
-	redir / /app 302
-	# Automatische Anmeldung (16.12.2026, wie PatchMon): die Anmeldeseite #/login leitet direkt zu Pocket ID
-	# (/api/auth/oidc/pocketid/start). Keine Weiterleitung, wenn die Seite ein Ergebnis trägt (#/login?…: Sitzung
-	# oder sso_error), mit ?local=1 (lokales Formular) oder innert 30 s nach dem letzten Versuch (keine Schleife).
-	# CSP von ScreenTinker erlaubt nur Skripte vom eigenen Host: das Skript kommt als Datei von hier
-	handle /cmx-sso.js {
-		header Content-Type "text/javascript; charset=utf-8"
-		header Cache-Control "no-store"
-		respond `(function(){var k="cmxSso",go=function(){if(location.hash!=="#/login"&&location.hash!=="#/login/"||/[?&]local=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("/api/auth/oidc/pocketid/start")};addEventListener("hashchange",go);["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});go()})()`
-	}
-	route {
-		@page not path /api/* /socket.io/* /player/* /cmx-sso.js *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
-		replace @page {
-			"</head>" `<script src="/cmx-sso.js"></script></head>`
-		}
-		reverse_proxy screentinker:3001 {
-			header_up Accept-Encoding identity
-		}
-	}
+	redir {$CMX_DISPLAY_TARGET} 302
 }

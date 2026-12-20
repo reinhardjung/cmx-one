@@ -117,6 +117,33 @@ meet_dirs() {
   mkdir -p meet-rec
   if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then chown 1000:1000 meet-rec; chmod 700 meet-rec; fi
 }
+# ScreenTinker entfernen (Entscheid Reiny 20.12.2026: Bildschirme laufen direkt in CMX unter /display). Ohne Sicherung:
+# Container, Datenvolume, Pocket-ID-Client cmx-display, Geheimnisse und .env-Einträge. Läuft bei up/update und tut
+# nichts mehr, sobald alles weg ist.
+retire_screentinker() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local ids vols
+  ids="$(docker ps -aq --filter label=com.docker.compose.service=screentinker 2>/dev/null || true)"
+  [[ -n "$ids" ]] && { docker rm -f $ids >/dev/null 2>&1 && echo "ScreenTinker-Container entfernt."; }
+  vols="$(docker volume ls -q --filter label=com.docker.compose.volume=screentinker_data 2>/dev/null || true)"
+  [[ -n "$vols" ]] && { docker volume rm $vols >/dev/null 2>&1 && echo "ScreenTinker-Daten gelöscht."; }
+  if [[ -s secrets/display_oidc_secret && "${CMX_POCKETID:-0}" == "1" ]]; then
+    local pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code
+    key="$(openssl rand -hex 32)"
+    if CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null 2>&1; then
+      printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "${CMX_PUBLIC_ORIGIN:-https://invalid}" \
+        --client-id cmx-display --delete || echo "WARNUNG: Pocket-ID-Client cmx-display nicht gelöscht." >&2
+    fi
+    CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+    code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+    [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+  fi
+  rm -f secrets/screentinker_admin_password secrets/display_oidc_secret secrets/display-oidc.env
+  if [[ -f .env ]] && grep -qE '^(CMX_SCREENTINKER_[A-Z_]+|CMX_DISPLAY_IMAGE|CMX_ST_[A-Z_]+)=' .env; then
+    sed -i -E '/^(CMX_SCREENTINKER_[A-Z_]+|CMX_DISPLAY_IMAGE|CMX_ST_[A-Z_]+)=/d' .env
+    echo "ScreenTinker-Einträge aus deploy/.env entfernt."
+  fi
+}
 hostsec_service() {
   release_mode || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
@@ -327,6 +354,7 @@ case "${1:-}" in
       update_service
       hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
+      retire_screentinker || true
     else
       CMX_TAG="$(version)" compose up -d --build
     fi
@@ -472,6 +500,7 @@ case "${1:-}" in
       update_service
       hostsec_service
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
+      retire_screentinker || true
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
@@ -597,7 +626,6 @@ for n,s in json.load(sys.stdin)["services"].items():
         if grep -q '^OIDC_CLIENT_SECRET=.' secrets/termix.env 2>/dev/null; then pass "Termix: Anmeldung über Pocket ID"; else fail "Termix: Anmeldung über Pocket ID fehlt"; hint "cd $PWD && sudo ./cmx.sh termix-setup"; fi
       fi
     fi
-    [[ " ${CMX_SERVICES:-} " == *" display "* ]] && chk "ScreenTinker: Anmeldung über Pocket ID" display-oidc.env "cd $PWD && sudo services/setup.sh"
     [[ " ${CMX_SERVICES:-} " == *" gate "* ]] && chk "Schranke (Pocket ID für Uptime, Beszel, Wazuh, Frigate, Stalwart)" gate.env "cd $PWD && sudo services/setup.sh"
     [[ " ${CMX_SERVICES:-} " == *" git "* ]] && { chk "Forgejo (Websites/Repos)" forgejo_token "cd $PWD && sudo services/setup.sh"; chk "Forgejo-Auslieferung" forgejo_deploy_token "cd $PWD && sudo services/git/setup.sh"; }
     [[ " ${CMX_SERVICES:-} " == *" uptime "* ]] && chk "Uptime Kuma" kuma_api_key "cd $PWD && sudo services/setup.sh"

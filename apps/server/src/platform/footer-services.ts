@@ -59,8 +59,6 @@ function configuredOf(key: IntegrationServiceKey, c: Partial<ServerConfig>): boo
       return !!c.meetUrl;
     case 'video':
       return !!c.frigate;
-    case 'display':
-      return !!c.screenTinker;
     case 'mail':
       return !!c.mailProvisionFile;
     case 'newsletter':
