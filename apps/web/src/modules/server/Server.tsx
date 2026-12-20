@@ -267,9 +267,9 @@ export function ServerEditor({ id }: { id: string }) {
           </SectionCard>
           <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />
           {ed.record ? <LinkedCredentialsCard serverId={ed.record.id} mod={mod} /> : null}
-          {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
+          {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} hostname={ed.record.hostname} ipAddress={ed.record.ipAddress} sshPort={ed.record.sshPort} /> : null}
           {/* Hosting und Aktionen in der rechten Spalte (Entscheid 17.12.2026) */}
-          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} ipAddress={ed.record.ipAddress} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
+          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} hostname={ed.record.hostname} ipAddress={ed.record.ipAddress} sshPort={ed.record.sshPort} sshUser={ed.record.sshUser} dirty={ed.dirty} /> : null}
           <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
             <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: Terminal-Symbol oben.</p>
             <div className="flex flex-wrap gap-2">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SSH_USER_RE, snippetExecutable, sshAddress } from '@cmx/contracts';
+import { hostKeyCheckCommands, SSH_USER_RE, snippetExecutable, sshAddress } from '@cmx/contracts';
 // @ts-expect-error – Plugin-Modul ohne Typen (deploy/termix-plugin)
 import { command } from '../../deploy/termix-plugin/backend.mjs';
 
@@ -19,6 +19,15 @@ describe('7.1 Terminal-Regeln', () => {
     expect(SSH_USER_RE.test('a b')).toBe(false);
     expect(sshAddress({ hostname: ' web1.example.ch ', ipAddress: '10.0.0.1' })).toBe('web1.example.ch');
     expect(sshAddress({ hostname: '', ipAddress: '10.0.0.1' })).toBe('10.0.0.1');
+  });
+  it('Host-Schlüssel am eigenen Computer prüfen: ED25519, Port nur wenn nicht 22, nur saubere Adressen (Regel 94)', () => {
+    expect(hostKeyCheckCommands({ hostname: '', ipAddress: '185.215.165.204', sshPort: 22 })).toEqual({
+      unix: 'ssh-keyscan -t ed25519 185.215.165.204 2>/dev/null | ssh-keygen -lf -',
+      windows: 'cmd /c "ssh-keyscan -t ed25519 185.215.165.204 2>nul | ssh-keygen -lf -"',
+    });
+    expect(hostKeyCheckCommands({ hostname: 'web1.example.ch', ipAddress: '10.0.0.1', sshPort: 2222 })?.unix).toBe('ssh-keyscan -t ed25519 -p 2222 web1.example.ch 2>/dev/null | ssh-keygen -lf -');
+    expect(hostKeyCheckCommands({ hostname: 'a;rm -rf ~', ipAddress: '10.0.0.1' })).toBeNull();
+    expect(hostKeyCheckCommands({ hostname: '', ipAddress: '' })).toBeNull();
   });
   it('Befehlszeile für das Terminal: nur Base64 in einfachen Anführungszeichen, lange Inhalte in Zeilen', () => {
     const line = command("rm -rf '$HOME'; echo `id` $(whoami)") as string;

@@ -62,3 +62,20 @@ export const snippetExecutable = (content: string) => content.trim().length > 0 
 
 /** Adresse für SSH: Hostname, sonst IP */
 export const sshAddress = (s: { hostname: string; ipAddress: string }) => (s.hostname || s.ipAddress).trim();
+
+/**
+ * Fingerabdruck des Host-Schlüssels auf dem eigenen Computer prüfen (Regel 94): Termix bevorzugt ssh-ed25519,
+ * daher passt der ED25519-Schlüssel zum Fingerabdruck im Dialog „Host-Schlüssel bestätigen“. Windows 10/11 bringt
+ * OpenSSH mit; über cmd /c läuft dieselbe Pipe in PowerShell und in der Eingabeaufforderung (ohne Umkodierung).
+ */
+export const hostKeyCheckCommands = (s: { hostname: string; ipAddress: string; sshPort?: number | null }): { unix: string; windows: string } | null => {
+  const address = sshAddress(s);
+  // nur Hostnamen/IPs, damit der kopierte Befehl nichts anderes ausführt
+  if (!/^[A-Za-z0-9][A-Za-z0-9.:-]*$/.test(address)) return null;
+  const port = s.sshPort && Number.isInteger(s.sshPort) && s.sshPort !== 22 ? `-p ${s.sshPort} ` : '';
+  const target = `${port}${address}`;
+  return {
+    unix: `ssh-keyscan -t ed25519 ${target} 2>/dev/null | ssh-keygen -lf -`,
+    windows: `cmd /c "ssh-keyscan -t ed25519 ${target} 2>nul | ssh-keygen -lf -"`,
+  };
+};

@@ -8,6 +8,7 @@ import { Spinner } from '@heroui/react';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { HostKeyCheck } from './CmxAccess';
 
 const STEP_TEXT: Record<string, string> = {
   connect: 'Erstverbindung',
@@ -121,7 +122,7 @@ const STATE_CHIP: Record<ServerHosting['state'], { tone: 'success' | 'warning' |
   failed: { tone: 'danger', text: 'Fehlgeschlagen' },
 };
 
-export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }: { serverId: string; name: string; ipAddress: string; sshUser: string; dirty: boolean }) {
+export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort, sshUser, dirty }: { serverId: string; name: string; hostname: string; ipAddress: string; sshPort: number; sshUser: string; dirty: boolean }) {
   const { api, session } = useApp();
   const can = useCan();
   const admin = session.user.role === 'admin' && can('servers.write');
@@ -270,7 +271,7 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
           <code className="block break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="hosting-fingerprint">
             {confirm}
           </code>
-          <p className="text-xs text-[var(--muted)]">Auf dem Server (z. B. Konsole des Providers) prüfen mit: for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</p>
+          <HostKeyCheck hostname={hostname} ipAddress={ipAddress} sshPort={sshPort} testId="hosting-check" />
         </div>
       </Dialog>
     </SectionCard>

@@ -31,6 +31,8 @@ test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt b
   await dlg.getByTestId('hosting-prepare-run').click();
   const confirm = page.getByTestId('hosting-confirm');
   await expect(confirm.getByTestId('hosting-fingerprint')).toContainText('SHA256:');
+  await expect(confirm.getByTestId('hosting-check-unix')).toContainText(/^ssh-keyscan -t ed25519 .+ 2>\/dev\/null \| ssh-keygen -lf -$/);
+  await expect(confirm.getByTestId('hosting-check-windows')).toContainText('2>nul | ssh-keygen -lf -"');
   await confirm.getByTestId('hosting-confirm-run').click();
   await expect(page.getByText('Vorbereitung gestartet').last()).toBeVisible();
   // Live: ein Schritt läuft (Spinner), danach alle grün

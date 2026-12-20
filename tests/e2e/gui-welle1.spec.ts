@@ -2442,6 +2442,10 @@ test('7.3 CMX-Zugang: Host-Schlüssel bestätigen', async ({ page }) => {
   await card.getByTestId('cmx-access-verify').click();
   const confirm = page.getByTestId('cmx-access-confirm');
   await expect(confirm.getByTestId('cmx-access-fingerprint')).toContainText('SHA256:');
+  // Regel 94: Prüfbefehl für den eigenen Computer mit Adresse des Servers, je mit Kopieren
+  await expect(confirm.getByTestId('cmx-access-check-unix')).toContainText(/^ssh-keyscan -t ed25519 .+ 2>\/dev\/null \| ssh-keygen -lf -$/);
+  await expect(confirm.getByTestId('cmx-access-check-windows')).toContainText('cmd /c "ssh-keyscan -t ed25519 ');
+  await expect(confirm.getByTestId('cmx-access-check').getByRole('button', { name: 'Befehl kopieren' }).last()).toBeVisible();
   await confirm.getByTestId('cmx-access-confirm-run').click();
   await expect(page.getByText('CMX-Zugang geprüft').last()).toBeVisible();
   await expect(card).toContainText('Host-Schlüssel SHA256:');

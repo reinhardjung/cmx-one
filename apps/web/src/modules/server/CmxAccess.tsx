@@ -1,13 +1,47 @@
 /**
  * 7.3 CMX-Zugang je Server: öffentlicher CMX-Schlüssel und bestätigter Host-Schlüssel (Grundlage für Serveraufträge).
  */
-import type { ServerAccess } from '@cmx/contracts';
+import { hostKeyCheckCommands, type ServerAccess } from '@cmx/contracts';
 import { Button, Copy, Dialog, IconButton, KeyRound, notify, SectionCard, StatusChip, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 
-export function CmxAccessCard({ serverId, dirty }: { serverId: string; dirty: boolean }) {
+/** Regel 94: Befehl zum Prüfen des Fingerabdrucks auf dem eigenen Computer, je mit Kopieren (wie „Befehl kopieren“ oben) */
+export function HostKeyCheck({ hostname, ipAddress, sshPort, testId }: { hostname: string; ipAddress: string; sshPort: number; testId: string }) {
+  const cmds = hostKeyCheckCommands({ hostname, ipAddress, sshPort });
+  const old = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done';
+  const line = (label: string, cmd: string, id: string) => (
+    <div className="space-y-1">
+      <p className="text-xs text-[var(--muted)]">{label}</p>
+      <div className="flex items-start gap-1">
+        <code className="block flex-1 break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid={`${testId}-${id}`}>
+          {cmd}
+        </code>
+        <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(cmd)} />
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      {cmds ? (
+        <>
+          <p className="text-xs text-[var(--muted)]">
+            Prüfen auf dem eigenen Computer: Befehl kopieren, im Terminal ausführen und den SHA256-Wert der Ausgabe mit dem Fingerabdruck oben vergleichen. Nur wenn beide gleich sind, „Fingerabdruck stimmt“ wählen.
+          </p>
+          {line('Mac und Linux (Terminal)', cmds.unix, 'unix')}
+          {line('Windows 10/11 (PowerShell oder Eingabeaufforderung)', cmds.windows, 'windows')}
+        </>
+      ) : null}
+      <p className="text-xs text-[var(--muted)]">
+        {cmds ? 'Oder direkt auf dem Server (z. B. Konsole des Providers): ' : 'Auf dem Server (z. B. Konsole des Providers) prüfen mit: '}
+        <span className="font-mono break-all">{old}</span>
+      </p>
+    </div>
+  );
+}
+
+export function CmxAccessCard({ serverId, dirty, hostname, ipAddress, sshPort }: { serverId: string; dirty: boolean; hostname: string; ipAddress: string; sshPort: number }) {
   const { api, session } = useApp();
   const can = useCan();
   const fmt = useFormat();
@@ -92,7 +126,7 @@ export function CmxAccessCard({ serverId, dirty }: { serverId: string; dirty: bo
           <code className="block break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="cmx-access-fingerprint">
             {confirm}
           </code>
-          <p className="text-xs text-[var(--muted)]">Auf dem Server prüfen mit: for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</p>
+          <HostKeyCheck hostname={hostname} ipAddress={ipAddress} sshPort={sshPort} testId="cmx-access-check" />
         </div>
       </Dialog>
     </SectionCard>
