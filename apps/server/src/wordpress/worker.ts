@@ -1,11 +1,10 @@
 /**
  * Zeitplan der WordPress-Wartung (20.12.2026): alle 5 Minuten fällige Zustände (alle 6 h je Instanz), Malware-Prüfung
- * (täglich), Domain-Ablauf (täglich, WordPress und Astro) und Monatsberichte (am 1. für den Vormonat).
+ * (täglich) und Monatsberichte (am 1. für den Vormonat).
  */
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
 import { wordpressTick } from './care';
-import { expiryTick } from './domain-expiry';
 import { reportTick } from './report';
 
 export function startWordPressWorker(db: Db, config: ServerConfig, log: (m: string) => void): () => void {
@@ -14,7 +13,6 @@ export function startWordPressWorker(db: Db, config: ServerConfig, log: (m: stri
   const loop = async () => {
     for (const [name, run] of [
       ['Zustand', () => wordpressTick(db, config, log)],
-      ['Domain-Ablauf', () => expiryTick(db, config)],
       ['Bericht', () => reportTick(db, config, new Date(), log)],
     ] as const) {
       if (stopped) break;

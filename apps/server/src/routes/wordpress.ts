@@ -1,6 +1,6 @@
 /**
  * WordPress-Wartung (Reiny 20.12.2026, Ersatz für WP Remote): Zustand, sichere Updates, Zurückspielen, Malware-Prüfung,
- * Anmeldung über Pocket ID, Domain-Ablauf, Monatsbericht. Lesen: Instanz-Leserechte; alles andere nur Administration.
+ * Anmeldung über Pocket ID, Monatsbericht. Lesen: Instanz-Leserechte; alles andere nur Administration.
  */
 import { ApiError, isWordPress, type WpOverview, type WpRun, type WpSite } from '@cmx/contracts';
 import { actorOf, type AppDeps } from '../app';
@@ -10,13 +10,11 @@ import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { refreshStatus, setReportEmail, startRestore, startScan, startUpdate, updateIssues } from '../wordpress/care';
-import { refreshExpiry, setManualExpiry } from '../wordpress/domain-expiry';
 import { wpLogin } from '../wordpress/login';
 import { createReport } from '../wordpress/report';
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function requireAdmin(actor: Actor) {
@@ -55,7 +53,6 @@ export async function wpSite(q: Queryable, instanceId: string, domain: string): 
   const errs = (await q.query('SELECT level, message FROM wp_php_error WHERE instance_id = $1 ORDER BY position LIMIT 20', [instanceId])).rows;
   const vulns = (await q.query('SELECT * FROM wp_vuln WHERE instance_id = $1 ORDER BY cvss DESC NULLS LAST, slug', [instanceId])).rows;
   const scan = (await q.query('SELECT * FROM wp_scan WHERE instance_id = $1', [instanceId])).rows[0];
-  const exp = (await q.query('SELECT * FROM instance_domain_expiry WHERE instance_id = $1', [instanceId])).rows[0];
   const visual = (await q.query('SELECT path, diff FROM wp_visual WHERE instance_id = $1 ORDER BY path', [instanceId])).rows;
   const reports = (await q.query('SELECT r.* FROM wp_report r LEFT JOIN file f ON f.id = r.file_id WHERE r.instance_id = $1 ORDER BY r.month DESC LIMIT 12', [instanceId])).rows;
   const plugMod = (list: string[]) =>
@@ -82,7 +79,6 @@ export async function wpSite(q: Queryable, instanceId: string, domain: string): 
     health: s.health_home === null || s.health_home === undefined ? null : { home: s.health_home, login: s.health_login ?? 0, ms: s.health_ms ?? 0, errorPage: !!s.health_error_page, php: !!s.health_php },
     vulnerabilities: vulns.map((v) => ({ kind: v.kind, slug: v.slug, version: v.version, title: v.title, cve: v.cve ?? null, cvss: v.cvss === null ? null : Number(v.cvss), severity: v.severity, fixedIn: v.fixed_in ?? null, link: v.link ?? null, firstSeenAt: iso(v.first_seen_at)! })),
     scan: scan ? { checkedAt: iso(scan.checked_at)!, coreModified: scan.core_modified, pluginModified: plugMod(scan.plugin_modified), uploadsPhp: scan.uploads_php, patterns: scan.patterns, clamav: scan.clamav ?? null } : null,
-    domainExpiry: exp ? { domain: exp.domain, expiresAt: day(exp.expires_at), source: exp.source ?? null, checkedAt: iso(exp.checked_at), error: exp.error ?? null } : null,
     runs: await wpRuns(q, instanceId),
     reportEmail: s.report_email ?? '',
     visual: visual.map((v) => ({ path: v.path, diff: v.diff === null ? null : Number(v.diff) })),
@@ -156,27 +152,6 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     if (!MONTH_RE.test(m)) throw new ApiError('validation', 'Monat im Format JJJJ-MM.');
     const fileId = await createReport(db, config, i.id, `${m}-01`, new Date(), false);
     return { fileId };
-  });
-
-  /* Domain-Ablauf: gilt für alle Instanzen mit Domain (WordPress und Astro) */
-  r.post('/api/v1/instances/:id/domain-expiry/refresh', async (req) => {
-    requireAdmin(actorOf(req));
-    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Instanz nicht gefunden.');
-    const e = await refreshExpiry(db, config, req.params.id!);
-    if (!e) throw new ApiError('validation', 'Die Instanz hat keine Domain.');
-    return e;
-  });
-
-  r.put('/api/v1/instances/:id/domain-expiry', async (req) => {
-    const actor = actorOf(req);
-    requireAdmin(actor);
-    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Instanz nicht gefunden.');
-    const b = await req.body();
-    const date = isRecord(b) && typeof b.expiresAt === 'string' && b.expiresAt ? b.expiresAt : null;
-    if (date && (!DATE_RE.test(date) || Number.isNaN(Date.parse(date)))) throw new ApiError('validation', 'Ungültiges Datum.', [{ field: 'expiresAt', message: 'Datum im Format JJJJ-MM-TT.' }]);
-    await setManualExpiry(db, req.params.id!, date);
-    const e = (await db.query('SELECT * FROM instance_domain_expiry WHERE instance_id = $1', [req.params.id])).rows[0];
-    return e ? { domain: e.domain, expiresAt: day(e.expires_at), source: e.source ?? null, checkedAt: iso(e.checked_at), error: e.error ?? null } : null;
   });
 
   /** Kacheln über Server → Instanzen */

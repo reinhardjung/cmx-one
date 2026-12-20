@@ -86,7 +86,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
-import type { WpDomainExpiry, WpOverview, WpSite, WpUpdateInput } from './wordpress';
+import type { WpOverview, WpSite, WpUpdateInput } from './wordpress';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput } from './websites';
@@ -331,8 +331,6 @@ export interface CmxApi {
     setReportEmail(instanceId: Id, email: string): Promise<WpSite>;
     /** Bericht als PDF (laufender Monat bzw. JJJJ-MM) in Dateien ablegen, ohne Versand */
     report(instanceId: Id, month?: string): Promise<{ fileId: Id }>;
-    refreshDomainExpiry(instanceId: Id): Promise<WpDomainExpiry>;
-    setDomainExpiry(instanceId: Id, expiresAt: string | null): Promise<WpDomainExpiry | null>;
     overview(): Promise<WpOverview>;
   };
   /** 7.2 Plattformdienste: verbundene Dienste, Prüfaufträge, Prüfabläufe, Supportzugang, Nachweise */

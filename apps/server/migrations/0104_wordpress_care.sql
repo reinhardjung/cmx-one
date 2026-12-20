@@ -1,6 +1,6 @@
 -- WordPress-Wartung (Reiny 20.12.2026, Ersatz für WP Remote): Zustand je WordPress-Instanz über /srv/cmx/bin/cmx-wp,
 -- Sicherheitslücken aus WPVulnerability (Hinweise je installierter Komponente, Befund → System-Ticket),
--- sichere Updates mit Sicherung und automatischem Zurücksetzen, Bildvergleich, Malware-Prüfung, Domain-Ablauf, Monatsbericht.
+-- sichere Updates mit Sicherung und automatischem Zurücksetzen, Bildvergleich, Malware-Prüfung, Monatsbericht.
 CREATE TABLE wp_site (
   instance_id        uuid PRIMARY KEY REFERENCES instance(id) ON DELETE CASCADE,
   checked_at         timestamptz,
@@ -134,16 +134,6 @@ CREATE TABLE wp_visual (
   diff         numeric(5,2),
   compared_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (instance_id, path)
-);
-
--- Ablauf der Domain (RDAP bzw. Registrar)
-CREATE TABLE instance_domain_expiry (
-  instance_id  uuid PRIMARY KEY REFERENCES instance(id) ON DELETE CASCADE,
-  domain       text NOT NULL,
-  expires_at   date,
-  source       text,
-  checked_at   timestamptz,
-  error        text
 );
 
 -- Monatsberichte (eine Datei je Instanz und Monat)

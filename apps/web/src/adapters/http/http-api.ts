@@ -265,8 +265,6 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       login: (id, renew) => call('POST', `/instances/${encodeURIComponent(id)}/wordpress/login`, { renew: renew === true }),
       setReportEmail: (id, email) => call('PUT', `/instances/${encodeURIComponent(id)}/wordpress/report-email`, { email }),
       report: (id, month) => call('POST', `/instances/${encodeURIComponent(id)}/wordpress/report`, month ? { month } : {}),
-      refreshDomainExpiry: (id) => call('POST', `/instances/${encodeURIComponent(id)}/domain-expiry/refresh`),
-      setDomainExpiry: (id, expiresAt) => call('PUT', `/instances/${encodeURIComponent(id)}/domain-expiry`, { expiresAt }),
       overview: () => call('GET', '/wordpress/overview'),
     },
     platform: {

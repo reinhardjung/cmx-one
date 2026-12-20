@@ -9,7 +9,6 @@ import { objectPath } from '../../apps/server/src/routes/files';
 import { wpRemoteHooks } from '../../apps/server/src/wordpress/remote';
 import { vulnHooks } from '../../apps/server/src/wordpress/vuln';
 import { visualHooks } from '../../apps/server/src/wordpress/visual';
-import { domainHooks } from '../../apps/server/src/wordpress/domain-expiry';
 import { wpLoginHooks } from '../../apps/server/src/wordpress/login';
 import { previousMonth, reportTick } from '../../apps/server/src/wordpress/report';
 import { alarmHooks } from '../../apps/server/src/routes/alarms';
@@ -18,7 +17,7 @@ import { Client, startServer } from './helpers';
 
 /**
  * WordPress-Wartung (20.12.2026, Ersatz für WP Remote): Zustand über cmx-wp, Sicherheitslücken aus WPVulnerability als
- * System-Ticket (und wieder entstört), sichere Updates mit Schritten, Domain-Ablauf, Monatsbericht, Anmeldung über
+ * System-Ticket (und wieder entstört), sichere Updates mit Schritten, Monatsbericht, Anmeldung über
  * Pocket ID (Secret nie in Antwort oder Protokoll), Rechte.
  */
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
@@ -35,7 +34,6 @@ afterEach(async () => {
   await fake?.close();
   fake = null;
   vulnHooks.fetch = undefined;
-  domainHooks.fetch = undefined;
   alarmHooks.transport = undefined;
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
@@ -175,7 +173,7 @@ describe('WordPress-Wartung', () => {
     const { runId } = await json(await c.req('POST', `/api/v1/instances/${inst.id}/wordpress/update`, { plugins: ['contact-form-7'] }));
     const done = await until(
       async () => json(await c.req('GET', `/api/v1/instances/${inst.id}/wordpress`)),
-      (x) => x.runs[0]?.id === runId && x.runs[0].state !== 'running' && x.plugins.find((p: { slug: string }) => p.slug === 'contact-form-7')?.version === '5.9.8',
+      (x) => x.runs[0]?.id === runId && x.runs[0].state !== 'running' && x.plugins.find((p: { slug: string }) => p.slug === 'contact-form-7')?.version === '5.9.8' && x.vulnerabilities.length === 0,
     );
     expect(done.runs[0]).toMatchObject({ kind: 'update', state: 'ok', snapshot: 'update-20261220101500' });
     expect(done.runs[0].steps.map((x: { step: string; state: string }) => [x.step, x.state])).toEqual([
@@ -189,29 +187,6 @@ describe('WordPress-Wartung', () => {
     // Lücke behoben → Ticket entstört
     expect(done.vulnerabilities).toEqual([]);
     await until(() => inc(`wpvuln:${inst.id}:%`), (r) => r[0]?.state === 'resolved');
-  });
-
-  it('Domain-Ablauf: RDAP, von Hand, Warnung als System-Ticket', async () => {
-    const { s, c, server, api } = await setup();
-    const astro = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'www.shop.de', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
-    domainHooks.today = () => '2026-12-20';
-    domainHooks.fetch = (async (u: string) => {
-      if (u.includes('dns.json')) return new Response(JSON.stringify({ services: [[['de'], ['https://rdap.denic.de/']]] }), { status: 200 });
-      if (u.startsWith('https://rdap.denic.de/domain/shop.de')) return new Response(JSON.stringify({ events: [{ eventAction: 'expiration', eventDate: '2027-01-10T00:00:00Z' }] }), { status: 200 });
-      return new Response('nein', { status: 404 });
-    }) as typeof fetch;
-    const e = await json(await c.req('POST', `/api/v1/instances/${astro.id}/domain-expiry/refresh`));
-    expect(e).toMatchObject({ domain: 'shop.de', expiresAt: '2027-01-10', source: 'rdap', error: null });
-    const inc = (await s.db.query("SELECT state, severity FROM alarm_incident WHERE source = 'system' AND incident_key = $1", [`domainexpiry:${astro.id}`])).rows[0];
-    expect(inc).toMatchObject({ state: 'firing', severity: 'warning' });
-    // von Hand: gilt, wenn keine Quelle etwas liefert
-    expect((await c.req('PUT', `/api/v1/instances/${astro.id}/domain-expiry`, { expiresAt: '31.12.2027' })).status).toBe(422);
-    expect(await json(await c.req('PUT', `/api/v1/instances/${astro.id}/domain-expiry`, { expiresAt: '2027-12-31' }))).toMatchObject({ expiresAt: '2027-12-31', source: 'manual' });
-    domainHooks.fetch = (async () => new Response('nein', { status: 404 })) as typeof fetch;
-    const again = await json(await c.req('POST', `/api/v1/instances/${astro.id}/domain-expiry/refresh`));
-    expect(again).toMatchObject({ expiresAt: '2027-12-31', source: 'manual' });
-    expect((await s.db.query("SELECT state FROM alarm_incident WHERE source = 'system' AND incident_key = $1", [`domainexpiry:${astro.id}`])).rows[0].state).toBe('resolved');
-    domainHooks.today = undefined;
   });
 
   it('Monatsbericht: PDF in Dateien (Ordner Website-Berichte, Kunde zugeordnet), E-Mail an die eingetragene Adresse', async () => {

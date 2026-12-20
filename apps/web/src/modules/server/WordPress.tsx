@@ -1,11 +1,11 @@
 /**
  * WordPress-Wartung im Instanz-Editor (Reiny 20.12.2026, Ersatz für WP Remote): Karte „WordPress“ (Version, Plugins,
  * Themes, Sicherheitslücken, Aufträge mit Schritten und Zurückspielen) und Karte „Prüfungen“ (Malware-Prüfung,
- * PHP-Fehler, Domain-Ablauf, Bildvergleich, Sicherungen, Monatsbericht). Aktionen in der Aktionsleiste des Editors:
+ * PHP-Fehler, Bildvergleich, Sicherungen, Monatsbericht). Aktionen in der Aktionsleiste des Editors:
  * Im WordPress anmelden, Sichere Updates …, Bericht als PDF.
  */
 import { WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wpUpdateCount, type WpRun, type WpSeverity, type WpSite, type WpUpdateInput } from '@cmx/contracts';
-import { AlertTriangle, Button, Checkbox, DateField, Dialog, FormGrid, Globe, IconButton, notify, RefreshCw, RotateCcw, Search, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
+import { AlertTriangle, Button, Checkbox, Dialog, FormGrid, Globe, IconButton, notify, RefreshCw, RotateCcw, Search, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -14,7 +14,6 @@ import { saveBlob } from '../files/FileContent';
 const RUN_TONE: Record<WpRun['state'], Tone> = { running: 'accent', ok: 'success', fail: 'danger', rolled_back: 'warning' };
 const SEV_TONE: Record<WpSeverity, Tone> = { critical: 'danger', high: 'danger', medium: 'warning', low: 'neutral', unknown: 'neutral' };
 const STEP_TONE: Record<string, Tone> = { running: 'accent', ok: 'success', fail: 'danger', warn: 'warning' };
-const SOURCE_TEXT: Record<string, string> = { rdap: 'RDAP', infomaniak: 'Infomaniak', hosttech: 'Hosttech', manual: 'von Hand' };
 
 function useWpAdmin() {
   const { session } = useApp();
@@ -230,7 +229,6 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
   const admin = useWpAdmin();
   const [email, setEmail] = useState(s.reportEmail);
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [expiry, setExpiry] = useState(s.domainExpiry?.source === 'manual' ? (s.domainExpiry.expiresAt ?? '') : '');
   const [busy, setBusy] = useState('');
   useEffect(() => setEmail(s.reportEmail), [s.reportEmail]);
   const running = s.runs.some((r) => r.state === 'running');
@@ -247,8 +245,6 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
     }
   };
   const scanN = s.scan ? wpScanFindings(s.scan) : 0;
-  const e = s.domainExpiry;
-  const days = e?.expiresAt ? Math.floor((Date.parse(e.expiresAt) - Date.now()) / 86_400_000) : null;
   const maxDiff = s.visual.length ? Math.max(...s.visual.map((v) => v.diff ?? 0)) : null;
   const row = 'flex flex-wrap items-center gap-2 py-2';
   return (
@@ -286,20 +282,6 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
                 ))}
               </ul>
             </details>
-          ) : null}
-        </div>
-        <div className={row} data-testid="wp-domain">
-          <span className="w-40 font-medium">Domain läuft ab</span>
-          {e?.expiresAt ? <StatusChip tone={days !== null && days <= 7 ? 'danger' : days !== null && days <= 30 ? 'warning' : 'success'}>{fmt.date(e.expiresAt)}</StatusChip> : <StatusChip>unbekannt</StatusChip>}
-          <span className="flex-1 text-xs text-[var(--muted)]">{e ? `${e.domain}${e.source ? ` · ${SOURCE_TEXT[e.source] ?? e.source}` : ''}${e.error ? ` · ${e.error}` : ''}` : 'täglich beim Registrar bzw. über RDAP'}</span>
-          {admin ? <IconButton icon={RefreshCw} size="sm" label="Ablauf jetzt abfragen" isDisabled={!!busy} onPress={() => void act('exp', () => api.wordpress.refreshDomainExpiry(s.instanceId))} data-testid="wp-domain-refresh" /> : null}
-          {admin ? (
-            <div className="flex w-full items-end gap-2">
-              <DateField label="Ablauf von Hand (falls keine Abfrage möglich)" value={expiry} onChange={setExpiry} className="max-w-64" data-testid="wp-domain-manual" />
-              <Button size="sm" variant="ghost" isDisabled={!!busy || expiry === (e?.source === 'manual' ? (e.expiresAt ?? '') : '')} onPress={() => void act('man', () => api.wordpress.setDomainExpiry(s.instanceId, expiry || null), 'Ablaufdatum gespeichert')}>
-                Übernehmen
-              </Button>
-            </div>
           ) : null}
         </div>
         <div className={row} data-testid="wp-visual">

@@ -1,7 +1,7 @@
 /**
  * WordPress-Wartung (20.12.2026, Ersatz für WP Remote): Zustand je WordPress-Instanz (Core, Plugins, Themes, PHP-Fehler),
  * bekannte Sicherheitslücken aus WPVulnerability (wpvulnerability.net, ohne Schlüssel), sichere Updates mit Sicherung und
- * automatischem Zurücksetzen, Malware-Prüfung und Domain-Ablauf. Reine Regeln ohne Abhängigkeiten.
+ * automatischem Zurücksetzen, und Malware-Prüfung. Reine Regeln ohne Abhängigkeiten.
  */
 import type { Id, IsoDate, IsoDateTime } from './common';
 
@@ -90,15 +90,6 @@ export interface WpVisualPage {
   diff: number | null;
 }
 
-export interface WpDomainExpiry {
-  domain: string;
-  expiresAt: IsoDate | null;
-  /** rdap, infomaniak, hosttech, manual; null = unbekannt */
-  source: string | null;
-  checkedAt: IsoDateTime | null;
-  error: string | null;
-}
-
 /** Zustand einer WordPress-Instanz für den Instanz-Editor */
 export interface WpSite {
   instanceId: Id;
@@ -120,7 +111,6 @@ export interface WpSite {
   health: WpHealth | null;
   vulnerabilities: WpVulnerability[];
   scan: WpScan | null;
-  domainExpiry: WpDomainExpiry | null;
   runs: WpRun[];
   /** Monatsbericht an diese Adresse (leer = nur in den Dateien) */
   reportEmail: string;

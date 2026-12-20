@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { deflateSync } from 'node:zlib';
 import { compareVersion, daysUntil, fixedInOf, isWordPress, matchAdvisories, parseWpvResponse, severityOf, wpUpdateCount, wpvAffected } from '@cmx/contracts';
 import { decodePng, diffPercent } from '../../apps/server/src/wordpress/visual';
-import { registrableDomain } from '../../apps/server/src/wordpress/domain-expiry';
 import { buildReportPdf, previousMonth } from '../../apps/server/src/wordpress/report';
 
-/** WordPress-Wartung (20.12.2026): Versionsvergleich, WPVulnerability-Format, Bildvergleich, Domain, Bericht */
+/** WordPress-Wartung (20.12.2026): Versionsvergleich, WPVulnerability-Format, Bildvergleich, Bericht */
 
 const crc32 = (b: Buffer) => {
   let c = ~0;
@@ -80,8 +79,6 @@ describe('WordPress-Wartung: Regeln', () => {
     expect(isWordPress('Astro')).toBe(false);
     expect(daysUntil('2027-01-10', '2026-12-20')).toBe(21);
     expect(wpUpdateCount({ coreUpdate: '6.8', plugins: [{ update: '1' }, { update: null }] as never, themes: [] })).toBe(2);
-    expect(registrableDomain('www.shop.de')).toBe('shop.de');
-    expect(registrableDomain('blog.kunde.co.uk')).toBe('kunde.co.uk');
     expect(previousMonth(new Date('2027-01-01T08:00:00Z'))).toBe('2026-12-01');
     expect(previousMonth(new Date('2026-12-20T08:00:00Z'))).toBe('2026-11-01');
   });
@@ -127,7 +124,6 @@ describe('WordPress-Wartung: Monatsbericht', () => {
         vulns: [{ title: 'XSS', severity: 'high', fixedIn: '2.0', component: 'Foo 1.0' }],
         scan: { at: new Date('2026-11-29T03:00:00Z'), findings: 0 },
         updatesOpen: 2,
-        expiry: '2027-05-01',
         installation: 'one.example.ch',
       },
       new Date('2026-12-01T06:00:00Z'),

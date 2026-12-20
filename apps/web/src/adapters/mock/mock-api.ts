@@ -2517,7 +2517,6 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           health: { home: 200, login: 200, ms: 180, errorPage: false, php: true },
           vulnerabilities: [{ kind: 'plugin', slug: 'contact-form-7', version: '5.9.0', title: 'Contact Form 7 < 5.9.5 – Open Redirect (simuliert)', cve: 'CVE-2024-4704', cvss: 6.1, severity: 'medium', fixedIn: '5.9.5', link: 'https://www.cve.org/CVERecord?id=CVE-2024-4704', firstSeenAt: now() }],
           scan: null,
-          domainExpiry: null,
           runs: [],
           reportEmail: '',
           visual: [],
@@ -2595,21 +2594,6 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         async report() {
           await hsAdmin('instances.write');
           throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
-        },
-        async refreshDomainExpiry(id) {
-          await hsAdmin('instances.write');
-          const s = wpOf(id);
-          s.domainExpiry = { domain: s.domain, expiresAt: s.domainExpiry?.expiresAt ?? null, source: s.domainExpiry?.source ?? null, checkedAt: now(), error: s.domainExpiry?.expiresAt ? null : 'Kein Ablaufdatum gefunden (simuliert).' };
-          db.persist();
-          return structuredClone(s.domainExpiry);
-        },
-        async setDomainExpiry(id, expiresAt) {
-          await hsAdmin('instances.write');
-          if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) throw new ApiError('validation', 'Ungültiges Datum.', [{ field: 'expiresAt', message: 'Datum im Format JJJJ-MM-TT.' }]);
-          const s = wpOf(id);
-          s.domainExpiry = { domain: s.domain, expiresAt, source: expiresAt ? 'manual' : null, checkedAt: now(), error: null };
-          db.persist();
-          return structuredClone(s.domainExpiry);
         },
         async overview() {
           await gate('instances.read', 'read');

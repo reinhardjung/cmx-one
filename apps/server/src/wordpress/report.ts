@@ -65,7 +65,6 @@ export interface ReportData {
   vulns: { title: string; severity: WpSeverity; fixedIn: string | null; component: string }[];
   scan: { at: Date; findings: number } | null;
   updatesOpen: number;
-  expiry: string | null;
   installation: string;
 }
 
@@ -87,7 +86,6 @@ export async function reportData(db: Db, config: Pick<ServerConfig, 'publicOrigi
   const snapshots = Number((await db.query("SELECT count(*) FROM wp_run WHERE instance_id = $1 AND snapshot IS NOT NULL AND (started_at AT TIME ZONE 'Europe/Zurich')::date >= $2 AND (started_at AT TIME ZONE 'Europe/Zurich')::date < $3", [instanceId, month, end])).rows[0].count);
   const vulns = (await db.query("SELECT v.*, coalesce(c.name, v.slug) AS cname FROM wp_vuln v LEFT JOIN wp_component c ON c.instance_id = v.instance_id AND c.kind = v.kind AND c.slug = v.slug WHERE v.instance_id = $1 ORDER BY v.cvss DESC NULLS LAST", [instanceId])).rows;
   const scan = (await db.query('SELECT * FROM wp_scan WHERE instance_id = $1', [instanceId])).rows[0];
-  const exp = (await db.query('SELECT expires_at FROM instance_domain_expiry WHERE instance_id = $1', [instanceId])).rows[0];
   const n = (a: unknown) => (Array.isArray(a) ? a.length : 0);
   return {
     domain: i.domain,
@@ -105,7 +103,6 @@ export async function reportData(db: Db, config: Pick<ServerConfig, 'publicOrigi
     vulns: vulns.map((v) => ({ title: v.title, severity: v.severity, fixedIn: v.fixed_in, component: v.kind === 'core' ? `WordPress ${v.version}` : `${v.cname} ${v.version}` })),
     scan: scan ? { at: new Date(scan.checked_at), findings: n(scan.core_modified) + n(scan.plugin_modified) + n(scan.uploads_php) + n(scan.patterns) + n(scan.clamav) } : null,
     updatesOpen,
-    expiry: exp?.expires_at ? new Date(exp.expires_at).toISOString().slice(0, 10) : null,
     installation: new URL(config.publicOrigin).host,
   };
 }
@@ -172,7 +169,6 @@ export function buildReportPdf(d: ReportData, now: Date): Buffer {
   row('Bekannte Sicherheitslücken', d.vulns.length ? String(d.vulns.length) : 'keine', d.vulns.length ? BAD : OK);
   row('Malware-Prüfung', d.scan ? (d.scan.findings ? `${d.scan.findings} Funde (${dmy(d.scan.at)})` : `ohne Funde (${dmy(d.scan.at)})`) : 'noch nicht geprüft', d.scan ? (d.scan.findings ? BAD : OK) : MUTED);
   row('Tägliche Sicherungen', d.backups ? `${d.backups.count} vorhanden${d.backups.latest ? `, letzte ${dmy(d.backups.latest)}` : ''}` : 'unbekannt', d.backups?.count ? OK : WARN);
-  if (d.expiry) row('Domain läuft ab am', dmy(d.expiry));
 
   heading('Updates');
   if (!d.runs.length) para('In diesem Monat wurden keine Updates eingespielt.', { color: MUTED });
