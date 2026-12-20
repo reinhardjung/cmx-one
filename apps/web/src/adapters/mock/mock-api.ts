@@ -4799,11 +4799,18 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const saved = await this.forms(instanceId);
         return wp ? { ...saved, applied: { ok: true, message: 'WordPress sendet jetzt so (simuliert).' } } : saved;
       },
-      async testForms(instanceId) {
+      async testForms(instanceId, input) {
         await hsAdmin('instances.write');
         const f = await this.forms(instanceId);
-        if (!f.recipients.length) throw new ApiError('validation', 'Zuerst Versandweg und Empfänger speichern.');
-        return { sentTo: f.recipients };
+        const wp = f.kind === 'wordpress';
+        if (input) {
+          const errs = websiteFormsIssues({ ...input, recipients: input.recipients.map((x) => x.trim()).filter(Boolean) }, !wp);
+          if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+          if (input.mode === 'stalwart' && !f.mailbox) throw new ApiError('validation', 'Das Absender-Postfach wird beim Speichern angelegt – zuerst speichern.');
+        }
+        const to = wp ? [user().email] : (input?.recipients ?? f.recipients).map((x) => x.trim()).filter(Boolean);
+        if (!to.length) throw new ApiError('validation', 'Zuerst mindestens einen Empfänger eintragen.');
+        return { sentTo: to };
       },
       async deploys(instanceId) {
         await gate('instances.read', 'read');

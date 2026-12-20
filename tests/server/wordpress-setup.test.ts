@@ -8,6 +8,7 @@ import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import { provisionHooks } from '../../apps/server/src/mail/provision';
 import { wpRemoteHooks } from '../../apps/server/src/wordpress/remote';
 import { wpSetupHooks } from '../../apps/server/src/wordpress/setup';
+import { formHooks } from '../../apps/server/src/websites/forms';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer } from './helpers';
 
@@ -186,6 +187,18 @@ describe('WordPress fertig einrichten', () => {
     expect(env).toMatchObject({ SMTP_HOST: 'smtp.kunde.ch', SMTP_PORT: '587', SMTP_USER: 'web@kunde.ch', SMTP_FROM: 'web@kunde.ch', SMTP_FROM_NAME_B64: Buffer.from('Kunde AG').toString('base64') });
     expect(Buffer.from(env.SMTP_PASSWORD_B64!, 'base64').toString('utf8')).toBe(pw);
     expect(env).not.toHaveProperty('ADMIN_EMAIL');
+    // Testmail mit eingegebenen Werten geht an die angemeldete Person (WordPress hat keine Empfänger)
+    const sent: { host: string; to: string }[] = [];
+    formHooks.transport = async (cfg, msg) => void sent.push({ host: cfg.host, to: msg.to });
+    try {
+      const { applied: _a, ...entered } = { ...f1, smtpHost: 'smtp2.kunde.ch', password: '' };
+      const r = await api.websites.testForms(inst.id, entered);
+      expect(r.sentTo).toHaveLength(1);
+      expect(sent).toEqual([{ host: 'smtp2.kunde.ch', to: r.sentTo[0] }]);
+      await expect(api.websites.testForms(inst.id, { ...entered, smtpPort: 2525 })).rejects.toMatchObject({ code: 'validation' });
+    } finally {
+      formHooks.transport = undefined;
+    }
     const row = (await s.db.query('SELECT smtp_password FROM website_form WHERE instance_id = $1', [inst.id])).rows[0];
     expect(Buffer.from(row.smtp_password).toString('utf8')).not.toContain('Pa$$w0rd');
     // zurück zum Absender-Postfach: gespeichertes Postfach wird wieder verwendet (kein neues)

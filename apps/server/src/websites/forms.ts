@@ -219,20 +219,37 @@ async function send(cfg: SmtpConfig, msg: MailMessage) {
   await (formHooks.transport ?? sendMail)(cfg, msg);
 }
 
-export async function testForms(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, instanceId: string): Promise<{ sentTo: string[] }> {
-  const r = await rowOf(db, instanceId);
+/**
+ * Testmail (Regel 91). Mit draft: die eingegebenen, noch nicht gespeicherten Werte prüfen (leeres Kennwort = gespeichertes);
+ * ohne: gespeicherter Versandweg. Astro → an die Empfänger, WordPress → an die angemeldete Person.
+ */
+export async function testForms(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, instanceId: string, draft?: Omit<WebsiteFormsInput, 'expectedVersion'>): Promise<{ sentTo: string[] }> {
+  let r = await rowOf(db, instanceId);
+  const wp = r.kind === 'wordpress';
+  if (draft) {
+    const clean = { ...draft, smtpHost: draft.smtpHost.trim().toLowerCase(), smtpUser: draft.smtpUser.trim(), fromAddress: draft.fromAddress.trim(), fromName: draft.fromName.trim(), recipients: draft.recipients.map((x) => x.trim()).filter(Boolean) };
+    const errs = websiteFormsIssues(clean, !wp);
+    if (wp && clean.mode === 'custom' && clean.smtpPort !== 465 && clean.smtpPort !== 587) errs.push({ field: 'smtpPort', message: 'Für WordPress Port 465 oder 587.' });
+    if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+    if (clean.mode === 'stalwart' && !r.mailbox_address) throw new ApiError('validation', 'Das Absender-Postfach wird beim Speichern angelegt – zuerst speichern.');
+    const pw = clean.password ? (keys.available ? encField(keys.sharedKey(), 'website_form', 'smtp_password', instanceId, clean.password) : null) : r.smtp_password;
+    r = { ...r, mode: clean.mode, smtp_host: clean.smtpHost, smtp_port: clean.smtpPort, smtp_tls: clean.smtpTls, smtp_user: clean.smtpUser, smtp_password: pw, from_address: clean.fromAddress, from_name: clean.fromName, recipients: clean.recipients };
+  }
   const inst = (await db.query('SELECT name, domain FROM instance WHERE id = $1', [instanceId])).rows[0] as { name: string; domain: string };
   const t = await transportOf(config, keys, r, inst.name);
-  if (!t || !r.recipients.length) throw new ApiError('validation', 'Zuerst Versandweg und Empfänger speichern.');
-  for (const to of r.recipients) {
+  const to = wp ? (isEmail(actor.user.email) ? [actor.user.email] : []) : r.recipients;
+  if (!t) throw new ApiError('validation', draft ? 'Versandweg unvollständig: SMTP-Server und Absender-E-Mail eintragen.' : 'Zuerst Versandweg speichern.');
+  if (!to.length) throw new ApiError('validation', wp ? 'Dein Benutzer hat keine gültige E-Mail-Adresse für die Testmail.' : 'Zuerst mindestens einen Empfänger eintragen.');
+  const what = wp ? `Mailversand von WordPress (${inst.domain})` : `Formulare von ${inst.domain}`;
+  for (const addr of to) {
     try {
-      await send(t.cfg, { from: t.from, to, subject: `Testmail der Formulare von ${inst.domain}`, text: `Diese Testmail zeigt, dass Formulare der Website ${inst.domain} E-Mails an ${to} senden können.\n\nGesendet aus CMX One.`, attachments: [] });
+      await send(t.cfg, { from: t.from, to: addr, subject: `Testmail: ${what}`, text: `Diese Testmail zeigt, dass die SMTP-Zugangsdaten für ${what} funktionieren.\n\nGesendet aus CMX One.`, attachments: [] });
     } catch (e) {
-      throw new ApiError('unavailable', `Testmail an ${to} nicht gesendet: ${(e as Error).message}`.slice(0, 300));
+      throw new ApiError('unavailable', `Testmail an ${addr} nicht gesendet: ${(e as Error).message}`.slice(0, 300));
     }
   }
-  await audit(db, actor, 'instance', instanceId, 'update', `Testmail der Formulare an ${r.recipients.join(', ')} gesendet`);
-  return { sentTo: [...r.recipients] };
+  await audit(db, actor, 'instance', instanceId, 'update', `Testmail (${what}) an ${to.join(', ')} gesendet`);
+  return { sentTo: [...to] };
 }
 
 /** Beim Entfernen der Website vom Server: Absender-Postfach löschen (Fehler nur melden) */

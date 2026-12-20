@@ -28,6 +28,10 @@ test('Instanz WordPress: Sicherheitslücke, sichere Updates, Prüfungen, Kacheln
   await mail.getByTestId('website-forms-from-name').fill('Team Wiki');
   await mail.getByTestId('website-forms-save').click();
   await expect(mail.getByRole('textbox', { name: 'Absender', exact: true })).toHaveValue(/^web-.*@example\.invalid$/);
+  // Testmail prüft die eingegebenen Werte, auch vor dem Speichern
+  await mail.getByTestId('website-forms-from-name').fill('Team Wiki AG');
+  await page.getByTestId('website-forms-test').click();
+  await expect(page.getByText('Testmail gesendet').last()).toBeVisible();
   // sichere Updates: Komponente mit Sicherheitslücke steht oben und ist vorgewählt
   await page.getByTestId('instance-wp-update').click();
   const dlg = page.getByTestId('wp-update');

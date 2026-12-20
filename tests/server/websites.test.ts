@@ -315,6 +315,14 @@ describe('Formulare auf Websites (Regel 90)', () => {
     await api.websites.testForms(w.instanceId);
     expect(sent.at(-1)!.msg.from).toEqual({ address: 'web@baeckerei.ch', name: 'Bäckerei Müller AG' });
     expect(f3.version).toBe(f2.version + 1);
+    // Testmail mit den eingegebenen, noch nicht gespeicherten Werten (Regel 91); leeres Kennwort = gespeichertes
+    const { expectedVersion: _v, ...entered } = { ...f4, smtpHost: 'smtp.neu.example', smtpUser: 'neu', password: '', recipients: ['test@baeckerei.ch'], expectedVersion: 0 };
+    expect(await api.websites.testForms(w.instanceId, entered)).toEqual({ sentTo: ['test@baeckerei.ch'] });
+    expect(sent.at(-1)!.cfg).toMatchObject({ host: 'smtp.neu.example', user: 'neu', password: 'geheim-123' });
+    await api.websites.testForms(w.instanceId, { ...entered, password: 'anders-456' });
+    expect(sent.at(-1)!.cfg).toMatchObject({ password: 'anders-456' });
+    await expect(api.websites.testForms(w.instanceId, { ...entered, smtpHost: '' })).rejects.toMatchObject({ code: 'validation' });
+    expect((await api.websites.forms(w.instanceId)).smtpHost).toBe('smtp.example.net');
   });
 
   it('Annahme: nur eigene Domains, Spamschutz (Falle, Mindestzeit, 5 je IP), Mail mit Antwortadresse, Weiterleitung und JSON', async () => {

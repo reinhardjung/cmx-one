@@ -203,8 +203,8 @@ export interface CmxApi {
     /** Formulare (Regel 90): Formular-Adresse und Versandweg für alle Formulare der Website */
     forms(instanceId: Id): Promise<WebsiteForms>;
     saveForms(instanceId: Id, input: WebsiteFormsInput): Promise<WebsiteForms>;
-    /** Testmail über den gespeicherten Versandweg an alle Empfänger */
-    testForms(instanceId: Id): Promise<{ sentTo: string[] }>;
+    /** Testmail (Regel 91): mit input die eingegebenen Werte, sonst den gespeicherten Versandweg; Astro an die Empfänger, WordPress an die angemeldete Person */
+    testForms(instanceId: Id, input?: Omit<WebsiteFormsInput, 'expectedVersion'>): Promise<{ sentTo: string[] }>;
     deploys(instanceId: Id): Promise<WebsiteDeploy[]>;
     /** Vorschau zum Ausliefern eines gebauten Commits (erneut oder zurücksetzen) */
     previewDeploy(instanceId: Id, commit: string): Promise<WebsiteIntent>;

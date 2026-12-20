@@ -2,7 +2,7 @@
  * SMTP pro Instanz (Regel 91, Reiny 20.12.2026). Astro-Website: Karte „Formulare“ mit Formular-Adresse, Versandweg für
  * alle Formulare – eigenes Absender-Postfach in Stalwart (Standard) oder eigener SMTP-Server – und Empfängern; Einsendungen
  * gehen nur als E-Mail an die Empfänger. WordPress: Karte „Mailversand“ mit demselben Versandweg; die normale
- * WordPress-Mailfunktion (wp_mail) sendet damit, ohne SMTP-Plugin. Keine Formular-Adresse, keine Empfänger.
+ * WordPress-Mailfunktion (wp_mail) sendet damit, ohne SMTP-Plugin. Keine Formular-Adresse, keine Empfänger; die Testmail geht an die angemeldete Person. Die Testmail prüft immer die eingegebenen Werte, auch vor dem Speichern.
  */
 import { ApiError, type WebsiteForms, type WebsiteFormMode } from '@cmx/contracts';
 import { Button, Copy, FileText, FormGrid, IconButton, Mail, Plus, SectionCard, SelectField, Send, TextField, X, notify } from '@cmx/core';
@@ -65,10 +65,13 @@ export function WebsiteFormsCard({ instanceId, admin }: { instanceId: string; ad
   const test = async () => {
     setTesting(true);
     try {
-      const r = await api.websites.testForms(instanceId);
+      // die eingegebenen Werte prüfen, auch vor dem Speichern (Regel 91)
+      setErr(null);
+      const r = await api.websites.testForms(instanceId, { ...draft, recipients: draft.recipients.map((x) => x.trim()).filter(Boolean), password: password || undefined });
       notify.success('Testmail gesendet', `An ${r.sentTo.join(', ')}.`);
     } catch (e) {
-      notify.error('Testmail nicht gesendet', errorMessage(e));
+      setErr(e);
+      notify.error('Testmail nicht gesendet', e instanceof ApiError && e.fieldErrors.length ? 'Bitte Eingaben prüfen.' : errorMessage(e));
     } finally {
       setTesting(false);
     }
@@ -83,12 +86,12 @@ export function WebsiteFormsCard({ instanceId, admin }: { instanceId: string; ad
     }
   };
   const wp = f.kind === 'wordpress';
-  const ready = f.recipients.length > 0 && (f.mode === 'custom' ? !!f.smtpHost : !!f.mailbox);
+  const ready = (wp || draft.recipients.some((x) => x.trim())) && (draft.mode === 'custom' ? !!draft.smtpHost.trim() && !!draft.fromAddress.trim() : !!f.mailbox);
   return (
     <SectionCard
       title={wp ? 'Mailversand' : 'Formulare'}
       icon={wp ? Mail : FileText}
-      actions={admin && !wp ? <IconButton icon={Send} size="sm" label="Testmail senden" isDisabled={!ready || dirty || testing} onPress={() => void test()} data-testid="website-forms-test" /> : null}
+      actions={admin ? <IconButton icon={Send} size="sm" label={wp ? 'Testmail an mich senden' : 'Testmail senden'} isDisabled={!ready || testing} onPress={() => void test()} data-testid="website-forms-test" /> : null}
     >
       <div className="space-y-4 text-sm" data-testid="website-forms">
         {wp ? (

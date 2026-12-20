@@ -21,6 +21,7 @@ import {
   type WebsiteIntent,
   type WebsiteSettings,
   type WebsiteSettingsInput,
+  type WebsiteFormsInput,
 } from '@cmx/contracts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -317,6 +318,20 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
   });
 
   /* ------------------------------------------------------------ Formulare (Regel 90) */
+  const formsInputOf = (b: Record<string, unknown>): Omit<WebsiteFormsInput, 'expectedVersion'> => {
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+      mode: b.mode === 'custom' ? 'custom' : b.mode === 'stalwart' ? 'stalwart' : (str(b.mode) as never),
+      smtpHost: str(b.smtpHost),
+      smtpPort: Number(b.smtpPort),
+      smtpTls: b.smtpTls === 'smtps' ? 'smtps' : b.smtpTls === 'starttls' ? 'starttls' : (str(b.smtpTls) as never),
+      smtpUser: str(b.smtpUser),
+      password: typeof b.password === 'string' ? b.password : undefined,
+      fromAddress: str(b.fromAddress),
+      fromName: str(b.fromName),
+      recipients: Array.isArray(b.recipients) ? b.recipients.map(str) : [],
+    };
+  };
   r.get('/api/v1/websites/:id/forms', async (req) => {
     requirePerm(actorOf(req), 'instances.read');
     if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
@@ -329,26 +344,16 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
     if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
     const b = await req.body();
     if (!isRecord(b)) throw new ApiError('validation', 'Erwartet die Formular-Einstellungen.');
-    const str = (v: unknown) => (typeof v === 'string' ? v : '');
-    return saveForms(db, config, req.keys, actor, req.params.id!, {
-      mode: b.mode === 'custom' ? 'custom' : b.mode === 'stalwart' ? 'stalwart' : (str(b.mode) as never),
-      smtpHost: str(b.smtpHost),
-      smtpPort: Number(b.smtpPort),
-      smtpTls: b.smtpTls === 'smtps' ? 'smtps' : b.smtpTls === 'starttls' ? 'starttls' : (str(b.smtpTls) as never),
-      smtpUser: str(b.smtpUser),
-      password: typeof b.password === 'string' ? b.password : undefined,
-      fromAddress: str(b.fromAddress),
-      fromName: str(b.fromName),
-      recipients: Array.isArray(b.recipients) ? b.recipients.map(str) : [],
-      expectedVersion: Number(b.expectedVersion),
-    });
+    return saveForms(db, config, req.keys, actor, req.params.id!, { ...formsInputOf(b), expectedVersion: Number(b.expectedVersion) });
   });
 
   r.post('/api/v1/websites/:id/forms/test', async (req) => {
     const actor = actorOf(req);
     requireAdmin(actor);
     if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Website nicht gefunden.');
-    return testForms(db, config, req.keys, actor, req.params.id!);
+    // mit Eingaben: die noch nicht gespeicherten Werte prüfen; ohne: gespeicherten Versandweg
+    const b = await req.body().catch(() => null);
+    return testForms(db, config, req.keys, actor, req.params.id!, isRecord(b) && typeof b.mode === 'string' ? formsInputOf(b) : undefined);
   });
 
   /** Einsendung eines Formulars der Website (öffentlich; über forms.<Domain>/f/<Schlüssel>, Herkunft prüft die Route) */
