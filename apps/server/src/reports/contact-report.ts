@@ -4,11 +4,11 @@
  * Tickets (neu, erledigt, offen), geleistete Stunden und Geräte im Einsatz. Abschnitte ohne Daten fallen weg.
  *
  * Zeitplan: am 25. jedes Monats (Monatsrechnungen gehen am 20. raus) für den Zeitraum 25. des Vormonats bis 24.;
- * verpasste Läufe werden bis Monatsende nachgeholt. Für alle Kunden (nicht die eigene Firma, nicht archiviert), die im
- * Zeitraum Daten haben. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
+ * verpasste Läufe werden bis Monatsende nachgeholt. Nur für Kontakte, bei denen der Kundenbericht aktiviert ist (Karte
+ * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (SMTP-Konto der Alarme). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { ApiError } from '@cmx/contracts';
+import { ApiError, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -76,6 +76,7 @@ export function currentPeriod(now: Date): Period {
 export const periodLabel = (p: Period) => `${dmy(p.start)} – ${dmy(addDays(p.end, -1))}`;
 
 export interface ContactReportData {
+  sections: ContactReportSection[];
   customer: string;
   customerNumber: string;
   period: Period;
@@ -88,19 +89,43 @@ export interface ContactReportData {
 }
 
 const hasData = (d: ContactReportData) => d.instances.length > 0 || d.servers.length > 0 || d.tickets.created + d.tickets.closed + d.tickets.open > 0 || d.time.minutes > 0 || d.devices.length > 0;
+const on = (d: ContactReportData, x: ContactReportSection) => d.sections.includes(x);
+
+/** gewählte Abschnitte (ohne Einstellung: alle) */
+export async function contactReportSettings(db: Queryable, contactId: string): Promise<{ enabled: boolean; sections: ContactReportSection[] }> {
+  const r = (await db.query('SELECT * FROM contact_report_setting WHERE contact_id = $1', [contactId])).rows[0];
+  if (!r) return { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+  return { enabled: r.enabled, sections: CONTACT_REPORT_SECTIONS.filter((x) => r[x] === true) };
+}
+
+export async function contactReportSettingsView(db: Queryable, contactId: string): Promise<ContactReportSettings> {
+  return { ...(await contactReportSettings(db, contactId)), email: await contactEmail(db, contactId) };
+}
+
+export async function saveContactReportSettings(db: Queryable, contactId: string, userId: string, enabled: boolean, sections: ContactReportSection[]): Promise<void> {
+  const has = (x: ContactReportSection) => sections.includes(x);
+  await db.query(
+    `INSERT INTO contact_report_setting (contact_id, enabled, websites, servers, tickets, hours, devices, updated_at, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+     ON CONFLICT (contact_id) DO UPDATE SET enabled = $2, websites = $3, servers = $4, tickets = $5, hours = $6, devices = $7, updated_at = now(), updated_by = $8`,
+    [contactId, enabled, has('websites'), has('servers'), has('tickets'), has('hours'), has('devices'), userId],
+  );
+}
 
 /** Tickets des Kunden: direkt zugeordnet oder an einem seiner Server */
 const TICKETS_OF = `SELECT t.* FROM ticket t LEFT JOIN server s ON s.id = t.server_id
   WHERE t.deleted_at IS NULL AND (t.contact_id = $1 OR s.contact_id = $1)`;
 
-export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, contactId: string, period: Period): Promise<ContactReportData> {
+export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_SECTIONS): Promise<ContactReportData> {
   const c = (await db.query('SELECT display_name, customer_number FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
   if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
   const p = [contactId, period.start, period.end];
+  const want = (x: ContactReportSection) => sections.includes(x);
+  const none = { rows: [] as Record<string, any>[] };
   const inPeriod = (col: string) => `(${col} AT TIME ZONE '${TZ}')::date >= $2 AND (${col} AT TIME ZONE '${TZ}')::date < $3`;
 
   const instances = (
-    await db.query(
+    !want('websites') ? none : await db.query(
       `SELECT i.id, i.name, i.domain, i.application,
               (SELECT sum(up)::int FROM instance_uptime_day u WHERE u.instance_id = i.id AND u.day >= $2 AND u.day < $3) AS up,
               (SELECT sum(total)::int FROM instance_uptime_day u WHERE u.instance_id = i.id AND u.day >= $2 AND u.day < $3) AS total,
@@ -116,7 +141,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   ).rows;
 
   const servers = (
-    await db.query(
+    !want('servers') ? none : await db.query(
       `SELECT s.id, s.name, s.hostname, h.security_updates, h.reboot_required,
               coalesce(h.firewall, 'unknown') AS firewall, coalesce(h.crowdsec, 'unknown') AS crowdsec, coalesce(h.wazuh, 'unknown') AS wazuh,
               (SELECT count(*)::int FROM host_security_event e WHERE e.server_id = s.id AND ${inPeriod('e.at')}) AS waf_events,
@@ -129,7 +154,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   ).rows;
 
   const tk = (
-    await db.query(
+    !want('tickets') ? { rows: [{ created: 0, closed: 0, open: 0 }] } : await db.query(
       `WITH t AS (${TICKETS_OF})
        SELECT (SELECT count(*)::int FROM t WHERE ${inPeriod('t.created_at')}) AS created,
               (SELECT count(DISTINCT t.id)::int FROM t JOIN ticket_status_history h ON h.ticket_id = t.id WHERE h.status = 'closed' AND ${inPeriod('h.at')}) AS closed,
@@ -138,7 +163,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
     )
   ).rows[0];
   const ticketList = (
-    await db.query(
+    !want('tickets') ? none : await db.query(
       `WITH t AS (${TICKETS_OF})
        SELECT t.number, t.subject, t.status, t.created_at FROM t
         WHERE ${inPeriod('t.created_at')}
@@ -151,7 +176,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
 
   // Stunden: über Ticket (Kunde oder Server des Kunden), Projekt oder Aufgabe (Projekt) dem Kunden zugeordnet
   const entries = (
-    await db.query(
+    !want('hours') ? none : await db.query(
       `SELECT e.entry_date, e.description, e.minutes, e.billable
          FROM time_entry e
          LEFT JOIN ticket t ON t.id = e.ticket_id LEFT JOIN server s ON s.id = t.server_id
@@ -165,7 +190,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   ).rows;
 
   const devices = (
-    await db.query(
+    !want('devices') ? none : await db.query(
       `SELECT x.inventory_number, x.name, coalesce(l.label, '') AS category
          FROM inventory_item x LEFT JOIN lookup_value l ON l.id = x.category_id
         WHERE x.contact_id = $1 AND x.deleted_at IS NULL AND NOT x.archived
@@ -175,6 +200,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   ).rows;
 
   return {
+    sections: CONTACT_REPORT_SECTIONS.filter(want),
     customer: c.display_name,
     customerNumber: c.customer_number ?? '',
     period,
@@ -297,8 +323,8 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
   heading('Auf einen Blick');
   if (d.instances.length) row('Websites und Anwendungen', String(d.instances.length));
   if (d.servers.length) row('Server', String(d.servers.length));
-  row('Tickets neu / erledigt / offen', `${d.tickets.created} / ${d.tickets.closed} / ${d.tickets.open}`, d.tickets.open ? WARN : OK);
-  row('Geleistete Stunden', d.time.minutes ? `${hours(d.time.minutes)} (davon verrechenbar ${hours(d.time.billableMinutes)})` : 'keine');
+  if (on(d, 'tickets')) row('Tickets neu / erledigt / offen', `${d.tickets.created} / ${d.tickets.closed} / ${d.tickets.open}`, d.tickets.open ? WARN : OK);
+  if (on(d, 'hours')) row('Geleistete Stunden', d.time.minutes ? `${hours(d.time.minutes)} (davon verrechenbar ${hours(d.time.billableMinutes)})` : 'keine');
   if (d.devices.length) row('Geräte im Einsatz', String(d.devices.length));
 
   if (d.instances.length) {
@@ -328,11 +354,13 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
     }
   }
 
-  heading('Tickets');
-  if (!d.tickets.list.length) para('Im Zeitraum gab es keine Tickets.', { color: MUTED });
-  else {
-    cells([{ text: 'Nummer', w: 80, bold: true, color: MUTED }, { text: 'Betreff', w: W - 80 - 80 - 70, bold: true, color: MUTED }, { text: 'Eröffnet', w: 80, bold: true, color: MUTED }, { text: 'Status', w: 70, bold: true, color: MUTED }]);
-    for (const t of d.tickets.list) cells([{ text: t.number || '–', w: 80 }, { text: t.subject, w: W - 80 - 80 - 70 }, { text: dmy(t.createdAt), w: 80 }, { text: TICKET_STATUS[t.status] ?? t.status, w: 70, color: t.status === 'closed' ? OK : NAVY }]);
+  if (on(d, 'tickets')) {
+    heading('Tickets');
+    if (!d.tickets.list.length) para('Im Zeitraum gab es keine Tickets.', { color: MUTED });
+    else {
+      cells([{ text: 'Nummer', w: 80, bold: true, color: MUTED }, { text: 'Betreff', w: W - 80 - 80 - 70, bold: true, color: MUTED }, { text: 'Eröffnet', w: 80, bold: true, color: MUTED }, { text: 'Status', w: 70, bold: true, color: MUTED }]);
+      for (const t of d.tickets.list) cells([{ text: t.number || '–', w: 80 }, { text: t.subject, w: W - 80 - 80 - 70 }, { text: dmy(t.createdAt), w: 80 }, { text: TICKET_STATUS[t.status] ?? t.status, w: 70, color: t.status === 'closed' ? OK : NAVY }]);
+    }
   }
 
   if (d.time.list.length) {
@@ -376,7 +404,8 @@ async function contactEmail(db: Queryable, contactId: string): Promise<string | 
  * Standard-E-Mail senden; ohne Daten nur vermerken. Sonst nur die Datei (Knopf). Gibt die Datei-ID zurück (null = keine Daten).
  */
 export async function createContactReport(db: Db, config: ServerConfig, contactId: string, period: Period, now = new Date(), send = true): Promise<string | null> {
-  const d = await contactReportData(db, config, contactId, period);
+  const { sections } = await contactReportSettings(db, contactId);
+  const d = await contactReportData(db, config, contactId, period, sections);
   if (send && !hasData(d)) {
     await db.query('INSERT INTO contact_report (contact_id, period_start, file_id) VALUES ($1, $2, NULL) ON CONFLICT (contact_id, period_start) DO NOTHING', [contactId, period.start]);
     return null;
@@ -428,7 +457,7 @@ export async function createContactReport(db: Db, config: ServerConfig, contactI
   const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
   if (!smtp) error = 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
   else {
-    const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', 'Tickets', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : ''].filter(Boolean);
+    const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : ''].filter(Boolean);
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}` : parts[0];
     try {
       await (alarmHooks.transport ?? sendMail)(smtp.cfg, {
@@ -446,13 +475,13 @@ export async function createContactReport(db: Db, config: ServerConfig, contactI
   return fileId;
 }
 
-/** Lauf (alle 5 Minuten): ab dem 25. je höchstens 10 Kunden ohne Bericht für den fälligen Zeitraum */
+/** Lauf (alle 5 Minuten): ab dem 25. je höchstens 10 aktivierte Kontakte ohne Bericht für den fälligen Zeitraum */
 export async function contactReportTick(db: Db, config: ServerConfig, now = new Date(), log: (m: string) => void = () => undefined): Promise<number> {
   const period = duePeriod(now);
   if (!period) return 0;
   const due = (
     await db.query(
-      `SELECT c.id FROM contact c
+      `SELECT c.id FROM contact c JOIN contact_report_setting s ON s.contact_id = c.id AND s.enabled
         WHERE c.deleted_at IS NULL AND NOT c.archived AND NOT c.is_own_company
           AND NOT EXISTS (SELECT 1 FROM contact_report r WHERE r.contact_id = c.id AND r.period_start = $1)
         ORDER BY c.id LIMIT 10`,

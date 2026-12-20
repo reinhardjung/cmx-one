@@ -71,6 +71,7 @@ import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
+import { ContactReportCard } from './ContactReportCard';
 import { FleetCard } from './ContactFleet';
 import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './AddressGeo';
 import { ContactPhoto } from './ContactPhoto';
@@ -640,6 +641,8 @@ export function ContactEditor({ id }: { id: string }) {
           </div>
           {/* Newsletter (Listmonk, 16.12.2026): Listen am Kontakt, sofort gespeichert */}
           {ed.record ? <NewsletterCard contactId={ed.record.id} ro={ro} /> : null}
+          {/* Kundenbericht (20.12.2026, Regel 80): aktiv für den Lauf am 25. und Abschnitte, nur Administration */}
+          {ed.record ? <ContactReportCard contactId={ed.record.id} ro={ro} /> : null}
           {ed.record ? <FleetCard contactId={ed.record.id} /> : null}
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
           <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
