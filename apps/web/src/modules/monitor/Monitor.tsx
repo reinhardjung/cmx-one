@@ -7,12 +7,13 @@
 import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
 import { Check, CircleAlert, Dialog, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useApp } from '../../app/context';
+import { useApp, useCan } from '../../app/context';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/DashboardParts';
 import { startMeetingWith } from '../misc/Meetings';
+import { ContactField } from '../shared/fields';
 
 const REFRESH_MS = 60_000;
 const T: Record<MonitorHealth, string> = { ok: 'success', warning: 'warning', critical: 'danger', unknown: 'neutral', off: 'neutral' };
@@ -238,10 +239,40 @@ function LaunchButton({ name, options }: { name: string; options: NonNullable<Mo
   );
 }
 
-function Table({ t, i, className }: { t: MonitorTable; i: number; className?: string }) {
-  const launch = t.rows.some((r) => r.launch?.length);
+/** Zeile einem Kontakt zuweisen (FleetDM „Nicht zugeordnet“, 20.12.2026): Auswahl speichert sofort */
+function AssignCell({ name, target, onDone }: { name: string; target: NonNullable<MonitorTable['rows'][number]['assign']>; onDone?: () => void }) {
+  const { api } = useApp();
+  const [busy, setBusy] = useState(false);
   return (
-    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={className ?? (t.rows.length && t.columns.length > 5 ? 'lg:col-span-2' : undefined)} testId="monitor-table">
+    <ContactField
+      label={<span className="sr-only">Kunde für {name}</span>}
+      value={null}
+      disabled={busy}
+      testId="monitor-assign"
+      onChange={(contactId) => {
+        if (!contactId) return;
+        setBusy(true);
+        api.fleet
+          .assign(target.id, contactId)
+          .then(
+            () => {
+              notify.success('Gerät zugewiesen', `${name} erscheint jetzt beim Kontakt.`);
+              onDone?.();
+            },
+            (e) => notify.error('Gerät nicht zugewiesen', errorMessage(e)),
+          )
+          .finally(() => setBusy(false));
+      }}
+    />
+  );
+}
+
+function Table({ t, i, className, onChanged }: { t: MonitorTable; i: number; className?: string; onChanged?: () => void }) {
+  const launch = t.rows.some((r) => r.launch?.length);
+  const can = useCan();
+  const assign = can('servers.write') && t.rows.some((r) => r.assign);
+  return (
+    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={className ?? (t.rows.length && (t.columns.length > 5 || assign) ? 'lg:col-span-2' : undefined)} testId="monitor-table">
       {t.rows.length ? (
         <div className="overflow-x-auto -mx-5">
           <table className="w-full text-xs">
@@ -255,6 +286,7 @@ function Table({ t, i, className }: { t: MonitorTable; i: number; className?: st
                   </th>
                 ))}
                 {launch ? <th className="w-12 pr-5" aria-label="Öffnen" /> : null}
+                {assign ? <th className="py-2.5 px-3 pr-5 font-medium min-w-[220px]">Kunde zuweisen</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -279,6 +311,7 @@ function Table({ t, i, className }: { t: MonitorTable; i: number; className?: st
                     </td>
                   ))}
                   {launch ? <td className="pr-5 py-1.5 text-right">{r.launch?.length ? <LaunchButton name={String(r.cells[t.columns[0]!.key] ?? '')} options={r.launch} /> : null}</td> : null}
+                  {assign ? <td className="py-1.5 px-3 pr-5">{r.assign ? <AssignCell name={String(r.cells[t.columns[0]!.key] ?? '')} target={r.assign} onDone={onChanged} /> : null}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -385,7 +418,7 @@ export function MonitorDetailPage({ source }: { source: string }) {
             {below.length ? (
               <div className="grid gap-5 mb-5 lg:grid-cols-2 items-start">
                 {below.map(({ t, i }) => (
-                  <Table key={t.title} t={t} i={i} />
+                  <Table key={t.title} t={t} i={i} onChanged={d.reload} />
                 ))}
               </div>
             ) : null}

@@ -44,6 +44,15 @@ services:
       - ./services/fleet/site.caddy:/etc/caddy/sites/10-fleet.caddy:ro
       # Sitzung des CMX-Administrators für die Anmeldung über die Schranke (/cmx-sso), täglich erneuert
       - ./secrets/fleet_ui_token:/run/cmx/fleet_ui_token:ro
+  # Geräte pro Kunde (20.12.2026): CMX liest die Geräte mit dem API-Benutzer cmx-reader (Rolle observer, services/fleet/reader.sh);
+  # leere Token-Datei = noch nicht eingerichtet (dann nur Erreichbarkeit im Monitor)
+  app:
+    environment:
+      CMX_FLEET_URL: http://fleet:8080
+      CMX_FLEET_TOKEN_FILE: /run/secrets/fleet_api_token
+    secrets: [fleet_api_token]
+secrets:
+  fleet_api_token: { file: ./secrets/fleet_api_token }
 volumes:
   fleet_db:
   fleet_redis:

@@ -36,6 +36,7 @@ import { backupOverview } from '../routes/backup';
 import { siteBackups } from '../site-backups/watch';
 import { footerServices } from '../platform/footer-services';
 import { fetchBeszel, fetchKuma, SourceFailure, type BeszelSystem, type KumaMonitor } from './poller';
+import { allFleetHosts, fleetSyncState } from '../fleet/hosts';
 
 type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'> & { mailProvisionFile?: string | null };
 type Built = { tile: MonitorTile; facts: MonitorFact[]; tables: MonitorTable[] };
@@ -703,6 +704,62 @@ async function reach(key: MonitorSourceKey, cfg: Cfg, status: ExternalServiceSta
   };
 }
 
+/* ------------------------------------------------------------------------------- FleetDM: Geräte pro Kunde */
+/**
+ * Geräte aus dem Abgleich (fleet/hosts.ts, alle 15 Minuten) mit Kunde über Seriennummer oder Zuweisung; Liste
+ * „Nicht zugeordnet“ mit Auswahl des Kontakts (Reiny 20.12.2026). Ohne API-Token nur Erreichbarkeit wie bisher.
+ */
+async function fleet(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const r = await reach('fleet', cfg, status);
+  if (!cfg.monitoring.fleet) return r;
+  const [state, hosts] = await Promise.all([fleetSyncState(db), allFleetHosts(db, r.tile.externalUrl)]);
+  if (state.error && !hosts.length) return failed(base('fleet', cfg), new SourceFailure(state.error));
+  const online = hosts.filter((h) => h.status === 'online').length;
+  const open = hosts.filter((h) => !h.contactId);
+  const syncNote = state.error ? `Letzter Abgleich fehlgeschlagen: ${errText(new SourceFailure(state.error))}` : state.syncedAt ? null : 'Erster Abgleich läuft';
+  return {
+    tile: {
+      ...r.tile,
+      health: state.error ? 'warning' : r.tile.health === 'off' ? 'ok' : r.tile.health,
+      headline: `${online} / ${hosts.length} online`,
+      figure: `${online} / ${hosts.length}`,
+      caption: `online · ${open.length} nicht zugeordnet`,
+      facts: [
+        { label: 'Geräte', value: String(hosts.length) },
+        { label: 'Nicht zugeordnet', value: String(open.length) },
+      ],
+      detail: true,
+      note: syncNote,
+    },
+    facts: [
+      { label: 'Geräte', value: String(hosts.length) },
+      { label: 'Online', value: String(online) },
+      { label: 'Offline', value: String(hosts.length - online) },
+      { label: 'Nicht zugeordnet', value: String(open.length) },
+      { label: 'Abgleich', value: state.syncedAt ? fmtShort(state.syncedAt) : '—', health: state.error ? 'warning' : undefined },
+    ],
+    tables: [
+      {
+        title: 'Nicht zugeordnet',
+        columns: [
+          { key: 'name', label: 'Gerät' },
+          { key: 'os', label: 'System' },
+          { key: 'serial', label: 'Seriennummer' },
+          { key: 'seen', label: 'Zuletzt gesehen' },
+        ],
+        rows: open.map((h) => ({
+          health: h.status === 'online' ? ('ok' as const) : undefined,
+          cells: { name: h.name, os: h.os || h.platform || '—', serial: h.serial || '—', seen: h.status === 'online' ? 'Online' : fmtDate(h.seenAt) },
+          // Gerät → Seite in FleetDM (neuer Tab)
+          links: h.url ? { name: h.url } : undefined,
+          assign: { kind: 'fleet-host' as const, id: h.id },
+        })),
+        empty: 'Alle Geräte sind einem Kunden zugeordnet.',
+      },
+    ],
+  };
+}
+
 /* ------------------------------------------------------------------------------- Stalwart: Postfächer */
 /** Erreichbarkeit plus Liste der Postfächer aus Stalwart, mit zugeordnetem CMX-Benutzer (15.12.2026) */
 async function mail(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
@@ -871,6 +928,9 @@ async function build(key: MonitorSourceKey, db: Db, cfg: Cfg, status: () => Prom
         break;
       case 'terminal':
         value = await terminal(db, cfg, await status());
+        break;
+      case 'fleet':
+        value = await fleet(db, cfg, await status());
         break;
       default:
         value = await reach(key, cfg, await status());

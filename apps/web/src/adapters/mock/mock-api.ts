@@ -6,6 +6,7 @@ import {
   EMAIL_SIMPLE_RE,
   isWordPress,
   wpUpdateCount,
+  type FleetHost,
   type WpRun,
   type WpSite,
   capabilityOf,
@@ -295,7 +296,7 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
-import { simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
+import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
 import { HOSTING_READY_SERVERS, USER_ADMIN, users } from '@cmx/fixtures';
 
@@ -355,6 +356,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     { id: 2, name: 'RZ Zürich', optin: 'double' as const, type: 'public' as const, subscriberCount: 0 },
     { id: 3, name: 'Kunden-Info', optin: 'single' as const, type: 'private' as const, subscriberCount: 0 },
   ];
+  // Geräte pro Kunde (FleetDM): Zuweisung von Hand, sonst Seriennummer im Inventar (genau ein Kunde)
+  const fleetManual = new Map<number, Id | null>();
+  const fleetHosts = (): FleetHost[] =>
+    SIM_FLEET_HOSTS.map((h) => {
+      const manual = fleetManual.get(h.id);
+      if (manual && db.state.collections.contacts.some((c) => c.id === manual && !c.deletedAt)) return { ...h, contactId: manual, assignment: 'manual' as const };
+      const key = h.serial.trim().toUpperCase();
+      const owners = new Set(db.state.collections.inventory.filter((i) => !i.deletedAt && i.contactId && key && i.serialNumber.trim().toUpperCase() === key).map((i) => i.contactId!));
+      return owners.size === 1 ? { ...h, contactId: [...owners][0]!, assignment: 'serial' as const } : h;
+    });
   const nlSubs = new Map<string, { lists: { id: number; name: string; status: 'unconfirmed' | 'confirmed' | 'unsubscribed' }[] }>();
   const nlState = (id: string) => {
     const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
@@ -2936,10 +2947,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     monitor: {
       async overview() {
         await gate('servers.read', 'read');
-        return simulatedMonitorOverview();
+        const o = simulatedMonitorOverview();
+        const fleet = simulatedFleetDetail(fleetHosts()).tile;
+        return { ...o, tiles: o.tiles.map((t) => (t.key === 'fleet' ? fleet : t)) };
       },
       async detail(key) {
         await gate('servers.read', 'read');
+        if (key === 'fleet') return simulatedFleetDetail(fleetHosts());
         return simulatedMonitorDetail(key);
       },
     },
@@ -4944,6 +4958,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     // Newsletter (Listmonk, 16.12.2026) – Testdaten: drei Listen, Abonnements je E-Mail im Speicher
+    fleet: {
+      async contactHosts(contactId) {
+        await gate('contacts.read', 'read');
+        await gate('servers.read', 'read');
+        return { configured: false, simulated: true, syncedAt: new Date().toISOString(), hosts: structuredClone(fleetHosts().filter((h) => h.contactId === contactId)) };
+      },
+      async assign(hostId, contactId) {
+        await gate('servers.write', 'write');
+        if (!SIM_FLEET_HOSTS.some((h) => h.id === hostId)) throw new ApiError('not_found', 'Gerät nicht gefunden.');
+        if (contactId && !db.state.collections.contacts.some((c) => c.id === contactId && !c.deletedAt)) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+        fleetManual.set(hostId, contactId);
+      },
+    },
     newsletter: {
       async overview() {
         await gate('settings.manage', 'read');
