@@ -206,7 +206,9 @@ if has git; then
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin},cmx_git" --create-groups --friendly "cmx_git=Git (Forgejo)" \
     --callback "https://git.$BASE/user/oauth2/pocketid/callback" --launch "https://git.$BASE/" --no-backchannel --no-pkce --secret-file secrets/forgejo_oidc_secret
 fi
-ADMIN_EMAIL="$(curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
+# Pocket ID 3: /api/admin/users, v2: /api/users
+pid_users="$(curl -fsS -H "X-API-Key: $key" "$pid/api/admin/users?pagination%5Blimit%5D=100" 2>/dev/null || curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100")"
+ADMIN_EMAIL="$(printf '%s' "$pid_users" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
 [[ -n "$ADMIN_EMAIL" ]] || { echo "✗ Kein Pocket-ID-Administrator mit E-Mail gefunden"; exit 1; }
 set_env CMX_ADMIN_EMAIL "$ADMIN_EMAIL"
 # Pocket ID meldet email_verified=false, solange niemand die Adresse bestätigt hat; manche Dienste lehnen die Anmeldung

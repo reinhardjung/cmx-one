@@ -18,8 +18,17 @@ Beim Update von CMX One (deploy/cmx.sh _finish-update, Betriebsdateien der neuen
   update-services.py prepare               Dienste, deren Version sich ändert: neues Abbild laden, anhalten, Daten
                                            sichern (Start übernimmt cmx.sh mit „compose up --wait“)
   update-services.py settle                nach erfolgreichem Start: gesund → erledigt, sonst Überwachung (1 Stunde)
+  update-services.py prestart              Vorbereitungen aller Dienste für die Version, die gleich startet (Katalog
+                                           „prestart“; cmx.sh up/_finish-update vor „compose up“)
   update-services.py unprepare             CMX-Update gescheitert: Dienste anhalten, Daten zurückspielen; Start
                                            mit den Betriebsdateien der alten Version (cmx.sh _rollback)
+
+Vorbereitung vor dem Start (Katalog „prestart“, 20.12.2026 – z. B. Pocket ID 3 läuft als Benutzer 65532 statt root):
+  Jeder Schritt gilt ab der Hauptversion „from“ (ohne „from“: immer) und läuft vor jedem Start einer Version, bei apply,
+  beim CMX-Update (prepare) und bei cmx.sh up. Schritte, die schon erledigt sind, ändern nichts.
+    {"from": 3, "owner": "65532:65532"}               alle Volumes der data-Dienste (auch skip) diesem Benutzer geben
+    {"from": 3, "readable": ["secrets/datei"]}        Datei für den Dienst-Benutzer lesbar (0644; secrets/ selbst bleibt 0700)
+    {"from": 3, "script": "services/x/prestart.sh"}   eigenes Skript (bash, aus deploy/; CMX_PRESTART_TAG = Zielversion)
 
 Ausgaben gehen ins Protokoll (update/update.log); Exit 0 = erledigt bzw. in Überwachung, 1 = fehlgeschlagen.
 """
@@ -58,8 +67,9 @@ def catalog():
         return {s['key']: s for s in json.load(f)['services']}
 
 
-def run(args, check=True, capture=False):
-    r = subprocess.run(args, stdin=subprocess.DEVNULL, text=True, capture_output=capture)
+def run(args, check=True, capture=False, env_extra=None):
+    env = dict(os.environ, **env_extra) if env_extra else None
+    r = subprocess.run(args, stdin=subprocess.DEVNULL, text=True, capture_output=capture, env=env)
     if check and r.returncode != 0:
         raise RuntimeError(f"{' '.join(args[:4])} … fehlgeschlagen ({r.returncode})" + (f": {r.stderr.strip()[-300:]}" if capture and r.stderr else ''))
     return r
@@ -264,9 +274,9 @@ def wait_healthy(entry, seconds):
 
 
 # ---------------------------------------------------------------- Sicherung
-def volumes_of(entry, cfg):
+def volumes_of(entry, cfg, all_volumes=False):
     top = cfg.get('volumes', {})
-    skip = set(entry.get('skip', []))
+    skip = set() if all_volumes else set(entry.get('skip', []))
     out = []
     for s in entry.get('data', []):
         for v in cfg['services'].get(s, {}).get('volumes', []):
@@ -328,6 +338,64 @@ def after_change():
     compose('up', '-d', '--no-deps', 'app', check=False)
 
 
+# ---------------------------------------------------------------- Vorbereitung vor dem Start
+MAJOR = re.compile(r'^v?(\d+)(?:\.|$)')
+
+
+def prestart(entry, cfg, stop=False):
+    """Katalog-Schritte „prestart“ für die Version, die cfg starten wird (stop: laufenden Dienst vor Besitzerwechsel anhalten)"""
+    steps = entry.get('prestart') or []
+    if not steps:
+        return
+    st = state_of(entry, cfg)
+    if not st:
+        return
+    tag = st['tag']
+    m = MAJOR.match(tag or '')
+    for step in steps:
+        if 'from' in step and (not m or int(m.group(1)) < int(step['from'])):
+            continue
+        if step.get('owner'):
+            owner = step['owner']
+            if not re.match(r'^\d+:\d+$', owner):
+                raise ValueError(f'prestart owner ungültig: {owner}')
+            for src, name in volumes_of(entry, cfg, all_volumes=True):
+                if run(['docker', 'volume', 'inspect', name], check=False, capture=True).returncode != 0:
+                    continue  # neues Volume: Docker übernimmt Besitzer aus dem Abbild
+                cur = run(['docker', 'run', '--rm', '-v', f'{name}:/v', 'alpine:3.20', 'stat', '-c', '%u:%g', '/v'], capture=True).stdout.strip()
+                if cur == owner:
+                    continue
+                if stop:
+                    stop_services(entry, cfg)
+                    stop = False
+                say(f"    {entry['label']} {tag}: Daten ({src}) gehören neu {owner} (vorher {cur})")
+                run(['docker', 'run', '--rm', '-v', f'{name}:/v', 'alpine:3.20', 'chown', '-R', owner, '/v'])
+        for f in step.get('readable', []):
+            path = os.path.join(HERE, f)
+            if os.path.isfile(path) and not os.path.islink(path) and (os.stat(path).st_mode & 0o777) != 0o644:
+                os.chmod(path, 0o644)
+                say(f"    {entry['label']} {tag}: {f} für den Dienst lesbar")
+        if step.get('script'):
+            path = os.path.join(HERE, step['script'])
+            if not os.path.isfile(path):
+                raise FileNotFoundError(step['script'])
+            say(f"    {entry['label']} {tag}: {step['script']}")
+            run(['bash', path], env_extra={'CMX_PRESTART_TAG': tag})
+
+
+def prestart_all():
+    """cmx.sh up/_finish-update: alle eingerichteten Dienste für die Version vorbereiten, die gleich startet"""
+    cfg = compose_config()
+    rc = 0
+    for entry in catalog().values():
+        try:
+            prestart(entry, cfg, stop=True)
+        except Exception as e:  # noqa: BLE001
+            say(f"    {entry['label']}: Vorbereitung fehlgeschlagen ({e})")
+            rc = 1
+    return rc
+
+
 # ---------------------------------------------------------------- Befehle
 def apply(key, tag):
     cat = catalog()
@@ -372,6 +440,14 @@ def apply(key, tag):
     at = now_iso()
     history_add(key, {'at': at, 'from': st['tag'], 'to': new_tag, 'backup': os.path.basename(d), 'state': 'running'})
     svcs = list(dict.fromkeys([i['service'] for i in entry['images']] + [s for s in entry.get('data', []) if s in cfg['services']]))
+    try:
+        prestart(entry, compose_config())
+    except Exception as e:  # noqa: BLE001
+        say(f'    Vorbereitung für {new_tag} fehlgeschlagen: {e} – zurück auf {st["tag"]}.')
+        restore_from(entry, compose_config(), d)
+        history_update(key, at, state='rolled_back')
+        after_change()
+        return 1
     compose('up', '-d', '--no-deps', *svcs, check=False)
     say('4/4 prüfen …')
     h = wait_healthy(entry, START_WAIT)
@@ -534,6 +610,7 @@ def prepare():
         prepared.append({'key': key, 'at': at, 'backup': d})
         jsave(PREPARED, prepared)
         say(f'      gesichert: {d}')
+        prestart(entry, cfg)
     jsave(PREPARED, prepared)
     return 0
 
@@ -600,8 +677,8 @@ def main(argv):
             rc = watch_cmd()
         elif cmd == 'snapshot':
             rc = 0
-        elif cmd in ('align', 'prepare', 'settle', 'unprepare') and len(argv) == 2:
-            rc = {'align': align, 'prepare': prepare, 'settle': settle, 'unprepare': unprepare}[cmd]()
+        elif cmd in ('align', 'prepare', 'settle', 'unprepare', 'prestart') and len(argv) == 2:
+            rc = {'align': align, 'prepare': prepare, 'settle': settle, 'unprepare': unprepare, 'prestart': prestart_all}[cmd]()
         else:
             print(__doc__)
             return 2

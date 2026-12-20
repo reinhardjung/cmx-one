@@ -15,6 +15,8 @@ services:
     secrets: [pocketid_encryption_key]
     volumes:
       - pocketid:/app/data
+      # ab Pocket ID 3: Zwischenspeicher (u. a. Umstellungs-Werkzeug von v2); Besitzer 65532 kommt aus dem Abbild
+      - pocketid_cache:/app/cache
     ports:
       - "127.0.0.1:${CMX_POCKETID_PORT:-1411}:1411"
     healthcheck:
@@ -42,3 +44,4 @@ secrets:
 
 volumes:
   pocketid:
+  pocketid_cache:

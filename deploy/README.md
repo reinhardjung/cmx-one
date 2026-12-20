@@ -430,6 +430,15 @@ Update zurück. Der Stand aller Dienste steht in `deploy/update/services.json` (
 Versionen liest CMX One direkt aus der Registry des Abbilds. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
 mit CMX-Releases.
 
+**Hauptversionen mit Umbau** (20.12.2026): Braucht eine neue Hauptversion Vorbereitung vor dem Start, steht das im
+Katalog unter `prestart` – Besitzer der Daten (`owner`), für den Dienst lesbare Dateien (`readable`) oder ein eigenes
+Skript (`script`), jeweils ab Hauptversion `from`. `update-services.py` führt die Schritte vor jedem Start dieser Version
+aus (einzelnes Update, CMX-Update, `cmx.sh up`); erledigte Schritte ändern nichts. Erster Fall: **Pocket ID 3** läuft als
+Benutzer 65532 statt root → Daten und neuer Zwischenspeicher `/app/cache` gehören 65532, `secrets/pocketid_encryption_key`
+ist lesbar (0644, `secrets/` bleibt 0700). Die Daten von v2 stellt Pocket ID beim ersten Start selbst um (Werkzeug lädt es
+von GitHub). Zurück auf v2 geht nur über die Sicherung (Kachel „Letztes Update“). `pocket-client.py` und `cmx.sh`
+erkennen v2/v3 selbst (Verwaltung bei v3 unter `/api/admin/…`).
+
 **Ein CMX-Release ist ein getestetes Paket:** Die Vorgaben `${CMX_X_IMAGE:-…}` in den Compose-Dateien sind die mit dieser
 CMX-Version getesteten Dienst-Versionen (Spalte „Getestet“). `deploy/cmx.sh update` bringt sie automatisch mit: Vor dem
 Start entfernt `update-services.py align` von Hand gewählte Versionen, die nicht neuer sind als die neue Vorgabe (neuere

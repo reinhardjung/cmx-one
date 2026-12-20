@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OIDC-Client für CMX One Next in Pocket ID (v2) anlegen oder abgleichen.
+"""OIDC-Client für CMX One Next in Pocket ID (v2 und v3) anlegen oder abgleichen.
 
   python3 deploy/pocket-client.py --pocket http://127.0.0.1:1411 --origin https://one.example.ch \\
       --client-id cmx-one --groups cmx_admin,cmx_member,cmx_readonly [--create-groups] [--bootstrap-admins] < api-key
@@ -13,6 +13,8 @@ deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch akt
   email_verified=false, und manche Dienste lehnen die Anmeldung dann ab (sso_error=email_unverified).
 Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
+Pocket ID 3 (20.12.2026): Verwaltungs-Schnittstelle unter /api/admin/… (users, user-groups, clients statt oidc/clients,
+application-assets statt application-images). Die Version wird beim ersten Aufruf erkannt; die Pfade im Skript bleiben v2.
 """
 import argparse
 import json
@@ -27,11 +29,36 @@ SECRET = Path(__file__).resolve().parent / 'secrets' / 'oidc_client_secret'
 FRIENDLY = {'admin': 'CMX Administration', 'member': 'CMX Mitarbeit', 'readonly': 'CMX Nur lesen'}
 
 
+# v2-Pfad → v3-Pfad (Pocket ID 3 hat die Verwaltung unter /api/admin; Anmelde-Endpunkte unverändert)
+V3_PATHS = (('/oidc/clients', '/admin/clients'), ('/user-groups', '/admin/user-groups'), ('/users', '/admin/users'),
+            ('/application-images', '/admin/application-assets'))
+
+
 class Pocket:
     def __init__(self, base, key):
         self.base, self.key = base.rstrip('/') + '/api', key
+        self.v3 = None
+
+    def path(self, path):
+        """v2-Pfad, bei Pocket ID 3 auf /admin/… umgeschrieben (Version beim ersten Aufruf erkennen)"""
+        if self.v3 is None:
+            req = Request(self.base + '/admin/users?pagination%5Blimit%5D=1', headers={'X-API-Key': self.key})
+            try:
+                with urlopen(req, timeout=30) as res:
+                    res.read()
+                self.v3 = True
+            except HTTPError as e:
+                if e.code != 404:
+                    raise SystemExit(f'Pocket ID: GET /api/admin/users → HTTP {e.code}') from None
+                self.v3 = False
+        if self.v3:
+            for old, new in V3_PATHS:
+                if path == old or path.startswith(old + '/') or path.startswith(old + '?'):
+                    return new + path[len(old):]
+        return path
 
     def __call__(self, method, path, data=None):
+        path = self.path(path)
         body = None if data is None else json.dumps(data).encode()
         req = Request(self.base + path, data=body, method=method,
                       headers={'X-API-Key': self.key, 'Content-Type': 'application/json'})
@@ -45,6 +72,7 @@ class Pocket:
 
     def upload(self, path, file):
         """Bild als multipart/form-data (Feld „file“) hochladen."""
+        path = self.path(path)
         boundary = 'cmx' + os.urandom(12).hex()
         name = Path(file).name
         mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}.get(Path(file).suffix.lower(), 'application/octet-stream')

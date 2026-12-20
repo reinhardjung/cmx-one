@@ -124,6 +124,14 @@ meet_dirs() {
 # nichts mehr, sobald alles weg ist.
 # Wazuh läuft auf dieser Installation (Zusatzdienst gewählt und nicht für diesen Lauf ausgelassen)
 wazuh_on() { [[ " ${CMX_SERVICES:-} " == *" wazuh "* && " ${CMX_SKIP_SERVICES:-} " != *" wazuh "* ]]; }
+# Antwort von Pocket ID auf einen API-Schlüssel (401/403 = Schlüssel aus). Pocket ID 3: Verwaltung unter /api/admin/users,
+# v2: /api/users (die jeweils andere Adresse gibt 404)
+pid_key_code() {
+  local c
+  c="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $2" "$1/api/admin/users" || true)"
+  [[ "$c" == 404 ]] && c="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $2" "$1/api/users" || true)"
+  printf '%s' "$c"
+}
 retire_screentinker() {
   command -v docker >/dev/null 2>&1 || return 0
   local ids vols
@@ -139,7 +147,7 @@ retire_screentinker() {
         --client-id cmx-display --delete || echo "WARNUNG: Pocket-ID-Client cmx-display nicht gelöscht." >&2
     fi
     CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
-    code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+    code="$(pid_key_code "$pid_url" "$key")"
     [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
   fi
   rm -f secrets/screentinker_admin_password secrets/display_oidc_secret secrets/display-oidc.env
@@ -163,7 +171,7 @@ newsletter_no_pkce() {
       --launch "https://news.$base/admin" --no-backchannel --no-pkce --secret-file secrets/newsletter_oidc_secret >/dev/null && rc=0
   fi
   CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
-  code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+  code="$(pid_key_code "$pid_url" "$key")"
   [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
   if [[ $rc == 0 ]]; then (umask 077; : > secrets/newsletter_pkce_off); echo "Newsletter: Anmeldung über Pocket ID ohne PKCE angeglichen."
   else echo "WARNUNG: Pocket-ID-Client cmx-newsletter nicht angeglichen (sudo services/setup.sh)." >&2; fi
@@ -381,6 +389,8 @@ case "${1:-}" in
       fi
     fi
     chmod 600 secrets/* .env
+    # Pocket ID 3 läuft als Benutzer 65532 (v2 als 1000): Schlüssel lesbar, secrets/ bleibt 0700
+    if [[ -f secrets/pocketid_encryption_key ]]; then chmod 644 secrets/pocketid_encryption_key; fi
     ;;
   up)
     need_env; load_env
@@ -393,6 +403,8 @@ case "${1:-}" in
     record_images
     if release_mode; then
       "$0" pull-images || true
+      # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
+      [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
       CMX_TAG="$(version)" compose up -d --no-build
       update_service
       hostsec_service
@@ -546,6 +558,10 @@ case "${1:-}" in
       load_env
     fi
     record_images
+    # Vorbereitung vor dem Start (Katalog „prestart“, z. B. Pocket ID 3: Datenbesitzer 65532)
+    if [[ $svc_ok == 1 && -f update-services.py ]]; then
+      python3 update-services.py prestart || svc_ok=0
+    fi
     if [[ $svc_ok == 1 ]] && compose up -d --no-build --wait; then
       compose ps
       [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
@@ -798,7 +814,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     key="$(openssl rand -hex 32)"
     close_api() {
       CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
-      code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+      code="$(pid_key_code "$pid_url" "$key")"
       if [[ "$code" == "401" || "$code" == "403" ]]; then echo "Temporärer API-Schlüssel wieder deaktiviert."
       else echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2; fi
     }
@@ -837,7 +853,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     key="$(openssl rand -hex 32)"
     close_api() {
       CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
-      code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $key" "$pid_url/api/users" || true)"
+      code="$(pid_key_code "$pid_url" "$key")"
       [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
     }
     trap close_api EXIT
