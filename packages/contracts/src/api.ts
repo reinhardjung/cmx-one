@@ -147,6 +147,8 @@ export interface CmxApi {
      * (Belege, Projekte, Aufgaben, Server, Inventar, Beziehungen …) zeigen danach auf A, B liegt im Papierkorb.
      */
     merge(cmd: { keepId: Id; expectedVersion: number; removeId: Id; data: ContactInput; pendingLookups?: PendingLookup[] }): Promise<Contact>;
+    /** Kundenbericht als PDF (letzter 25. bis heute) in Dateien → „Kundenberichte“ ablegen, ohne Versand; nur Administration (20.12.2026) */
+    report(contactId: Id): Promise<{ fileId: Id; name: string }>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {
