@@ -12,7 +12,7 @@ export interface HostingStep {
   state: HostingStepState;
   msg: string;
 }
-export type HostingRunKind = 'bootstrap' | 'create' | 'deploy' | 'rollback' | 'backup' | 'remove';
+export type HostingRunKind = 'bootstrap' | 'create' | 'deploy' | 'promote' | 'rollback' | 'backup' | 'remove';
 export interface HostingRun {
   id: Id;
   kind: HostingRunKind;
@@ -60,6 +60,21 @@ export interface InstanceHosting {
   run: HostingRun | null;
   /** von der KI angefragtes Entfernen wartet auf Bestätigung durch einen Menschen */
   removalRequestedAt: IsoDateTime | null;
+  /** Temp-Domain (Stage) unter der Domain des Hosting-Servers, z. B. www-kunde-ch.blumio.ch; null = ohne Stage */
+  stageDomain: string | null;
+  /** seit wann die gewünschte Domain live ist (erstes „Auf Live übernehmen“); null = noch nicht live */
+  liveAt: IsoDateTime | null;
+}
+
+/**
+ * Temp-Domain (Entscheid 20.12.2026): gewünschte Domain mit Bindestrichen statt Punkten, direkt unter der Domain des
+ * Hosting-Servers (aus dem Namen „Domain · Hosting“). null, wenn das Label zu lang wäre (max. 63 Zeichen).
+ */
+export function stageDomainFor(domain: string, serverDomain: string): string | null {
+  const label = domain.trim().toLowerCase().replace(/\./g, '-');
+  if (!label || label.length > 63 || !serverDomain) return null;
+  const d = `${label}.${serverDomain.toLowerCase()}`;
+  return d.length <= 253 ? d : null;
 }
 
 /** DNS-Prüfung beim zuständigen Nameserver (cmx-dns-check), nur IPv4 */

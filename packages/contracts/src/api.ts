@@ -163,6 +163,8 @@ export interface CmxApi {
     /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
     provision(instanceId: Id, options?: { aliases?: string[]; php?: string }): Promise<InstanceHosting>;
     rollback(instanceId: Id): Promise<InstanceHosting>;
+    /** Stage auf Live übernehmen (Temp-Domain, 20.12.2026) */
+    promote(instanceId: Id): Promise<InstanceHosting>;
     /** DNS aller Namen der Instanz beim zuständigen Nameserver prüfen (über SSH, ändert nichts) */
     dns(instanceId: Id): Promise<InstanceDns>;
     /** Entfernen mit Backup; nur ein Mensch bestätigt (confirm = Domain der Instanz) */

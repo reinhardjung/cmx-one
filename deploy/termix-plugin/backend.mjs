@@ -687,18 +687,18 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'rollback', 'status', 'dns', 'backup', 'remove'];
-export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'backup', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'remove'];
+export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
 const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_MANAGER|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
   if (p.action === 'bootstrap') {
     if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
     if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 10 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_LINE.test(x)))) throw hbad();
   }
-  if (['create', 'deploy', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  if (['create', 'deploy', 'promote', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'dns') {
     if (!dom(p.domain)) throw hbad('invalid_domain');
@@ -708,6 +708,12 @@ export function validateJob(p) {
     if (!['astro', 'wordpress'].includes(p.type)) throw hbad();
     if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
     if (p.php !== undefined && !/^8\.[1-4]$/.test(p.php)) throw hbad();
+    // Temp-Domain (Stage, 20.12.2026): nur Astro, nie gleich der Domain
+    if (p.stage !== undefined && (p.type !== 'astro' || !dom(p.stage) || p.stage === p.domain)) throw hbad('invalid_domain');
+  }
+  if (p.action === 'promote') {
+    if (p.type !== 'astro') throw hbad();
+    if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
   }
   if (p.action === 'deploy' && (!HOSTING_ARTIFACT.test(p.artifact || '') || !TOKEN.test(p.token || ''))) throw hbad('invalid_artifact');
   if (p.action === 'remove' && p.confirm !== true) throw hbad('confirm_required');
@@ -739,7 +745,9 @@ export function jobBody(p) {
       ].filter(Boolean).join('\n');
     }
     case 'create':
-      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}`;
+      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}`;
+    case 'promote':
+      return `${bin} promote astro ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
     case 'deploy':
       // nur lesendes Paket-Token, nie als Programmargument (curl-Konfigurationsdatei)
       return [
@@ -767,7 +775,7 @@ export function jobScript(p) {
 }
 export function validatePoll(p) {
   hostingBase(p, ['job', 'offset']);
-  if (!/^(bootstrap|(create|deploy|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  if (!/^(bootstrap|(create|deploy|promote|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
   return p;
 }
 export const pollScript = (p) => {

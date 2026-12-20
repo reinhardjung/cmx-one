@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { hostingDomain, isIpv4, isIpv6, parsePublicKeys, prepareIssues } from '@cmx/contracts';
+import { hostingDomain, isIpv4, isIpv6, parsePublicKeys, prepareIssues, stageDomainFor } from '@cmx/contracts';
 import { parseDns, parseLines, parseState } from '../../apps/server/src/routes/hosting';
 // @ts-expect-error – Plugin-Modul ohne Typen
 import { jobScript, keysScript, parsePoll, pollScript, uploadScript, validateJob, validateKeys, validatePoll, validateUpload } from '../../deploy/termix-plugin/backend.mjs';
@@ -75,6 +75,24 @@ describe('Hosting – Termix-Plugin', () => {
     expect(() => validateJob({ ...base, action: 'deploy', domain: 'kunde.ch', artifact: 'http://evil/x.tar.zst', token })).toThrow();
     expect(() => validateJob({ ...base, action: 'shell' })).toThrow();
     for (const a of ['test', 'state', 'harden', 'status']) syntax(jobScript(validateJob({ ...base, action: a })));
+  });
+
+  it('Temp-Domain (Stage): Name aus der Domain des Servers, Aufträge create --stage und promote nur geprüft', () => {
+    expect(stageDomainFor('www.kunde.ch', 'blumio.ch')).toBe('www-kunde-ch.blumio.ch');
+    expect(stageDomainFor('x'.repeat(62) + '.ch', 'blumio.ch')).toBeNull();
+    expect(stageDomainFor('kunde.ch', '')).toBeNull();
+    const create = jobScript(validateJob({ ...base, action: 'create', type: 'astro', domain: 'www.kunde.ch', stage: 'www-kunde-ch.blumio.ch' })) as string;
+    syntax(create);
+    expect(create).toMatch(/--stage \S*www-kunde-ch\.blumio\.ch/);
+    expect(() => validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch', stage: 'kunde.ch' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch', stage: 'x;id' })).toThrow();
+    expect(() => validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'kunde.ch', stage: 'kunde-ch.blumio.ch' })).toThrow();
+    const promote = jobScript(validateJob({ ...base, action: 'promote', type: 'astro', domain: 'www.kunde.ch', aliases: ['kunde.ch'] })) as string;
+    syntax(promote);
+    expect(promote).toContain('cmx-instance promote astro');
+    expect(promote).toContain('setsid');
+    expect(() => validateJob({ ...base, action: 'promote', type: 'wordpress', domain: 'kunde.ch' })).toThrow();
+    expect(validatePoll({ ...base, job: 'promote-www_kunde_ch', offset: 0 }).job).toBe('promote-www_kunde_ch');
   });
 
   it('Fortschritt abfragen: Zustand und neue Ausgabe ab Versatz', () => {

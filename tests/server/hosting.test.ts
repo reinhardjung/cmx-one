@@ -190,3 +190,43 @@ describe('Hosting-Server vorbereiten', () => {
     await expect(api.hosting.remove(inst.id, 'falsch.example.ch')).rejects.toMatchObject({ code: 'validation' });
   });
 });
+
+describe('Temp-Domain (Stage) und Live', () => {
+  it('neue Astro-Instanz zuerst unter der Temp-Domain, „Auf Live übernehmen“ schaltet die Domain auf; WordPress ohne Stage', async () => {
+    const { api, server, f } = await setup();
+    vps(f);
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
+    const inst = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'www.shop.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    // ohne Temp-Domain gibt es nichts zu übernehmen
+    await expect(api.hosting.promote(inst.id)).rejects.toMatchObject({ code: 'validation' });
+    let cmds = vps(f, { jobOutput: [line('dns', 'ok', 'www-shop-ch.test.example.ch zeigt auf den Server'), JSON.stringify({ ok: true, domain: 'www.shop.ch', type: 'astro', stage: 'www-shop-ch.test.example.ch', live: false })] });
+    await api.hosting.provision(inst.id);
+    let h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    expect(h).toMatchObject({ stageDomain: 'www-shop-ch.test.example.ch', liveAt: null, run: { kind: 'create', state: 'ok' } });
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create astro \S*www\.shop\.ch\S* --stage \S*www-shop-ch\.test\.example\.ch/);
+    expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ url: 'https://www-shop-ch.test.example.ch' });
+    // erneutes Anlegen behält die Temp-Domain
+    await api.hosting.provision(inst.id);
+    h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    expect(h.stageDomain).toBe('www-shop-ch.test.example.ch');
+
+    cmds = vps(f, { jobOutput: [line('dns', 'ok', 'www.shop.ch zeigt auf den Server'), line('switch', 'ok', 'Live: 20261220-abc'), JSON.stringify({ ok: true, domain: 'www.shop.ch', release: '20261220-abc', first: true })] });
+    await api.hosting.promote(inst.id);
+    h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    expect(h.run).toMatchObject({ kind: 'promote', state: 'ok' });
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toContain('cmx-instance promote astro');
+    expect((await until(() => api.hosting.instance(inst.id), (x) => !!x.liveAt)).liveAt).toBeTruthy();
+    expect(await until(() => api.instances.get(inst.id), (x) => x.url === 'https://www.shop.ch')).toMatchObject({ url: 'https://www.shop.ch' });
+
+    // WordPress vorerst ohne Temp-Domain
+    const wp = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.shop.ch', application: 'WordPress', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    cmds = vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress' })] });
+    await api.hosting.provision(wp.id);
+    h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
+    expect(h.stageDomain).toBeNull();
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).not.toContain('--stage');
+  });
+});
