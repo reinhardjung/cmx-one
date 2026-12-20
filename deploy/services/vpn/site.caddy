@@ -1,0 +1,16 @@
+# NetBird unter vpn.<Domain>: öffentlich, denn die Geräte melden sich hier an (Anmeldung über Pocket ID) und halten
+# darüber die Verbindung (Management per gRPC, Signal, Relay). Das Dashboard meldet ebenfalls über Pocket ID an.
+{$CMX_VPN_HOST} {
+	encode zstd gzip
+	header -Server
+	# Ersteinrichtung des Kontos nur von CMX selbst (services/vpn/netbird.py über 127.0.0.1), nie von aussen
+	@setup path /api/setup /api/setup/*
+	respond @setup 404
+	# Management und Signal der Geräte (gRPC, HTTP/2 unverschlüsselt zum Container)
+	@grpc header Content-Type application/grpc*
+	reverse_proxy @grpc h2c://netbird:80
+	# Relay (WebSocket), Management-API, Anmeldung (eingebautes Dex mit Pocket ID)
+	@backend path /relay* /ws-proxy/* /api/* /oauth2/*
+	reverse_proxy @backend netbird:80
+	reverse_proxy netbird-dashboard:80
+}

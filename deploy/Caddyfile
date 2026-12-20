@@ -3,6 +3,8 @@
 # dann holt Caddy das TLS-Zertifikat selbst (Ports 80/443 veröffentlichen, compose.tls.yaml).
 {
 	admin off
+	# NetBird-Sperre (services/vpn/lock.sh) vor allen anderen Handlern: „error“ wird nur dafür verwendet
+	order error first
 	# Web-Firewall vor allen anderen Handlern (Modul coraza-caddy im Abbild, deploy/Dockerfile)
 	order coraza_waf first
 	servers {
@@ -13,6 +15,12 @@
 
 {$CMX_SITE_ADDRESS::80} {
 	encode zstd gzip
+
+	# NetBird-Sperre (20.12.2026): die Verwaltung nur aus dem NetBird-Netz; die Datei gibt es nur, solange die Sperre
+	# gilt (services/vpn/lock.sh). Öffentlich bleiben die Anzeige der Bildschirme (Display), Gesundheit, Meldungen der
+	# Überwachung, Build-Meldungen der Websites, der Supportzugang, Formulare und der externe KI-Zugang (MCP, falls
+	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC).
+	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp
 
 	header {
 		X-Content-Type-Options nosniff

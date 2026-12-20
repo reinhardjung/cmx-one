@@ -2,6 +2,8 @@
 # /login leitet auf /cmx-sso (hinter der Schranke, nur cmx_admin), das die Sitzung des CMX-Administrators setzt
 # (Token aus secrets/fleet_ui_token, täglich erneuert durch cmx-fleet-token.timer). Lokales Formular: /login?local=1
 {$CMX_FLEET_HOST} {
+	# NetBird-Sperre: Oberfläche nur aus dem NetBird-Netz; API der Agenten (fleetd) und „Mein Gerät“ bleiben offen
+	import /etc/caddy/vpn/sperre*.caddy /api/* /device/*
 	encode zstd gzip
 	header -Server
 	@oauth path /oauth2/*

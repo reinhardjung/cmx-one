@@ -1,0 +1,60 @@
+# NetBird (VPN, 20.12.2026, Reiny): eigener NetBird-Server unter vpn.<Domain>. Die Verwaltung von CMX One, Termix,
+# die Verwaltungsoberflächen der Zusatzdienste und SSH sind danach nur noch aus dem NetBird-Netz erreichbar
+# (services/vpn/lock.sh). Anmeldung an NetBird über Pocket ID (nur cmx_admin); CMX richtet sich über ein Zugriffs-
+# Token selbst ein (services/vpn/netbird.py). Ein Container für Management, Signal, Relay und STUN, dazu das Dashboard.
+services:
+  netbird:
+    image: ${CMX_NETBIRD_IMAGE:-netbirdio/netbird-server:0.85.2}
+    restart: unless-stopped
+    command: ["--config", "/etc/netbird/config.yaml"]
+    environment:
+      # Ersteinrichtung des Kontos mit Zugriffs-Token (nur solange niemand eingerichtet ist; /api/setup ist von
+      # aussen gesperrt, services/vpn/site.caddy)
+      NB_SETUP_PAT_ENABLED: "true"
+      # ohne Standort-Datenbank (sonst lädt NetBird sie beim Start von pkgs.netbird.io und startet ohne Netz gar nicht)
+      NB_DISABLE_GEOLOCATION: "true"
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    ports:
+      # STUN für die direkte Verbindung der Geräte (alles andere läuft über 443 und Caddy)
+      - "3478:3478/udp"
+      # nur lokal: Einrichtung durch services/vpn/netbird.py auf dem Host
+      - "127.0.0.1:${CMX_NETBIRD_PORT:-1412}:80"
+    volumes:
+      - netbird_data:/var/lib/netbird
+      - ./secrets/netbird.yaml:/etc/netbird/config.yaml:ro
+    networks: [internal]
+  netbird-dashboard:
+    image: ${CMX_NETBIRD_DASHBOARD_IMAGE:-netbirdio/dashboard:v2.103.1}
+    restart: unless-stopped
+    # CMX-Server laufen nur mit IPv4: nginx des Dashboards lauscht sonst auch auf [::]:80 und startet nicht
+    entrypoint: ["sh", "-c", "sed -i '/listen \\[::\\]/d' /etc/nginx/http.d/default.conf && exec /usr/bin/supervisord -c /etc/supervisord.conf"]
+    environment:
+      NETBIRD_MGMT_API_ENDPOINT: https://${CMX_VPN_HOST:?CMX_VPN_HOST fehlt}
+      NETBIRD_MGMT_GRPC_API_ENDPOINT: https://${CMX_VPN_HOST}
+      AUTH_AUDIENCE: netbird-dashboard
+      AUTH_CLIENT_ID: netbird-dashboard
+      AUTH_CLIENT_SECRET: ""
+      AUTH_AUTHORITY: https://${CMX_VPN_HOST}/oauth2
+      USE_AUTH0: "false"
+      AUTH_SUPPORTED_SCOPES: openid profile email groups
+      AUTH_REDIRECT_URI: /nb-auth
+      AUTH_SILENT_REDIRECT_URI: /nb-silent-auth
+      NGINX_SSL_PORT: "443"
+      LETSENCRYPT_DOMAIN: none
+    networks: [internal]
+  app:
+    environment:
+      # Hosting-Server: NetBird-Client mit dem Einrichtungsschlüssel der Server (services/vpn/hosting.sh)
+      CMX_HOSTING_NETBIRD_URL: https://${CMX_VPN_HOST}
+      CMX_HOSTING_NETBIRD_SETUP_KEY_FILE: /run/secrets/netbird_hosting_key
+      CMX_HOSTING_SSH_ALLOW: ${CMX_NOTZUGANG_IPS:-}
+    secrets: [netbird_hosting_key]
+  web:
+    environment:
+      CMX_VPN_HOST: ${CMX_VPN_HOST}
+    volumes:
+      - ./services/vpn/site.caddy:/etc/caddy/sites/10-vpn.caddy:ro
+volumes:
+  netbird_data:
+secrets:
+  netbird_hosting_key: { file: ./secrets/netbird_hosting_key }

@@ -569,14 +569,14 @@ export const uploadScript = (p) =>
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
 export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
-const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
   hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
   if (p.action === 'bootstrap') {
     if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
-    if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 10 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_LINE.test(x)))) throw hbad();
+    if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 12 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_LINE.test(x)))) throw hbad();
   }
   if (['create', 'deploy', 'promote', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');

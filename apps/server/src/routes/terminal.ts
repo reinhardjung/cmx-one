@@ -64,8 +64,14 @@ export function termixFolder(name: string): string {
   return termixDomain(name) ?? 'CMX One';
 }
 
+/** NetBird-IP eines vorbereiteten Hosting-Servers (Regel 96); dann verbindet sich Termix darüber, öffentliches SSH ist zu */
+export async function vpnIpOf(q: Queryable, serverId: string): Promise<string | null> {
+  const r = (await q.query<{ ip: string | null }>('SELECT host(vpn_ip) AS ip FROM server_hosting WHERE server_id = $1', [serverId])).rows[0];
+  return r?.ip ?? null;
+}
+
 export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): Promise<number> {
-  const address = sshAddress({ hostname: server.hostname, ipAddress: server.ip_address ?? '' });
+  const address = sshAddress({ hostname: server.hostname, ipAddress: server.ip_address ?? '', vpnIp: await vpnIpOf(db, server.id) });
   if (!address || !server.ssh_user) throw new ApiError('validation', 'Für das Terminal Hostname bzw. IP-Adresse und SSH-Benutzer am Server ergänzen.');
   const payload = { name: server.name, ip: address, port: server.ssh_port, username: server.ssh_user, notes: termixMarker(cfg, server.id) };
   // Ordner in Termix = Gruppe wie in Uptime Kuma, PatchMon und Wazuh: Domain aus dem Namensschema „Domain · Typ“.
@@ -186,6 +192,7 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     // Freigabe gilt genau für den angezeigten Inhalt
     if (digest.toString('hex') !== b.contentSha256) throw new ApiError('conflict', 'Das Snippet wurde inzwischen geändert. Bitte den aktuellen Inhalt prüfen und erneut freigeben.');
     const hostId = await syncServer(db, c, t.server);
+    const targetVpn = await vpnIpOf(db, t.server.id);
     const id = randomUUID();
     await db.query(
       `INSERT INTO snippet_execution (id, snippet_id, snippet_name, content_sha256, object_type, object_id, server_id, actor_id, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'prepared')`,
@@ -202,7 +209,7 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
           object_id: hex32(t.objectId),
           server_id: hex32(t.server.id),
           host_id: hostId,
-          target: { ip: sshAddress({ hostname: t.server.hostname, ipAddress: t.server.ip_address ?? '' }), port: t.server.ssh_port, username: t.server.ssh_user },
+          target: { ip: sshAddress({ hostname: t.server.hostname, ipAddress: t.server.ip_address ?? '', vpnIp: targetVpn }), port: t.server.ssh_port, username: t.server.ssh_user },
           path: kind === 'instance' ? t.path : null,
           content: sn.content,
           content_sha256: digest.toString('hex'),

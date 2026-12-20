@@ -1,5 +1,7 @@
 # Frigate hinter der Schranke (nur cmx_admin).
 {$CMX_FRIGATE_HOST} {
+	# NetBird-Sperre: nur aus dem NetBird-Netz (services/vpn/lock.sh)
+	import /etc/caddy/vpn/sperre*.caddy /.cmx-keine-ausnahme
 	encode zstd gzip
 	header -Server
 	@oauth path /oauth2/*

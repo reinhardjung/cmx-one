@@ -58,6 +58,8 @@ services:
     volumes:
       - caddy_data:/data
       - caddy_config:/config
+      # NetBird-Sperre (services/vpn/lock.sh schreibt vpn/sperre.caddy, solange sie gilt)
+      - ./vpn:/etc/caddy/vpn:ro
     depends_on:
       app: { condition: service_healthy }
     networks: [internal]

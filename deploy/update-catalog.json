@@ -18,6 +18,8 @@
     { "key": "forgejo", "label": "Forgejo (Websites)", "images": [{ "service": "forgejo", "env": "CMX_FORGEJO_IMAGE" }], "data": ["forgejo"] },
     { "key": "runner", "label": "Forgejo Runner", "images": [{ "service": "gitrunner", "env": "CMX_FORGEJO_RUNNER_IMAGE" }], "data": ["gitrunner"] },
     { "key": "ollama", "label": "Ollama (KI)", "images": [{ "service": "ollama", "env": "CMX_OLLAMA_IMAGE" }], "data": ["ollama"], "skip": ["ollama"] },
-    { "key": "gate", "label": "Schranke (oauth2-proxy)", "images": [{ "service": "gate", "env": "CMX_GATE_IMAGE" }], "data": [] }
+    { "key": "gate", "label": "Schranke (oauth2-proxy)", "images": [{ "service": "gate", "env": "CMX_GATE_IMAGE" }], "data": [] },
+    { "key": "netbird", "label": "NetBird (VPN)", "images": [{ "service": "netbird", "env": "CMX_NETBIRD_IMAGE" }], "data": ["netbird"] },
+    { "key": "netbird-dashboard", "label": "NetBird-Verwaltung", "images": [{ "service": "netbird-dashboard", "env": "CMX_NETBIRD_DASHBOARD_IMAGE" }], "data": [] }
   ]
 }

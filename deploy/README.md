@@ -354,6 +354,30 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
   Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.
 
+## NetBird (VPN, 20.12.2026, Regel 96)
+
+Eigener NetBird-Server unter `vpn.<Domain>` (Dienst `services/vpn`: `netbirdio/netbird-server` mit Management, Signal,
+Relay und STUN, dazu die NetBird-Verwaltung). DNS: `vpn.<Domain>` auf den Server (bei `*.<Domain>` schon erledigt),
+Firewall: UDP 3478 (STUN, öffnen `install.sh`/`services/setup.sh`), alles andere über 443.
+
+- **Einrichtung** (`services/vpn/setup.sh`, läuft bei `services/setup.sh`, `cmx.sh up` und nach jedem Update): Konfiguration
+  aus `.env` (`services/vpn/config.sh` → `secrets/netbird.yaml`), Konto und Zugriffs-Token (`secrets/netbird_pat`),
+  Anmeldung über Pocket ID (Client `cmx-netbird`, nur cmx_admin), danach eigene Anmeldung von NetBird aus. Gruppen
+  `CMX-Server`, `CMX-Hosting`, `CMX-Admins`, Richtlinien „CMX: Verwaltung“ (Admins → CMX-Server) und „CMX: Hosting-Server“
+  (Admins und CMX-Server → Hosting), die Vorgabe „alle mit allen“ wird entfernt. NetBird-Client auf dem CMX-Server
+  (gleiche Version wie der Server, ohne NetBird-DNS) und DNS-Zone der Basisdomain für die Geräte: die Verwaltungsadressen
+  zeigen im NetBird-Netz auf die NetBird-IP des CMX-Servers.
+- **Sperre** (`services/vpn/lock.sh`, `cmx-vpn-lock.timer` alle 5 Minuten): sperrt Verwaltung, Termix, Admin-Oberflächen
+  und SSH für alle ausser NetBird (100.64.0.0/10), Docker-Netze, eigene IP und `CMX_NOTZUGANG_IPS` – aber erst, wenn der
+  Client verbunden ist und schon ein Gerät eines Administrators im Netz war; fällt NetBird aus, öffnet sie wieder.
+  Stand in `deploy/vpn/state`. Von Hand: `sudo ./cmx.sh vpn-sperre aus` (immer offen), `an` (immer zu), `auto`.
+- **Geräte:** NetBird-App installieren, als Verwaltungs-Adresse `https://vpn.<Domain>` eintragen, mit Pocket ID anmelden.
+  Neue Benutzer werden innert 5 Minuten Administrator und kommen in die Gruppe `CMX-Admins`.
+- **Hosting-Server:** „Server vorbereiten“ installiert den Client (Schlüssel `secrets/netbird_hosting_setup_key`, Gruppe
+  `CMX-Hosting`), CMX verbindet sich danach über die NetBird-IP und schliesst öffentliches SSH (ausser Notzugang).
+  Aufheben auf dem Server (Konsole des Anbieters): `ufw allow 22/tcp` und `/srv/cmx/netbird/ssh-vpn-only` löschen.
+- **Ohne NetBird:** `CMX_NO_VPN=1` in `deploy/.env` vor der Einrichtung.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

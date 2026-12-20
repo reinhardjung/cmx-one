@@ -482,6 +482,7 @@ firewall() {
   ufw default deny incoming; ufw default allow outgoing
   ufw allow "$ssh_port/tcp"; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 443/udp
   ufw allow 21115:21117/tcp; ufw allow 21116/udp  # Fernwartung (RustDesk)
+  ufw allow 3478/udp  # NetBird (VPN, STUN)
   ufw --force enable
 }
 spin "Firewall: SSH ($ssh_port), 80, 443" firewall
@@ -614,6 +615,17 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env CMX_RUSTDESK 1
   set_env .env CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
   set_env .env CMX_RUSTDESK_HOST "remote.$base"
+  # NetBird (VPN, 20.12.2026): Verwaltung und SSH nur noch über vpn.<Domain>. Notzugang: feste IP-Adressen, die trotzdem
+  # immer durchkommen (falls NetBird ausfällt). Vorgabe: die Adresse, von der diese Installation läuft.
+  nz="${CMX_NOTZUGANG_IPS:-}"
+  if [[ -z "$nz" ]]; then nz="${SSH_CLIENT%% *}"; [[ -n "$nz" ]] || nz="$(who -m 2>/dev/null | sed -n 's/.*(\([0-9.]*\)).*/\1/p')"; fi
+  if [[ "$YES" != "1" ]]; then
+    note "Verwaltung und SSH sind später nur über das VPN (vpn.$base) erreichbar. Notzugang ohne VPN für feste IP-Adressen"
+    note "${grey}(z. B. Büro mit fester IP; mehrere mit Leerzeichen; leer = kein Notzugang)${off}"
+    ask "Notzugang (IPv4)" "$nz"; nz="$REPLY"
+  fi
+  nz_ok=""; for ip in $nz; do [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] && nz_ok+=" $ip" || warn "Notzugang: $ip ist keine IPv4-Adresse – ausgelassen"; done
+  set_env .env CMX_NOTZUGANG_IPS "\"${nz_ok# }\""
   chmod 600 .env
   ok "deploy/.env angelegt"
 fi
@@ -658,7 +670,7 @@ note "Dafür müssen die Subdomains von ${bold}$b${off} auf diesen Server zeigen
 # DNS selbst prüfen statt nachzufragen: zeigen die Subdomains auf diesen Server, werden die Dienste ohne Rückfrage
 # eingerichtet (inkl. Termix-Anmeldung über Pocket ID). Sonst genaue Anleitung und erneut prüfen.
 svc_ip="$(curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
-dns_ok() { local h; for h in uptime term meet beszel patch secure; do [[ "$(dns_a "$h.$b")" == "$svc_ip" ]] || return 1; done; }
+dns_ok() { local h; for h in uptime term meet beszel patch secure vpn; do [[ "$(dns_a "$h.$b")" == "$svc_ip" ]] || return 1; done; }
 run_services=0
 if dns_ok; then
   ok "Subdomains von $b zeigen auf diesen Server"; run_services=1
@@ -697,6 +709,7 @@ echo
 box "●  CMX One ist bereit" "" \
   "App          https://$domain" \
   "Anmeldung    https://$login" \
+  "VPN          https://vpn.$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env) (NetBird-App, Anmeldung wie oben)" \
   "" \
   "Status       $DIR/deploy/cmx.sh status" \
   "Update       $DIR/deploy/cmx.sh update <version>" \
