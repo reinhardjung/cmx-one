@@ -63,7 +63,9 @@ export function FooterServices() {
     const load = () => api.integrations.status().then(setItems, () => setItems([]));
     void load();
     const t = setInterval(() => !document.hidden && void load(), REFRESH_MS);
-    return () => clearInterval(t);
+    // nach einem Update-Lauf (System → Updates) sofort neu laden, Regel 93
+    window.addEventListener('cmx:updates-changed', load);
+    return () => (clearInterval(t), window.removeEventListener('cmx:updates-changed', load));
   }, [api]);
   // 17.12.2026: Webmail (Bulwark) hat kein eigenes Symbol mehr (öffnet über „Mail“ im Menü); das Mail-Symbol zeigt
   // Stalwart und Bulwark zusammen – die schlechtere Farbe gilt (läuft einer nicht, ist es rot).

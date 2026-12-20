@@ -1,7 +1,7 @@
 import type { SystemServiceUpdate, SystemUpdateOverview, SystemUpdateRun } from '@cmx/contracts';
 import type { Tone } from '@cmx/core';
 import { Button, CircleArrowUp, Dialog, ErrorState, LoadingState, notify, PageHeader, RefreshCw, RotateCcw, SectionCard, StatusChip, useFormat } from '@cmx/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
@@ -51,23 +51,53 @@ const RANK: Record<Tone, number> = { danger: 4, warning: 3, accent: 2, success: 
 const worst = (tones: Tone[]): Tone => tones.reduce<Tone>((a, t) => (RANK[t] > RANK[a] ? t : a), 'success');
 const MAJOR_HINT = 'Neue Hauptversion – kann Einstellungen und Daten umbauen. Vorher einzeln testen; kommt nicht automatisch mit einem CMX-Release.';
 
-/** Übersicht laden und während eines Laufs alle 3 s nachfragen (die App startet beim CMX-Update kurz neu) */
+/** Nach einem Update-Lauf: Fusszeile (Dienst-Symbole) sofort neu laden statt erst nach einer Minute (Regel 93) */
+export const UPDATES_CHANGED = 'cmx:updates-changed';
+const LOADED = String(__CMX_VERSION__);
+const RELOADED_KEY = 'cmx:updates-reloaded';
+
+/**
+ * Übersicht laden und von selbst aktuell halten (Regel 93): während eines Laufs alle 3 s (Kacheln, Liste, Log;
+ * die App startet beim CMX-Update kurz neu), sonst alle 30 s, solange die Seite sichtbar ist – so erscheint auch
+ * ein anderswo gestarteter Lauf oder das Ende der Überwachung ohne Neuladen. Endet ein CMX-Update mit einer anderen
+ * Version als der geladenen Oberfläche, lädt die Seite einmal neu (neues Frontend, Versionsangabe in der Fusszeile).
+ */
 function useUpdates() {
   const { api } = useApp();
   const load = useLoad<SystemUpdateOverview>(() => api.systemUpdates.overview(), [api]);
   const [offline, setOffline] = useState(false);
   const running = active(load.value?.run);
-  const { setValue } = load;
+  const { setValue, value } = load;
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => {
-      api.systemUpdates.overview().then(
-        (v) => (setValue(v), setOffline(false)),
-        () => setOffline(true),
-      );
-    }, 3000);
+    const t = setInterval(
+      () => {
+        if (!running && document.hidden) return;
+        api.systemUpdates.overview().then(
+          (v) => (setValue(v), setOffline(false)),
+          () => setOffline(true),
+        );
+      },
+      running ? 3000 : 30_000,
+    );
     return () => clearInterval(t);
   }, [api, running, setValue]);
+  const seenRunning = useRef(false);
+  useEffect(() => {
+    if (running) {
+      seenRunning.current = true;
+      return;
+    }
+    if (!seenRunning.current || !value) return;
+    seenRunning.current = false;
+    window.dispatchEvent(new Event(UPDATES_CHANGED));
+    // nur einmal je Version neu laden – liefert der Server danach noch die alte Oberfläche, bleibt der Knopf
+    if (value.run?.target === 'cmx' && value.installed !== LOADED && sessionStorage.getItem(RELOADED_KEY) !== value.installed) {
+      sessionStorage.setItem(RELOADED_KEY, value.installed);
+      notify.success(`CMX One ${value.installed} ist installiert`, 'Die neue Oberfläche wird geladen …');
+      const t = setTimeout(() => window.location.reload(), 2000);
+      return () => clearTimeout(t);
+    }
+  }, [running, value]);
   return { ...load, offline, running };
 }
 
@@ -391,7 +421,13 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
 
 function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: SystemUpdateOverview; offline: boolean; running: boolean }) {
   const fmt = useFormat();
-  const loaded = String(__CMX_VERSION__);
+  const loaded = LOADED;
+  const logRef = useRef<HTMLPreElement>(null);
+  // während des Laufs mitlaufen: neue Zeilen unten sichtbar halten
+  useEffect(() => {
+    const el = logRef.current;
+    if (el && running) el.scrollTop = el.scrollHeight;
+  }, [run.log, running]);
   const title = run.action === 'restore' ? `${run.targetLabel}: zurück auf den Stand vor dem Update` : `${run.targetLabel}${run.version ? ` ${run.version === 'tested' ? 'getestete Version' : show(run.version)}` : ''}`;
   return (
     <SectionCard title={title} icon={run.action === 'restore' ? RotateCcw : CircleArrowUp}>
@@ -411,7 +447,7 @@ function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: System
       </div>
       {run.state === 'requested' ? <p className="mt-3 text-sm text-[var(--muted)]">Der Update-Dienst des Servers übernimmt den Auftrag in wenigen Sekunden. Die Sicherung vorher dauert einige Minuten.</p> : null}
       {run.log ? (
-        <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-[var(--surface-2,var(--hover))] p-3 text-xs leading-relaxed whitespace-pre-wrap" data-testid="updates-log">
+        <pre ref={logRef} className="mt-3 max-h-80 overflow-auto rounded-md bg-[var(--surface-2,var(--hover))] p-3 text-xs leading-relaxed whitespace-pre-wrap" data-testid="updates-log">
           {run.log}
         </pre>
       ) : null}
