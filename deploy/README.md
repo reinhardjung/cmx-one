@@ -221,7 +221,8 @@ Jeder Kunde hat sein **eigenes AWS-Konto**; das DNS pflegt die Administration se
      {"Effect": "Allow", "Resource": "arn:aws:iam::*:user/cmx-newsletter-smtp", "Action": ["iam:GetUser", "iam:CreateUser",
        "iam:PutUserPolicy", "iam:ListAccessKeys", "iam:CreateAccessKey", "iam:DeleteAccessKey"]}]}
    ```
-2. `cd deploy && sudo python3 services/newsletter/ses.py` (Region mit `--region`, Standard `eu-central-2` Zürich).
+2. `cd deploy && sudo python3 services/newsletter/ses.py` (Region mit `--region`, Standard `eu-central-1` Frankfurt;
+   Zürich `eu-central-2` hat bei SES keinen SMTP-Zugang).
    Absender ist `CMX_NEWSLETTER_FROM`, sonst `newsletter@<Domain>`. Das Skript trägt dessen Domain in SES ein, legt den
    SMTP-Benutzer `cmx-newsletter-smtp` an (darf nur als dieser Absender senden) und das SNS-Thema `cmx-newsletter-ses` für Bounces und Beschwerden. Es nennt die **3 CNAME-Einträge**
    (`…._domainkey.<Domain>` → `….dkim.amazonses.com`), die ins DNS gehören. SPF und MX bleiben unverändert.

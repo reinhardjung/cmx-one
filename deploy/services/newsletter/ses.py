@@ -3,7 +3,7 @@
 Newsletter über Amazon SES (20.12.2026, Regel 60). Der Newsletter geht nie über Stalwart, nur über SES. Jeder Kunde
 hat sein eigenes AWS-Konto; DNS pflegt die Administration selbst. Aufruf aus deploy/, wiederholbar (nach den DNS-Einträgen einfach nochmals ausführen):
 
-  sudo python3 services/newsletter/ses.py [--region eu-central-2] [--antrag] [--neuer-schluessel]
+  sudo python3 services/newsletter/ses.py [--region eu-central-1] [--antrag] [--neuer-schluessel]
 
 Fragt nach einem AWS-Zugangsschlüssel des Kunden (Access Key ID und Secret, Rechte siehe deploy/README.md
 „Newsletter über Amazon SES“). Er wird nicht gespeichert. Das Skript:
@@ -29,6 +29,7 @@ import json
 import os
 import re
 import secrets as rnd
+import socket
 import subprocess
 import sys
 import tempfile
@@ -120,9 +121,15 @@ def main():
         raise SystemExit('✗ CMX_BASE_DOMAIN fehlt in deploy/.env')
     if ' newsletter ' not in f" {E.get('CMX_SERVICES', '')} ":
         raise SystemExit('✗ Newsletter ist auf diesem Server nicht eingerichtet (services/setup.sh)')
-    region = a.region or E.get('CMX_SES_REGION') or 'eu-central-2'  # Zürich
+    # Frankfurt: Zürich (eu-central-2) hat SES, aber keinen SMTP-Zugang (email-smtp.eu-central-2 gibt es nicht, 20.12.2026)
+    region = a.region or E.get('CMX_SES_REGION') or 'eu-central-1'
     if not re.fullmatch(r'[a-z]{2}(-[a-z]+)+-\d', region):
         raise SystemExit(f'✗ Ungültige Region: {region}')
+    try:
+        socket.getaddrinfo(f'email-smtp.{region}.amazonaws.com', 587)
+    except OSError:
+        raise SystemExit(f'✗ SES bietet in {region} keinen SMTP-Zugang (email-smtp.{region}.amazonaws.com); '
+                         'andere Region wählen, z. B. --region eu-central-1')
     sender = re.sub(r'^.*<(.+)>.*$', r'\1', E.get('CMX_NEWSLETTER_FROM', '').strip()) or f'newsletter@{base}'
     domain = sender.rsplit('@', 1)[-1].lower()
     if '@' not in sender or not re.fullmatch(r'[a-z0-9.-]+\.[a-z]{2,}', domain):
