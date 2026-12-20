@@ -38,9 +38,19 @@ process.stdin.on('end', async () => {
       // nach dem letzten Neustart: Plugin wirklich aktiv (Abhängigkeiten erfüllt)?
       phase = 'verify';
       if (!(await login('cmx-admin', config.admin_password))) throw Error('administrator login');
-      const p = (await api('/plugins')).filter((x) => x.id === 'cmx-one');
+      // Termix meldet sich gesund, bevor es die Plugins gestartet hat (ab 26.12 je eigener Prozess, „loaded“ →
+      // „activating“ → „active“): bis 2 Minuten warten, nur bei failed/blocked sofort abbrechen
+      let plugins = [];
+      const state = (id) => plugins.find((x) => x.id === id)?.state;
+      for (let i = 0; i < 60; i++) {
+        plugins = await api('/plugins');
+        const pending = ['cmx-one', ...(config.sso === true ? ['sso'] : [])].filter((id) => ['loaded', 'activating'].includes(state(id)));
+        if (!pending.length) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      const p = plugins.filter((x) => x.id === 'cmx-one');
       if (p.length !== 1 || p[0].state !== 'active') throw Error('CMX-Plugin nach dem Neustart nicht aktiv: ' + String(p[0]?.lastError || p[0]?.state || 'fehlt').slice(0, 160));
-      if (config.sso === true && (await api('/plugins')).find((x) => x.id === 'sso')?.state !== 'active') throw Error('SSO-Plugin nach dem Neustart nicht aktiv');
+      if (config.sso === true && state('sso') !== 'active') throw Error('SSO-Plugin nach dem Neustart nicht aktiv');
       // Standard-Theme aller Benutzer: „CMX Blau“ aus dem CMX-Plugin (jeder kann es in den Einstellungen ändern)
       try { await api('/user-preferences/look/defaults', 'PUT', { theme: 'cmx-blau' }); } catch { /* ältere Termix-Version ohne Themes */ }
       process.stdout.write(JSON.stringify({ active: true }));
