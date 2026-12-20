@@ -321,7 +321,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -363,12 +363,16 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
     if (a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
+    if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
   normalize: (a) => {
     a.variants = a.variants.map(withVariantCost);
     Object.assign(a, normalizeArticleBilling(a));
+    // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
+    if (a.kind !== 'product' || a.digital) Object.assign(a, { shippingMethodId: null, shippingCost: null });
+    if (a.kind !== 'product') a.digital = false;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),

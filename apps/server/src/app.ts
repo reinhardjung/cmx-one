@@ -36,6 +36,7 @@ import { registerMonitorRoutes } from './routes/monitor';
 import { registerRemoteSupportRoutes } from './routes/remote-support';
 import { registerIntegrationRoutes } from './routes/integrations';
 import { registerDisplayDeviceRoutes } from './routes/display-devices';
+import { registerShopRoutes } from './routes/shop';
 import { registerFleetRoutes } from './routes/fleet';
 import { registerBackupRoutes } from './routes/backup';
 import { registerTerminalRoutes } from './routes/terminal';
@@ -106,6 +107,7 @@ export function createApp(deps: AppDeps) {
   registerRemoteSupportRoutes(router, deps);
   registerIntegrationRoutes(router, deps);
   registerDisplayDeviceRoutes(router, deps);
+  registerShopRoutes(router, { ...deps, log });
   registerFleetRoutes(router, deps);
   registerBackupRoutes(router, deps);
   registerTerminalRoutes(router, deps);
@@ -163,7 +165,9 @@ export function createApp(deps: AppDeps) {
       if (!SAFE.has(method)) {
         const origin = raw.headers.origin;
         const site = raw.headers['sec-fetch-site'];
-        if ((origin && origin !== config.publicOrigin) || (!origin && site && site !== 'same-origin')) throw new ApiError('forbidden', 'Anfrage von fremder Herkunft abgelehnt.');
+        // Online-Shop (20.12.2026): das Schaufenster shop.<Domain> darf nur die Shop-Routen aufrufen
+        const shopCall = !!config.shopOrigin && origin === config.shopOrigin && url.pathname.startsWith('/api/v1/shop/');
+        if ((origin && origin !== config.publicOrigin && !shopCall) || (!origin && site && site !== 'same-origin')) throw new ApiError('forbidden', 'Anfrage von fremder Herkunft abgelehnt.');
       }
 
       const session = await resolveSession(db, config, cookies[SESSION_COOKIE]);

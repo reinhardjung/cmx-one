@@ -25,7 +25,7 @@ import {
   Package,
   Receipt,
   type ColumnDef,
-  Users, Database, FileText, Layers, Tags,
+  Users, Database, FileText, Layers, Tags, Send,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -197,6 +197,9 @@ export function ArticleEditor({ id }: { id: string }) {
     categoryIds: [],
     typeIds: [],
     brandId: null,
+    digital: false,
+    shippingMethodId: null,
+    shippingCost: null,
     // Entscheid 07.12.2026: wie Kommunikation/Adressen zu Beginn leer, jede Variante löschbar
     variants: [],
     suppliers: [],
@@ -449,6 +452,20 @@ export function ArticleEditor({ id }: { id: string }) {
               ) : null}
             </div>
           </SectionCard>
+          {/* Online-Shop (20.12.2026): Versand je Artikel – nur bei Produkten; digitale Artikel haben keinen Versand */}
+          {d.kind === 'product' ? (
+            <SectionCard title="Versand" icon={Send}>
+              <div className="space-y-3">
+                <Checkbox label="Digital (kein Versand)" checked={d.digital} onChange={(v) => set({ digital: v, ...(v ? { shippingMethodId: null, shippingCost: null } : {}) })} isDisabled={ro} data-testid="field-article-digital" />
+                {!d.digital ? (
+                  <div className="grid gap-3 grid-cols-2 items-start">
+                    <LookupField label="Versandart" type="article.shipping" manageTable value={d.shippingMethodId} onChange={(v) => set({ shippingMethodId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-article-shipping" />
+                    <NumberField label="Versandkosten" value={d.shippingCost} onChange={(v) => set({ shippingCost: v })} error={ed.fieldErrors.shippingCost} disabled={ro} data-testid="field-article-shipping-cost" />
+                  </div>
+                ) : null}
+              </div>
+            </SectionCard>
+          ) : null}
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
         </div>

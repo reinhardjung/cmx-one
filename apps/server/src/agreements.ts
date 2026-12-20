@@ -56,7 +56,7 @@ async function agreementActor(q: Queryable, a: Agreement): Promise<Actor | null>
 }
 
 /** Empfängerblock und Rechnungsadresse des Kunden (für das PDF beim automatischen Versand) */
-async function recipient(tx: Tx, contactId: string, actor: Actor): Promise<{ addressId: string | null; postal: string }> {
+export async function recipient(tx: Tx, contactId: string, actor: Actor): Promise<{ addressId: string | null; postal: string }> {
   const [c] = await loadRecords<Contact>(tx, contacts as never, [contactId], actor);
   if (!c) return { addressId: null, postal: '' };
   const org = c.organizationId ? (await loadRecords<Contact>(tx, contacts as never, [c.organizationId], actor))[0] : undefined;

@@ -61,7 +61,7 @@ async function settingsRow(q: Queryable) {
 const settingsDto = (r: Awaited<ReturnType<typeof settingsRow>>): AlarmSettings => ({ email: r.email, phone: r.phone, mailSenderName: r.sender_name ?? null, version: r.version });
 
 /* ------------------------------------------------------------------ Versand */
-async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
+export async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
   if (!userId) return null;
   const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [userId])).rows[0];
   if (!s || !s.smtp_host || !s.from_address || !keys.available) return null;

@@ -98,6 +98,8 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['project.ticketStatus', ['Offen', 'In Bearbeitung', 'Wartet', 'Abgeschlossen']],
   // Artikelkategorien je Art (16.12.2026)
   ['article.category', ['Hardware', 'Software', 'Büromaterial', 'Beratung', 'Programmierung', 'Schulung', 'Wartung', 'Administration']],
+  // Online-Shop (20.12.2026): Versandarten
+  ['article.shipping', ['Post', 'DPD']],
 ];
 const LEVEL_TEXT: Record<string, string> = {
   A: 'Sehr guter Kunde',
@@ -310,6 +312,9 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   categoryIds: [lk$('article.category', cat)],
   typeIds: [],
   brandId: null,
+  digital: false,
+  shippingMethodId: null,
+  shippingCost: null,
   variants: [variant(n, number, vk, unit)],
   suppliers: [],
   fileIds: [],

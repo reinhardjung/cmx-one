@@ -95,7 +95,7 @@ export async function agreementSendTarget(tx: Tx, contactId: string, actor: Acto
  * Bereits als „versendet“ angelegte Rechnung in die Versandwarteschlange stellen. Gibt null zurück, wenn das geklappt
  * hat; sonst den Grund – die Rechnung wird dann wieder zum Entwurf.
  */
-export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts, target: SendTarget, requestId: string): Promise<string | null> {
+export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts, target: SendTarget, requestId: string, origin = 'Rechnungslauf Vertrag'): Promise<string | null> {
   const problem = !r.bankAccountId ? 'Keine Bankverbindung für den Zahlteil' : null;
   const pdf = problem ? { error: problem } : await receiptPdf(tx, r, actor, opts);
   if ('error' in pdf) {
@@ -109,6 +109,6 @@ export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, op
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, now())`,
     [randomUUID(), actor.user.id, r.id, r.version, requestId, fingerprint, target.settingsVersion, target.to, subject, MAIL_BODY, pdf.fileName, Buffer.from(pdf.bytes), sha(pdf.bytes), `<${randomUUID()}@${target.fromAddress.split('@')[1]}>`],
   );
-  await audit(tx, actor, 'receipt', r.id, 'export', `Versand beauftragt an ${target.to}: ${subject} (Rechnungslauf Vertrag)`);
+  await audit(tx, actor, 'receipt', r.id, 'export', `Versand beauftragt an ${target.to}: ${subject} (${origin})`);
   return null;
 }

@@ -29,6 +29,8 @@ export const LOOKUP_TYPES = {
   'article.unit': 'Einheiten',
   'article.size': 'Artikelgrössen',
   'article.color': 'Artikelfarben',
+  /** Online-Shop (20.12.2026): Versandart je Artikel, z. B. Post, DPD */
+  'article.shipping': 'Versandarten',
   'receipt.vatRate': 'MWST-Sätze',
   'receipt.paymentTerms': 'Zahlungsbedingungen',
   'receipt.paymentMethod': 'Zahlungsarten',
@@ -314,6 +316,10 @@ export interface Article extends RecordMeta {
   categoryIds: Id[];
   typeIds: Id[];
   brandId: Id | null;
+  /** Online-Shop (20.12.2026): digital = kein Versand; sonst Versandart (Nachschlagetabelle) und Versandkosten (ohne MWST) */
+  digital: boolean;
+  shippingMethodId: Id | null;
+  shippingCost: number | null;
   variants: ArticleVariant[];
   suppliers: ArticleSupplier[];
   fileIds: Id[];

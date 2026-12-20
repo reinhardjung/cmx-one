@@ -80,6 +80,12 @@ export interface ServerConfig {
    */
   meetRecDir?: string | null;
   whisperUrl?: string | null;
+  /**
+   * Online-Shop (20.12.2026): Herkunft des Schaufensters (CMX_SHOP_ORIGIN, z. B. https://shop.example.ch; null = kein
+   * Shop) und Payrexx-API (CMX_PAYREXX_API, Vorgabe https://api.payrexx.com/v1.0; http nur ausserhalb Produktion).
+   */
+  shopOrigin?: string | null;
+  payrexxApi?: string;
 }
 
 export interface ListmonkConfig {
@@ -384,6 +390,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     hostsecDir: e.CMX_HOSTSEC_DIR?.trim() || null,
     meetRecDir: e.CMX_MEET_REC_DIR?.trim() || null,
     whisperUrl: whisperUrl(e.CMX_WHISPER_URL),
+    shopOrigin: shopOrigin(e.CMX_SHOP_ORIGIN, env),
+    payrexxApi: payrexxApi(e.CMX_PAYREXX_API, env),
     mailProvisionFile: e.CMX_MAIL_PROVISION_FILE?.trim() || null,
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,
@@ -410,6 +418,21 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
       .filter((l) => /^[A-Z_]+=[^\x00-\x1f\x7f'"`$\\]{1,500}$/.test(l)),
     rustdesk: rdHost ? { host: rdHost, keyFile: (e.CMX_RUSTDESK_KEY_FILE ?? '/data/rustdesk/id_ed25519.pub').trim(), internal: rdInternal } : null,
   };
+}
+
+/** Herkunft des Shops: nur Schema und Host (https; http nur ausserhalb Produktion) */
+function shopOrigin(v: string | undefined, env: ServerConfig['env']): string | null {
+  const t = (v ?? '').trim().replace(/\/$/, '');
+  if (!t) return null;
+  const re = env === 'production' ? /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/ : /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
+  if (!re.test(t)) throw new ConfigError('CMX_SHOP_ORIGIN muss eine Herkunft wie https://shop.example.ch sein.');
+  return t;
+}
+function payrexxApi(v: string | undefined, env: ServerConfig['env']): string {
+  const t = (v ?? '').trim().replace(/\/$/, '');
+  if (!t) return 'https://api.payrexx.com/v1.0';
+  if (!(t.startsWith('https://') || (env !== 'production' && t.startsWith('http://')))) throw new ConfigError('CMX_PAYREXX_API muss https verwenden.');
+  return t;
 }
 
 /** Umgebungsvariable je Footer-Dienst (gesetzt von deploy/services/setup.sh) */
