@@ -12,4 +12,4 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **WordPress-Wartung (Migration 0104, 20.12.2026):** `wp_site` (Zustand je WordPress-Instanz, Monatsbericht-Adresse, Fälligkeiten), `wp_component` (Plugins/Themes), `wp_php_error`, `wp_advisory_source`/`wp_advisory` (Zwischenspeicher WPVulnerability), `wp_vuln` (Befunde je Instanz), `wp_scan` (Malware-Prüfung, Textlisten), `wp_run`/`wp_run_step` (Aufträge, höchstens einer laufend je Instanz), `wp_visual` (Bildvergleich), `wp_report` (Monatsbericht → `file`), `instance_uptime_day` (Verfügbarkeit je Tag aus Uptime Kuma). 0103 ist unbenutzt.
 
-**Kundenbericht (Migration 0106, 20.12.2026):** `contact_report` (je Kontakt und Zeitraum ab dem 25.: Datei, Empfänger, Versandzeit, Fehler; `file_id` leer = keine Daten im Zeitraum).
+**Kundenbericht (Migration 0107, 20.12.2026):** `contact_report` (je Kontakt und Zeitraum ab dem 25.: Datei, Empfänger, Versandzeit, Fehler; `file_id` leer = keine Daten im Zeitraum).

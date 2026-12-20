@@ -5,6 +5,7 @@ import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, 
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
+import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
@@ -247,6 +248,13 @@ export interface CmxApi {
   };
   articles: ResourceService<Article, ArticleInput>;
   receipts: ResourceService<Receipt, ReceiptInput>;
+  /** Verträge und Abos (20.12.2026): Rechnungslauf als Entwurf, Jahresrabatt, Kündigungsfrist */
+  agreements: ResourceService<Agreement, AgreementInput> & {
+    /** Nächste Periode sofort als Rechnung (Entwurf) anlegen; das Datum der nächsten Rechnung rückt vor */
+    invoiceNow(id: Id): Promise<Receipt>;
+    /** Rechnungen dieses Vertrags, neueste zuerst */
+    invoices(id: Id): Promise<AgreementInvoice[]>;
+  };
   bankAccounts: ResourceService<BankAccount, BankAccountInput>;
   transactions: ResourceService<PaymentTransaction, PaymentTransactionInput> & {
     imports(): Promise<CamtImport[]>;

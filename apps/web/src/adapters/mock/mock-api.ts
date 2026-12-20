@@ -278,6 +278,19 @@ import {
   isBackupEntryName,
   type BackupEntry,
   API_KEY_SCOPES,
+  type Agreement,
+  type AgreementInput,
+  agreementIssues,
+  agreementState,
+  agreementPeriodAmount,
+  agreementPositionText,
+  AGREEMENT_STATE_TEXT,
+  AGREEMENT_INTERVAL_TEXT,
+  formatAgreementNumber,
+  periodOf,
+  periodMonths,
+  addMonths,
+  addDays,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
@@ -1220,6 +1233,73 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   });
 
+  // Verträge und Abos (20.12.2026)
+  const agreementsBase = resource<Agreement, AgreementInput>({
+    entity: 'agreement',
+    coll: 'agreements',
+    module: 'receipts',
+    title: (a) => `${a.number} ${a.title}`,
+    href: (a) => `#/agreements/${a.id}?module=business`,
+    searchKeys: ['number', 'title', 'contact'],
+    decorate: (a) => ({ ...a, state: agreementState(a, todayIso()), periodAmount: agreementPeriodAmount(a) }),
+    text: (a, k, st) =>
+      k === 'contact' ? norm(contactName(st, a.contactId)) : k === 'article' ? norm(st.collections.articles.find((x) => x.id === a.articleId)?.title ?? '') : k === 'state' ? norm(`${AGREEMENT_STATE_TEXT[agreementState(a, todayIso())]} ${agreementState(a, todayIso())}`) : k === 'interval' ? norm(`${AGREEMENT_INTERVAL_TEXT[a.interval]} ${a.interval}`) : k === 'periodAmount' ? String(agreementPeriodAmount(a)).padStart(14, '0') : norm((a as unknown as AnyRecord)[k]),
+    validate: (a) => agreementIssues(a),
+    prepare: (_a, existing, st) => {
+      if (existing) return {};
+      st.counters.agreements = (st.counters.agreements ?? st.collections.agreements.length) + 1;
+      return { number: formatAgreementNumber(st.counters.agreements, new Date(now()).getFullYear()) } as Partial<Agreement>;
+    },
+  });
+  async function invoiceAgreementPeriod(a: Agreement, period: { from: string; to: string }): Promise<Receipt> {
+    const st = db.state;
+    const currency = moduleDefaultCurrency(st.settings, 'receipts');
+    const months = a.interval === 'year' ? 12 - a.freeMonths : 1;
+    const art = st.collections.articles.find((x) => x.id === a.articleId);
+    const saved = await receipts.save({
+      data: {
+        area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
+        subject: `${a.title} ${a.number}`, number: '', introText: '', projectId: null, contactId: a.contactId,
+        billingAddressId: null, postalAddress: '',
+        positions: [{ id: uuid(), kind: 'article', title: agreementPositionText(a, period), articleId: a.articleId, variantId: null, serverId: null, quantity: a.quantity, unitPrice: Math.round(a.monthlyPrice * months * 100) / 100, discountPercent: null, vatPercent: a.vatPercent ?? art?.vatPercent ?? DEFAULT_VAT_PERCENT, note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}` }],
+        receiptDate: todayIso(), dueDate: addDays(todayIso(), a.paymentDays), validUntil: null, servicePeriod: '',
+        serviceFrom: period.from, serviceTo: period.to, currency,
+        bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
+        qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
+        partialPayments: [], fileIds: [], notes: [], responsibleUserId: a.responsibleUserId ?? user().id,
+      },
+    });
+    db.transaction(() => {
+      (st.agreementInvoices ??= []).push({ agreementId: a.id, from: period.from, to: period.to, receiptId: saved.id });
+      audit('agreement', a.id, 'update', `Rechnung ${saved.number} für ${period.from}–${period.to}`);
+    });
+    return saved;
+  }
+  const agreements: CmxApi['agreements'] = {
+    ...agreementsBase,
+    async invoiceNow(id) {
+      await gate('receipts.write', 'write');
+      const a = db.state.collections.agreements.find((x) => x.id === id && !x.deletedAt);
+      if (!a) throw new ApiError('not_found', 'Vertrag nicht gefunden.');
+      if (a.archived) throw new ApiError('validation', 'Archivierte Verträge werden nicht verrechnet.');
+      if (!a.contactId) throw new ApiError('validation', 'Dem Vertrag fehlt der Kunde.');
+      if (!a.nextInvoiceDate || (a.endDate && a.nextInvoiceDate > a.endDate)) throw new ApiError('validation', 'Der Vertrag ist bis zum Ende verrechnet.');
+      const saved = await invoiceAgreementPeriod(a, periodOf(a, a.nextInvoiceDate));
+      const n = addMonths(a.nextInvoiceDate, periodMonths(a.interval));
+      db.transaction(() => Object.assign(a, { nextInvoiceDate: a.endDate && n > a.endDate ? null : n, version: a.version + 1, updatedAt: now() }));
+      return saved;
+    },
+    async invoices(id) {
+      await gate('receipts.read', 'read');
+      const st = db.state;
+      if (!st.collections.agreements.some((x) => x.id === id && !x.deletedAt)) throw new ApiError('not_found', 'Vertrag nicht gefunden.');
+      return (st.agreementInvoices ?? [])
+        .filter((x) => x.agreementId === id)
+        .map((x) => { const r = st.collections.receipts.find((y) => y.id === x.receiptId); return { receiptId: x.receiptId, number: r?.number ?? '', from: x.from, to: x.to, status: r?.status ?? 'draft' }; })
+        .sort((a, b) => b.from.localeCompare(a.from));
+    },
+  };
+
   const devices = resource<InventoryDevice, InventoryDeviceInput>({
     entity: 'device',
     coll: 'devices',
@@ -2025,6 +2105,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     articles,
     receipts,
+    agreements,
     bankAccounts,
     transactions: {
       ...transactions,

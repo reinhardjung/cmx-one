@@ -177,5 +177,8 @@ export {
   ScanBarcode,
   UserCheck,
   HandCoins,
+  // Verträge und Abos (20.12.2026)
+  ScrollText,
+  CalendarClock,
   type LucideIcon,
 } from 'lucide-react';

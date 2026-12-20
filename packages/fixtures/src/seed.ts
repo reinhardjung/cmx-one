@@ -28,7 +28,7 @@ import type {
   Appointment,
   TimeEntry,
 } from '@cmx/contracts';
-import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml, type Agreement } from '@cmx/contracts';
 
 const hex = (n: number, len: number) => n.toString(16).padStart(len, '0');
 /** Deterministische UUID-v4-förmige ID: Segment 2 kodiert den Entitätstyp. */
@@ -710,5 +710,30 @@ export const handovers: InventoryHandover[] = [
     performedByUserId: USER_ADMIN,
     accessories: 'Netzteil, Tasche',
     note: '',
+  },
+];
+
+/** Verträge und Abos (20.12.2026): ein jährlicher Vertrag mit Jahresrabatt (12 für 11) */
+export const agreements: Agreement[] = [
+  {
+    ...meta(sid(60, 1)),
+    number: 'VT-26-0001',
+    title: 'Managed Hosting',
+    contactId: sid(3, 1),
+    articleId: sid(4, 1),
+    quantity: 1,
+    monthlyPrice: 49,
+    interval: 'year',
+    freeMonths: 1,
+    vatPercent: null,
+    startDate: '2026-01-01',
+    noticeMonths: 3,
+    cancelledOn: null,
+    endDate: null,
+    nextInvoiceDate: '2027-01-01',
+    autoInvoice: true,
+    paymentDays: 30,
+    note: '',
+    responsibleUserId: USER_ADMIN,
   },
 ];

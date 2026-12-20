@@ -1,0 +1,202 @@
+/**
+ * Verträge und Abos (20.12.2026, Reiny): je Kontakt ein Vertrag über einen Abo-Artikel (z. B. Attika, Concierge,
+ * Chalet). Zahlung monatlich oder jährlich im Voraus; jährlich mit Jahresrabatt in geschenkten Monaten (Standard:
+ * 12 für 11). Kündigung: monatlich auf Ende der laufenden Periode, jährlich mit Frist (Standard 3 Monate) auf Ende
+ * des Vertragsjahres. Der Rechnungslauf erstellt fällige Rechnungen als Entwurf (Belege) und rückt das Datum der
+ * nächsten Rechnung um eine Periode vor. Reine Funktionen – gemeinsam für Server und Mock.
+ */
+import type { Id, IsoDate, RecordMeta } from './common';
+import { addDays } from './dashboards';
+
+export type AgreementInterval = 'month' | 'year';
+export type AgreementState = 'active' | 'cancelled' | 'ended';
+
+export interface Agreement extends RecordMeta {
+  /** Automatisch vergeben, Format VT-JJ-NNNN (z. B. VT-26-0001) */
+  number: string;
+  title: string;
+  contactId: Id | null;
+  /** Abo-Artikel (Abrechnung „Abo“) */
+  articleId: Id | null;
+  quantity: number;
+  /** Preis je Einheit und Monat (ohne MWST) */
+  monthlyPrice: number;
+  interval: AgreementInterval;
+  /** Jahresrabatt: geschenkte Monate bei jährlicher Zahlung (0–6) */
+  freeMonths: number;
+  /** MWST-Satz in %, null = Satz des Artikels bzw. Standard */
+  vatPercent: number | null;
+  startDate: IsoDate;
+  /** Kündigungsfrist in Monaten vor Ende der Periode (monatlich üblich 0, jährlich 3) */
+  noticeMonths: number;
+  /** Kündigung eingegangen am */
+  cancelledOn: IsoDate | null;
+  /** Letzter Tag der Leistung (bei Kündigung berechnet, änderbar) */
+  endDate: IsoDate | null;
+  /** Beginn der nächsten zu verrechnenden Periode; null = nichts mehr zu verrechnen */
+  nextInvoiceDate: IsoDate | null;
+  /** Rechnungslauf erstellt fällige Rechnungen automatisch (als Entwurf) */
+  autoInvoice: boolean;
+  /** Zahlungsfrist in Tagen */
+  paymentDays: number;
+  note: string;
+  responsibleUserId: Id | null;
+  /** berechnet (nur lesend): aktiv, gekündigt, beendet */
+  state?: AgreementState;
+  /** berechnet: Betrag je Periode ohne MWST */
+  periodAmount?: number;
+}
+export type AgreementInput = Omit<Agreement, keyof RecordMeta | 'number' | 'state' | 'periodAmount'>;
+
+/** Verrechnete Periode eines Vertrags */
+export interface AgreementInvoice {
+  receiptId: Id;
+  number: string;
+  from: IsoDate;
+  to: IsoDate;
+  status: string;
+}
+
+export const AGREEMENT_INTERVAL_TEXT: Record<AgreementInterval, string> = { month: 'monatlich', year: 'jährlich' };
+export const AGREEMENT_STATE_TEXT: Record<AgreementState, string> = { active: 'aktiv', cancelled: 'gekündigt', ended: 'beendet' };
+
+export const emptyAgreement = (today: IsoDate): AgreementInput => ({
+  title: '',
+  contactId: null,
+  articleId: null,
+  quantity: 1,
+  monthlyPrice: 0,
+  interval: 'month',
+  freeMonths: 1,
+  vatPercent: null,
+  startDate: today,
+  noticeMonths: 0,
+  cancelledOn: null,
+  endDate: null,
+  nextInvoiceDate: today,
+  autoInvoice: true,
+  paymentDays: 30,
+  note: '',
+  responsibleUserId: null,
+});
+
+/* ------------------------------------------------------------------------------------- Datum */
+
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const isIsoDate = (s: unknown): s is IsoDate => typeof s === 'string' && ISO_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+const parts = (d: IsoDate) => d.split('-').map(Number) as [number, number, number];
+const fmt = (y: number, m: number, day: number) => `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+/** Monate addieren; der Tag bleibt, wird aber auf das Monatsende gekürzt (31.1. + 1 Monat = 28./29.2.). */
+export function addMonths(d: IsoDate, months: number): IsoDate {
+  const [y, m, day] = parts(d);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return fmt(ny, nm, Math.min(day, daysIn(ny, nm)));
+}
+
+
+export const periodMonths = (interval: AgreementInterval) => (interval === 'year' ? 12 : 1);
+
+/** Periode, die an `from` beginnt: [from, Ende] (Ende = Tag vor dem Beginn der nächsten Periode). */
+export function periodOf(a: Pick<Agreement, 'interval' | 'endDate'>, from: IsoDate): { from: IsoDate; to: IsoDate } {
+  const to = addDays(addMonths(from, periodMonths(a.interval)), -1);
+  return { from, to: a.endDate && a.endDate < to ? a.endDate : to };
+}
+
+/* ------------------------------------------------------------------------------------- Beträge */
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Verrechnete Monate je Periode: monatlich 1, jährlich 12 minus geschenkte Monate. */
+export const billedMonths = (a: Pick<Agreement, 'interval' | 'freeMonths'>) => (a.interval === 'year' ? 12 - Math.max(0, Math.min(6, a.freeMonths)) : 1);
+
+/** Betrag je Periode ohne MWST */
+export const agreementPeriodAmount = (a: Pick<Agreement, 'interval' | 'freeMonths' | 'quantity' | 'monthlyPrice'>) => round2(a.quantity * a.monthlyPrice * billedMonths(a));
+
+/** Text der Rechnungsposition, z. B. „Attika · Jahresabo 2027 (12 Monate, 1 Monat geschenkt)“ */
+export function agreementPositionText(a: Pick<Agreement, 'title' | 'interval' | 'freeMonths'>, period: { from: IsoDate; to: IsoDate }): string {
+  const d = (x: IsoDate) => { const [y, m, day] = parts(x); return `${day}.${m}.${y}`; };
+  if (a.interval === 'month') return `${a.title} · ${d(period.from)}–${d(period.to)}`;
+  const free = billedMonths(a) < 12 ? `, ${12 - billedMonths(a)} ${12 - billedMonths(a) === 1 ? 'Monat' : 'Monate'} geschenkt` : '';
+  return `${a.title} · Jahresabo ${d(period.from)}–${d(period.to)} (12 Monate${free})`;
+}
+
+/* ------------------------------------------------------------------------------------- Kündigung */
+
+/**
+ * Frühestes Vertragsende bei Kündigung am `cancelledOn`: Ende der ersten Periode (ab Vertragsbeginn gerechnet), deren
+ * Ende mindestens `noticeMonths` Monate nach der Kündigung liegt. Monatlich ohne Frist = Ende der laufenden Periode.
+ */
+export function earliestEnd(a: Pick<Agreement, 'interval' | 'startDate' | 'noticeMonths'>, cancelledOn: IsoDate): IsoDate {
+  const step = periodMonths(a.interval);
+  let k = 1;
+  // Periodenende direkt berechnen statt zu zählen (lange Verträge)
+  if (cancelledOn > a.startDate) {
+    const [sy, sm] = parts(a.startDate);
+    const [cy, cm] = parts(cancelledOn);
+    k = Math.max(1, Math.floor(((cy - sy) * 12 + (cm - sm)) / step) - 1);
+  }
+  for (;; k++) {
+    const end = addDays(addMonths(a.startDate, k * step), -1);
+    if (addMonths(cancelledOn, a.noticeMonths) <= end) return end;
+  }
+}
+
+/** Nächster Kündigungstermin ab heute: bis wann gekündigt werden muss und auf welches Ende. */
+export function nextNoticeDeadline(a: Pick<Agreement, 'interval' | 'startDate' | 'noticeMonths'>, today: IsoDate): { deadline: IsoDate; end: IsoDate } {
+  const end = earliestEnd(a, today);
+  return { deadline: addMonths(end, -a.noticeMonths), end };
+}
+
+export function agreementState(a: Pick<Agreement, 'endDate' | 'cancelledOn'>, today: IsoDate): AgreementState {
+  if (a.endDate && a.endDate < today) return 'ended';
+  if (a.endDate || a.cancelledOn) return 'cancelled';
+  return 'active';
+}
+
+/* ------------------------------------------------------------------------------------- Prüfung */
+
+export type AgreementIssue = { field: keyof AgreementInput; message: string };
+
+export function agreementIssues(a: AgreementInput): AgreementIssue[] {
+  const e: AgreementIssue[] = [];
+  if (!a.title.trim()) e.push({ field: 'title', message: 'Bezeichnung ist erforderlich.' });
+  if (!a.contactId) e.push({ field: 'contactId', message: 'Für einen Vertrag einen Kunden wählen.' });
+  if (!(a.quantity > 0)) e.push({ field: 'quantity', message: 'Menge muss grösser als 0 sein.' });
+  if (!(a.monthlyPrice >= 0)) e.push({ field: 'monthlyPrice', message: 'Preis darf nicht negativ sein.' });
+  if (a.interval !== 'month' && a.interval !== 'year') e.push({ field: 'interval', message: 'Zahlung monatlich oder jährlich wählen.' });
+  if (!Number.isInteger(a.freeMonths) || a.freeMonths < 0 || a.freeMonths > 6) e.push({ field: 'freeMonths', message: 'Geschenkte Monate: 0 bis 6.' });
+  if (!Number.isInteger(a.noticeMonths) || a.noticeMonths < 0 || a.noticeMonths > 12) e.push({ field: 'noticeMonths', message: 'Kündigungsfrist: 0 bis 12 Monate.' });
+  if (!Number.isInteger(a.paymentDays) || a.paymentDays < 0 || a.paymentDays > 365) e.push({ field: 'paymentDays', message: 'Zahlungsfrist: 0 bis 365 Tage.' });
+  if (a.vatPercent !== null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST-Satz zwischen 0 und 100 %.' });
+  if (!isIsoDate(a.startDate)) e.push({ field: 'startDate', message: 'Vertragsbeginn ist erforderlich.' });
+  for (const f of ['cancelledOn', 'endDate', 'nextInvoiceDate'] as const) if (a[f] !== null && !isIsoDate(a[f])) e.push({ field: f, message: 'Ungültiges Datum.' });
+  if (isIsoDate(a.startDate) && a.endDate && a.endDate < a.startDate) e.push({ field: 'endDate', message: 'Vertragsende liegt vor dem Beginn.' });
+  if (isIsoDate(a.startDate) && a.nextInvoiceDate && a.nextInvoiceDate < a.startDate) e.push({ field: 'nextInvoiceDate', message: 'Nächste Rechnung liegt vor dem Vertragsbeginn.' });
+  return e;
+}
+
+/**
+ * Fällige Perioden bis einschliesslich `today` (höchstens `max`, z. B. nach längerem Stillstand): je Periode Beginn
+ * und Ende sowie das danach geltende Datum der nächsten Rechnung (null = Vertrag zu Ende verrechnet).
+ */
+export function duePeriods(a: Pick<Agreement, 'interval' | 'endDate' | 'nextInvoiceDate' | 'autoInvoice'>, today: IsoDate, max = 12): { from: IsoDate; to: IsoDate; next: IsoDate | null }[] {
+  const out: { from: IsoDate; to: IsoDate; next: IsoDate | null }[] = [];
+  let cur = a.nextInvoiceDate;
+  while (cur && cur <= today && out.length < max) {
+    if (a.endDate && cur > a.endDate) break;
+    const p = periodOf(a, cur);
+    const n = addMonths(cur, periodMonths(a.interval));
+    const next = a.endDate && n > a.endDate ? null : n;
+    out.push({ ...p, next });
+    cur = next;
+  }
+  return out;
+}
+
+/** Nummer VT-JJ-NNNN */
+export const formatAgreementNumber = (n: number, year: number) => `VT-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
