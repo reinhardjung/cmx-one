@@ -53,3 +53,4 @@ export * from './hosting';
 export * from './wordpress';
 export * from './agreements';
 export * from './fleet';
+export * from './netscan';
