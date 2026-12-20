@@ -9,6 +9,9 @@
 #   cmx-wp restore <domain> <sicherung>                       eine Update-Sicherung zurückspielen (Programm und Datenbank)
 #   cmx-wp scan <domain>                                      Malware-Prüfung (Prüfsummen, PHP in uploads, Muster, ClamAV)
 #   cmx-wp oidc <domain> <datei>                              Anmeldung über Pocket ID einrichten (Datei: KEY=Wert je Zeile)
+#   cmx-wp setup <domain> <datei>                             fertig einrichten: Installation, Sprache, Zeitzone, Mailversand
+#
+# Ist die Instanz noch nicht live (nur Temp-Domain/Stage), wirkt jeder Befehl auf die Stage-Instanz unter der Temp-Domain.
 #
 # Der PHP-Container einer Instanz hängt nur an internen Netzen. Alles, was wordpress.org braucht (Update-Prüfung,
 # Downloads, Prüfsummen), läuft in einem kurzlebigen Wartungs-Container mit demselben Verzeichnis und Internet.
@@ -17,6 +20,8 @@ export LC_ALL=C
 CMX=/srv/cmx
 KEEP_SNAPSHOTS=3
 OIDC_PLUGIN=daggerhart-openid-connect-generic
+# Weiterleiter zum Mailserver (nur TCP, fester Ziel-Host je Mailserver)
+SMTP_RELAY_IMAGE=alpine/socat:1.8.1.3
 
 esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; s=${s//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "$s"; }
 emit() { printf '{"step":"%s","state":"%s","msg":"%s"}\n' "$1" "$2" "$(esc "${3:-}")"; }
@@ -34,8 +39,14 @@ cmd=${1:-}; shift || true
 domain=${1:-}; shift || true
 valid_domain "$domain" || fail "Ungültige Domain."
 DIR="$CMX/wordpress/$domain"
+# HOST: Adresse, unter der die Instanz gerade läuft (Temp-Domain, solange sie nicht live ist)
+HOST=$domain STAGE=0
+if [ -s "$DIR/.stage" ] && [ ! -e "$DIR/.live" ]; then
+  HOST=$(head -n1 "$DIR/.stage"); valid_domain "$HOST" || fail "Ungültige Temp-Domain."
+  DIR="$DIR/stage" STAGE=1
+fi
 [ -d "$DIR/html" ] || fail "$domain ist keine WordPress-Instanz auf diesem Server."
-S=$(slug "$domain")
+S=$(slug "$HOST")
 CT="cmx-wp-$S"
 IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CT" 2>/dev/null) || fail "Container $CT fehlt."
 TMP=$(mktemp -d /var/tmp/cmx-wp.XXXXXX); chmod 700 "$TMP"
@@ -57,8 +68,8 @@ wpm() {
 # Erreichbarkeit über den Caddy dieses Servers (ohne öffentliches DNS): Startseite, Anmeldeseite, PHP lädt alle Plugins
 health() { # schreibt $TMP/health.json, Rückgabe 0 = gesund
   local home login evald body ms
-  home=$(curl -sk -o "$TMP/home.html" -w '%{http_code} %{time_total}' --max-time 30 --resolve "$domain:443:127.0.0.1" "https://$domain/" 2>/dev/null || echo "000 0")
-  login=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 --resolve "$domain:443:127.0.0.1" "https://$domain/wp-login.php" 2>/dev/null || echo 000)
+  home=$(curl -sk -o "$TMP/home.html" -w '%{http_code} %{time_total}' --max-time 30 --resolve "$HOST:443:127.0.0.1" "https://$HOST/" 2>/dev/null || echo "000 0")
+  login=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 --resolve "$HOST:443:127.0.0.1" "https://$HOST/wp-login.php" 2>/dev/null || echo 000)
   evald=$(wpl eval 'echo "CMX_WP_OK";' 2>&1 | tail -c 2000)
   body=0; grep -qiE 'critical error|fatal error|parse error|error establishing a database connection' "$TMP/home.html" 2>/dev/null && body=1
   ms=$(awk '{printf "%d", $2 * 1000}' <<<"$home")
@@ -272,5 +283,144 @@ oidc)
   emit users ok "$n Administrator(en) neu angelegt"
   ok "\"plugin\":\"$OIDC_PLUGIN\""
   ;;
-*) fail "Befehl: status|update|restore|scan|oidc" ;;
+# ------------------------------------------------------------------------------------------------------ setup
+# Fertig einrichten (20.12.2026, Reiny): WordPress installieren (Administrator = erste CMX-Administration, zufälliges
+# Passwort, Anmeldung später über Pocket ID), optional Grundeinstellungen und Plugins der WordPress-Vorlage, Mailversand
+# über das eigene SMTP-Konto der Website. Idempotent: Einstellungen und Plugins nur bei der Erstinstallation.
+# Datei (KEY=Wert je Zeile, nur feste Schlüssel, jeder Wert einzeln geprüft):
+#   TITLE_B64, ADMIN_EMAIL, PUBLIC (0|1), LOCALE, TIMEZONE, START_OF_WEEK, UPLOADS_YEARMONTH, DATE_FORMAT, TIME_FORMAT,
+#   PLUGINS (a,b,c), SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, SMTP_FROM_NAME_B64
+setup)
+  f=${1:-}; [ -f "$f" ] || fail "Datei mit den Einstellungen fehlt."
+  declare -A V=()
+  fmt_re='^[A-Za-z0-9 .:,/-]{1,40}$'
+  while IFS='=' read -r k v; do
+    case "$k" in
+      TITLE_B64 | SMTP_FROM_NAME_B64) [[ "$v" =~ ^[A-Za-z0-9+/=]{0,400}$ ]] && V[$k]=$v ;;
+      ADMIN_EMAIL | SMTP_FROM) [[ "$v" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] && V[$k]=$v ;;
+      PUBLIC | UPLOADS_YEARMONTH) [[ "$v" =~ ^[01]$ ]] && V[$k]=$v ;;
+      START_OF_WEEK) [[ "$v" =~ ^[0-6]$ ]] && V[$k]=$v ;;
+      LOCALE) [[ "$v" =~ ^[a-z]{2,3}(_[A-Z]{2})?(_[a-z]+)?$ ]] && V[$k]=$v ;;
+      TIMEZONE) [[ "$v" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC[+-][0-9.]{1,5}$ ]] && V[$k]=$v ;;
+      DATE_FORMAT | TIME_FORMAT) [[ "$v" =~ $fmt_re ]] && V[$k]=$v ;;
+      PLUGINS) [[ "$v" =~ ^[a-z0-9][a-z0-9._-]{0,99}(,[a-z0-9][a-z0-9._-]{0,99}){0,49}$ ]] && V[$k]=$v ;;
+      SMTP_HOST) valid_domain "$v" && V[$k]=$v ;;
+      SMTP_PORT) [[ "$v" =~ ^(465|587)$ ]] && V[$k]=$v ;;
+      SMTP_USER | SMTP_PASSWORD) [[ "$v" =~ ^[A-Za-z0-9@._+=-]{1,200}$ ]] && V[$k]=$v ;;
+    esac
+  done <"$f"
+  shred -u "$f" 2>/dev/null || rm -f "$f"
+  b64() { printf '%s' "$1" | base64 -d 2>/dev/null | tr -d '\000-\037\177' | cut -c1-120; }
+  lock
+  emit install running "WordPress installieren"
+  for _ in $(seq 1 60); do [ -f "$DIR/html/wp-config.php" ] && break; sleep 2; done
+  [ -f "$DIR/html/wp-config.php" ] || { emit install fail "wp-config.php fehlt"; fail "WordPress-Container hat WordPress nicht angelegt (wp-config.php fehlt)."; }
+  fresh=0
+  if ! wpl core is-installed >/dev/null 2>&1; then
+    e=${V[ADMIN_EMAIL]:-}; [ -n "$e" ] || { emit install fail "Keine E-Mail für den Administrator"; fail "E-Mail-Adresse für den WordPress-Administrator fehlt."; }
+    title=$(b64 "${V[TITLE_B64]:-}"); [ -n "$title" ] || title=$HOST
+    u=$(printf '%s' "${e%%@*}" | tr -cd 'A-Za-z0-9._-' | cut -c1-40); [ -n "$u" ] || u=cmx-admin
+    out=$(wpl core install --url="https://$HOST" --title="$title" --admin_user="$u" --admin_email="$e" \
+      --admin_password="$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)" --skip-email 2>&1) \
+      || { emit install fail "Installation fehlgeschlagen"; fail "WordPress liess sich nicht installieren: $(printf '%s' "$out" | tail -c 300)"; }
+    fresh=1
+    emit install ok "Installiert, Administrator $u ($e)"
+  else
+    emit install ok "Schon installiert"
+  fi
+  if [ -n "${V[PUBLIC]:-}" ]; then
+    wpl option update blog_public "${V[PUBLIC]}" >/dev/null 2>&1
+    emit visibility ok "$([ "${V[PUBLIC]}" = 1 ] && echo 'Suchmaschinen erlaubt' || echo 'Temp-Domain: Suchmaschinen ausgeschlossen')"
+  fi
+  if [ $fresh -eq 1 ]; then
+    # Grundeinstellungen der WordPress-Vorlage (nur was übergeben wurde; ohne Vorlage bleibt WordPress, wie es ist)
+    if [ -n "${V[LOCALE]:-}" ] && [ "${V[LOCALE]}" != en_US ]; then
+      emit settings running "Sprache ${V[LOCALE]}"
+      if wpm language core install "${V[LOCALE]}" >/dev/null 2>&1 && wpl site switch-language "${V[LOCALE]}" >/dev/null 2>&1; then emit settings ok "Sprache ${V[LOCALE]}"; else emit settings warn "Sprache ${V[LOCALE]} nicht installiert"; fi
+    fi
+    n=0
+    [ -n "${V[TIMEZONE]:-}" ] && wpl option update timezone_string "${V[TIMEZONE]}" >/dev/null 2>&1 && n=$((n + 1))
+    [ -n "${V[START_OF_WEEK]:-}" ] && wpl option update start_of_week "${V[START_OF_WEEK]}" >/dev/null 2>&1 && n=$((n + 1))
+    [ -n "${V[UPLOADS_YEARMONTH]:-}" ] && wpl option update uploads_use_yearmonth_folders "${V[UPLOADS_YEARMONTH]}" >/dev/null 2>&1 && n=$((n + 1))
+    [ -n "${V[DATE_FORMAT]:-}" ] && wpl option update date_format "${V[DATE_FORMAT]}" >/dev/null 2>&1 && n=$((n + 1))
+    [ -n "${V[TIME_FORMAT]:-}" ] && wpl option update time_format "${V[TIME_FORMAT]}" >/dev/null 2>&1 && n=$((n + 1))
+    [ $n -gt 0 ] && emit settings ok "$n Grundeinstellungen gesetzt"
+    if [ -n "${V[PLUGINS]:-}" ]; then
+      emit plugins running "Plugins der Vorlage installieren"
+      okp=() badp=()
+      for p in ${V[PLUGINS]//,/ }; do
+        if wpm plugin install "$p" >/dev/null 2>&1 && wpl plugin activate "$p" >/dev/null 2>&1; then okp+=("$p"); else badp+=("$p"); fi
+      done
+      [ ${#okp[@]} -gt 0 ] && emit plugins ok "Aktiv: ${okp[*]}"
+      [ ${#badp[@]} -gt 0 ] && emit plugins warn "Nicht installiert: ${badp[*]}"
+    fi
+  fi
+  # Mailversand: der PHP-Container hat kein Internet. Ein kleiner Weiterleiter (socat) auf diesem Server reicht nur
+  # TCP zum Mailserver durch; TLS und Anmeldung laufen Ende zu Ende zwischen WordPress und dem Mailserver.
+  if [ -n "${V[SMTP_HOST]:-}" ] && [ -n "${V[SMTP_USER]:-}" ] && [ -n "${V[SMTP_PASSWORD]:-}" ] && [ -n "${V[SMTP_FROM]:-}" ]; then
+    port=${V[SMTP_PORT]:-465}
+    jq -cn --arg host "${V[SMTP_HOST]}" --arg port "$port" --arg user "${V[SMTP_USER]}" --arg pw "${V[SMTP_PASSWORD]}" --arg from "${V[SMTP_FROM]}" \
+      --arg name "$(b64 "${V[SMTP_FROM_NAME_B64]:-}")" --arg relay "cmx-smtp-$(slug "${V[SMTP_HOST]}")" \
+      '{host: $host, port: ($port|tonumber), user: $user, password: $pw, from: $from, from_name: $name, relay: $relay}' \
+      | docker exec -i -u 33 -w /var/www/html "$CT" wp option update cmx_smtp --format=json --autoload=no >/dev/null 2>&1 \
+      || { emit mail fail "Zugang nicht gespeichert"; fail "SMTP-Zugang liess sich nicht speichern."; }
+  fi
+  smtp=$(wpl option get cmx_smtp --format=json 2>/dev/null)
+  if [ -n "$smtp" ] && [ "$smtp" != false ]; then
+    emit mail running "Mailversand einrichten"
+    mh=$(jq -r '.host // empty' <<<"$smtp"); mp=$(jq -r '.port // 465' <<<"$smtp"); relay=$(jq -r '.relay // empty' <<<"$smtp")
+    valid_domain "$mh" && [[ "$mp" =~ ^(465|587)$ ]] && [[ "$relay" =~ ^cmx-smtp-[a-z0-9_]+$ ]] || { emit mail fail "Ungültiger Zugang"; fail "Gespeicherter SMTP-Zugang ist ungültig."; }
+    docker network inspect cmx-mail >/dev/null 2>&1 || docker network create --internal cmx-mail >/dev/null
+    want="tcp-listen:$mp,fork,reuseaddr tcp:$mh:$mp"
+    if [ "$(docker inspect -f '{{join .Args " "}}' "$relay" 2>/dev/null)" != "$want" ]; then
+      docker rm -f "$relay" >/dev/null 2>&1
+      docker run -d --name "$relay" --restart unless-stopped --network bridge --read-only --cap-drop ALL --cap-add NET_BIND_SERVICE \
+        --security-opt no-new-privileges:true --memory 64m --pids-limit 64 "$SMTP_RELAY_IMAGE" $want >/dev/null \
+        || { emit mail fail "Weiterleiter startet nicht"; fail "Mail-Weiterleiter liess sich nicht starten."; }
+      docker network connect cmx-mail "$relay" >/dev/null 2>&1
+    fi
+    docker network connect cmx-mail "$CT" >/dev/null 2>&1 || true
+    # dauerhaft im Compose der Instanz (überlebt Neuanlage des Containers)
+    if [ -f "$DIR/compose.yaml" ] && ! grep -q 'cmx-mail' "$DIR/compose.yaml"; then
+      sed -i 's/^    networks: \[inst, cmx-db\]$/    networks: [inst, cmx-db, cmx-mail]/; /^  cmx-db: { external: true }$/a\  cmx-mail: { external: true }' "$DIR/compose.yaml"
+    fi
+    install -d -o 33 -g 33 -m 755 "$DIR/html/wp-content/mu-plugins"
+    cat >"$DIR/html/wp-content/mu-plugins/cmx-smtp.php" <<'PHP'
+<?php
+/**
+ * CMX One: Mailversand über das SMTP-Konto dieser Website (Option cmx_smtp, von CMX One verwaltet).
+ * Verbindung über den Weiterleiter auf dem Server, TLS-Prüfung gegen den echten Namen des Mailservers.
+ */
+if (!defined('ABSPATH')) exit;
+function cmx_smtp_conf() { $c = get_option('cmx_smtp'); return is_array($c) && !empty($c['host']) && !empty($c['relay']) ? $c : null; }
+add_action('phpmailer_init', function ($m) {
+	$c = cmx_smtp_conf();
+	if (!$c) return;
+	$m->isSMTP();
+	$m->Host = $c['relay'];
+	$m->Port = (int) $c['port'];
+	$m->SMTPSecure = ((int) $c['port'] === 465) ? 'ssl' : 'tls';
+	$m->SMTPAutoTLS = true;
+	$m->SMTPAuth = true;
+	$m->Username = $c['user'];
+	$m->Password = $c['password'];
+	$m->SMTPOptions = ['ssl' => ['peer_name' => $c['host'], 'verify_peer' => true, 'verify_peer_name' => true]];
+});
+add_filter('wp_mail_from', function ($from) { $c = cmx_smtp_conf(); return $c ? $c['from'] : $from; }, 99);
+add_filter('wp_mail_from_name', function ($name) {
+	$c = cmx_smtp_conf();
+	if (!$c || ($name !== '' && $name !== 'WordPress')) return $name;
+	return $c['from_name'] !== '' ? $c['from_name'] : get_bloginfo('name');
+}, 99);
+PHP
+    chown 33:33 "$DIR/html/wp-content/mu-plugins/cmx-smtp.php"; chmod 644 "$DIR/html/wp-content/mu-plugins/cmx-smtp.php"
+    # Anmeldung am Mailserver prüfen, ohne eine Mail zu senden
+    t=$(wpl eval 'require_once ABSPATH . WPINC . "/PHPMailer/PHPMailer.php"; require_once ABSPATH . WPINC . "/PHPMailer/SMTP.php"; require_once ABSPATH . WPINC . "/PHPMailer/Exception.php";
+      $m = new PHPMailer\PHPMailer\PHPMailer(true); $m->Timeout = 15; do_action_ref_array("phpmailer_init", [&$m]);
+      try { echo $m->smtpConnect() ? "CMX_SMTP_OK" : "CMX_SMTP_FAIL"; $m->smtpClose(); } catch (Exception $e) { echo "CMX_SMTP_FAIL ", $e->getMessage(); }' 2>&1 | tail -c 400)
+    if [[ "$t" == *CMX_SMTP_OK* ]]; then emit mail ok "Absender $(jq -r .from <<<"$smtp")"; else emit mail warn "Anmeldung am Mailserver fehlgeschlagen: ${t#*CMX_SMTP_FAIL}"; fi
+  fi
+  ok "\"host\":\"$HOST\",\"installed\":$([ $fresh -eq 1 ] && echo true || echo false)"
+  ;;
+*) fail "Befehl: status|update|restore|scan|oidc|setup" ;;
 esac

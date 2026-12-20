@@ -3,7 +3,7 @@
  * über cmx-instance – je Schritt eine Zeile mit LED (grau, läuft, grün, rot) und Live-Fortschritt.
  */
 import { DNS_HIGH_TTL, prepareIssues, type DnsStatus, type HostingRun, type HostingStep, type InstanceDns, type InstanceHosting, type ServerHosting } from '@cmx/contracts';
-import { Button, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField } from '@cmx/core';
+import { Button, Checkbox, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField } from '@cmx/core';
 import { Spinner } from '@heroui/react';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -393,6 +393,8 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
   const [busy, setBusy] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
+  // WordPress-Vorlage (20.12.2026): Plugins und Grundeinstellungen getrennt wählbar, ohne Auswahl nackt
+  const [wpTemplate, setWpTemplate] = useState({ plugins: false, settings: false });
   const cap = type.trim().toLowerCase();
   if (!h || !['astro', 'wordpress'].includes(cap)) return null;
   const running = h.run?.state === 'running';
@@ -452,9 +454,15 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
         {h.run ? <HostingSteps run={h.run} /> : null}
         {h.run?.error && !running ? <p className={`text-xs ${h.run.waitingDns ? 'text-[var(--warning)]' : 'text-[var(--danger)]'}`}>{h.run.error}</p> : null}
         {h.serverReady && domain ? <DnsPanel instanceId={instanceId} disabled={dirty} /> : null}
+        {admin && cap === 'wordpress' && !h.liveAt && !(h.run && (h.run.kind !== 'create' || h.run.state !== 'fail') && h.run.kind !== 'remove') ? (
+          <div className="flex flex-wrap gap-x-5 gap-y-1" data-testid="instance-wp-template">
+            <Checkbox label="Plugins aus der WordPress-Vorlage" checked={wpTemplate.plugins} onChange={(v) => setWpTemplate((x) => ({ ...x, plugins: v }))} isDisabled={running} data-testid="instance-wp-plugins" />
+            <Checkbox label="Grundeinstellungen aus der WordPress-Vorlage" checked={wpTemplate.settings} onChange={(v) => setWpTemplate((x) => ({ ...x, settings: v }))} isDisabled={running} data-testid="instance-wp-settings" />
+          </div>
+        ) : null}
         {admin ? (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId), h.run?.waitingDns ? 'Prüfung gestartet' : 'Anlegen gestartet')} data-testid="instance-provision">
+            <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId, cap === 'wordpress' ? { wpTemplate } : undefined), h.run?.waitingDns ? 'Prüfung gestartet' : 'Anlegen gestartet')} data-testid="instance-provision">
               {h.run?.waitingDns && !running ? 'Erneut prüfen' : 'Auf Server anlegen'}
             </Button>
             {h.stageDomain ? (

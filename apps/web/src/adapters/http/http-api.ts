@@ -271,6 +271,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       setReportEmail: (id, email) => call('PUT', `/instances/${encodeURIComponent(id)}/wordpress/report-email`, { email }),
       report: (id, month) => call('POST', `/instances/${encodeURIComponent(id)}/wordpress/report`, month ? { month } : {}),
       overview: () => call('GET', '/wordpress/overview'),
+      template: () => call('GET', '/wordpress/template'),
+      saveTemplate: (t) => call('PUT', '/wordpress/template', t),
+      searchPlugins: (q) => call('GET', `/wordpress/plugins?q=${encodeURIComponent(q)}`),
     },
     platform: {
       overview: () => call('GET', '/platform'),

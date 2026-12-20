@@ -91,7 +91,7 @@ import type {
 } from './domain';
 import type { Session } from './identity';
 import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
-import type { WpOverview, WpSite, WpUpdateInput } from './wordpress';
+import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpdateInput } from './wordpress';
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
@@ -178,7 +178,7 @@ export interface CmxApi {
     readyServers(type: string): Promise<HostingServerOption[]>;
     instance(instanceId: Id): Promise<InstanceHosting>;
     /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
-    provision(instanceId: Id, options?: { aliases?: string[]; php?: string }): Promise<InstanceHosting>;
+    provision(instanceId: Id, options?: { aliases?: string[]; php?: string; wpTemplate?: WpSetupChoice }): Promise<InstanceHosting>;
     rollback(instanceId: Id): Promise<InstanceHosting>;
     /** Stage auf Live übernehmen (Temp-Domain, 20.12.2026) */
     promote(instanceId: Id): Promise<InstanceHosting>;
@@ -355,6 +355,11 @@ export interface CmxApi {
     /** Bericht als PDF (laufender Monat bzw. JJJJ-MM) in Dateien ablegen, ohne Versand */
     report(instanceId: Id, month?: string): Promise<{ fileId: Id }>;
     overview(): Promise<WpOverview>;
+    /** die eine WordPress-Vorlage (Plugins und Grundeinstellungen, 20.12.2026) */
+    template(): Promise<WpTemplate>;
+    saveTemplate(template: WpTemplate): Promise<WpTemplate>;
+    /** Plugins im Verzeichnis wordpress.org suchen */
+    searchPlugins(query: string): Promise<WpPluginHit[]>;
   };
   /** Backup-Überwachung der Hosting-Server (20.12.2026): Stand der täglichen Website-Sicherungen, nur lesen */
   siteBackups: {

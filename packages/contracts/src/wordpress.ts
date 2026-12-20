@@ -271,3 +271,77 @@ export const EMAIL_SIMPLE_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$
 export const VISUAL_DIFF_THRESHOLD = 2;
 /** wichtigste Seiten für den Bildvergleich (Startseite und bis zu 4 Seiten aus dem Menü) */
 export const VISUAL_MAX_PAGES = 5;
+
+/* ---------------------------------------------------------------------------------------- WordPress-Vorlage */
+/**
+ * Eine WordPress-Vorlage (20.12.2026, Reiny): unter Einstellungen → WordPress-Vorlage gepflegt, zwei Teile.
+ * Plugins aus dem offiziellen Verzeichnis wordpress.org und Grundeinstellungen. Beim Anlegen einer WordPress-Instanz
+ * wählt man je Teil, ob er angewendet wird; ohne Auswahl bleibt WordPress nackt.
+ */
+export interface WpTemplatePlugin {
+  slug: string;
+  name: string;
+}
+export interface WpTemplateSettings {
+  /** Sprache von WordPress, z. B. de_CH (en_US = Englisch, nichts laden) */
+  locale: string;
+  timezone: string;
+  /** 0 = Sonntag … 1 = Montag */
+  startOfWeek: number;
+  /** Uploads in Jahr-/Monatsordnern ablegen */
+  uploadsByMonth: boolean;
+  /** PHP-Datumsformat wie in WordPress, z. B. d.m.Y */
+  dateFormat: string;
+  timeFormat: string;
+}
+export interface WpTemplate {
+  plugins: WpTemplatePlugin[];
+  settings: WpTemplateSettings;
+}
+export const DEFAULT_WP_TEMPLATE: WpTemplate = {
+  plugins: [],
+  settings: { locale: 'de_CH', timezone: 'Europe/Zurich', startOfWeek: 1, uploadsByMonth: false, dateFormat: 'd.m.Y', timeFormat: 'H:i' },
+};
+/** Treffer der Plugin-Suche im Verzeichnis wordpress.org */
+export interface WpPluginHit {
+  slug: string;
+  name: string;
+  version: string;
+  activeInstalls: number;
+}
+/** Auswahl beim Anlegen einer WordPress-Instanz */
+export interface WpSetupChoice {
+  plugins: boolean;
+  settings: boolean;
+}
+export const WP_LOCALES: { value: string; label: string }[] = [
+  { value: 'de_CH', label: 'Deutsch (Schweiz)' },
+  { value: 'de_CH_informal', label: 'Deutsch (Schweiz, Du)' },
+  { value: 'de_DE', label: 'Deutsch' },
+  { value: 'de_DE_formal', label: 'Deutsch (Sie)' },
+  { value: 'fr_FR', label: 'Français' },
+  { value: 'it_IT', label: 'Italiano' },
+  { value: 'en_US', label: 'English' },
+];
+export const WP_WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+const WP_LOCALE_RE = /^[a-z]{2,3}(_[A-Z]{2})?(_[a-z]+)?$/;
+const WP_TZ_RE = /^([A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}|UTC[+-][0-9.]{1,5})$/;
+const WP_FORMAT_RE = /^[A-Za-z0-9 .:,/-]{1,40}$/;
+export const WP_TEMPLATE_MAX_PLUGINS = 50;
+
+export function wpTemplateIssues(v: unknown): { field: string; message: string }[] {
+  const t = v as WpTemplate | null;
+  if (!t || typeof t !== 'object' || !Array.isArray(t.plugins) || !t.settings || typeof t.settings !== 'object') return [{ field: 'plugins', message: 'Vorlage erwartet.' }];
+  const e: { field: string; message: string }[] = [];
+  if (t.plugins.length > WP_TEMPLATE_MAX_PLUGINS) e.push({ field: 'plugins', message: `Höchstens ${WP_TEMPLATE_MAX_PLUGINS} Plugins.` });
+  if (t.plugins.some((p) => !p || typeof p.slug !== 'string' || !WP_SLUG_RE.test(p.slug) || typeof p.name !== 'string' || p.name.length > 200)) e.push({ field: 'plugins', message: 'Ungültiges Plugin.' });
+  if (new Set(t.plugins.map((p) => p?.slug)).size !== t.plugins.length) e.push({ field: 'plugins', message: 'Plugin doppelt.' });
+  const s = t.settings;
+  if (typeof s.locale !== 'string' || !WP_LOCALE_RE.test(s.locale)) e.push({ field: 'locale', message: 'Ungültige Sprache.' });
+  if (typeof s.timezone !== 'string' || !WP_TZ_RE.test(s.timezone)) e.push({ field: 'timezone', message: 'Zeitzone wie Europe/Zurich.' });
+  if (!Number.isInteger(s.startOfWeek) || s.startOfWeek < 0 || s.startOfWeek > 6) e.push({ field: 'startOfWeek', message: 'Wochentag erwartet.' });
+  if (typeof s.uploadsByMonth !== 'boolean') e.push({ field: 'uploadsByMonth', message: 'Ja/Nein erwartet.' });
+  if (typeof s.dateFormat !== 'string' || !WP_FORMAT_RE.test(s.dateFormat)) e.push({ field: 'dateFormat', message: 'Format wie d.m.Y.' });
+  if (typeof s.timeFormat !== 'string' || !WP_FORMAT_RE.test(s.timeFormat)) e.push({ field: 'timeFormat', message: 'Format wie H:i.' });
+  return e;
+}

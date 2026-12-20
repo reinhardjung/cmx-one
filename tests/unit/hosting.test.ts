@@ -165,3 +165,19 @@ describe('Hosting – DNS-Prüfung (nur IPv4)', () => {
     expect(run('kunde ch', '203.0.113.10', '--json')).toBe(1);
   });
 });
+
+describe('WordPress fertig einrichten – Plugin-Auftrag wp_setup (20.12.2026)', () => {
+  it('nur feste Schlüssel mit geprüften Werten, Werte nur über eine Datei, lang laufend, gültiges Bash', async () => {
+    // @ts-expect-error – Plugin-Modul ohne Typen
+    const m = await import('../../deploy/termix-plugin/backend.mjs');
+    const ok = { ...base, action: 'wp_setup', domain: 'blog.kunde.ch', setup: { TITLE_B64: 'QmxvZw==', ADMIN_EMAIL: 'a@b.ch', PUBLIC: '0', PLUGINS: 'elementor,wp-seopress', DATE_FORMAT: 'd.m.Y', TIMEZONE: 'Europe/Zurich', SMTP_PASSWORD: 'Geheim-Passwort_42' } };
+    expect(() => m.validateWp(structuredClone(ok))).not.toThrow();
+    for (const bad of [{ PLUGINS: '../x' }, { DATE_FORMAT: 'd.m.Y; rm -rf /' }, { TIMEZONE: '$(id)' }, { UNBEKANNT: '1' }, { PUBLIC: 2 }, { SMTP_PASSWORD: "a'b" }])
+      expect(() => m.validateWp({ ...structuredClone(ok), setup: { ...ok.setup, ...bad } })).toThrow();
+    const script = m.wpScript(m.validateWp(structuredClone(ok)));
+    expect(script).toContain('CMX_JOB_STARTED');
+    expect(script).not.toContain('Geheim-Passwort_42');
+    syntax(script);
+    expect(() => m.validateWpPoll({ ...base, job: 'wp_setup-blog_kunde_ch', offset: 0 })).not.toThrow();
+  });
+});

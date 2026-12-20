@@ -13,6 +13,7 @@ import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { SignalSettingsPanel } from './Signals';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
+import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -26,7 +27,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'wordpress' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -41,6 +42,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   mailbox: 'Postfach',
   signals: 'Töne und Hinweise',
   ai: 'KI-Zugang',
+  wordpress: 'WordPress-Vorlage',
   backup: 'Sicherung',
 };
 const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
@@ -51,7 +53,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   projects: ['calendar'],
   meeting: ['calendar', 'mailbox', 'signals'],
   tickets: ['tickets', 'signals'],
-  server: ['sms', 'ai'],
+  server: ['sms', 'ai', 'wordpress'],
   system: ['backup'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
@@ -179,6 +181,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <BackupSettingsPanel />
         ) : active === 'ai' ? (
           <ApiKeysPanel />
+        ) : active === 'wordpress' ? (
+          <WpTemplatePanel manage={manage} />
         ) : active === 'mailbox' ? (
           <MailboxPanel />
         ) : active === 'signals' ? (
