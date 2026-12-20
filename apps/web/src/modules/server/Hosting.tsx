@@ -40,6 +40,7 @@ const STEP_TEXT: Record<string, string> = {
   dns: 'DNS prüfen',
   settle: 'Warten auf DNS',
   cert: 'Zertifikat',
+  takeover: 'Bestehende Instanz',
   files: 'Verzeichnisse',
   db: 'Datenbank',
   container: 'Container',
@@ -130,7 +131,8 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!h || !h.configured) return null;
-  const firstLogin = !h.fingerprint || h.state === 'none';
+  // CMX-Zugang geprüft (Host-Schlüssel bestätigt): Schlüssel reicht, z. B. bestehender Hosting-Server nach einer Neuinstallation (Regel 87)
+  const firstLogin = !h.fingerprint;
   const chip = STATE_CHIP[h.state];
   const running = h.run?.state === 'running';
 

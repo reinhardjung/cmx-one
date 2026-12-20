@@ -415,7 +415,9 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
       const onStage = typeof body.stage === 'string' && res.result?.live === false;
       await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${onStage ? body.stage : inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
       if (!onStage && typeof body.stage === 'string') await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
-      await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${onStage ? `Temp-Domain ${String(body.stage)}` : inst.domain})`);
+      // bestehende Website auf dem Server (z. B. nach einer Neuinstallation von CMX) wird übernommen, nicht neu angelegt
+      const what = res.result?.existing === true ? 'Bestehende Instanz auf dem Server übernommen' : 'Instanz auf dem Server angelegt';
+      await audit(db, actor, 'instance', inst.id, 'update', `${what} (${body.type}, ${onStage ? `Temp-Domain ${String(body.stage)}` : inst.domain})`);
       if (!onStage) await kumaSync(db, actor, inst, kumaUrl, 'ensure');
     }
     if (ok && body.action === 'promote') {
@@ -493,8 +495,12 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
       publicKeys: typeof b.publicKeys === 'string' ? b.publicKeys : '',
       fingerprint: typeof b.fingerprint === 'string' ? b.fingerprint : undefined,
     };
-    // Erstanmeldung mit Kennwort nur, solange der CMX-Schlüssel noch nicht bestätigt eingetragen ist
-    const known = (await db.query("SELECT 1 FROM hosting_run_step s JOIN hosting_run r ON r.id = s.run_id WHERE r.server_id = $1 AND s.step = 'keys' AND s.state = 'ok' LIMIT 1", [server.id])).rowCount! > 0;
+    // Erstanmeldung mit Kennwort nur, solange der CMX-Schlüssel noch nicht bestätigt eingetragen ist. Bestehender Hosting-Server
+    // nach einer Neuinstallation von CMX (Regel 87): Kennwort-Login ist dort abgeschaltet; ist der CMX-Zugang geprüft
+    // (Schlüssel beim SSH-Benutzer eingetragen, Host-Schlüssel bestätigt), läuft „Server vorbereiten“ mit dem Schlüssel.
+    const known =
+      !!server.access_fingerprint ||
+      (await db.query("SELECT 1 FROM hosting_run_step s JOIN hosting_run r ON r.id = s.run_id WHERE r.server_id = $1 AND s.step = 'keys' AND s.state = 'ok' LIMIT 1", [server.id])).rowCount! > 0;
     const firstLogin = !known || !!input.password;
     const issues = prepareIssues({ name: server.name, ipAddress: server.ip_address ?? '' }, input, !known);
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));

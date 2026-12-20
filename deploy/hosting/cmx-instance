@@ -244,6 +244,15 @@ create)
   [[ "$php" =~ ^8\.[1-4]$ ]] || fail "PHP 8.1–8.4."
   existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
   lock "$domain"
+  # Bestehende Website übernehmen (Reiny 20.12.2026): nach einer Neuinstallation von CMX läuft die Website auf dem
+  # Hosting-Server weiter. „Auf Server anlegen“ übernimmt sie dann: Releases, Stage/Live, Datenbank und Uploads bleiben.
+  had=""
+  if [ "$type" = astro ] && [ -e "$CMX/astro/$domain/current" ]; then had=1; fi
+  if [ "$type" = wordpress ] && [ -s "$CMX/wordpress/$domain/.env" -o -s "$CMX/wordpress/$domain/stage/.env" ]; then had=1; fi
+  [ -n "$had" ] && emit takeover ok "Bestehende Instanz übernommen – Inhalte bleiben, wie sie sind"
+  # vor der Temp-Domain angelegt (ohne .stage) und unter der Domain erreichbar: gilt als live
+  if [ -n "$had" ] && [ ! -e "$CMX/$type/$domain/.stage" ] && [ -f "$CMX/proxy/sites/$domain.caddy" ]; then : >"$CMX/$type/$domain/.live"; fi
+  ex=${had:+,\"existing\":true}
   # mit Temp-Domain: nur sie muss jetzt auf den Server zeigen (die gewünschte Domain zeigt meist noch auf die alte Website)
   if [ -n "$stage" ] && [ ! -e "$CMX/$type/$domain/.live" ]; then gate="$stage"; else gate="$names"; fi
   emit dns running "DNS beim zuständigen Nameserver prüfen"
@@ -262,12 +271,12 @@ create)
       [ -e "$CMX/astro/$domain/stage" ] || ln -sfn "$(readlink "$CMX/astro/$domain/current")" "$CMX/astro/$domain/stage"
       emit proxy running "Caddy-Site für die Temp-Domain $stage"
       publish_site "$stage" "$stage" "$(astro_body "$domain" stage)" astro "$CMX/astro/$domain"
-      [ -e "$CMX/astro/$domain/.live" ] || ok "\"domain\":\"$domain\",\"type\":\"astro\",\"stage\":\"$stage\",\"live\":false"
+      [ -e "$CMX/astro/$domain/.live" ] || ok "\"domain\":\"$domain\"$ex,\"type\":\"astro\",\"stage\":\"$stage\",\"live\":false"
     fi
     printf '%s\n' $names >"$CMX/astro/$domain/.names"
     emit proxy running "Caddy-Site"
     publish_site "$domain" "$names" "$(astro_body "$domain" current)" astro
-    ok "\"domain\":\"$domain\",\"type\":\"astro\"${stage:+,\"stage\":\"$stage\"},\"live\":true"
+    ok "\"domain\":\"$domain\"$ex,\"type\":\"astro\"${stage:+,\"stage\":\"$stage\"},\"live\":true"
   fi
   # WordPress: eigener Container, eigenes Netz, eigene DB mit eigenem Benutzer, CPU-/RAM-Grenzen
   dir="$CMX/wordpress/$domain"; s=$(slug "$domain")
@@ -278,7 +287,7 @@ create)
     wp_setup "$dir/stage" "$(slug "$stage")" "$php" ws
     emit proxy running "Caddy-Site für die Temp-Domain $stage"
     publish_site "$stage" "$stage" "$(wp_body "$domain/stage" "$(slug "$stage")")" wordpress "$dir"
-    [ -e "$dir/.live" ] || ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"stage\":\"$stage\",\"live\":false,\"container\":\"cmx-wp-$(slug "$stage")\""
+    [ -e "$dir/.live" ] || ok "\"domain\":\"$domain\"$ex,\"type\":\"wordpress\",\"stage\":\"$stage\",\"live\":false,\"container\":\"cmx-wp-$(slug "$stage")\""
   fi
   wp_setup "$dir" "$s" "$php" wp
   # Caddy sieht /srv/cmx/wordpress read-only (statische Dateien), PHP läuft nur im Container der Instanz.
@@ -286,7 +295,7 @@ create)
   emit proxy running "Caddy-Site"
   publish_site "$domain" "$names" "$(wp_body "$domain" "$s")" wordpress
   [ -n "$stage" ] && : >"$dir/.live"
-  ok "\"domain\":\"$domain\",\"type\":\"wordpress\"${stage:+,\"stage\":\"$stage\"},\"live\":true,\"container\":\"cmx-wp-$s\""
+  ok "\"domain\":\"$domain\"$ex,\"type\":\"wordpress\"${stage:+,\"stage\":\"$stage\"},\"live\":true,\"container\":\"cmx-wp-$s\""
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
 deploy)

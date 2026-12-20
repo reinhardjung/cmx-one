@@ -4822,9 +4822,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
         const h = hostingState();
         const sh = (h.servers[serverId] ??= { state: 'none', ipv6: '', os: null, version: null, capabilities: [], keysOk: false });
-        const issues = prepareIssues({ name: s.name, ipAddress: s.ipAddress }, input, !sh.keysOk);
-        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));
+        // geprüfter CMX-Zugang reicht (bestehender Hosting-Server nach einer Neuinstallation, Regel 87)
         const known = db.state.cmxAccess?.[serverId]?.fingerprint;
+        const issues = prepareIssues({ name: s.name, ipAddress: s.ipAddress }, input, !sh.keysOk && !known);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));
         if (!known && input.fingerprint !== MOCK_HOST_FP) {
           if (input.fingerprint) throw new ApiError('conflict', 'Der Host-Schlüssel des Servers stimmt nicht mit dem bestätigten Fingerabdruck überein. Verbindung abgelehnt.');
           return { state: 'confirm', fingerprint: MOCK_HOST_FP };

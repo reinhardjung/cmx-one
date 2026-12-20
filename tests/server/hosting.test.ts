@@ -170,6 +170,22 @@ describe('Hosting-Server vorbereiten', () => {
     expect((await api.hosting.readyServers('Astro')).map((x) => x.id)).not.toContain(server.id);
   });
 
+  it('bestehender Hosting-Server nach einer Neuinstallation: CMX-Zugang geprüft → „Server vorbereiten“ ohne Kennwort mit dem Schlüssel (Regel 87)', async () => {
+    const { s, api, server, f } = await setup();
+    const cmds = vps(f);
+    // ohne geprüften Zugang braucht es das Kennwort
+    await expect(api.hosting.prepare(server.id, { username: 'root', password: '', publicKeys: '' })).rejects.toMatchObject({ code: 'validation' });
+    // CMX-Zugang geprüft (Schlüssel beim Benutzer cloudmeister eingetragen, Host-Schlüssel bestätigt)
+    await s.db.query("UPDATE server SET ssh_user = 'cloudmeister', access_fingerprint = $2, access_verified_at = now() WHERE id = $1", [server.id, fp(f.serverKey.hex)]);
+    const r = await api.hosting.prepare(server.id, { username: 'root', password: '', publicKeys: '' });
+    expect(r.state).toBe('started');
+    const h = await until(() => api.hosting.get(server.id), finished);
+    expect(h.state).toBe('ready');
+    expect(h.run!.steps.find((x) => x.step === 'keys')?.msg).toBe('Schlüssel bereits eingetragen');
+    // keine Kennwort-Anmeldung, Skripte neu übertragen
+    expect(cmds.some((x) => x.includes('/tmp/cmx-hosting/cmx-instance.new'))).toBe(true);
+  });
+
   it('falsches Kennwort: verständliche Meldung ohne Kennwort, nichts gestartet', async () => {
     const { api, server, f } = await setup();
     vps(f);
@@ -274,5 +290,29 @@ describe('Temp-Domain (Stage) und Live', () => {
     vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', removed: true, backup: '/srv/cmx/backups/blog.shop.ch/x.tar' })] });
     await api.hosting.remove(wp.id, 'blog.shop.ch');
     await until(async () => Object.values(kuma.monitors).some((m) => m.url === 'https://blog.shop.ch/'), (x) => !x);
+  });
+
+  it('bestehende Website übernehmen: nach einer Neuinstallation von CMX übernimmt „Auf Server anlegen“ die laufende Website (Live bleibt, Monitor, Verlauf)', async () => {
+    const { s, api, server, f } = await setup();
+    const kuma = fakeKuma();
+    s.config.monitoring.uptimeKuma = { url: 'http://uptime-kuma:3001', apiKey: 'k' };
+    vps(f);
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
+    const inst = await api.instances.save({ data: { name: 'Demo', status: 'unknown', serverId: server.id, domain: 'demo.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    // der Server meldet: die Instanz gab es schon, sie ist live
+    const cmds = vps(f, { jobOutput: [line('takeover', 'ok', 'Bestehende Instanz übernommen – Inhalte bleiben, wie sie sind'), line('dns', 'ok', 'demo.ch zeigt auf den Server'), JSON.stringify({ ok: true, domain: 'demo.ch', existing: true, type: 'astro', stage: 'demo-ch.test.example.ch', live: true })] });
+    await api.hosting.provision(inst.id);
+    const h = await until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    expect(h).toMatchObject({ stageDomain: 'demo-ch.test.example.ch', run: { kind: 'create', state: 'ok' } });
+    expect(h.run!.steps.map((x) => x.step)).toContain('takeover');
+    expect(cmds.find((x) => x.includes('CMX_JOB_STARTED'))).toMatch(/cmx-instance create astro \S*demo\.ch\S* --stage \S*demo-ch\.test\.example\.ch/);
+    expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ url: 'https://demo.ch' });
+    expect((await until(() => api.hosting.instance(inst.id), (x) => !!x.liveAt)).liveAt).toBeTruthy();
+    await until(async () => Object.values(kuma.monitors).some((m) => m.url === 'https://demo.ch/'), (x) => x);
+    const log = (await s.db.query("SELECT summary FROM audit_log WHERE entity_id = $1", [inst.id])).rows.map((r) => String(r.summary));
+    expect(log.some((t) => t.startsWith('Bestehende Instanz auf dem Server übernommen'))).toBe(true);
   });
 });
