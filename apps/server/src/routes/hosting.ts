@@ -16,6 +16,7 @@ import {
   hostingDomain,
   parsePublicKeys,
   prepareIssues,
+  stageDomainFor,
   type DnsCheck,
   type DnsStatus,
   type HostingRun,
@@ -370,8 +371,16 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
     await finishRun(db, runId, ok ? 'ok' : 'fail', error);
     if (!ok && res.result?.state === 'wartet-auf-dns') await db.query('UPDATE hosting_run SET waiting_dns = true WHERE id = $1', [runId]);
     if (ok && body.action === 'create') {
-      await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
-      await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${inst.domain})`);
+      // mit Temp-Domain und noch nicht live: „Website öffnen“ zeigt auf Stage
+      const onStage = typeof body.stage === 'string' && res.result?.live === false;
+      await db.query("UPDATE instance SET status = 'active', url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${onStage ? body.stage : inst.domain}`, `/srv/cmx/${body.type}/${inst.domain}`]);
+      if (!onStage && typeof body.stage === 'string') await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
+      await audit(db, actor, 'instance', inst.id, 'update', `Instanz auf dem Server angelegt (${body.type}, ${onStage ? `Temp-Domain ${String(body.stage)}` : inst.domain})`);
+    }
+    if (ok && body.action === 'promote') {
+      await db.query("UPDATE instance SET status = 'active', url = $2, updated_at = now() WHERE id = $1", [inst.id, `https://${inst.domain}`]);
+      await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
+      await audit(db, actor, 'instance', inst.id, 'update', `Stage auf Live übernommen (${inst.domain}, ${String(res.result?.release ?? '').slice(0, 100)})`);
     }
     if (ok && body.action === 'remove') {
       await db.query("UPDATE instance SET status = 'unknown', install_path = '', updated_at = now() WHERE id = $1", [inst.id]);
@@ -503,7 +512,8 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const i = await instanceRow(id);
     const ready = i.server_id ? !!(await db.query("SELECT 1 FROM server_hosting WHERE server_id = $1 AND state = 'ready'", [i.server_id])).rowCount : false;
     const req = (await db.query('SELECT requested_at FROM instance_removal_request WHERE instance_id = $1', [id])).rows[0];
-    return { serverReady: ready, run: await runOf(db, 'instance_id', id), removalRequestedAt: iso(req?.requested_at) };
+    const st = (await db.query('SELECT stage_domain, live_at FROM instance_stage WHERE instance_id = $1', [id])).rows[0];
+    return { serverReady: ready, run: await runOf(db, 'instance_id', id), removalRequestedAt: iso(req?.requested_at), stageDomain: st?.stage_domain ?? null, liveAt: iso(st?.live_at) };
   }
   /** Server bereit, Typ in den capabilities, Host-Schlüssel bestätigt */
   async function target(i: InstanceRow) {
@@ -519,6 +529,31 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const link = (await db.query('SELECT host_id FROM server_termix_link WHERE server_id = $1', [s.id])).rows[0];
     const hostId = link?.host_id ?? (await syncServer(db, cfg, s));
     return { cfg, s, type, hostId: hostId as number, fingerprint: s.access_fingerprint };
+  }
+  /** weitere Domains einer Website (Shop → Websites) als Aliase der Live-Domain */
+  async function websiteAliases(i: InstanceRow): Promise<string[]> {
+    const rows = (await db.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [i.id])).rows;
+    return rows.map((r) => r.domain as string).filter((d) => d !== i.domain && DOMAIN_RE.test(d)).slice(0, 10);
+  }
+  /**
+   * Temp-Domain (Entscheid 20.12.2026, vorerst Astro): neue Instanz → <domain-mit-bindestrichen>.<Domain des Servers>.
+   * Schon früher ohne Stage angelegte Instanzen bleiben ohne Stage.
+   */
+  async function stageFor(i: InstanceRow, type: string, s: ServerRow): Promise<string | null> {
+    if (type !== 'astro') return null;
+    const cur = (await db.query('SELECT stage_domain FROM instance_stage WHERE instance_id = $1', [i.id])).rows[0];
+    if (cur) return cur.stage_domain as string;
+    if ((await db.query("SELECT 1 FROM hosting_run WHERE instance_id = $1 AND kind = 'create' AND state = 'ok'", [i.id])).rowCount) return null;
+    const serverDomain = hostingDomain(s.name) ?? (DOMAIN_RE.test(s.hostname) ? s.hostname : null);
+    const stage = serverDomain ? stageDomainFor(i.domain, serverDomain) : null;
+    if (!stage || stage === i.domain || !DOMAIN_RE.test(stage)) throw new ApiError('validation', 'Für die Temp-Domain braucht der Server einen Namen nach „Domain · Hosting“ (z. B. blumio.ch · Hosting).', [{ field: 'serverId', message: 'Server-Name ohne Domain.' }]);
+    try {
+      await db.query('INSERT INTO instance_stage (instance_id, stage_domain) VALUES ($1, $2)', [i.id, stage]);
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new ApiError('validation', `Die Temp-Domain ${stage} gehört schon zu einer anderen Instanz.`, [{ field: 'domain', message: 'Temp-Domain belegt.' }]);
+      throw e;
+    }
+    return stage;
   }
   async function startInstance(req: Parameters<Parameters<Router['post']>[1]>[0], kind: HostingRunKind, body: (i: InstanceRow, type: string) => Record<string, unknown>) {
     const actor = actorOf(req);
@@ -541,7 +576,25 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const php = isRecord(b) && typeof b.php === 'string' && b.php ? b.php : undefined;
     if (aliases.length > 10 || aliases.some((a) => !DOMAIN_RE.test(a))) throw new ApiError('validation', 'Ungültiger Alias.', [{ field: 'aliases', message: 'Domains, z. B. www.kunde.ch.' }]);
     if (php && !/^8\.[1-4]$/.test(php)) throw new ApiError('validation', 'PHP 8.1–8.4.', [{ field: 'php', message: 'PHP 8.1–8.4.' }]);
-    return startInstance(req, 'create', (i, type) => ({ action: 'create', type, domain: i.domain, ...(aliases.length ? { aliases } : {}), ...(php && type === 'wordpress' ? { php } : {}) }));
+    const actor = actorOf(req);
+    requireAdmin(actor, 'instances.write');
+    const i = await instanceRow(req.params.id!);
+    const t = await target(i);
+    const stage = await stageFor(i, t.type, t.s);
+    const names = aliases.length ? aliases : await websiteAliases(i);
+    const runId = await startRun(db, actor, t.s.id, i.id, 'create', i.domain);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) });
+    return instanceHosting(i.id);
+  });
+
+  /** Stage auf Live übernehmen; beim ersten Mal richtet der Server die gewünschte Domain ein (DNS-Prüfung, HTTPS) */
+  r.post('/api/v1/instances/:id/hosting/promote', async (req) => {
+    requireAdmin(actorOf(req), 'instances.write');
+    const i = await instanceRow(req.params.id!);
+    if (!(await db.query('SELECT 1 FROM instance_stage WHERE instance_id = $1', [i.id])).rowCount) throw new ApiError('validation', 'Diese Instanz hat keine Temp-Domain (Stage).');
+    if (capabilityOf(i.application) !== 'astro') throw new ApiError('validation', 'Übernehmen vorerst nur für Astro-Instanzen.');
+    const aliases = await websiteAliases(i);
+    return startInstance(req, 'promote', (x, type) => ({ action: 'promote', type, domain: x.domain, ...(aliases.length ? { aliases } : {}) }));
   });
 
   /** Astro-Auslieferung: Push → Forgejo-Build → CMX holt das Artefakt → cmx-instance deploy */

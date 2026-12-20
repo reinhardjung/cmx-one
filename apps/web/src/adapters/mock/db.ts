@@ -142,6 +142,8 @@ export interface DbState {
     servers: Record<string, { state: import('@cmx/contracts').HostingState; ipv6: string; os: string | null; version: string | null; capabilities: string[]; keysOk: boolean }>;
     runs: (import('@cmx/contracts').HostingRun & { serverId: string; instanceId: string | null; pending: import('@cmx/contracts').HostingStep[] })[];
     removals: Record<string, string>;
+    /** Temp-Domain (Stage) je Instanz, 20.12.2026 */
+    stages?: Record<string, { domain: string; liveAt: string | null }>;
   };
   /** 7.3 CMX-Zugang je Server (simuliert) */
   cmxAccess?: Record<string, { fingerprint: string; verifiedAt: string }>;

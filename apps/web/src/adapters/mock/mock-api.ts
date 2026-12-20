@@ -4,6 +4,8 @@
  */
 import {
   capabilityOf,
+  hostingDomain,
+  stageDomainFor,
   parsePublicKeys,
   prepareIssues,
   type HostingRun,
@@ -609,7 +611,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('server', r.serverId, 'update', 'Server vorbereitet (simuliert, Setup-Protokoll in Dateien)');
       }
       const inst = r.instanceId ? db.state.collections.instances.find((x) => x.id === r.instanceId) : undefined;
-      if (inst && r.kind === 'create') Object.assign(inst, { status: 'active', url: `https://${inst.domain}`, installPath: `/srv/cmx/${capabilityOf(inst.application)}/${inst.domain}` });
+      const st = r.instanceId ? h.stages?.[r.instanceId] : undefined;
+      if (inst && r.kind === 'create') Object.assign(inst, { status: 'active', url: `https://${st && !st.liveAt ? st.domain : inst.domain}`, installPath: `/srv/cmx/${capabilityOf(inst.application)}/${inst.domain}` });
+      if (inst && st && r.kind === 'promote') {
+        st.liveAt ??= now();
+        inst.url = `https://${inst.domain}`;
+      }
       if (inst && r.kind === 'remove') Object.assign(inst, { status: 'unknown', installPath: '' });
     }
     db.persist();
@@ -4492,14 +4499,35 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
         const h = hostingState();
         const run = advanceRun(h.runs.filter((r) => r.instanceId === id).at(-1));
-        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null };
+        const st = h.stages?.[id];
+        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null, stageDomain: st?.domain ?? null, liveAt: st?.liveAt ?? null };
       },
       async provision(id, options) {
         await hsAdmin('instances.write');
         const { i, h } = instanceTarget(id);
         if (h.runs.some((r) => r.serverId === i.serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
         const names = [i.domain, ...(options?.aliases ?? [])].join(', ');
+        // Temp-Domain (20.12.2026): neue Astro-Instanz zuerst unter <domain-mit-bindestrichen>.<Domain des Servers>
+        const sName = db.state.collections.servers.find((x) => x.id === i.serverId)?.name ?? '';
+        const stage = capabilityOf(i.application) === 'astro' && !h.runs.some((r) => r.instanceId === id && r.kind === 'create' && r.state === 'ok') ? (h.stages?.[id]?.domain ?? stageDomainFor(i.domain, hostingDomain(sName) ?? '')) : null;
+        if (stage) (h.stages ??= {})[id] ??= { domain: stage, liveAt: null };
+        if (stage) {
+          h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: `${stage} zeigt auf den Server (zuständige Nameserver)` }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, { step: 'cert', state: 'ok', msg: "Zertifikat von Let's Encrypt (vorher Staging)" }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${stage}` }], error: null, startedAt: now(), finishedAt: null });
+          db.persist();
+          return this.instance(id);
+        }
         h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'create', target: i.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: 'Alle Namen zeigen auf den Server (zuständige Nameserver)' }, { step: 'files', state: 'ok', msg: 'Verzeichnisse bereit' }, ...(capabilityOf(i.application) === 'wordpress' ? [{ step: 'db', state: 'ok' as const, msg: 'Eigene Datenbank und eigener Benutzer' }, { step: 'container', state: 'ok' as const, msg: 'Container bereit' }] : []), { step: 'settle', state: 'ok', msg: 'Wartezeit vorbei' }, { step: 'cert', state: 'ok', msg: 'Zertifikat von Let\'s Encrypt (vorher Staging)' }, { step: 'proxy', state: 'ok', msg: `HTTPS für ${names}` }], error: null, startedAt: now(), finishedAt: null });
+        db.persist();
+        return this.instance(id);
+      },
+      async promote(id) {
+        await hsAdmin('instances.write');
+        const { i, h } = instanceTarget(id);
+        const st = h.stages?.[id];
+        if (!st) throw new ApiError('validation', 'Diese Instanz hat keine Temp-Domain (Stage).');
+        if (h.runs.some((r) => r.serverId === i.serverId && r.state === 'running')) throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
+        const first = !st.liveAt;
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'promote', target: i.domain, state: 'running', steps: [], pending: [...(first ? [{ step: 'dns', state: 'ok' as const, msg: `${i.domain} zeigt auf den Server (zuständige Nameserver)` }, { step: 'proxy', state: 'ok' as const, msg: `HTTPS für ${i.domain}` }] : []), { step: 'switch', state: 'ok', msg: 'Live: Stand von Stage (simuliert)' }], error: null, startedAt: now(), finishedAt: null });
         db.persist();
         return this.instance(id);
       },

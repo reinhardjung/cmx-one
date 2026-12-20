@@ -3,8 +3,9 @@
 # Läuft AUF DEM VPS als root (sudo). Jeder Befehl ist idempotent und schreibt am Ende genau eine JSON-Zeile
 # {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-host-bootstrap.sh).
 #
-#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns]
-#   cmx-instance deploy astro <domain> <archiv.tar.zst>
+#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>]
+#   cmx-instance deploy astro <domain> <archiv.tar.zst>    (mit Stage: geht auf Stage, Live bleibt)
+#   cmx-instance promote astro <domain> [--aliases a.ch,b.ch]  (Stage auf Live übernehmen; beim ersten Mal Live einrichten)
 #   cmx-instance rollback astro <domain>
 #   cmx-instance status [<domain>]
 #   cmx-instance dns <domain> [--aliases a.ch,b.ch]      (DNS-Prüfung beim zuständigen Nameserver, ändert nichts)
@@ -116,8 +117,8 @@ $body
   return 1
 }
 # Proxy-Site und HTTPS. Bereits gültiges echtes Zertifikat: nur Site schreiben (idempotent, kein Warten).
-publish_site() { # domain names body type
-  local d=$1 names=$2 body=$3 t=$4 n all=1
+publish_site() { # domain names body type [zustandsordner]
+  local d=$1 names=$2 body=$3 t=$4 sd=${5:-$CMX/$4/$1} n all=1
   for n in $names; do has_cert "$n" prod || all=0; done
   if [ $all -eq 0 ]; then
     emit settle running "Warte ${CMX_DNS_SETTLE:-60} s, bis auch die Resolver von Let's Encrypt den neuen Stand haben"
@@ -125,12 +126,12 @@ publish_site() { # domain names body type
     emit settle ok "Wartezeit vorbei"
     cert_phase "$d" "$names" staging "$body" || {
       rm -f "$CMX/proxy/sites/$d.caddy"; caddy_reload
-      echo wartet-auf-dns >"$CMX/$t/$d/.state"
+      echo wartet-auf-dns >"$sd/.state"
       emit cert fail "Staging-Zertifikat nicht ausgestellt"
       fail_dns "Let's Encrypt (Staging) konnte $names nicht validieren. Instanz wartet auf DNS."
     }
     if [ "${CMX_ACME_STAGING_ONLY:-0}" = 1 ]; then
-      echo staging >"$CMX/$t/$d/.state"
+      echo staging >"$sd/.state"
       emit cert ok "Nur Staging (Testbetrieb): Zertifikat ausgestellt"
       emit proxy ok "HTTPS (Staging) für ${names// /, }"
       return 0
@@ -138,22 +139,32 @@ publish_site() { # domain names body type
   fi
   cert_phase "$d" "$names" prod "$body" || {
     rm -f "$CMX/proxy/sites/$d.caddy"; caddy_reload
-    echo wartet-auf-dns >"$CMX/$t/$d/.state"
+    echo wartet-auf-dns >"$sd/.state"
     emit cert fail "Zertifikat nicht ausgestellt"
     fail_dns "Let's Encrypt konnte $names nicht validieren. Instanz wartet auf DNS."
   }
-  echo bereit >"$CMX/$t/$d/.state"
+  echo bereit >"$sd/.state"
   emit cert ok "Zertifikat von Let's Encrypt"
   emit proxy ok "HTTPS für ${names// /, }"
 }
+
+# Caddy-Inhalt einer Astro-Site (live: current, Stage: stage)
+astro_body() { # domain link
+  printf '\timport cmx_headers\n\troot * /srv/astro/%s/%s\n\tencode zstd gzip\n\ttry_files {path} {path}/ {path}.html\n\tfile_server\n\thandle_errors {\n\t\trewrite * /404.html\n\t\tfile_server\n\t}' "$1" "$2"
+}
+# Stage (Temp-Domain, Entscheid 20.12.2026): .stage enthält den Namen; Live ist erst nach dem ersten „promote“ da (.live)
+stage_of() { cat "$CMX/$1/$2/.stage" 2>/dev/null; }
 
 cmd=${1:-}; shift || true
 case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
 create)
   type=${1:-}; domain=${2:-}; shift 2 2>/dev/null || true
-  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0
-  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; *) fail "Unbekannte Option $1" ;; esac; done
+  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage=""
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
+  [ -z "$stage" ] || valid_domain "$stage" || fail "Ungültige Temp-Domain."
+  [ -z "$stage" ] || [ "$type" = astro ] || fail "Temp-Domain vorerst nur für Astro."
+  [ -z "$stage" ] || [ "$stage" != "$domain" ] || fail 'Temp-Domain muss sich von der Domain unterscheiden.'
   [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   valid_domain "$domain" || fail "Ungültige Domain."
   names="$domain"
@@ -161,8 +172,10 @@ create)
   [[ "$php" =~ ^8\.[1-4]$ ]] || fail "PHP 8.1–8.4."
   existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
   lock "$domain"
+  # mit Temp-Domain: nur sie muss jetzt auf den Server zeigen (die gewünschte Domain zeigt meist noch auf die alte Website)
+  if [ -n "$stage" ] && [ ! -e "$CMX/astro/$domain/.live" ]; then gate="$stage"; else gate="$names"; fi
   emit dns running "DNS beim zuständigen Nameserver prüfen"
-  if [ "$skipdns" -eq 0 ]; then dns_gate "$names"; else emit dns ok "DNS-Prüfung übersprungen"; fi
+  if [ "$skipdns" -eq 0 ]; then dns_gate "$gate"; else emit dns ok "DNS-Prüfung übersprungen"; fi
   if [ "$type" = astro ]; then
     emit files running "Verzeichnisse"
     install -d -m 755 "$CMX/astro/$domain" "$CMX/astro/$domain/releases"
@@ -172,18 +185,17 @@ create)
       ln -sfn "releases/0-leer" "$CMX/astro/$domain/current"
     fi
     emit files ok "Verzeichnisse bereit"
+    if [ -n "$stage" ]; then
+      printf '%s\n' "$stage" >"$CMX/astro/$domain/.stage"
+      [ -e "$CMX/astro/$domain/stage" ] || ln -sfn "$(readlink "$CMX/astro/$domain/current")" "$CMX/astro/$domain/stage"
+      emit proxy running "Caddy-Site für die Temp-Domain $stage"
+      publish_site "$stage" "$stage" "$(astro_body "$domain" stage)" astro "$CMX/astro/$domain"
+      [ -e "$CMX/astro/$domain/.live" ] || ok "\"domain\":\"$domain\",\"type\":\"astro\",\"stage\":\"$stage\",\"live\":false"
+    fi
     printf '%s\n' $names >"$CMX/astro/$domain/.names"
     emit proxy running "Caddy-Site"
-    publish_site "$domain" "$names" "	import cmx_headers
-	root * /srv/astro/$domain/current
-	encode zstd gzip
-	try_files {path} {path}/ {path}.html
-	file_server
-	handle_errors {
-		rewrite * /404.html
-		file_server
-	}" astro
-    ok "\"domain\":\"$domain\",\"type\":\"astro\""
+    publish_site "$domain" "$names" "$(astro_body "$domain" current)" astro
+    ok "\"domain\":\"$domain\",\"type\":\"astro\"${stage:+,\"stage\":\"$stage\"},\"live\":true"
   fi
   # WordPress: eigener Container, eigenes Netz, eigene DB mit eigenem Benutzer, CPU-/RAM-Grenzen
   dir="$CMX/wordpress/$domain"; s=$(slug "$domain"); net="cmx-wp-$s"
@@ -260,9 +272,11 @@ deploy)
   sum=$(sha256sum "$archive" | cut -c1-12)
   rel="$(date -u +%Y%m%d%H%M%S)-$sum"
   base="$CMX/astro/$domain/releases"
-  cur=$(readlink "$CMX/astro/$domain/current" 2>/dev/null || true)
+  # mit Temp-Domain geht jede Auslieferung auf Stage; Live ändert erst „promote“
+  link=current; [ -n "$(stage_of astro "$domain")" ] && link=stage
+  cur=$(readlink "$CMX/astro/$domain/$link" 2>/dev/null || true)
   # gleiches Archiv schon aktiv: nichts zu tun
-  case "$cur" in *-"$sum") ok "\"domain\":\"$domain\",\"release\":\"${cur#releases/}\",\"unchanged\":true" ;; esac
+  case "$cur" in *-"$sum") ok "\"domain\":\"$domain\",\"target\":\"$link\",\"release\":\"${cur#releases/}\",\"unchanged\":true" ;; esac
   emit unpack running "Auspacken"
   install -d -m 755 "$base/.tmp-$rel"
   tar --zstd -xf "$archive" -C "$base/.tmp-$rel" --no-same-owner --no-same-permissions || { rm -rf "$base/.tmp-$rel"; fail "Auspacken fehlgeschlagen."; }
@@ -271,10 +285,42 @@ deploy)
   mv "$base/.tmp-$rel" "$base/$rel"
   emit unpack ok "Release $rel"
   # Umschalten ohne Ausfall: Symlink atomar ersetzen
-  ln -sfn "releases/$rel" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
-  emit switch ok "Aktiv"
-  ls -1 "$base" | grep -v '^0-leer$' | grep -v '^\.' | sort | head -n -"$KEEP_RELEASES" | while read -r old; do [ "releases/$old" = "$(readlink "$CMX/astro/$domain/current")" ] || rm -rf "${base:?}/$old"; done
-  ok "\"domain\":\"$domain\",\"release\":\"$rel\""
+  ln -sfn "releases/$rel" "$CMX/astro/$domain/$link.new" && mv -Tf "$CMX/astro/$domain/$link.new" "$CMX/astro/$domain/$link"
+  if [ "$link" = stage ]; then emit switch ok "Auf Stage aktiv"; else emit switch ok "Aktiv"; fi
+  # alte Releases aufräumen; was Live oder Stage gerade zeigt, bleibt
+  ls -1 "$base" | grep -v '^0-leer$' | grep -v '^\.' | sort | head -n -"$KEEP_RELEASES" | while read -r old; do
+    [ "releases/$old" = "$(readlink "$CMX/astro/$domain/current")" ] || [ "releases/$old" = "$(readlink "$CMX/astro/$domain/stage" 2>/dev/null)" ] || rm -rf "${base:?}/$old"
+  done
+  ok "\"domain\":\"$domain\",\"target\":\"$link\",\"release\":\"$rel\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ promote
+promote)
+  [ "${1:-}" = astro ] || fail "Übernehmen vorerst nur für Astro."
+  domain=${2:-}; shift 2 2>/dev/null || true
+  aliases=""
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
+  valid_domain "$domain" || fail "Ungültige Domain."
+  [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt (zuerst create)."
+  [ -n "$(stage_of astro "$domain")" ] || fail "$domain hat keine Temp-Domain (Stage)."
+  names="$domain"
+  for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
+  lock "$domain"
+  rel=$(readlink "$CMX/astro/$domain/stage")
+  [ -n "$rel" ] || fail "Stage hat noch keinen Stand."
+  ln -sfn "$rel" "$CMX/astro/$domain/current.new" && mv -Tf "$CMX/astro/$domain/current.new" "$CMX/astro/$domain/current"
+  if [ ! -e "$CMX/astro/$domain/.live" ]; then
+    # erster Livegang: jetzt muss die gewünschte Domain auf den Server zeigen
+    emit dns running "DNS der Live-Domain beim zuständigen Nameserver prüfen"
+    dns_gate "$names"
+    printf '%s\n' $names >"$CMX/astro/$domain/.names"
+    emit proxy running "Caddy-Site für $domain"
+    publish_site "$domain" "$names" "$(astro_body "$domain" current)" astro
+    : >"$CMX/astro/$domain/.live"
+    emit switch ok "Live: ${rel#releases/}"
+    ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\",\"first\":true"
+  fi
+  emit switch ok "Live: ${rel#releases/}"
+  ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\""
   ;;
 # ------------------------------------------------------------------------------------------------------ rollback
 rollback)
@@ -316,7 +362,9 @@ status)
     local d=$1 t; t=$(type_of "$d")
     [ -n "$t" ] || { printf '{"domain":"%s","exists":false}' "$d"; return; }
     if [ "$t" = astro ]; then
-      printf '{"domain":"%s","type":"astro","exists":true,"release":"%s","releases":%s}' "$d" "$(basename "$(readlink "$CMX/astro/$d/current")")" "$(ls -1 "$CMX/astro/$d/releases" | grep -vc '^\.')"
+      local st; st=$(stage_of astro "$d")
+      printf '{"domain":"%s","type":"astro","exists":true,"release":"%s","releases":%s,"stage":"%s","stage_release":"%s","live":%s}' "$d" "$(basename "$(readlink "$CMX/astro/$d/current")")" "$(ls -1 "$CMX/astro/$d/releases" | grep -vc '^\.')" \
+        "$st" "$(basename "$(readlink "$CMX/astro/$d/stage" 2>/dev/null || echo -)")" "$(if [ -z "$st" ] || [ -e "$CMX/astro/$d/.live" ]; then echo true; else echo false; fi)"
     else
       local s; s=$(slug "$d")
       printf '{"domain":"%s","type":"wordpress","exists":true,"container":"%s"}' "$d" "$(docker inspect -f '{{.State.Status}}' "cmx-wp-$s" 2>/dev/null || echo missing)"
@@ -343,6 +391,7 @@ remove)
   emit backup running "Backup vor dem Entfernen"
   bk=$("$CMX/bin/cmx-backup" "$domain") || { emit backup fail "Backup fehlgeschlagen"; fail "Backup fehlgeschlagen, nichts entfernt."; }
   emit backup ok "$bk"
+  st=$(stage_of "$t" "$domain"); if [ -n "$st" ] && valid_domain "$st"; then rm -f "$CMX/proxy/sites/$st.caddy"; fi
   rm -f "$CMX/proxy/sites/$domain.caddy"; caddy_reload
   if [ "$t" = wordpress ]; then
     s=$(slug "$domain"); dir="$CMX/wordpress/$domain"
@@ -363,5 +412,5 @@ wp)
   out=$(docker exec -u 33 "cmx-wp-$(slug "$domain")" wp "$@" 2>&1); rc=$?
   [ $rc -eq 0 ] && ok "\"output\":\"$(esc "$out")\"" || fail "$out"
   ;;
-*) fail "Befehl: create|deploy|rollback|status|dns|backup|remove|wp" ;;
+*) fail "Befehl: create|deploy|promote|rollback|status|dns|backup|remove|wp" ;;
 esac

@@ -274,7 +274,7 @@ export function ServerHostingCard({ serverId, name, ipAddress, sshUser, dirty }:
   );
 }
 
-const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', rollback: 'Rollback', backup: 'Backup', remove: 'Entfernen' };
+const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', promote: 'Auf Live übernehmen', rollback: 'Rollback', backup: 'Backup', remove: 'Entfernen' };
 
 const DNS_LED: Record<DnsStatus, string> = { ok: 'bg-[var(--success)]', teilweise: 'bg-[var(--warning)]', falsch: 'bg-[var(--danger)]', fehlt: 'bg-[var(--danger)]', fehler: 'bg-[var(--danger)]' };
 const DNS_TEXT: Record<DnsStatus, string> = {
@@ -427,6 +427,28 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
           </p>
         ) : null}
         {!h.serverReady ? <p className="text-[var(--muted)]">Wähle einen Server mit Status „Bereit“.</p> : null}
+        {h.stageDomain ? (
+          // Temp-Domain (20.12.2026): eine Website mit Stage und Live
+          <ul className="text-sm" data-testid="instance-stage-live">
+            <li className="flex items-center gap-2 py-1.5 border-b border-[var(--border)] last:border-b-0" data-testid="instance-stage">
+              <span className="w-12 shrink-0 font-medium">Stage</span>
+              <a className="truncate hover:text-[var(--accent)]" href={`https://${h.stageDomain}`} target="_blank" rel="noopener noreferrer">
+                {h.stageDomain}
+              </a>
+            </li>
+            <li className="flex items-center gap-2 py-1.5 border-b border-[var(--border)] last:border-b-0" data-testid="instance-live">
+              <span className="w-12 shrink-0 font-medium">Live</span>
+              {h.liveAt ? (
+                <a className="truncate hover:text-[var(--accent)]" href={`https://${domain}`} target="_blank" rel="noopener noreferrer">
+                  {domain}
+                </a>
+              ) : (
+                <span className="truncate">{domain}</span>
+              )}
+              <span className="ml-auto shrink-0 text-xs text-[var(--muted)]">{h.liveAt ? `seit ${new Date(h.liveAt).toLocaleDateString('de-CH')}` : 'noch nicht live'}</span>
+            </li>
+          </ul>
+        ) : null}
         {h.run ? <HostingSteps run={h.run} /> : null}
         {h.run?.error && !running ? <p className={`text-xs ${h.run.waitingDns ? 'text-[var(--warning)]' : 'text-[var(--danger)]'}`}>{h.run.error}</p> : null}
         {h.serverReady && domain ? <DnsPanel instanceId={instanceId} disabled={dirty} /> : null}
@@ -435,6 +457,11 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty }: { insta
             <Button size="sm" variant="primary" isPending={busy} isDisabled={dirty || running || !h.serverReady || !domain} onPress={() => void act(() => api.hosting.provision(instanceId), h.run?.waitingDns ? 'Prüfung gestartet' : 'Anlegen gestartet')} data-testid="instance-provision">
               {h.run?.waitingDns && !running ? 'Erneut prüfen' : 'Auf Server anlegen'}
             </Button>
+            {h.stageDomain ? (
+              <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => void act(() => api.hosting.promote(instanceId), 'Übernahme gestartet')} data-testid="instance-promote">
+                Auf Live übernehmen
+              </Button>
+            ) : null}
             {cap === 'astro' ? (
               <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => void act(() => api.hosting.rollback(instanceId), 'Rollback ausgeführt')} data-testid="instance-rollback">
                 Rollback
