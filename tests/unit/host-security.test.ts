@@ -34,7 +34,7 @@ describe('7.4 Host-Sicherheit – Regeln', () => {
     expect(start).toContain(`docker start '${'a'.repeat(64)}'`);
     expect(start.indexOf('exit 143')).toBeLessThan(start.indexOf('docker start'));
     const apply = hostScript(p) as string;
-    expect(apply).toContain('caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile');
+    expect(apply).toContain('$C reload --config /etc/caddy/Caddyfile --adapter caddyfile');
     expect(apply).toContain('restore;');
   });
 

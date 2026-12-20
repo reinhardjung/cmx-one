@@ -7,6 +7,11 @@
 	handle @oauth {
 		reverse_proxy gate:4180
 	}
+	# Agenten der Hosting-Server verbinden sich selbst (WebSocket mit Token und Hub-Schlüssel), ohne Schranke
+	@agent path /api/beszel/agent-connect
+	handle @agent {
+		reverse_proxy beszel:8090
+	}
 	handle {
 		forward_auth gate:4180 {
 			uri /oauth2/auth

@@ -40,6 +40,13 @@ services:
       timeout: 5s
       retries: 30
     networks: [patchmon]
+  # Hosting-Server melden sich beim Vorbereiten selbst an (Auto-Enrollment, services/patchmon/hosting.sh)
+  app:
+    environment:
+      CMX_HOSTING_PATCHMON_URL: https://${CMX_PATCHMON_HOST:-patch.invalid}
+      CMX_HOSTING_PATCHMON_ENROLL_KEY_FILE: /run/secrets/patchmon_hosting_enroll_key
+      CMX_HOSTING_PATCHMON_ENROLL_SECRET_FILE: /run/secrets/patchmon_hosting_enroll_secret
+    secrets: [patchmon_hosting_enroll_key, patchmon_hosting_enroll_secret]
   web:
     environment:
       CMX_PATCHMON_HOST: ${CMX_PATCHMON_HOST:-patch.invalid}
@@ -48,6 +55,9 @@ services:
 volumes:
   patchmon_db:
   patchmon_redis:
+secrets:
+  patchmon_hosting_enroll_key: { file: ./secrets/patchmon_hosting_enroll_key }
+  patchmon_hosting_enroll_secret: { file: ./secrets/patchmon_hosting_enroll_secret }
 networks:
   patchmon:
     internal: true

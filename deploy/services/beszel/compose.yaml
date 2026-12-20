@@ -11,6 +11,8 @@ services:
       USER_CREATION: "false"
       TRUSTED_AUTH_HEADER: X-CMX-Beszel-User
       TRUSTED_PROXY_IPS: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      # Hosting-Server melden sich mit dem Universal-Token des Administrators an; CMX liest sie mit dem Lesebenutzer
+      SHARE_ALL_SYSTEMS: "true"
     volumes:
       - beszel_data:/beszel_data
       - beszel_socket:/beszel_socket
@@ -29,7 +31,12 @@ services:
       - beszel_socket:/beszel_socket
       - /var/run/docker.sock:/var/run/docker.sock:ro
   app:
-    secrets: [beszel_readonly_password]
+    environment:
+      # Hosting-Server: Agent verbindet sich selbst zum Hub (services/beszel/hosting.sh legt Schlüssel und Token ab)
+      CMX_HOSTING_BESZEL_URL: https://${CMX_BESZEL_HOST}
+      CMX_HOSTING_BESZEL_KEY_FILE: /run/secrets/beszel_hosting_key
+      CMX_HOSTING_BESZEL_TOKEN_FILE: /run/secrets/beszel_hosting_token
+    secrets: [beszel_readonly_password, beszel_hosting_key, beszel_hosting_token]
   web:
     environment:
       CMX_BESZEL_HOST: ${CMX_BESZEL_HOST:?CMX_BESZEL_HOST fehlt}
@@ -42,3 +49,5 @@ volumes:
   beszel_agent_data:
 secrets:
   beszel_readonly_password: { file: ./secrets/beszel_readonly_password }
+  beszel_hosting_key: { file: ./secrets/beszel_hosting_key }
+  beszel_hosting_token: { file: ./secrets/beszel_hosting_token }

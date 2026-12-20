@@ -46,6 +46,7 @@ import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
 import { syncServer } from './terminal';
+import { enqueueServerJob } from '../hostsec/jobs';
 import { removeFormMailbox } from '../websites/forms';
 import { wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive } from '../wordpress/setup';
 
@@ -304,6 +305,8 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     await setStep(db, runId, { step: 'state_read', state: 'ok', msg: `Bereit: ${state.capabilities.join(', ')}` });
     await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER }).catch(() => undefined);
     await finishRun(db, runId, 'ok', null);
+    // Kachel „Sicherheit“ gleich mit dem neuen Stand (CrowdSec, WAF, GeoIP, Wazuh) füllen statt bis zur nächsten Stunde
+    await enqueueServerJob(db, server.id, 'security_status', { actorId: actor.user.id }).catch(() => undefined);
   } catch (e) {
     await fail('error', pluginText(e)).catch(() => undefined);
   } finally {

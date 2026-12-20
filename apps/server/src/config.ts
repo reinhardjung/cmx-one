@@ -413,11 +413,13 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     listmonk,
     hostingMonitor: (
       [
+        ['BESZEL_URL', e.CMX_HOSTING_BESZEL_URL],
         ['BESZEL_KEY', secret(e, 'CMX_HOSTING_BESZEL_KEY')],
+        ['BESZEL_TOKEN', secret(e, 'CMX_HOSTING_BESZEL_TOKEN')],
         ['WAZUH_ENROLLMENT_TOKEN', secret(e, 'CMX_HOSTING_WAZUH_TOKEN')],
         ['PATCHMON_URL', e.CMX_HOSTING_PATCHMON_URL],
-        ['PATCHMON_API_ID', e.CMX_HOSTING_PATCHMON_API_ID],
-        ['PATCHMON_API_KEY', secret(e, 'CMX_HOSTING_PATCHMON_API_KEY')],
+        ['PATCHMON_ENROLL_KEY', secret(e, 'CMX_HOSTING_PATCHMON_ENROLL_KEY')],
+        ['PATCHMON_ENROLL_SECRET', secret(e, 'CMX_HOSTING_PATCHMON_ENROLL_SECRET')],
       ] as const
     )
       .filter(([, v]) => !!v?.trim())

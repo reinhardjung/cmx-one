@@ -413,12 +413,14 @@ export function hostScript(p) {
       return [
         'set -u',
         'S() { sudo -n "$@" 2>/dev/null; }',
-        sec('caddy'), 'command -v caddy >/dev/null 2>&1 && caddy version 2>/dev/null | head -1',
-        sec('caddy_active'), 'systemctl is-active caddy 2>/dev/null || (pgrep -x caddy >/dev/null && echo active)',
-        sec('caddy_modules'), "command -v caddy >/dev/null 2>&1 && caddy list-modules 2>/dev/null | grep -E '^(http\\.handlers\\.waf|http\\.matchers\\.maxmind_geolocation|crowdsec|http\\.handlers\\.crowdsec)$'",
+        // Hosting-Server (cmx-host-bootstrap.sh): Caddy mit Coraza und GeoIP läuft im Container cmx-caddy
+        'C=caddy; H=0; if [ -f /srv/cmx/state.json ] && S docker inspect cmx-caddy >/dev/null; then H=1; C="S docker exec cmx-caddy caddy"; fi',
+        sec('caddy'), 'if [ $H = 1 ] || command -v caddy >/dev/null 2>&1; then $C version 2>/dev/null | head -1; fi',
+        sec('caddy_active'), 'if [ $H = 1 ]; then [ "$(S docker inspect -f "{{.State.Status}}" cmx-caddy)" = running ] && echo active || echo inactive; else systemctl is-active caddy 2>/dev/null || (pgrep -x caddy >/dev/null && echo active); fi',
+        sec('caddy_modules'), "if [ $H = 1 ] || command -v caddy >/dev/null 2>&1; then $C list-modules 2>/dev/null | grep -E '^(http\\.handlers\\.waf|http\\.matchers\\.maxmind_geolocation|crowdsec|http\\.handlers\\.crowdsec)$'; fi",
         sec('cmx_layout'), 'if [ -d /etc/caddy/cmx ]; then [ -w /etc/caddy/cmx ] && echo writable || echo readonly; else echo missing; fi',
         sec('cmx_files'), 'for f in /etc/caddy/cmx/*.caddy; do [ -f "$f" ] && grep -E "^# cmx-(domain|waf|geo): " "$f" | head -3; done',
-        sec('imports'), "cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | grep -oE 'import /etc/caddy/cmx/[A-Za-z0-9.-]+\\.caddy' | sort -u",
+        sec('imports'), "cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* /srv/cmx/proxy/sites/*.caddy 2>/dev/null | grep -oE 'import /etc/caddy/cmx/[A-Za-z0-9.-]+\\.caddy' | sort -u",
         // nur eine gültige MaxMind-DB zählt (Metadaten-Kennung am Dateiende)
         sec('geodb'), 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" && stat -c %Y "$db" 2>/dev/null',
         sec('coraza_events'), 'for f in /var/log/caddy/cmx-coraza-*.log; do [ -r "$f" ] || continue; d=${f##*/cmx-coraza-}; d=${d%.log}; tail -n 100 "$f" | while IFS= read -r l; do printf \'%s\\t%s\\n\' "$d" "$l"; done; done | tail -c 262144',
@@ -483,7 +485,9 @@ export function hostScript(p) {
         'set -u',
         'umask 022',
         '[ -d /etc/caddy/cmx ] && [ -w /etc/caddy/cmx ] || { echo "CMX-Layout /etc/caddy/cmx fehlt oder ist nicht beschreibbar" >&2; exit 130; }',
-        `cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* /etc/caddy/cmx/sites/*.caddy 2>/dev/null | grep -qF ${shQuote(`import /etc/caddy/cmx/${d}.caddy`)} || { echo ${shQuote(`Snippet nicht eingebunden: in der Site ${d} „import /etc/caddy/cmx/${d}.caddy“ ergänzen`)} >&2; exit 131; }`,
+        // Hosting-Server: Sites in /srv/cmx/proxy/sites, Caddy im Container cmx-caddy (neu laden über sudo docker)
+        'C=caddy; if [ -f /srv/cmx/state.json ] && sudo -n docker inspect cmx-caddy >/dev/null 2>&1; then C="sudo -n docker exec cmx-caddy caddy"; fi',
+        `cat /etc/caddy/Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* /etc/caddy/cmx/sites/*.caddy /srv/cmx/proxy/sites/*.caddy 2>/dev/null | grep -qF ${shQuote(`import /etc/caddy/cmx/${d}.caddy`)} || { echo ${shQuote(`Snippet nicht eingebunden: in der Site ${d} „import /etc/caddy/cmx/${d}.caddy“ ergänzen`)} >&2; exit 131; }`,
         // Caddy akzeptiert eine beschädigte GeoIP-Datenbank und sperrt dann jede Anfrage → vorher selbst prüfen
         p.geo_mode !== 'off' ? 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" || { echo "GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb fehlt oder ist beschädigt" >&2; exit 132; }' : ':',
         `f=${f}`,
@@ -494,7 +498,7 @@ export function hostScript(p) {
         'mv "$tmp" "$f"',
         'restore() { if [ -f "$f.cmx-prev" ]; then mv "$f.cmx-prev" "$f"; else rm -f "$f"; fi; }',
         // caddy reload prüft die Konfiguration vollständig; bei Fehler bleibt die laufende Konfiguration aktiv
-        'if ! caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1; then restore; echo "Neue Konfiguration abgelehnt – vorherige wiederhergestellt" >&2; exit 134; fi',
+        'if ! $C reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1; then restore; echo "Neue Konfiguration abgelehnt – vorherige wiederhergestellt" >&2; exit 134; fi',
         `printf 'CMX_WAF_APPLIED:%s\\n' ${shQuote(d)}`,
         'cat "$f"',
       ].join('\n');
@@ -565,7 +569,7 @@ export const uploadScript = (p) =>
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
 export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
-const MONITOR_LINE = /^(BESZEL_KEY|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_API_ID|PATCHMON_API_KEY)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
   hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();

@@ -81,7 +81,7 @@ describe('7.4 Host-Sicherheit', () => {
     expect(h.events).toEqual([{ at: new Date(1796300000000).toISOString(), domain: 'shop.example.ch', ruleId: 941100, message: 'XSS Attack Detected via libinjection', uri: '/?s=<script>' }]);
     expect(h.decisions[0]).toMatchObject({ value: '203.0.113.7', scenario: 'crowdsecurity/http-probing' });
     // nur lesend: kein Schreiben, kein Neustart im Ablauf
-    expect(commands[0]).not.toMatch(/caddy reload|docker start|> \/etc|mv /);
+    expect(commands[0]).not.toMatch(/reload --config|docker start|> \/etc|mv /);
     await c.login('readonly');
     expect((await c.api().hostSecurity.status(server.id)).caddy).toBe('active');
     await expect(c.api().hostSecurity.refresh(server.id)).rejects.toMatchObject({ code: 'forbidden' });
@@ -117,7 +117,7 @@ describe('7.4 Host-Sicherheit', () => {
     // neue Fassung, Caddy lehnt ab → Auftrag fehlgeschlagen, angewendet bleibt Fassung 1
     await api.hostSecurity.savePolicy(inst.id, { ...saved.policy, wafMode: 'blocking' }, 1);
     const pv2 = await api.hostSecurity.previewPolicy(inst.id);
-    f.execHandler.fn = (cmd) => (cmd.includes('caddy reload') ? { stdout: '', stderr: 'Error: adapting config', code: 134 } : { stdout: STATUS, code: 0 });
+    f.execHandler.fn = (cmd) => (cmd.includes('reload --config /etc/caddy/Caddyfile') ? { stdout: '', stderr: 'Error: adapting config', code: 134 } : { stdout: STATUS, code: 0 });
     const j = await api.hostSecurity.applyPolicy(inst.id, pv2.intentHash, 'waf-0002-abcdef');
     await drain(s);
     expect(await api.hostSecurity.job(j.id)).toMatchObject({ state: 'failed', error: expect.stringContaining('vorherige ist wieder aktiv') });

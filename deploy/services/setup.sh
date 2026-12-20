@@ -305,6 +305,8 @@ fi
 
 # ------------------------------------------------------------------ PatchMon: Dienst-Administrator, eigener Server per Agent
 if has patchmon; then bash services/patchmon/bootstrap.sh </dev/null || { echo "✗ PatchMon nicht vollständig eingerichtet"; FAILED+=" patchmon"; }; fi
+# Hosting-Server: Anmeldung ihrer Beszel- und PatchMon-Agenten bereitstellen (App liest sie beim Neustart am Ende)
+./cmx.sh hosting-agents </dev/null || true
 
 # ------------------------------------------------------------------ FleetDM: Administrator, eigener Server per fleetd
 if has fleet; then bash services/fleet/bootstrap.sh </dev/null || { echo "✗ FleetDM nicht vollständig eingerichtet"; FAILED+=" fleet"; }; fi

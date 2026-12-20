@@ -13,11 +13,17 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.0.0"
+BOOTSTRAP_VERSION="1.1.0"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
-CADDY_IMAGE="caddy:2.10-alpine"
+CADDY_IMAGE="caddy:2.11.9-alpine"
+CADDY_BUILDER="caddy:2.11.9-builder"
+# Caddy mit Coraza (OWASP CRS) und MaxMind-Geolocation, lokal gebaut wie das Abbild des CMX-Servers (deploy/Dockerfile).
+# Module fest: coraza-caddy 2.7.1 verlangt Caddy ≥ 2.11.9. Bei einer Änderung den Tag erhöhen (sonst kein Neubau).
+CADDY_MODULES="github.com/corazawaf/coraza-caddy/v2@v2.7.1 github.com/porech/caddy-maxmind-geolocation@v1.0.3"
+CADDY_WAF_IMAGE="cmx/caddy:2.11.9-waf1"
+BESZEL_AGENT_IMAGE="henrygd/beszel-agent:0.21.2"
 MARIADB_IMAGE="mariadb:11.4"
 WP_VERSION="6.8"
 PHP_VERSION="8.3"
@@ -38,12 +44,13 @@ done
 json_escape() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; s=${s//$'\t'/ }; s=${s//$'\r'/}; printf '%s' "$s"; }
 emit() { printf '{"step":"%s","state":"%s","msg":"%s"}\n' "$1" "$2" "$(json_escape "${3:-}")"; }
 FAILED=0
-# step <id> <Text> <funktion>: läuft, ok oder fail; nach einem Fehler bricht der Lauf ab (Neustart setzt fort)
+# step <id> <Text> <funktion>: läuft, ok oder fail; nach einem Fehler bricht der Lauf ab (Neustart setzt fort).
+# Beginnt die Ausgabe einer erfolgreichen Funktion mit „WARN:“, wird der Schritt gelb (warn) und der Lauf geht weiter.
 step() {
   local id=$1 text=$2 fn=$3 out
   emit "$id" running "$text"
   if out=$("$fn" 2>&1); then
-    emit "$id" ok "${out:-$text}"
+    case "$out" in WARN:*) emit "$id" warn "${out#WARN:}" ;; *) emit "$id" ok "${out:-$text}" ;; esac
   else
     emit "$id" fail "$(printf '%s' "$out" | tail -n 3)"
     FAILED=1
@@ -144,7 +151,7 @@ step user "Benutzer $ADMIN_USER" s_user
 
 s_packages() {
   apt-get update -qq
-  apt-get install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades jq zstd tar cron dnsutils openssl >/dev/null
+  apt-get install -y -qq ca-certificates curl gnupg ufw unattended-upgrades jq zstd tar cron dnsutils openssl >/dev/null
   echo "Grundpakete installiert"
 }
 step packages "Pakete installieren" s_packages
@@ -187,13 +194,6 @@ s_firewall() {
   echo "ufw: nur 22, 80, 443"
 }
 step firewall "Firewall" s_firewall
-
-s_fail2ban() {
-  printf '[sshd]\nenabled = true\nmaxretry = 5\nbantime = 1h\n' >/etc/fail2ban/jail.d/cmx.local
-  systemctl enable --now fail2ban >/dev/null 2>&1 && systemctl restart fail2ban
-  echo "fail2ban für SSH aktiv"
-}
-step fail2ban "fail2ban" s_fail2ban
 
 # ---------------------------------------------------------------------------------------------------- Grundeinrichtung
 s_basics() {
@@ -260,11 +260,71 @@ s_networks() {
 }
 step networks "Docker-Netze" s_networks
 
+# WAF und GeoBlocking (20.12.2026, wie auf dem CMX-Server): dasselbe Layout wie deploy/host-security – Snippets je Domain
+# in /etc/caddy/cmx/<domain>.caddy (cloudmeister darf schreiben, CMX wendet Richtlinien per Termix an), GeoIP-Datenbank
+# /etc/caddy/cmx/geoip/country.mmdb (DB-IP Lite, monatlich), Protokolle in /var/log/caddy (Zugriff für CrowdSec,
+# Coraza je Domain). Caddy im Container sieht beides unter demselben Pfad.
+s_geoip() {
+  install -d -m 2775 -o "$ADMIN_USER" -g "$ADMIN_USER" /etc/caddy/cmx /etc/caddy/cmx/geoip
+  install -d -m 2750 -o root -g "$ADMIN_USER" /var/log/caddy
+  [ -e /var/log/caddy/access.log ] || install -m 640 -o root -g "$ADMIN_USER" /dev/null /var/log/caddy/access.log
+  # Coraza-Protokolle je Domain wachsen sonst ohne Ende (das Zugriffsprotokoll rollt Caddy selbst)
+  printf '/var/log/caddy/cmx-coraza-*.log {\n\tweekly\n\trotate 4\n\tcompress\n\tmissingok\n\tnotifempty\n\tcopytruncate\n}\n' >/etc/logrotate.d/cmx-coraza
+  cat >/etc/cron.monthly/cmx-geoip <<'CRON'
+#!/bin/sh
+# CMX One – GeoIP-Datenbank (DB-IP Lite Country, CC BY 4.0) monatlich; von cmx-host-bootstrap.sh verwaltet
+set -u
+db=/etc/caddy/cmx/geoip/country.mmdb
+t="$(mktemp)"
+for m in "$(date -u +%Y-%m)" "$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)"; do
+  curl -fsSL --max-time 300 "https://download.db-ip.com/free/dbip-country-lite-$m.mmdb.gz" 2>/dev/null | gunzip >"$t" 2>/dev/null || continue
+  # nur eine gültige MaxMind-DB übernehmen: eine beschädigte Datei würde in Caddy jede Anfrage sperren
+  if [ -s "$t" ] && tail -c 131072 "$t" | LC_ALL=C grep -a -q 'MaxMind\.com'; then
+    install -m 0644 "$t" "$db"
+    docker exec cmx-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+    break
+  fi
+done
+rm -f "$t"
+CRON
+  chmod 0755 /etc/cron.monthly/cmx-geoip
+  local db=/etc/caddy/cmx/geoip/country.mmdb
+  [ -s "$db" ] || /etc/cron.monthly/cmx-geoip
+  if [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q 'MaxMind\.com'; then
+    echo "GeoIP-Datenbank vom $(date -r "$db" +%d.%m.%Y), monatlich aktualisiert"
+  else
+    echo "WARN:GeoIP-Datenbank nicht geladen (download.db-ip.com). GeoBlocking geht erst nach „Erneut vorbereiten“."
+  fi
+}
+step geoip "GeoIP und WAF-Layout" s_geoip
+
+s_caddyimage() {
+  if docker image inspect "$CADDY_WAF_IMAGE" >/dev/null 2>&1; then echo "Image $CADDY_WAF_IMAGE vorhanden"; return 0; fi
+  mkdir -p "$CMX/images/caddy"
+  cat >"$CMX/images/caddy/Dockerfile" <<EOF
+FROM $CADDY_BUILDER AS build
+RUN xcaddy build $(printf -- "--with %s " $CADDY_MODULES)
+FROM $CADDY_IMAGE
+COPY --from=build /usr/bin/caddy /usr/bin/caddy
+EOF
+  docker build -q -t "$CADDY_WAF_IMAGE" "$CMX/images/caddy" >/dev/null || { echo "Caddy-Image liess sich nicht bauen."; return 1; }
+  local mods; mods=$(docker run --rm "$CADDY_WAF_IMAGE" caddy list-modules 2>/dev/null)
+  grep -qx 'http.handlers.waf' <<<"$mods" && grep -qx 'http.matchers.maxmind_geolocation' <<<"$mods" \
+    || { docker image rm "$CADDY_WAF_IMAGE" >/dev/null 2>&1; echo "Coraza oder GeoIP fehlt im gebauten Image."; return 1; }
+  echo "Image $CADDY_WAF_IMAGE gebaut (Coraza, GeoIP)"
+}
+step caddyimage "Caddy mit WAF und GeoIP bauen (einige Minuten)" s_caddyimage
+
 s_caddy() {
-  cat >"$CMX/proxy/Caddyfile.new" <<'EOF'
+  local P="$CMX/proxy" bak="$CMX/proxy/.vor-waf.tar" out n
+  # Stand vor dem Umbau sichern: lehnt Caddy die neue Konfiguration ab, bleibt alles wie vorher
+  tar -C "$P" -cf "$bak" Caddyfile compose.yaml sites 2>/dev/null || tar -C "$P" -cf "$bak" sites
+  cat >"$P/Caddyfile.new" <<'EOF'
 # CMX One – von cmx-host-bootstrap.sh verwaltet. Sites: /srv/cmx/proxy/sites/*.caddy (von cmx-instance erzeugt)
 {
 	admin localhost:2019
+	# Web-Firewall vor allen anderen Handlern (Coraza mit OWASP CRS, je Site in /etc/caddy/cmx/<domain>.caddy)
+	order coraza_waf first
 	servers {
 		protocols h1 h2 h3
 	}
@@ -278,21 +338,33 @@ s_caddy() {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
+	# Zugriffsprotokoll für CrowdSec (Sperren in der Firewall des Servers)
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 5
+			mode 0640
+		}
+		format json
+	}
 }
 import /etc/caddy/sites/*.caddy
 EOF
-  mv -f "$CMX/proxy/Caddyfile.new" "$CMX/proxy/Caddyfile"
-  cat >"$CMX/proxy/compose.yaml" <<EOF
-# CMX One – Caddy ist der einzige von aussen erreichbare Dienst
+  mv -f "$P/Caddyfile.new" "$P/Caddyfile"
+  cat >"$P/compose.yaml" <<EOF
+# CMX One – Caddy ist der einzige von aussen erreichbare Dienst (mit Coraza/WAF und GeoIP)
 services:
   caddy:
-    image: $CADDY_IMAGE
+    image: $CADDY_WAF_IMAGE
+    pull_policy: never
     container_name: cmx-caddy
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/etc/caddy/sites:ro
+      - /etc/caddy/cmx:/etc/caddy/cmx:ro
+      - /var/log/caddy:/var/log/caddy
       - /srv/cmx/astro:/srv/astro:ro
       - /srv/cmx/wordpress:/srv/wordpress:ro
       - caddy_data:/data
@@ -304,12 +376,57 @@ volumes:
   caddy_data: {}
   caddy_config: {}
 EOF
-  docker compose -f "$CMX/proxy/compose.yaml" -p cmx-proxy up -d --quiet-pull >/dev/null
-  # Reload ohne Unterbruch
+  # bestehende Websites: WAF-Snippet (Vorgabe Erkennungsmodus) anlegen und in jeder Site einbinden
+  out=$("$CMX/bin/cmx-instance" waf-init 2>&1) || { tar -C "$P" -xf "$bak"; echo "WAF-Einbindung fehlgeschlagen: ${out##*error\":\"}"; return 1; }
+  n=$(jq -r '.sites // 0' <<<"$out" 2>/dev/null)
+  # neue Konfiguration mit dem neuen Image prüfen, bevor der laufende Caddy ersetzt wird
+  if ! out=$(docker run --rm --network none -v "$P/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$P/sites:/etc/caddy/sites:ro" \
+      -v /etc/caddy/cmx:/etc/caddy/cmx:ro -v /var/log/caddy:/var/log/caddy -v /srv/cmx/astro:/srv/astro:ro -v /srv/cmx/wordpress:/srv/wordpress:ro \
+      "$CADDY_WAF_IMAGE" caddy validate --config /etc/caddy/Caddyfile 2>&1); then
+    tar -C "$P" -xf "$bak"
+    echo "Caddy lehnt die neue Konfiguration ab – vorherige bleibt aktiv: $(printf '%s' "$out" | grep -iE 'error|Error' | tail -n 1)"
+    return 1
+  fi
+  docker compose -f "$P/compose.yaml" -p cmx-proxy up -d --quiet-pull >/dev/null || { tar -C "$P" -xf "$bak"; docker compose -f "$P/compose.yaml" -p cmx-proxy up -d >/dev/null 2>&1; echo "Caddy startet nicht."; return 1; }
+  # Reload ohne Unterbruch (Container lief schon mit diesem Image)
   docker exec cmx-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-  echo "Caddy läuft (HTTPS automatisch)"
+  # WordPress-Container wieder mit Caddy verbinden (neuer Container hat nur cmx-proxy)
+  docker network ls --format '{{.Name}}' | grep -E '^cmx-wp-' | while read -r net; do docker network connect "$net" cmx-caddy 2>/dev/null || true; done
+  rm -f "$bak"
+  echo "Caddy läuft (HTTPS automatisch, WAF im Erkennungsmodus für ${n:-0} Websites)"
 }
-step caddy "Caddy" s_caddy
+step caddy "Caddy mit WAF" s_caddy
+
+# CrowdSec statt fail2ban (20.12.2026, wie der CMX-Server): Linux, SSH, Caddy und WordPress erkennen, Sperren in der
+# Firewall (Kette INPUT für SSH und DOCKER-USER, weil Docker veröffentlichte Ports an INPUT vorbei leitet)
+s_crowdsec() {
+  if ! dpkg -s crowdsec >/dev/null 2>&1; then
+    curl -fsSL https://install.crowdsec.net | sh >/dev/null 2>&1 || { echo "Paketquelle von CrowdSec nicht eingerichtet."; return 1; }
+    apt-get update -qq && apt-get install -y -qq crowdsec >/dev/null || { echo "CrowdSec nicht installiert."; return 1; }
+  fi
+  dpkg -s crowdsec-firewall-bouncer-iptables >/dev/null 2>&1 || apt-get install -y -qq crowdsec-firewall-bouncer-iptables >/dev/null \
+    || { echo "Firewall-Bouncer nicht installiert."; return 1; }
+  cscli hub update >/dev/null 2>&1 || true
+  cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/caddy crowdsecurity/wordpress >/dev/null 2>&1 || true
+  mkdir -p /etc/crowdsec/acquis.d
+  printf 'filenames:\n  - /var/log/caddy/access.log\nlabels:\n  type: caddy\n' >/etc/crowdsec/acquis.d/cmx-caddy.yaml
+  local f=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+  if [ -f "$f" ] && ! grep -qE '^\s*-\s*DOCKER-USER' "$f"; then
+    if grep -qE '^\s*#\s*-\s*DOCKER-USER' "$f"; then sed -i -E 's/^(\s*)#\s*-\s*DOCKER-USER/\1- DOCKER-USER/' "$f"
+    else sed -i -E '/^iptables_chains:/a\  - DOCKER-USER' "$f"; fi
+  fi
+  # fail2ban sperrte bisher SSH; CrowdSec übernimmt (zwei Sperrdienste stören sich)
+  if dpkg -s fail2ban >/dev/null 2>&1; then
+    systemctl disable --now fail2ban >/dev/null 2>&1 || true
+    apt-get purge -y -qq fail2ban >/dev/null 2>&1 || true
+  fi
+  systemctl enable crowdsec crowdsec-firewall-bouncer >/dev/null 2>&1
+  systemctl restart crowdsec && systemctl restart crowdsec-firewall-bouncer || { echo "CrowdSec startet nicht (journalctl -u crowdsec)."; return 1; }
+  sleep 3
+  systemctl is-active -q crowdsec && systemctl is-active -q crowdsec-firewall-bouncer || { echo "CrowdSec oder Firewall-Bouncer läuft nicht."; return 1; }
+  echo "CrowdSec mit Firewall-Sperre (SSH und Web) aktiv, fail2ban entfernt"
+}
+step crowdsec "CrowdSec mit Firewall-Bouncer" s_crowdsec
 
 # ---------------------------------------------------------------------------------------------------- WordPress-Grundlage
 s_mariadb() {
@@ -363,56 +480,100 @@ s_backup() {
 step backup "Backup" s_backup
 
 # ---------------------------------------------------------------------------------------------------- Überwachung
-# Die Agenten-Schlüssel stellt CMX in einer Datei (600) bereit, die nach dem Lauf gelöscht wird; ohne Werte wird der
-# jeweilige Agent übersprungen (Warnung). Gruppen in Uptime Kuma, PatchMon und Termix legt CMX selbst an.
-s_monitoring() {
-  local notes=""
-  [ -n "$MONITOR_ENV" ] && [ -f "$MONITOR_ENV" ] && . "$MONITOR_ENV"
-  if [ -n "${BESZEL_KEY:-}" ]; then
-    mkdir -p "$CMX/monitor"
-    cat >"$CMX/monitor/compose.yaml" <<EOF
+# Die Anmeldedaten der Agenten stellt CMX in einer Datei (600) bereit, die nach dem Lauf gelöscht wird; fehlt ein Wert,
+# wird der jeweilige Agent übersprungen (Warnung). Alle drei melden sich mit einem Anmeldetoken selbst an, der Name im
+# Dienst ist der Servername „Domain · Hosting“:
+#  - Beszel: Agent verbindet sich selbst zum Hub (WebSocket, HUB_URL + Universal-Token + Hub-Schlüssel), kein offener Port
+#  - Wazuh 5: Anmeldetoken (CMX_HOSTING_WAZUH_TOKEN), Port 1517
+#  - PatchMon: Auto-Enrollment-Token des CMX-Servers, danach Agent mit eigenen Zugangsdaten
+MON_KEYS="BESZEL_URL BESZEL_KEY BESZEL_TOKEN WAZUH_ENROLLMENT_TOKEN PATCHMON_URL PATCHMON_ENROLL_KEY PATCHMON_ENROLL_SECRET"
+# Werte nur zeilenweise übernehmen, nie als Shell-Code ausführen (der Beszel-Schlüssel enthält ein Leerzeichen)
+read_monitor_env() {
+  local line k v
+  [ -n "$MONITOR_ENV" ] && [ -f "$MONITOR_ENV" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*}; v=${line#*=}
+    [ "$k" != "$line" ] && [[ " $MON_KEYS " == *" $k "* ]] && printf -v "$k" '%s' "$v"
+  done <"$MONITOR_ENV"
+}
+mon_beszel() {
+  if [ -z "${BESZEL_URL:-}" ] || [ -z "${BESZEL_KEY:-}" ] || [ -z "${BESZEL_TOKEN:-}" ]; then echo "Beszel übersprungen"; return; fi
+  mkdir -p "$CMX/monitor"
+  cat >"$CMX/monitor/compose.yaml" <<EOF
+# CMX One – Beszel-Agent (verbindet sich selbst zum Hub, kein offener Port)
 services:
   beszel-agent:
-    image: henrygd/beszel-agent:latest
+    image: $BESZEL_AGENT_IMAGE
     container_name: cmx-beszel-agent
     restart: unless-stopped
     network_mode: host
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    volumes:
+      - beszel_agent_data:/var/lib/beszel-agent
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
-      LISTEN: "45876"
+      TZ: Europe/Zurich
+      HUB_URL: "$BESZEL_URL"
+      TOKEN: "$BESZEL_TOKEN"
       KEY: "$BESZEL_KEY"
+      SYSTEM_NAME: "$NAME"
+      DISABLE_SSH: "true"
+      DATA_DIR: /var/lib/beszel-agent
+volumes:
+  beszel_agent_data: {}
 EOF
-    chmod 600 "$CMX/monitor/compose.yaml"
-    docker compose -f "$CMX/monitor/compose.yaml" -p cmx-monitor up -d --quiet-pull >/dev/null && notes+="Beszel ok; "
-  else notes+="Beszel übersprungen; "; fi
-  # Wazuh 5 (20.12.2026): Anmeldung nur mit Token (CMX_HOSTING_WAZUH_TOKEN, von CMX erzeugt), Port 1517. Ein Agent 4.x
-  # wird entfernt und neu angemeldet: der neue Manager kennt die alten Agentenschlüssel nicht
-  if [ -n "${WAZUH_ENROLLMENT_TOKEN:-}" ]; then
-    if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ]; then
-      rm -f /usr/share/keyrings/wazuh.gpg
-      curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1
-      chmod 644 /usr/share/keyrings/wazuh.gpg
-      grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
-      echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
-      apt-get update -qq
-      if dpkg -s wazuh-agent >/dev/null 2>&1; then
-        apt-mark unhold wazuh-agent >/dev/null 2>&1 || true; systemctl stop wazuh-agent 2>/dev/null || true
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq wazuh-agent >/dev/null 2>&1 || true; rm -rf /var/ossec
-      fi
-      WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$NAME" DEBIAN_FRONTEND=noninteractive \
-        apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null
-      apt-mark hold wazuh-agent >/dev/null 2>&1 || true
+  chmod 600 "$CMX/monitor/compose.yaml"
+  if docker compose -f "$CMX/monitor/compose.yaml" -p cmx-monitor up -d --quiet-pull >/dev/null 2>&1; then
+    sleep 5
+    [ "$(docker inspect -f '{{.State.Running}}' cmx-beszel-agent 2>/dev/null)" = true ] && echo "Beszel ok" || echo "Beszel fehlgeschlagen (Agent läuft nicht)"
+  else echo "Beszel fehlgeschlagen"; fi
+}
+mon_wazuh() {
+  # Wazuh 5 (20.12.2026): Anmeldung nur mit Token (von CMX erzeugt), Port 1517. Ein Agent 4.x wird entfernt und neu
+  # angemeldet: der neue Manager kennt die alten Agentenschlüssel nicht
+  if [ -z "${WAZUH_ENROLLMENT_TOKEN:-}" ]; then echo "Wazuh übersprungen"; return; fi
+  if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ]; then
+    rm -f /usr/share/keyrings/wazuh.gpg
+    curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1
+    chmod 644 /usr/share/keyrings/wazuh.gpg
+    grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
+    echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
+    apt-get update -qq >/dev/null 2>&1
+    if dpkg -s wazuh-agent >/dev/null 2>&1; then
+      apt-mark unhold wazuh-agent >/dev/null 2>&1 || true; systemctl stop wazuh-agent 2>/dev/null || true
+      DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq wazuh-agent >/dev/null 2>&1 || true; rm -rf /var/ossec
     fi
-    systemctl enable --now wazuh-agent >/dev/null 2>&1 && notes+="Wazuh ok; "
-  else notes+="Wazuh übersprungen; "; fi
-  if [ -n "${PATCHMON_URL:-}" ] && [ -n "${PATCHMON_API_ID:-}" ] && [ -n "${PATCHMON_API_KEY:-}" ]; then
-    if [ ! -x /usr/local/bin/patchmon-agent.sh ]; then
-      curl -fsSL -H "X-API-ID: $PATCHMON_API_ID" -H "X-API-KEY: $PATCHMON_API_KEY" "$PATCHMON_URL/api/v1/hosts/install" | sh >/dev/null
-    fi
-    notes+="PatchMon ok; "
-  else notes+="PatchMon übersprungen; "; fi
+    WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$NAME" DEBIAN_FRONTEND=noninteractive \
+      apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null 2>&1 || { echo "Wazuh fehlgeschlagen (Paket)"; return; }
+    apt-mark hold wazuh-agent >/dev/null 2>&1 || true
+  fi
+  systemctl enable --now wazuh-agent >/dev/null 2>&1 && echo "Wazuh ok" || echo "Wazuh fehlgeschlagen"
+}
+mon_patchmon() {
+  if [ -z "${PATCHMON_URL:-}" ] || [ -z "${PATCHMON_ENROLL_KEY:-}" ] || [ -z "${PATCHMON_ENROLL_SECRET:-}" ]; then echo "PatchMon übersprungen"; return; fi
+  if { [ -s /etc/patchmon/config.yml ] || [ -s /etc/patchmon/credentials.yml ]; } && systemctl is-active -q patchmon-agent 2>/dev/null; then echo "PatchMon ok"; return; fi
+  # Zugangsdaten dieses Servers aufbewahren, damit eine Wiederholung keinen zweiten Host in PatchMon anlegt
+  local cred=/root/.cmx-patchmon r aid akey body
+  if [ ! -s "$cred" ]; then
+    body=$(jq -cn --arg n "$NAME" --arg m "$(cat /etc/machine-id 2>/dev/null)" --arg h "$HOSTNAME_FQDN" \
+      '{friendly_name:$n, metadata:{hostname:$h}} + (if $m == "" then {} else {machine_id:$m} end)')
+    r=$(curl -fsS --max-time 30 -X POST "$PATCHMON_URL/api/v1/auto-enrollment/enroll" -H 'Content-Type: application/json' \
+      -H "X-Auto-Enrollment-Key: $PATCHMON_ENROLL_KEY" -H "X-Auto-Enrollment-Secret: $PATCHMON_ENROLL_SECRET" -d "$body" 2>/dev/null)
+    aid=$(jq -r '(.host // .).api_id // empty' <<<"$r" 2>/dev/null); akey=$(jq -r '(.host // .).api_key // empty' <<<"$r" 2>/dev/null)
+    [ -n "$aid" ] && [ -n "$akey" ] || { echo "PatchMon fehlgeschlagen (Anmeldung)"; return; }
+    (umask 077; printf '%s\n%s\n' "$aid" "$akey" >"$cred")
+  fi
+  aid=$(sed -n 1p "$cred"); akey=$(sed -n 2p "$cred")
+  if curl -fsS --max-time 60 -H "X-API-ID: $aid" -H "X-API-KEY: $akey" "$PATCHMON_URL/api/v1/hosts/install" -o /tmp/cmx-patchmon-install.sh \
+     && bash /tmp/cmx-patchmon-install.sh >/var/log/cmx-patchmon-install.log 2>&1; then echo "PatchMon ok"
+  else echo "PatchMon fehlgeschlagen (Installation, /var/log/cmx-patchmon-install.log)"; fi
+  rm -f /tmp/cmx-patchmon-install.sh
+}
+s_monitoring() {
+  local notes
+  read_monitor_env
+  notes="$(mon_beszel); $(mon_wazuh); $(mon_patchmon)"
   [ -n "$MONITOR_ENV" ] && rm -f "$MONITOR_ENV"
-  echo "${notes%; }"
+  case "$notes" in *übersprungen*|*fehlgeschlagen*) echo "WARN:$notes" ;; *) echo "$notes" ;; esac
 }
 step monitoring "Überwachungs-Agenten" s_monitoring
 

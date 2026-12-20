@@ -22,6 +22,7 @@
 #                     speichern; Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen
 #   admin-sync        (CMX_POCKETID=1) nur Pocket-ID-Administratoren → Admin-Gruppe (nächtlich per systemd-Timer;
 #                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
+#   hosting-agents    Anmeldung der Beszel- und PatchMon-Agenten für Hosting-Server bereitstellen (läuft bei up/update)
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
@@ -210,6 +211,20 @@ fleet_reader() {
   if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
   elif [[ $rc != 0 ]]; then echo "WARNUNG: FleetDM-Lesezugang für CMX nicht angelegt (sudo bash services/fleet/reader.sh)." >&2; fi
 }
+# Hosting-Server (20.12.2026): Anmeldedaten für deren Beszel- und PatchMon-Agenten bereitstellen, damit „Server
+# vorbereiten“ beide ohne Handarbeit einrichtet – bei Neuinstallation, up und nach jedem Update. Neue Werte liest die
+# App erst nach einem Neustart.
+hosting_agents() {
+  local rc new=0
+  for sv in beszel patchmon; do
+    [[ " ${CMX_SERVICES:-} " == *" $sv "* && " ${CMX_SKIP_SERVICES:-} " != *" $sv "* && -f services/$sv/hosting.sh ]] || continue
+    rc=0; bash services/$sv/hosting.sh </dev/null || rc=$?
+    if [[ $rc == 10 ]]; then new=1
+    elif [[ $rc != 0 ]]; then echo "WARNUNG: Anmeldung der Hosting-Server bei $sv nicht bereit (sudo ./cmx.sh hosting-agents)." >&2; fi
+  done
+  [[ $new == 1 ]] && { compose up -d --force-recreate app >/dev/null 2>&1 || true; }
+  return 0
+}
 # Newsletter nie über Stalwart (Reiny 20.12.2026), nur über Amazon SES (services/newsletter/ses.py). Bestehende Server
 # haben Stalwart noch als SMTP in Listmonk: einmalig bei up/update Listmonk neu einrichten (schaltet ohne SES den Versand
 # aus), danach Merker.
@@ -260,6 +275,9 @@ compose() {
     if [[ "$svc" == "newsletter" && ! -e secrets/listmonk_api_token && -d secrets ]]; then (umask 077; : > secrets/listmonk_api_token); fi
     # FleetDM: Platzhalter für das Token des Lesebenutzers (von services/fleet/reader.sh gefüllt)
     if [[ "$svc" == "fleet" && ! -e secrets/fleet_api_token && -d secrets ]]; then (umask 077; : > secrets/fleet_api_token); fi
+    # Hosting-Server: Platzhalter für die Anmeldung ihrer Agenten (von services/beszel|patchmon/hosting.sh gefüllt)
+    if [[ "$svc" == "beszel" && -d secrets ]]; then for f in beszel_hosting_key beszel_hosting_token; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
+    if [[ "$svc" == "patchmon" && -d secrets ]]; then for f in patchmon_hosting_enroll_key patchmon_hosting_enroll_secret; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
   done
   # nur für Tests/Sonderfälle: zusätzliche Compose-Datei (z. B. lokaler Probelauf)
   # hinter einem bestehenden Proxy-Container: web zusätzlich in dessen Docker-Netz
@@ -437,6 +455,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -597,6 +616,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -1001,6 +1021,11 @@ PY
     python3 -c 'import json; print(json.load(open("termix-plugin/manifest.json"))["version"])' > secrets/termix_plugin_version
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
     echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
+    ;;
+  hosting-agents)
+    # Anmeldedaten der Agenten für Hosting-Server (Beszel, PatchMon) bereitstellen, App bei neuen Werten neu starten
+    load_env
+    hosting_agents
     ;;
   newsletter-smtp)
     # Passwort des Versanddienstes (z. B. SES-SMTP) verdeckt einlesen, dann Listmonk neu einrichten

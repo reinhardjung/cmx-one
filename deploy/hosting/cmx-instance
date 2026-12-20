@@ -36,9 +36,49 @@ caddy_reload() {
   docker exec cmx-caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || return 1
   docker exec cmx-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1
 }
+# WAF und GeoBlocking (20.12.2026): je Site ein Snippet /etc/caddy/cmx/<domain>.caddy, das CMX per Termix ersetzt
+# (Karte „WAF und GeoBlocking“). Vorgabe wie der CMX-Server: Coraza mit OWASP CRS nur im Erkennungsmodus, kein
+# GeoBlocking (gleicher Inhalt wie wafSnippet() im Termix-Plugin). Nur, wenn der Server dafür vorbereitet ist.
+WAF_DIR=/etc/caddy/cmx
+waf_ready() { [ -d "$WAF_DIR" ] && grep -q '^[[:space:]]*order coraza_waf first' "$CMX/proxy/Caddyfile" 2>/dev/null; }
+waf_default() { # domain – legt das Snippet nur an, wenn es fehlt (eine angewendete Richtlinie bleibt)
+  local d=$1 f="$WAF_DIR/$1.caddy"
+  [ -e "$f" ] && return 0
+  cat >"$f.new" <<EOF
+# CMX One – WAF und GeoBlocking für $d (von CMX erzeugt, nicht von Hand bearbeiten)
+# cmx-domain: $d
+# cmx-waf: detection
+# cmx-geo: off
+coraza_waf {
+	load_owasp_crs
+	directives \`
+		Include @coraza.conf-recommended
+		SecRuleEngine DetectionOnly
+		SecAuditEngine RelevantOnly
+		SecAuditLogFormat JSON
+		SecAuditLogType Serial
+		SecAuditLogParts ABHKZ
+		SecAuditLogFileMode 0640
+		SecAuditLog /var/log/caddy/cmx-coraza-$d.log
+		Include @crs-setup.conf.example
+		SecAction "id:9900001,phase:1,pass,nolog,t:none,setvar:tx.inbound_anomaly_score_threshold=5"
+		Include @owasp_crs/*.conf
+	\`
+}
+EOF
+  chmod 644 "$f.new" && mv -f "$f.new" "$f"
+}
+# Site-Inhalt um die Einbindung des Snippets ergänzen (direkt nach „import cmx_headers“)
+waf_import() { # domain content
+  local line=$'\timport '"$WAF_DIR/$1.caddy"
+  if ! waf_ready || [[ "$2" == *"$line"* ]]; then printf '%s' "$2"; return; fi
+  waf_default "$1"
+  printf '%s' "${2/$'\timport cmx_headers'/$'\timport cmx_headers\n'"$line"}"
+}
 # Site-Datei atomar schreiben; lehnt Caddy ab, alte Fassung wiederherstellen
 write_site() {
-  local d=$1 content=$2 f="$CMX/proxy/sites/$1.caddy"
+  local d=$1 content f="$CMX/proxy/sites/$1.caddy"
+  content=$(waf_import "$1" "$2")
   [ -f "$f" ] && cp -p "$f" "$f.bak"
   printf '%s\n' "$content" >"$f.new" && mv -f "$f.new" "$f"
   if ! caddy_reload; then
@@ -469,6 +509,23 @@ backup)
   out=$("$CMX/bin/cmx-backup" "$domain") || fail "Backup fehlgeschlagen: $out"
   ok "\"domain\":\"$domain\",\"file\":\"$(esc "$out")\""
   ;;
+# ------------------------------------------------------------------------------------------------------ waf-init
+# Vom Bootstrap: bestehende Sites um das WAF-Snippet ergänzen (ohne Caddy neu zu laden, das macht der Aufrufer)
+waf-init)
+  waf_ready || fail "Caddy ist nicht für WAF vorbereitet (cmx-host-bootstrap.sh)."
+  n=0
+  for f in "$CMX"/proxy/sites/*.caddy; do
+    [ -f "$f" ] || continue
+    d=$(basename "$f" .caddy); valid_domain "$d" || continue
+    waf_default "$d"
+    if ! grep -qF "import $WAF_DIR/$d.caddy" "$f"; then
+      grep -q $'^\timport cmx_headers$' "$f" || continue
+      awk -v l=$'\timport '"$WAF_DIR/$d.caddy" '{ print } !done && $0 == "\timport cmx_headers" { print l; done = 1 }' "$f" >"$f.new" && mv -f "$f.new" "$f"
+    fi
+    n=$((n + 1))
+  done
+  ok "\"sites\":$n"
+  ;;
 # ------------------------------------------------------------------------------------------------------ remove
 remove)
   domain=${1:-}; [ "${2:-}" = --confirm ] || fail "Entfernen nur mit --confirm."
@@ -479,8 +536,9 @@ remove)
   emit backup running "Backup vor dem Entfernen"
   bk=$("$CMX/bin/cmx-backup" "$domain") || { emit backup fail "Backup fehlgeschlagen"; fail "Backup fehlgeschlagen, nichts entfernt."; }
   emit backup ok "$bk"
-  st=$(stage_of "$t" "$domain"); if [ -n "$st" ] && valid_domain "$st"; then rm -f "$CMX/proxy/sites/$st.caddy"; fi
+  st=$(stage_of "$t" "$domain"); if [ -n "$st" ] && valid_domain "$st"; then rm -f "$CMX/proxy/sites/$st.caddy" "$WAF_DIR/$st.caddy" "$WAF_DIR/$st.caddy.cmx-prev"; fi
   rm -f "$CMX/proxy/sites/$domain.caddy"; caddy_reload
+  rm -f "$WAF_DIR/$domain.caddy" "$WAF_DIR/$domain.caddy.cmx-prev"
   if [ "$t" = wordpress ]; then
     dir="$CMX/wordpress/$domain"
     wp_teardown "$dir" "$(slug "$domain")"
@@ -498,5 +556,5 @@ wp)
   out=$(docker exec -u 33 "cmx-wp-$(slug "$domain")" wp "$@" 2>&1); rc=$?
   [ $rc -eq 0 ] && ok "\"output\":\"$(esc "$out")\"" || fail "$out"
   ;;
-*) fail "Befehl: create|deploy|promote|rollback|status|dns|backup|remove|wp" ;;
+*) fail "Befehl: create|deploy|promote|rollback|status|dns|backup|remove|wp|waf-init" ;;
 esac

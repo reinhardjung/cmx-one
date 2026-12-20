@@ -49,14 +49,24 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
 - **System**: Ubuntu 24.04, Debian 12 als Fallback; andere Systeme brechen sauber ab. Warnung bei weniger als 2 vCPU,
   4 GB RAM, 40 GB Disk oder belegten Ports 80/443.
 - **Netzwerk**: nur IPv4 (IPv6 per sysctl aus), Resolver 9.9.9.9 mit 1.1.1.1 als Ausweich.
-- **Zugang**: `cloudmeister` mit sudo, ufw nur 22/80/443, fail2ban für SSH, sshd-Härtung erst nach dem Aussperr-Test.
+- **Zugang**: `cloudmeister` mit sudo, ufw nur 22/80/443, sshd-Härtung erst nach dem Aussperr-Test.
+- **CrowdSec** (seit 20.12.2026 statt fail2ban, wie der CMX-Server): Regeln Linux, SSH, Caddy und WordPress aus dem
+  Zugriffsprotokoll `/var/log/caddy/access.log`; Sperren per Firewall-Bouncer in den Ketten `INPUT` (SSH) und
+  `DOCKER-USER` (Web, weil Docker veröffentlichte Ports an `INPUT` vorbei leitet). Ein vorhandenes fail2ban wird entfernt.
 - **Grundeinrichtung**: nur Sicherheitsupdates automatisch (`unattended-upgrades`), Zeitzone Europe/Zurich,
   Hostname, 2 GB Swap falls keiner da ist, Docker mit Compose. Podman ist vorbereitet: CMX spricht nur über
   `cmx-instance`; die Laufzeit steht in `state.json` (`runtime.engine`).
 - **Verzeichnisse**: `/srv/cmx/{proxy,proxy/sites,astro,wordpress,db,backups,bin,state.json}`; je Instanz
   `astro/<domain>/releases`, `astro/<domain>/current`, `wordpress/<domain>`.
-- **Caddy** (`caddy:2.10-alpine`) als Container, einziger Dienst nach aussen, automatisches HTTPS mit Redirect,
-  Sicherheits-Header (`import cmx_headers`), liest `sites/*.caddy`, Reload ohne Unterbruch (`caddy reload`).
+- **Caddy** als Container, einziger Dienst nach aussen, automatisches HTTPS mit Redirect, Sicherheits-Header und
+  Zugriffsprotokoll (`import cmx_headers`), liest `sites/*.caddy`, Reload ohne Unterbruch (`caddy reload`). Das Image
+  `cmx/caddy:2.11.9-waf1` baut der Server selbst (Caddy 2.11.9 mit coraza-caddy 2.7.1 und caddy-maxmind-geolocation,
+  wie das Abbild des CMX-Servers); die neue Konfiguration wird vor dem Austausch mit `caddy validate` geprüft.
+- **WAF und GeoBlocking** (20.12.2026): Layout wie `deploy/host-security` – je Site `import /etc/caddy/cmx/<domain>.caddy`
+  (Vorgabe Coraza mit OWASP CRS nur im Erkennungsmodus, kein GeoBlocking), `cloudmeister` darf die Snippets schreiben,
+  CMX ersetzt sie über die Karte „WAF und GeoBlocking“ der Instanz. GeoIP-Datenbank `/etc/caddy/cmx/geoip/country.mmdb`
+  (DB-IP Lite, monatlich), Coraza-Protokolle `/var/log/caddy/cmx-coraza-<domain>.log`. Bestehende Sites erhalten die
+  Einbindung bei „Erneut vorbereiten“ (`cmx-instance waf-init`).
 - **Astro**: statisch über Caddy, `/srv/cmx/astro` read-only gemountet, 5 Releases für den Rollback, Umschalten per
   atomarem Symlink.
 - **WordPress**: gemeinsame MariaDB (`mariadb:11.4`) nur im internen Netz `cmx-db`, Root-Kennwort in
@@ -65,7 +75,9 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
 - **Isolation**: je WordPress-Instanz eigener Container, eigenes internes Netz `cmx-wp-<slug>` (nur Caddy hängt
   zusätzlich daran), eigene DB mit eigenem Benutzer, `cpus: 1.0`, `mem_limit: 768m`, `pids_limit`,
   `no-new-privileges`. Kein Zugriff auf andere Instanzen, Astro oder das DB-Root.
-- **Überwachung**: Beszel-, Wazuh- und PatchMon-Agent, wenn CMX die Werte hat (siehe 6). Termix-Verbindung legt CMX
+- **Überwachung**: Beszel-Agent (verbindet sich selbst zum Hub, kein offener Port), Wazuh-Agent 5 und PatchMon-Agent
+  (meldet sich mit dem Auto-Enrollment-Token an); die Werte stellt CMX selbst bereit (siehe 6). Fehlt etwas, wird der
+  Schritt „Überwachung“ gelb, der Lauf geht weiter. Termix-Verbindung legt CMX
   im Ordner der Domain an (Name „Domain · Typ“).
 - **Backup**: `cmx-backup --all` täglich 03:17 nach `/srv/cmx/backups/<domain>/`, 14 Stände je Instanz. Jeder Lauf hält sein Ergebnis in `.last` fest; CMX liest stündlich `cmx-backup --status` (Monitor → Website-Sicherungen, Karte im Server-Editor, Ticket nach Regel S3).
 
@@ -149,13 +161,17 @@ Einstellungen und Inhalte auf Live pflegen.
 ## 6. Einrichtung auf dem CMX-Server
 
 1. **[Mac]** Plugin-Version 2.4.0 ausrollen (wie bisher `deploy/cmx.sh termix-setup` bzw. Plugin-Update in Termix).
-2. **[CMX]** Optional die Agenten-Werte in der `.env` von CMX setzen (nur diese Namen werden übertragen, als Datei
-   mit Rechten 600, nach dem Lauf gelöscht):
-   `CMX_HOSTING_BESZEL_KEY(_FILE)`, `CMX_HOSTING_WAZUH_TOKEN(_FILE)` (Anmeldetoken von Wazuh 5, setzt `services/setup.sh` selbst), `CMX_HOSTING_PATCHMON_URL`,
-   `CMX_HOSTING_PATCHMON_API_ID`, `CMX_HOSTING_PATCHMON_API_KEY(_FILE)`.
+2. **[CMX]** Agenten-Werte setzt CMX selbst (seit 20.12.2026, bei Neuinstallation, `cmx.sh up` und jedem Update über
+   `cmx.sh hosting-agents`); übertragen werden nur diese Namen, als Datei mit Rechten 600, nach dem Lauf gelöscht:
+   `CMX_HOSTING_BESZEL_URL`, `CMX_HOSTING_BESZEL_KEY(_FILE)`, `CMX_HOSTING_BESZEL_TOKEN(_FILE)` (Hub-Schlüssel und
+   dauerhafter Universal-Token, `services/beszel/hosting.sh`; der Agent verbindet sich selbst über
+   `beszel.<Domain>/api/beszel/agent-connect`), `CMX_HOSTING_WAZUH_TOKEN(_FILE)` (Anmeldetoken von Wazuh 5),
+   `CMX_HOSTING_PATCHMON_URL`, `CMX_HOSTING_PATCHMON_ENROLL_KEY(_FILE)`, `CMX_HOSTING_PATCHMON_ENROLL_SECRET(_FILE)`
+   (Auto-Enrollment-Token, `services/patchmon/hosting.sh`).
 3. **[CMX]** Migration `0090_hosting_bootstrap.sql` läuft beim Start von CMX automatisch.
 
-Offen: Die Uptime-Kuma-Gruppe und den Beszel-Eintrag (Hub-Seite) legt CMX noch nicht selbst an. Die angebundenen
+Beszel-Eintrag und PatchMon-Host legen die Agenten beim Vorbereiten selbst an (Name „Domain · Hosting“).
+Offen: Die Uptime-Kuma-Gruppe legt CMX noch nicht selbst an. Die angebundenen
 Schnittstellen sind nur lesend (Uptime Kuma `/metrics`, Beszel-Benutzer „readonly“). Bis dahin von Hand in der
 jeweiligen Oberfläche anlegen, Name „Domain · Typ“.
 
