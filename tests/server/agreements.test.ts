@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Agreement, AgreementInput, AgreementInvoice, Receipt } from '@cmx/contracts';
 import { runAgreementTick } from '../../apps/server/src/agreements';
+import { KeyRing } from '../../apps/server/src/auth/keys';
 import { Client, startServer } from './helpers';
 
 /** Verträge und Abos (20.12.2026): Anlegen, Nummer, Rechnungslauf als Entwurf (idempotent), Jahresrabatt, Kündigung. */
@@ -22,6 +23,7 @@ const input = (over: Partial<AgreementInput> = {}): AgreementInput => ({
   endDate: null,
   nextInvoiceDate: '2027-01-01',
   autoInvoice: true,
+  autoSend: false,
   paymentDays: 30,
   note: '',
   responsibleUserId: null,
@@ -56,7 +58,9 @@ describe('Verträge', () => {
     const again = await api.agreements.get(a.id);
     expect(again.nextInvoiceDate).toBe('2027-04-01');
     const receipt = await api.receipts.get(inv[0]!.receiptId);
-    expect(receipt).toMatchObject({ status: 'draft', type: 'invoice', contactId: CONTACT, serviceFrom: '2027-03-01', serviceTo: '2027-03-31' });
+    // nachträglich erstellt: Zahlungsfrist ab Rechnungsdatum; Empfänger aus dem Kontakt
+    expect(receipt).toMatchObject({ status: 'draft', type: 'invoice', contactId: CONTACT, serviceFrom: '2027-03-01', serviceTo: '2027-03-31', receiptDate: '2027-03-10', dueDate: '2027-04-09' });
+    expect(receipt.postalAddress).not.toBe('');
     expect(receipt.positions[0]).toMatchObject({ unitPrice: 99, quantity: 1, articleId: ARTICLE });
     await runAgreementTick(s.db, '2027-03-10');
     expect((await api.agreements.invoices(a.id)).length).toBe(3);
@@ -88,5 +92,36 @@ describe('Verträge', () => {
     const ro = new Client(s.url);
     await ro.login('readonly' as never);
     expect((await ro.req('POST', `/api/v1/agreement-billing/${a.id}/invoice`)).status).toBe(403);
+  });
+
+  it('Rechnung am 20. des Vormonats, fällig am 1.; automatisch versenden mit PDF, ohne Versandeinstellungen Entwurf mit Hinweis', async () => {
+    const { s, api } = await setup();
+    const send = { storageDir: s.config.storageDir, keys: new KeyRing(s.config.instanceKey) };
+    await s.db.query('UPDATE agreement SET archived = true'); // Fixture-Vertrag nicht mitzählen
+    const a = await api.agreements.save({ data: input({ interval: 'month', noticeMonths: 0, monthlyPrice: 99, startDate: '2027-03-15', nextInvoiceDate: '2027-04-01', autoSend: true }) });
+    expect((await runAgreementTick(s.db, '2027-03-19', send)).invoices).toBe(0);
+    // ohne Versandeinstellungen: Entwurf, Grund in der Mitteilung
+    let r = await runAgreementTick(s.db, '2027-03-20', send);
+    expect(r).toMatchObject({ invoices: 1, sent: 0 });
+    let inv = await api.agreements.invoices(a.id);
+    let rec = await api.receipts.get(inv[0]!.receiptId);
+    expect(rec).toMatchObject({ status: 'draft', receiptDate: '2027-03-20', dueDate: '2027-04-01', serviceFrom: '2027-04-01', serviceTo: '2027-04-30' });
+    const note = (await s.db.query("SELECT body FROM notification WHERE title LIKE $1 ORDER BY created_at DESC LIMIT 1", [`Vertrag ${a.number}%`])).rows[0];
+    expect(note.body).toMatch(/Nicht automatisch versendet: .*E-Mail-Versand noch nicht eingerichtet/);
+    // mit Versandeinstellungen: versendet, PDF in der Warteschlange
+    const uid = (await s.db.query('SELECT created_by FROM agreement WHERE id = $1', [a.id])).rows[0].created_by;
+    await s.db.query("INSERT INTO mail_settings (user_id, smtp_host, from_address, timezone) VALUES ($1, 'smtp.example.invalid', 'rechnung@example.invalid', 'Europe/Zurich')", [uid]);
+    r = await runAgreementTick(s.db, '2027-04-20', send);
+    expect(r).toMatchObject({ invoices: 1, sent: 1 });
+    inv = await api.agreements.invoices(a.id);
+    rec = await api.receipts.get(inv[0]!.receiptId);
+    expect(rec).toMatchObject({ status: 'sent', dueDate: '2027-05-01', serviceFrom: '2027-05-01' });
+    const d = (await s.db.query('SELECT recipient, receipt_version, pdf_bytes, state FROM receipt_delivery WHERE receipt_id = $1', [rec.id])).rows;
+    expect(d).toHaveLength(1);
+    expect(d[0].state).toBe('pending');
+    expect(d[0].receipt_version).toBe(rec.version);
+    expect((d[0].pdf_bytes as Buffer).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    // gleicher Tag nochmals: nichts doppelt
+    expect((await runAgreementTick(s.db, '2027-04-20', send)).invoices).toBe(0);
   });
 });

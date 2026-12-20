@@ -289,9 +289,8 @@ import {
   AGREEMENT_INTERVAL_TEXT,
   formatAgreementNumber,
   periodOf,
-  periodMonths,
-  addMonths,
-  addDays,
+  nextPeriodStart,
+  agreementDueDate,
   siteBackupState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
@@ -1274,7 +1273,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         subject: `${a.title} ${a.number}`, number: '', introText: '', projectId: null, contactId: a.contactId,
         billingAddressId: null, postalAddress: '',
         positions: [{ id: uuid(), kind: 'article', title: agreementPositionText(a, period), articleId: a.articleId, variantId: null, serverId: null, quantity: a.quantity, unitPrice: Math.round(a.monthlyPrice * months * 100) / 100, discountPercent: null, vatPercent: a.vatPercent ?? art?.vatPercent ?? DEFAULT_VAT_PERCENT, note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}` }],
-        receiptDate: todayIso(), dueDate: addDays(todayIso(), a.paymentDays), validUntil: null, servicePeriod: '',
+        receiptDate: todayIso(), dueDate: agreementDueDate(period.from, todayIso(), a.paymentDays), validUntil: null, servicePeriod: '',
         serviceFrom: period.from, serviceTo: period.to, currency,
         bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
         qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
@@ -1297,7 +1296,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (!a.contactId) throw new ApiError('validation', 'Dem Vertrag fehlt der Kunde.');
       if (!a.nextInvoiceDate || (a.endDate && a.nextInvoiceDate > a.endDate)) throw new ApiError('validation', 'Der Vertrag ist bis zum Ende verrechnet.');
       const saved = await invoiceAgreementPeriod(a, periodOf(a, a.nextInvoiceDate));
-      const n = addMonths(a.nextInvoiceDate, periodMonths(a.interval));
+      const n = nextPeriodStart(a.interval, a.nextInvoiceDate);
       db.transaction(() => Object.assign(a, { nextInvoiceDate: a.endDate && n > a.endDate ? null : n, version: a.version + 1, updatedAt: now() }));
       return saved;
     },

@@ -7,6 +7,7 @@ export * from './labels';
 export * from './camt';
 export * from './pdf/pdf-writer';
 export * from './pdf/receipt-pdf';
+export * from './pdf/receipt-build';
 export * from './pdf/qr';
 export * from './pdf/payment';
 export * from './pdf/payrexx';

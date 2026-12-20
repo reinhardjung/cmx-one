@@ -732,6 +732,7 @@ export const agreements: Agreement[] = [
     endDate: null,
     nextInvoiceDate: '2027-01-01',
     autoInvoice: true,
+    autoSend: false,
     paymentDays: 30,
     note: '',
     responsibleUserId: USER_ADMIN,

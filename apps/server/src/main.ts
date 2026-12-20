@@ -87,7 +87,7 @@ async function main(): Promise<void> {
   const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, ring, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
-  const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, (m) => console.log(m));
+  const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring }, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
   // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)

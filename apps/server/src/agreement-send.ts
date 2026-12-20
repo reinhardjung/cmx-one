@@ -1,0 +1,114 @@
+/**
+ * Verträge und Abos – automatischer Versand (Reiny 20.12.2026: pro Vertrag wählbar). Der Rechnungslauf legt die
+ * Rechnung an; ist im Vertrag „Automatisch versenden“ an, erzeugt der Server das PDF wie der Browser (Briefkopf,
+ * QR-Zahlteil, optional signiert), stellt es in die Versandwarteschlange der Belege (persönliche Versandeinstellungen
+ * der zuständigen Person) und setzt die Rechnung auf „versendet“. Geht das nicht, bleibt sie ein Entwurf und der
+ * Grund kommt in die Mitteilung.
+ */
+import {
+  buildReceiptPdf,
+  contactChannels,
+  letterheadContact,
+  renderReceiptPdf,
+  type Article,
+  type BankAccount,
+  type Contact,
+  type Receipt,
+} from '@cmx/contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { audit } from './audit';
+import type { KeyRing } from './auth/keys';
+import type { Tx } from './db/pool';
+import { loadRecords } from './engine/repo';
+import type { Actor } from './engine/types';
+import { articles, bankAccounts, contacts } from './entities';
+import { serverLogo } from './agreement-logo';
+import { objectPath } from './routes/files';
+import { signIfEnabled } from './routes/signing';
+import { loadSettings } from './routes/system';
+
+export interface AgreementSendOpts {
+  storageDir: string;
+  keys: KeyRing | null;
+}
+
+const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
+const MAIL_BODY = 'Im Anhang findest Du den Beleg.';
+
+const fmtDate = (pattern: string) => (v: string | null | undefined) => {
+  if (!v) return '';
+  const [y, m, d] = v.slice(0, 10).split('-');
+  return pattern === 'yyyy-MM-dd' ? `${y}-${m}-${d}` : pattern === 'dd.MM.yy' ? `${d}.${m}.${y!.slice(2)}` : `${d}.${m}.${y}`;
+};
+
+/** Briefkopf-Kontakte (eigene Firma, Kunde, deren Organisationen) */
+async function pdfContacts(tx: Tx, r: Receipt, actor: Actor): Promise<Contact[]> {
+  const issuerId = (await tx.query('SELECT id::text FROM contact WHERE is_own_company AND kind = $1 AND deleted_at IS NULL', ['organization'])).rows.map((x) => x.id as string);
+  const ids = [...new Set([...issuerId, r.contactId!])];
+  const list = await loadRecords<Contact>(tx, contacts as never, ids, actor);
+  const orgIds = list.map((c) => c.organizationId).filter((x): x is string => !!x && !ids.includes(x));
+  return [...list, ...(orgIds.length ? await loadRecords<Contact>(tx, contacts as never, orgIds, actor) : [])];
+}
+
+async function receiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts): Promise<{ bytes: Uint8Array; fileName: string } | { error: string }> {
+  const settings = await loadSettings(tx);
+  const all = await pdfContacts(tx, r, actor);
+  const issuer = letterheadContact(r, all);
+  let logo = null;
+  const logoId = issuer?.photoFileId ?? issuer?.logoFileId ?? null;
+  if (logoId) {
+    const f = (await tx.query('SELECT storage_key FROM file WHERE id = $1 AND deleted_at IS NULL', [logoId])).rows[0];
+    if (f) logo = await readFile(objectPath(opts.storageDir, f.storage_key as string)).then(serverLogo, () => null);
+  }
+  const banks = r.bankAccountId ? await loadRecords<BankAccount>(tx, bankAccounts as never, [r.bankAccountId], actor) : [];
+  const artIds = [...new Set(r.positions.map((p) => p.articleId).filter((x): x is string => !!x))];
+  const arts = artIds.length ? await loadRecords<Article>(tx, articles as never, artIds, actor) : [];
+  const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo });
+  if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
+  const bytes = renderReceiptPdf(out.data);
+  try {
+    return { bytes: await signIfEnabled(tx, opts.keys, bytes, out.fileName.replace(/\.pdf$/i, '')), fileName: out.fileName };
+  } catch (e) {
+    return { error: `PDF-Signatur nicht möglich (${(e as Error).message})` };
+  }
+}
+
+export interface SendTarget {
+  to: string;
+  settingsVersion: number;
+  fromAddress: string;
+}
+
+/** Vorprüfung vor dem Anlegen: E-Mail des Kunden und Versandeinstellungen der zuständigen Person. Text = Grund für Entwurf. */
+export async function agreementSendTarget(tx: Tx, contactId: string, actor: Actor): Promise<SendTarget | string> {
+  const [contact] = await loadRecords<Contact>(tx, contacts as never, [contactId], actor);
+  const to = contact ? (contactChannels(contact).find((c) => c.type === 'email' && c.value.trim())?.value.trim() ?? '') : '';
+  if (!to) return 'Beim Kunden ist keine E-Mail-Adresse erfasst';
+  const s = (await tx.query("SELECT version, from_address FROM mail_settings WHERE user_id = $1 AND smtp_host <> '' AND from_address <> ''", [actor.user.id])).rows[0];
+  if (!s) return `${actor.user.displayName} hat den E-Mail-Versand noch nicht eingerichtet (Einstellungen → Belege)`;
+  return { to, settingsVersion: Number(s.version), fromAddress: String(s.from_address) };
+}
+
+/**
+ * Bereits als „versendet“ angelegte Rechnung in die Versandwarteschlange stellen. Gibt null zurück, wenn das geklappt
+ * hat; sonst den Grund – die Rechnung wird dann wieder zum Entwurf.
+ */
+export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts, target: SendTarget, requestId: string): Promise<string | null> {
+  const problem = !r.bankAccountId ? 'Keine Bankverbindung für den Zahlteil' : null;
+  const pdf = problem ? { error: problem } : await receiptPdf(tx, r, actor, opts);
+  if ('error' in pdf) {
+    await tx.query("UPDATE receipt SET status = 'draft', version = version + 1, updated_at = now() WHERE id = $1", [r.id]);
+    return pdf.error;
+  }
+  const subject = `${r.number} ${r.subject}`.trim();
+  const fingerprint = sha(JSON.stringify([r.id, r.version, target.to, subject, MAIL_BODY, null, null, sha(pdf.bytes), pdf.fileName, []]));
+  await tx.query(
+    `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, now())`,
+    [randomUUID(), actor.user.id, r.id, r.version, requestId, fingerprint, target.settingsVersion, target.to, subject, MAIL_BODY, pdf.fileName, Buffer.from(pdf.bytes), sha(pdf.bytes), `<${randomUUID()}@${target.fromAddress.split('@')[1]}>`],
+  );
+  await audit(tx, actor, 'receipt', r.id, 'export', `Versand beauftragt an ${target.to}: ${subject} (Rechnungslauf Vertrag)`);
+  return null;
+}

@@ -1220,6 +1220,7 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     date('endDate', 'end_date'),
     date('nextInvoiceDate', 'next_invoice_date'),
     bool('autoInvoice', 'auto_invoice'),
+    bool('autoSend', 'auto_send'),
     int('paymentDays', 'payment_days', false),
     text('note', 'note'),
     ref('responsibleUserId', 'responsible_user_id'),

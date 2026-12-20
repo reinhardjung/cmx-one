@@ -37,6 +37,8 @@ export interface Agreement extends RecordMeta {
   nextInvoiceDate: IsoDate | null;
   /** Rechnungslauf erstellt fällige Rechnungen automatisch (als Entwurf) */
   autoInvoice: boolean;
+  /** Rechnungen des Rechnungslaufs gleich per E-Mail versenden statt als Entwurf (Reiny 20.12.2026: pro Vertrag wählbar) */
+  autoSend: boolean;
   /** Zahlungsfrist in Tagen */
   paymentDays: number;
   note: string;
@@ -73,8 +75,9 @@ export const emptyAgreement = (today: IsoDate): AgreementInput => ({
   noticeMonths: 0,
   cancelledOn: null,
   endDate: null,
-  nextInvoiceDate: today,
+  nextInvoiceDate: firstBilledDate(today, 'month'),
   autoInvoice: true,
+  autoSend: false,
   paymentDays: 30,
   note: '',
   responsibleUserId: null,
@@ -101,10 +104,35 @@ export function addMonths(d: IsoDate, months: number): IsoDate {
 
 export const periodMonths = (interval: AgreementInterval) => (interval === 'year' ? 12 : 1);
 
+const firstOfNextMonth = (d: IsoDate): IsoDate => { const [y, m] = parts(d); return m === 12 ? fmt(y + 1, 1, 1) : fmt(y, m + 1, 1); };
+
+/**
+ * Erste verrechnete Periode (Reiny 20.12.2026): Monatsabos laufen in Kalendermonaten; ein angebrochener erster Monat
+ * ist kostenlos, verrechnet wird ab dem nächsten 1. Jahresabos beginnen am Vertragsbeginn.
+ */
+export function firstBilledDate(startDate: IsoDate, interval: AgreementInterval): IsoDate {
+  if (interval === 'year' || !isIsoDate(startDate)) return startDate;
+  return parts(startDate)[2] === 1 ? startDate : firstOfNextMonth(startDate);
+}
+
+/** Beginn der Periode nach der an `from` beginnenden: monatlich der nächste 1., jährlich ein Jahr später. */
+export const nextPeriodStart = (interval: AgreementInterval, from: IsoDate): IsoDate => (interval === 'month' ? firstOfNextMonth(from) : addMonths(from, 12));
+
 /** Periode, die an `from` beginnt: [from, Ende] (Ende = Tag vor dem Beginn der nächsten Periode). */
 export function periodOf(a: Pick<Agreement, 'interval' | 'endDate'>, from: IsoDate): { from: IsoDate; to: IsoDate } {
-  const to = addDays(addMonths(from, periodMonths(a.interval)), -1);
+  const to = addDays(nextPeriodStart(a.interval, from), -1);
   return { from, to: a.endDate && a.endDate < to ? a.endDate : to };
+}
+
+/** Tag der Rechnungsstellung (Reiny 20.12.2026): am 20. des Monats vor Periodenbeginn, damit bis zum 1. bezahlt ist. */
+export function agreementInvoiceDate(periodFrom: IsoDate): IsoDate {
+  const [y, m] = parts(periodFrom);
+  return m === 1 ? fmt(y - 1, 12, 20) : fmt(y, m - 1, 20);
+}
+
+/** Fälligkeit: am Periodenbeginn; wird die Rechnung erst nach dem 20. des Vormonats erstellt, gilt die Zahlungsfrist. */
+export function agreementDueDate(periodFrom: IsoDate, receiptDate: IsoDate, paymentDays: number): IsoDate {
+  return receiptDate <= agreementInvoiceDate(periodFrom) ? periodFrom : addDays(receiptDate, paymentDays);
 }
 
 /* ------------------------------------------------------------------------------------- Beträge */
@@ -181,16 +209,16 @@ export function agreementIssues(a: AgreementInput): AgreementIssue[] {
 }
 
 /**
- * Fällige Perioden bis einschliesslich `today` (höchstens `max`, z. B. nach längerem Stillstand): je Periode Beginn
+ * Fällige Perioden (Rechnungstag bis einschliesslich `today`, siehe agreementInvoiceDate) (höchstens `max`, z. B. nach längerem Stillstand): je Periode Beginn
  * und Ende sowie das danach geltende Datum der nächsten Rechnung (null = Vertrag zu Ende verrechnet).
  */
 export function duePeriods(a: Pick<Agreement, 'interval' | 'endDate' | 'nextInvoiceDate' | 'autoInvoice'>, today: IsoDate, max = 12): { from: IsoDate; to: IsoDate; next: IsoDate | null }[] {
   const out: { from: IsoDate; to: IsoDate; next: IsoDate | null }[] = [];
   let cur = a.nextInvoiceDate;
-  while (cur && cur <= today && out.length < max) {
+  while (cur && agreementInvoiceDate(cur) <= today && out.length < max) {
     if (a.endDate && cur > a.endDate) break;
     const p = periodOf(a, cur);
-    const n = addMonths(cur, periodMonths(a.interval));
+    const n = nextPeriodStart(a.interval, cur);
     const next = a.endDate && n > a.endDate ? null : n;
     out.push({ ...p, next });
     cur = next;

@@ -12,6 +12,7 @@ import {
   agreementState,
   billedMonths,
   earliestEnd,
+  firstBilledDate,
   emptyAgreement,
   nextNoticeDeadline,
   type Agreement,
@@ -128,7 +129,7 @@ export function AgreementEditor({ id }: { id: string }) {
   const setInterval = (v: AgreementInterval | null) => {
     if (!v) return;
     // jährlich: üblich 3 Monate Frist; monatlich: auf Ende Monat
-    ed.update({ interval: v, noticeMonths: v === 'year' ? 3 : 0 });
+    ed.update({ interval: v, noticeMonths: v === 'year' ? 3 : 0, ...(ed.isNew && d.startDate ? { nextInvoiceDate: firstBilledDate(d.startDate, v) } : {}) });
   };
   const setCancelled = (v: string | null) => {
     ed.update({ cancelledOn: v, endDate: v && d.startDate ? earliestEnd(d, v) : d.endDate });
@@ -227,7 +228,7 @@ export function AgreementEditor({ id }: { id: string }) {
 
           <SectionCard title="Laufzeit und Kündigung" icon={CalendarClock}>
             <FormGrid cols={3}>
-              <DateWithToday label="Vertragsbeginn" value={d.startDate} onChange={(v) => ed.update({ startDate: v ?? '', ...(ed.isNew ? { nextInvoiceDate: v } : {}) })} error={ed.fieldErrors.startDate} disabled={ro} />
+              <DateWithToday label="Vertragsbeginn" value={d.startDate} onChange={(v) => ed.update({ startDate: v ?? '', ...(ed.isNew ? { nextInvoiceDate: v ? firstBilledDate(v, d.interval) : v } : {}) })} error={ed.fieldErrors.startDate} disabled={ro} />
               <NumberField
                 label="Kündigungsfrist (Monate)"
                 value={d.noticeMonths}
@@ -264,7 +265,7 @@ export function AgreementEditor({ id }: { id: string }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-[var(--muted)]">Noch keine Rechnung. Der Rechnungslauf erstellt sie am Tag der nächsten Rechnung als Entwurf.</p>
+              <p className="text-sm text-[var(--muted)]">Noch keine Rechnung. Der Rechnungslauf erstellt sie am 20. des Vormonats, fällig am 1.</p>
             )}
           </SectionCard>
         </div>
@@ -273,7 +274,8 @@ export function AgreementEditor({ id }: { id: string }) {
           <SectionCard title="Status" icon={ScrollText} actions={<StateChip a={d} />}>
             <div className="space-y-3">
               <DateWithToday label="Nächste Rechnung" value={d.nextInvoiceDate} onChange={(v) => ed.update({ nextInvoiceDate: v })} error={ed.fieldErrors.nextInvoiceDate} disabled={ro} />
-              <SwitchField label="Automatisch verrechnen (als Entwurf)" checked={d.autoInvoice} onChange={(v) => ed.update({ autoInvoice: v })} isDisabled={ro} />
+              <SwitchField label="Automatisch verrechnen" checked={d.autoInvoice} onChange={(v) => ed.update({ autoInvoice: v, ...(v ? {} : { autoSend: false }) })} isDisabled={ro} />
+              <SwitchField label="Automatisch versenden (sonst Entwurf)" checked={!!d.autoSend} onChange={(v) => ed.update({ autoSend: v })} isDisabled={ro || !d.autoInvoice} />
               <NumberField label="Zahlungsfrist (Tage)" value={d.paymentDays} onChange={(v) => ed.update({ paymentDays: Math.max(0, Math.round(v ?? 0)) })} error={ed.fieldErrors.paymentDays} step={1} disabled={ro} />
             </div>
           </SectionCard>

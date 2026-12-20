@@ -37,6 +37,24 @@ async function status(q: Queryable): Promise<SigningStatus> {
   };
 }
 
+/**
+ * Signiert ein PDF, wenn die Signatur eingeschaltet ist (wie der E-Mail-Versand im Browser); ausgeschaltet bzw. ohne
+ * Zertifikat bleibt das PDF unverändert. Eingeschaltet, aber nicht möglich (abgelaufen, Schlüssel) → Fehler, kein Versand.
+ * Für den Rechnungslauf der Abos (20.12.2026).
+ */
+export async function signIfEnabled(q: Queryable, ring: NonNullable<Actor['keys']> | null, pdf: Uint8Array, reason: string): Promise<Uint8Array> {
+  const row = (await q.query('SELECT id, subject, cert_der, key_enc, enabled, not_after FROM signing_certificate WHERE active')).rows[0];
+  if (!row || !row.enabled) return pdf;
+  if (new Date(row.not_after as string) < new Date()) throw new Error('Das Signaturzertifikat ist abgelaufen');
+  if (!ring) throw new Error('Instanzschlüssel fehlt');
+  {
+    const key = createPrivateKey({ key: open(ring.sharedKey(), row.key_enc as Buffer, aad(row.id as string)), format: 'der', type: 'pkcs8' });
+    const crypto: SignCrypto = { sha256: async (d) => new Uint8Array(createHash('sha256').update(d).digest()), sign: async (d) => new Uint8Array(nodeSign('sha256', d, key)) };
+    const cn = /CN=([^,\n]+)/.exec(row.subject as string)?.[1];
+    return await signPdf(pdf, { certificate: new Uint8Array(row.cert_der as Buffer), crypto, reason: reason.slice(0, 200), signer: cn });
+  }
+}
+
 /** Inhaber: eigene Firma (Belegaussteller) mit Land der Standardadresse, sonst „CMX One“. */
 async function owner(q: Queryable, actor: Actor) {
   const id = (await q.query('SELECT id FROM contact WHERE is_own_company AND deleted_at IS NULL LIMIT 1')).rows[0]?.id as string | undefined;

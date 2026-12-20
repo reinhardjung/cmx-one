@@ -115,10 +115,13 @@ export const LIGHT: PdfColor = [0.82, 0.84, 0.87];
 
 /** JPEG-Bild (Baseline oder progressiv), Breite/Höhe in Pixeln; RGB oder Graustufen. */
 export interface PdfImage {
+  /** JPEG-Daten bzw. bei `flate` zlib-komprimierte Rohpixel (8 Bit, RGB oder Grau) */
   jpeg: Uint8Array;
   width: number;
   height: number;
   gray?: boolean;
+  /** Rohpixel mit FlateDecode statt JPEG (Server: PNG-Logos ohne Bildbibliothek, 20.12.2026) */
+  flate?: boolean;
 }
 
 /** Eine Seite; y wird von oben gemessen (wie im Layout gedacht) und intern umgerechnet. */
@@ -199,7 +202,7 @@ export class PdfDocument {
         for (const b of img.jpeg) hex += b.toString(16).padStart(2, '0');
         hex += '>';
         const body = hex.replace(/(.{128})/g, '$1\n');
-        id = add(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /${img.gray ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${body.length} >>\nstream\n${body}\nendstream`);
+        id = add(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /${img.gray ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /${img.flate ? 'FlateDecode' : 'DCTDecode'}] /Length ${body.length} >>\nstream\n${body}\nendstream`);
         imageObjs.set(img, id);
       }
       return id;

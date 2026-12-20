@@ -1,26 +1,29 @@
 /**
  * Verträge und Abos (20.12.2026): Rechnungslauf und Erinnerung an die Kündigungsfrist.
  *
- * - Rechnungslauf (täglich, Worker im Serverprozess): fällige Perioden aller aktiven Verträge mit „Automatisch
- *   verrechnen“ werden als Rechnung im Entwurf angelegt (je Periode genau einmal, agreement_invoice), das Datum der
- *   nächsten Rechnung rückt vor. Verschickt wird nichts – die Rechnungen stehen zur Durchsicht in den Belegen, die
- *   zuständige Person bekommt eine Mitteilung.
+ * - Rechnungslauf (stündlich, Worker im Serverprozess): fällige Perioden aller aktiven Verträge mit „Automatisch
+ *   verrechnen“ werden am 20. des Vormonats als Rechnung angelegt, fällig am Periodenbeginn (je Periode genau einmal,
+ *   agreement_invoice), das Datum der nächsten Rechnung rückt vor. Mit „Automatisch versenden“ geht die Rechnung gleich
+ *   per E-Mail raus (agreement-send.ts); sonst bleibt sie Entwurf und die zuständige Person bekommt eine Mitteilung.
  * - „Jetzt verrechnen“ im Vertrag: die nächste Periode sofort, auch wenn sie noch nicht fällig ist.
  * - Kündigungsfrist: 30 Tage vor dem letzten Kündigungstag eine Mitteilung an die zuständige Person (je Frist einmal).
  */
 import {
   addDays,
-  addMonths,
   agreementPositionText,
   ApiError,
   DEFAULT_VAT_PERCENT,
   duePeriods,
   moduleDefaultCurrency,
   nextNoticeDeadline,
-  periodMonths,
+  nextPeriodStart,
+  agreementDueDate,
   periodOf,
+  pickBillingAddress,
+  recipientBlock,
   type Agreement,
   type AgreementInvoice,
+  type Contact,
   type IsoDate,
   type Receipt,
   type ReceiptInput,
@@ -30,9 +33,10 @@ import { randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { permissionsFor } from './auth/session';
 import { withTx, type Db, type Queryable, type Tx } from './db/pool';
-import { getRecord, saveRecordTx } from './engine/repo';
+import { getRecord, loadRecords, saveRecordTx } from './engine/repo';
 import type { Actor, EntityDef } from './engine/types';
-import { agreements, receipts } from './entities';
+import { agreements, contacts, receipts } from './entities';
+import { agreementSendTarget, queueAgreementInvoice, type AgreementSendOpts } from './agreement-send';
 import { loadSettings } from './routes/system';
 
 export const AG = agreements as unknown as EntityDef<never, never>;
@@ -50,8 +54,19 @@ async function agreementActor(q: Queryable, a: Agreement): Promise<Actor | null>
   return u ? { user: { id: u.id, displayName: u.display_name, email: u.email, role: 'admin', permissions: await permissionsFor(q, u.id, 'admin') }, ip: null } : null;
 }
 
-/** Eine Rechnung (Entwurf) für eine Periode anlegen und die Periode als verrechnet vermerken. */
-async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: IsoDate }, actor: Actor, today: IsoDate): Promise<Receipt> {
+/** Empfängerblock und Rechnungsadresse des Kunden (für das PDF beim automatischen Versand) */
+async function recipient(tx: Tx, contactId: string, actor: Actor): Promise<{ addressId: string | null; postal: string }> {
+  const [c] = await loadRecords<Contact>(tx, contacts as never, [contactId], actor);
+  if (!c) return { addressId: null, postal: '' };
+  const org = c.organizationId ? (await loadRecords<Contact>(tx, contacts as never, [c.organizationId], actor))[0] : undefined;
+  const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
+  const addr = pickBillingAddress(c.addresses);
+  return { addressId: addr?.id ?? null, postal: recipientBlock(c, org ? [c, org] : [c], (x) => (x ? (labels.get(x) ?? '') : ''), addr).join('\n') };
+}
+
+/** Eine Rechnung (Entwurf, beim automatischen Versand „versendet“) für eine Periode anlegen und die Periode als verrechnet vermerken. */
+async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: IsoDate }, actor: Actor, today: IsoDate, status: 'draft' | 'sent' = 'draft'): Promise<Receipt> {
+  const rcpt = await recipient(tx, a.contactId!, actor);
   const settings = await loadSettings(tx);
   const currency = moduleDefaultCurrency(settings, 'receipts');
   const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
@@ -70,8 +85,8 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
     introText: '',
     projectId: null,
     contactId: a.contactId,
-    billingAddressId: null,
-    postalAddress: '',
+    billingAddressId: rcpt.addressId,
+    postalAddress: rcpt.postal,
     positions: [
       {
         id: randomUUID(),
@@ -88,7 +103,7 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
       },
     ],
     receiptDate: today,
-    dueDate: addDays(today, a.paymentDays),
+    dueDate: agreementDueDate(period.from, today, a.paymentDays),
     validUntil: null,
     servicePeriod: '',
     serviceFrom: period.from,
@@ -101,7 +116,7 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
     paymentMethod: '',
     paymentReason: '',
     paymentTerms: '',
-    status: 'draft',
+    status,
     partialPayments: [],
     fileIds: [],
     notes: [],
@@ -130,7 +145,7 @@ export async function invoiceAgreementNow(db: Db, id: string, actor: Actor): Pro
     const today = await zurichToday(tx);
     const period = periodOf(a, a.nextInvoiceDate);
     const saved = await invoicePeriod(tx, a, period, actor, today);
-    const n = addMonths(a.nextInvoiceDate, periodMonths(a.interval));
+    const n = nextPeriodStart(a.interval, a.nextInvoiceDate);
     await setNext(tx, id, a.endDate && n > a.endDate ? null : n, actor);
     return saved;
   });
@@ -140,17 +155,19 @@ const notify = (tx: Tx, userId: string, title: string, body: string, href: strin
   tx.query('INSERT INTO notification (id, user_id, title, body, href) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), userId, title.slice(0, 300), body.slice(0, 500), href]);
 
 /** Ein Durchlauf: fällige Rechnungen und Fristen. Gibt die Anzahl erstellter Rechnungen zurück. */
-export async function runAgreementTick(db: Db, todayOverride?: IsoDate): Promise<{ invoices: number; reminders: number }> {
+export async function runAgreementTick(db: Db, todayOverride?: IsoDate, send?: AgreementSendOpts): Promise<{ invoices: number; sent: number; reminders: number }> {
   const today = todayOverride ?? (await zurichToday(db));
+  // Vorauswahl grob (Rechnungstag liegt höchstens 43 Tage vor Periodenbeginn), genau entscheidet duePeriods
   const ids = (
     await db.query(
       `SELECT id::text FROM agreement WHERE deleted_at IS NULL AND NOT archived AND auto_invoice AND contact_id IS NOT NULL
-          AND next_invoice_date IS NOT NULL AND next_invoice_date <= $1 AND (end_date IS NULL OR next_invoice_date <= end_date)
+          AND next_invoice_date IS NOT NULL AND next_invoice_date <= $1::date + 45 AND (end_date IS NULL OR next_invoice_date <= end_date)
         ORDER BY next_invoice_date LIMIT 200`,
       [today],
     )
   ).rows.map((r) => r.id as string);
   let invoices = 0;
+  let sent = 0;
   for (const id of ids) {
     invoices += await withTx(db, async (tx) => {
       if (!(await locked(tx, id))) return 0;
@@ -162,15 +179,31 @@ export async function runAgreementTick(db: Db, todayOverride?: IsoDate): Promise
       if (!actor) return 0;
       const done = new Set((await tx.query('SELECT period_from::text AS f FROM agreement_invoice WHERE agreement_id = $1', [id])).rows.map((r) => r.f as string));
       const created: Receipt[] = [];
+      const drafts: Receipt[] = [];
+      let problem = '';
+      // Automatisch versenden: ohne E-Mail beim Kunden oder ohne Versandeinstellungen → Entwurf mit Hinweis
+      const target = a.autoSend ? (send ? await agreementSendTarget(tx, a.contactId!, actor) : 'Versand im Rechnungslauf nicht verfügbar') : null;
+      if (typeof target === 'string') problem = target;
       let next: IsoDate | null = a.nextInvoiceDate;
       for (const p of duePeriods(a, today)) {
-        if (!done.has(p.from)) created.push(await invoicePeriod(tx, a, p, actor, today));
+        if (!done.has(p.from)) {
+          const ok = !!target && typeof target !== 'string' && !problem;
+          const r = await invoicePeriod(tx, a, p, actor, today, ok ? 'sent' : 'draft');
+          created.push(r);
+          const err = ok ? await queueAgreementInvoice(tx, r, actor, send!, target as Exclude<typeof target, string | null>, `agreement:${a.id}:${p.from}`) : 'draft';
+          if (err === null) sent++;
+          else {
+            drafts.push(r);
+            if (err !== 'draft') problem = err;
+          }
+        }
         next = p.next;
       }
       await setNext(tx, id, next, null);
-      if (created.length) {
-        const total = created.length === 1 ? `Rechnung ${created[0]!.number}` : `${created.length} Rechnungen`;
-        await notify(tx, actor.user.id, `Vertrag ${a.number}: ${total} erstellt`, `${a.title} – als Entwurf in den Belegen, bitte prüfen und versenden.`, created.length === 1 ? `#/receipts/${created[0]!.id}?module=business` : `#/agreements/${id}?module=business`);
+      if (drafts.length) {
+        const total = drafts.length === 1 ? `Rechnung ${drafts[0]!.number}` : `${drafts.length} Rechnungen`;
+        const why = a.autoSend && problem ? ` Nicht automatisch versendet: ${problem}.` : '';
+        await notify(tx, actor.user.id, `Vertrag ${a.number}: ${total} erstellt`, `${a.title} – als Entwurf in den Belegen, bitte prüfen und versenden.${why}`, drafts.length === 1 ? `#/receipts/${drafts[0]!.id}?module=business` : `#/agreements/${id}?module=business`);
       }
       return created.length;
     });
@@ -198,7 +231,7 @@ export async function runAgreementTick(db: Db, todayOverride?: IsoDate): Promise
     }
     return n;
   });
-  return { invoices, reminders };
+  return { invoices, sent, reminders };
 }
 
 /** Rechnungen eines Vertrags (neueste zuerst) */
@@ -214,14 +247,14 @@ export async function agreementInvoices(q: Queryable, id: string): Promise<Agree
 }
 
 /** Hintergrund-Worker: stündlich (Rechnungen entstehen am Fälligkeitstag, nicht genau um Mitternacht). */
-export function startAgreementWorker(db: Db, log: (m: string) => void, everyMs = 3_600_000): () => void {
+export function startAgreementWorker(db: Db, send: AgreementSendOpts, log: (m: string) => void, everyMs = 3_600_000): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      const r = await runAgreementTick(db);
-      if (r.invoices || r.reminders) log(`[verträge] ${r.invoices} Rechnung(en), ${r.reminders} Erinnerung(en)`);
+      const r = await runAgreementTick(db, undefined, send);
+      if (r.invoices || r.reminders) log(`[verträge] ${r.invoices} Rechnung(en), davon ${r.sent} versendet, ${r.reminders} Erinnerung(en)`);
     } catch (e) {
       log(`[verträge] Fehler im Rechnungslauf: ${(e as Error).message}`);
     } finally {

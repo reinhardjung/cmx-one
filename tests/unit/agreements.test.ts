@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addMonths,
+  agreementDueDate,
+  agreementInvoiceDate,
   agreementIssues,
   agreementPeriodAmount,
   agreementPositionText,
@@ -8,6 +10,7 @@ import {
   duePeriods,
   earliestEnd,
   emptyAgreement,
+  firstBilledDate,
   formatAgreementNumber,
   nextNoticeDeadline,
 } from '@cmx/contracts';
@@ -66,7 +69,27 @@ describe('Verträge: Rechnungslauf', () => {
   });
 
   it('noch nichts fällig', () => {
-    expect(duePeriods({ interval: 'year', endDate: null, nextInvoiceDate: '2028-01-01', autoInvoice: true }, '2027-12-31')).toEqual([]);
+    expect(duePeriods({ interval: 'year', endDate: null, nextInvoiceDate: '2028-01-01', autoInvoice: true }, '2027-12-19')).toEqual([]);
+  });
+
+  it('Rechnung am 20. des Vormonats, fällig am 1. (Reiny 20.12.2026)', () => {
+    expect(agreementInvoiceDate('2027-01-01')).toBe('2026-12-20');
+    expect(agreementInvoiceDate('2027-04-01')).toBe('2027-03-20');
+    expect(duePeriods({ interval: 'month', endDate: null, nextInvoiceDate: '2027-04-01', autoInvoice: true }, '2027-03-19')).toEqual([]);
+    expect(duePeriods({ interval: 'month', endDate: null, nextInvoiceDate: '2027-04-01', autoInvoice: true }, '2027-03-20').map((p) => p.from)).toEqual(['2027-04-01']);
+    expect(agreementDueDate('2027-04-01', '2027-03-20', 30)).toBe('2027-04-01');
+    // später erstellt (z. B. neuer Vertrag): Zahlungsfrist ab Rechnungsdatum
+    expect(agreementDueDate('2027-04-01', '2027-03-25', 30)).toBe('2027-04-24');
+  });
+
+  it('angebrochener erster Monat ist kostenlos, Perioden sind Kalendermonate', () => {
+    expect(firstBilledDate('2027-03-15', 'month')).toBe('2027-04-01');
+    expect(firstBilledDate('2027-12-02', 'month')).toBe('2028-01-01');
+    expect(firstBilledDate('2027-03-01', 'month')).toBe('2027-03-01');
+    expect(firstBilledDate('2027-03-15', 'year')).toBe('2027-03-15');
+    expect(emptyAgreement('2027-03-15').nextInvoiceDate).toBe('2027-04-01');
+    // von Hand mitten im Monat gesetzt: Periode bis Monatsende, danach ab dem 1.
+    expect(duePeriods({ interval: 'month', endDate: null, nextInvoiceDate: '2027-01-31', autoInvoice: true }, '2027-01-15')).toEqual([{ from: '2027-01-31', to: '2027-01-31', next: '2027-02-01' }]);
   });
 });
 

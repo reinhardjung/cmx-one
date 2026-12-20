@@ -1,5 +1,5 @@
 import {
-  companyNameWithLegalForm,
+  recipientBlock,
   defaultVariant,
   defaultReceiptOrigin,
   RECEIPT_ORIGIN_TEXT,
@@ -8,10 +8,8 @@ import {
   isReceiptOverdue,
   PAYMENT_STATUS_TEXT,
   RECEIPT_TYPE_TEXT,
-  contactListName,
   retypeReceiptNumber,
   RECEIPT_RENUMBER_STATUS,
-  formatPostalAddress,
   pickBillingAddress,
   quickDueDate,
   receiptTotals,
@@ -852,17 +850,6 @@ function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
 }
 
 /** Empfängerzeilen (R05/R07): Firmenname inkl. Gesellschaftsform; Personen mit Organisation. */
-export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: string | null) => string, addrOverride?: Contact['addresses'][number] | null): string[] {
-  const addr = addrOverride ?? pickBillingAddress(c.addresses);
-  let names: string[];
-  if (c.kind === 'organization') names = [companyNameWithLegalForm(c.companyName || c.displayName, lookupLabel(c.legalFormId))];
-  else {
-    const org = all.find((x) => x.id === c.organizationId);
-    names = [...(org ? [companyNameWithLegalForm(org.companyName || org.displayName, lookupLabel(org.legalFormId))] : []), contactListName(c)];
-    if (!addr && org) return formatPostalAddress(names, pickBillingAddress(org.addresses));
-  }
-  return formatPostalAddress(names, addr);
-}
 
 /** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
 function openPdf(bytes: Uint8Array, fileName: string, target?: Window | null) {
