@@ -164,6 +164,8 @@ test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagn
   await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
   await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
   await expect(page.getByTestId('newsletter-campaigns')).toContainText('Versendet');
+  // kein Knopf „Listmonk öffnen“ oben rechts (Reiny 21.12.2026, Regel 60)
+  await expect(page.getByText('Listmonk öffnen')).toHaveCount(0);
 });
 // eigener Test: boot() übernimmt Rollen nur beim ersten Aufruf einer Browser-Sitzung
 test('Newsletter für Mitglieder gesperrt', async ({ page }) => {

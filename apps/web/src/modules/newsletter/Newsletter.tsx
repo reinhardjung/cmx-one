@@ -1,9 +1,9 @@
 /**
- * Newsletter (Listmonk, 16.12.2026, Regel 60): Seite in Business (Kennzahlen, Listen, letzte Kampagnen, „Listmonk öffnen“)
+ * Newsletter (Listmonk, 16.12.2026, Regel 60): Seite in Business (Kennzahlen, Listen, letzte Kampagnen; kein Knopf „Listmonk öffnen“, 21.12.2026)
  * und Karte „Newsletter“ am Kontakt (Listen zuordnen). Einwilligung, Abmeldung und Versand bleiben in Listmonk.
  */
 import { NEWSLETTER_SUBSCRIPTION_TEXT, type NewsletterContact, type NewsletterSubscriptionStatus } from '@cmx/contracts';
-import { Button, Checkbox, ErrorState, ExternalLink, ForbiddenState, LoadingState, Newspaper, PageHeader, SectionCard, SimulatedBadge, StatusChip, notify, useFormat } from '@cmx/core';
+import { Checkbox, ErrorState, ForbiddenState, LoadingState, Newspaper, PageHeader, SectionCard, SimulatedBadge, StatusChip, notify, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -19,21 +19,13 @@ export function NewsletterPage() {
   const fmt = useFormat();
   const { value: o, status, error, reload } = useLoad(() => api.newsletter.overview(), [api]);
   if (!can('settings.manage')) return <ForbiddenState what="den Newsletter (nur Administration)" />;
-  const open = o?.url ? () => window.open(`${o.url}/admin`, 'cmx-listmonk', 'noopener') : undefined;
   return (
     <div data-testid="page-newsletter">
       <PageHeader
         title="Newsletter"
         subtitle="Listmonk · Listen, Einwilligungen und Kampagnen. Kontakte ordnest Du am Kontakt den Listen zu."
         badge={o?.simulated ? <SimulatedBadge /> : undefined}
-        actions={
-          <>
-            <Button variant="primary" onPress={open} isDisabled={!open} data-testid="newsletter-open">
-              <ExternalLink size={16} aria-hidden /> Listmonk öffnen
-            </Button>
-            <OverviewLockButton />
-          </>
-        }
+        actions={<OverviewLockButton />}
       />
       {status === 'loading' ? <LoadingState rows={3} /> : null}
       {status === 'error' ? <ErrorState title="Listmonk nicht erreichbar" message={errorMessage(error)} onRetry={reload} /> : null}
