@@ -36,14 +36,29 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Linux als root: App (node) und Pocket ID laufen im Container als UID 1000 und lesen ihre Secrets als Datei.
+# Linux als root: die App (node) läuft im Container als UID 1000 und liest ihre Secrets als Datei.
 # Docker übernimmt Besitzer und Rechte der Datei, daher gehören sie UID 1000 (Modus 600). deploy/ selbst bleibt 700,
 # damit ein Host-Benutzer mit UID 1000 nicht herankommt. Auf dem Mac (OrbStack/Docker Desktop) nicht nötig.
+# Ausnahme (21.12.2026): Dateien, die ein Dienst mit anderem Benutzer lesen muss („readable“ in update-catalog.json,
+# z. B. Pocket ID 3 als 65532), bleiben 0644 – secrets/ selbst bleibt 0700. Ohne das setzte jeder compose-Aufruf den
+# Schlüssel zurück auf 0600, und Pocket ID 3 startete nicht (Update 1.0.42 auf blumio, automatisch zurück).
 own_secrets() {
   if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 && -d secrets ]]; then
     chmod 700 . secrets
-    find secrets -maxdepth 1 -type f -exec chown 1000:1000 {} + -exec chmod 600 {} +
+    find secrets -maxdepth 1 -type f -exec chown 1000:1000 {} +
+    secret_modes
   fi
+}
+secret_modes() {
+  find secrets -maxdepth 1 -type f -exec chmod 600 {} +
+  local f
+  while IFS= read -r f; do
+    if [[ -n "$f" && -f "$f" && ! -L "$f" ]]; then chmod 644 "$f"; fi
+  done < <(python3 -c 'import json
+for s in json.load(open("update-catalog.json"))["services"]:
+    for p in s.get("prestart") or []:
+        for f in p.get("readable") or []:
+            print(f)' 2>/dev/null || true)
 }
 
 # System → Updates (17.12.2026): Ordner update/ gehört root und ist für die App nur lesbar (Zustand, Protokoll);
