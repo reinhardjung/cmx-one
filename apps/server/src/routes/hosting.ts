@@ -87,6 +87,8 @@ const REASON_TEXT: Record<string, string> = {
   upload_failed: 'Skript konnte nicht übertragen werden.',
   invalid_keys: 'Ungültiger öffentlicher Schlüssel.',
   confirm_required: 'Entfernen braucht eine Bestätigung.',
+  // Termix hat noch das CMX-Plugin der vorigen Version (z. B. während eines Updates, bis termix_plugin_sync durch ist)
+  invalid_hosting: 'Das CMX-Plugin in Termix passt nicht zu dieser CMX-Version (läuft gerade ein Update?). Nach dem Update erneut versuchen.',
 };
 /** Fehlermeldung ohne Request-Inhalte (Kennwort, Token) */
 const pluginText = (e: unknown) => {

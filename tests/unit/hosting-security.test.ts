@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error – Plugin-Modul ohne Typen
-import { hostScript, jobScript, validateHost, validateJob, wafSnippet } from '../../deploy/termix-plugin/backend.mjs';
+import { hostScript, jobBody, jobScript, validateHost, validateJob, wafSnippet } from '../../deploy/termix-plugin/backend.mjs';
 import { loadConfig } from '../../apps/server/src/config';
 
 const ROOT = resolve(__dirname, '../..');
@@ -80,7 +80,24 @@ describe('Hosting – Bootstrap', () => {
     const monitor = ['BESZEL_URL=https://beszel.example.ch', 'BESZEL_KEY=ssh-ed25519 AAAAbeszel', 'BESZEL_TOKEN=0a1b2c3d-1111-2222-3333-444455556666', 'WAZUH_ENROLLMENT_TOKEN=abc.def', 'PATCHMON_URL=https://patch.example.ch', 'PATCHMON_ENROLL_KEY=patchmon_ae_ab12', 'PATCHMON_ENROLL_SECRET=cd34'];
     const boot = jobScript(validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor })) as string;
     expect(boot).toContain('--monitor-env');
-    for (const bad of ['PATCHMON_API_ID=x', 'BESZEL_TOKEN=$(id)', 'BESZEL_URL=https://x"y']) expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: [bad] })).toThrow();
+    for (const bad of ['BESZEL_TOKEN=$(id)', 'BESZEL_URL=https://x"y', 'kaputt']) expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: [bad] })).toThrow();
+  });
+
+  // Rückfall 21.12.2026 („Termix: invalid_hosting“): CMX 1.0.40 schickte NetBird-Werte, Termix hatte während des
+  // Updates noch das Plugin der Vorversion → ganzer Auftrag abgelehnt. Unbekannte Namen werden jetzt weggelassen.
+  it('unbekannte Überwachungswerte einer neueren CMX-Version werden weggelassen, der Auftrag läuft', () => {
+    const p = validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['BESZEL_URL=https://beszel.kunde.ch', 'NEUER_AGENT_URL=https://x.kunde.ch', 'PATCHMON_API_ID=x'] });
+    expect(p.monitor).toEqual(['BESZEL_URL=https://beszel.kunde.ch']);
+    const body = jobBody(p) as string;
+    expect(Buffer.from(/printf %s '([A-Za-z0-9+/=]+)' \| base64 -d/.exec(body)![1], 'base64').toString()).toBe('BESZEL_URL=https://beszel.kunde.ch\n');
+    expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['NEUER_AGENT_URL=https://x.kunde.ch'] })).not.toThrow();
+  });
+
+  it('Update: Anmeldedaten der Hosting-Agenten erst nach NetBird (Einrichtungsschlüssel), Plugin vorher übernommen', () => {
+    const CMX = readFileSync(join(ROOT, 'deploy/cmx.sh'), 'utf8');
+    const blocks = CMX.split('termix_plugin_sync || true').slice(1);
+    expect(blocks.length).toBe(2);
+    for (const b of blocks) expect(b.indexOf('hosting_agents || true')).toBeGreaterThan(b.indexOf('vpn_finish || true'));
   });
 });
 

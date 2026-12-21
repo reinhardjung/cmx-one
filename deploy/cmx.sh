@@ -502,10 +502,10 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
-      hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
     else
@@ -665,10 +665,10 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
-      hosting_agents || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"

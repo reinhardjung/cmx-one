@@ -63,7 +63,9 @@ describe('Hosting – Termix-Plugin', () => {
     expect(boot).toContain('setsid');
     expect(boot).toContain('CMX_JOB_RUNNING');
     expect(() => validateJob({ ...base, action: 'bootstrap', name: "x'; rm -rf / #", hostname: 'kunde.ch' })).toThrow();
-    expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['EVIL=1'] })).toThrow();
+    // unbekannte Namen gelangen nie auf den Server (weggelassen, 21.12.2026); unzulässige Zeichen lehnen den Auftrag ab
+    expect(jobScript(validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['EVIL=1'] }))).not.toContain('monitor.env');
+    expect(() => validateJob({ ...base, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: ['EVIL=$(id)'] })).toThrow();
     const create = jobScript(validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'blog.kunde.ch', aliases: ['www.blog.kunde.ch'], php: '8.3' })) as string;
     syntax(create);
     expect(create).toContain('/srv/cmx/bin/cmx-instance create wordpress');
