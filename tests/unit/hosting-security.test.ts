@@ -26,6 +26,23 @@ const part = (src: string, from: string, to: string) => {
 const bash = (script: string, cwd: string) => execFileSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
 
 describe('Hosting – Bootstrap', () => {
+  // Rückfall 21.12.2026: WAZUH_AGENT_NAME war der Servername „blumio.ch · Hosting“; Wazuh 5 lehnt Namen mit anderen
+  // Zeichen als A–Z, 0–9, „.“, „_“, „-“ ab (OS_IsValidName) und meldet „the enrollment request could not be built“.
+  it('Wazuh: Agentenname aus dem Servernamen ist für Wazuh gültig; Anmeldung erst mit client.keys „ok“', () => {
+    const fn = part(BOOT, 'wazuh_agent_name() {', '\n}\n') + '\n}\n';
+    const valid = (n: string) => n.length >= 2 && n.length <= 128 && !n.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(n);
+    const cases: Record<string, string> = { 'blumio.ch · Hosting': 'blumio.ch-Hosting', 'web-1': 'web-1', 'Kunde AG (Zürich)': 'Kunde-AG-Z-rich', '.x · y': 'x-y' };
+    for (const [input, want] of Object.entries(cases)) {
+      const out = bash(`${fn}\nwazuh_agent_name ${JSON.stringify(input)}`, tmpdir());
+      expect(out).toBe(want);
+      expect(valid(out)).toBe(true);
+    }
+    const mon = part(BOOT, 'mon_wazuh() {', '\nmon_patchmon()');
+    expect(mon).toContain('WAZUH_AGENT_NAME="$wname"');
+    expect(mon).not.toContain('WAZUH_AGENT_NAME="$NAME"');
+    expect(mon).toContain('[ ! -s /var/ossec/etc/client.keys ]');
+    expect(mon).toMatch(/client\.keys \]; then echo "Wazuh ok/);
+  });
   it('Firewall-Bouncer: DOCKER-USER eingerückt unter iptables_chains, auch Reparatur der 1.0.39-Zeile', () => {
     const HOSTSEC = readFileSync(join(ROOT, 'deploy/host-security/cmx-hostsec.sh'), 'utf8');
     const fix = (src: string) => {

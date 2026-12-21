@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.2.1"
+BOOTSTRAP_VERSION="1.2.2"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -571,7 +571,12 @@ mon_wazuh() {
   # Wazuh 5 (20.12.2026): Anmeldung nur mit Token (von CMX erzeugt), Port 1517. Ein Agent 4.x wird entfernt und neu
   # angemeldet: der neue Manager kennt die alten Agentenschlüssel nicht
   if [ -z "${WAZUH_ENROLLMENT_TOKEN:-}" ]; then echo "Wazuh übersprungen"; return; fi
-  if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ]; then
+  # Agentenname nur aus A–Z, 0–9, „.“, „_“, „-“ (sonst baut der Agent keine Anmeldung: „Invalid agent name“, 21.12.2026)
+  local wname have
+  wname=$(wazuh_agent_name "$NAME")
+  have=$(sed -n 's:.*<agent_name>\(.*\)</agent_name>.*:\1:p' /var/ossec/etc/ossec.conf 2>/dev/null | head -n 1)
+  # neu installieren: andere Version, noch nie angemeldet (keine client.keys) oder falscher Name aus 1.0.39/1.0.40
+  if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ] || [ ! -s /var/ossec/etc/client.keys ] || [ "$have" != "$wname" ]; then
     rm -f /usr/share/keyrings/wazuh.gpg
     curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1
     chmod 644 /usr/share/keyrings/wazuh.gpg
@@ -582,14 +587,23 @@ mon_wazuh() {
       apt-mark unhold wazuh-agent >/dev/null 2>&1 || true; systemctl stop wazuh-agent 2>/dev/null || true
       DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq wazuh-agent >/dev/null 2>&1 || true; rm -rf /var/ossec
     fi
-    WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$NAME" DEBIAN_FRONTEND=noninteractive \
+    WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$wname" DEBIAN_FRONTEND=noninteractive \
       apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null 2>&1 || { echo "Wazuh fehlgeschlagen (Paket)"; return; }
     apt-mark hold wazuh-agent >/dev/null 2>&1 || true
   fi
   systemctl enable wazuh-agent >/dev/null 2>&1
   systemctl is-active -q wazuh-agent || { systemctl restart wazuh-agent >/dev/null 2>&1; sleep 5; }
-  if systemctl is-active -q wazuh-agent; then echo "Wazuh ok"
+  # „läuft“ reicht nicht: angemeldet ist der Agent erst mit client.keys (bis 90 s warten)
+  local i; for i in $(seq 1 18); do [ -s /var/ossec/etc/client.keys ] && break; sleep 5; done
+  if systemctl is-active -q wazuh-agent && [ -s /var/ossec/etc/client.keys ]; then echo "Wazuh ok ($wname)"
   else echo "Wazuh fehlgeschlagen ($(grep -E 'ERROR|CRITICAL' /var/ossec/logs/ossec.log 2>/dev/null | tail -n 1 | cut -c1-160))"; fi
+}
+# gültiger Wazuh-Agentenname aus dem Servernamen, z. B. „kunde.ch · Hosting“ → „kunde.ch-Hosting“ (2–128 Zeichen)
+wazuh_agent_name() {
+  local n
+  n=$(printf %s "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | tr -s '-' | sed -E 's/^[.-]+//; s/-+$//' | cut -c1-128)
+  [ ${#n} -ge 2 ] || n=$(hostname | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | cut -c1-128)
+  printf %s "$n"
 }
 mon_patchmon() {
   if [ -z "${PATCHMON_URL:-}" ] || [ -z "${PATCHMON_ENROLL_KEY:-}" ] || [ -z "${PATCHMON_ENROLL_SECRET:-}" ]; then echo "PatchMon übersprungen"; return; fi
