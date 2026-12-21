@@ -13,8 +13,12 @@ const PID = envFile.POCKETID_URL; // http://localhost:1412
 const API = `${PID.replace('localhost', '127.0.0.1')}/api`;
 const H = { 'X-API-KEY': envFile.POCKETID_API_KEY, 'Content-Type': 'application/json' };
 const WEB = 'http://localhost:5175';
+// Pocket ID 3 (21.12.2026): Verwaltung unter /api/admin/… (users, user-groups, clients statt oidc/clients), wie deploy/pocket-client.py
+const V3 = (await fetch(`${API}/admin/users?pagination[limit]=1`, { headers: H })).ok;
+const ADMIN = V3 ? `${API}/admin` : API;
+const adminPath = (path) => (V3 ? path.replace(/^\/oidc\/clients/, '/clients') : path);
 const call = async (method, path, body) => {
-  const r = await fetch(`${API}${path}`, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`${ADMIN}${adminPath(path)}`, { method, headers: H, body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) throw new Error(`Pocket ID ${method} ${path}: ${r.status} ${await r.text()}`);
   return r.status === 204 ? null : r.json();
 };
@@ -40,7 +44,7 @@ const client = await call('POST', '/oidc/clients', {
   pkceEnabled: true,
   skipConsent: true,
 });
-writeFileSync('var/oidc-e2e.json', JSON.stringify({ pocketId: PID, api: API, users }, null, 2), { mode: 0o600 });
+writeFileSync('var/oidc-e2e.json', JSON.stringify({ pocketId: PID, api: API, admin: ADMIN, v3: V3, users }, null, 2), { mode: 0o600 });
 
 const BASE = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
 const env = {

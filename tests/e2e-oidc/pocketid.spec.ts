@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 
 /** Echte Anmeldung über Pocket ID (Test-Container). Passkeys werden durch Einmal-Anmeldecodes der Admin-API ersetzt. */
 const env = Object.fromEntries(readFileSync('var/pocketid-test.env', 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
-const e2e = JSON.parse(readFileSync('var/oidc-e2e.json', 'utf8')) as { pocketId: string; api: string; users: Record<string, string> };
+const e2e = JSON.parse(readFileSync('var/oidc-e2e.json', 'utf8')) as { pocketId: string; api: string; admin: string; v3: boolean; users: Record<string, string> };
 
 async function pocketIdLogin(page: Page, user: string) {
-  const r = await fetch(`${e2e.api}/users/${e2e.users[user]}/one-time-access-token`, {
+  const r = await fetch(`${e2e.admin}/users/${e2e.users[user]}/one-time-access-token`, {
     method: 'POST',
     headers: { 'X-API-KEY': env.POCKETID_API_KEY!, 'Content-Type': 'application/json' },
     body: JSON.stringify({ expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() }),
@@ -14,7 +14,10 @@ async function pocketIdLogin(page: Page, user: string) {
   expect(r.ok).toBe(true);
   const { token } = (await r.json()) as { token: string };
   // Einlösen wie die Pocket-ID-Oberfläche („Alternative Anmeldung“ mit Code); setzt die Pocket-ID-Sitzung im Testbrowser
-  const redeem = await page.request.post(`${e2e.pocketId}/api/one-time-access-token/${token}`);
+  // Pocket ID 3: Code im Body statt im Pfad
+  const redeem = e2e.v3
+    ? await page.request.post(`${e2e.pocketId}/api/one-time-access-token`, { data: { token } })
+    : await page.request.post(`${e2e.pocketId}/api/one-time-access-token/${token}`);
   expect(redeem.ok()).toBe(true);
 }
 

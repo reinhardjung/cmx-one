@@ -56,7 +56,7 @@ systemctl daemon-reload; systemctl enable --now cmx-fleet-token.timer >/dev/null
 /usr/local/sbin/cmx-fleet-token && [[ -s secrets/fleet_ui_token ]] && echo "✓ FleetDM: Anmeldung über die Schranke (cmx-fleet-token.timer)" || echo "✗ FleetDM: Sitzung für /cmx-sso nicht erzeugt"
 if systemctl is-active --quiet orbit; then echo "✓ FleetDM: Agent läuft schon"; exit 0; fi
 D=$(mktemp -d); chmod 755 "$D"
-docker run --rm -v "$D:/pkg" -w /pkg fleetdm/fleetctl:v4.89.0 package --type=deb --fleet-url="$H" --enroll-secret="$S" </dev/null >/dev/null 2>&1
+docker run --rm -v "$D:/pkg" -w /pkg fleetdm/fleetctl:v5.0.1 package --type=deb --fleet-url="$H" --enroll-secret="$S" </dev/null >/dev/null 2>&1
 f=$(ls "$D"/*.deb "$D"/build/*.deb 2>/dev/null | head -1)
 [[ -n "$f" ]] || { echo "✗ FleetDM: Agent-Paket nicht gebaut"; rm -rf "$D"; exit 0; }
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$f" >/dev/null 2>&1; rm -rf "$D"

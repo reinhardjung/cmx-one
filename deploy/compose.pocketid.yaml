@@ -2,7 +2,7 @@
 # Aktiv mit CMX_POCKETID=1 in deploy/.env. Erste Einrichtung: https://<CMX_LOGIN_HOST>/setup
 services:
   pocket-id:
-    image: ${CMX_POCKETID_IMAGE:-pocketid/pocket-id:v2.19.1}
+    image: ${CMX_POCKETID_IMAGE:-pocketid/pocket-id:v3.3.0}
     restart: unless-stopped
     environment:
       APP_URL: https://${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt}
