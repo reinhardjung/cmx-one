@@ -26,6 +26,27 @@ const part = (src: string, from: string, to: string) => {
 const bash = (script: string, cwd: string) => execFileSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
 
 describe('Hosting – Bootstrap', () => {
+  it('Firewall-Bouncer: DOCKER-USER eingerückt unter iptables_chains, auch Reparatur der 1.0.39-Zeile', () => {
+    const HOSTSEC = readFileSync(join(ROOT, 'deploy/host-security/cmx-hostsec.sh'), 'utf8');
+    const fix = (src: string) => {
+      const a = src.indexOf("if grep -qE '^\\s*#?\\s*-\\s*DOCKER-USER");
+      expect(a).toBeGreaterThan(0);
+      return src.slice(a, src.indexOf('; fi', a) + 4);
+    };
+    const upstream = 'api_key: x\niptables_chains:\n  - INPUT\n#  - FORWARD\n#  - DOCKER-USER\niptables_add_rule_comments: true\n';
+    const broken = upstream.replace('#  - DOCKER-USER', '- DOCKER-USER');
+    const missing = upstream.replace('#  - DOCKER-USER\n', '');
+    for (const src of [BOOT, HOSTSEC]) {
+      for (const input of [upstream, broken, missing]) {
+        const dir = mkdtempSync(join(tmpdir(), 'cmx-bouncer-'));
+        writeFileSync(join(dir, 'b.yaml'), input);
+        const out = bash(`f=b.yaml; ${fix(src)}; ${fix(src)}; cat b.yaml`, dir);
+        expect(out).not.toMatch(/^-/m);
+        expect(out.match(/^ {2}- DOCKER-USER$/gm)).toHaveLength(1);
+        expect(out).toMatch(/^iptables_chains:\n( {2}- \S+\n|#.*\n)+iptables_add_rule_comments/m);
+      }
+    }
+  });
   it('CrowdSec statt fail2ban, Caddy mit WAF und GeoIP, Schritte in der Reihenfolge', () => {
     expect(BOOT).not.toMatch(/install[^\n]*fail2ban/);
     expect(BOOT).toContain('apt-get purge -y -qq fail2ban');

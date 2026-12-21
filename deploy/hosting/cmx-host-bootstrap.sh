@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.2.0"
+BOOTSTRAP_VERSION="1.2.1"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -442,19 +442,27 @@ s_crowdsec() {
   mkdir -p /etc/crowdsec/acquis.d
   printf 'filenames:\n  - /var/log/caddy/access.log\nlabels:\n  type: caddy\n' >/etc/crowdsec/acquis.d/cmx-caddy.yaml
   local f=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
-  if [ -f "$f" ] && ! grep -qE '^\s*-\s*DOCKER-USER' "$f"; then
-    if grep -qE '^\s*#\s*-\s*DOCKER-USER' "$f"; then sed -i -E 's/^(\s*)#\s*-\s*DOCKER-USER/\1- DOCKER-USER/' "$f"
+  # DOCKER-USER immer als „  - DOCKER-USER“ unter iptables_chains (1.0.39 schrieb die Zeile ohne Einrückung → YAML ungültig)
+  if [ -f "$f" ]; then
+    if grep -qE '^\s*#?\s*-\s*DOCKER-USER\s*$' "$f"; then sed -i -E 's/^\s*#?\s*-\s*DOCKER-USER\s*$/  - DOCKER-USER/' "$f"
     else sed -i -E '/^iptables_chains:/a\  - DOCKER-USER' "$f"; fi
   fi
+  # erst nach Docker starten, sonst fehlt die Kette DOCKER-USER beim Booten
+  mkdir -p /etc/systemd/system/crowdsec-firewall-bouncer.service.d
+  printf '[Unit]\nAfter=docker.service\n' >/etc/systemd/system/crowdsec-firewall-bouncer.service.d/cmx-docker.conf
+  systemctl daemon-reload
   # fail2ban sperrte bisher SSH; CrowdSec übernimmt (zwei Sperrdienste stören sich)
   if dpkg -s fail2ban >/dev/null 2>&1; then
     systemctl disable --now fail2ban >/dev/null 2>&1 || true
     apt-get purge -y -qq fail2ban >/dev/null 2>&1 || true
   fi
   systemctl enable crowdsec crowdsec-firewall-bouncer >/dev/null 2>&1
-  systemctl restart crowdsec && systemctl restart crowdsec-firewall-bouncer || { echo "CrowdSec startet nicht (journalctl -u crowdsec)."; return 1; }
+  systemctl restart crowdsec || { echo "CrowdSec startet nicht: $(journalctl -u crowdsec -n 3 --no-pager -o cat 2>/dev/null | tr '\n' ' ')"; return 1; }
+  # Bouncer braucht die lokale API von CrowdSec
+  local i; for i in $(seq 1 30); do cscli lapi status >/dev/null 2>&1 && break; sleep 1; done
+  systemctl restart crowdsec-firewall-bouncer || { echo "Firewall-Bouncer startet nicht: $(crowdsec-firewall-bouncer -c "$f" -t 2>&1 | tail -n 3 | tr '\n' ' ')"; return 1; }
   sleep 3
-  systemctl is-active -q crowdsec && systemctl is-active -q crowdsec-firewall-bouncer || { echo "CrowdSec oder Firewall-Bouncer läuft nicht."; return 1; }
+  systemctl is-active -q crowdsec && systemctl is-active -q crowdsec-firewall-bouncer || { echo "CrowdSec oder Firewall-Bouncer läuft nicht: $(tail -n 3 /var/log/crowdsec-firewall-bouncer.log 2>/dev/null | tr '\n' ' ')"; return 1; }
   echo "CrowdSec mit Firewall-Sperre (SSH und Web) aktiv, fail2ban entfernt"
 }
 step crowdsec "CrowdSec mit Firewall-Bouncer" s_crowdsec
@@ -578,7 +586,10 @@ mon_wazuh() {
       apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null 2>&1 || { echo "Wazuh fehlgeschlagen (Paket)"; return; }
     apt-mark hold wazuh-agent >/dev/null 2>&1 || true
   fi
-  systemctl enable --now wazuh-agent >/dev/null 2>&1 && echo "Wazuh ok" || echo "Wazuh fehlgeschlagen"
+  systemctl enable wazuh-agent >/dev/null 2>&1
+  systemctl is-active -q wazuh-agent || { systemctl restart wazuh-agent >/dev/null 2>&1; sleep 5; }
+  if systemctl is-active -q wazuh-agent; then echo "Wazuh ok"
+  else echo "Wazuh fehlgeschlagen ($(grep -E 'ERROR|CRITICAL' /var/ossec/logs/ossec.log 2>/dev/null | tail -n 1 | cut -c1-160))"; fi
 }
 mon_patchmon() {
   if [ -z "${PATCHMON_URL:-}" ] || [ -z "${PATCHMON_ENROLL_KEY:-}" ] || [ -z "${PATCHMON_ENROLL_SECRET:-}" ]; then echo "PatchMon übersprungen"; return; fi

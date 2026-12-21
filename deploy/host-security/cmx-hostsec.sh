@@ -51,8 +51,8 @@ crowdsec_bouncer_docker() {
   # Docker-Ports umgehen INPUT: Sperren auch in DOCKER-USER (Web über den CMX-Caddy)
   local f=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
   [[ -f "$f" ]] || return 0
-  grep -qE '^\s*-\s*DOCKER-USER' "$f" && return 0
-  if grep -qE '^\s*#\s*-\s*DOCKER-USER' "$f"; then sed -i -E 's/^(\s*)#\s*-\s*DOCKER-USER/\1- DOCKER-USER/' "$f"
+  # immer als „  - DOCKER-USER“ unter iptables_chains (früher ohne Einrückung geschrieben → YAML ungültig, Bouncer startete nicht)
+  if grep -qE '^\s*#?\s*-\s*DOCKER-USER\s*$' "$f"; then sed -i -E 's/^\s*#?\s*-\s*DOCKER-USER\s*$/  - DOCKER-USER/' "$f"
   else sed -i -E '/^iptables_chains:/a\  - DOCKER-USER' "$f"; fi
 }
 
@@ -78,6 +78,7 @@ a_crowdsec_start() {
   systemctl cat crowdsec.service >/dev/null 2>&1 || { echo "CrowdSec ist nicht installiert – bitte „CrowdSec installieren“." >&2; return 1; }
   systemctl enable crowdsec >/dev/null 2>&1; systemctl restart crowdsec || return 1
   if systemctl cat crowdsec-firewall-bouncer.service >/dev/null 2>&1; then
+    crowdsec_bouncer_docker
     systemctl enable crowdsec-firewall-bouncer >/dev/null 2>&1; systemctl restart crowdsec-firewall-bouncer || return 1
   fi
   sleep 3

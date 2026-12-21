@@ -430,8 +430,8 @@ export function hostScript(p) {
         sec('crowdsec_bouncers'), 'command -v cscli >/dev/null 2>&1 && { S cscli bouncers list -o json || echo NOPERM; }',
         sec('wazuh_active'), 'if systemctl cat wazuh-agent.service >/dev/null 2>&1; then systemctl is-active wazuh-agent 2>/dev/null; elif [ -d /var/ossec ]; then echo installed; fi',
         // nur „sudo -n cat <Datei>“ – eng begrenzte Sudoers-Regel genügt (deploy/host-security)
-        sec('wazuh_state'), '[ -d /var/ossec ] && { o=$(S cat /var/ossec/var/run/wazuh-agentd.state) && printf %s "$o" | grep -E "^status=" || echo NOPERM; }',
-        sec('wazuh_fim'), "[ -d /var/ossec ] && { o=$(S cat /var/ossec/etc/ossec.conf) && printf %s \"$o\" | sed -n '/<syscheck>/,/<\\/syscheck>/p' | grep -m1 -E '<disabled>' || echo NOPERM; }",
+        sec('wazuh_state'), '[ -d /var/ossec ] && { o=$(S cat /var/ossec/var/run/wazuh-agentd.state) && printf %s "$o" | grep -E "^status=" || { sudo -n true 2>/dev/null && echo NOSTATE || echo NOPERM; }; }',
+        sec('wazuh_fim'), "[ -d /var/ossec ] && { o=$(S cat /var/ossec/etc/ossec.conf) && printf %s \"$o\" | sed -n '/<syscheck>/,/<\\/syscheck>/p' | grep -m1 -E '<disabled>' || { sudo -n true 2>/dev/null && echo NOSTATE || echo NOPERM; }; }",
         sec('firewall'), 'if command -v ufw >/dev/null 2>&1; then S ufw status | head -1 || echo NOPERM; fi; S nft list tables 2>/dev/null | head -5',
         sec('ssh_password'), 'grep -hiE "^[[:space:]]*PasswordAuthentication[[:space:]]" /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -1',
         sec('ssh_root'), 'grep -hiE "^[[:space:]]*PermitRootLogin[[:space:]]" /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -1',
