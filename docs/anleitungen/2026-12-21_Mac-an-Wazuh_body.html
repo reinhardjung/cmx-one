@@ -1,0 +1,80 @@
+<header class="kopf">
+  <div class="marke"><img src="cloudmeister-logo.png" alt=""><span><b>CLOUD</b> Meister</span></div>
+  <p class="zeile">Anleitung · Wazuh</p>
+  <h1>Mac an Wazuh anbinden.</h1>
+  <p>Danach meldet dein Mac seine Sicherheitsereignisse laufend an Wazuh, und du siehst ihn im Dashboard als «active». Das gilt für einen eigenen Wazuh-Server, für CMX One (Wazuh ist dort inklusive) und für Wazuh Cloud.</p>
+</header>
+
+<h2>Was du brauchst</h2>
+<p>Wazuh ist ein Werkzeug zur Sicherheitsüberwachung: Ein kleines Programm auf jedem Gerät, der Agent, sammelt Ereignisse und schickt sie an einen zentralen Server, den Manager.</p>
+<table style="margin-top:4mm">
+  <tr><th style="width:30%">Was</th><th style="width:42%">Wozu</th><th>Wer stellt es bereit</th></tr>
+  <tr><td>Wazuh-Manager (eigener Server oder CMX One)</td><td>Nimmt die Meldungen der Geräte entgegen und wertet sie aus.</td><td>Du selbst oder euer Dienstleister</td></tr>
+  <tr><td>Adresse des Managers</td><td>IP-Adresse oder Hostname, den der Mac erreicht.</td><td>Wazuh-Administrator</td></tr>
+  <tr><td>Netzwerkzugang</td><td>Ports <code>1514/TCP</code> (Daten) und <code>1515/TCP</code> (Anmeldung) vom Mac zum Manager, direkt oder über VPN, also einen verschlüsselten Tunnel ins Firmennetz.</td><td>Netzwerk-Verantwortlicher</td></tr>
+  <tr><td>Anmelde-Passwort (optional)</td><td>Nur nötig, wenn der Manager eines verlangt.</td><td>Wazuh-Administrator</td></tr>
+  <tr><td>Wazuh-Agent für macOS</td><td>Programm auf dem Mac, das Ereignisse sammelt und sendet.</td><td>Download bei Wazuh, Installation durch die IT</td></tr>
+  <tr><td>Administrator-Rechte auf dem Mac</td><td>Für die Installation und die Berechtigungen.</td><td>Mac-Benutzer oder IT</td></tr>
+</table>
+<div class="hinweis"><b>Gut zu wissen:</b> Der Agent darf nicht neuer sein als der Manager, sonst weist der Manager die Anmeldung ab. Am einfachsten nimmst du genau dieselbe Version.</div>
+
+<h2>Schritt für Schritt</h2>
+<p>Wir haben die Schritte am 20.12.2026 auf einem MacBook Air (Apple Silicon, macOS 26.7) mit einem CMX-One-Server (Wazuh 4.14.11) durchgespielt. Alle Befehle tippst du im Terminal ein, dem Programm für Textbefehle im Ordner Programme/Dienstprogramme. <code>&lt;MANAGER&gt;</code> steht für die Adresse deines Wazuh-Servers.</p>
+<ol class="schritte" style="margin-top:5mm">
+  <li><h3>Verbindung zum Manager prüfen</h3>
+    <p>Teste, ob der Mac beide Ports erreicht.</p>
+    <pre>nc -vz -G 5 &lt;MANAGER&gt; 1514
+nc -vz -G 5 &lt;MANAGER&gt; 1515</pre>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> beide Befehle «succeeded» melden. Sonst klärst du zuerst Firewall oder VPN.</p></li>
+  <li><h3>Prüfen, ob schon ein Agent da ist</h3>
+    <p>Frag die Version eines allfälligen alten Agents ab.</p>
+    <pre>sudo /Library/Ossec/bin/wazuh-control info</pre>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> statt einer Version eine Fehlermeldung erscheint, weil es den Befehl noch nicht gibt. Zeigt der Befehl eine Version an, ist schon ein Agent installiert. Den deinstallierst du zuerst (siehe «Agent entfernen») oder sicherst ihn.</p></li>
+  <li><h3>Prozessor bestimmen</h3>
+    <p>Finde heraus, welchen Prozessor dein Mac hat.</p>
+    <pre>uname -m</pre>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> <code>arm64</code> (Apple Silicon) oder <code>x86_64</code> (Intel) erscheint. Merk dir den Wert für Schritt 4.</p></li>
+  <li><h3>Installationsbefehl im Dashboard erzeugen</h3>
+    <p>Klick im Wazuh-Dashboard unter Endpoints auf «Deploy new agent». Wähl macOS und den Prozessor aus Schritt 3, trag die Server-Adresse ein und gib dem Mac einen Namen, zum Beispiel <code>Firma-Mac-01</code>. Eine Gruppe kannst du optional wählen.</p>
+    <p><b>Geklappt, wenn:</b> das Dashboard einen fertigen Befehl anzeigt.</p></li>
+  <li><h3>Befehl im Terminal ausführen</h3>
+    <p>Kopier den Befehl aus dem Dashboard 1:1 ins Terminal. Er sieht etwa so aus:</p>
+    <pre>curl -so wazuh-agent.pkg https://packages.wazuh.com/4.x/macos/wazuh-agent-4.14.11-1.arm64.pkg &amp;&amp; echo "WAZUH_MANAGER='&lt;MANAGER&gt;' &amp;&amp; WAZUH_AGENT_NAME='Firma-Mac-01' &amp;&amp; WAZUH_REGISTRATION_PASSWORD='&lt;PASSWORT&gt;'" &gt; /tmp/wazuh_envs &amp;&amp; sudo installer -pkg ./wazuh-agent.pkg -target /</pre>
+    <div class="warnung"><b>Achtung:</b> Der Befehl enthält das Anmelde-Passwort des Servers. Gibst du ihn per Chat oder E-Mail weiter, kann sich jeder mit diesem Passwort Geräte an deinem Server anmelden. Auf dem Mac liegt das Passwort danach in <code>/Library/Ossec/etc/authd.pass</code>, lesbar nur für root.</div>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> der Installer am Schluss «The install was successful» meldet. Die Datei <code>/tmp/wazuh_envs</code> löscht er selbst.</p></li>
+  <li><h3>Agent starten</h3>
+    <p>Starte den Agent als Systemdienst.</p>
+    <pre>sudo launchctl bootstrap system /Library/LaunchDaemons/com.wazuh.agent.plist</pre>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> der Befehl ohne Fehlermeldung zurückkommt. Ob der Agent wirklich verbunden ist, zeigt Schritt 7.</p></li>
+  <li><h3>Verbindung auf dem Mac prüfen</h3>
+    <p>Warte etwa 30 Sekunden und frag dann Status und Log ab.</p>
+    <pre>sudo grep ^status /Library/Ossec/var/run/wazuh-agentd.state
+sudo grep "Connected to the server" /Library/Ossec/logs/ossec.log | tail -n 1</pre>
+    <p style="margin-top:2mm"><b>Geklappt, wenn:</b> <code>status='connected'</code> erscheint und im Log «Connected to the server» steht.</p></li>
+  <li><h3>Im Dashboard prüfen</h3>
+    <p>Öffne im Wazuh-Dashboard die Liste unter Endpoints.</p>
+    <p><b>Geklappt, wenn:</b> dein Mac dort mit Name, Betriebssystem macOS, Version und Status «active» erscheint. Fertig.</p></li>
+</ol>
+<div class="hinweis"><b>Gut zu wissen:</b> Damit die Dateiüberwachung auch geschützte Ordner sieht, gibst du den Programmen in <code>/Library/Ossec/bin</code> in den Systemeinstellungen unter «Datenschutz &amp; Sicherheit» den Festplattenvollzugriff. Das ist optional.</div>
+
+<h2>Wenn es nicht klappt</h2>
+<table>
+  <tr><th style="width:27%">Problem</th><th style="width:36%">Ursache</th><th>Lösung</th></tr>
+  <tr><td>Agent bleibt «pending» oder «never connected»</td><td>Ports 1514/1515 sind gesperrt, das VPN ist nicht verbunden oder die Manager-Adresse ist falsch.</td><td>Schritt 1 wiederholen. Klappt er nicht, VPN verbinden oder Firewall und Adresse mit dem Administrator klären.</td></tr>
+  <tr><td>Anmeldung abgewiesen</td><td>Der Agent ist neuer als der Manager, oder der Agent-Name existiert schon.</td><td>Agent entfernen und dieselbe Version wie der Manager installieren, oder in Schritt 4 einen neuen Namen vergeben.</td></tr>
+  <tr><td>Agent «disconnected»</td><td>Der Mac schläft oder ist offline.</td><td>Nichts tun. Der Agent meldet sich selbst wieder, sobald er den Manager erreicht.</td></tr>
+</table>
+
+<h2>Agent entfernen</h2>
+<p>Diese Befehle entfernen den Agent vollständig vom Mac, zum Beispiel vor einem Wechsel auf einen anderen Server.</p>
+<div class="warnung"><b>Achtung:</b> Die Befehle löschen den Ordner <code>/Library/Ossec</code> mit der ganzen Konfiguration und dem Benutzer «wazuh» endgültig. Ein Zurück gibt es nicht. Prüf vorher, dass du wirklich diesen Mac meinst.</div>
+<pre>sudo launchctl bootout system /Library/LaunchDaemons/com.wazuh.agent.plist
+sudo /bin/rm -r /Library/Ossec
+sudo /bin/rm -f /Library/LaunchDaemons/com.wazuh.agent.plist
+sudo /bin/rm -rf /Library/StartupItems/WAZUH
+sudo /usr/bin/dscl . -delete "/Users/wazuh"
+sudo /usr/bin/dscl . -delete "/Groups/wazuh"
+sudo /usr/sbin/pkgutil --forget com.wazuh.pkg.wazuh-agent</pre>
+<p style="margin-top:2.5mm">Danach löschst du den Agent auch im Dashboard unter Endpoints.</p>
+
+<div class="kontakt"><img src="cloudmeister-logo.png" alt=""><div><h3>Fragen zur Anbindung?</h3><p>044 341 80 00 · hallo@cloudmeister.ch · cloudmeister.ch</p></div></div>
