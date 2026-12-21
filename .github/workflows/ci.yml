@@ -38,6 +38,8 @@ jobs:
           grep -E "error TS" /tmp/tsc.txt | head -30 | sed 's/^/::error::/'
           exit $ec
       - run: npm run check:contracts
+      # Python für die Betriebsskripte (pocket-client.py, NetBird-Abgleich) in tests/unit/tool-groups-deploy.test.ts
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 >/dev/null
       - run: npm test
 
   server-tests:
