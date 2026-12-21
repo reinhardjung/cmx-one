@@ -297,7 +297,7 @@ Das Volume `rustdesk_data` enthält den privaten Serverschlüssel; `deploy/cmx.s
 ## Terminal (Termix)
 
 `CMX_TERMIX=1` und `CMX_TERMIX_HOST=term.<domain>` (DNS auf den Server) in `deploy/.env`, dann `deploy/cmx.sh up` und
-einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.12.1 (auf Digest festgelegt) unter eigener Adresse und richtet
+einmalig `deploy/cmx.sh termix-setup`. Startet Termix 26.12.2 (auf Digest festgelegt) unter eigener Adresse und richtet
 ein: Pocket-ID-Client `cmx-termix` (nur Gruppe Administration, Secret in `secrets/termix_oidc_secret`), Notfall-
 Administrator `cmx-admin` (Passwort in `secrets/termix_admin`; Registrierung nur während der Ersteinrichtung kurz offen),
 Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix-plugin`, schreibgeschützt eingebunden).

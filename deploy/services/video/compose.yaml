@@ -2,8 +2,8 @@
 # CMX liest intern über den Port 5000 (ohne Anmeldung, nur im internen Netz). Kameras fügt man in der Oberfläche hinzu.
 services:
   frigate:
-    # Feste Version (13.12.2026): 0.18.3 (0.18.0–0.18.2 mit kritischer Lücke). Vor Updates die Release-Notes lesen.
-    image: ${CMX_FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.18.3}
+    # Feste Version (21.12.2026): 0.18.4 (0.18.0–0.18.2 mit kritischer Lücke). Vor Updates die Release-Notes lesen.
+    image: ${CMX_FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.18.4}
     restart: unless-stopped
     shm_size: 256mb
     environment:
