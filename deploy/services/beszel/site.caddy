@@ -1,4 +1,4 @@
-# Nach der Schranke (nur cmx_admin) meldet Caddy den Beszel-Administrator per vertrautem Kopf an.
+# Nach der Schranke (cmx_admin oder Tool-Gruppe, Regel 97) meldet Caddy den Beszel-Administrator per vertrautem Kopf an.
 # Eigenes CSS (Spalte „System“ breit, übrige Spalten kompakt) fügt Caddy in die HTML-Seite ein (Modul replace-response).
 {$CMX_BESZEL_HOST} {
 	# NetBird-Sperre: nur aus dem NetBird-Netz, ausser der Verbindung der Agenten (services/vpn/lock.sh)
@@ -16,7 +16,7 @@
 	}
 	handle {
 		forward_auth gate:4180 {
-			uri /oauth2/auth
+			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_servers
 			@unauth status 401
 			handle_response @unauth {
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302

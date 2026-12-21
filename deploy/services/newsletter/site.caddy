@@ -1,5 +1,5 @@
 # Listmonk (Newsletter) unter news.<Domain> ohne Schranke: Anmelde-, Abmelde- und Archivseiten sind öffentlich,
-# die Verwaltung (/admin) meldet über Pocket ID an (OIDC, nur cmx_admin).
+# die Verwaltung (/admin) meldet über Pocket ID an (OIDC, cmx_admin oder cmx_tool_newsletter).
 # Automatische Anmeldung (16.12.2026): auf /admin/login sendet ein Skript das Formular „Mit CMX One anmelden“ ab
 # (Listmonk startet OIDC nur per POST /auth/oidc). Passwort-Formular über ?local=1; keine Schleife (30 s Sperre).
 {$CMX_NEWSLETTER_HOST} {

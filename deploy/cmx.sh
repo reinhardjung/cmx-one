@@ -22,6 +22,8 @@
 #                     speichern; Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen
 #   admin-sync        (CMX_POCKETID=1) nur Pocket-ID-Administratoren → Admin-Gruppe (nächtlich per systemd-Timer;
 #                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
+#   tool-groups       (CMX_POCKETID=1) Gruppe je Tool (Regel 97, tool-groups.txt) in Pocket ID anlegen und bei den Clients
+#                     erlauben, Mitgliederlisten für NetBird (läuft bei up/update, wenn sich etwas geändert hat)
 #   hosting-agents    Anmeldung der Beszel- und PatchMon-Agenten für Hosting-Server bereitstellen (läuft bei up/update)
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
@@ -178,6 +180,32 @@ newsletter_no_pkce() {
   [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
   if [[ $rc == 0 ]]; then (umask 077; : > secrets/newsletter_pkce_off); echo "Newsletter: Anmeldung über Pocket ID ohne PKCE angeglichen."
   else echo "WARNUNG: Pocket-ID-Client cmx-newsletter nicht angeglichen (sudo services/setup.sh)." >&2; fi
+}
+# Gruppe je Tool (Reiny 21.12.2026, Regel 97): je Tool eine Pocket-ID-Gruppe (tool-groups.txt). Fehlende Gruppen anlegen,
+# jede bei ihrem Client (cmx-apps = Schranke, cmx-patchmon, cmx-newsletter, cmx-termix) und bei cmx-netbird erlauben,
+# Mitglieder-E-Mails als bestätigt markieren und die Listen für NetBird schreiben (secrets/netbird_users.json:
+# Administratoren voll, Tool-Gruppen nur zum CMX-Server). Bei up/update nur, wenn sich Liste oder Clients geändert haben
+# (Merker secrets/tool_groups_done); „force“ immer (services/setup.sh, termix-setup, ./cmx.sh tool-groups).
+tool_groups() {
+  [[ "${CMX_POCKETID:-0}" == "1" && -f tool-groups.txt ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  local pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code rc=1 sig f
+  sig="$(sha256sum tool-groups.txt pocket-client.py | cut -c1-16 | tr '\n' ' ')"
+  for f in gate_client_secret patchmon_oidc_secret newsletter_oidc_secret termix_oidc_secret netbird_oidc_secret; do
+    [[ -s "secrets/$f" ]] && sig+=" $f"
+  done
+  [[ "${1:-}" != force && "$(cat secrets/tool_groups_done 2>/dev/null)" == "$sig" ]] && return 0
+  key="$(openssl rand -hex 32)"
+  if CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null 2>&1; then
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "${CMX_PUBLIC_ORIGIN:-https://invalid}" \
+      --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --tool-groups tool-groups.txt --verify-admin-emails \
+      --member-lists secrets/netbird_users.json && rc=0
+  fi
+  CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+  code="$(pid_key_code "$pid_url" "$key")"
+  [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+  if [[ $rc == 0 ]]; then (umask 077; printf '%s' "$sig" > secrets/tool_groups_done); echo "Tool-Gruppen in Pocket ID abgeglichen."
+  else echo "WARNUNG: Tool-Gruppen nicht abgeglichen (sudo ./cmx.sh tool-groups)." >&2; return 1; fi
 }
 # Termix lädt das CMX-Plugin (deploy/termix-plugin, schreibgeschützt eingebunden) als „mitgeliefert“ und behält die beim
 # Einrichten übernommene Version. Bringt ein CMX-Update eine neue Plugin-Version, hier übernehmen: Termix neu starten,
@@ -505,6 +533,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
@@ -668,6 +697,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
@@ -957,6 +987,16 @@ for n,s in json.load(sys.stdin)["services"].items():
     CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null
     printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
       --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --admins-only --verify-admin-emails
+    # Tool-Gruppen (Regel 97): E-Mail der Mitglieder bestätigen, Listen für NetBird (Administrator oder nur CMX-Server) erneuern
+    if [[ -f tool-groups.txt ]]; then
+      printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "$CMX_PUBLIC_ORIGIN" \
+        --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --verify-admin-emails --member-lists secrets/netbird_users.json
+    fi
+    ;;
+  tool-groups)
+    load_env
+    [[ "${CMX_POCKETID:-0}" == "1" ]] || { echo "Nur mit Pocket ID im Stack (CMX_POCKETID=1)." >&2; exit 1; }
+    tool_groups force
     ;;
   termix-setup)
     load_env
@@ -1070,7 +1110,8 @@ PY
     # eingerichtete Plugin-Version merken (termix_plugin_sync übernimmt erst eine neuere)
     python3 -c 'import json; print(json.load(open("termix-plugin/manifest.json"))["version"])' > secrets/termix_plugin_version
     if compose ps --status running --services 2>/dev/null | grep -qx app; then compose up -d --force-recreate --no-deps app >/dev/null; echo "App mit Termix-Anbindung neu gestartet."; fi
-    echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
+    tool_groups || true   # neuer Client cmx-termix: Tool-Gruppe Terminal erlauben (Regel 97)
+    echo "Termix: $origin – Anmeldung mit Pocket ID (Gruppe ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}, dazu Tool-Gruppe cmx_tool_terminal); Notfall-Administrator cmx-admin, Passwort in deploy/secrets/termix_admin."
     ;;
   vpn-sperre)
     # NetBird-Sperre: Benutzer/Schlüssel pflegen, dann Sperre prüfen; mit auto|an|aus vorher umstellen (Notschalter)

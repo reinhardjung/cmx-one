@@ -242,8 +242,12 @@ set_env CMX_ADMIN_EMAIL "$ADMIN_EMAIL"
 # dann ab. Die Administratoren (Gruppe cmx_admin) legt der Betreiber selbst an – ihre Adressen gelten als bestätigt.
 printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" \
   --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --admins-only --verify-admin-emails || echo "✗ Pocket ID: E-Mail der Administratoren nicht bestätigt"
+# Gruppe je Tool (Regel 97): Gruppen anlegen, bei den Clients oben und bei NetBird erlauben, Listen für NetBird schreiben
+# (Termix kommt später dazu: termix-setup gleicht die Tool-Gruppen danach selbst ab)
+printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" \
+  --tool-groups tool-groups.txt --verify-admin-emails --member-lists secrets/netbird_users.json || echo "✗ Pocket ID: Tool-Gruppen nicht angelegt (./cmx.sh tool-groups)"
 close_api; trap - EXIT
-ok "Pocket ID: Client cmx-apps, Administrator-E-Mail übernommen"
+ok "Pocket ID: Client cmx-apps, Tool-Gruppen, Administrator-E-Mail übernommen"
 
 # ------------------------------------------------------------------ Secrets der Dienste (einmalig)
 [[ -s secrets/gate_cookie_secret ]] || rnd 16 > secrets/gate_cookie_secret

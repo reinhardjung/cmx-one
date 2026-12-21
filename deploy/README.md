@@ -60,7 +60,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 
 | Dienst | Adresse | Anmeldung | eigener Server |
 |---|---|---|---|
-| Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` (E-Mail darf unverifiziert sein, Zugang regelt die Gruppe) | – |
+| Schranke (oauth2-proxy) | – | Pocket ID, Gruppe `cmx_admin` oder die Tool-Gruppe der Site (Regel 97, E-Mail darf unverifiziert sein, Zugang regelt die Gruppe) | – |
 | Uptime Kuma | `uptime.` | Schranke (eigene Kuma-Anmeldung abgeschaltet) | Monitore aller Dienste in der Gruppe `<Basisdomain>` |
 | Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf; Spalte „System“ breit (CSS über Caddy) | Agent (Socket), Name `<Basisdomain> · ONE` |
 | PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin), `/login` leitet sofort weiter (`/login?local=1` = Formular) | Agent per Auto-Enrollment, Host-Gruppe `<Basisdomain>` |
@@ -86,6 +86,20 @@ FleetDM und MiroTalk eingefügt werden.
 Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
 Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,
 Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niemand.
+
+**Gruppe je Tool (Regel 97):** Für jedes Tool der Fusszeile gibt es in Pocket ID eine Gruppe `cmx_tool_<tool>`
+(Liste mit Anzeigenamen in `deploy/tool-groups.txt`). Administratoren (`cmx_admin`) sehen und öffnen alle Tools wie bisher.
+Wer nicht Administrator ist, sieht ein Tool in der Fusszeile und kommt hinein, wenn er in Pocket ID unter
+Benutzergruppen der Gruppe des Tools zugeordnet ist (zusätzlich zu einer CMX-Gruppe wie `cmx_member`); wirksam ab der
+nächsten Anmeldung. Am Server geprüft: Schranke (oauth2-proxy, `allowed_groups` je Site, sonst 403), die eigenen
+Pocket-ID-Clients von PatchMon, Listmonk und Termix (erlaubte Gruppen) und NetBird (Tool-Gruppen erreichen im VPN nur
+die Weboberflächen des CMX-Servers, Richtlinie „CMX: Tools“, Gruppe `CMX-Tools`; Administratoren alles). MiroTalk hat
+keine Anmeldung, dort steuert die Gruppe nur die Fusszeile. Angelegt und erlaubt werden die Gruppen bei
+`services/setup.sh`, `termix-setup` und bei `up`/Update (nur wenn sich etwas geändert hat; von Hand:
+`sudo ./cmx.sh tool-groups`). Wer in NetBird Administrator ist, kommt aus `secrets/netbird_users.json` (E-Mail-Listen,
+erneuert bei Update, `tool-groups` und nächtlich mit `admin-sync`). Hinweis: Beszel, FleetDM, Stalwart, Uptime Kuma, Listmonk,
+Wazuh und Frigate kennen nur das Verwaltungskonto – wer die Tool-Gruppe hat, arbeitet dort mit vollen Rechten;
+PatchMon gibt Nicht-Administratoren die Rolle „readonly“, Termix ein normales Konto.
 
 ## Erstinstallation (manuell, aus dem Quellcode)
 

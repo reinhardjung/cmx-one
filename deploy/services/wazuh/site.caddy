@@ -1,4 +1,4 @@
-# Wazuh-Dashboard hinter der Schranke (nur cmx_admin). Das Dashboard spricht intern TLS mit eigener CA.
+# Wazuh-Dashboard hinter der Schranke (cmx_admin oder Tool-Gruppe, Regel 97). Das Dashboard spricht intern TLS mit eigener CA.
 {$CMX_WAZUH_HOST} {
 	# NetBird-Sperre: nur aus dem NetBird-Netz (services/vpn/lock.sh)
 	import /etc/caddy/vpn/sperre*.caddy /.cmx-keine-ausnahme
@@ -10,7 +10,7 @@
 	}
 	handle {
 		forward_auth gate:4180 {
-			uri /oauth2/auth
+			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_security
 			@unauth status 401
 			handle_response @unauth {
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302

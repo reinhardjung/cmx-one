@@ -4243,6 +4243,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
         const st = db.controls.servicesDown ? 'unavailable' : 'simulated';
+        // Regel 97: ohne Server gibt es keine Tool-Gruppen – Nicht-Administratoren sehen keine Tools
+        if (user().role !== 'admin') return [];
         return INTEGRATION_SERVICES.map((i) => ({ ...i, url: null, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle (Vorschau ohne Server)' }));
       },
     },

@@ -13,6 +13,12 @@ deploy/secrets/oidc_client_secret (0600). Ein vorhandenes, in Pocket ID noch akt
   email_verified=false, und manche Dienste lehnen die Anmeldung dann ab (sso_error=email_unverified).
 Weitere Clients (z. B. Termix): --callback, --logout-callback, --no-backchannel und --secret-file.
 --branding: Standardlogo und Anmeldebild (assets/branding) hochladen.
+--tool-groups <datei>: Gruppe je Tool (Regel 97, deploy/tool-groups.txt): fehlende Gruppen anlegen und jede Tool-Gruppe bei
+  ihrem Client (sofern in Pocket ID vorhanden) und bei cmx-netbird zusätzlich erlauben, ohne Client sonst zu ändern.
+  Tool-Gruppen bleiben bei jedem späteren Abgleich eines Clients erhalten (nie entfernt).
+  Mit --verify-admin-emails auch die E-Mail der Mitglieder der Tool-Gruppen als bestätigt markieren.
+--member-lists <datei>: E-Mail-Adressen der Admin-Gruppe (erste aus --groups) und der Tool-Gruppen als JSON
+  {"admins": […], "tools": […]} für NetBird (services/vpn/netbird.py: Administrator oder nur CMX-Server).
 Pocket ID 3 (20.12.2026): Verwaltungs-Schnittstelle unter /api/admin/… (users, user-groups, clients statt oidc/clients,
 application-assets statt application-images). Die Version wird beim ersten Aufruf erkannt; die Pfade im Skript bleiben v2.
 """
@@ -27,6 +33,7 @@ from urllib.request import Request, urlopen
 
 SECRET = Path(__file__).resolve().parent / 'secrets' / 'oidc_client_secret'
 FRIENDLY = {'admin': 'CMX Administration', 'member': 'CMX Mitarbeit', 'readonly': 'CMX Nur lesen'}
+TOOL_PREFIX = 'cmx_tool_'
 
 
 # v2-Pfad → v3-Pfad (Pocket ID 3 hat die Verwaltung unter /api/admin; Anmelde-Endpunkte unverändert)
@@ -123,6 +130,8 @@ def main():
     ap.add_argument('--no-pkce', action='store_true', help='PKCE nicht verlangen (vertraulicher Client, dessen Anmeldung kein PKCE sendet, z. B. Forgejo)')
     ap.add_argument('--friendly', default='', help='Anzeigenamen neuer Gruppen „name=Text;name=Text“ (sonst nach Position Admin/Mitarbeit/Nur lesen)')
     ap.add_argument('--delete', action='store_true', help='Client --client-id löschen, falls vorhanden (z. B. entfernter Dienst), sonst nichts')
+    ap.add_argument('--tool-groups', default='', help='Datei Gruppe|Anzeigename|Client (deploy/tool-groups.txt): Gruppen je Tool anlegen und erlauben')
+    ap.add_argument('--member-lists', default='', help='Datei für die E-Mail-Listen der Admin- und Tool-Gruppen (JSON, 0600)')
     ap.add_argument('--secret-file', default='', help='Datei für das Client-Secret (Standard: deploy/secrets/oidc_client_secret)')
     a = ap.parse_args()
     global SECRET
@@ -142,6 +151,21 @@ def main():
             print(f'Client {cid} gelöscht.')
         else:
             print(f'Client {cid} nicht vorhanden.')
+        return
+
+    if a.tool_groups or a.member_lists:
+        if a.tool_groups:
+            tool_groups(api, read_tool_groups(a.tool_groups))
+        if a.verify_admin_emails:
+            # wie bei der Admin-Gruppe: Mitglieder legt die Administration selbst an, ihre Adressen gelten als bestätigt
+            for g in api.all('/user-groups'):
+                if g['name'].startswith(TOOL_PREFIX):
+                    verify_emails(api, g['name'], g['id'], warn=False)
+        if a.member_lists:
+            admin = next((g.strip() for g in a.groups.split(',') if g.strip()), '')
+            if not admin:
+                raise SystemExit('--member-lists braucht --groups (erste Gruppe = Admin).')
+            member_lists(api, admin, a.member_lists)
         return
 
     # Gruppen
@@ -190,8 +214,11 @@ def main():
         save_secret(created['createdSecret']['secret'])
         print(f'Client {cid} angelegt, Secret in {SECRET} gespeichert.')
     if wanted:
-        api('PUT', f'/oidc/clients/{cid}/allowed-user-groups', {'userGroupIds': sorted(groups[g] for g in wanted)})
-        print('Anmeldung erlaubt für: ' + ', '.join(wanted))
+        # Tool-Gruppen (Regel 97), die tool_groups() dem Client erlaubt hat, bleiben erhalten
+        keep = {g['name']: g['id'] for g in allowed_groups(api, cid) if g.get('name', '').startswith(TOOL_PREFIX)}
+        ids = {groups[g] for g in wanted} | set(keep.values())
+        api('PUT', f'/oidc/clients/{cid}/allowed-user-groups', {'userGroupIds': sorted(ids)})
+        print('Anmeldung erlaubt für: ' + ', '.join(wanted + sorted(set(keep) - set(wanted))))
 
     # Erster Administrator
     if a.bootstrap_admins and wanted:
@@ -217,6 +244,76 @@ def main():
         upload_branding(api, a.branding)
 
 
+def allowed_groups(api, cid):
+    """Gruppen, die sich beim Client anmelden dürfen ([{id, name, …}], leer wenn nicht eingeschränkt)"""
+    return (api('GET', '/oidc/clients/' + cid) or {}).get('allowedUserGroups') or []
+
+
+def read_tool_groups(file):
+    """deploy/tool-groups.txt: Gruppe|Anzeigename|Client je Zeile, # = Kommentar"""
+    rows = []
+    for line in Path(file).read_text(encoding='utf-8').splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        parts = [x.strip() for x in line.split('|')]
+        if len(parts) != 3 or not parts[0].startswith(TOOL_PREFIX) or not parts[1]:
+            raise SystemExit(f'{file}: ungültige Zeile {line!r}')
+        rows.append(tuple(parts))
+    return rows
+
+
+def tool_groups(api, rows):
+    """Gruppe je Tool (Regel 97): fehlende Gruppen anlegen (vorhandene bleiben, wie sie sind) und jede Gruppe bei ihrem
+    Client und bei cmx-netbird (VPN, nur zum CMX-Server) erlauben. Clients, die es noch nicht gibt, werden übersprungen; ein
+    Client ohne Einschränkung (alle dürfen) bleibt so."""
+    groups = {g['name']: g['id'] for g in api.all('/user-groups')}
+    made = []
+    for name, friendly, _ in rows:
+        if name not in groups:
+            groups[name] = api('POST', '/user-groups', {'name': name, 'friendlyName': friendly})['id']
+            made.append(name)
+    print(f'Tool-Gruppen: {len(rows)} vorhanden' + (f', neu angelegt: {", ".join(made)}' if made else ''))
+    want = {}
+    for name, _, client in rows:
+        if client != '-':
+            want.setdefault(client, set()).add(name)
+        want.setdefault('cmx-netbird', set()).add(name)
+    clients = {c['id'] for c in api.all('/oidc/clients')}
+    for cid, names in sorted(want.items()):
+        if cid not in clients:
+            continue
+        have = allowed_groups(api, cid)
+        if not have:
+            print(f'{cid}: nicht auf Gruppen eingeschränkt, unverändert')
+            continue
+        ids = {g['id'] for g in have}
+        add = {groups[n] for n in names} - ids
+        if add:
+            api('PUT', f'/oidc/clients/{cid}/allowed-user-groups', {'userGroupIds': sorted(ids | add)})
+            print(f'{cid}: Tool-Gruppen erlaubt ({len(add)} neu)')
+        else:
+            print(f'{cid}: Tool-Gruppen schon erlaubt')
+
+
+def member_lists(api, admin, file):
+    """E-Mail-Adressen der Admin-Gruppe und aller Tool-Gruppen (klein geschrieben) als JSON, nur für root lesbar"""
+    out = {'admins': set(), 'tools': set()}
+    for g in api.all('/user-groups'):
+        kind = 'admins' if g['name'] == admin else 'tools' if g['name'].startswith(TOOL_PREFIX) else None
+        if not kind:
+            continue
+        for m in api('GET', '/user-groups/' + g['id']).get('users') or []:
+            email = (m.get('email') or '').strip().lower()
+            if email:
+                out[kind].add(email)
+    path = Path(file)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        json.dump({k: sorted(v) for k, v in out.items()}, f)
+    print(f'Mitgliederlisten: {len(out["admins"])} Administrator(en), {len(out["tools"])} in Tool-Gruppen')
+
+
 def sync_admins(api, name, gid):
     """Pocket-ID-Administratoren in die Admin-Gruppe aufnehmen. Fügt nur hinzu, entfernt nie."""
     members = {u['id'] for u in (api('GET', '/user-groups/' + gid).get('users') or [])}
@@ -233,7 +330,7 @@ def sync_admins(api, name, gid):
     warn_empty(name, total)
 
 
-def verify_emails(api, name, gid):
+def verify_emails(api, name, gid, warn=True):
     """E-Mail der Mitglieder der Admin-Gruppe als bestätigt markieren (nur wer eine E-Mail hat; ändert sonst nichts)."""
     done = 0
     members = api('GET', '/user-groups/' + gid).get('users') or []
@@ -248,8 +345,10 @@ def verify_emails(api, name, gid):
         body['emailVerified'] = True
         api('PUT', '/users/' + u['id'], body)
         done += 1
-    print(f'{name}: {len(members)} Mitglied(er), davon {done} E-Mail neu als bestätigt markiert.')
-    warn_empty(name, len(members))
+    if warn or done:
+        print(f'{name}: {len(members)} Mitglied(er), davon {done} E-Mail neu als bestätigt markiert.')
+    if warn:
+        warn_empty(name, len(members))
 
 
 def warn_empty(name, total):

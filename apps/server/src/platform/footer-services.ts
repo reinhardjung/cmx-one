@@ -3,7 +3,7 @@
  * Nur Dienste mit CMX_*_HOST erscheinen; geprüft wird die öffentliche Adresse (ohne Weiterleitungen zu folgen,
  * eine Anmeldeweiterleitung der Schranke gilt als erreichbar). Ergebnisse 60 s zwischengespeichert.
  */
-import { INTEGRATION_SERVICES, type ExternalServiceStatus } from '@cmx/contracts';
+import { INTEGRATION_SERVICES, TOOL_GROUPS, type ExternalServiceStatus } from '@cmx/contracts';
 import type { IntegrationServiceKey } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
 import { latestVersion } from './service-versions';
@@ -82,4 +82,19 @@ export async function footerServiceList(config: Pick<ServerConfig, 'serviceLinks
       return { ...hit, version, latestVersion: version ? await latestVersion(s.key) : null, configured: configuredOf(s.key, config) };
     }),
   );
+}
+
+/**
+ * Gruppe je Tool (21.12.2026, Reiny, Regel 97): Administratoren sehen alle Tools. Wer nicht Administrator ist, sieht nur die
+ * Tools seiner Tool-Gruppen aus Pocket ID (bei der letzten Anmeldung gemerkt), und nur installierte. Webmail gehört zum
+ * Mail-Symbol und kommt mit, wenn „mail“ erlaubt ist.
+ */
+export function visibleFor(items: ExternalServiceStatus[], role: string, groups: readonly string[]): ExternalServiceStatus[] {
+  if (role === 'admin') return items;
+  const mine = new Set(groups);
+  const allowed = (key: string) => {
+    const g = TOOL_GROUPS[(key === 'webmail' ? 'mail' : key) as keyof typeof TOOL_GROUPS];
+    return !!g && mine.has(g);
+  };
+  return items.filter((s) => s.state !== 'not_installed' && allowed(s.key));
 }
