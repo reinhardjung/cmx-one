@@ -54,11 +54,7 @@ secret_modes() {
   local f
   while IFS= read -r f; do
     if [[ -n "$f" && -f "$f" && ! -L "$f" ]]; then chmod 644 "$f"; fi
-  done < <(python3 -c 'import json
-for s in json.load(open("update-catalog.json"))["services"]:
-    for p in s.get("prestart") or []:
-        for f in p.get("readable") or []:
-            print(f)' 2>/dev/null || true)
+  done < <(grep -o '"readable": *\[[^]]*\]' update-catalog.json 2>/dev/null | grep -o 'secrets/[A-Za-z0-9._-]*' || true)
 }
 
 # System → Updates (17.12.2026): Ordner update/ gehört root und ist für die App nur lesbar (Zustand, Protokoll);
