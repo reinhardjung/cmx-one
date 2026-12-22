@@ -464,6 +464,19 @@ set_env() {
   else printf '%s=%s\n' "$1" "$2" >> .env; fi
 }
 
+# Abbild laden, bei Verbindungsabbrüchen bis zu 5 Versuche (22.12.2026: Update auf blumio nach einem „connection reset“
+# abgebrochen). Schon geladene Teile bleiben. Gibt es die Version nicht, sofort Schluss.
+pull_image() {
+  local img="$1" i err=''
+  for i in 1 2 3 4 5; do
+    err="$(docker pull --quiet "$img" 2>&1 >/dev/null)" && return 0
+    case "$err" in *"manifest unknown"*|*"not found"*|*denied*|*unauthorized*) break ;; esac
+    ((i < 5)) && { echo "    Verbindung unterbrochen, neuer Versuch in $((i * ${CMX_PULL_PAUSE:-5})) s …"; sleep $((i * ${CMX_PULL_PAUSE:-5})); }
+  done
+  echo "$err" >&2
+  return 1
+}
+
 # Betriebsdateien (deploy/) auf den Stand von Version $1 bringen: mit git per Tag, sonst Archiv von GitHub.
 # deploy/.env, deploy/secrets und deploy/backups sind nicht im Repository und bleiben unberührt.
 fetch_deploy() {
@@ -679,7 +692,7 @@ case "${1:-}" in
     imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
     echo "1/4 Abbilder von Version $new laden …"
     # Lokal gebaute Abbilder (deploy/cmx.sh build, ohne Pipeline) werden direkt verwendet
-    for i in "${imgs[@]}"; do docker image inspect "${CMX_REGISTRY}$i:$new" >/dev/null 2>&1 || docker pull --quiet "${CMX_REGISTRY}$i:$new" >/dev/null || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
+    for i in "${imgs[@]}"; do docker image inspect "${CMX_REGISTRY}$i:$new" >/dev/null 2>&1 || pull_image "${CMX_REGISTRY}$i:$new" || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
     # 2. Sicherung des laufenden Stands (inkl. Export der Zusatzdienste, dauert einige Minuten)
     echo "2/4 Sicherung von Version $old (einige Minuten) …"
     bak="$(bash "$PWD/cmx.sh" backup | sed -n 's/^Sicherung: \(.*\) (.*)$/\1/p')"
