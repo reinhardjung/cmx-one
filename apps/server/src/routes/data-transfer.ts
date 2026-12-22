@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
+import { advanceSequences } from '../db/sequences';
 import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Router } from '../http/http';
@@ -18,6 +19,8 @@ import { objectPath } from './files';
  * Tresore, Systemeinstellungen, Sicherungs-, Plattform- und Alarm-Konfiguration, Protokoll, Adressverzeichnisse.
  * Verschlüsselte Felder sind an den Schlüssel dieser Installation gebunden (CMX_INSTANCE_KEY) – die ZIP-Datei lässt
  * sich deshalb auf derselben Installation wieder einspielen, auch nach einem Update.
+ * Vorgaben der Installation (SETTINGS, z. B. Nachschlagewerte) sind in der ZIP-Datei, bleiben beim Löschen aber stehen:
+ * Ohne sie liesse sich nichts mehr anlegen. Beim Ersetzen gilt der Stand der ZIP-Datei; was sie nicht kennt, bleibt.
  */
 const KEEP = new Set([
   'schema_migration',
@@ -68,6 +71,20 @@ const KEEP = new Set([
 ]);
 /** werden beim Ersetzen geleert, aber nicht gesichert (Laufzeitdaten) */
 const RUNTIME = new Set(['dav_lock']);
+/**
+ * Vorgaben: Tabelle → Bedingung, welche bestehenden Zeilen nach dem Leeren stehen bleiben (k = gemerkte Zeile;
+ * die Zeilen der ZIP-Datei sind dann schon eingespielt). Reihenfolge: Eltern zuerst.
+ */
+const SETTINGS: [table: string, keepIf: string][] = [
+  // nur Arten, zu denen die ZIP-Datei nichts enthält (z. B. nach dem Export mit einem Update dazugekommen)
+  ['lookup_value', 'NOT EXISTS (SELECT 1 FROM lookup_value z WHERE z.type = k.type)'],
+  ['ticket_sla_time', 'NOT EXISTS (SELECT 1 FROM ticket_sla_time)'],
+  ['sla_calendar', 'true'],
+  ['shop_settings', 'true'],
+  ['receipt_print_type', 'true'],
+  // Firmenadressbuch: Vorgabe jedes neuen Kontakts (contact.address_book_id)
+  ['address_book', 'k.is_default AND NOT EXISTS (SELECT 1 FROM address_book z WHERE z.is_default)'],
+];
 export const DATA_FORMAT = 'cmx-one-data';
 const MAX_ZIP = 3.5 * 1024 ** 3;
 
@@ -105,16 +122,107 @@ const admin = (actor: Actor) => {
   if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur Administratoren dürfen alle Daten sichern, löschen oder einspielen.');
 };
 
-/** Alle Datentabellen leeren (in einem Schritt, damit Fremdschlüssel unter ihnen keine Rolle spielen) */
-async function clearAll(q: Queryable): Promise<number> {
-  const tables = [...(await dataTables(q)), ...RUNTIME];
-  const existing = (await q.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])`, [tables])).rows.map((r) => r.table_name as string);
-  let rows = 0;
-  for (const t of existing) rows += Number((await q.query(`SELECT count(*)::bigint AS n FROM ${qi(t)}`)).rows[0].n);
-  // Bezüge geschützter Tabellen (z. B. eigene Kontaktzuordnung) lösen, dann alles in einem TRUNCATE
-  await q.query(`TRUNCATE ${existing.map(qi).join(', ')}`);
-  return rows;
+interface Ref {
+  child: string;
+  col: string;
+  parent: string;
+  pcol: string;
+  rule: string;
 }
+
+/** Einspaltige Fremdschlüssel (rule = ON DELETE: c = löschen, n = leeren, sonst verbieten) */
+async function references(q: Queryable): Promise<Ref[]> {
+  return (
+    await q.query(
+      `SELECT ct.relname AS child, a.attname AS col, pt.relname AS parent, b.attname AS pcol, c.confdeltype::text AS rule
+         FROM pg_constraint c JOIN pg_class ct ON ct.oid = c.conrelid JOIN pg_class pt ON pt.oid = c.confrelid
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+         JOIN pg_attribute b ON b.attrelid = c.confrelid AND b.attnum = c.confkey[1]
+        WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace AND cardinality(c.conkey) = 1`,
+    )
+  ).rows as Ref[];
+}
+
+/** Gemerkte Zeilen (Zwischentabelle keep_<tabelle>) zurückschreiben, soweit ihre Bezüge noch bestehen */
+async function restore(q: Queryable, t: string, refs: Ref[], where = 'true'): Promise<number> {
+  const own = refs.filter((r) => r.child === t && r.parent !== t);
+  const exists = (r: Ref) => `EXISTS (SELECT 1 FROM ${qi(r.parent)} p WHERE p.${qi(r.pcol)} = k.${qi(r.col)})`;
+  const { cols, identity } = await insertable(q, t);
+  const values = cols.map((c) => {
+    const r = own.find((x) => x.col === c && x.rule === 'n');
+    return r ? `CASE WHEN ${exists(r)} THEN k.${qi(c)} END` : `k.${qi(c)}`;
+  });
+  const valid = own.filter((r) => r.rule !== 'n').map((r) => `(k.${qi(r.col)} IS NULL OR ${exists(r)})`);
+  const res = await q.query(
+    `INSERT INTO ${qi(t)} (${cols.map(qi).join(', ')}) ${identity ? 'OVERRIDING SYSTEM VALUE ' : ''}SELECT ${values.join(', ')} FROM ${qi(`keep_${t}`)} k
+      WHERE ${[`(${where})`, ...valid].join(' AND ')} ON CONFLICT DO NOTHING`,
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
+ * Alle Datentabellen leeren (in einem TRUNCATE, damit Fremdschlüssel unter ihnen keine Rolle spielen). PostgreSQL
+ * verweigert das, sobald eine nicht genannte Tabelle auf eine der geleerten zeigt – auch wenn sie leer ist (z. B.
+ * notification.ref_ticket_id → ticket). Solche geschützten Tabellen und die Vorgaben (SETTINGS) werden deshalb gemerkt,
+ * mitgeleert und mit finish() zurückgeschrieben. finish() liefert die Anzahl stehen gebliebener Vorgaben.
+ */
+async function clearAll(q: Queryable): Promise<{ rows: number; finish: () => Promise<number> }> {
+  const existing = new Set((await q.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`)).rows.map((r) => r.table_name as string));
+  const clear = [...(await dataTables(q)), ...[...RUNTIME].filter((t) => existing.has(t))];
+  let rows = 0;
+  for (const t of clear) rows += Number((await q.query(`SELECT count(*)::bigint AS n FROM ${qi(t)}`)).rows[0].n);
+  const refs = await references(q);
+  const kept: string[] = [];
+  for (let more = true; more; ) {
+    more = false;
+    for (const r of refs)
+      if (!clear.includes(r.child) && clear.includes(r.parent)) {
+        clear.push(r.child);
+        kept.push(r.child);
+        more = true;
+      }
+  }
+  const settings = SETTINGS.filter(([t]) => existing.has(t));
+  for (const t of [...settings.map(([x]) => x), ...kept]) await q.query(`CREATE TEMP TABLE ${qi(`keep_${t}`)} ON COMMIT DROP AS SELECT * FROM ${qi(t)}`);
+  await q.query(`TRUNCATE ${clear.map(qi).join(', ')}`);
+  return {
+    rows,
+    finish: async () => {
+      let n = 0;
+      for (const [t, where] of settings) n += await restore(q, t, refs, where);
+      for (const t of kept) await restore(q, t, refs);
+      return n;
+    },
+  };
+}
+
+/**
+ * „Ergänzen“: Bedingung für neue Zeilen (r) und Umgang mit schon vorhandenen. ON CONFLICT kann aufgeschobene
+ * Eindeutigkeitsregeln nicht (receipt_position) – dort und bei Tabellen ohne Schlüssel über einen Vergleich.
+ */
+async function mergeRules(q: Queryable): Promise<(t: string) => { where: string; conflict: string }> {
+  const rows = (
+    await q.query(
+      `SELECT c.relname AS t, bool_or(k.contype IN ('p', 'u') AND k.condeferrable) AS deferrable,
+              (SELECT array_agg(a.attname::text) FROM pg_constraint p JOIN pg_attribute a ON a.attrelid = p.conrelid AND a.attnum = ANY(p.conkey) WHERE p.conrelid = c.oid AND p.contype = 'p') AS pk
+         FROM pg_class c LEFT JOIN pg_constraint k ON k.conrelid = c.oid WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace GROUP BY c.oid, c.relname`,
+    )
+  ).rows as { t: string; deferrable: boolean | null; pk: string[] | null }[];
+  const info = new Map(rows.map((r) => [r.t, r]));
+  // Belege mit Positionen gelten als vorhanden: Eine seither entfernte Position darf nicht wieder auftauchen
+  await q.query('CREATE TEMP TABLE imp_receipt ON COMMIT DROP AS SELECT DISTINCT receipt_id FROM receipt_position');
+  return (t) => {
+    const { deferrable, pk } = info.get(t)!;
+    const where: string[] = [];
+    if (!pk) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE x::text = r::text)`);
+    else if (deferrable) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE ${pk.map((c) => `x.${qi(c)} = r.${qi(c)}`).join(' AND ')})`);
+    if (t === 'receipt_position') where.push('NOT EXISTS (SELECT 1 FROM imp_receipt i WHERE i.receipt_id = r.receipt_id)');
+    return { where: where.length ? ` WHERE ${where.join(' AND ')}` : '', conflict: deferrable ? '' : ' ON CONFLICT DO NOTHING' };
+  };
+}
+
+/** Grosse Tabellen dürfen länger brauchen als die sonst üblichen 15 Sekunden je Abfrage (statement_timeout im Pool) */
+const allowLong = (tx: Queryable) => tx.query("SET LOCAL statement_timeout = '30min'");
 
 export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/system/data/summary', async (req) => {
@@ -129,21 +237,27 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
   r.get('/api/v1/system/data/export', async (req) => {
     const actor = actorOf(req);
     admin(actor);
-    const tables = await dataTables(db);
     const entries: ZipEntry[] = [];
     const enc = new TextEncoder();
     const counts: Record<string, number> = {};
     let total = 0;
-    for (const t of tables) {
-      const res = await db.query(`SELECT coalesce(json_agg(x), '[]'::json)::text AS j, count(*)::int AS n FROM ${qi(t)} x`);
-      counts[t] = res.rows[0].n as number;
-      const data = enc.encode(res.rows[0].j as string);
-      total += data.length;
-      entries.push({ name: `data/${t}.json`, data });
-    }
     const keys = new Set<string>();
-    for (const t of ['file', 'file_revision'])
-      if (tables.includes(t)) for (const row of (await db.query(`SELECT storage_key FROM ${qi(t)} WHERE storage_key IS NOT NULL`)).rows) keys.add(row.storage_key as string);
+    // Ein einziger Stand für alle Tabellen: Was während des Exports dazukommt, darf keine Bezüge ins Leere hinterlassen
+    await withTx(db, async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await allowLong(tx);
+      const tables = await dataTables(tx);
+      for (const t of tables) {
+        const res = await tx.query(`SELECT coalesce(json_agg(x), '[]'::json)::text AS j, count(*)::int AS n FROM ${qi(t)} x`);
+        counts[t] = res.rows[0].n as number;
+        const data = enc.encode(res.rows[0].j as string);
+        total += data.length;
+        entries.push({ name: `data/${t}.json`, data });
+      }
+      for (const t of ['file', 'file_revision'])
+        if (tables.includes(t))
+          for (const row of (await tx.query(`SELECT storage_key FROM ${qi(t)} WHERE storage_key IS NOT NULL`)).rows) keys.add(row.storage_key as string);
+    });
     let missing = 0;
     for (const k of keys) {
       if (!UUID_RE.test(k)) continue;
@@ -161,7 +275,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     const manifest = { format: DATA_FORMAT, version: 1, createdAt: new Date().toISOString(), installation: config.publicOrigin ?? null, appVersion: process.env.CMX_VERSION ?? null, migration, tables: counts, files: keys.size - missing, missingFiles: missing };
     entries.unshift({ name: 'manifest.json', data: enc.encode(JSON.stringify(manifest, null, 2)) });
     const zip = await writeZip(entries);
-    await audit(db, actor, 'settings', 'system', 'export', `Alle Daten exportiert: ${Object.values(counts).reduce((a, b) => a + b, 0)} Datensätze, ${keys.size - missing} Dateien`);
+    await audit(db, actor, 'settings', 'system', 'export', `Alle Daten exportiert: ${Object.values(counts).reduce((a, b) => a + b, 0)} Datensätze, ${keys.size - missing} Dateien${missing ? `, ${missing} Dateien fehlen im Speicher` : ''}`);
     const name = `cmx-daten-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
     return new RawResponse(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' }, Buffer.from(zip));
   });
@@ -171,7 +285,11 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     admin(actor);
     const b = (await req.body()) as { confirm?: unknown } | null;
     if (b?.confirm !== 'ALLES LÖSCHEN') throw new ApiError('validation', 'Bestätigung fehlt: „ALLES LÖSCHEN“ eingeben.');
-    const rows = await withTx(db, (tx) => clearAll(tx));
+    const rows = await withTx(db, async (tx) => {
+      await allowLong(tx);
+      const c = await clearAll(tx);
+      return c.rows - (await c.finish());
+    });
     await audit(db, actor, 'settings', 'system', 'delete', `Alle Arbeitsdaten gelöscht (${rows} Datensätze)`);
     return { deleted: rows };
   });
@@ -190,13 +308,17 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     }
     const get = (n: string) => entries.find((e) => e.name === n);
     const man = get('manifest.json');
-    let manifest: { format?: string; version?: number } = {};
+    let manifest: { format?: string; version?: number; migration?: string | null } = {};
     try {
       manifest = man ? JSON.parse(new TextDecoder().decode(man.data)) : {};
     } catch {
       /* unten geprüft */
     }
     if (manifest.format !== DATA_FORMAT) throw new ApiError('validation', 'Das ist keine Datensicherung aus „System → Daten“ (manifest.json fehlt oder passt nicht).');
+    // Eine neuere Sicherung enthält Felder, die es hier noch nicht gibt – sie gingen sonst stillschweigend verloren
+    const current = ((await db.query(`SELECT max(name) AS name FROM schema_migration`)).rows[0]?.name ?? '') as string;
+    if (typeof manifest.migration === 'string' && current && manifest.migration > current)
+      throw new ApiError('validation', 'Die Datei stammt aus einer neueren Version von CMX One. Bitte zuerst CMX One aktualisieren, dann importieren.');
     // Dateien zuerst ablegen (bestehende Objekte bleiben unverändert)
     let filesWritten = 0;
     for (const e of entries) {
@@ -209,41 +331,88 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       filesWritten++;
     }
     const result = await withTx(db, async (tx) => {
-      if (mode === 'replace') await clearAll(tx);
+      await allowLong(tx);
+      // Aufgeschobene Regeln sofort prüfen – sonst bricht erst das COMMIT ab, ohne Angabe der Tabelle
+      await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+      const rule = mode === 'merge' ? await mergeRules(tx) : () => ({ where: '', conflict: '' });
+      const cleared = mode === 'replace' ? await clearAll(tx) : null;
       const tables = await dataTables(tx);
-      let pending = tables.filter((t) => get(`data/${t}.json`));
       const counts: Record<string, number> = {};
-      const errors: string[] = [];
-      // mehrere Durchgänge: Tabellen mit gegenseitigen Bezügen gelingen, sobald die andere Seite da ist
-      for (let pass = 0; pass < 6 && pending.length; pass++) {
+      const plan = new Map<string, { json: string; use: string; identity: boolean }>();
+      for (const t of tables) {
+        const e = get(`data/${t}.json`);
+        if (!e) continue;
+        const json = new TextDecoder().decode(e.data);
+        const keys = new Set<string>();
+        for (const row of (JSON.parse(json) as Record<string, unknown>[]).slice(0, 50)) for (const k of Object.keys(row)) keys.add(k);
+        const { cols, identity } = await insertable(tx, t);
+        const use = cols.filter((c) => keys.has(c)).map(qi).join(', ');
+        if (use) plan.set(t, { json, use, identity });
+      }
+      let pending = [...plan.keys()];
+      const reasons = new Map<string, string>();
+      let foreignUser = false;
+      // mehrere Durchgänge, solange etwas gelingt: Bezüge über Auslöser (Notizen, Dateibezüge) kennt die Reihenfolge nicht
+      for (let before = -1; pending.length && pending.length !== before; ) {
+        before = pending.length;
         const failed: string[] = [];
         for (const t of pending) {
-          const json = new TextDecoder().decode(get(`data/${t}.json`)!.data);
-          const keys = new Set<string>();
-          const rows = JSON.parse(json) as Record<string, unknown>[];
-          if (!rows.length) continue;
-          for (const row of rows.slice(0, 50)) for (const k of Object.keys(row)) keys.add(k);
-          const { cols, identity } = await insertable(tx, t);
-          const use = cols.filter((c) => keys.has(c)).map(qi).join(', ');
-          if (!use) continue;
+          const { json, use, identity } = plan.get(t)!;
           await tx.query('SAVEPOINT imp');
           try {
-            const res = await tx.query(`INSERT INTO ${qi(t)} (${use}) ${identity ? 'OVERRIDING SYSTEM VALUE ' : ''}SELECT ${use} FROM json_populate_recordset(null::${qi(t)}, $1::json)${mode === 'merge' ? ' ON CONFLICT DO NOTHING' : ''}`, [json]);
+            const res = await tx.query(`INSERT INTO ${qi(t)} (${use}) ${identity ? 'OVERRIDING SYSTEM VALUE ' : ''}SELECT ${use} FROM json_populate_recordset(null::${qi(t)}, $1::json) r${rule(t).where}${rule(t).conflict}`, [json]);
             await tx.query('RELEASE SAVEPOINT imp');
             counts[t] = res.rowCount ?? 0;
           } catch (e) {
             await tx.query('ROLLBACK TO SAVEPOINT imp');
             failed.push(t);
-            if (pass === 5) errors.push(`${t}: ${(e as Error).message}`.slice(0, 300));
+            reasons.set(t, (e as Error).message);
+            if (String((e as { detail?: string }).detail).includes('"app_user"')) foreignUser = true;
           }
         }
         pending = failed;
       }
-      if (pending.length && mode === 'replace') throw new ApiError('validation', `Import abgebrochen, nichts geändert. Nicht einspielbar: ${errors.join(' · ') || pending.join(', ')}`);
-      // Zähler fortlaufender Nummern nachziehen (Sequenzen)
-      for (const s of (await tx.query(`SELECT s.relname AS seq, t.relname AS tbl, a.attname AS col FROM pg_class s JOIN pg_depend d ON d.objid = s.oid JOIN pg_class t ON t.oid = d.refobjid JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid WHERE s.relkind = 'S'`)).rows)
-        if (tables.includes(s.tbl)) await tx.query(`SELECT setval(${`'${qi(s.seq)}'`}::regclass, greatest(coalesce((SELECT max(${qi(s.col)}) FROM ${qi(s.tbl)}), 0), 1))`).catch(() => undefined);
-      return { counts, errors, skippedTables: pending };
+      if (pending.length && mode === 'replace') {
+        const why = pending.map((t) => `${t}: ${reasons.get(t) ?? ''}`.slice(0, 300)).join(' · ');
+        if (foreignUser) throw new ApiError('validation', `Import abgebrochen, nichts geändert. Die Datei verweist auf Benutzer, die es auf dieser Installation nicht gibt – sie lässt sich nur auf der Installation einspielen, von der sie stammt. (${why})`.slice(0, 1500));
+        throw new ApiError('validation', `Import abgebrochen, nichts geändert. Nicht einspielbar: ${why}`.slice(0, 1500));
+      }
+      // Ergänzen: Eine einzelne unpassende Zeile (z. B. Adresse eines Kontakts, dessen Kundennummer schon vergeben ist)
+      // darf nicht die ganze Tabelle verhindern – die übrigen Zeilen einzeln einspielen
+      const errors: string[] = [];
+      const skipped: string[] = [];
+      if (pending.length) {
+        await tx.query('CREATE TEMP TABLE imp_row (tbl text NOT NULL, ord bigint NOT NULL, v json NOT NULL, reason text) ON COMMIT DROP');
+        for (const t of pending) await tx.query('INSERT INTO imp_row (tbl, ord, v) SELECT $1, ord, v FROM json_array_elements($2::json) WITH ORDINALITY x(v, ord)', [t, plan.get(t)!.json]);
+        const left = async () => Number((await tx.query('SELECT count(*)::bigint AS n FROM imp_row')).rows[0].n);
+        for (let before = -1, now = await left(); now && now !== before; ) {
+          before = now;
+          for (const t of pending) {
+            const { use, identity } = plan.get(t)!;
+            const lit = `'${t.replace(/'/g, "''")}'`;
+            await tx.query(`DO $cmx$ DECLARE imp record; BEGIN
+              FOR imp IN SELECT ord, v FROM imp_row WHERE tbl = ${lit} ORDER BY ord LOOP
+                BEGIN
+                  INSERT INTO ${qi(t)} (${use}) ${identity ? 'OVERRIDING SYSTEM VALUE ' : ''}SELECT ${use} FROM json_populate_record(null::${qi(t)}, imp.v) r${rule(t).where}${rule(t).conflict};
+                  DELETE FROM imp_row WHERE tbl = ${lit} AND ord = imp.ord;
+                EXCEPTION WHEN integrity_constraint_violation OR data_exception THEN
+                  UPDATE imp_row SET reason = SQLERRM WHERE tbl = ${lit} AND ord = imp.ord;
+                END;
+              END LOOP; END $cmx$`);
+          }
+          now = await left();
+        }
+        for (const t of pending) {
+          const x = (await tx.query('SELECT count(*)::int AS n, min(reason) AS reason FROM imp_row WHERE tbl = $1', [t])).rows[0];
+          const total = (JSON.parse(plan.get(t)!.json) as unknown[]).length;
+          counts[t] = total - x.n;
+          if (x.n) errors.push(`${t}: ${x.n} von ${total} Datensätzen übersprungen (${x.reason})`.slice(0, 300));
+          if (x.n === total) skipped.push(t);
+        }
+      }
+      await cleared?.finish();
+      await advanceSequences(tx, tables);
+      return { counts, errors, skippedTables: skipped };
     });
     const rows = Object.values(result.counts).reduce((a, b) => a + b, 0);
     await audit(db, actor, 'settings', 'system', 'import', `Daten eingespielt (${mode === 'replace' ? 'alles ersetzt' : 'ergänzt'}): ${rows} Datensätze, ${filesWritten} Dateien`);
