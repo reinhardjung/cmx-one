@@ -55,7 +55,7 @@ async function pdfContacts(tx: Tx, r: Receipt, actor: Actor): Promise<Contact[]>
   return [...list, ...(orgIds.length ? await loadRecords<Contact>(tx, contacts as never, orgIds, actor) : [])];
 }
 
-async function receiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts): Promise<{ bytes: Uint8Array; fileName: string } | { error: string }> {
+export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts): Promise<{ bytes: Uint8Array; fileName: string } | { error: string }> {
   const settings = await loadSettings(tx);
   const all = await pdfContacts(tx, r, actor);
   const issuer = letterheadContact(r, all);
@@ -102,7 +102,7 @@ export async function agreementSendTarget(tx: Tx, contactId: string, actor: Acto
  */
 export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts, target: SendTarget, requestId: string, origin = 'Rechnungslauf Vertrag'): Promise<string | null> {
   const problem = !r.bankAccountId ? 'Keine Bankverbindung für den Zahlteil' : null;
-  const pdf = problem ? { error: problem } : await receiptPdf(tx, r, actor, opts);
+  const pdf = problem ? { error: problem } : await serverReceiptPdf(tx, r, actor, opts);
   if ('error' in pdf) {
     await tx.query("UPDATE receipt SET status = 'draft', version = version + 1, updated_at = now() WHERE id = $1", [r.id]);
     return pdf.error;

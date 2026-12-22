@@ -71,7 +71,7 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
+  type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
@@ -187,7 +187,22 @@ export function ReceiptsList() {
   const amount = (n: number) => n.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const users = useApp().users;
   const columns: ColumnDef<Receipt>[] = [
-    { key: 'subject', label: 'Betreff', width: 260, primary: true, render: (r) => r.subject || r.number },
+    {
+      key: 'subject',
+      label: 'Betreff',
+      width: 260,
+      primary: true,
+      // Vorlage einer wiederkehrenden Rechnung (22.12.2026): erkennbar, damit man den Versand dort wieder abstellt
+      render: (r) =>
+        r.recurringTemplate ? (
+          <span className="inline-flex items-center gap-2">
+            {r.subject || r.number}
+            <StatusChip tone="accent">wiederkehrend</StatusChip>
+          </span>
+        ) : (
+          r.subject || r.number
+        ),
+    },
     { key: 'number', label: 'Belegnummer', width: 170, render: (r) => r.number || '–' },
     { key: 'type', label: 'Belegart', width: 140, render: (r) => RECEIPT_TYPE_TEXT[r.type] },
     { key: 'customer', label: 'Kontakt', width: 200, render: (r) => name(r.contactId) },

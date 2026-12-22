@@ -328,4 +328,47 @@ describe('Versandaufträge (API + Worker)', () => {
       await smtp.close();
     }
   });
+
+  it('Wiederkehrende Rechnung (Reiny 22.12.2026): je Termin neue Rechnung mit Link zur Vorlage, versendet; „alle 5 Minuten“ nur Admin und endet nach 12', async () => {
+    const { srv, api, smtp, c } = await setup();
+    try {
+      const keys = new KeyRing(srv.config.instanceKey);
+      const transport: Transport = (cfg, m) => sendMail({ ...cfg, ca: cert, timeoutMs: 3000 }, m);
+      const tick = (now: Date) => runDeliveryTick(srv.db, keys, { now, transport, storageDir: srv.config.storageDir });
+      const tpl = (await api.receipts.list({ page: 1, pageSize: 200 })).items.find((x) => x.area === 'sales' && x.type === 'invoice' && x.contactId)!;
+      const base = { receiptVersion: tpl.version, startDate: '2026-01-05', endDate: null, sendTime: '09:00', timezone: 'Europe/Zurich', to: 'kunde@example.ch', subject: tpl.subject, body: 'Hallo', pdf: { name: 'Beleg.pdf', content: pdf }, attachments: [], confirmed: true, expectedVersion: 0 };
+      const rule = await api.deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' });
+      expect(rule).toMatchObject({ mode: 'invoice', frequency: 'every5min', runs: 0, state: 'active' });
+      expect((await api.receipts.get(tpl.id)).recurringTemplate).toBe(true);
+      let at = new Date(rule.nextAt!);
+      const r = await tick(at);
+      expect([r.scheduled, r.accepted]).toEqual([1, 1]);
+      const made = (await srv.db.query('SELECT id::text, number, status, template_receipt_id::text AS t, service_from::text AS sf FROM receipt WHERE template_receipt_id = $1', [tpl.id])).rows;
+      expect(made).toHaveLength(1);
+      expect(made[0]).toMatchObject({ status: 'sent', t: tpl.id });
+      expect(made[0].number).not.toBe(tpl.number);
+      const got = await api.receipts.get(made[0].id);
+      expect(got.templateReceiptId).toBe(tpl.id);
+      expect(smtp.received).toHaveLength(1);
+      expect(smtp.received[0]!.data).toContain(made[0].number);
+      // Testlauf endet nach 12 Versänden
+      for (let i = 1; i < 12; i++) {
+        at = new Date(at.getTime() + 5 * 60_000);
+        await tick(at);
+      }
+      const done = (await api.deliveries.rule(tpl.id))!;
+      expect(done).toMatchObject({ state: 'finished', runs: 12, nextAt: null });
+      expect((await srv.db.query('SELECT count(*)::int AS n FROM receipt WHERE template_receipt_id = $1', [tpl.id])).rows[0].n).toBe(12);
+      expect((await api.receipts.get(tpl.id)).recurringTemplate).toBe(false);
+      // halbjährlich geht für alle; „alle 5 Minuten“ nur für die Administration
+      const half = await api.deliveries.saveRule(tpl.id, { ...base, frequency: 'halfyearly', mode: 'invoice', expectedVersion: done.version });
+      expect(half.frequency).toBe('halfyearly');
+      const m = new Client(srv.url);
+      await m.login('member');
+      await expect(m.api().deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' })).rejects.toMatchObject({ code: 'validation' });
+      void c;
+    } finally {
+      await smtp.close();
+    }
+  });
 });

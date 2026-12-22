@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   server.listen(config.port, config.host, () => console.log(`[http] CMX One API ${__CMX_VERSION__} auf http://${config.host}:${config.port} (${config.env})`));
   // Versandaufträge (E-Mail) im selben Prozess, ohne zusätzlichen Dienst
   const ring = new KeyRing(config.instanceKey);
-  const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, ring, (m) => console.log(m));
+  const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, ring, (m) => console.log(m), config.storageDir);
   // E-Mail-Eingänge (IMAP-Abruf) und Ticket-Antworten
   const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes }, (m) => console.log(m));
   // Adressverzeichnis (swisstopo) monatlich aktualisieren

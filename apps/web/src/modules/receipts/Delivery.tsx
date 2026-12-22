@@ -2,14 +2,17 @@ import {
   ApiError,
   bytesToBase64,
   DELIVERY_FREQUENCY_TEXT,
+  DELIVERY_RULE_MODE_TEXT,
   DELIVERY_RULE_STATE_TEXT,
   DELIVERY_STATE_TEXT,
+  EVERY5MIN_MAX_RUNS,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   todayIn,
   type DeliveryAttachment,
   type DeliveryFrequency,
   type DeliveryRule,
+  type DeliveryRuleMode,
   type MailSettings,
   type Receipt,
   type ReceiptDelivery,
@@ -344,15 +347,23 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
 }
 
 /* ------------------------------------------------------------------------------- Versandplan */
-const FREQUENCIES = (Object.keys(DELIVERY_FREQUENCY_TEXT) as DeliveryFrequency[]).filter((f) => f !== 'never').map((f) => ({ value: f, label: DELIVERY_FREQUENCY_TEXT[f] }));
+/** „Alle 5 Minuten“ nur für die Administration (Test, endet nach EVERY5MIN_MAX_RUNS Versänden) */
+const frequencies = (admin: boolean) =>
+  (Object.keys(DELIVERY_FREQUENCY_TEXT) as DeliveryFrequency[]).filter((f) => f !== 'never' && (admin || f !== 'every5min')).map((f) => ({ value: f, label: f === 'every5min' ? `${DELIVERY_FREQUENCY_TEXT[f]}, endet nach ${EVERY5MIN_MAX_RUNS}` : DELIVERY_FREQUENCY_TEXT[f] }));
+const MODES = (Object.keys(DELIVERY_RULE_MODE_TEXT) as DeliveryRuleMode[]).map((m) => ({ value: m, label: DELIVERY_RULE_MODE_TEXT[m] }));
 
-/** Wiederkehrender Versand: genau dieses PDF wird eingefroren und wiederholt versendet (keine neuen Belege oder Nummern). */
+/**
+ * Wiederkehrender Versand: entweder genau dieses PDF eingefroren und wiederholt versendet (keine neuen Belege oder
+ * Nummern) oder – bei Rechnungen (Reiny 22.12.2026) – der Beleg als Vorlage, jeder Termin erstellt eine neue Rechnung.
+ */
 export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { receipt: Receipt; emails: string[]; makePdf: MakePdf; disabled: boolean }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const fmt = useFormat();
   const [settings, setSettings] = useState<MailSettings | null>(null);
   const [rule, setRule] = useState<DeliveryRule | null | undefined>(undefined);
-  const [draft, setDraft] = useState<Omit<DeliveryRule, 'id' | 'nextAt' | 'lastAt' | 'state' | 'lastError' | 'pdfSha256' | 'attachments'> | null>(null);
+  const [draft, setDraft] = useState<Omit<DeliveryRule, 'id' | 'nextAt' | 'lastAt' | 'state' | 'lastError' | 'pdfSha256' | 'attachments' | 'runs'> | null>(null);
+  const isInvoice = receipt.area === 'sales' && receipt.type === 'invoice';
+  const admin = session.user.role === 'admin';
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -368,8 +379,8 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     const tz = rule?.timezone || st?.timezone || 'Europe/Zurich';
     setDraft(
       rule && rule.frequency !== 'never'
-        ? { ...rule, receiptVersion: receipt.version }
-        : { receiptId: receipt.id, receiptVersion: receipt.version, version: rule?.version ?? 0, frequency: 'monthly', startDate: todayIn(tz), endDate: null, sendTime: '09:00', timezone: tz, to: rule?.to || emails[0] || '', subject: `${receipt.number} ${receipt.subject}`.trim(), body: 'Im Anhang findest Du den gespeicherten Beleg.' },
+        ? { ...rule, mode: rule.mode ?? 'resend', receiptVersion: receipt.version }
+        : { receiptId: receipt.id, receiptVersion: receipt.version, version: rule?.version ?? 0, frequency: 'monthly', mode: isInvoice ? 'invoice' : 'resend', startDate: todayIn(tz), endDate: null, sendTime: '09:00', timezone: tz, to: rule?.to || emails[0] || '', subject: isInvoice ? receipt.subject : `${receipt.number} ${receipt.subject}`.trim(), body: isInvoice ? 'Im Anhang findest Du den Beleg.' : 'Im Anhang findest Du den gespeicherten Beleg.' },
     );
     setConfirmed(false);
     setErr(null);
@@ -394,7 +405,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     if (!rule) return;
     setBusy(true);
     try {
-      const r = await api.deliveries.saveRule(receipt.id, { receiptVersion: receipt.version, frequency: 'never', startDate: rule.startDate, endDate: rule.endDate, sendTime: rule.sendTime, timezone: rule.timezone, to: rule.to, subject: rule.subject, body: rule.body, pdf: { name: 'x.pdf', content: '' }, attachments: [], confirmed: false, expectedVersion: rule.version });
+      const r = await api.deliveries.saveRule(receipt.id, { receiptVersion: receipt.version, frequency: 'never', mode: rule.mode, startDate: rule.startDate, endDate: rule.endDate, sendTime: rule.sendTime, timezone: rule.timezone, to: rule.to, subject: rule.subject, body: rule.body, pdf: { name: 'x.pdf', content: '' }, attachments: [], confirmed: false, expectedVersion: rule.version });
       setRule(r);
       notify.success('Wiederkehrender Versand gestoppt');
     } catch (e) {
@@ -409,12 +420,22 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     <SectionCard title="Wiederkehrender Versand" icon={Clock}>
       <div className="space-y-2 text-sm" data-testid="delivery-rule">
         {rule === undefined ? <p className="text-[var(--muted)]">Wird geladen …</p> : null}
+        {receipt.templateReceiptId ? (
+          <p data-testid="receipt-template-link">
+            Automatisch erstellt aus{' '}
+            <a className="text-[var(--accent)] underline" href={`#/receipts/${receipt.templateReceiptId}?module=business`}>
+              Ursprungsbeleg
+            </a>
+          </p>
+        ) : null}
         {rule !== undefined && !active ? <p>Kein wiederkehrender Versand aktiviert.</p> : null}
         {active ? (
           <>
             <p data-testid="delivery-rule-summary">
               {DELIVERY_FREQUENCY_TEXT[rule.frequency]} · {rule.sendTime} · {rule.timezone} · {rule.to}
             </p>
+            {rule.mode === 'invoice' ? <p className="text-xs">{DELIVERY_RULE_MODE_TEXT.invoice}: Dieser Beleg ist die Vorlage.</p> : null}
+            {rule.frequency === 'every5min' ? <p className="text-xs text-[var(--muted)]">Testlauf: {rule.runs} von {EVERY5MIN_MAX_RUNS} Versänden</p> : null}
             <p className="text-xs text-[var(--muted)]">
               Status: {DELIVERY_RULE_STATE_TEXT[rule.state]}
               {rule.nextAt && rule.state === 'active' ? ` · Nächster Termin: ${fmt.dateTime(rule.nextAt)}` : ''}
@@ -428,7 +449,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
         {rule !== undefined ? (
           <div className="flex flex-wrap gap-2 pt-1">
             <Button size="sm" onPress={edit} isDisabled={disabled || busy} data-testid="delivery-rule-edit">
-              {active ? 'Versandplan bearbeiten' : 'Gespeicherten Beleg erneut versenden'}
+              {active ? 'Versandplan bearbeiten' : isInvoice ? 'Wiederkehrend versenden' : 'Gespeicherten Beleg erneut versenden'}
             </Button>
             {active && rule.state !== 'paused' ? (
               <Button size="sm" variant="ghost" onPress={stop} isDisabled={disabled || busy} data-testid="delivery-rule-stop">
@@ -444,8 +465,12 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
           open
           onClose={() => !busy && setDraft(null)}
           size="lg"
-          title="Gespeicherten Beleg erneut versenden"
-          description={`„${receipt.number || receipt.subject}“, Version ${receipt.version}: Beim Bestätigen wird genau dieses PDF eingefroren und wiederholt versendet. Es entstehen keine neuen Belege, Nummern oder Forderungen. Änderungen, Archivierung, Papierkorb oder geänderte Versandeinstellungen halten den Auftrag an. Ausgelassene Termine werden nicht nachgeholt.`}
+          title={draft.mode === 'invoice' ? 'Wiederkehrende Rechnung' : 'Gespeicherten Beleg erneut versenden'}
+          description={
+            draft.mode === 'invoice'
+              ? `„${receipt.number || receipt.subject}“ ist die Vorlage: Zu jedem Termin entsteht eine neue Rechnung mit eigener Nummer, Rechnungsdatum und Leistungszeitraum bis zum nächsten Termin; sie wird erstellt und an den Empfänger versendet. Jede neue Rechnung verweist auf diesen Beleg. Änderungen an der Vorlage, Archivierung, Papierkorb oder geänderte Versandeinstellungen halten den Auftrag an. Ausgelassene Termine werden nicht nachgeholt.`
+              : `„${receipt.number || receipt.subject}“, Version ${receipt.version}: Beim Bestätigen wird genau dieses PDF eingefroren und wiederholt versendet. Es entstehen keine neuen Belege, Nummern oder Forderungen. Änderungen, Archivierung, Papierkorb oder geänderte Versandeinstellungen halten den Auftrag an. Ausgelassene Termine werden nicht nachgeholt.`
+          }
           testId="rule-dialog"
           footer={
             <>
@@ -465,7 +490,8 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
             </p>
           ) : null}
           <FormGrid cols={2}>
-            <SelectField<DeliveryFrequency> label="Versandrhythmus" value={draft.frequency} onChange={(v) => v && set({ frequency: v })} options={FREQUENCIES} data-testid="rule-frequency" />
+            {isInvoice ? <SelectField<DeliveryRuleMode> label="Was wird versendet" value={draft.mode} onChange={(v) => v && set({ mode: v })} options={MODES} allowEmpty={false} data-testid="rule-mode" /> : null}
+            <SelectField<DeliveryFrequency> label="Versandrhythmus" value={draft.frequency} onChange={(v) => v && set({ frequency: v })} options={frequencies(admin)} error={fieldError(err, 'frequency')} data-testid="rule-frequency" />
             <TextField label="Uhrzeit (24 Stunden)" type="time" value={draft.sendTime} onChange={(v) => set({ sendTime: v })} error={fieldError(err, 'sendTime')} data-testid="rule-time" />
             <DateField label="Beginn" value={draft.startDate} onChange={(v) => set({ startDate: v })} error={fieldError(err, 'startDate')} data-testid="rule-start" />
             <DateField label="Ende (optional)" value={draft.endDate ?? ''} onChange={(v) => set({ endDate: v || null })} error={fieldError(err, 'endDate')} data-testid="rule-end" />
@@ -474,7 +500,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
           </FormGrid>
           <TextField label="Betreff" className="mt-3" value={draft.subject} onChange={(v) => set({ subject: v })} maxLength={500} error={fieldError(err, 'subject')} />
           <TextArea label="Nachricht" className="mt-3" rows={4} value={draft.body} onChange={(v) => set({ body: v })} error={fieldError(err, 'body')} />
-          <Checkbox className="mt-3" label="Dauerhaften erneuten Versand desselben PDFs an diesen Empfänger ausdrücklich beauftragen." checked={confirmed} onChange={setConfirmed} data-testid="rule-confirm" />
+          <Checkbox className="mt-3" label={draft.mode === 'invoice' ? 'Wiederkehrende Rechnungen an diesen Empfänger ausdrücklich beauftragen.' : 'Dauerhaften erneuten Versand desselben PDFs an diesen Empfänger ausdrücklich beauftragen.'} checked={confirmed} onChange={setConfirmed} data-testid="rule-confirm" />
         </Dialog>
       ) : null}
     </SectionCard>

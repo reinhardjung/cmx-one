@@ -435,6 +435,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     date('serviceTo', 'service_to'),
     text('currency', 'currency'),
     ref('bankAccountId', 'bank_account_id'),
+    // Wiederkehrender Versand (22.12.2026): automatisch erstellte Rechnung → Vorlage (nur lesend, vom Server gesetzt)
+    { ...ref('templateReceiptId', 'template_receipt_id'), readOnly: true },
     oneOf('qrStandard', 'qr_standard', ['auto', 'swiss', 'epc', 'none']),
     date('paidOn', 'paid_on'),
     oneOf('paymentStatus', 'payment_status', ['not_recorded', 'open', 'partial', 'paid', 'overdue']),
@@ -464,8 +466,14 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
        JOIN payment_transaction t ON t.id = a.transaction_id WHERE t.deleted_at IS NULL AND a.receipt_id = ANY($1::uuid[]) ORDER BY t.booking_date, a.position`,
       [recs.map((x) => x.id)],
     );
-    for (const rec of recs)
+    // Vorlage mit wiederkehrender Rechnung (Markierung in Liste und Editor)
+    const rec2 = new Set(
+      (await tx.query("SELECT DISTINCT receipt_id::text AS id FROM receipt_delivery_rule WHERE mode = 'invoice' AND state IN ('active','blocked') AND receipt_id = ANY($1::uuid[])", [recs.map((x) => x.id)])).rows.map((x) => x.id as string),
+    );
+    for (const rec of recs) {
       rec.assignedPayments = r.rows.filter((x) => x.receipt_id === rec.id).map((x) => ({ transactionId: x.transaction_id as string, date: x.d as string, amount: Number(x.amount), counterparty: x.counterparty as string }));
+      rec.recurringTemplate = rec2.has(rec.id);
+    }
   },
   listExpr: {
     customer: contactNameOf('t.contact_id'),

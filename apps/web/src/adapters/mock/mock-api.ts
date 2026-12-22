@@ -1173,7 +1173,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
-    decorate: (r, st) => withAssigned(st, r),
+    decorate: (r, st) => ({ ...withAssigned(st, r), recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
     coll: 'receipts',
     module: 'receipts',
@@ -3429,6 +3429,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('receipts.write', 'write');
         const issues = ruleIssues({ ...input, to: input.to.trim() });
         if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        if (input.frequency === 'every5min' && user().role !== 'admin') throw new ApiError('validation', '„Alle 5 Minuten“ ist ein Test nur für die Administration.', [{ field: 'frequency', message: 'Nur für die Administration.' }]);
         const list = db.state.deliveryRules ?? [];
         const cur = list.find((x) => x.userId === user().id && x.receiptId === receiptId);
         if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Versandplan wurde inzwischen geändert. Bitte neu laden.');
@@ -3441,12 +3442,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return publicRule(cur);
         }
         deliveryTarget(receiptId, input.receiptVersion);
+        const mode = input.mode ?? 'resend';
+        if (mode === 'invoice') {
+          const t = db.state.collections.receipts.find((x) => x.id === receiptId);
+          if (t?.area !== 'sales' || t?.type !== 'invoice') throw new ApiError('validation', 'Neue Rechnungen je Termin gehen nur aus einer Rechnung (Verkauf).', [{ field: 'mode', message: 'Nur bei Rechnungen.' }]);
+        }
         requireMail();
         const next = nextOccurrence(input, new Date());
         if (!next) throw new ApiError('validation', 'Im gewählten Zeitraum liegt kein künftiger Versandtermin.', [{ field: 'endDate', message: 'Kein künftiger Termin.' }]);
         const pdfSha = [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', base64ToBytes(input.pdf.content) as BufferSource))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const rule = {
-          id: cur?.id ?? uuid(), userId: user().id, receiptId, receiptVersion: input.receiptVersion, version: (cur?.version ?? 0) + 1, frequency: input.frequency, startDate: input.startDate, endDate: input.endDate, sendTime: input.sendTime, timezone: input.timezone,
+          id: cur?.id ?? uuid(), userId: user().id, receiptId, receiptVersion: input.receiptVersion, version: (cur?.version ?? 0) + 1, frequency: input.frequency, mode, runs: 0, startDate: input.startDate, endDate: input.endDate, sendTime: input.sendTime, timezone: input.timezone,
           to: input.to.trim(), subject: input.subject, body: input.body, nextAt: next.toISOString(), lastAt: cur?.lastAt ?? null, state: 'active' as const, lastError: '', pdfSha256: pdfSha, attachments: input.attachments.map((a) => a.name),
         };
         db.transaction(() => {
