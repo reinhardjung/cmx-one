@@ -28,6 +28,27 @@ ChatGPT oder ein anderer Cloud-Dienst. Sie ist als **KI-Assistent** (Menü „KI
 | Oberfläche | `apps/web/src/modules/assistant/Assistant.tsx` |
 | Tests | `tests/server/assistant.test.ts` |
 
+## KI-Mitarbeiter „Cemi“ (22.12.2026, Regel 117)
+
+Bereitet Tickets vor und schreibt den Einleitungssatz des Tagesüberblicks. Anders als der Assistent hat er **keine
+Werkzeuge**: Die KI füllt feste Felder aus, CMX prüft jeden Text und verwirft ihn im Zweifel. Ein Minutentakt sucht neue
+Tickets der gewählten Gruppen; seine Aufträge laufen nur, wenn gerade kein Mensch die KI braucht.
+
+| Modell | Was er kann |
+|---|---|
+| keine KI | Tagesüberblick, Kunde zur Mail-Domain, passender Eintrag aus „Wissen“ |
+| unter 7B (`qwen2.5:1.5b`) | zusätzlich Einleitungssatz und Zusammenfassung |
+| ab 7B (`qwen2.5:7b`, ca. 8 GB RAM frei) | zusätzlich Priorität und Antwortentwurf |
+
+| Teil | Wo |
+|---|---|
+| Auswahl, Regeln, Prüfung der Texte | `packages/contracts/src/employee.ts` |
+| Vorbereiten, Minutentakt | `apps/server/src/ai/employee.ts` |
+| Routen `/api/v1/employee…` | `apps/server/src/routes/employee.ts` |
+| Tabellen `ai_employee…`, `ai_day_intro`, `ai_ticket_prep…` | `apps/server/migrations/0139_ai_employee.sql` |
+| Oberfläche | `apps/web/src/modules/employee/` |
+| Tests | `tests/unit/employee.test.ts`, `tests/server/employee.test.ts`, `tests/e2e/employee.spec.ts` |
+
 **Externer Zugang (MCP) ist standardmässig aus.** Wer trotzdem ein fremdes MCP-Programm anbinden will, setzt
 `CMX_MCP_EXTERNAL=1`; ohne diesen Schalter antwortet `/mcp` mit 404.
 
