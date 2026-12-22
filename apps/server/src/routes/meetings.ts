@@ -36,6 +36,26 @@ const validId = (id: string | undefined) => {
   if (!id || !UUID_RE.test(id)) throw new ApiError('not_found', 'Meeting nicht gefunden.');
   return id.toLowerCase();
 };
+/**
+ * Token, mit dem ein CMX-Benutzer den Raum eröffnet und Gastgeber ist (Regel 98). Stellt MiroTalk selbst aus, damit CMX
+ * nicht vom Aufbau des Tokens abhängt. 12 Stunden: Ein Neuladen im laufenden Meeting braucht es erneut.
+ */
+async function hostToken(host: NonNullable<AppDeps['config']['meetHost']>): Promise<string> {
+  try {
+    const res = await fetch(`${host.url}/api/v1/token`, {
+      method: 'POST',
+      headers: { authorization: host.apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ username: host.user, password: host.password, presenter: true, expire: '12h' }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    });
+    const j = res.status === 200 ? ((await res.json()) as { token?: unknown }) : null;
+    if (typeof j?.token === 'string' && j.token) return j.token;
+  } catch {
+    // unten: gleiche Meldung wie bei einer Ablehnung
+  }
+  throw new ApiError('unavailable', 'MiroTalk antwortet nicht. Bitte in einer Minute erneut versuchen.');
+}
 const CONFLICT = 'Das Meeting wurde inzwischen geändert. Bitte neu laden.';
 
 /** R16: nicht verrechenbare Tätigkeit „Videokonferenz“ beim Kontakt (Datum/Uhrzeit in Europe/Zurich). */
@@ -264,7 +284,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     requirePerm(actor, 'contacts.read');
     const m = await own(db, actor, validId(req.params.id));
     if (!config.meetUrl) throw new ApiError('unavailable', 'MiroTalk ist nicht eingerichtet (CMX_MEET_URL).');
-    return { url: meetingJoinUrl(config.meetUrl, m.room, { name: actor.user.displayName }) };
+    return { url: meetingJoinUrl(config.meetUrl, m.room, { name: actor.user.displayName, token: config.meetHost ? await hostToken(config.meetHost) : undefined }) };
   });
 
   r.post('/api/v1/meetings/:id/invite', async (req) => {

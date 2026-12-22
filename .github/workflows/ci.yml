@@ -41,7 +41,7 @@ jobs:
           exit $ec
       - run: npm run check:contracts
       # Python für die Betriebsskripte (pocket-client.py, NetBird-Abgleich) in tests/unit/tool-groups-deploy.test.ts
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 >/dev/null
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 openssl >/dev/null
       - run: npm test
 
   server-tests:
@@ -139,3 +139,13 @@ jobs:
           name: e2e-backend-test-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  # Regel 98: Fremde können bei Meet kein Meeting eröffnen – am echten MiroTalk-Abbild, das sich mit Updates ändert
+  meet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-meet-protection.mjs

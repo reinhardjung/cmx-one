@@ -1,6 +1,6 @@
 # Gruppe je Tool (21.12.2026, Reiny, Regel 97). Eine Zeile je Tool: Gruppe|Anzeigename in Pocket ID|Pocket-ID-Client.
 # Client = wo die Anmeldung des Tools geprüft wird: cmx-apps (Schranke), cmx-patchmon, cmx-newsletter, cmx-termix,
-# „-“ = keine Anmeldung am Server (MiroTalk: Gäste kommen über den Einladungslink, die Gruppe steuert nur die Fusszeile).
+# „-“ = keine Anmeldung am Server (MiroTalk: Gäste kommen über den Einladungslink, Räume eröffnet nur CMX (Regel 98), die Gruppe steuert nur die Fusszeile).
 # Gleich halten mit TOOL_GROUPS in packages/contracts/src/labels.ts (tests/unit/tool-groups.test.ts prüft das).
 cmx_tool_uptime|Tool: Verfügbarkeit (Uptime Kuma)|cmx-apps
 cmx_tool_servers|Tool: Serverüberwachung (Beszel)|cmx-apps

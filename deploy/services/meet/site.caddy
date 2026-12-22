@@ -1,29 +1,64 @@
-# MiroTalk ohne Schranke: Teilnehmende kommen über den Einladungslink aus CMX.
-# Startseite: eigene Seite mit dem Raum-Formular im CMX-One-Look, Logo aus dem CMX-Frontend (/srv).
+# MiroTalk: Teilnehmende kommen ohne Konto über den Einladungslink aus CMX. Räume eröffnet nur, wer das Token von CMX hat
+# (Regel 98, HOST_PROTECTED in compose.yaml) – die Sperre macht MiroTalk selbst, Caddy hält Umwege zu.
 # Hell/Dunkel folgt der Einstellung des Geräts (prefers-color-scheme), wie CMX One mit „Wie System“.
 {$CMX_MEET_HOST} {
 	encode zstd gzip
 	header -Server
-	handle_path /cmx/* {
-		root * /srv
-		file_server
+	# Raumnamen vergibt nur CMX (MEETING_ROOM_RE): cmx- und 32 Hex-Zeichen; Gruppenräume hängen _breakout_<Nr.> an
+	@host {
+		path /join /join/
+		vars_regexp {query.room} ^cmx-[a-f0-9]{32}(_breakout_[0-9]+)?$
+		# (zwei vars_regexp gälten als „oder“)
+		query token=*
 	}
-	# Nach dem Verlassen ohne CMX-Fenster (Gäste über den Einladungslink, alte Links): zur Hauptseite der Firma
-	# (https://<Hauptdomain>, ohne one./meet.) statt zur MiroTalk-Seite „Neuer Raum“ oder zum Raum-Formular (17.12.2026)
-	redir /newroom https://{$CMX_BASE_DOMAIN} 302
-	# Eigene Startseite (deploy/services/meet/landing.html): Raum-Formular im CMX-One-Look, Hell/Dunkel nach Gerät.
-	# Unabhängig vom Aufbau der MiroTalk-Seite, die sich mit jeder Version ändern kann.
+	@gast {
+		path /join /join/
+		vars_regexp {query.room} ^cmx-[a-f0-9]{32}(_breakout_[0-9]+)?$
+	}
 	@landing path / /index.html
-	handle @landing {
-		root * /etc/caddy/meet
-		rewrite * /landing.html
-		header Cache-Control "no-cache"
-		file_server
-	}
-	handle {
-		route {
+	@zu path /api /api/* /slack /mattermost
+
+	# route: Reihenfolge wie geschrieben (sonst sortiert Caddy die Direktiven um)
+	route {
+		handle_path /cmx/* {
+			root * /srv
+			file_server
+		}
+		# Nach dem Verlassen ohne CMX-Fenster (Gäste über den Einladungslink, alte Links): zur Hauptseite der Firma
+		# (https://<Hauptdomain>, ohne one./meet.) statt zur MiroTalk-Seite „Neuer Raum“ (17.12.2026)
+		redir /newroom https://{$CMX_BASE_DOMAIN} 302
+		redir /newroom/ https://{$CMX_BASE_DOMAIN} 302
+		redir /meetings {$CMX_PUBLIC_ORIGIN}/#/meetings?module=meeting 302
+		# Eigene Startseite (deploy/services/meet/landing.html) im CMX-One-Look, Hell/Dunkel nach Gerät. Ohne
+		# Raum-Formular: Meetings startet man in CMX One.
+		handle @landing {
+			root * /etc/caddy/meet
+			rewrite * /landing.html
+			header Cache-Control "no-cache"
+			file_server
+		}
+		respond @zu 403
+		# Beitritt aus CMX. MiroTalk merkt sich dabei die IP-Adresse des Gastgebers und liesse von dort jeden Räume
+		# eröffnen (z. B. Gäste im selben WLAN). Darum sieht es die echte Adresse nur hier, sonst eine mit Zusatz: Es
+		# zählt allein das Token.
+		handle @host {
 			reverse_proxy mirotalk:3010 {
 				header_up Accept-Encoding identity
+			}
+		}
+		# Einladungslink (/join?room=…, auch schon verschickte): Form mit dem Raum im Pfad. Dort wartet der Gast, bis der
+		# Gastgeber da ist, und tritt dann von selbst bei.
+		redir @gast /join/{query.room}?{query} 302
+		# erfundene Raumnamen und die Seiten zum Anlegen oder Anmelden: zur Startseite
+		@fremd {
+			path /join /join/* /login /login/ /logged /logged/ /customizeRoom /customizeRoom/ /activeRooms /activeRooms/
+			not path_regexp ^/join/cmx-[a-f0-9]{32}(_breakout_[0-9]+)?$
+		}
+		redir @fremd / 302
+		handle {
+			reverse_proxy mirotalk:3010 {
+				header_up Accept-Encoding identity
+				header_up X-Forwarded-For "{client_ip}-gast"
 			}
 		}
 	}
