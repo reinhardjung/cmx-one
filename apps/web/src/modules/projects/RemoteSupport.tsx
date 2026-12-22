@@ -134,7 +134,8 @@ export function RemoteSupportPage() {
               {RUSTDESK_DOWNLOADS.map((d) => (
                 <li key={d.url}>
                   <a
-                    className="cmx-card h-full min-h-[145px] p-5 flex flex-col gap-2.5 hover:border-[var(--accent)] hover:bg-[var(--default)]"
+                    className="cmx-dash-tile h-full min-h-[145px] p-5 flex flex-col gap-2.5 hover:border-[var(--accent)]"
+                    data-tile="indigo"
                     href={d.url}
                     target="_blank"
                     rel="noopener noreferrer"

@@ -948,8 +948,10 @@ export interface Ticket extends RecordMeta {
   dueDate: IsoDate | null;
   /** SLA (20.12.2026, nur lesend): Service-Level aus dem Abo des Kontakts, null = ohne SLA */
   sla?: import('./sla').TicketSla | null;
+  /** Zeitpunkt des letzten Abschlusses aus dem Statusverlauf (nur lesend); null = offen */
+  closedAt?: IsoDateTime | null;
 }
-export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla'>, 'dueDate'>;
+export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla' | 'closedAt'>, 'dueDate'>;
 
 /** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
 export interface TicketStatusChange {
@@ -1134,6 +1136,8 @@ export interface UserPreferences {
   listView: Record<string, ListView>;
   /** Altversion Portal: Kachelgrösse je Übersichtskarte (klein/mittel/gross). */
   tileSizes?: Record<string, TileSize>;
+  /** Freigegebene Kacheln je Dashboard (Bereich im Dashboard-Baum → Kacheln in Reihenfolge der Auswahl, Regel 112) */
+  dashboardTiles?: Record<string, Id[]>;
   /** Altversion Portal „Lieblinks“: persönliche Links in eigener Reihenfolge. */
   favoriteLinks?: FavoriteLink[];
   /** Mail-Dashboard: VIP-Absender, je eine Kachel (15.12.2026) */

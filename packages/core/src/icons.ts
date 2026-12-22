@@ -186,5 +186,10 @@ export {
   // Wissen und SLAs (20.12.2026)
   BookOpen,
   TextQuote,
+  // Farbige Kacheln (22.12.2026)
+  Scale,
+  FileClock,
+  UserPlus,
+  PieChart,
   type LucideIcon,
 } from 'lucide-react';

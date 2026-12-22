@@ -1,7 +1,7 @@
 import { contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
-import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone } from '@cmx/core';
+import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -191,10 +191,10 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   );
 }
 
-function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
     // drei Kacheln (Kontakttermine, Belege, Infrastruktur) auf einer Zeile (15.12.2026)
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

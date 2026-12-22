@@ -5,9 +5,10 @@
  * Klick auf eine Kachel öffnet die CMX-eigene Detailansicht des Dienstes. Aktualisiert sich jede Minute.
  */
 import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
-import { Check, CircleAlert, Dialog, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
+import { Check, CircleAlert, Dialog, DonutChart, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { ReleasedTiles } from '../../app/released-tiles';
 import { DashboardLockButton, DashboardScope, DashGrid, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
@@ -17,7 +18,6 @@ import { ContactField } from '../shared/fields';
 
 const REFRESH_MS = 60_000;
 const T: Record<MonitorHealth, string> = { ok: 'success', warning: 'warning', critical: 'danger', unknown: 'neutral', off: 'neutral' };
-const STROKE: Record<string, string> = { success: 'var(--success)', warning: 'var(--warning)', danger: 'var(--danger)', neutral: 'var(--muted)' };
 const BADGE: Record<MonitorHealth, string> = { ok: 'OK', warning: 'Beobachten', critical: 'Handeln', unknown: 'Keine Daten', off: 'Nicht eingerichtet' };
 const detailHref = (key: MonitorSourceKey) => href(`monitoring/${key}`, key === 'alarms' ? 'tickets' : 'monitoring');
 
@@ -53,40 +53,10 @@ function HealthChart({ tiles }: { tiles: MonitorTile[] }) {
   ];
   const unknown = tiles.filter((x) => x.health === 'unknown').length;
   if (unknown) groups.push({ label: 'Keine Daten', t: 'neutral', n: unknown });
-  const total = tiles.length;
-  const r = 59;
-  const c = 2 * Math.PI * r;
-  let off = 0;
+  const color = { success: 'fill-ok', warning: 'fill-warn', danger: 'fill-crit', neutral: 'prev' } as const;
   return (
-    <div className="grid grid-cols-[minmax(140px,0.95fr)_minmax(115px,1fr)] items-center gap-5 min-h-[166px]" data-testid="monitor-chart">
-      <svg viewBox="0 0 160 160" className="block w-full h-[170px] overflow-visible" role="img" aria-label={`${groups[0]!.n} von ${total} Diensten im grünen Bereich`}>
-        <circle cx="80" cy="80" r={r} fill="none" stroke="var(--background)" strokeWidth="13" />
-        {groups.map((g) => {
-          const len = total ? (g.n / total) * c : 0;
-          const start = off;
-          off += len;
-          return g.n ? <circle key={g.label} cx="80" cy="80" r={r} fill="none" stroke={STROKE[g.t]} strokeWidth="13" strokeDasharray={`${Math.max(0, len - 4)} ${c}`} strokeDashoffset={-start} transform="rotate(-90 80 80)" /> : null;
-        })}
-        <text x="80" y="79" textAnchor="middle" fontSize="28" fontWeight="650" fill="currentColor">
-          {groups[0]!.n}
-          <tspan fontSize="16" fontWeight="400" fill="var(--muted)">
-            {' '}
-            / {total}
-          </tspan>
-        </text>
-        <text x="80" y="99" textAnchor="middle" fontSize="11" fill="var(--muted)">
-          grün
-        </text>
-      </svg>
-      <div className="grid gap-3 min-w-0">
-        {groups.map((g) => (
-          <div key={g.label} className="flex items-center gap-[9px] text-xs">
-            <span className={`size-[7px] rounded-full ${DOT[g.t]}`} aria-hidden />
-            <span>{g.label}</span>
-            <strong className="ml-auto text-[13px] font-semibold">{g.n}</strong>
-          </div>
-        ))}
-      </div>
+    <div data-testid="monitor-chart">
+      <DonutChart label="Gesamtlage" center={`${groups[0]!.n} / ${tiles.length}`} sub="grün" parts={groups.map((g) => ({ name: g.label, value: g.n, color: color[g.t as keyof typeof color] }))} />
     </div>
   );
 }
@@ -94,13 +64,13 @@ function HealthChart({ tiles }: { tiles: MonitorTile[] }) {
 /** Zeile wie „Benötigt Aufmerksamkeit“ im Start-Dashboard */
 function AttentionRow({ t }: { t: MonitorTile }) {
   return (
-    <button type="button" className="flex w-full items-center gap-[11px] py-3 text-left hover:bg-[var(--default)] rounded-md" onClick={() => navigate(t.detail ? detailHref(t.key) : t.route ? `#/${t.route}` : detailHref(t.key))} data-testid="monitor-attention">
+    <button type="button" className="flex w-full items-center gap-[11px] py-3 text-left hover:bg-[var(--default)]" onClick={() => navigate(t.detail ? detailHref(t.key) : t.route ? `#/${t.route}` : detailHref(t.key))} data-testid="monitor-attention">
       <span className={`inline-flex size-[31px] items-center justify-center rounded-lg ${TONE_CLS[T[t.health]]}`} aria-hidden>
         <CircleAlert size={18} />
       </span>
       <span className="flex-1 min-w-0 flex flex-col gap-1.5">
         <strong className="text-xs font-semibold">{t.name}</strong>
-        <small className="text-[10px] text-[var(--muted)]">
+        <small className="text-xs text-[var(--muted)]">
           {t.label} · {t.headline}
         </small>
       </span>
@@ -115,7 +85,7 @@ const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle,
     subtitle={subtitle}
     onAdd={onAdd}
     addLabel={addLabel}
-    iconSlot={<DashboardSettingsButton rootId={rootId} />}
+    iconSlot={<DashboardSettingsButton rootId={rootId} board={rootId === 'monitoring' ? rootId : undefined} />}
     badge={simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : undefined}
     actions={
       <>
@@ -195,12 +165,13 @@ export function MonitorDashboard() {
                       <Check size={24} />
                     </span>
                     <strong className="text-[13px]">Alles im grünen Bereich</strong>
-                    <p className="mt-2 text-[11px] text-[var(--muted)]" data-testid="monitor-attention-note">
+                    <p className="mt-2 text-xs text-[var(--muted)]" data-testid="monitor-attention-note">
                       {notSetUp ? `Alle eingerichteten Dienste melden keine Probleme. ${notSetUp} ${notSetUp === 1 ? 'Dienst ist' : 'Dienste sind'} nicht eingerichtet.` : 'Alle Dienste melden keine Probleme.'}
                     </p>
                   </div>
                 )}
               </Panel>
+              <ReleasedTiles board="monitoring" />
             </DashGrid>
           </>
         )}
@@ -278,7 +249,7 @@ function Table({ t, i, className, onChanged }: { t: MonitorTable; i: number; cla
           <table className="w-full text-xs">
             <caption className="sr-only">{t.title}</caption>
             <thead>
-              <tr className="text-left text-[11px] text-[var(--muted)] border-y border-[var(--border)]">
+              <tr className="text-left text-xs text-[var(--muted)] border-y border-[var(--border)]">
                 <th className="w-8 py-2.5 pl-5" aria-label="Zustand" />
                 {t.columns.map((c) => (
                   <th key={c.key} className={`py-2.5 px-3 font-medium last:pr-5 ${c.align === 'right' ? 'text-right' : ''}`}>
