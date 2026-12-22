@@ -10,7 +10,7 @@ services:
     volumes: [gitrunner_docker:/var/lib/docker]
     networks: [runner]
   gitrunner:
-    image: ${CMX_FORGEJO_RUNNER_IMAGE:-data.forgejo.org/forgejo/runner:13}
+    image: ${CMX_FORGEJO_RUNNER_IMAGE:-data.forgejo.org/forgejo/runner:13.3.0}   # volle Version, nicht nur „13“
     restart: unless-stopped
     user: "1000:1000"
     depends_on: [gitrunner-dind]

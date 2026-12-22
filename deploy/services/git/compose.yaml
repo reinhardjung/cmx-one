@@ -3,7 +3,7 @@
 # Hosting-Server rufen mit Tokens direkt auf), alles privat. Einrichtung, Tokens und Vorlage: services/git/setup.sh (aus services/setup.sh).
 services:
   forgejo:
-    image: ${CMX_FORGEJO_IMAGE:-data.forgejo.org/forgejo/forgejo:17}
+    image: ${CMX_FORGEJO_IMAGE:-data.forgejo.org/forgejo/forgejo:17.0.4}   # volle Version: „17“ liest System → Updates als 17.0.0
     restart: unless-stopped
     environment:
       USER_UID: "1000"
