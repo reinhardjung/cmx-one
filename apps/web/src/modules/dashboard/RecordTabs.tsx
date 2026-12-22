@@ -21,7 +21,7 @@ import {
 } from '@cmx/core';
 import { type ReactNode } from 'react';
 import { useLookupLabel } from '../../app/context';
-import { DashTile } from '../../app/dashboard-config';
+import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { openMailCompose } from '../../app/nav';
 import { href, navigate } from '../../app/router';
 import { contactEvents } from '../contacts/ContactDashboard';
@@ -87,12 +87,12 @@ export function ContactsTab({ d }: { d: StartData }) {
   };
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="contacts" label="Kontakte" value={contacts.length} detail="Menschen und Organisationen" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
         <Metric id="customers" label="Kunden" value={customers.length} detail="Kontakte mit der Kategorie Kunde" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
         <Metric id="birthdays" label="Geburtstage" value={birthdays.length} detail="Hinterlegte Geburtstage" icon={Clock} onPress={() => navigate(href('contacts', 'start'))} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      </DashGrid>
+      <DashGrid>
         <Panel id="birthdays" title="Nächste Geburtstage" description="Die nächsten sechs Geburtstage." onTitlePress={() => navigate(href('contacts', 'start'))}>
           {birthdays.length ? (
             birthdays.slice(0, 6).map((e) =>
@@ -128,7 +128,7 @@ export function ContactsTab({ d }: { d: StartData }) {
             <EmptyBox>Noch keine Kundenkontakte mit Bearbeitungsdatum vorhanden.</EmptyBox>
           )}
         </Panel>
-      </div>
+      </DashGrid>
     </>
   );
 }
@@ -167,11 +167,11 @@ export function ArticlesTab({ d }: { d: StartData }) {
   const go = () => navigate(href('articles', 'business'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="articles" label="Artikel" value={articles.length} detail="Artikel in Deinem Bestand" icon={Package} onPress={go} />
         <Metric id="categories" label="Kategorien" value={new Set(articles.flatMap((a) => a.categoryIds)).size} detail="Im Artikelstamm verwendet" icon={Layers} onPress={go} />
         <Metric id="priced" label="Mit Verkaufspreis" value={articles.filter((a) => price(a) != null).length} detail="Artikel mit hinterlegtem Preis" icon={Receipt} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Zuletzt bearbeitete Artikel" description="Die sechs zuletzt bearbeiteten Artikel." onTitlePress={go}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))]">
@@ -208,11 +208,11 @@ export function FilesTab({ d }: { d: StartData }) {
   const go = () => navigate(href('files', 'business'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="files" label="Dateien" value={files.length} detail="Dateien in Deinen Ablagen" icon={Files} onPress={go} />
         <Metric id="recent-storage" label="Speicher der gezeigten Dateien" value={formatBytes(sum(recent))} detail={`${recent.length} ${recent.length === 1 ? 'Datei' : 'Dateien'} im Überblick`} icon={HardDrive} onPress={go} />
         <Metric id="storage" label="Gesamter Dateibestand" value={formatBytes(sum(files))} detail="Speicher aller erfassten Dateien" icon={Database} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Zuletzt geänderte Dateien" description="Die sechs zuletzt geänderten Dateien." onTitlePress={go} testId="tile-recentFiles">
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">
@@ -248,11 +248,11 @@ export function TicketsTab({ d }: { d: StartData }) {
   const go = () => navigate(href('tickets', 'tickets'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="open" label="Offene Tickets" value={open.length} detail="Noch nicht abgeschlossene Vorgänge" icon={TicketIcon} onPress={go} />
         <Metric id="with-contact" label="Mit Kontakt" value={open.filter((t) => t.contactId).length} detail="Offene Tickets mit Kontaktdaten" icon={Users} onPress={go} />
         <Metric id="with-attachment" label="Mit Anhang" value={open.filter((t) => t.fileIds.length).length} detail="Offene Tickets mit einer Datei" icon={Paperclip} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Neueste offene Tickets" description="Die sechs zuletzt erstellten offenen Vorgänge." onTitlePress={go}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">

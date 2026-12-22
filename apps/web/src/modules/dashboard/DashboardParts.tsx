@@ -67,7 +67,7 @@ export function Metric({ id, label, value, detail, onPress, footer, testId }: { 
 /** Karte mit Titel und Beschreibung (Original: Panel) */
 export function Panel({ id, title, description, onTitlePress, children, className = '', testId }: { id: string; title: string; description?: string; onTitlePress?: () => void; children: ReactNode; className?: string; testId?: string }) {
   return (
-    <DashTile id={`panel-${id}`} label={title} className={className}>
+    <DashTile id={`panel-${id}`} label={title} className={className} kind="list">
       <section className="cmx-card p-5 min-w-0 h-full" aria-label={title} data-testid={testId ?? `panel-${id}`}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{onTitlePress ? <NameLink onPress={onTitlePress}>{title}</NameLink> : title}</h2>

@@ -5,11 +5,13 @@
  * `hiddenTiles` (hierarchische Schlüssel).
  */
 import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Unlock, X } from '@cmx/core';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
 import { MODULES } from './nav';
 import { useApp } from './context';
 import { errorMessage } from './hooks';
+import { TileGrid, useTileStyle } from './tile-grid';
+import { type TileKind } from './tile-rows';
 
 const ROOTS = new Set(MODULES.map((m) => m.key));
 /** Rail-Module (ausser Start) werden zusammen mit der Navigation ausgeblendet (R15) */
@@ -28,7 +30,7 @@ export interface DashboardConfig {
   /** Schloss offen: Kacheln per Drag & Drop verschieben */
   editing: boolean;
   setEditing: (on: boolean) => void;
-  /** Position einer Kachel innerhalb ihres Rasters (CSS order); undefined = Reihenfolge wie im Code */
+  /** gespeicherte Position einer Kachel innerhalb ihres Rasters; undefined = Reihenfolge wie im Code */
   order: (id: string) => number | undefined;
   /** `dragId` vor bzw. nach `targetId` setzen (nur Kacheln desselben Rasters) */
   move: (dragId: string, targetId: string, after: boolean) => void;
@@ -215,6 +217,11 @@ export function DashboardScope({ id, parentId: ownParent, label, kind = 'module'
 /** Frist bis das offene Schloss von selbst wieder zugeht */
 export const LOCK_IDLE_MS = 5000;
 
+/** Raster für Kacheln eines Dashboards oder einer Übersicht: füllt jede Zeile, in der Reihenfolge der Person (Regel 109) */
+export function DashGrid(p: Omit<ComponentProps<typeof TileGrid>, 'order'>) {
+  return <TileGrid {...p} order={useDashboardConfig().order} />;
+}
+
 /** gerade gezogene Kachel (nur eine gleichzeitig) */
 let dragging: string | null = null;
 
@@ -252,9 +259,11 @@ export function DashboardLockButton() {
 /**
  * Verschieben einer Kachel per Drag & Drop, solange das Schloss offen ist (Dashboards und Übersichten über den
  * Listen, Entscheid 14.12.2026). Liefert Klassen und Ereignisse für das Element, das direkt im Raster liegt.
+ * `kind`: Listen sind doppelt so breit wie Kennzahlen (DashGrid).
  */
-export function useTileDrag(full: string) {
+export function useTileDrag(full: string, kind: TileKind = 'stat') {
   const cfg = useDashboardConfig();
+  const style = useTileStyle(full, cfg.order(full));
   const [over, setOver] = useState<'before' | 'after' | null>(null);
   const edit = cfg.editing;
   const side = (e: DragEvent<HTMLElement>) => {
@@ -270,8 +279,9 @@ export function useTileDrag(full: string) {
       over === 'after' && 'shadow-[4px_0_0_0_var(--accent)]',
     ),
     props: {
-      style: { order: cfg.order(full) },
+      style,
       'data-dashboard-tile': full,
+      'data-tile-kind': kind,
       draggable: edit,
       onDragStart: (e: DragEvent<HTMLElement>) => {
         if (!edit) return;
@@ -308,7 +318,7 @@ export function OverviewLockButton({ always }: { always?: boolean } = {}) {
 }
 
 /** Kachel mit × oben rechts (Original: DashboardTile). `transient` = Datensatz-Karte, meldet sich beim Verlassen ab. */
-export function DashTile({ id, label, children, className = '', transient = false, testId, hideLabel }: { id: string; label: string; children: ReactNode; className?: string; transient?: boolean; testId?: string; hideLabel?: string }) {
+export function DashTile({ id, label, children, className = '', transient = false, kind, testId, hideLabel }: { id: string; label: string; children: ReactNode; className?: string; kind?: TileKind; transient?: boolean; testId?: string; hideLabel?: string }) {
   const cfg = useDashboardConfig();
   const scope = useDashboardScope();
   const full = scope ? `${scope}:${id}` : id;
@@ -318,7 +328,7 @@ export function DashTile({ id, label, children, className = '', transient = fals
       if (transient) cfg.unregister([full]);
     };
   }, [cfg.register, cfg.unregister, full, scope, label, transient]);
-  const drag = useTileDrag(full);
+  const drag = useTileDrag(full, kind);
   if (!cfg.visible(full)) return null;
   const edit = cfg.editing;
   return (

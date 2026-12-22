@@ -8,7 +8,7 @@ import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth
 import { Check, CircleAlert, Dialog, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { DashboardLockButton, DashboardScope, DashboardSettingsButton } from '../../app/dashboard-config';
+import { DashboardLockButton, DashboardScope, DashGrid, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/DashboardParts';
@@ -178,7 +178,7 @@ export function MonitorDashboard() {
                 />
               ))}
             </div>
-            <div className="grid gap-5 mb-5 lg:grid-cols-2">
+            <DashGrid gap={20} className="mb-5">
               <Panel id="health" title="Gesamtlage" description={`${greenCount} grün${notSetUp ? ` · ${notSetUp} nicht eingerichtet` : ''} · ${MONITOR_HEALTH_TEXT[o.health]}.`} testId="monitor-pulse">
                 <HealthChart tiles={active} />
               </Panel>
@@ -201,7 +201,7 @@ export function MonitorDashboard() {
                   </div>
                 )}
               </Panel>
-            </div>
+            </DashGrid>
           </>
         )}
       </DashboardScope>

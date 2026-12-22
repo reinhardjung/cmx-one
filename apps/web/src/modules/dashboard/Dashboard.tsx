@@ -8,7 +8,7 @@ import { notify, ErrorState, LoadingState, PageHeader, Tabs, useFormat } from '@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { startMeetingWith } from '../misc/Meetings';
-import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
+import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashGrid, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
@@ -27,9 +27,9 @@ function ExtraPanels({ keys }: { keys: string[] }) {
   const cards = useModuleCards().filter((c) => keys.includes(c.key));
   if (!cards.length) return null;
   return (
-    <div className="grid gap-5 grid-cols-[repeat(auto-fit,minmax(340px,1fr))] mb-5">
+    <DashGrid gap={20} className="mb-5">
       {cards.map((c) => (
-        <DashTile key={c.key} id={c.key} label={c.title}>
+        <DashTile key={c.key} id={c.key} label={c.title} kind="list">
           <section className="cmx-card p-5 min-w-0 h-full" aria-label={c.title} data-testid={`tile-${c.key}`}>
             <header className="mb-[18px] pr-8">
               <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{c.title}</h2>
@@ -39,7 +39,7 @@ function ExtraPanels({ keys }: { keys: string[] }) {
           </section>
         </DashTile>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -158,7 +158,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     [api, mod.key],
   );
   return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="dashboard-tiles">
+    <DashGrid className="mb-5" testId="dashboard-tiles">
       {areas.map((a) => (
         <DashboardScope key={a.key} id={`${mod.key}:${a.area}`} label={a.label}>
           <DashTile id="summary" label={a.label}>
@@ -176,7 +176,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
           </DashTile>
         </DashboardScope>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -185,7 +185,7 @@ function FinanceTiles({ mod }: { mod: ModuleDef }) {
   const tiles = useFinanceTiles();
   if (!tiles.length) return null;
   return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="finance-tiles">
+    <DashGrid className="mb-5" testId="finance-tiles">
       {tiles.map((t) => (
         <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
           <DashTile id="summary" label={t.label}>
@@ -201,7 +201,7 @@ function FinanceTiles({ mod }: { mod: ModuleDef }) {
           </DashTile>
         </DashboardScope>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -218,7 +218,7 @@ function BackupTiles({ mod }: { mod: ModuleDef }) {
     { key: 'worker', label: 'Sicherungsdienst', value: value ? (workerOk ? 'Läuft' : 'Aus') : '…', hint: workerOk ? 'meldet sich regelmässig' : 'nicht aktiv' },
   ];
   return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="dashboard-tiles">
+    <DashGrid className="mb-5" testId="dashboard-tiles">
       {tiles.map((t) => (
         <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
           <DashTile id="summary" label={t.label}>
@@ -230,7 +230,7 @@ function BackupTiles({ mod }: { mod: ModuleDef }) {
           </DashTile>
         </DashboardScope>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
