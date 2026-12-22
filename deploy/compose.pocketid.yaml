@@ -11,6 +11,9 @@ services:
       # nur während `cmx.sh pocket-setup` gesetzt (kurzlebiger API-Schlüssel), sonst leer = keine API ohne Anmeldung
       STATIC_API_KEY: ${CMX_POCKETID_STATIC_API_KEY:-}
       ANALYTICS_DISABLED: "true"
+      # Sitzung so lang wie in CMX One (CMX_SESSION_HOURS, umgerechnet in cmx.sh load_env): Wer in CMX One angemeldet ist,
+      # öffnet die Dienste ohne zweiten Passkey (22.12.2026). Geht dem Wert in der Pocket-ID-Oberfläche vor.
+      SESSION_DURATION: ${CMX_POCKETID_SESSION_MINUTES:-480}
       TZ: ${TZ:-Europe/Zurich}
     secrets: [pocketid_encryption_key]
     volumes:

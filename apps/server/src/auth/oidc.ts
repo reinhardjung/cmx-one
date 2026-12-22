@@ -24,6 +24,8 @@ export interface IdClaims {
   iat: number;
   nonce?: string;
   azp?: string;
+  /** Zeitpunkt der Anmeldung bei Pocket ID (Sekunden) */
+  auth_time?: number;
   sid?: string;
   email?: string;
   name?: string;

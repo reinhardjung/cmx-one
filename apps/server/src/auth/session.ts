@@ -34,10 +34,21 @@ export async function permissionsFor(q: Queryable, userId: string, role: Role): 
   return [...set].sort() as Permission[];
 }
 
-export async function createSession(q: Queryable, cfg: ServerConfig, userId: string, kind: 'oidc' | 'dev', userAgent: string | null, ip: string | null) {
+/**
+ * Ende der Sitzung: gerechnet ab der Anmeldung bei Pocket ID (auth_time), nicht ab dem Besuch von CMX One. Pocket ID endet
+ * nach derselben Dauer (deploy/compose.pocketid.yaml); sonst liefe CMX One weiter, und die Dienste verlangten einen zweiten
+ * Passkey (22.12.2026). Lebt die Sitzung des Anbieters länger (eigenes Pocket ID), gilt die volle Dauer ab jetzt.
+ */
+export function sessionExpiry(hours: number, authTime: unknown, now = Date.now()): Date {
+  const full = now + hours * 3600_000;
+  const byAuth = typeof authTime === 'number' && Number.isFinite(authTime) ? authTime * 1000 + hours * 3600_000 : full;
+  return new Date(byAuth - now >= 60_000 ? Math.min(full, byAuth) : full);
+}
+
+export async function createSession(q: Queryable, cfg: ServerConfig, userId: string, kind: 'oidc' | 'dev', userAgent: string | null, ip: string | null, authTime?: number) {
   const t = token();
   const csrf = token();
-  const expiresAt = new Date(Date.now() + cfg.sessionHours * 3600_000);
+  const expiresAt = sessionExpiry(cfg.sessionHours, authTime);
   const id = randomUUID();
   await q.query('INSERT INTO user_session (id, user_id, token_hash, csrf_hash, expires_at, user_agent, ip_address, kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [
     id,

@@ -466,6 +466,13 @@ load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
   # Permissions-Policy für den eingebetteten MiroTalk-Raum: Ursprung als Zeichenkette ("https://meet…")
   if [[ -n "${CMX_MEET_URL:-}" ]]; then export CMX_MEET_POLICY="\"${CMX_MEET_URL%/}\""; else export CMX_MEET_POLICY=''; fi
+  # Pocket ID: Sitzung in Minuten = CMX_SESSION_HOURS (compose.pocketid.yaml), sonst verlangen die Dienste früher als CMX One
+  # eine neue Anmeldung. Ungültiger Wert: Vorgabe 8 Stunden (die App meldet ihn beim Start).
+  if [[ "${CMX_SESSION_HOURS:-8}" =~ ^[1-9][0-9]{0,3}$ ]]; then
+    export CMX_POCKETID_SESSION_MINUTES=$((${CMX_SESSION_HOURS:-8} * 60))
+    # Pocket ID erlaubt höchstens ein Jahr
+    ((CMX_POCKETID_SESSION_MINUTES <= 525600)) || CMX_POCKETID_SESSION_MINUTES=525600
+  else export CMX_POCKETID_SESSION_MINUTES=480; fi
 }
 
 # Volume von Pocket ID (Name aus Compose) und tar über einen Hilfscontainer
