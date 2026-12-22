@@ -429,8 +429,8 @@ function newer(a: string, b: string): boolean {
   return false;
 }
 
-/** Neueste veröffentlichte Version (GitHub-Tags), einmal je Sitzung abgefragt; ohne Netz einfach keine Angabe */
-function useLatestVersion(): string | null {
+/** Neueste veröffentlichte Version (GitHub-Tags), einmal je Sitzung abgefragt; ohne Netz einfach keine Angabe. Nur für Admins (22.12.2026) */
+function useLatestVersion(enabled: boolean): string | null {
   const [latest, setLatest] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem('cmx-latest-version');
@@ -439,7 +439,7 @@ function useLatestVersion(): string | null {
     }
   });
   useEffect(() => {
-    if (latest) return;
+    if (!enabled || latest) return;
     let alive = true;
     fetch('https://api.github.com/repos/reinhardjung/cmx-one/tags?per_page=100')
       .then((r) => (r.ok ? r.json() : []))
@@ -457,16 +457,16 @@ function useLatestVersion(): string | null {
     return () => {
       alive = false;
     };
-  }, [latest]);
-  return latest;
+  }, [enabled, latest]);
+  return enabled ? latest : null;
 }
 
 /**
- * Versionsangabe im Footer: die Nummer führt zum Quellcode (AGPL § 13, neuer Tab); Hover zeigt die neueste Version.
- * Ist eine neuere Version da, legen Admins per Klick auf „… verfügbar“ ein Update-Ticket an (17.12.2026).
+ * Versionsangabe im Footer: die Nummer führt zum Quellcode (AGPL § 13, neuer Tab). Nur Admins sehen die neueste Version
+ * (Hover) und den Hinweis „… verfügbar“; ein Klick darauf legt ein Update-Ticket mit Link auf System → Updates an.
  */
 function VersionInfo({ admin }: { admin: boolean }) {
-  const latest = useLatestVersion();
+  const latest = useLatestVersion(admin);
   const current = String(__CMX_VERSION__);
   const update = !!latest && newer(current, latest);
   const label = !latest ? `CMX One ${current} – Quellcode (AGPL)` : update ? `Neue Version ${latest} verfügbar (installiert: ${current})` : `Aktuell – neueste Version ist ${latest}`;
@@ -479,26 +479,22 @@ function VersionInfo({ admin }: { admin: boolean }) {
         </a>
       </HoverHint>
       {update ? (
-        admin ? (
-          <button
-            type="button"
-            title={`Update-Ticket für ${latest} anlegen`}
-            className="text-[var(--accent)] font-medium hover:underline"
-            onClick={() =>
-              navigate(
-                href('tickets/new', 'tickets', {
-                  subject: `Update auf CMX One ${latest}`,
-                  text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
-                }),
-              )
-            }
-            data-testid="app-version-update"
-          >
-            {` · ${latest} verfügbar`}
-          </button>
-        ) : (
-          <span className="text-[var(--accent)] font-medium">{` · ${latest} verfügbar`}</span>
-        )
+        <button
+          type="button"
+          title={`Update-Ticket für ${latest} anlegen`}
+          className="text-[var(--accent)] font-medium hover:underline"
+          onClick={() =>
+            navigate(
+              href('tickets/new', 'tickets', {
+                subject: `Update auf CMX One ${latest}`,
+                text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nUpdate in CMX One: ${window.location.origin}/${href('system-updates', 'system')}\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
+              }),
+            )
+          }
+          data-testid="app-version-update"
+        >
+          {` · ${latest} verfügbar`}
+        </button>
       ) : null}
     </span>
   );
