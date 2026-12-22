@@ -32,6 +32,7 @@ import { useApp, useCan, useLookups } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -265,7 +266,7 @@ function DisplayEditor({ id }: { id: string }) {
             </SectionCard>
           ) : null}
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} />
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} error={fieldError(err, 'responsibleUserId')} />
@@ -295,7 +296,7 @@ function DisplayEditor({ id }: { id: string }) {
               </p>
             )}
           </SectionCard>
-        </div>
+        </EditorAside>
       </div>
     </div>
   );
