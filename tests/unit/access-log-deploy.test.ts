@@ -42,6 +42,10 @@ describe('Zugriffsprotokoll der Zusatzdienste – Betrieb', () => {
       ['/oauth2/callback?code=abc&state=xyz', '/oauth2/callback?***'],
       ['/join/?room=Team&token=abc', '/join/?***'],
       ['/join/Team', '/join/***'],
+      // Meet (Regel 98): Raumname = Einladungslink, Token des Gastgebers
+      ['/join?room=cmx-0123456789abcdef0123456789abcdef&token=abc', '/join?***'],
+      ['/join/cmx-0123456789abcdef0123456789abcdef_breakout_2?name=x', '/join/***?***'],
+      ['/whoAreYou/cmx-0123456789abcdef0123456789abcdef', '/whoAreYou/***'],
       ['/lc/AB12CD', '/lc/***'],
       ['/login/alternative/code/AB12CD?redirect=/x', '/login/alternative/code/***?***'],
       ['/api/push/k3Yx', '/api/push/***'],
