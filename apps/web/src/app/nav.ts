@@ -257,6 +257,8 @@ export function moduleOfRoute(path: string, module: string | null | undefined): 
 export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' },
   contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
+  'address-books': { title: 'Adressbücher', subtitle: 'Wer einen Kontakt sieht, und der Abgleich mit Stalwart.' },
+  'ticket-inboxes': { title: 'E-Mail-Eingänge', subtitle: 'Support-Postfächer, aus denen Tickets entstehen.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
   knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },

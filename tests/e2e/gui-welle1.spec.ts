@@ -176,20 +176,35 @@ test('G36 „+“ im Bearbeitungsformular: neuer Datensatz, Rückfrage bei unges
   await expect(page).toHaveURL(/#\/contacts\/new/);
 });
 
-test('G36 „+“ auch in Dialog-Editoren (Snippet): neuer Eintrag, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
+test('G36 „+“ im Snippet-Editor (eigene Seite, Regel 111): neuer Eintrag, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
   await boot(page, 'snippets?module=server');
   await waitList(page);
   await page.getByRole('link', { name: 'Speicherplatz prüfen' }).click();
-  const dlg = page.getByTestId('snippet-dialog');
-  await expect(dlg).toContainText('Snippet bearbeiten');
-  await dlg.getByLabel('Name', { exact: false }).first().fill('Geändert');
-  await dlg.getByTestId('dialog-add').click();
+  await expect(page).toHaveURL(/#\/snippets\/[0-9a-f-]{36}/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const name = page.getByTestId('snippet-name');
+  await expect(name).toHaveValue('Speicherplatz prüfen');
+  await name.fill('Geändert');
+  await page.getByTestId('editor-add').click();
   await page.getByRole('button', { name: 'Verwerfen und neu anlegen' }).click();
-  await expect(dlg).toContainText('Neues Snippet');
-  await expect(dlg.getByLabel('Name', { exact: false }).first()).toHaveValue('');
+  await expect(page.getByTestId('editor-title')).toHaveText('Neues Snippet');
+  await expect(name).toHaveValue('');
   // ohne Änderungen keine Rückfrage
-  await dlg.getByTestId('dialog-add').click();
+  await page.getByTestId('editor-add').click();
   await expect(page.getByText('Ungespeicherte Änderungen verwerfen?')).toHaveCount(0);
+  // rechts Zuständig und Kontakt; Kontakt bleibt gespeichert
+  await name.fill('Kundenbefehl');
+  await page.getByTestId('snippet-content').fill('uptime');
+  await expect(page.getByTestId('field-responsible')).toBeVisible();
+  await page.getByTestId('field-contact').getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Toni Fischer', exact: true }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/snippets\/new/);
+  await page.reload();
+  await expect(name).toHaveValue('Kundenbefehl');
+  await expect(page.getByTestId('contact-open')).toBeVisible();
+  await page.getByTestId('editor-back').click();
+  await expect(page.getByTestId('row').filter({ hasText: 'Kundenbefehl' })).toHaveCount(1);
 });
 
 test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbelegt', async ({ page }) => {
@@ -512,11 +527,14 @@ test('Original 1.17.39: übrige Felder – Ticket-Fälligkeit, Aufgaben-Schätzu
   await page.goto('/#/payments?module=business&tab=transactions');
   await waitList(page);
   await page.getByTestId('page-add').click();
-  const dlg = page.getByRole('dialog');
+  const dlg = page.getByTestId('transaction-editor');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await dlg.getByLabel('Betrag').fill('80');
   await dlg.getByLabel('Gegenpartei').fill('Zweck Muster');
   await dlg.getByTestId('field-purpose').fill('Wartung Dezember');
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/payments\/new/);
+  await page.getByTestId('editor-back').click();
   await expect(page.getByRole('row', { name: /Zweck Muster/ })).toContainText('Wartung Dezember');
 });
 
@@ -859,7 +877,7 @@ test('Altversion: Zahlung auf Belege verteilen, offener Rest, Beleg zeigt zugeor
   await boot(page, 'payments?module=business&tab=transactions');
   await waitList(page);
   await page.getByTestId('page-add').click();
-  const dlg = page.getByRole('dialog');
+  const dlg = page.getByTestId('transaction-editor');
   await dlg.getByLabel('Betrag', { exact: true }).fill('1000');
   await dlg.getByLabel('Gegenpartei').fill('Sammelzahler');
   await dlg.getByTestId('alloc-add').click();
@@ -867,7 +885,9 @@ test('Altversion: Zahlung auf Belege verteilen, offener Rest, Beleg zeigt zugeor
   await expect(dlg.getByTestId('alloc-row')).toHaveCount(1);
   await expect(dlg.getByTestId('alloc-row').getByLabel('Anteil')).toHaveValue(/765/);
   await expect(dlg.getByTestId('alloc-summary')).toContainText('234.65');
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/payments\/new/);
+  await page.getByTestId('editor-back').click();
   const row = page.getByRole('row', { name: /Sammelzahler/ });
   await expect(row).toContainText('Teilzuordnung');
   await expect(row).toContainText('234.65');
@@ -891,17 +911,21 @@ test('Altversion: Rechnung als bezahlt erfassen, Transaktionen nach Zustand, Rü
   await page.goto('/#/payments?module=business&tab=transactions');
   await waitList(page);
   await page.getByTestId('page-add').click();
-  const dlg = page.getByRole('dialog');
+  const dlg = page.getByTestId('transaction-editor');
   await dlg.getByLabel('Betrag').fill('100');
   await dlg.getByLabel('Gegenpartei').fill('Kunde Muster');
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/payments\/new/);
+  await page.getByTestId('editor-back').click();
   await expect(page.getByRole('row', { name: /Kunde Muster/ })).toContainText('Ungeklärt');
   await page.getByTestId('page-add').click();
   await dlg.getByLabel('Betrag').fill('-100');
   await dlg.getByLabel('Gegenpartei').fill('Rückbuchung Muster');
   await dlg.getByTestId('field-reversalOf').click();
   await page.getByRole('option', { name: /Kunde Muster/ }).click();
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/payments\/new/);
+  await page.getByTestId('editor-back').click();
   await page.getByTestId('filter-state').selectOption('Rückbuchung');
   await waitList(page);
   await expect(page.getByRole('row', { name: /Rückbuchung Muster/ })).toContainText('Rückbuchung');
@@ -957,14 +981,17 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await waitList(page);
   await page.getByRole('link', { name: 'Inhalte migrieren' }).click();
   await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
-  // G26: Zeiteinträge über den Dialog (Seed: 1 h 30 min)
+  // G26: Zeiteinträge auf eigener Seite, danach zurück zur Aufgabe (Seed: 1 h 30 min)
   const zeit = page.locator('[data-section="Zeiterfassung"]');
   await expect(page.getByTestId('time-total')).toHaveText('Total 1 h 30 min');
   for (const d of ['1:30', '45']) {
     await zeit.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
     await page.getByTestId('time-duration').fill(d);
-    await page.getByTestId('time-save').click();
-    await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('time-target')).toContainText('Inhalte migrieren');
+    await page.getByTestId('editor-save').click();
+    await expect(page).not.toHaveURL(/time\/new/);
+    await page.getByTestId('editor-back').click();
+    await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
   }
   await expect(page.getByTestId('time-total')).toHaveText('Total 3 h 45 min');
   await page.getByTestId('task-add-dependency').click();
@@ -1602,7 +1629,8 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await page.getByRole('tab', { name: 'Tickets' }).click();
   await expect(page.getByTestId('inbound-log')).toContainText('Keine zurückgestellten Nachrichten.');
   await page.getByTestId('inbox-add').click();
-  const dlg = page.getByTestId('inbox-dialog');
+  const dlg = page.getByTestId('inbox-editor');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await dlg.getByTestId('inbox-label').fill('Support');
   await dlg.getByLabel('E-Mail-Adresse des Postfachs').fill('support@example.invalid');
   await dlg.getByLabel('Benutzername').fill('support@example.invalid');
@@ -1610,11 +1638,15 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await dlg.getByLabel('IMAP-Server').fill('imap.example.invalid');
   await dlg.getByLabel('SMTP-Server').fill('smtp.example.invalid');
   // ohne Zuständigkeit wird nicht gespeichert
-  await dlg.getByTestId('inbox-save').click();
+  await dlg.getByTestId('editor-save').click();
   await expect(dlg.getByText('Mindestens eine Zuständigkeit angeben.')).toBeVisible();
   await dlg.getByTestId('field-responsible').getByRole('combobox').first().click();
   await page.getByRole('option').first().click(); // durchsuchbare Auswahl: ohne Leer-Eintrag
-  await dlg.getByTestId('inbox-save').click();
+  await dlg.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/ticket-inboxes\/new/);
+  // zurück zum Ticket, die Einstellungen stehen wieder beim Reiter „Tickets“
+  await page.getByTestId('editor-back').click();
+  await expect(page).toHaveURL(/#\/tickets\//);
   const item = page.getByTestId('inbox-item');
   await expect(item).toContainText('support@example.invalid');
   await expect(item).toContainText('Eingangsbestätigung');
@@ -1864,20 +1896,25 @@ test('Integration 1.12: Adressbücher Global/Team/Privat, Abgleich mit Stalwart 
     await expect(page.getByTestId('book-item').first()).toContainText('Firmenadressbuch');
     for (const [name, kind] of [['Meine Kontakte', 'Privat'], ['Stalwart', 'Global']]) {
       await page.getByTestId('book-add').click();
-      const dlg = page.getByTestId('book-dialog');
+      const dlg = page.getByTestId('book-editor');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await dlg.getByTestId('book-name').fill(name);
       await selectOption(page, 'book-kind', kind);
-      await dlg.getByTestId('book-save').click();
+      await dlg.getByTestId('editor-save').click();
+      await expect(page).not.toHaveURL(/address-books\/new/);
+      await page.getByTestId('editor-back').click();
       await expect(page.getByTestId('book-item').filter({ hasText: new RegExp(`^${name}`) })).toContainText(kind);
     }
     // Abgleich einrichten (Mock: simuliert; Backend: lokaler CardDAV-Ersatz, nie externe Dienste)
     const stalwart = page.getByTestId('book-item').filter({ hasText: /^StalwartGlobal/ });
     await stalwart.getByTestId('book-sync').click();
-    const sd = page.getByTestId('book-sync-dialog');
+    const sd = page.getByTestId('book-sync-form');
     await sd.getByTestId('book-sync-url').fill(dav?.url ?? 'https://mail.example.invalid/dav/card/anna/default/');
     await sd.getByLabel('Benutzername').fill('anna@example.invalid');
     await sd.getByTestId('book-sync-password').fill('app-passwort');
-    await sd.getByTestId('book-sync-save').click();
+    await page.getByTestId('editor-save').click();
+    await expect(page.getByTestId('book-sync-remove')).toBeVisible();
+    await page.getByTestId('editor-back').click();
     await expect(stalwart).toContainText('Stalwart: Noch nicht abgeglichen');
     await stalwart.getByTestId('book-test').click();
     await expect(page.getByText('Verbindung in Ordnung').first()).toBeVisible();

@@ -45,6 +45,12 @@ import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { AgreementEditor, AgreementsPage } from './modules/receipts/Agreements';
 import { KnowledgeEditor, KnowledgeList } from './modules/projects/Knowledge';
+import { SnippetEditor } from './modules/server/SnippetEditor';
+import { TransactionEditor } from './modules/payments/TransactionEditor';
+import { TimeEntryEditor } from './modules/projects/TimeEntryEditor';
+import { VaultNoteEditor } from './modules/files/VaultNoteEditor';
+import { AddressBookEditor } from './modules/contacts/AddressBookEditor';
+import { TicketInboxEditor } from './modules/projects/TicketInboxEditor';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
 
 type RouteDef = { perm?: ModuleKey; adminOnly?: boolean; render: (id: string | undefined, module: string) => ReactNode };
@@ -60,7 +66,7 @@ const ROUTES: Record<string, RouteDef> = {
   agreements: { perm: 'receipts', render: (id) => (id ? <AgreementEditor id={id} key={id} /> : <AgreementsPage />) },
   // Wissen (20.12.2026)
   knowledge: { perm: 'tickets', render: (id) => (id ? <KnowledgeEditor id={id} key={id} /> : <KnowledgeList />) },
-  payments: { perm: 'payments', render: () => <Payments /> },
+  payments: { perm: 'payments', render: (id) => (id ? <TransactionEditor id={id} key={id} /> : <Payments />) },
   inventory: { perm: 'inventory', render: (id) => (id ? <InventoryEditor id={id} key={id} /> : <InventoryPage />) },
   // Bereich Inventar (17.12.2026)
   'inventory-sets': { perm: 'inventory', render: (id) => (id ? <InventorySetEditor id={id} key={id} /> : <InventorySetsPage />) },
@@ -76,7 +82,7 @@ const ROUTES: Record<string, RouteDef> = {
   'files-business': files('files-business'),
   'files-office': files('files-office'),
   'files-dms': files('files-dms'),
-  vault: { perm: 'vault', render: () => <VaultPage /> },
+  vault: { perm: 'vault', render: (id) => (id ? <VaultNoteEditor id={id} key={id} /> : <VaultPage />) },
   projects: { perm: 'projects', render: (id) => (id ? <ProjectEditor id={id} key={id} /> : <ProjectsList />) },
   tasks: { perm: 'tasks', render: (id) => (id ? <TaskEditor id={id} key={id} /> : <TasksPage />) },
   // Kanban und Zeitleiste sind Ansichten der Aufgabenliste; alte Lesezeichen leiten dorthin
@@ -85,7 +91,7 @@ const ROUTES: Record<string, RouteDef> = {
   // G25 Termin-Editor (Liste = Kalender)
   appointments: { perm: 'tasks', render: (id, m) => (id ? <AppointmentEditor id={id} key={id} /> : <CalendarPage key={m} />) },
   // G26 Zeiterfassung
-  time: { perm: 'tasks', render: () => <TimePage /> },
+  time: { perm: 'tasks', render: (id) => (id ? <TimeEntryEditor id={id} key={id} /> : <TimePage />) },
   gantt: { perm: 'tasks', render: () => <TaskViewRedirect view="timeline" /> },
   tickets: { perm: 'tickets', render: (id) => (id ? <TicketEditor id={id} key={id} /> : <TicketsList />) },
   support: { perm: 'tickets', render: () => <SupportOverview /> },
@@ -94,9 +100,12 @@ const ROUTES: Record<string, RouteDef> = {
   instances: { perm: 'instances', render: (id) => (id ? <InstanceEditor id={id} key={id} /> : <InstancesList />) },
   // Websites sind Instanzen vom Typ „Astro“ (Entscheid 14.12.2026) – alte Links landen in der Instanzenliste
   websites: { perm: 'instances', render: () => <InstancesList /> },
-  snippets: { perm: 'snippets', render: () => <SnippetsList /> },
+  snippets: { perm: 'snippets', render: (id) => (id ? <SnippetEditor id={id} key={id} /> : <SnippetsList />) },
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
+  // aus den Einstellungen geöffnet (Regel 111)
+  'address-books': { perm: 'contacts', render: (id) => <AddressBookEditor id={id ?? 'new'} key={id} /> },
+  'ticket-inboxes': { perm: 'tickets', adminOnly: true, render: (id) => <TicketInboxEditor id={id ?? 'new'} key={id} /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },

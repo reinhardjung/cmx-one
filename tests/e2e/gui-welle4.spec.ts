@@ -65,29 +65,31 @@ test('G25: Termine im Kalender – anlegen mit Uhrzeit, Teilnehmenden, Ort, Erin
   await expect(page.getByText('Ende liegt vor dem Beginn.')).toBeVisible();
 });
 
-test('G26: Timer in der Aufgabe, Dialog mit Verrechnung und Satz, Übernahme aus der Zeiterfassung in eine Rechnung', async ({ page }) => {
+test('G26: Timer in der Aufgabe, eigene Seite mit Verrechnung und Satz, Übernahme aus der Zeiterfassung in eine Rechnung', async ({ page }) => {
   await boot(page, `tasks/${TASK_1}?module=projects`);
   const card = page.locator('[data-section="Zeiterfassung"]');
   await expect(page.getByTestId('time-total')).toHaveText('Total 1 h 30 min');
   await page.getByTestId('time-start').click();
   await expect(page.getByTestId('time-stop')).toBeVisible();
   await page.getByTestId('time-stop').click();
-  // nach dem Stopp: Dialog zum Ergänzen
-  await expect(page.getByTestId('time-dialog')).toBeVisible();
+  // nach dem Stopp: Seite zum Ergänzen
+  await expect(page.getByTestId('time-editor')).toBeVisible();
   await page.getByTestId('time-description').fill('Bilder übertragen');
   await page.getByTestId('time-billable').click();
   await page.getByTestId('time-rate').fill('150');
-  await page.getByTestId('time-save').click();
-  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('editor-back').click();
   await expect(card.getByTestId('time-entry').filter({ hasText: 'Bilder übertragen' })).toContainText('verrechenbar');
   // ungültige Dauer
   await card.getByRole('button', { name: 'Arbeitszeit erfassen' }).first().click();
   await page.getByTestId('time-duration').fill('abc');
-  await page.getByTestId('time-save').click();
-  await expect(page.getByText('Dauer als h:mm (z. B. 1:30) oder in Minuten.')).toBeVisible();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('time-editor').getByText('Dauer als h:mm (z. B. 1:30) oder in Minuten.')).toBeVisible();
   await page.getByTestId('time-duration').fill('2:00');
-  await page.getByTestId('time-save').click();
-  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/time\/new/);
+  await page.getByTestId('editor-back').click();
 
   // Zeiterfassung: offen verrechenbar, Auswahl übernehmen
   await page.goto('/#/time?module=projects');
@@ -132,8 +134,9 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await bill.getByRole('button', { name: 'Abbrechen' }).click();
   await page.getByTestId('time-entry').filter({ hasText: 'Abstimmung mit Kunde' }).click();
   await page.getByTestId('time-rate').fill('120');
-  await page.getByTestId('time-save').click();
-  await expect(page.getByTestId('time-dialog')).toHaveCount(0);
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('editor-back').click();
   await page.getByTestId('bill-services').click();
   await expect(bill.getByTestId('service-sum')).toContainText('2 gewählt');
   await page.getByTestId('bill-services-run').click();

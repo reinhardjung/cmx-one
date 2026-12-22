@@ -1,49 +1,38 @@
-import { lightPreview, ApiError, durationInput, HOURLY_RATE_RE, formatWorkMinutes, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput, type TimeTarget } from '@cmx/contracts';
+import { lightPreview, formatWorkMinutes, type TimeEntry, type TimeTarget } from '@cmx/contracts';
 import {
   Button,
-  Checkbox,
-  ChevronDown,
-  ConfirmDialog,
-  DateField,
-  Dialog,
   formatMoney,
-  FormGrid,
   notify,
-  NumberField,
   Play,
   Receipt as ReceiptIcon,
   SectionCard,
-  SelectField,
   Square,
   StatusChip,
   SwitchField,
   Tabs,
-  TextField,
   StatRow,
   Timer,
   todayIso,
-  Trash2,
   useFormat,
   type ColumnDef,
 } from '@cmx/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { openLookupTables, UserField } from '../shared/fields';
+import { originParam } from '../shared/backTo';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { periodRange } from '../payments/Payments';
 
 type Period = Parameters<typeof periodRange>[0];
 import { listAll } from './boards';
-import { LightTextField } from '../shared/RichTextField';
 
 /** G26 Zeiterfassung: Einträge je Aufgabe, Ticket oder Projekt, Timer, Übernahme offener verrechenbarer Zeit in Belege. */
 
 const targetFilter = (t: TimeTarget): Record<string, string> => ('taskId' in t ? { taskId: t.taskId } : 'ticketId' in t ? { ticketId: t.ticketId } : { effectiveProjectId: t.projectId });
 const sameTarget = (x: TimeEntry, t: TimeTarget) => ('taskId' in t ? x.taskId === t.taskId : 'ticketId' in t ? x.ticketId === t.ticketId : x.projectId === t.projectId);
-const amountOf = (x: Pick<TimeEntry, 'minutes' | 'rate'>) => (x.rate === null ? null : Math.round((x.minutes / 60) * x.rate * 100) / 100);
+export const amountOf = (x: Pick<TimeEntry, 'minutes' | 'rate'>) => (x.rate === null ? null : Math.round((x.minutes / 60) * x.rate * 100) / 100);
 const openBillable = (x: TimeEntry) => x.billable && !x.receiptId && !x.runningSince && !x.covered;
 
 /** „seit 10:05“ und laufende Minuten (aktualisiert jede halbe Minute) */
@@ -67,12 +56,14 @@ function BillableChip({ x }: { x: TimeEntry }) {
 
 /* ======================================================================= Karte in Aufgabe, Ticket, Projekt */
 
+/** Arbeitszeit zu einer Aufgabe, einem Ticket oder Projekt erfassen; zurück geht es zum Ausgangspunkt */
+export const newTimeEntryHref = (t: TimeTarget) => href('time/new', 'projects', { ...('taskId' in t ? { task: t.taskId } : 'ticketId' in t ? { ticket: t.ticketId } : { project: t.projectId }), ...originParam() });
+
 export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: { target: TimeTarget; canWrite: boolean; title?: string }) {
   const { api } = useApp();
   const fmt = useFormat();
   const userName = useUserName();
   const [k, setK] = useState(0);
-  const [edit, setEdit] = useState<TimeEntry | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
   const key = JSON.stringify(target);
   const { value } = useLoad(async () => ({ entries: await listAll(api.timeEntries, targetFilter(target)), running: await api.timeEntries.running() }), [api, key, k]);
@@ -85,6 +76,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
   const openMinutes = open.reduce((s, x) => s + x.minutes, 0);
   const isProject = 'projectId' in target;
 
+  const openEntry = (id: string) => navigate(href(`time/${id}`, 'projects', originParam()));
   const start = async () => {
     setBusy(true);
     try {
@@ -104,7 +96,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
       const x = await api.timeEntries.stop(running.id);
       notify.success(`Timer gestoppt – ${formatWorkMinutes(x.minutes)}`);
       reload();
-      setEdit(x); // Beschreibung und Verrechnung gleich ergänzen
+      openEntry(x.id); // Beschreibung und Verrechnung gleich ergänzen
     } catch (e) {
       notify.error('Timer nicht gestoppt', errorMessage(e));
     } finally {
@@ -115,7 +107,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
     <SectionCard
       title={title}
       icon={Timer}
-      onAdd={canWrite ? () => setEdit('new') : undefined}
+      onAdd={canWrite ? () => navigate(newTimeEntryHref(target)) : undefined}
       addLabel="Arbeitszeit erfassen"
       actions={
         canWrite ? (
@@ -137,7 +129,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
         <ul className="divide-y divide-[var(--separator)] -my-1" data-testid="time-entries">
           {entries.slice(0, 6).map((x) => (
             <li key={x.id} data-testid="time-entry">
-              <button type="button" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => setEdit(x)}>
+              <button type="button" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => openEntry(x.id)}>
                 <span className="tabular-nums text-[var(--muted)] w-20 shrink-0">{fmt.date(x.date)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{lightPreview(x.description) || (isProject && x.targetTitle) || 'Ohne Beschreibung'}</span>
@@ -170,192 +162,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
           {openMinutes ? <span className="text-[var(--muted)]" data-testid="time-open">offen verrechenbar {formatWorkMinutes(openMinutes)}</span> : null}
         </div>
       ) : null}
-      {edit ? <TimeEntryDialog entry={edit === 'new' ? null : edit} target={target} canWrite={canWrite} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), reload())} /> : null}
     </SectionCard>
-  );
-}
-
-/* ======================================================================= Erfassen / Bearbeiten */
-
-type TargetKey = `task:${string}` | `ticket:${string}` | `project:${string}`;
-const toKey = (x: Pick<TimeEntry, 'taskId' | 'ticketId' | 'projectId'>): TargetKey | null => (x.taskId ? `task:${x.taskId}` : x.ticketId ? `ticket:${x.ticketId}` : x.projectId ? `project:${x.projectId}` : null);
-const fromKey = (k: string | null): Pick<TimeEntryInput, 'taskId' | 'ticketId' | 'projectId'> => {
-  const [kind, id] = (k ?? '').split(':') as [string, string | undefined];
-  return { taskId: kind === 'task' ? id! : null, ticketId: kind === 'ticket' ? id! : null, projectId: kind === 'project' ? id! : null };
-};
-
-function useTargetOptions(enabled: boolean) {
-  const { api } = useApp();
-  const can = useCan();
-  const { value } = useLoad(async () => {
-    if (!enabled) return [];
-    const [projects, tasks, tickets] = await Promise.all([
-      can('projects.read') ? listAll<Project>(api.projects, {}) : [],
-      listAll<Task>(api.tasks, {}),
-      can('tickets.read') ? listAll<Ticket>(api.tickets, {}) : [],
-    ]);
-    return [
-      ...projects.map((p) => ({ value: `project:${p.id}`, label: `Projekt: ${p.name}` })),
-      ...tasks.map((t) => ({ value: `task:${t.id}`, label: `Aufgabe: ${t.title}` })),
-      ...tickets.map((t) => ({ value: `ticket:${t.id}`, label: `Ticket: ${t.number ? `${t.number} ` : ''}${t.subject}` })),
-    ];
-  }, [api, enabled]);
-  return value ?? [];
-}
-
-export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: { entry: TimeEntry | null; target?: TimeTarget; canWrite: boolean; onClose: () => void; onSaved: () => void }) {
-  const { api, session } = useApp();
-  const can = useCan();
-  const [d, setD] = useState<TimeEntryInput>(() =>
-    entry
-      ? { userId: entry.userId, date: entry.date, minutes: entry.minutes, description: entry.description, billable: entry.billable, rate: entry.rate, taskId: entry.taskId, ticketId: entry.ticketId, projectId: entry.projectId }
-      : { userId: session.user.id, date: todayIso(), minutes: 30, description: '', billable: false, rate: null, taskId: null, ticketId: null, projectId: null, ...(target ?? {}) },
-  );
-  const [duration, setDuration] = useState(entry?.runningSince ? '' : durationInput(entry?.minutes ?? 30));
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [askDelete, setAskDelete] = useState(false);
-  const ro = !canWrite || !!entry?.receiptId || !can('tasks.write');
-  const running = !!entry?.runningSince;
-  const targets = useTargetOptions(!target && !entry);
-  const set = (p: Partial<TimeEntryInput>) => setD((x) => ({ ...x, ...p }));
-  const amount = amountOf({ minutes: parseDuration(duration) ?? 0, rate: d.rate });
-
-  const save = async () => {
-    const minutes = running ? d.minutes : parseDuration(duration);
-    if (minutes === null) return setErrors({ minutes: 'Dauer als h:mm (z. B. 1:30) oder in Minuten.' });
-    setSaving(true);
-    try {
-      await api.timeEntries.save({ id: entry?.id, expectedVersion: entry?.version, data: { ...d, minutes } });
-      notify.success('Arbeitszeit gespeichert');
-      onSaved();
-    } catch (e) {
-      if (e instanceof ApiError && e.fieldErrors.length) setErrors(Object.fromEntries(e.fieldErrors.map((f) => [f.field, f.message])));
-      notify.error('Nicht gespeichert', errorMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const remove = async () => {
-    if (!entry) return;
-    try {
-      await api.timeEntries.remove(entry.id, entry.version);
-      notify.success('Zeiteintrag in den Papierkorb verschoben');
-      onSaved();
-    } catch (e) {
-      notify.error('Nicht gelöscht', errorMessage(e));
-    }
-  };
-
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={entry ? 'Arbeitszeit' : 'Arbeitszeit erfassen'}
-      testId="time-dialog"
-      description={entry?.receiptId ? 'Bereits verrechnet – nicht mehr änderbar.' : running ? 'Der Timer läuft noch; die Dauer ergibt sich beim Stoppen.' : undefined}
-      footer={
-        <div className="flex w-full items-center gap-2">
-          {entry && !ro ? <Button variant="ghost" icon={Trash2} onPress={() => setAskDelete(true)} data-testid="time-delete">Löschen</Button> : null}
-          <span className="flex-1" />
-          <Button onPress={onClose}>{ro ? 'Schliessen' : 'Abbrechen'}</Button>
-          {!ro ? (
-            <Button variant="primary" onPress={save} isPending={saving} data-testid="time-save">
-              Speichern
-            </Button>
-          ) : null}
-        </div>
-      }
-    >
-      <FormGrid cols={2}>
-        {!target && !entry ? (
-          <SelectField searchable
-            label="Bezug"
-            required
-            className="sm:col-span-2"
-            placeholder="Projekt, Aufgabe oder Ticket wählen"
-            value={toKey(d)}
-            onChange={(k) => set(fromKey(k))}
-            options={targets}
-            error={errors.target}
-            data-testid="time-target"
-          />
-        ) : null}
-        <DateField label="Datum" required value={d.date} onChange={(v) => set({ date: v || todayIso() })} error={errors.date} disabled={ro} data-testid="time-date" />
-        <TextField
-          label="Dauer (h:mm)"
-          required={!running}
-          value={running ? 'läuft …' : duration}
-          onChange={setDuration}
-          onBlur={() => {
-            const m = parseDuration(duration);
-            if (m !== null) setDuration(durationInput(m));
-          }}
-          error={errors.minutes}
-          hint="z. B. 1:30, 90 oder 1,5 h"
-          disabled={ro || running}
-          data-testid="time-duration"
-        />
-        <div className="sm:col-span-2">
-          <UserField label="Person" value={d.userId} onChange={(v) => set({ userId: v })} disabled={ro} />
-        </div>
-        <LightTextField label="Beschreibung" className="sm:col-span-2" rows={3} value={d.description} onChange={(v) => set({ description: v })} error={errors.description} disabled={ro} data-testid="time-description" />
-        <div className="sm:pt-7">
-          <Checkbox label="Verrechenbar" checked={d.billable} onChange={(v) => set({ billable: v })} isDisabled={ro} data-testid="time-billable" />
-        </div>
-        {/* nur bei „Verrechenbar“ (17.12.2026, Regel 68) */}
-        {d.billable ? <RateField value={d.rate} onChange={(v) => set({ rate: v })} error={errors.rate} hint={d.billable && d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} /> : null}
-      </FormGrid>
-      {errors.target && target ? <p className="mt-2 text-sm text-[var(--danger)]">{errors.target}</p> : null}
-      <ConfirmDialog open={askDelete} title="Zeiteintrag löschen?" message="Der Eintrag wird in den Papierkorb verschoben." confirmLabel="Löschen" danger onConfirm={() => (setAskDelete(false), void remove())} onClose={() => setAskDelete(false)} />
-    </Dialog>
-  );
-}
-
-/**
- * Stundensatz: Zahl eintippen oder aus den Stundensätzen (Nachschlagetabelle, mit Beschreibung) wählen (15.12.2026).
- * Gespeichert wird nur der Betrag, damit gerechnet werden kann.
- */
-function RateField({ value, onChange, error, hint, disabled }: { value: number | null; onChange: (v: number | null) => void; error?: string; hint?: ReactNode; disabled?: boolean }) {
-  const { lookups } = useApp();
-  const rates = lookups
-    .filter((l) => l.type === 'time.hourlyRate' && l.active && HOURLY_RATE_RE.test(l.label))
-    .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.label) - Number(b.label));
-  const picked = rates.find((r) => Number(r.label) === value);
-  return (
-    <NumberField
-      label={
-        <span className="inline-flex items-center gap-1">
-          <button type="button" tabIndex={-1} className="hover:text-[var(--accent)] hover:underline cursor-pointer" title="Stundensätze in den Nachschlagetabellen bearbeiten" onClick={() => openLookupTables('time.hourlyRate')}>
-            Satz pro Stunde
-          </button>
-        </span>
-      }
-      value={value}
-      onChange={onChange}
-      error={error}
-      hint={picked?.description ? `${picked.description}${hint ? ' · ' : ''}${typeof hint === 'string' ? hint : ''}` : hint}
-      disabled={disabled}
-      data-testid="time-rate"
-      endContent={
-        rates.length ? (
-          <span className="relative inline-flex size-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--default)]">
-            <ChevronDown size={16} aria-hidden />
-            <select aria-label="Stundensatz auswählen" className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default" value="" disabled={disabled} onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))} data-testid="time-rate-pick">
-              <option value="" disabled hidden>
-                Auswählen
-              </option>
-              {rates.map((r) => (
-                <option key={r.id} value={r.label}>
-                  {r.label}
-                  {r.description ? ` – ${r.description}` : ''}
-                </option>
-              ))}
-            </select>
-          </span>
-        ) : undefined
-      }
-    />
   );
 }
 
@@ -372,15 +179,13 @@ export function TimePage() {
   const projectParam = route.params.get('project');
   const [tab, setTab] = useState<Tab>('all');
   const [mine, setMine] = useState(false);
-  const [edit, setEdit] = useState<TimeEntry | 'new' | null>(null);
-  const [k, setK] = useState(0);
   const [busy, setBusy] = useState(false);
   const base: Record<string, string> = {
     ...(mine ? { userId: session.user.id } : {}),
     ...(projectParam ? { effectiveProjectId: projectParam } : {}),
     ...(tab === 'open' ? { billable: 'true', billed: 'offen' } : tab === 'billed' ? { billed: 'verrechnet' } : {}),
   };
-  const open = (x: TimeEntry) => setEdit(x);
+  const open = (x: TimeEntry) => navigate(href(`time/${x.id}`, 'projects', projectParam ? originParam() : {}));
   const columns: ColumnDef<TimeEntry>[] = [
     { key: 'date', label: 'Datum', width: 110, primary: true, render: (x) => fmt.date(x.date) },
     { key: 'user', label: 'Person', width: 130, render: (x) => userName(x.userId) },
@@ -420,53 +225,50 @@ export function TimePage() {
     }
   };
   return (
-    <>
-      <ResourceListPage<TimeEntry>
-        listKey="time"
-        pageKey="time"
-        perm="tasks"
-        entity="timeEntry"
-        overview={() => timeStats(base, `${tab}-${mine}-${k}-${projectParam}`)}
-        service={api.timeEntries}
-        columns={columns}
-        rowLabel={(x) => `${fmt.date(x.date)} ${x.targetTitle ?? ''}`}
-        onOpen={open}
-        onNew={() => setEdit('new')}
-        baseFilters={base}
-        reloadKey={`${tab}-${mine}-${k}-${projectParam}`}
-        defaultSort={{ field: 'date', direction: 'desc' }}
-        noDuplicate
-        noArchive
-        headerActions={
-          <span data-testid="filter-only-mine">
-            <SwitchField label="Nur meine" checked={mine} onChange={setMine} />
-          </span>
-        }
-        above={(ctx) => (
-          <div className="mb-3 -mt-2 space-y-3">
-            <Tabs
-              label="Zeiteinträge"
-              selected={tab}
-              onChange={(t) => setTab(t as Tab)}
-              tabs={[
-                { key: 'all', label: 'Alle' },
-                { key: 'open', label: 'Offen verrechenbar' },
-                { key: 'billed', label: 'Verrechnet' },
-                { key: 'report', label: 'Auswertung' },
-              ]}
-            />
-            {tab === 'report' ? <TimeReport mine={mine} projectId={projectParam} /> : null}
-            {tab !== 'report' && ctx.selected.length && can('receipts.write') ? (
-              <Button size="sm" icon={ReceiptIcon} onPress={() => bill(ctx.selected, ctx.reload)} isPending={busy} data-testid="time-bill-selected">
-                {ctx.selected.length} in Rechnung übernehmen
-              </Button>
-            ) : null}
-          </div>
-        )}
-        hideToolbar={tab === 'report'}
-      />
-      {edit ? <TimeEntryDialog entry={edit === 'new' ? null : edit} canWrite={can('tasks.write')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} /> : null}
-    </>
+    <ResourceListPage<TimeEntry>
+      listKey="time"
+      pageKey="time"
+      perm="tasks"
+      entity="timeEntry"
+      overview={() => timeStats(base, `${tab}-${mine}-${projectParam}`)}
+      service={api.timeEntries}
+      columns={columns}
+      rowLabel={(x) => `${fmt.date(x.date)} ${x.targetTitle ?? ''}`}
+      onOpen={open}
+      onNew={() => navigate(projectParam ? newTimeEntryHref({ projectId: projectParam }) : href('time/new', 'projects'))}
+      baseFilters={base}
+      reloadKey={`${tab}-${mine}-${projectParam}`}
+      defaultSort={{ field: 'date', direction: 'desc' }}
+      noDuplicate
+      noArchive
+      headerActions={
+        <span data-testid="filter-only-mine">
+          <SwitchField label="Nur meine" checked={mine} onChange={setMine} />
+        </span>
+      }
+      above={(ctx) => (
+        <div className="mb-3 -mt-2 space-y-3">
+          <Tabs
+            label="Zeiteinträge"
+            selected={tab}
+            onChange={(t) => setTab(t as Tab)}
+            tabs={[
+              { key: 'all', label: 'Alle' },
+              { key: 'open', label: 'Offen verrechenbar' },
+              { key: 'billed', label: 'Verrechnet' },
+              { key: 'report', label: 'Auswertung' },
+            ]}
+          />
+          {tab === 'report' ? <TimeReport mine={mine} projectId={projectParam} /> : null}
+          {tab !== 'report' && ctx.selected.length && can('receipts.write') ? (
+            <Button size="sm" icon={ReceiptIcon} onPress={() => bill(ctx.selected, ctx.reload)} isPending={busy} data-testid="time-bill-selected">
+              {ctx.selected.length} in Rechnung übernehmen
+            </Button>
+          ) : null}
+        </div>
+      )}
+      hideToolbar={tab === 'report'}
+    />
   );
 }
 
