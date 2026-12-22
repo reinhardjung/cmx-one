@@ -23,6 +23,7 @@ import {
   TextField,
   Ticket,
   useFormat,
+  Users,
   Wifi,
   type ColumnDef,
 } from '@cmx/core';
@@ -31,6 +32,7 @@ import { useApp, useCan, useLookups } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
+import { ContactCard, UserField } from '../shared/fields';
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
@@ -118,25 +120,26 @@ function DisplaysList() {
 }
 
 type Draft = DisplayDeviceInput & { code: string };
-const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', options: DEFAULT_DISPLAY_OPTIONS };
+const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', options: DEFAULT_DISPLAY_OPTIONS, contactId: null, responsibleUserId: null };
 
 function DisplayEditor({ id }: { id: string }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const admin = can('settings.manage');
   const isNew = id === 'new';
   const groups = useLookups('ticket.group');
   const [rec, setRec] = useState<DisplayDevice | null>(null);
-  const [d, setD] = useState<Draft>(EMPTY);
-  const [base, setBase] = useState(JSON.stringify(EMPTY));
+  // Verantwortlich: Vorgabe wie bei Servern die angemeldete Person, lässt sich leeren
+  const [d, setD] = useState<Draft>(() => ({ ...EMPTY, responsibleUserId: session.user.id }));
+  const [base, setBase] = useState(() => JSON.stringify(d));
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isNew ? 'ready' : 'loading');
   const [loadError, setLoadError] = useState('');
   const [err, setErr] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
 
   const apply = (r: DisplayDevice) => {
-    const next: Draft = { code: '', name: r.name, screen: r.screen, options: r.options };
+    const next: Draft = { code: '', name: r.name, screen: r.screen, options: r.options, contactId: r.contactId ?? null, responsibleUserId: r.responsibleUserId ?? null };
     setRec(r);
     setD(next);
     setBase(JSON.stringify(next));
@@ -163,7 +166,7 @@ function DisplayEditor({ id }: { id: string }) {
     setSaving(true);
     setErr(null);
     try {
-      const input = { name: d.name, screen: d.screen, options: d.options };
+      const input = { name: d.name, screen: d.screen, options: d.options, contactId: d.contactId, responsibleUserId: d.responsibleUserId };
       const r = rec ? await api.displays.save(rec.id, input, rec.version) : await api.displays.claim({ ...input, code: d.code });
       apply(r);
       leaveGuard.markSaved();
@@ -263,6 +266,10 @@ function DisplayEditor({ id }: { id: string }) {
           ) : null}
         </div>
         <div className="space-y-4">
+          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} />
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} error={fieldError(err, 'responsibleUserId')} />
+          </SectionCard>
           <SectionCard title="Status" icon={Monitor}>
             {rec ? (
               <dl className="space-y-2 text-sm">

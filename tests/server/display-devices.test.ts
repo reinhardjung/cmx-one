@@ -68,6 +68,29 @@ describe('Anmeldung eines Geräts', () => {
     expect(after.reloadToken).not.toBe(before.reloadToken);
   });
 
+  it('Kontakt und Verantwortliche: freiwillig, beim Anmelden und Ändern; Kontakt in Gebrauch bleibt vor endgültigem Löschen geschützt', async () => {
+    const { s, c } = await setup();
+    const contact = (await s.db.query('SELECT id, version FROM contact WHERE deleted_at IS NULL AND NOT is_own_company ORDER BY id LIMIT 1')).rows[0] as { id: string; version: number };
+    const user = (await s.db.query('SELECT id FROM app_user WHERE active ORDER BY id LIMIT 1')).rows[0].id as string;
+    const p = await pair(s.url);
+    const d = (await (await c.req('POST', '/api/v1/display-devices', { code: p.code, name: 'Kunde', screen: 'tickets', options: opts, contactId: contact.id, responsibleUserId: user })).json()) as DisplayDevice;
+    expect(d).toMatchObject({ contactId: contact.id, responsibleUserId: user });
+    // die Anzeige selbst erfährt nichts davon
+    const v = await (await view(s.url, p.secret)).text();
+    expect(v).not.toContain(contact.id);
+    expect(v).not.toContain(user);
+    // Papierkorb wie bei Servern: verschieben geht, endgültig löschen erst ohne Verknüpfung
+    await s.db.query('UPDATE contact SET deleted_at = now() WHERE id = $1', [contact.id]);
+    await expect(s.db.query('DELETE FROM contact WHERE id = $1', [contact.id])).rejects.toMatchObject({ code: '23503' });
+    expect(((await (await c.req('GET', `/api/v1/display-devices/${d.id}`)).json()) as DisplayDevice).contactId).toBe(contact.id);
+    // unbekannt oder ungültig wird abgelehnt
+    expect((await c.req('PUT', `/api/v1/display-devices/${d.id}`, { name: 'Kunde', screen: 'tickets', options: opts, contactId: 'x' })).status).toBe(422);
+    expect((await c.req('PUT', `/api/v1/display-devices/${d.id}`, { name: 'Kunde', screen: 'tickets', options: opts, contactId: '00000000-0000-4000-8000-00000000dead' })).status).toBe(409);
+    // leeren
+    const u = (await (await c.req('PUT', `/api/v1/display-devices/${d.id}`, { name: 'Kunde', screen: 'tickets', options: opts, contactId: null, responsibleUserId: null, version: d.version })).json()) as DisplayDevice;
+    expect(u).toMatchObject({ contactId: null, responsibleUserId: null });
+  });
+
   it('ohne Geheimnis 401, Fehlversuche je IP gebremst; Verwaltung nur Administration; fremde Herkunft abgelehnt', async () => {
     const { s } = await setup();
     expect((await view(s.url)).status).toBe(401);
