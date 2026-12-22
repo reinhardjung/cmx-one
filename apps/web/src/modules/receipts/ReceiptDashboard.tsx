@@ -101,7 +101,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
             {ov!.unpaid.map((r) => (
               <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm" data-testid="unpaid-receipt">
                 <ReceiptIcon size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
-                <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
+                <button type="button" className="font-medium truncate text-left hover:underline shrink-0 max-w-[45%]" onClick={() => open(r)}>
                   {r.number || r.subject}
                 </button>
                 <span className={`text-xs truncate ${r.paymentStatus === 'overdue' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
@@ -128,7 +128,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
             {ov!.due.map((r) => (
               <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm" data-testid="due-receipt">
                 <ReceiptIcon size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
-                <button type="button" className="font-medium truncate text-left hover:underline min-w-0" onClick={() => open(r)}>
+                <button type="button" className="font-medium truncate text-left hover:underline shrink-0 max-w-[45%]" onClick={() => open(r)}>
                   {r.number || r.subject}
                 </button>
                 <span className={`text-xs truncate ${r.paymentStatus === 'overdue' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>

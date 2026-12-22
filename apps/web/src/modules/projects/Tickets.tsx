@@ -157,7 +157,7 @@ export function SupportOverview() {
     // SLAs (20.12.2026): überschritten bzw. ab 75 % der Frist
     statTile('m-sla-breached', 'Über der Frist', () => ({ value: breached.length, badge: breached.length ? <TileBadge state="crit">Handeln</TileBadge> : <TileBadge state="ok">In Ordnung</TileBadge>, hint: atRisk ? `${atRisk} gefährdet` : 'nach Service-Level' }), 'pink'),
     statTile('m-closed', 'Heute erledigt', () => ({ value: doneToday, badge: doneToday !== doneBefore ? <TrendBadge delta={doneToday - doneBefore} /> : undefined, hint: doneToday === doneBefore ? 'gleich viele wie gestern' : doneToday > doneBefore ? 'mehr als gestern' : 'weniger als gestern', spark: days.closed }), 'green'),
-    statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) }), 'teal'),
+    statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: <span className="text-[22px] whitespace-nowrap">{formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0))}</span> }), 'teal'),
     {
       key: 'per-day',
       label: 'Tickets je Tag',
@@ -200,7 +200,7 @@ export function SupportOverview() {
       render: () => (groups.length ? <BarList items={groups} /> : <EmptyBox>Keine offenen Tickets.</EmptyBox>),
     },
     { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },
-    { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />) },
+    { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <span className="self-center"><StatusBadge type="project.ticketStatus" r={t} /></span>) },
   ]);
   if (status === 'loading') return <LoadingState />;
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;

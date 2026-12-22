@@ -433,6 +433,8 @@ export interface DisplayTile extends DisplayTileInput {
   updatedAt: IsoDateTime;
   version: number;
 }
+/** Höchstens so viele freigegebene Kacheln je Dashboard */
+export const MAX_DASHBOARD_TILES = 12;
 /** Freigegebene Kachel in der Auswahl eines Dashboards */
 export type DashboardTile = Pick<DisplayTile, 'id' | 'name' | 'source' | 'type'>;
 export const EMPTY_TILE: DisplayTileInput = { name: '', title: '', source: 'receipts', subjects: [], metric: 'open', type: 'number', period: 'last30', compare: true, better: 'less', warn: null, crit: null, target: null, text: '', dashboard: false, notes: [] };

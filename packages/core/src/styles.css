@@ -145,17 +145,6 @@
     --t-fill-crit: #e25555;
   }
 
-  /* Modus «Bunt»: steht zusammen mit .light auf <html> */
-  .light.vivid {
-    --background: #ebe9fb;
-    --accent: #6a3fd6;
-    --border: #dcd8f3;
-    --cmx-nav-active: #e7e2fd;
-    --cmx-nav-active-foreground: #5a32c4;
-    --cmx-icon-tile: #e7e2fd;
-    --cmx-shadow: 0 4px 16px rgb(60 45 140 / 0.1);
-  }
-
   html,
   body,
   #root {
@@ -202,19 +191,18 @@
     border-radius: 1rem;
     box-shadow: var(--cmx-shadow);
     --tile: #2f6fe4;
-    --tile-2: #1f55c4;
     --muted: var(--t-sec);
     --t-spark: var(--tile);
   }
   .dark .cmx-dash-tile {
     --t-spark: color-mix(in srgb, var(--tile) 60%, #fff);
   }
-  .cmx-dash-tile[data-tile='violet'] { --tile: #7a4be0; --tile-2: #5f33c4; }
-  .cmx-dash-tile[data-tile='teal'] { --tile: #0b8074; --tile-2: #07655c; }
-  .cmx-dash-tile[data-tile='orange'] { --tile: #c4500c; --tile-2: #a53f06; }
-  .cmx-dash-tile[data-tile='pink'] { --tile: #c9347a; --tile-2: #a92363; }
-  .cmx-dash-tile[data-tile='green'] { --tile: #1c7f3f; --tile-2: #126331; }
-  .cmx-dash-tile[data-tile='indigo'] { --tile: #4a55c8; --tile-2: #3640a8; }
+  .cmx-dash-tile[data-tile='violet'] { --tile: #7a4be0; }
+  .cmx-dash-tile[data-tile='teal'] { --tile: #0b8074; }
+  .cmx-dash-tile[data-tile='orange'] { --tile: #c4500c; }
+  .cmx-dash-tile[data-tile='pink'] { --tile: #c9347a; }
+  .cmx-dash-tile[data-tile='green'] { --tile: #1c7f3f; }
+  .cmx-dash-tile[data-tile='indigo'] { --tile: #4a55c8; }
   button.cmx-dash-tile:hover { border-color: var(--tile); }
   .cmx-tile-icon {
     display: grid;
@@ -232,6 +220,8 @@
   }
   .cmx-tile-close { color: var(--t-dim); }
   .cmx-tile-close:hover { background: var(--t-track); color: var(--t-text); }
+  /* auf einem Kamerabild: immer lesbar, unabhängig vom Bild */
+  .cmx-tile-close.on-image, .cmx-tile-close.on-image:hover { background: rgb(0 0 0 / 0.6); color: #fff; }
   .cmx-tile-badge {
     display: inline-flex;
     align-items: center;
@@ -247,84 +237,6 @@
   .cmx-tile-badge[data-state='ok'] { background: var(--t-ok-bg); color: var(--t-ok); }
   .cmx-tile-badge[data-state='warn'] { background: var(--t-warn-bg); color: var(--t-warn); }
   .cmx-tile-badge[data-state='crit'] { background: var(--t-crit-bg); color: var(--t-crit); }
-
-  /* Bunt: ganze Kachel in der Themenfarbe. Die allgemeinen Tokens werden innerhalb der Kachel umgestellt, damit auch
-     Listen, Knöpfe und Felder darin lesbar bleiben. */
-  .vivid .cmx-dash-tile {
-    background: linear-gradient(140deg, var(--tile), var(--tile-2) 60%);
-    border-color: transparent;
-    --t-card: var(--tile-2);
-    --t-text: #fff;
-    --t-sec: #fff;
-    --t-dim: #fff;
-    --t-line: rgb(255 255 255 / 0.24);
-    --t-track: rgb(255 255 255 / 0.24);
-    --t-in: #8df5d4;
-    --t-out: #ffd45e;
-    --t-now: #fff;
-    --t-prev: rgb(255 255 255 / 0.45);
-    --t-s1: #a9dcff;
-    --t-s2: #ffe14d;
-    --t-s3: #ff8a30;
-    --t-s4: #ffa8d4;
-    --t-s5: var(--t-in);
-    --t-s6: var(--t-prev);
-    --t-ok-bg: #fff;
-    --t-warn-bg: #fff;
-    --t-crit-bg: #fff;
-    --t-fill-ok: #8df5d4;
-    --t-fill-warn: #ffe14d;
-    --t-fill-crit: #ffa8d4;
-    --t-spark: #fff;
-    --foreground: #fff;
-    --muted: #fff;
-    --surface: var(--tile-2);
-    --surface-foreground: #fff;
-    --surface-secondary: rgb(255 255 255 / 0.14);
-    --background: rgb(255 255 255 / 0.18);
-    --default: rgb(255 255 255 / 0.16);
-    --default-foreground: #fff;
-    --border: rgb(255 255 255 / 0.34);
-    --separator: rgb(255 255 255 / 0.24);
-    --accent: #fff;
-    --accent-foreground: var(--tile-2);
-    --focus: #fff;
-    --success: #b5fbe3;
-    --warning: #ffe9a0;
-    --danger: #ffe0e6;
-    --accent-soft: #fff;
-    --accent-soft-foreground: var(--tile-2);
-    --success-soft: #fff;
-    --success-soft-foreground: #12803f;
-    --warning-soft: #fff;
-    --warning-soft-foreground: #a85b00;
-    --danger-soft: #fff;
-    --danger-soft-foreground: #c62828;
-    --cmx-icon-tile: rgb(255 255 255 / 0.2);
-    --cmx-nav-active: rgb(255 255 255 / 0.24);
-    --cmx-nav-active-foreground: #fff;
-    --field-background: rgb(255 255 255 / 0.14);
-    --field-foreground: #fff;
-    --field-border: rgb(255 255 255 / 0.4);
-  }
-  .vivid button.cmx-dash-tile:hover { border-color: #fff; }
-  .vivid .cmx-dash-tile option { background: #fff; color: #141b2d; }
-  .vivid .cmx-dash-tile ::placeholder { color: rgb(255 255 255 / 0.85); }
-  .vivid .cmx-tile-icon { color: #fff; background: rgb(255 255 255 / 0.2); }
-  .vivid .cmx-tile-close { color: #fff; }
-  .vivid .cmx-tile-close:hover { background: rgb(255 255 255 / 0.24); }
-  .vivid .cmx-tile-badge { background: #fff; color: #4c5872; }
-  /* Modulleiste in Bunt */
-  .vivid .cmx-rail {
-    background: linear-gradient(180deg, #4a2fb5, #7a2fa8 60%, #b02f78);
-    --muted: #fff;
-    --foreground: #fff;
-    --border: rgb(255 255 255 / 0.4);
-    --default: rgb(255 255 255 / 0.14);
-    --cmx-nav-active: rgb(255 255 255 / 0.24);
-    --cmx-nav-active-foreground: #fff;
-    --focus: #fff;
-  }
   .cmx-subcard {
     background: var(--cmx-subcard);
     border: 1px solid var(--cmx-subcard-border);

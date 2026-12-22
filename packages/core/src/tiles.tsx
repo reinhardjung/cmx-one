@@ -1,6 +1,6 @@
 /**
  * Kacheln aller Dashboards und Übersichten (Regel 112): Symbol und Themenfarbe, dazu der Zustand als Schild mit Symbol
- * und Wort. Die Farben kommen aus styles.css (Klasse cmx-dash-tile, Tokens --t-*) und passen sich Hell, Dunkel und Bunt an.
+ * und Wort. Die Farben kommen aus styles.css (Klasse cmx-dash-tile, Tokens --t-*) und passen sich Hell und Dunkel an.
  */
 import type { ReactNode } from 'react';
 import { Sparkline } from './charts';
@@ -8,7 +8,7 @@ import type { Tone } from './feedback';
 import {
   Activity, AlertTriangle, Archive, ArrowDown, ArrowUp, Bell, Building2, CalendarDays, Cctv, Check, ClipboardList, Clock, CreditCard, Database, Download, Files, FileText, FolderKanban, Globe, HardDrive, KeyRound,
   Laptop, Layers, LayoutGrid, Link, ListChecks, type LucideIcon, Mail, MemoryStick, MessagesSquare, Monitor, Newspaper, NotebookPen, Package, Phone, Plug, Receipt, Scale, ScrollText, Server, ShieldCheck, ShoppingCart, Sparkles, StickyNote,
-  Ticket, Timer, TrendingUp, Upload, Users, Video, Wallet, X, Code, HandCoins, Wifi, Tags,
+  Ticket, Timer, TrendingUp, Upload, Users, Video, Wallet, X, Code, HandCoins, Wifi, Tags, Terminal,
 } from './icons';
 import { cx } from './util';
 
@@ -21,7 +21,19 @@ export interface TileLook {
 
 /** Symbol und Farbe nach Thema: gleiches Thema sieht in allen Modulen gleich aus. Die erste Zeile, die passt, gilt. */
 const LOOKS: [RegExp, LucideIcon, TileColor][] = [
-  [/kamera|video-/i, Cctv, 'indigo'],
+  [/kamera|video-|frigate/i, Cctv, 'indigo'],
+  // eingebundene Dienste im Monitor
+  [/uptime/i, Activity, 'teal'],
+  [/beszel/i, Server, 'blue'],
+  [/wazuh|crowdsec/i, ShieldCheck, 'violet'],
+  [/patchmon/i, Download, 'orange'],
+  [/kopia/i, Archive, 'green'],
+  [/fleetdm/i, Laptop, 'indigo'],
+  [/stalwart/i, Mail, 'blue'],
+  [/mirotalk/i, Video, 'indigo'],
+  [/termix/i, Terminal, 'teal'],
+  [/listmonk/i, Newspaper, 'pink'],
+  [/^neu$/i, Bell, 'orange'],
   [/sla|frist|überfällig/i, Clock, 'pink'],
   [/warnung|aufmerksam|handlungsbedarf|hinweis|alarm|vorf(a|ä)ll|fehlgeschlagen|kritisch|gemeldet/i, AlertTriangle, 'pink'],
   [/abgeschlossen|erledigt|abgelöst|bestätigt/i, Check, 'green'],

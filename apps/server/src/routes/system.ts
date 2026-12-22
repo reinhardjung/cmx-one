@@ -36,7 +36,7 @@ import {
   RECEIPT_TYPE_ORDER,
   LIST_VIEWS,
   type ListView,
-  isNotifyEvent, MAX_VIP_MAILS, normalizeVip, NOTIFY_LEVELS, vipMailIssue, type NotifyLevel, type NotifyRule, type VipMail,
+  isNotifyEvent, MAX_DASHBOARD_TILES, MAX_VIP_MAILS, normalizeVip, NOTIFY_LEVELS, vipMailIssue, type NotifyLevel, type NotifyRule, type VipMail,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -94,11 +94,13 @@ async function loadPreferences(qx: Queryable, userId: string): Promise<UserPrefe
   for (const r of (await qx.query('SELECT list_key, view FROM user_list_view WHERE user_id = $1', [userId])).rows) listView[r.list_key] = r.view;
   const tileSizes: Record<string, TileSize> = {};
   for (const r of (await qx.query('SELECT tile_key, size FROM user_tile_size WHERE user_id = $1', [userId])).rows) tileSizes[r.tile_key] = r.size;
+  const dashboardTiles: Record<string, string[]> = {};
+  for (const r of (await qx.query('SELECT board, tile_id FROM user_dashboard_tile WHERE user_id = $1 ORDER BY board, position', [userId])).rows) (dashboardTiles[r.board] ??= []).push(r.tile_id);
   const favoriteLinks = (await qx.query('SELECT id, title, url FROM user_favorite_link WHERE user_id = $1 ORDER BY position', [userId])).rows.map((r) => ({ id: r.id, title: r.title, url: r.url }));
   const vipMails: VipMail[] = (await qx.query('SELECT address, label FROM user_vip_mail WHERE user_id = $1 ORDER BY position, address', [userId])).rows.map((r) => ({ address: r.address, label: r.label }));
   const notify: Record<string, NotifyRule> = {};
   for (const r of (await qx.query('SELECT event, sound, popup FROM user_notify WHERE user_id = $1', [userId])).rows) notify[r.event] = { sound: r.sound, popup: r.popup };
-  return { theme, hiddenModules, hiddenTiles, listColumns, listView, tileSizes, favoriteLinks, vipMails, notify };
+  return { theme, hiddenModules, hiddenTiles, listColumns, listView, tileSizes, dashboardTiles, favoriteLinks, vipMails, notify };
 }
 
 const KEY_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
@@ -365,7 +367,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (!isRecord(b)) throw new ApiError('validation', 'Präferenzen erwartet.');
     return withTx(db, async (tx) => {
       if (b.theme !== undefined) {
-        if (!['light', 'dark', 'vivid', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
+        if (!['light', 'dark', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
         await tx.query('INSERT INTO user_preference (user_id, theme) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme', [uid, b.theme]);
       }
       // Kacheln: hierarchische Schlüssel des Dashboard-Baums (Original CMX One: ~280 feste Einträge plus Datensatz-Karten)
@@ -400,6 +402,19 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const [k, v] of Object.entries(b.tileSizes)) {
           if (!KEY_RE.test(k) || !TILE_SIZES.includes(v as TileSize)) throw new ApiError('validation', 'Ungültige Kachelgrösse.');
           await tx.query('INSERT INTO user_tile_size (user_id, tile_key, size) VALUES ($1, $2, $3)', [uid, k, v]);
+        }
+      }
+      if (b.dashboardTiles !== undefined) {
+        if (!isRecord(b.dashboardTiles) || Object.keys(b.dashboardTiles).length > 100) throw new ApiError('validation', 'Ungültige Kachelauswahl.');
+        await tx.query('DELETE FROM user_dashboard_tile WHERE user_id = $1', [uid]);
+        for (const [board, ids] of Object.entries(b.dashboardTiles)) {
+          if (!KEY_RE.test(board) || !Array.isArray(ids) || ids.some((x) => typeof x !== 'string' || !UUID_RE.test(x))) throw new ApiError('validation', 'Ungültige Kachelauswahl.');
+          if (ids.length > MAX_DASHBOARD_TILES) throw new ApiError('validation', `Höchstens ${MAX_DASHBOARD_TILES} Kacheln je Dashboard.`);
+          // inzwischen gelöschte Kacheln fallen weg; ob die Person eine Kachel sehen darf, prüft jeder Abruf der Werte
+          await tx.query(
+            'INSERT INTO user_dashboard_tile (user_id, board, tile_id, position) SELECT $1, $2, t.id, min(x.ord) FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id, ord) JOIN display_tile t ON t.id = x.id GROUP BY t.id',
+            [uid, board, ids],
+          );
         }
       }
       if (b.favoriteLinks !== undefined) {

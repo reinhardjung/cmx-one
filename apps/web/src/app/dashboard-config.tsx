@@ -4,12 +4,13 @@
  * blendet alles darunter aus. Speicherung: Rail-Module in `hiddenModules` (Navigation + Dashboard), alles übrige in
  * `hiddenTiles` (hierarchische Schlüssel).
  */
-import { Button, cx, Dialog, LayoutDashboard, Lock, notify, tileCloseClass, Unlock, X } from '@cmx/core';
+import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Tabs, tileCloseClass, Unlock, X } from '@cmx/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
 import { MODULES } from './nav';
 import { useApp } from './context';
 import { errorMessage } from './hooks';
+import { ReleasedTilePicker, useReleasedList } from './released-tiles';
 import { TileGrid, useTileStyle } from './tile-grid';
 import { type TileKind } from './tile-rows';
 
@@ -351,10 +352,12 @@ export function DashTile({ id, label, children, className = '', transient = fals
 /* --------------------------------------------------------------------------------- Konfigurationsdialog */
 /**
  * Dialog „Dashboard konfigurieren“: Baum ab `rootId` (bzw. aktuellem Bereich); `central` = alle Dashboards
- * (Kopfzeile „Dashboards konfigurieren“). Jede Änderung wird sofort gespeichert.
+ * (Kopfzeile „Dashboards konfigurieren“); `board` = Dashboard, das freigegebene Kacheln aufnimmt (Regel 112). Jede Änderung wird sofort gespeichert.
  */
-export function DashboardConfigDialog({ open, onClose, rootId, central = false, testId }: { open: boolean; onClose: () => void; rootId?: string; central?: boolean; testId?: string }) {
+export function DashboardConfigDialog({ open, onClose, rootId, board, central = false, testId }: { open: boolean; onClose: () => void; rootId?: string; board?: string; central?: boolean; testId?: string }) {
   const cfg = useDashboardConfig();
+  const [tab, setTab] = useState<'built-in' | 'released'>('built-in');
+  const released = useReleasedList(open && !!board);
   const within = (e: DashEntry): boolean => {
     if (central || !rootId) return true;
     const seen = new Set<string>();
@@ -405,8 +408,22 @@ export function DashboardConfigDialog({ open, onClose, rootId, central = false, 
     );
   };
   return (
-    <Dialog open={open} onClose={onClose} title={central ? 'Dashboards konfigurieren' : 'Dashboard konfigurieren'} size="md" testId={testId}>
-      <div className="min-w-0" aria-busy={cfg.busy} data-testid={testId ? `${testId}-tree` : undefined}>
+    <Dialog open={open} onClose={onClose} title={central ? 'Dashboards konfigurieren' : 'Dashboard konfigurieren'} size={board ? 'half' : 'md'} testId={testId}>
+      {board ? (
+        <div className="mb-3 border-b border-[var(--border)]">
+          <Tabs
+            label="Art der Kacheln"
+            selected={tab}
+            onChange={setTab}
+            tabs={[
+              { key: 'built-in', label: 'Eingebaute Kacheln' },
+              { key: 'released', label: 'Freigegebene Kacheln', count: released.value?.length },
+            ]}
+          />
+        </div>
+      ) : null}
+      {board && tab === 'released' ? <ReleasedTilePicker board={board} list={released} /> : null}
+      <div className="min-w-0" hidden={!!board && tab === 'released'} aria-busy={cfg.busy} data-testid={testId ? `${testId}-tree` : undefined}>
         <p className="text-[13px] text-[var(--muted)] mb-2">Ausgeblendete Elemente bleiben hier erreichbar. Deine Auswahl gilt für Dein Benutzerkonto.</p>
         {tree()}
         <footer className="flex flex-wrap gap-2 mt-4">
@@ -423,7 +440,7 @@ export function DashboardConfigDialog({ open, onClose, rootId, central = false, 
 }
 
 /** Symbol links vom Seitentitel (Original: DashboardSettingsButton) – öffnet den Dialog für diesen Bereich. */
-export function DashboardSettingsButton({ rootId, label = 'Dashboard konfigurieren', testId = 'dashboard-menu' }: { rootId: string; label?: string; testId?: string }) {
+export function DashboardSettingsButton({ rootId, board, label = 'Dashboard konfigurieren', testId = 'dashboard-menu' }: { rootId: string; board?: string; label?: string; testId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -439,7 +456,7 @@ export function DashboardSettingsButton({ rootId, label = 'Dashboard konfigurier
       >
         <LayoutDashboard size={18} aria-hidden />
       </button>
-      <DashboardConfigDialog open={open} onClose={() => setOpen(false)} rootId={rootId} testId={`${testId}-panel`} />
+      <DashboardConfigDialog open={open} onClose={() => setOpen(false)} rootId={rootId} board={board} testId={`${testId}-panel`} />
     </>
   );
 }

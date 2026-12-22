@@ -10,7 +10,7 @@ describe('Welle 6: Dashboard-Baum wie CMX One 1.17', () => {
   const e = staticEntries();
   const ids = new Set(e.map((x) => x.id));
   it('enthält Start mit Reitern und Originalkacheln, Server-Modul mit Allgemein/Server/Instanzen', () => {
-    for (const id of ['start', 'start:general', 'start:general:panel-attention', 'start:general:panel-stock', 'start:general:panel-ongoing-projects', 'start:servers:metric-ram', 'start:instances:metric-plugins', 'start:contacts:panel-birthdays', 'start:articles:metric-priced', 'start:files:metric-storage', 'start:tickets:metric-with-attachment', 'server:general', 'server:servers:metric-disk', 'business:contacts:summary', 'business:fin-open', 'business:fin-overdue', 'server:general:monitoring']) expect(ids, id).toContain(id);
+    for (const id of ['start', 'start:general', 'start:general:panel-attention', 'start:general:panel-stock', 'start:general:panel-ongoing-projects', 'start:servers:metric-ram', 'start:instances:metric-plugins', 'start:contacts:panel-birthdays', 'start:articles:metric-priced', 'start:files:metric-storage', 'start:tickets:metric-with-attachment', 'server:general', 'server:servers:metric-disk', 'business:contacts:summary', 'business:fin-open', 'business:chart-cash', 'server:general:chart-disk', 'server:general:monitoring']) expect(ids, id).toContain(id);
     // Start-Kontakte: Reiter und Listen-Übersicht unter demselben Modul (wie Original)
     expect(e.filter((x) => x.parentId === 'start:contacts').map((x) => x.label)).toEqual(expect.arrayContaining(['Nächste Geburtstage', 'Kontakttermine', 'Infrastruktur']));
   });

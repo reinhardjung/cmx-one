@@ -8,6 +8,7 @@ import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth
 import { Check, CircleAlert, Dialog, DonutChart, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { ReleasedTiles } from '../../app/released-tiles';
 import { DashboardLockButton, DashboardScope, DashGrid, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
@@ -63,7 +64,7 @@ function HealthChart({ tiles }: { tiles: MonitorTile[] }) {
 /** Zeile wie „Benötigt Aufmerksamkeit“ im Start-Dashboard */
 function AttentionRow({ t }: { t: MonitorTile }) {
   return (
-    <button type="button" className="flex w-full items-center gap-[11px] py-3 text-left hover:bg-[var(--default)] rounded-md" onClick={() => navigate(t.detail ? detailHref(t.key) : t.route ? `#/${t.route}` : detailHref(t.key))} data-testid="monitor-attention">
+    <button type="button" className="flex w-full items-center gap-[11px] py-3 text-left hover:bg-[var(--default)]" onClick={() => navigate(t.detail ? detailHref(t.key) : t.route ? `#/${t.route}` : detailHref(t.key))} data-testid="monitor-attention">
       <span className={`inline-flex size-[31px] items-center justify-center rounded-lg ${TONE_CLS[T[t.health]]}`} aria-hidden>
         <CircleAlert size={18} />
       </span>
@@ -84,7 +85,7 @@ const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle,
     subtitle={subtitle}
     onAdd={onAdd}
     addLabel={addLabel}
-    iconSlot={<DashboardSettingsButton rootId={rootId} />}
+    iconSlot={<DashboardSettingsButton rootId={rootId} board={rootId === 'monitoring' ? rootId : undefined} />}
     badge={simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : undefined}
     actions={
       <>
@@ -170,6 +171,7 @@ export function MonitorDashboard() {
                   </div>
                 )}
               </Panel>
+              <ReleasedTiles board="monitoring" />
             </DashGrid>
           </>
         )}

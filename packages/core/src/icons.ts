@@ -185,7 +185,6 @@ export {
   BookOpen,
   TextQuote,
   // Farbige Kacheln (22.12.2026)
-  Palette,
   Scale,
   FileClock,
   UserPlus,

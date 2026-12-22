@@ -1,6 +1,6 @@
 /**
  * Diagramme für Kacheln (Regel 112): Säulen, Ring, Balken, kleiner Verlauf. Farben nur über die --t-*-Tokens, damit sie
- * in Hell, Dunkel und Bunt stimmen. Jede Farbe hat eine Beschriftung; Vorleseprogramme bekommen die Werte als Tabelle.
+ * in Hell und Dunkel stimmen. Jede Farbe hat eine Beschriftung; Vorleseprogramme bekommen die Werte als Tabelle.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from './util';

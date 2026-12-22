@@ -168,10 +168,9 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               onChange={(v) => v && setMode(v)}
               required
               options={[
+                { value: 'system', label: 'Wie System' },
                 { value: 'light', label: 'Hell' },
                 { value: 'dark', label: 'Dunkel' },
-                { value: 'vivid', label: 'Bunt' },
-                { value: 'system', label: 'Wie Gerät' },
               ]}
             />
             <div className="text-sm text-[var(--muted)] self-end pb-2">Vorschau: {fmt.date('2026-11-26')}</div>

@@ -2,6 +2,7 @@ import { leaveGuard } from './router';
 import { isApiError, type ListQuery, type ListResult, type ResourceService } from '@cmx/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tileLabel } from '../modules/dashboard/registry';
+import { useApp } from './context';
 import { useDashboardConfig } from './dashboard-config';
 import { moduleOfRoute } from './nav';
 import { useRoute } from './router';
@@ -142,5 +143,7 @@ export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
   const toggle = useCallback((key: string) => void cfg.setVisible([`${scope}:${key}`], !cfg.visible(`${scope}:${key}`)), [cfg, scope]);
   const setAll = useCallback((on: boolean) => void cfg.setVisible(tiles.map((t) => `${scope}:${t.key}`), on), [cfg, scope, tiles]);
   const reset = useCallback(() => void cfg.restore([scope, ...tiles.map((t) => `${scope}:${t.key}`)]), [cfg, scope, tiles]);
-  return { scope, tiles, show, hide, toggle, setAll, reset, any: tiles.some((t) => show(t.key)) };
+  // gewählte freigegebene Kacheln stehen in derselben Leiste (Regel 112)
+  const chosen = !!useApp().prefs.dashboardTiles?.[scope]?.length;
+  return { scope, tiles, show, hide, toggle, setAll, reset, any: chosen || tiles.some((t) => show(t.key)) };
 }

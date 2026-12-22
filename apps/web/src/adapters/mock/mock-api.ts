@@ -114,6 +114,7 @@ import {
   RECEIPT_ORIGIN_TEXT,
   type Folder,
   favoriteLinkIssue,
+  MAX_DASHBOARD_TILES,
   TILE_SIZES,
   customValueIssue,
   mergeSecretValues,
@@ -3763,6 +3764,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         if ((patch.favoriteLinks?.length ?? 0) > 50) throw new ApiError('validation', 'Höchstens 50 Lieblinks.');
         if (Object.values(patch.tileSizes ?? {}).some((v) => !TILE_SIZES.includes(v))) throw new ApiError('validation', 'Ungültige Kachelgrösse.');
+        if (Object.values(patch.dashboardTiles ?? {}).some((v) => v.length > MAX_DASHBOARD_TILES)) throw new ApiError('validation', `Höchstens ${MAX_DASHBOARD_TILES} Kacheln je Dashboard.`);
         if (patch.favoriteLinks) patch = { ...patch, favoriteLinks: patch.favoriteLinks.map((l) => ({ id: l.id || uuid(), title: l.title.trim(), url: l.url })) };
         db.state.preferences = { ...db.state.preferences, ...patch };
         db.persist();

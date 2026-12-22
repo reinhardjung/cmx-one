@@ -1,7 +1,7 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
 import { isoWeek, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
-import { ActionMenu, Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Settings, Table2, Trash2, LifeBuoy, HardDrive, Palette, type ThemeMode, useTheme, X, cx } from '@cmx/core';
+import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
@@ -229,38 +229,11 @@ function ClockBlock() {
   );
 }
 
-/** Darstellung wechseln, wirkt sofort in ganz CMX One und wird am Benutzerkonto gespeichert (Regel 112) */
-const THEME_OPTIONS: { key: ThemeMode; label: string; swatch: string }[] = [
-  { key: 'light', label: 'Hell', swatch: '#fff' },
-  { key: 'dark', label: 'Dunkel', swatch: '#172038' },
-  { key: 'vivid', label: 'Bunt', swatch: 'linear-gradient(135deg,#2f6fe4,#7a4be0 50%,#c9347a)' },
-  { key: 'system', label: 'Wie Gerät', swatch: 'linear-gradient(90deg,#fff 50%,#172038 50%)' },
-];
-function ThemeMenu() {
-  const { mode, setMode } = useTheme();
-  const current = THEME_OPTIONS.find((o) => o.key === mode)!;
-  return (
-    <ActionMenu
-      label={`Darstellung: ${current.label}`}
-      testId="theme-toggle"
-      triggerClassName="inline-flex size-9 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--foreground)]"
-      trigger={<Palette size={18} aria-hidden />}
-      actions={THEME_OPTIONS.map((o) => ({
-        key: o.key,
-        label: o.label,
-        leading: <i className="size-6 rounded-[7px] border border-[var(--border)] shrink-0" style={{ background: o.swatch }} aria-hidden />,
-        selected: o.key === mode,
-        onAction: () => setMode(o.key),
-      }))}
-    />
-  );
-}
-
 function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
   const { prefs, session } = useApp();
   const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
-    <nav aria-label="Module" className="flex flex-col items-stretch gap-1 py-3 px-2 overflow-y-auto cmx-scrollbar-thin h-full cmx-rail">
+    <nav aria-label="Module" className="flex flex-col items-stretch gap-1 py-3 px-2 overflow-y-auto cmx-scrollbar-thin h-full">
       {[1, 2, 3].map((g) => {
         const mods = visible.filter((m) => m.group === g);
         if (!mods.length) return null;
@@ -531,6 +504,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useKeyboardNav();
   const { session } = useApp();
   const route = useRoute();
+  const { resolved, toggle } = useTheme();
   const page = route.segments[0] ?? 'dashboard';
   const fullPath = route.segments.slice(0, 2).join('/') || 'dashboard';
   const mod = moduleOfRoute(fullPath, route.params.get('module'));
@@ -616,7 +590,7 @@ export function Shell({ children }: { children: ReactNode }) {
           ) : null}
           <Notifications />
           <SignalWatcher />
-          <ThemeMenu />
+          <IconButton icon={resolved === 'dark' ? Sun : Moon} label={resolved === 'dark' ? 'Helles Design' : 'Dunkles Design'} onPress={toggle} data-testid="theme-toggle" />
           <span className="hidden sm:inline-flex">
             <IconButton icon={Table2} label="Nachschlagetabellen" onPress={() => (setLookupType(lastLookupType()), setDialog('lookups'))} data-testid="open-lookups" />
           </span>

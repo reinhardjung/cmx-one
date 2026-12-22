@@ -8,6 +8,7 @@ import { CountTile, notify, ErrorState, LoadingState, PageHeader, StatTile, Tabs
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { startMeetingWith } from '../misc/Meetings';
+import { ReleasedTiles } from '../../app/released-tiles';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashGrid, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
@@ -226,12 +227,17 @@ export function Dashboard() {
   const description = mod.key === 'start' ? 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' : `Dein Überblick für ${mod.label}.`;
   const hidden = !cfg.visible(mod.key);
   const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['todayAppointments', 'todayTasks', 'openTickets'] : []), [mod.key]);
+  const released = (
+    <DashGrid className="mb-5" testId="released-tiles">
+      <ReleasedTiles board={mod.key} />
+    </DashGrid>
+  );
   return (
     <div data-testid="page-dashboard">
       <PageHeader
         title="Dashboard"
         subtitle={description}
-        iconSlot={<DashboardSettingsButton rootId={mod.key} />}
+        iconSlot={<DashboardSettingsButton rootId={mod.key} board={mod.key} />}
         actions={<DashboardLockButton />}
         addActions={mod.items
           .filter((i) => NEW_PATHS.has(i.path) && (!i.perm || can(`${i.perm}.write`)))
@@ -257,6 +263,7 @@ export function Dashboard() {
                 d={d}
                 extras={
                   <>
+                    {released}
                     <ExtraPanels keys={extras} />
                     <PortalCards scope="start:general" />
                   </>
@@ -271,6 +278,7 @@ export function Dashboard() {
             general={(d) => (
               <>
                 <ServerCharts d={d} />
+                {released}
                 <AreaCards mod={mod} />
                 <ExtraPanels keys={extras} />
               </>
@@ -278,10 +286,14 @@ export function Dashboard() {
           />
         ) : (
           mod.key === 'backup' ? (
-            <BackupTiles mod={mod} />
+            <>
+              <BackupTiles mod={mod} />
+              {released}
+            </>
           ) : (
             <>
               {mod.key === 'business' ? <BusinessTiles mod={mod.key} /> : null}
+              {released}
               <AreaCards mod={mod} />
               <ExtraPanels keys={mod.key === 'business' ? ['revenue', 'lentInventory'] : mod.key === 'projects' ? ['overdueTasks', 'weekTasks', 'projectDeadlines'] : mod.key === 'meeting' ? ['meetingToday', 'meetingNext', 'recentCalls'] : []} />
             </>

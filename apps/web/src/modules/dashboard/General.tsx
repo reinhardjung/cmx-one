@@ -117,7 +117,7 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
           {attention.length ? (
             <div className="grid divide-y divide-[var(--border)]">
               {attention.slice(0, 6).map(({ row, area, kind, ram, disk }) => (
-                <button key={`${area}-${row.id}`} type="button" className="flex items-center gap-[11px] py-3 text-left hover:bg-[var(--default)] rounded-md" onClick={() => go(`${area}/${row.id}`, 'server')} data-testid="attention-item">
+                <button key={`${area}-${row.id}`} type="button" className="flex items-center gap-[11px] py-3 text-left hover:bg-[var(--default)]" onClick={() => go(`${area}/${row.id}`, 'server')} data-testid="attention-item">
                   <span className={`inline-flex size-[31px] items-center justify-center rounded-lg ${TONE_CLS[row.status === 'error' ? 'danger' : 'warning']}`} aria-hidden>
                     <CircleAlert size={18} />
                   </span>

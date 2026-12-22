@@ -2,6 +2,7 @@ import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
 import { Clock, Database, type LucideIcon, StatTile, TileCard, type TileColor, type Tone, useFormat } from '@cmx/core';
 import { useEffect, type ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
+import { ReleasedTiles } from '../../app/released-tiles';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
 import { cx } from '@cmx/core';
 import { DashboardMenu } from './DashboardMenu';
@@ -137,6 +138,7 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
   return (
     <DashGrid className="mb-5" label={label} testId={testId}>
       {children}
+      <ReleasedTiles board={useOverviewScope()} />
     </DashGrid>
   );
 }
@@ -160,7 +162,7 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
   const visible = tiles.filter((t) => d.show(t.key));
   return {
     menu: tiles.length ? <DashboardMenu d={d} /> : undefined,
-    view: visible.length ? (
+    view: d.any ? (
       <OverviewStrip label="Modulübersicht" testId="module-overview">
         {visible.map((t) =>
           // Kennzahlen: je Zahl eine kleine Kachel wie auf den Dashboards; Listen: Karte mit Titel
