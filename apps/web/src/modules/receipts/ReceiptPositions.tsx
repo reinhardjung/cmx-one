@@ -1,7 +1,8 @@
 import { positionTotal, type Article, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
-import { IconButton, NumberField, Package, SearchSelect, TextField, Trash2, type PendingValue } from '@cmx/core';
+import { NumberField, SearchSelect, TextField, type PendingValue } from '@cmx/core';
 import { LookupField, LookupLabel } from '../shared/fields';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
+import { PositionCard, usePositionOrder } from './PositionCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /**
@@ -49,26 +50,10 @@ export function ReceiptPositions({
   pending: PendingValue[];
   setPending: (p: PendingValue[]) => void;
 }) {
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
-  const [announce, setAnnounce] = useState('');
+  const order = usePositionOrder(positions, onChange);
   // Rabatt-Eingabe während der Bearbeitung unverändert anzeigen („10%“, „12.5“), erst beim Verlassen formatiert
   const [discDraft, setDiscDraft] = useState<{ id: string; text: string } | null>(null);
-  const handles = useRef(new Map<string, HTMLButtonElement | null>());
   const setP = (id: string, patch: Partial<ReceiptPosition>) => onChange(positions.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= positions.length || from === to) return;
-    const next = [...positions];
-    const [x] = next.splice(from, 1);
-    next.splice(to, 0, x!);
-    onChange(next);
-    setAnnounce(`Position ${from + 1} ist jetzt Position ${to + 1}.`);
-    requestAnimationFrame(() => handles.current.get(x!.id)?.focus());
-  };
-  const onHandleKey = (e: KeyboardEvent, i: number) => {
-    if (e.key === 'ArrowUp') (e.preventDefault(), move(i, i - 1));
-    else if (e.key === 'ArrowDown') (e.preventDefault(), move(i, i + 1));
-  };
   // Artikelnummern: alle Varianten mit Nummer, Beschreibung „Artikel · Variante“ wie im Original
   const variantOptions = articles.flatMap((a) =>
     a.variants.filter((v) => v.number.trim()).map((v) => ({ value: v.id, label: [v.number, a.title, v.name].filter(Boolean).join(' · '), articleId: a.id })),
@@ -78,7 +63,7 @@ export function ReceiptPositions({
   return (
     <div className="space-y-3" data-testid="positions">
       <p className="sr-only" aria-live="polite">
-        {announce}
+        {order.announce}
       </p>
       {positions.map((p, i) => {
         const art = articles.find((a) => a.id === p.articleId);
@@ -86,52 +71,7 @@ export function ReceiptPositions({
         const label = POSITION_CARD_LABEL[p.kind];
         const total = amountKind(p.kind) ? amountText(positionTotal(p)) : '';
         return (
-          <div
-            key={p.id}
-            className={`cmx-subcard p-3 md:p-4 ${overId === p.id && dragId !== p.id ? 'outline outline-2 -outline-offset-2 outline-[var(--accent)]' : ''}`}
-            data-testid={`position-${p.kind}`}
-            onDragOver={(e) => {
-              if (!dragId) return;
-              e.preventDefault();
-              setOverId(p.id);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const from = positions.findIndex((x) => x.id === dragId);
-              setDragId(null);
-              setOverId(null);
-              if (from >= 0) move(from, i);
-            }}
-          >
-            <div className="flex items-center gap-2 mb-3">
-              <button
-                type="button"
-                ref={(el) => {
-                  handles.current.set(p.id, el);
-                }}
-                draggable={!ro}
-                disabled={ro || positions.length < 2}
-                onDragStart={(e) => {
-                  setDragId(p.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', p.id);
-                  const card = (e.currentTarget as HTMLElement).closest('.cmx-subcard');
-                  if (card) e.dataTransfer.setDragImage(card, 16, 16);
-                }}
-                onDragEnd={() => (setDragId(null), setOverId(null))}
-                onKeyDown={(e) => onHandleKey(e, i)}
-                className="cursor-grab disabled:cursor-default rounded p-0.5 text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                aria-label={`Position ${i + 1} verschieben`}
-                title="Ziehen oder mit Pfeiltasten verschieben."
-                data-testid="position-handle"
-              >
-                <Package size={18} aria-hidden />
-              </button>
-              <h3 className="font-semibold text-sm flex-1" data-testid="position-number">
-                {i + 1} {label}
-              </h3>
-              {!ro ? <IconButton icon={Trash2} size="sm" label={`Position ${i + 1} entfernen`} onPress={() => onChange(positions.filter((x) => x.id !== p.id))} tooltip={false} data-testid="position-remove" /> : null}
-            </div>
+          <PositionCard key={p.id} order={order} index={i} label={label} ro={ro} testId={`position-${p.kind}`}>
             {!amountKind(p.kind) ? (
               <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} value={p.title} onChange={(v) => setP(p.id, { title: v })} error={errors[`positions.${i}.title`]} disabled={ro} data-testid="position-title" />
             ) : (
@@ -196,7 +136,7 @@ export function ReceiptPositions({
               </div>
             )}
             <LightTextField label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} error={errors[`positions.${i}.note`]} disabled={ro} data-testid="position-note" />
-          </div>
+          </PositionCard>
         );
       })}
     </div>

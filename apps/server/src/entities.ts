@@ -90,7 +90,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, knowledgeIssues, type KnowledgeEntry, type KnowledgeEntryInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, type KnowledgeEntry, type KnowledgeEntryInput } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { assignTicketSla, decorateTicketSla } from './sla';
@@ -1262,13 +1262,9 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     { f: 'number', c: 'number', t: 'text', readOnly: true },
     text('title', 'title'),
     ref('contactId', 'contact_id'),
-    ref('articleId', 'article_id'),
-    num('quantity', 'quantity', false),
-    num('monthlyPrice', 'monthly_price', false),
     oneOf('interval', 'interval', ['month', 'year']),
     int('freeMonths', 'free_months', false),
     num('discountPercent', 'discount_percent', false),
-    num('vatPercent', 'vat_percent'),
     date('startDate', 'start_date', false),
     int('noticeMonths', 'notice_months', false),
     date('cancelledOn', 'cancelled_on'),
@@ -1280,20 +1276,39 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     light('note', 'note'),
     ref('responsibleUserId', 'responsible_user_id'),
   ],
+  // Mehrere Artikel je Vertrag (22.12.2026)
+  children: [
+    {
+      f: 'positions',
+      table: 'agreement_position',
+      fk: 'agreement_id',
+      position: 'position',
+      cols: [ID, text('title', 'title'), ref('articleId', 'article_id'), num('quantity', 'quantity', false), num('monthlyPrice', 'monthly_price', false), num('vatPercent', 'vat_percent')],
+    },
+  ],
   listExpr: {
     contact: contactNameOf('t.contact_id'),
-    article: '(SELECT a.title FROM article a WHERE a.id = t.article_id)',
+    article: `(SELECT string_agg(concat_ws(' ', nullif(p.title, ''), a.title), ', ' ORDER BY p.position) FROM agreement_position p LEFT JOIN article a ON a.id = p.article_id WHERE p.agreement_id = t.id)`,
     responsible: userNameOf('t.responsible_user_id'),
     state: `(CASE ${AG_STATE} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`,
     interval: labelExpr('t.interval', AGREEMENT_INTERVAL_TEXT),
-    periodAmount: `lpad(round(round(t.quantity * t.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END), 2) * (1 - (CASE WHEN t.interval = 'year' THEN t.discount_percent ELSE 0 END) / 100), 2)::text, 14, '0')`,
+    periodAmount: `lpad((SELECT coalesce(sum(round(p.quantity * p.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END) * (1 - (CASE WHEN t.interval = 'year' THEN t.discount_percent ELSE 0 END) / 100), 2)), 0) FROM agreement_position p WHERE p.agreement_id = t.id)::text, 14, '0')`,
   },
-  searchKeys: ['number', 'title', 'contact'],
+  searchKeys: ['number', 'title', 'contact', 'article'],
   titleExpr: `t.number || ' ' || t.title`,
   title: (a) => `${a.number} ${a.title}`,
   href: (id) => `#/agreements/${id}?module=business`,
-  validate(a) {
-    return agreementIssues(a);
+  // Listen-ZIP von vor dem 22.12.2026: Artikel, Menge und Preis standen direkt am Vertrag
+  normalize(a) {
+    const old = a as unknown as Partial<AgreementPosition>;
+    if (!a.positions.length && typeof old.monthlyPrice === 'number') a.positions = [{ id: randomUUID(), title: a.title, articleId: old.articleId ?? null, quantity: old.quantity ?? 1, monthlyPrice: old.monthlyPrice, vatPercent: old.vatPercent ?? null }];
+  },
+  async validate(a, existing, { tx, takeover }) {
+    const e = agreementIssues(a);
+    if (e.length || takeover) return e;
+    const ids = a.positions.map((p) => p.articleId).filter(Boolean);
+    const billing = new Map((await tx.query('SELECT id::text, billing FROM article WHERE id = ANY($1::uuid[])', [ids])).rows.map((r) => [r.id as string, r.billing as ArticleBilling]));
+    return agreementArticleIssues(a.positions, existing?.positions ?? [], (id) => billing.get(id.toLowerCase()));
   },
   async decorate(recs) {
     const today = zurichToday();

@@ -48,6 +48,7 @@ import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord,
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
+import { advanceSequences } from '../db/sequences';
 import { purgeRecord } from '../trash';
 import { meetingTrash } from './meetings';
 import { footerServiceList, visibleFor } from '../platform/footer-services';
@@ -653,6 +654,15 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return (v as string[]).map((x) => x.toLowerCase());
   };
 
+  /** Vom Server vergebene Nummer und Archivstand der Sicherung übernehmen – die Nummer nur, solange sie frei ist */
+  const importedValues = async (def: ReturnType<typeof portDef>, rec: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = typeof rec.archived === 'boolean' ? { archived: rec.archived } : {};
+    const col = def.cols.find((c) => c.readOnly && ['number', 'inventoryNumber', 'setNumber'].includes(c.f));
+    const no = col ? rec[col.f] : null;
+    if (col && typeof no === 'string' && /^[A-Z]{1,5}-[0-9A-Z-]{1,30}$/.test(no) && !(await db.query(`SELECT 1 FROM ${q(def.table)} WHERE ${q(col.c)} = $1`, [no])).rowCount) out[col.c] = no;
+    return out;
+  };
+
   r.post('/api/v1/portability/:res/existing', async (req) => {
     const actor = actorOf(req);
     const def = portDef(req.params.res!);
@@ -693,10 +703,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           }
           if (ex) {
             if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
-            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor);
+            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor, { takeover: true });
             res.updated++;
           } else {
-            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined });
+            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
             res.created++;
           }
         } catch (e) {
@@ -707,6 +717,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       pending = failed.map((f) => f.rec);
       if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
     }
+    if (res.created) await advanceSequences(db, [def.table]);
     await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);
     return res;
   });

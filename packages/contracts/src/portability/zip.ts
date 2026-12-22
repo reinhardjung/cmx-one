@@ -1,7 +1,8 @@
 /**
  * ZIP lesen/schreiben ohne Fremdbibliothek (G37). Schreiben: Methode „deflate“ über die eingebaute
  * CompressionStream (Browser, Node ≥ 18), sonst „stored“. Lesen: „stored“ und „deflate“ (z. B. vom Finder
- * oder Explorer neu gepackte Archive). UTF-8-Dateinamen (Bit 11). Kein ZIP64 (Grenze 4 GB je Archiv).
+ * oder Explorer neu gepackte Archive). UTF-8-Dateinamen (Bit 11). Grenze 4 GB je Archiv;
+ * ZIP64 nur für die Anzahl der Einträge (mehr als 65 534).
  */
 
 export interface ZipEntry {
@@ -110,14 +111,31 @@ export async function writeZip(entries: ZipEntry[], now = new Date()): Promise<U
     offset += local.length + body.length;
   }
   const cdSize = centrals.reduce((s, c) => s + c.length, 0);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
+  if (offset + cdSize > 0xfffffffe) throw new Error('ZIP-Archiv über 4 GB wird nicht unterstützt.');
+  // Das Feld für die Anzahl fasst 16 Bit: darüber ZIP64-Ende und -Verweis, sonst fehlten beim Lesen stillschweigend Dateien
+  const many = entries.length >= 0xffff;
+  const end = new Uint8Array(many ? 98 : 22);
+  if (many) {
+    const z = new DataView(end.buffer);
+    z.setUint32(0, 0x06064b50, true);
+    z.setBigUint64(4, 44n, true);
+    z.setUint16(12, 45, true);
+    z.setUint16(14, 45, true);
+    z.setBigUint64(24, BigInt(entries.length), true);
+    z.setBigUint64(32, BigInt(entries.length), true);
+    z.setBigUint64(40, BigInt(cdSize), true);
+    z.setBigUint64(48, BigInt(offset), true);
+    z.setUint32(56, 0x07064b50, true);
+    z.setBigUint64(64, BigInt(offset + cdSize), true);
+    z.setUint32(72, 1, true);
+  }
+  const ev = new DataView(end.buffer, end.length - 22);
   ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
+  ev.setUint16(8, Math.min(entries.length, 0xffff), true);
+  ev.setUint16(10, Math.min(entries.length, 0xffff), true);
   ev.setUint32(12, cdSize, true);
   ev.setUint32(16, offset, true);
-  const out = new Uint8Array(offset + cdSize + 22);
+  const out = new Uint8Array(offset + cdSize + end.length);
   let p = 0;
   for (const part of [...locals, ...centrals, end]) {
     out.set(part, p);
@@ -136,7 +154,12 @@ export async function readZip(bytes: Uint8Array): Promise<ZipEntry[]> {
     }
   }
   if (eocd < 0) throw new Error('Keine gültige ZIP-Datei.');
-  const count = v.getUint16(eocd + 10, true);
+  let count = v.getUint16(eocd + 10, true);
+  if (count === 0xffff && eocd >= 76 && v.getUint32(eocd - 20, true) === 0x07064b50) {
+    const z = Number(v.getBigUint64(eocd - 12, true));
+    if (z + 56 > eocd || v.getUint32(z, true) !== 0x06064b50) throw new Error('ZIP-Verzeichnis beschädigt.');
+    count = Number(v.getBigUint64(z + 32, true));
+  }
   let p = v.getUint32(eocd + 16, true);
   const dec = new TextDecoder();
   const out: ZipEntry[] = [];

@@ -130,6 +130,15 @@ test('Display: Bildschirm mit Code anmelden, Tickets nach Gruppe, neu laden und 
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Bildschirm angemeldet').first()).toBeVisible();
   await expect(page).toHaveURL(/#\/displays\/[0-9a-f-]{36}/);
+  // rechte Spalte (22.12.2026): Kontakt, Zuständig, Status; beides freiwillig
+  const ed = page.getByTestId('display-editor');
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Bildschirm', 'Tickets', 'Kontakt', 'Zuständig', 'Status']);
+  await expect(ed.getByTestId('contact-open')).toHaveCount(0);
+  await selectOption(page, 'field-contact', 'Atelier Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(ed.getByTestId('contact-open')).toBeVisible();
   await page.getByTestId('display-reload').click();
   await expect(page.getByText('spätestens nach 2 Minuten').first()).toBeVisible();
   await page.getByTestId('display-trash').click();
@@ -179,9 +188,9 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await expect(entries).toHaveCount(2);
 });
 
-test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagnen, nur Administration', async ({ page }) => {
+test('Newsletter (Listmonk, Testdaten): Seite in Office mit Listen und Kampagnen, nur Administration', async ({ page }) => {
   mockOnly(); // Testserver ohne Listmonk; Listen und Kampagnen kommen hier aus den Testdaten
-  await boot(page, 'newsletter?module=business');
+  await boot(page, 'newsletter?module=meeting');
   await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
   await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
   await expect(page.getByTestId('newsletter-campaigns')).toContainText('Versendet');

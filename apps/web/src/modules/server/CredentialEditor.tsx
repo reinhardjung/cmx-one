@@ -160,7 +160,7 @@ export function CredentialEditor({ id }: { id: string }) {
             <SectionCard title="Freigeben für (nur lesen)" icon={Share2}>
               <div data-testid="credential-shares">
                 {others.length ? (
-                  <div className="grid gap-1">
+                  <div className="grid justify-items-start gap-1">
                     {others.map((u) => (
                       <Checkbox
                         key={u.id}

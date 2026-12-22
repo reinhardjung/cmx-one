@@ -421,6 +421,10 @@ export interface SaveOpts {
   requireVersion?: boolean;
   /** Nur Seed/Import: feste ID beim Anlegen (stabile IDs, R17) */
   createId?: string;
+  /** Nur Import: Spalten, die beim Anlegen sonst der Server vergibt (Nummer, Archiv) */
+  createValues?: Record<string, unknown>;
+  /** Duplikat/Import: siehe HookCtx.takeover (mit createId immer) */
+  takeover?: boolean;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -449,7 +453,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
   const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id };
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId) };
   if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 
@@ -462,7 +466,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
       [id, actor.user.id, ...keys.map((k) => values[k])],
     );
   } else {
-    const all: Row = { ...values, id, created_by: actor.user.id, updated_by: actor.user.id };
+    const all: Row = { ...values, ...opts.createValues, id, created_by: actor.user.id, updated_by: actor.user.id };
     const keys = Object.keys(all);
     await tx.query(`INSERT INTO ${q(def.table)} (${keys.map(q).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`, keys.map((k) => all[k]));
   }
@@ -529,6 +533,6 @@ export async function duplicateRecord<T extends RecordMeta>(db: Db, def: EntityD
     for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete data[k];
     regenerateChildIds(def.children, data);
     def.duplicate?.(data);
-    return saveRecordTx(tx, def, { data }, actor);
+    return saveRecordTx(tx, def, { data }, actor, { takeover: true });
   });
 }

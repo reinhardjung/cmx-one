@@ -131,37 +131,54 @@ export function ServersList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(s) => navigate(href(`servers/${s.id}`, mod))}
       onNew={() => navigate(href('servers/new', mod))}
-      above={<MonitoringNote />}
+      overview={(defaults) => [...defaults, usageTile]}
     />
   );
 }
 
-/** Herkunft der Auslastung in der Liste: Beszel (Stand, Fehler) bzw. Testdaten */
-function MonitoringNote() {
+/** Inhalt der Kachel „Auslastung“ (Regel 103): Herkunft der Messwerte in der Liste – Beszel (Zuordnung, Stand, Fehler) bzw. Testdaten */
+export function usageStat(st: MonitoringStatus, dateTime: (iso: string) => string): StatValue {
+  const testId = 'servers-kpi-usage';
+  const b = st.beszel;
+  if (!b.configured) {
+    return {
+      value: '–',
+      hint: st.simulated ? <SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge> : 'Beszel ist noch nicht angebunden – Auslastung ohne Messwerte.',
+      testId,
+    };
+  }
+  const at = b.lastOkAt ? dateTime(b.lastOkAt) : '';
+  if (b.errorCode) {
+    return {
+      value: 'Fehler',
+      hint: (
+        <>
+          <span className="block text-[var(--danger)]">Beszel: {MONITORING_ERROR_TEXT[b.errorCode] ?? b.errorCode}</span>
+          {at ? <span className="block">Letzte Werte <span className="whitespace-nowrap">{at}</span></span> : null}
+        </>
+      ),
+      tone: 'danger',
+      testId,
+    };
+  }
+  return {
+    value: `${b.matched} von ${b.total}`,
+    hint: (
+      <>
+        <span className="block">Systemen zugeordnet · Beszel</span>
+        {at ? <span className="block whitespace-nowrap">Stand {at}</span> : null}
+      </>
+    ),
+    testId,
+  };
+}
+const usageTile: OverviewTileDef = statTile('usage', 'Auslastung', () => {
   const { api } = useApp();
   const fmt = useFormat();
-  const [st, setSt] = useState<MonitoringStatus | null>(null);
-  useEffect(() => {
-    api.monitoring.status().then(setSt, () => setSt(null));
-  }, [api]);
-  if (!st) return null;
-  const b = st.beszel;
-  return (
-    <p className="-mt-3 mb-3 text-xs text-[var(--muted)]" data-testid="monitoring-note">
-      {b.configured ? (
-        b.errorCode ? (
-          <span className="text-[var(--danger)]">Beszel: {MONITORING_ERROR_TEXT[b.errorCode] ?? b.errorCode}{b.lastOkAt ? ` · letzte Werte ${fmt.dateTime(b.lastOkAt)}` : ''}</span>
-        ) : (
-          `Auslastung aus Beszel · ${b.matched} von ${b.total} Systemen zugeordnet${b.lastOkAt ? ` · Stand ${fmt.dateTime(b.lastOkAt)}` : ''}`
-        )
-      ) : st.simulated ? (
-        <SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge>
-      ) : (
-        'Beszel ist noch nicht angebunden – Auslastung ohne Messwerte.'
-      )}
-    </p>
-  );
-}
+  const { value, status, error } = useLoad(() => api.monitoring.status(), [api]);
+  if (value) return usageStat(value, fmt.dateTime);
+  return status === 'loading' ? null : { value: '–', hint: error };
+});
 
 /** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
 function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {

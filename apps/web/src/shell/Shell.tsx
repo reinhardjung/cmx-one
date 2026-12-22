@@ -5,7 +5,7 @@ import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moo
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp } from '../app/context';
-import { MODULES, moduleByKey, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
+import { MODULES, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
 import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
@@ -505,9 +505,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { session } = useApp();
   const route = useRoute();
   const { resolved, toggle } = useTheme();
-  const mod = moduleByKey(route.params.get('module'));
   const page = route.segments[0] ?? 'dashboard';
   const fullPath = route.segments.slice(0, 2).join('/') || 'dashboard';
+  const mod = moduleOfRoute(fullPath, route.params.get('module'));
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
