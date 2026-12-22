@@ -137,6 +137,15 @@ wait_certs() { # names kind sekunden
     sleep 5; t=$((t + 5))
   done
 }
+# Caddy behält ein gültiges Staging-Zertifikat im Speicher, auch wenn die Site danach „ca“ auf Let's Encrypt (echt)
+# umstellt: ein reload holt dann nie das echte Zertifikat (blumio-ch.blumio.ch, 22.12.2026). Nur ein Neustart leert
+# den Zertifikats-Cache; die Zertifikate der anderen Sites lädt Caddy aus dem Speicher wieder (kurze Unterbrechung).
+staging_cached() { local n; for n in $1; do has_cert "$n" staging && return 0; done; return 1; }
+caddy_restart() {
+  local t=0
+  docker restart cmx-caddy >/dev/null 2>&1 || return 1
+  until docker exec cmx-caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || [ $t -ge 30 ]; do sleep 2; t=$((t + 2)); done
+}
 # Site mit fester CA schreiben, auf Zertifikate warten; schlägt die Validierung fehl: neu nach 2, 5 und 10 Minuten
 cert_phase() { # domain names kind body
   local d=$1 names=$2 kind=$3 body=$4 ca label pause
@@ -147,12 +156,13 @@ cert_phase() { # domain names kind body
 	}
 $body
 }" || { emit proxy fail "Caddy lehnt die Site ab."; fail "Caddy lehnt die Site ab."; }
+  [ "$kind" = prod ] && staging_cached "$names" && caddy_restart
   emit cert running "$label: Zertifikat anfordern"
   wait_certs "$names" "$kind" 90 && { emit cert running "$label: Zertifikat ausgestellt"; return 0; }
   for pause in 120 300 600; do
     emit cert running "$label: Validierung fehlgeschlagen, neuer Versuch in $((pause / 60)) Minuten"
     sleep "$pause"
-    docker exec cmx-caddy caddy reload --force --config /etc/caddy/Caddyfile >/dev/null 2>&1
+    if [ "$kind" = prod ] && staging_cached "$names"; then caddy_restart; else docker exec cmx-caddy caddy reload --force --config /etc/caddy/Caddyfile >/dev/null 2>&1; fi
     wait_certs "$names" "$kind" 90 && { emit cert running "$label: Zertifikat ausgestellt"; return 0; }
   done
   return 1
