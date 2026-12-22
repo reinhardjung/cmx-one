@@ -35,7 +35,7 @@ const newer = (a: string, b: string) => {
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
   return false;
 };
-function levelOf(s: ExternalServiceStatus): Level {
+export function levelOf(s: ExternalServiceStatus): Level {
   if (s.state === 'not_installed' || s.state === 'simulated') return 'grey';
   if (s.state === 'unavailable') return 'red';
   if (s.configured === false) return 'yellow';
@@ -50,6 +50,16 @@ function levelText(s: ExternalServiceStatus, l: Level): string {
   return 'alles in Ordnung';
 }
 const nameOf = (s: ExternalServiceStatus) => `${s.integration}${s.version ? ` ${s.version}` : ''}`;
+/** Vorabversion als Zusatzinfo (22.12.2026): ändert die Farbe nicht und gilt nicht als Update */
+function previewText(s: ExternalServiceStatus, l: Level): string {
+  if (!s.latestPreview || (l !== 'green' && l !== 'blue')) return '';
+  const kind = /beta/i.test(s.latestPreview) ? 'Beta' : /alpha/i.test(s.latestPreview) ? 'Alpha' : 'Vorabversion';
+  return `, ${kind} ${s.latestPreview} verfügbar`;
+}
+export function tipOf(s: ExternalServiceStatus): string {
+  const l = levelOf(s);
+  return `${nameOf(s)} – ${levelText(s, l)}${previewText(s, l)}`;
+}
 
 /**
  * Footer-Symbole der eingerichteten Dienste (deploy/services). Klick öffnet die Oberfläche des Dienstes in einem neuen Tab;
@@ -76,7 +86,7 @@ export function FooterServices() {
     .map((s) => {
       const parts = s.key === 'mail' && web && web.state !== 'not_installed' ? [s, web] : [s];
       const level = parts.map(levelOf).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a));
-      const tip = parts.map((p) => `${nameOf(p)} – ${levelText(p, levelOf(p))}`).join(' · ');
+      const tip = parts.map(tipOf).join(' · ');
       return { s, level, tip };
     });
   // Regel 97: ohne Tool (keine Tool-Gruppe) und ohne Systemstatus nichts zeigen – die Fusszeile bleibt wie bisher
