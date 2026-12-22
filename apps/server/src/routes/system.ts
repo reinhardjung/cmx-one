@@ -663,6 +663,18 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return out;
   };
 
+  /** Belegliste: verrechnete Leistungen stehen nicht in der Datei; bestehende Verbindungen bleiben, fremde entfallen. */
+  const keepServiceSources = async (id: string | null, data: Record<string, unknown>) => {
+    if (!Array.isArray(data.positions)) return;
+    const rows = id ? (await db.query('SELECT id::text, time_entry_id, work_item_id, fixed_project_id FROM receipt_position WHERE receipt_id = $1', [id])).rows : [];
+    const by = new Map(rows.map((x) => [x.id as string, x]));
+    data.positions = data.positions.map((p: unknown) => {
+      if (!isRecord(p)) return p;
+      const x = by.get(String(p.id));
+      return { ...p, timeEntryId: x?.time_entry_id ?? null, workItemId: x?.work_item_id ?? null, fixedProjectId: x?.fixed_project_id ?? null };
+    });
+  };
+
   r.post('/api/v1/portability/:res/existing', async (req) => {
     const actor = actorOf(req);
     const def = portDef(req.params.res!);
@@ -696,6 +708,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         try {
           // „Das bin ich“ ist benutzergebunden: aktuelle Zuordnung des Importierenden bleibt, wird nie aus der Sicherung übernommen
           if (def.entity === 'contact') data.isMe = !!id && !!(await db.query('SELECT 1 FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, id])).rowCount;
+          if (def.entity === 'receipt') await keepServiceSources(id, data);
           const ex = id ? (await db.query(`SELECT deleted_at IS NOT NULL AS deleted FROM ${q(def.table)} WHERE id = $1`, [id])).rows[0] : undefined;
           if (ex && b.mode === 'skip') {
             res.skipped++;

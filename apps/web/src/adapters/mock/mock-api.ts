@@ -3,6 +3,24 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  billsServices,
+  claimIssue,
+  fixedShareOf,
+  openServices,
+  projectBillingIssues,
+  recipientBlock,
+  servicePickIssues,
+  servicePositions,
+  withoutSource,
+  workItemIssues,
+  pickBillingAddress,
+  round2,
+  type IsoDate,
+  type OpenServices,
+  type OpenServicesQuery,
+  type ReceiptPosition,
+  type WorkItem,
+  type WorkItemInput,
   joinLight,
   lightEmpty,
   lightPreview,
@@ -977,6 +995,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
+        if (o.coll === 'receipts') data.positions = (data.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
         const saved = await svc.save({ data: data as unknown as I });
         if (!hasNotes || NOTES_NOT_COPIED.has(o.coll)) return saved;
@@ -1256,6 +1275,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const number = uniqueReceiptNumber(receiptNumberBase(r.type, new Date(now())), (n) => taken.has(n));
       return { ...qr, number, ...subj(number) } as Partial<Receipt>;
     },
+    after: (r, st, existing) => syncServiceClaims(st, r, existing),
+    afterTouch: (r, st) => syncServiceClaims(st, r, { ...r, deletedAt: r.deletedAt ?? now() }),
   });
 
   const inventory = resource<InventoryItem, Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>>({
@@ -1567,6 +1588,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       estimateMinutes: p.estimateMinutes ?? 0,
       participantIds: p.participantIds ?? [],
       responsibleGroups: (p.responsibleGroups ?? []).map((g) => g.trim()).filter(Boolean),
+      billingMode: p.billingMode ?? 'effort',
+      fixedPrice: p.fixedPrice ?? null,
+      fixedBilled: undefined,
     }),
     entity: 'project',
     coll: 'projects',
@@ -1577,12 +1601,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     text: (p, k, st) =>
       k === 'responsible' ? norm(users.find((u) => u.id === p.responsibleUserId)?.displayName) : k === 'customer' ? norm(contactName(st, p.contactId)) : k === 'status' ? norm(statusLabel(st, p.statusId, PROJECT_STATUS_TEXT[p.status])) : k === 'progress' ? String(p.progress).padStart(3, '0') : k === 'priority' ? norm(PRIORITY_TEXT[p.priority ?? 'normal']) : norm((p as unknown as AnyRecord)[k]),
     // ältere gespeicherte Testdaten ohne die Originalfelder (Priorität, Schätzung, Beteiligte, Pocket-ID-Gruppen)
-    decorate: (p) => ({ ...p, priority: p.priority ?? 'normal', estimateMinutes: p.estimateMinutes ?? 0, participantIds: p.participantIds ?? [], responsibleGroups: p.responsibleGroups ?? [] }),
+    decorate: (p, st) => ({ ...p, priority: p.priority ?? 'normal', estimateMinutes: p.estimateMinutes ?? 0, participantIds: p.participantIds ?? [], responsibleGroups: p.responsibleGroups ?? [], billingMode: p.billingMode ?? 'effort', fixedPrice: p.fixedPrice ?? null, ...(p.billingMode === 'fixed' ? { fixedBilled: fixedBilled(st, p.id) } : {}) }),
     validate: (p) => {
       const e: FieldError[] = [];
       if (!p.name.trim()) e.push({ field: 'name', message: 'Name ist erforderlich.' });
       if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
       if (p.estimateMinutes != null && (!Number.isInteger(p.estimateMinutes) || p.estimateMinutes < 0 || p.estimateMinutes > 10_000_000)) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
+      e.push(...projectBillingIssues(p));
       return e;
     },
   });
@@ -1709,15 +1734,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   });
 
   /* G26 Zeiterfassung (Zugriff über den Bezug wie Backend; Summen an Aufgabe/Ticket nachführen) */
-  const teProject = (st: DbState, x: TimeEntry) =>
+  type ServiceRef = Pick<TimeEntry, 'taskId' | 'ticketId' | 'projectId'>;
+  const teProject = (st: DbState, x: ServiceRef) =>
     x.projectId ?? (x.taskId ? st.collections.tasks.find((t) => t.id === x.taskId)?.projectId : x.ticketId ? st.collections.tickets.find((t) => t.id === x.ticketId)?.projectId : null) ?? null;
-  const teContact = (st: DbState, x: TimeEntry) => {
+  const teContact = (st: DbState, x: ServiceRef) => {
     const tk = x.ticketId ? st.collections.tickets.find((t) => t.id === x.ticketId) : undefined;
     if (tk?.contactId) return tk.contactId;
     const pid = teProject(st, x);
     return (pid ? st.collections.projects.find((p) => p.id === pid)?.contactId : null) ?? null;
   };
-  const teTarget = (st: DbState, x: TimeEntry) => {
+  const teTarget = (st: DbState, x: ServiceRef) => {
     if (x.taskId) return st.collections.tasks.find((t) => t.id === x.taskId)?.title ?? '';
     if (x.ticketId) {
       const t = st.collections.tickets.find((y) => y.id === x.ticketId);
@@ -1768,7 +1794,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
                       : k === 'billed'
                         ? x.receiptId
                           ? 'verrechnet'
-                          : 'offen'
+                          : teCovered(st, x)
+                            ? 'festpreis'
+                            : 'offen'
                         : k === 'receipt'
                           ? norm(st.collections.receipts.find((r) => r.id === x.receiptId)?.number)
                           : k === 'running'
@@ -1776,7 +1804,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
                               ? 'läuft'
                               : ''
                             : norm((x as unknown as AnyRecord)[k]),
-    decorate: (x, st) => ({ ...x, targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) }),
+    decorate: (x, st) => ({ ...x, targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x), covered: teCovered(st, x) }),
     validate: (x, existing, st) => {
       const e = timeEntryIssues(x, !!existing?.runningSince);
       if (existing?.receiptId) e.push({ field: 'receiptId', message: 'Verrechnete Zeit kann nicht mehr geändert werden.' });
@@ -1789,7 +1817,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return e;
     },
     // nur lesend: Timer und Verrechnung; abgeleitete Anzeigefelder nicht speichern
-    prepare: (_x, existing) => ({ runningSince: existing?.runningSince ?? null, receiptId: existing?.receiptId ?? null, targetTitle: undefined, effectiveProjectId: undefined, contactId: undefined }),
+    prepare: (_x, existing) => ({ runningSince: existing?.runningSince ?? null, receiptId: existing?.receiptId ?? null, targetTitle: undefined, effectiveProjectId: undefined, contactId: undefined, covered: undefined }),
     after: (_x, st) => syncTimeSums(st),
     afterTouch: (_x, st) => syncTimeSums(st),
   });
@@ -1836,44 +1864,214 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const entries = [...new Set(ids)].map((id) => {
         const x = st.collections.timeEntries.find((y) => y.id === id);
         if (!x || !teLevel(st, x)) throw new ApiError('not_found', 'Zeiteintrag nicht gefunden.');
-        return { ...structuredClone(x), targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) };
+        return { ...structuredClone(x), targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x), covered: teCovered(st, x) };
       });
       const target = receiptId ? st.collections.receipts.find((r) => r.id === receiptId && !r.deletedAt) : null;
       if (receiptId && !target) throw new ApiError('not_found', 'Beleg nicht gefunden.');
-      if (target && (target.status !== 'draft' || target.area !== 'sales')) throw new ApiError('validation', 'Zeit kann nur in einen Verkaufsbeleg im Entwurf übernommen werden.');
+      if (target && (target.status !== 'draft' || !billsServices(target))) throw new ApiError('validation', 'Zeit kann nur in eine Rechnung oder Quittung im Entwurf übernommen werden.');
       const issues = timeBillingIssues(entries, target?.contactId ?? null);
       if (issues.length) throw new ApiError('validation', issues.join(' '));
       const positions = timePositions(entries, { newId: uuid, userName: (id) => users.find((u) => u.id === id)?.displayName ?? '', vatPercent: DEFAULT_VAT_PERCENT });
-      let saved: Receipt;
+      // Das Speichern des Belegs verbucht die Zeit (syncServiceClaims)
       if (target) {
         const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = structuredClone(target);
-        saved = await receipts.save({ id, expectedVersion: version, data: { ...data, positions: [...data.positions, ...positions] } });
-      } else {
-        const projects = new Set(entries.map((x) => x.effectiveProjectId ?? null));
-        const projectId = projects.size === 1 ? [...projects][0]! : null;
-        const projectName = projectId ? st.collections.projects.find((p) => p.id === projectId)?.name : undefined;
-        const currency = moduleDefaultCurrency(st.settings, 'receipts');
-        const dates = entries.map((x) => x.date).sort();
-        saved = await receipts.save({
-          data: {
-            area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
-            subject: projectName ? `Arbeitszeit ${projectName}` : 'Arbeitszeit', number: '', introText: '', projectId, contactId: entries[0]!.contactId ?? null,
-            billingAddressId: null, postalAddress: '', positions, receiptDate: todayIso(), dueDate: null, validUntil: null, servicePeriod: '',
-            serviceFrom: dates[0] ?? null, serviceTo: dates.at(-1) ?? null, currency,
-            bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
-            qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
-            partialPayments: [], fileIds: [], notes: [], responsibleUserId: user().id,
-          },
-        });
+        return receipts.save({ id, expectedVersion: version, data: { ...data, positions: [...data.positions, ...positions] } });
       }
-      db.transaction(() => {
-        for (const e of entries) {
-          const x = st.collections.timeEntries.find((y) => y.id === e.id)!;
-          Object.assign(x, { receiptId: saved.id, version: x.version + 1, updatedAt: now() });
-          audit('timeEntry', x.id, 'update', `In Beleg ${saved.number} übernommen`);
-        }
-      });
-      return saved;
+      const projects = new Set(entries.map((x) => x.effectiveProjectId ?? null));
+      const projectId = projects.size === 1 ? [...projects][0]! : null;
+      const projectName = projectId ? st.collections.projects.find((p) => p.id === projectId)?.name : undefined;
+      return draftInvoice({ subject: projectName ? `Arbeitszeit ${projectName}` : 'Arbeitszeit', projectId, contactId: entries[0]!.contactId ?? null, positions, dates: entries.map((x) => x.date) });
+    },
+  };
+
+  /* Artikel an Aufgabe, Ticket oder Projekt (22.12.2026): Zugriff wie Zeiterfassung */
+  const itemRef = (x: WorkItem) => ({ ...x, userId: x.createdBy });
+  const workItems = resource<WorkItem, WorkItemInput>({
+    access: (x, st) => teLevel(st, itemRef(x)),
+    entity: 'workItem',
+    coll: 'workItems',
+    module: 'tasks',
+    title: (x, st) => `${x.title} (${teTarget(st, x)})`,
+    href: () => '#/time?module=projects',
+    searchKeys: ['title', 'target'],
+    text: (x, k, st) => (k === 'target' ? norm(teTarget(st, x)) : k === 'effectiveProjectId' ? norm(teProject(st, x)) : k === 'contactId' ? norm(teContact(st, x)) : k === 'billed' ? (x.receiptId ? 'verrechnet' : 'offen') : norm((x as unknown as AnyRecord)[k])),
+    decorate: (x, st) => ({ ...x, targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) }),
+    validate: (x, existing, st) => {
+      const e = workItemIssues(x);
+      if (existing?.receiptId) e.push({ field: 'receiptId', message: 'Verrechnete Artikel können nicht mehr geändert werden.' });
+      const article = x.articleId ? st.collections.articles.find((a) => a.id === x.articleId) : undefined;
+      if (x.articleId && !article) e.push({ field: 'variantId', message: 'Artikel nicht gefunden.' });
+      if (x.variantId && !article?.variants.some((v) => v.id === x.variantId)) e.push({ field: 'variantId', message: 'Artikelnummer gehört nicht zum Artikel.' });
+      const exists = x.taskId ? st.collections.tasks.some((t) => t.id === x.taskId && !t.deletedAt) : x.ticketId ? st.collections.tickets.some((t) => t.id === x.ticketId && !t.deletedAt) : x.projectId ? st.collections.projects.some((p) => p.id === x.projectId && !p.deletedAt) : true;
+      if (!exists) e.push({ field: 'target', message: 'Bezug nicht gefunden.' });
+      else if (user().role !== 'admin') {
+        const l = teLevel(st, { ...x, userId: existing ? existing.createdBy : user().id });
+        if (!l || GRANT_RANK[l] < 3) e.push({ field: 'target', message: 'Für diesen Bezug fehlt die Freigabe.' });
+      }
+      return e;
+    },
+    prepare: (_x, existing) => ({ receiptId: existing?.receiptId ?? null, targetTitle: undefined, effectiveProjectId: undefined, contactId: undefined }),
+  });
+
+  /* Leistungen abrechnen (22.12.2026), wie Backend service-claims.ts und routes/services.ts */
+  const teCovered = (st: DbState, x: ServiceRef) => st.collections.projects.find((p) => p.id === teProject(st, x))?.billingMode === 'fixed';
+  const withOrganization = (st: DbState, ids: (Id | null | undefined)[]): Id[] => [
+    ...new Set(ids.flatMap((id) => (id ? [id, st.collections.contacts.find((c) => c.id === id)?.organizationId] : [])).filter((x): x is Id => !!x)),
+  ];
+  const serviceContacts = (st: DbState, x: ServiceRef) => withOrganization(st, [st.collections.tickets.find((t) => t.id === x.ticketId)?.contactId, st.collections.projects.find((p) => p.id === teProject(st, x))?.contactId]);
+  const fixedBilled = (st: DbState, projectId: Id, except: Id | null = null) => round2(st.collections.receipts.filter((r) => r.id !== except && billsServices(r)).reduce((a, r) => a + fixedShareOf(r.positions, projectId), 0));
+  function syncServiceClaims(st: DbState, rec: Receipt, existing: Receipt | null) {
+    const active = billsServices(rec);
+    const errs: FieldError[] = [];
+    const fail = (f: 'timeEntryId' | 'workItemId' | 'fixedProjectId', id: Id, message: string, nth = 0) => {
+      const at = rec.positions.map((p, i) => (p[f] === id ? i : -1)).filter((i) => i >= 0);
+      errs.push({ field: `positions.${at[nth] ?? at[0] ?? 0}.service`, message });
+    };
+    const newContact = rec.contactId !== (existing?.contactId ?? null);
+    const ids = (positions: ReceiptPosition[] | undefined, f: 'timeEntryId' | 'workItemId' | 'fixedProjectId') => (positions ?? []).map((p) => p[f]).filter((x): x is Id => !!x);
+    for (const f of ['timeEntryId', 'workItemId'] as const) {
+      const time = f === 'timeEntryId';
+      const what = time ? 'Arbeitszeit' : 'Artikel';
+      const rows = (time ? st.collections.timeEntries : st.collections.workItems) as (TimeEntry | WorkItem)[];
+      const listed = ids(rec.positions, f);
+      const before = ids(existing?.positions, f);
+      const wanted = active ? [...new Set(listed)] : [];
+      for (const id of new Set(listed)) if (listed.filter((x) => x === id).length > 1) fail(f, id, `${what} steht mehrfach auf diesem Beleg.`, 1);
+      const claim: (TimeEntry | WorkItem)[] = [];
+      for (const id of wanted) {
+        const x = rows.find((y) => y.id === id);
+        const own = x?.receiptId === rec.id;
+        if (own && !newContact) continue;
+        const visible = x && (before.includes(id) || (can(user(), 'tasks.read') && !!teLevel(st, 'userId' in x ? x : itemRef(x))));
+        const issue = claimIssue(
+          visible
+            ? {
+                what,
+                deleted: !own && !!x.deletedAt,
+                billedIn: own || !x.receiptId ? null : (st.collections.receipts.find((r) => r.id === x.receiptId)?.number ?? ''),
+                billable: 'billable' in x ? x.billable : true,
+                running: 'runningSince' in x && !!x.runningSince,
+                covered: !own && time && teCovered(st, x),
+                contactIds: serviceContacts(st, x),
+              }
+            : undefined,
+          rec.contactId,
+        );
+        if (issue) fail(f, id, issue);
+        else if (!own) claim.push(x!);
+      }
+      if (errs.length) continue;
+      for (const x of claim) {
+        Object.assign(x, { receiptId: rec.id, version: x.version + 1, updatedAt: now() });
+        audit(time ? 'timeEntry' : 'workItem', x.id, 'update', `In Beleg ${rec.number} übernommen`);
+      }
+      for (const x of rows) {
+        if (x.receiptId !== rec.id || wanted.includes(x.id) || (active && !before.includes(x.id))) continue;
+        Object.assign(x, { receiptId: null, version: x.version + 1, updatedAt: now() });
+        audit(time ? 'timeEntry' : 'workItem', x.id, 'update', `Wieder offen (Beleg ${rec.number})`);
+      }
+    }
+    for (const id of active ? new Set(ids(rec.positions, 'fixedProjectId')) : []) {
+      const p = st.collections.projects.find((x) => x.id === id);
+      const fresh = !ids(existing?.positions, 'fixedProjectId').includes(id);
+      if (!p || (fresh && (!can(user(), 'projects.read') || !accessOf(st, 'project', p)))) {
+        fail('fixedProjectId', id, 'Das Projekt gibt es nicht mehr oder die Freigabe dafür fehlt.');
+        continue;
+      }
+      const contacts = withOrganization(st, [p.contactId]);
+      if ((fresh || newContact) && rec.contactId && contacts.length && !contacts.includes(rec.contactId)) fail('fixedProjectId', id, 'Das Projekt gehört zu einem anderen Kontakt als der Beleg.');
+      const own = fixedShareOf(rec.positions, id);
+      const was = existing && billsServices(existing) ? fixedShareOf(existing.positions, id) : 0;
+      if (own <= was + 0.004) continue;
+      const billed = fixedBilled(st, id, rec.id);
+      if (p.billingMode !== 'fixed' || p.fixedPrice == null) fail('fixedProjectId', id, 'Für dieses Projekt ist kein Festpreis vereinbart.');
+      else if (own + billed > p.fixedPrice + 0.004) fail('fixedProjectId', id, `Vom Festpreis sind noch CHF ${Math.max(0, p.fixedPrice - billed).toFixed(2)} offen.`);
+    }
+    if (errs.length) throw new ApiError('validation', [...new Set(errs.map((e) => e.message))].join(' '), errs);
+  }
+  const draftInvoice = (o: { subject: string; projectId: Id | null; contactId: Id | null; positions: ReceiptPosition[]; dates: IsoDate[] }): Promise<Receipt> => {
+    const st = db.state;
+    const currency = moduleDefaultCurrency(st.settings, 'receipts');
+    const contact = st.collections.contacts.find((c) => c.id === o.contactId);
+    const addr = contact ? pickBillingAddress(contact.addresses) : null;
+    const dates = [...o.dates].sort();
+    return receipts.save({
+      data: {
+        area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
+        subject: o.subject.slice(0, 255), number: '', introText: '', projectId: o.projectId, contactId: o.contactId,
+        billingAddressId: addr?.id ?? null, postalAddress: contact ? recipientBlock(contact, st.collections.contacts, (id) => lookupLabel(st, id), addr).join('\n') : '',
+        positions: o.positions, receiptDate: todayIso(), dueDate: null, validUntil: null, servicePeriod: '',
+        serviceFrom: dates[0] ?? null, serviceTo: dates.at(-1) ?? null, currency,
+        bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
+        qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
+        partialPayments: [], fileIds: [], notes: [], responsibleUserId: user().id,
+      },
+    });
+  };
+  const loadOpenServices = (query: OpenServicesQuery): OpenServices => {
+    const st = db.state;
+    const byContact = 'contactId' in query;
+    const target = query as Partial<ServiceRef>;
+    const receiptId = byContact ? (query.receiptId ?? null) : null;
+    const inScope = (x: ServiceRef) => {
+      if (!byContact) return target.projectId ? teProject(st, x) === target.projectId : target.taskId ? x.taskId === target.taskId : x.ticketId === target.ticketId;
+      const contacts = serviceContacts(st, x);
+      return contacts.includes(query.contactId) || (!!query.withoutContact && !contacts.length);
+    };
+    const mayTasks = can(user(), 'tasks.read');
+    const open = <T extends TimeEntry | WorkItem>(rows: T[]) =>
+      rows
+        .filter((x) => mayTasks && !x.deletedAt && inScope(x) && (!x.receiptId || x.receiptId === receiptId) && !!teLevel(st, 'userId' in x ? x : itemRef(x)))
+        .map((x) => ({ ...structuredClone(x), targetTitle: teTarget(st, x), effectiveProjectId: teProject(st, x), contactId: teContact(st, x) }));
+    const time = open(st.collections.timeEntries).filter((x) => !x.runningSince && (x.billable || teCovered(st, x)));
+    const items = open(st.collections.workItems);
+    const fixedProjectIds = byContact
+      ? st.collections.projects.filter((p) => can(user(), 'projects.read') && !p.deletedAt && !p.archived && p.billingMode === 'fixed' && !!accessOf(st, 'project', p) && withOrganization(st, [p.contactId]).includes(query.contactId)).map((p) => p.id)
+      : target.projectId
+        ? [target.projectId]
+        : [];
+    const row = target.projectId ?? (target.taskId ? st.collections.tasks.find((t) => t.id === target.taskId)?.projectId : st.collections.tickets.find((t) => t.id === target.ticketId)?.projectId);
+    const own = (target.ticketId && st.collections.tickets.find((t) => t.id === target.ticketId)?.contactId) || st.collections.projects.find((p) => p.id === row)?.contactId || null;
+    const common = new Set([...time, ...items].map((x) => x.contactId).filter((x): x is Id => !!x));
+    return {
+      services: openServices({
+        entries: time.filter((x) => !teCovered(st, x)),
+        items,
+        projects: st.collections.projects.map((p) => ({ id: p.id, name: p.name, billingMode: p.billingMode ?? 'effort', fixedPrice: p.fixedPrice ?? null, billed: fixedBilled(st, p.id, receiptId) })),
+        fixedProjectIds,
+        vatPercent: DEFAULT_VAT_PERCENT,
+        articleVat: (id) => st.collections.articles.find((a) => a.id === id)?.vatPercent,
+        userName: (id) => users.find((u) => u.id === id)?.displayName ?? '',
+      }),
+      coveredMinutes: time.filter((x) => teCovered(st, x)).reduce((a, x) => a + x.minutes, 0),
+      contactId: byContact ? query.contactId : (own ?? (target.projectId && common.size === 1 ? [...common][0]! : null)),
+    };
+  };
+  /** Bezug muss sichtbar sein; Titel wird Betreff der Rechnung */
+  const serviceTarget = async (t: Partial<ServiceRef>) => {
+    if (t.projectId) return { projectId: t.projectId, title: (await projects.get(t.projectId)).name };
+    if (t.taskId) {
+      const x = await tasks.get(t.taskId);
+      return { projectId: x.projectId, title: x.title };
+    }
+    const x = await tickets.get(t.ticketId!);
+    return { projectId: x.projectId ?? null, title: `${x.number ?? ''} ${x.subject}`.trim() };
+  };
+  const services: CmxApi['services'] = {
+    async open(query) {
+      await gate('receipts.write', 'read');
+      if (!('contactId' in query)) await serviceTarget(query);
+      return loadOpenServices(query);
+    },
+    async invoice(target, picks) {
+      await gate('receipts.write', 'write');
+      const { projectId, title } = await serviceTarget(target);
+      const { services: list, contactId } = loadOpenServices(target);
+      const issues = servicePickIssues(list, picks);
+      if (!contactId) issues.push('Es ist kein Kontakt hinterlegt. Bitte zuerst am Ticket oder Projekt den Kunden wählen.');
+      if (issues.length) throw new ApiError('validation', issues.join(' '));
+      const chosen = new Set(picks.map((p) => p.key));
+      return draftInvoice({ subject: title, projectId, contactId, positions: servicePositions(list, picks, uuid), dates: list.filter((x) => chosen.has(x.key) && x.date).map((x) => x.date!) });
     },
   };
 
@@ -3357,6 +3555,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     tasks,
     appointments,
     timeEntries,
+    workItems,
+    services,
     tickets: {
       ...tickets,
       async timing(id) {

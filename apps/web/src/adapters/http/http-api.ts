@@ -34,7 +34,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   const navigate = opts.navigate ?? ((url: string) => window.location.assign(url));
 
   /** API-Schlüssel der Frontend-Dienste → Ressourcenname auf dem Server */
-  const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys', timeEntries: 'time-entries' };
+  const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys', timeEntries: 'time-entries', workItems: 'work-items' };
 
   async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
@@ -373,6 +373,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       start: (target, description) => call('POST', '/time-tracking/start', { target, description }),
       stop: (id) => call('POST', `/time-tracking/${encodeURIComponent(id)}/stop`),
       bill: (ids, receiptId) => call('POST', '/time-tracking/bill', { ids, receiptId }),
+    },
+    workItems: resource('work-items'),
+    services: {
+      open: (query) => call('POST', '/services/open', query),
+      invoice: (target, picks) => call('POST', '/services/invoice', { target, picks }),
     },
     servers: resource('servers'),
     instances: resource('instances'),

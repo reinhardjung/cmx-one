@@ -44,7 +44,7 @@ import { LightTextField } from '../shared/RichTextField';
 const targetFilter = (t: TimeTarget): Record<string, string> => ('taskId' in t ? { taskId: t.taskId } : 'ticketId' in t ? { ticketId: t.ticketId } : { effectiveProjectId: t.projectId });
 const sameTarget = (x: TimeEntry, t: TimeTarget) => ('taskId' in t ? x.taskId === t.taskId : 'ticketId' in t ? x.ticketId === t.ticketId : x.projectId === t.projectId);
 const amountOf = (x: Pick<TimeEntry, 'minutes' | 'rate'>) => (x.rate === null ? null : Math.round((x.minutes / 60) * x.rate * 100) / 100);
-const openBillable = (x: TimeEntry) => x.billable && !x.receiptId && !x.runningSince;
+const openBillable = (x: TimeEntry) => x.billable && !x.receiptId && !x.runningSince && !x.covered;
 
 /** „seit 10:05“ und laufende Minuten (aktualisiert jede halbe Minute) */
 function useElapsed(since: string | null) {
@@ -61,6 +61,7 @@ function useElapsed(since: string | null) {
 function BillableChip({ x }: { x: TimeEntry }) {
   if (x.runningSince) return <StatusChip tone="warning" dot>läuft</StatusChip>;
   if (x.receiptId) return <StatusChip tone="success">verrechnet</StatusChip>;
+  if (x.covered) return <StatusChip tone="neutral">Festpreis</StatusChip>;
   return x.billable ? <StatusChip tone="accent">verrechenbar</StatusChip> : <StatusChip tone="neutral">intern</StatusChip>;
 }
 
@@ -70,7 +71,6 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
   const { api } = useApp();
   const fmt = useFormat();
   const userName = useUserName();
-  const can = useCan();
   const [k, setK] = useState(0);
   const [edit, setEdit] = useState<TimeEntry | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,22 +111,6 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
       setBusy(false);
     }
   };
-  const bill = async () => {
-    setBusy(true);
-    try {
-      const r = await api.timeEntries.bill(
-        open.map((x) => x.id),
-        null,
-      );
-      notify.success(`Rechnung ${r.number} mit ${open.length} Position${open.length === 1 ? '' : 'en'} erstellt`);
-      navigate(href(`receipts/${r.id}`, 'business'));
-    } catch (e) {
-      notify.error('Nicht übernommen', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <SectionCard
       title={title}
@@ -184,11 +168,6 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
             Total {formatWorkMinutes(total)}
           </span>
           {openMinutes ? <span className="text-[var(--muted)]" data-testid="time-open">offen verrechenbar {formatWorkMinutes(openMinutes)}</span> : null}
-          {isProject && open.length && can('receipts.write') ? (
-            <Button size="sm" className="ml-auto" icon={ReceiptIcon} onPress={bill} isPending={busy} data-testid="time-bill">
-              In Rechnung übernehmen
-            </Button>
-          ) : null}
         </div>
       ) : null}
       {edit ? <TimeEntryDialog entry={edit === 'new' ? null : edit} target={target} canWrite={canWrite} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), reload())} /> : null}
@@ -333,8 +312,6 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
   );
 }
 
-/* ======================================================================= Übernahme in einen bestehenden Beleg */
-
 /**
  * Stundensatz: Zahl eintippen oder aus den Stundensätzen (Nachschlagetabelle, mit Beschreibung) wählen (15.12.2026).
  * Gespeichert wird nur der Betrag, damit gerechnet werden kann.
@@ -379,82 +356,6 @@ function RateField({ value, onChange, error, hint, disabled }: { value: number |
         ) : undefined
       }
     />
-  );
-}
-
-export function BillTimeDialog({ receiptId, contactId, onClose, onDone }: { receiptId: string; contactId: string | null; onClose: () => void; onDone: () => void }) {
-  const { api } = useApp();
-  const fmt = useFormat();
-  const userName = useUserName();
-  const [all, setAll] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
-  const { value } = useLoad(() => listAll(api.timeEntries, { billable: 'true', billed: 'offen', ...(contactId && !all ? { contactId } : {}) }), [api, contactId, all]);
-  const items = (value ?? []).filter(openBillable).sort((a, b) => a.date.localeCompare(b.date));
-  const sum = items.filter((x) => picked.includes(x.id)).reduce((s, x) => s + (amountOf(x) ?? 0), 0);
-  const run = async () => {
-    setSaving(true);
-    try {
-      await api.timeEntries.bill(picked, receiptId);
-      notify.success(`${picked.length} Zeiteintr${picked.length === 1 ? 'ag' : 'äge'} übernommen`);
-      onDone();
-    } catch (e) {
-      notify.error('Nicht übernommen', errorMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <Dialog
-      open
-      size="lg"
-      onClose={onClose}
-      title="Arbeitszeit übernehmen"
-      description="Offene verrechenbare Zeit wird als Positionen angefügt und danach als verrechnet markiert."
-      testId="bill-time-dialog"
-      footer={
-        <div className="flex w-full items-center gap-2">
-          <span className="text-sm text-[var(--muted)]">{picked.length ? `${picked.length} gewählt · ${formatMoney(sum)}` : ''}</span>
-          <span className="flex-1" />
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button variant="primary" onPress={run} isDisabled={!picked.length} isPending={saving} data-testid="bill-time-run">
-            Übernehmen
-          </Button>
-        </div>
-      }
-    >
-      {contactId ? (
-        <div className="mb-3">
-          <Checkbox label="Auch Zeit anderer Kontakte anzeigen" checked={all} onChange={setAll} />
-        </div>
-      ) : null}
-      {!value ? (
-        <p className="text-sm text-[var(--muted)]">Wird geladen …</p>
-      ) : !items.length ? (
-        <p className="text-sm text-[var(--muted)]">Keine offene verrechenbare Zeit{contactId && !all ? ' für diesen Kontakt' : ''}.</p>
-      ) : (
-        <ul className="divide-y divide-[var(--separator)]" data-testid="bill-time-list">
-          <li className="py-1.5">
-            <Checkbox label="Alle" checked={picked.length === items.length} isIndeterminate={!!picked.length && picked.length < items.length} onChange={(v) => setPicked(v ? items.map((x) => x.id) : [])} />
-          </li>
-          {items.map((x) => (
-            <li key={x.id} className="py-1.5 flex items-start gap-3 text-sm" data-testid="bill-time-row">
-              <Checkbox label={`${fmt.date(x.date)} ${lightPreview(x.description) || x.targetTitle}`} hideLabel checked={picked.includes(x.id)} onChange={(v) => setPicked((p) => (v ? [...p, x.id] : p.filter((y) => y !== x.id)))} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{lightPreview(x.description) || x.targetTitle}</span>
-                <span className="block text-xs text-[var(--muted)] truncate">
-                  {fmt.date(x.date)} · {userName(x.userId)} · {x.targetTitle}
-                </span>
-              </span>
-              <span className="text-right tabular-nums whitespace-nowrap">
-                {formatWorkMinutes(x.minutes)}
-                <span className="block text-xs text-[var(--muted)]">{x.rate === null ? 'Satz fehlt' : formatMoney(amountOf(x))}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Dialog>
   );
 }
 

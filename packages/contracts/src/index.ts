@@ -47,6 +47,7 @@ export * from './calendar-sync';
 export * from './meetings';
 export * from './ai';
 export * from './work';
+export * from './services';
 export * from './dashboards';
 export * from './integrations';
 export * from './mailbox-address';

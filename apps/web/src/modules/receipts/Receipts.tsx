@@ -88,7 +88,7 @@ import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './recei
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptPositions } from './ReceiptPositions';
-import { BillTimeDialog } from '../projects/TimeTracking';
+import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
@@ -315,7 +315,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   };
   const lookupLabel = useLookupLabel();
   const [sendOpen, setSendOpen] = useState(false);
-  const [billOpen, setBillOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
   /** bei „Offen“ entfernte Teilzahlungen – bis zum Speichern wiederherstellbar */
   const parkedPayments = useRef<PartialPayment[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
@@ -513,9 +513,6 @@ export function ReceiptEditor({ id }: { id: string }) {
             actions={
               <>
                 <IconButton icon={Mail} label={canSend ? 'Beleg per E-Mail senden' : 'Beleg per E-Mail senden (zuerst speichern)'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
-                {!ed.isNew && !ro && ed.record?.status === 'draft' && ed.record.area === 'sales' && can('tasks.read') ? (
-                  <IconButton icon={Timer} label="Arbeitszeit übernehmen" isDisabled={ed.dirty} onPress={() => setBillOpen(true)} data-testid="receipt-bill-time" />
-                ) : null}
               </>
             }
             exports={
@@ -563,6 +560,8 @@ export function ReceiptEditor({ id }: { id: string }) {
                     { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => addPosition('section') },
                     { key: 'server', label: 'Server', icon: ServerIcon, onAction: () => addPosition('server') },
                     { key: 'text', label: 'Text', icon: FileText, onAction: () => addPosition('text') },
+                    // offene Zeit, Artikel und Festpreise des Kunden (22.12.2026)
+                    ...(d.area === 'sales' && d.type !== 'credit_note' && (ed.record?.status ?? 'draft') === 'draft' ? [{ key: 'services', label: 'Leistungen', icon: Timer, onAction: () => setServicesOpen(true) }] : []),
                   ]}
                 />
               )
@@ -830,7 +829,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </EditorAside>
       </div>
-      {billOpen && ed.record ? <BillTimeDialog receiptId={ed.record.id} contactId={ed.record.contactId} onClose={() => setBillOpen(false)} onDone={() => (setBillOpen(false), ed.reload())} /> : null}
+      {servicesOpen ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesOpen(false)} onAdd={(positions) => (set({ positions: [...d.positions, ...positions] }), setServicesOpen(false))} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

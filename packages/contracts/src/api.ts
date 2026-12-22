@@ -8,6 +8,7 @@ import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, 
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
+import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
 import type { SlaLevelTimes, SlaTime } from './sla';
@@ -520,6 +521,14 @@ export interface CmxApi {
      * receiptId = bestehender Entwurf; null = neue Rechnung (Entwurf) für den Kontakt der Einträge.
      */
     bill(ids: Id[], receiptId: Id | null): Promise<Receipt>;
+  };
+  /** Artikel an Aufgabe, Ticket oder Projekt (22.12.2026) */
+  workItems: ResourceService<WorkItem, WorkItemInput>;
+  /** Leistungen abrechnen: offene Zeit, offene Artikel und Festpreise */
+  services: {
+    open(query: OpenServicesQuery): Promise<OpenServices>;
+    /** Rechnungsentwurf für den Kontakt des Bezugs; prüft und sperrt die Leistungen in einer Transaktion */
+    invoice(target: TimeTarget, picks: ServicePick[]): Promise<Receipt>;
   };
   tickets: ResourceService<Ticket, TicketInput> & {
     /** Altversion: Durchlauf- und Wartezeit aus der Statushistorie, getrennt von der erfassten Arbeitszeit. */
