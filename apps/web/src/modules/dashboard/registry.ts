@@ -195,6 +195,14 @@ export function staticEntries(): DashEntry[] {
         if (area === 'support') for (const [k, l] of listTilesOf(area)) add({ id: `${m.key}:${area}:${k}`, parentId: m.key, label: l, kind: 'tile' });
         continue;
       }
+      if (area === 'monitoring' && m.key !== 'monitoring') {
+        // Alarme im Bereich Tickets: Bereichskarte wie überall, die Seite behält ihre Kennung aus dem Monitor (keine Liste)
+        const id = `${m.key}:${area}`;
+        add({ id, parentId: m.key, label: item.label, kind: 'module' });
+        add({ id: `${id}:summary`, parentId: id, label: item.label, kind: 'tile' });
+        add({ id: item.path.replace('/', ':'), parentId: id, label: item.label, kind: 'module' });
+        continue;
+      }
       const id = `${m.key}:${area}`;
       add({ id, parentId: m.key, label: item.label, kind: 'module' });
       if (m.key !== 'start') add({ id: `${id}:summary`, parentId: id, label: item.label, kind: 'tile' });
