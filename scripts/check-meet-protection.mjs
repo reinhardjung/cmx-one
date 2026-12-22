@@ -5,7 +5,7 @@
  * danach auf. Nach jedem neuen MiroTalk-Digest ausführen (braucht Docker): node scripts/check-meet-protection.mjs
  */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, cpSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -53,6 +53,7 @@ async function socket() {
         setTimeout(() => fail(new Error(`${event}: keine Antwort`)), 10_000).unref();
         ws.send(`42${id}${JSON.stringify([event, payload])}`);
       }),
+    emit: (event, payload) => ws.send(`42${JSON.stringify([event, payload])}`),
     close: () => ws.close(),
   };
 }
@@ -70,7 +71,8 @@ async function enter(room, name, token) {
 
 try {
   mkdirSync(join(dir, 'secrets'));
-  mkdirSync(join(dir, 'meet-rec'), { mode: 0o777 });
+  mkdirSync(join(dir, 'meet-rec'));
+  chmodSync(join(dir, 'meet-rec'), 0o777);
   mkdirSync(join(dir, 'srv'));
   cpSync(join(ROOT, 'deploy/services/meet'), join(dir, 'services/meet'), { recursive: true });
   writeFileSync(join(dir, 'secrets/meet.env'), `JWT_SECRET=${'0123456789abcdef'.repeat(4)}\n`);
@@ -131,6 +133,20 @@ try {
   const s2 = await enter(other, 'Eva');
   check('kein eigener Raum neben dem laufenden', !s2.inRoom);
   s2.s.close();
+
+  console.log('Aufnahme (Transkript) nur durch den Gastgeber');
+  // wie der Browser des Gastgebers nach dem Beitritt (gespeicherte Einstellung „nur Gastgeber“ aus)
+  host.s.emit('roomAction', { room_id: room, peer_name: 'Ada', peer_uuid: 'u-Ada', action: 'hostOnlyRecordingOff' });
+  await new Promise((r) => setTimeout(r, 500));
+  const byGuest = await guest.s.call('serverRecording', { action: 'start' });
+  check('Gast kann nicht aufnehmen', !!byGuest.error && !(await host.s.call('serverRecording', { action: 'status' })).active, JSON.stringify(byGuest));
+  const byHost = await host.s.call('serverRecording', { action: 'start' });
+  check('Gastgeber startet die Aufnahme auf dem Server', byHost.active === true, JSON.stringify(byHost));
+  check('Gast kann sie nicht stoppen', !!(await guest.s.call('serverRecording', { action: 'stop' })).error);
+  await host.s.call('serverRecording', { action: 'stop' });
+  await new Promise((r) => setTimeout(r, 1000));
+  const manifest = compose('exec', '-T', 'mirotalk', 'sh', '-c', 'cat /src/app/rec/ServerRec_*/manifest.json; rm -rf /src/app/rec/ServerRec_*');
+  check('Aufnahme liegt für CMX bereit (manifest.json)', manifest.includes(`"room_id": "${room}"`), manifest.slice(0, 200));
 
   console.log('Gastgeber geht');
   host.s.close();

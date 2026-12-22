@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeTranscript, scanRecordings, transcriptTick } from '../../apps/server/src/meetings/transcript';
 import { startFakeOllama, type FakeOllama } from './fake-ollama';
 import { Client, startServer } from './helpers';
@@ -72,7 +72,11 @@ describe('Meeting-Transkript', () => {
     expect(await scanRecordings(srv.db, srv.config)).toBe(2);
     expect(await scanRecordings(srv.db, srv.config)).toBe(0);
     expect((await readdir(dir)).sort()).toEqual([`ServerRec_${m.room}_2026-12-19_1`, 'ServerRec_laeuft_1']);
+    // Whisper nie über fetch: Node bricht dort nach 5 Minuten ohne Antwort ab, lange Aufnahmen brauchen länger
+    const viaFetch = vi.spyOn(globalThis, 'fetch');
     expect(await transcriptTick(srv.db, srv.config)).toBe(true);
+    expect(viaFetch.mock.calls.filter(([u]) => String(u).startsWith(whisper.url))).toEqual([]);
+    viaFetch.mockRestore();
     expect(await transcriptTick(srv.db, srv.config)).toBe(false);
 
     expect(whisper.seen.sort()).toEqual(['/v1/audio/transcriptions Reiny.ogg verbose_json', '/v1/audio/transcriptions Ricco.ogg verbose_json']);
