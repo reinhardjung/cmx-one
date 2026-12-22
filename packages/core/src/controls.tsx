@@ -105,11 +105,16 @@ export function IconButton({ icon: Icon, label, onPress, variant = 'ghost', size
   );
 }
 
-/** Hinweis beim Darüberfahren bzw. bei Tastaturfokus für ein nicht bedienbares Element (z. B. Avatar). */
-export function HoverHint({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+/** Hinweis beim Darüberfahren bzw. bei Tastaturfokus für ein Element ohne eigenen Knopf (z. B. Avatar); mit onPress anklickbar. */
+export function HoverHint({ label, children, className, onPress }: { label: string; children: ReactNode; className?: string; onPress?: () => void }) {
   return (
     <Tooltip delay={300} closeDelay={0}>
-      <Tooltip.Trigger aria-label={label} className={cx('inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]', className)}>
+      <Tooltip.Trigger
+        aria-label={label}
+        className={cx('inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]', onPress && 'cursor-pointer', className)}
+        onClick={onPress}
+        onKeyDown={onPress ? (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPress()) : undefined}
+      >
         {children}
       </Tooltip.Trigger>
       <Tooltip.Content>{label}</Tooltip.Content>

@@ -259,6 +259,8 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
         const res = await tx.query(`UPDATE ${t} SET ${cName} = $1 WHERE ${cName} = $2${tbl === 'contact' ? ' AND id <> $1' : ''}`, [keepId, removeId]);
         if (res.rowCount) moved.push(`${tbl}.${col}: ${res.rowCount}`);
       }
+      // Visitenkarte (Regel 116) bleibt beim eigenen Kontakt
+      await tx.query('UPDATE business_card SET contact_id = $1 WHERE contact_id = $2', [keepId, removeId]);
       const removed = (await loadRecords<Contact>(tx, contacts as never, [removeId], actor))[0];
       await tx.query('UPDATE contact SET deleted_at = now(), version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1', [removeId, actor.user.id]);
       await audit(tx, actor, 'contact', removeId, 'delete', `Mit Kontakt zusammengeführt und in den Papierkorb verschoben`);

@@ -2339,7 +2339,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         users.map((u) => ({ ...u, contactId: u.id === USER_ADMIN ? db.state.collections.contacts.find((c) => c.isMe && !c.deletedAt)?.id ?? null : null }))
       ),
     },
-    businessCard: mockBusinessCard({ db, gate, user, audit, users }),
+    businessCard: mockBusinessCard({ db, gate, user, audit }),
     contacts: {
       ...contactsBase,
       async netscan() {

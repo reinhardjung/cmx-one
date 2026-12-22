@@ -140,7 +140,7 @@ export async function phoneImage(view: CardView, url: string, photo: HTMLImageEl
   g.fillStyle = bg;
   g.fillRect(0, 0, W, H);
 
-  const v = view.values;
+  const v = view;
   const face = view.photo && photo;
   const r = 130;
   const x = 145;
