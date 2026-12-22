@@ -71,6 +71,7 @@
 .cmx-tile td { height: calc(46px * var(--k)); padding: 0 0.5em 0 0; border-top: 1px solid var(--t-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .cmx-tile td:nth-child(n + 2) { color: var(--t-sec); } .cmx-tile td:first-child { font-weight: 600; }
 .cmx-tile td:last-child, .cmx-tile th:last-child { padding-right: 0; text-align: right; } .cmx-tile td:last-child { color: var(--t-text); font-weight: 600; }
+.cmx-tile td.amount, .cmx-tile th.amount { text-align: right; } .cmx-tile th.amount:not(:last-child) { padding-right: 0.61em; }
 .cmx-tile td .tile-mark { display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.45em; vertical-align: -0.12em; }
 .cmx-tile .tile-message { margin: auto; max-width: 95%; text-align: center; color: var(--t-sec); }
 .cmx-tile .tile-words { margin: auto 0; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden; }

@@ -23,6 +23,8 @@ export interface ColumnDef<T> {
   /** Primärspalte (fett, immer sichtbar, nicht ausblendbar). */
   primary?: boolean;
   defaultVisible?: boolean;
+  /** Betrag (Regel 119): Kopf und Werte rechtsbündig, Ziffern gleich breit, damit die Dezimalzeichen untereinander stehen */
+  amount?: boolean;
 }
 
 export interface ColumnState {
@@ -247,6 +249,7 @@ export function DataTable<T>({
                 {visibleCols.map(({ def, width }) => (
                   <th
                     key={def.key}
+                    className={def.amount ? 'cmx-amount' : undefined}
                     style={{
                       width,
                       minWidth: width,
@@ -393,7 +396,7 @@ export function DataTable<T>({
                         </td>
                       ) : null}
                       {visibleCols.map(({ def }) => (
-                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell')}>
+                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount')}>
                           {def.primary && onOpen ? (
                             <a
                               href="#"

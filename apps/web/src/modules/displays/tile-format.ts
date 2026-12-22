@@ -32,6 +32,15 @@ export const tileText = (v: number | null, d: Pick<TileData, 'unit' | 'currency'
   const x = tileNumber(v, d.unit, d.currency);
   return x.unit ? `${x.text}\u00a0${x.unit}` : x.text;
 };
+/** Werte untereinander: Beträge einer Kachel haben alle gleich viele Nachkommastellen (Regel 119) */
+export function tileColumn(values: number[], d: Pick<TileData, 'unit' | 'currency'>): string[] {
+  if (d.unit !== 'money') return values.map((v) => tileText(v, d));
+  const digits = values.some((v) => Math.abs(v) >= 100) ? 0 : 2;
+  const f = new Intl.NumberFormat('de-CH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return values.map((v) => `${f.format(v)}\u00a0${d.currency || 'CHF'}`);
+}
+/** Spalte einer Tabellenkachel mit Beträgen, z. B. „CHF 1’200.00“ */
+export const isAmountColumn = (cells: string[]) => cells.some((c) => c && c !== '–') && cells.every((c) => !c || c === '–' || /^[A-Z]{3} [-−]?\d/.test(c));
 /** kurze Beschriftung an Achsen und Säulen: 48’200 wird zu 48k */
 export function tileShort(v: number | null, d: Pick<TileData, 'unit' | 'currency'>): string {
   if (v == null) return '';

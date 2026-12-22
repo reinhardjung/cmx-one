@@ -84,7 +84,7 @@ export function AgreementsPage() {
     { key: 'title', label: 'Vertrag', width: 220, render: (a) => a.title },
     { key: 'contact', label: 'Kunde', width: 220, render: (a) => contactName(a.contactId) },
     { key: 'interval', label: 'Zahlung', width: 120, filter: 'select', filterOptions: [{ value: 'month', label: 'monatlich' }, { value: 'year', label: 'jährlich' }], render: (a) => AGREEMENT_INTERVAL_TEXT[a.interval] },
-    { key: 'periodAmount', label: 'Betrag je Periode', width: 150, filter: 'none', render: (a) => <span className="tabular-nums">{formatMoney(a.periodAmount ?? agreementPeriodAmount(a))}</span> },
+    { key: 'periodAmount', label: 'Betrag je Periode', width: 150, amount: true, filter: 'none', render: (a) => <span className="tabular-nums">{formatMoney(a.periodAmount ?? agreementPeriodAmount(a))}</span> },
     { key: 'nextInvoiceDate', label: 'Nächste Rechnung', width: 150, render: (a) => (a.nextInvoiceDate ? fmt.date(a.nextInvoiceDate) : '–') },
     { key: 'state', label: 'Status', width: 120, filter: 'select', filterOptions: [{ value: 'active', label: 'aktiv' }, { value: 'cancelled', label: 'gekündigt' }, { value: 'ended', label: 'beendet' }], render: (a) => <StateChip a={a} /> },
     { key: 'endDate', label: 'Vertragsende', width: 140, defaultVisible: false, render: (a) => (a.endDate ? fmt.date(a.endDate) : '–') },
