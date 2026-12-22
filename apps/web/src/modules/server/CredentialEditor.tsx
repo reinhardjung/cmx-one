@@ -151,11 +151,11 @@ export function CredentialEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
         <EditorAside>
-          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
             {!ro ? <p className="mt-2 text-xs text-[var(--muted)]">Gibt keinen Zugriff auf das Passwort – dafür „Freigeben für“.</p> : null}
           </SectionCard>
+          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {!ro ? (
             <SectionCard title="Freigeben für (nur lesen)" icon={Share2}>
               <div data-testid="credential-shares">

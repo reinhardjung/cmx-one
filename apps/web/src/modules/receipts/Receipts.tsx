@@ -589,8 +589,8 @@ export function ReceiptEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />
         </div>
 
-        {/* Regel 108: Zuständig, Projekt und Kontakt, Dateien, danach die übrigen Kacheln */}
-        <EditorAside responsibleFirst>
+        {/* Reihenfolge nach Regel 104 */}
+        <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
           </SectionCard>

@@ -27,7 +27,7 @@ test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) 
   await expect(page).toHaveURL(/#\/credentials\/new\?module=server$/);
   const ed = page.getByTestId('credential-editor');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Zugangsdaten', 'Notiz', 'Kontakt', 'Zuständig', 'Freigeben für (nur lesen)']);
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Zugangsdaten', 'Notiz', 'Zuständig', 'Kontakt', 'Freigeben für (nur lesen)']);
   await page.getByTestId('credential-title').fill('Datenbank-Admin');
   await page.getByTestId('credential-username').fill('dbadmin');
   await page.getByTestId('credential-password').fill('E2E-Pw-123');
@@ -71,7 +71,7 @@ test('SSH-Keys: hochladen, auf eigener Seite bearbeiten, privater Schlüssel abg
   await expect(page).toHaveURL(/#\/keys\/[0-9a-f-]{36}\?module=server$/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const ed = page.getByTestId('sshkey-editor');
-  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['SSH-Key', 'Kontakt', 'Zuständig']);
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['SSH-Key', 'Zuständig', 'Kontakt']);
   await expect(ed.getByTestId('sshkey-public')).toContainText(body);
   await expect(ed.getByTestId('sshkey-fingerprint')).toHaveValue(/^SHA256:/);
   await ed.getByTestId('sshkey-name').fill('Laptop Büro');

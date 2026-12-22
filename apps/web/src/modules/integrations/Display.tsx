@@ -269,10 +269,10 @@ function DisplayEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} errors={err instanceof ApiError ? Object.fromEntries(err.fieldErrors.map((f) => [f.field, f.message])) : undefined} origin={`Bildschirm „${d.name}“`} contactId={d.contactId} />
         </div>
         <EditorAside>
-          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} />
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} error={fieldError(err, 'responsibleUserId')} />
           </SectionCard>
+          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} />
           <SectionCard title="Status" icon={Monitor}>
             {rec ? (
               <dl className="space-y-2 text-sm">
