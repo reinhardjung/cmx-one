@@ -34,6 +34,7 @@ test('Kalender-Abgleich: Einrichtung unter Einstellungen → Kalender, Abgleich 
     await item.getByTestId('cal-sync-run').click();
     await expect(page.getByText('Abgleich ausgeführt').first()).toBeVisible();
     await expect(item).toContainText(BACKEND ? '1 übernommen' : 'Simulation');
+    await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 20_000 }); // Meldungen verdecken sonst „Schliessen“ (22.12.2026)
     await page.getByRole('button', { name: 'Schliessen' }).last().click();
     if (!dav) return;
 
@@ -50,6 +51,7 @@ test('Kalender-Abgleich: Einrichtung unter Einstellungen → Kalender, Abgleich 
     await page.getByTestId('open-settings').click();
     await item.getByTestId('cal-sync-run').click();
     await expect(item).toContainText('1 Konflikt');
+    await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 20_000 }); // Meldungen verdecken sonst „Schliessen“ (22.12.2026)
     await page.getByRole('button', { name: 'Schliessen' }).last().click();
     await page.reload();
     const conflict = page.getByTestId('appt-sync-conflict');
