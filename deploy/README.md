@@ -171,7 +171,10 @@ steht oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach löscht CM
 aus CMX stammen, werden ohne Abschrift gelöscht. Nichts verlässt den Server. Das Whisper-Modell
 (`CMX_WHISPER_MODEL`, Standard `large-v3-turbo-q5_0`, gut 0,5 GB) lädt der Container beim ersten Start einmal von
 Hugging Face und prüft die Prüfsumme; Sprache `CMX_WHISPER_LANGUAGE` (Standard `de`), Kerne `CMX_WHISPER_THREADS`
-(Standard 4). Auf einem CPU-Server kann die Abschrift je Person etwa so lange dauern wie die Aufnahme.
+(Standard 4). Stille überspringt CMX vorher selbst (`meetings/speech.ts`, nur nach Lautstärke, im Zweifel wird
+abgeschrieben); die Zeiten im Transkript bleiben die der Aufnahme. Die Rechenzeit hängt damit an der gesprochenen Zeit
+aller Personen zusammen, nicht an Dauer mal Personen. Der Dienst läuft mit niedriger Priorität (`cpu_shares`), CMX und
+alle anderen Dienste haben Vorrang.
 
 ## Kalender-Abgleich mit Stalwart (CalDAV)
 

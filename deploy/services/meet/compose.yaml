@@ -68,7 +68,9 @@ services:
       RECORDING_SERVER_SIDE_AUTO_START: "false"
       RECORDING_SERVER_SIDE_MIXED: "false"
       RECORDING_SERVER_SIDE_KEEP_RAW_TRACKS: "false"
-      RECORDING_SERVER_SIDE_FORMAT: ogg
+      # WAV: CMX überspringt die Stille selbst und schickt nur die hörbaren Stellen an Whisper (rund 350 MB je Stunde und
+      # Person, wird nach der Abschrift gelöscht)
+      RECORDING_SERVER_SIDE_FORMAT: wav
       # Nur der Gastgeber: erzwingt start.js auf dem Server. „false“ blendet nur MiroTalks eigenen Schalter dafür aus.
       HOST_ONLY_RECORDING: "false"
     volumes:
@@ -95,6 +97,8 @@ services:
   whisper:
     image: ${CMX_WHISPER_IMAGE:-ghcr.io/ggml-org/whisper.cpp@sha256:e49f7dd90aef6129cd74b51d32d172769b77c34393ad9d299ce1bdb380d89eef}
     restart: unless-stopped
+    # Die Abschrift darf warten: Bei Andrang haben CMX und alle anderen Dienste Vorrang (Standard 1024)
+    cpu_shares: 64
     environment:
       WHISPER_MODEL: ${CMX_WHISPER_MODEL:-large-v3-turbo-q5_0}
       WHISPER_MODEL_SHA1: ${CMX_WHISPER_MODEL_SHA1:-e050f7970618a659205450ad97eb95a18d69c9ee}
