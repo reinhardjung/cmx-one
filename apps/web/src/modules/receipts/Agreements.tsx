@@ -38,7 +38,6 @@ import {
   SelectField,
   StatusChip,
   SwitchField,
-  TextArea,
   TextField,
   todayIso,
   formatMoney,
@@ -57,6 +56,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { useRegisterNew } from '../inventory/inventoryCommon';
+import { LightTextField } from '../shared/RichTextField';
 
 const STATE_TONE: Record<AgreementState, Tone> = { active: 'success', cancelled: 'warning', ended: 'neutral' };
 const INTERVAL_OPTIONS = (Object.keys(AGREEMENT_INTERVAL_TEXT) as AgreementInterval[]).map((k) => ({ value: k, label: k === 'month' ? 'Monatlich' : 'Jährlich (im Voraus)' }));
@@ -294,7 +294,7 @@ export function AgreementEditor({ id }: { id: string }) {
             <UserField label="Zuständig" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <SectionCard title="Notiz" icon={ScrollText}>
-            <TextArea aria-label="Notiz" rows={4} value={d.note} onChange={(v) => ed.update({ note: v })} disabled={ro} />
+            <LightTextField aria-label="Notiz" rows={4} value={d.note} onChange={(v) => ed.update({ note: v })} disabled={ro} />
           </SectionCard>
         </div>
       </div>

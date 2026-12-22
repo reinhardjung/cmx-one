@@ -1,10 +1,11 @@
 import { MEETING_IFRAME_ALLOW, type Meeting, type MeetingConfig } from '@cmx/contracts';
-import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, NotebookPen, notify, PageHeader, SectionCard, SimulatedBadge, TextArea, Video, VideoOff } from '@cmx/core';
+import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, NotebookPen, notify, PageHeader, SectionCard, SimulatedBadge, Video, VideoOff } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, parseHash, previousRoute, useRoute } from '../../app/router';
 import { copyInvite, InviteDialog, ParticipantsCard, useMeetingConfig } from './Meetings';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * G30 / R16: laufende Videokonferenz. MiroTalk-Raum eingebettet (Installation CMX_MEET_URL), daneben Zeit,
@@ -265,7 +266,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
             {m.invites.length ? <p className="mt-2 text-xs text-[var(--muted)]">{m.invites.filter((i) => i.state === 'sent').length} Einladung(en) versandt</p> : null}
           </SectionCard>
           <SectionCard title="Notiz" icon={NotebookPen}>
-            <TextArea label={undefined} aria-label="Notiz zum Meeting" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
+            <LightTextField label={undefined} aria-label="Notiz zum Meeting" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
             <p className="mt-2 text-xs text-[var(--muted)]">Wird beim Beenden bei allen beteiligten Kontakten als Tätigkeit übernommen.</p>
           </SectionCard>
         </div>

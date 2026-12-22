@@ -5,7 +5,7 @@
  * Aktion gegen eine feste Liste, führt sie aus und schreibt Zustand und Ausgabe nach <hostsecDir>/runs/<id>.state bzw.
  * <id>.log (für die App nur lesbar). Das Ergebnis legt CMX als Notiz am Server ab und liest danach den Sicherheitsstatus neu.
  */
-import { HOST_ACTIONS, type HostActionKind, type HostActionRun, type HostActions } from '@cmx/contracts';
+import { HOST_ACTIONS, lightFromPlain, type HostActionKind, type HostActionRun, type HostActions } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -103,7 +103,7 @@ export async function addServerNote(q: Queryable, serverId: string, text: string
     `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
      VALUES ($1, 'server', $2, NULL, (now() AT TIME ZONE $4)::date, date_trunc('minute', (now() AT TIME ZONE $4)::time), $3,
              (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = 'server' AND owner_id = $2))`,
-    [randomUUID(), serverId, text.slice(0, 100_000), TZ],
+    [randomUUID(), serverId, lightFromPlain(text.slice(0, 100_000)), TZ],
   );
   await q.query('UPDATE server SET version = version + 1, updated_at = now() WHERE id = $1', [serverId]);
 }

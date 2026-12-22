@@ -5,6 +5,9 @@
  * „Videokonferenz“ (nicht verrechenbar) mit Dauer und Notiz.
  */
 import {
+  cleanLight,
+  clipLight,
+  joinLight,
   ApiError,
   meetingInputIssues,
   meetingInviteIssues,
@@ -114,7 +117,7 @@ function readInput(b: unknown): MeetingInput {
     title: String(b.title ?? '').trim(),
     plannedAt: typeof b.plannedAt === 'string' && b.plannedAt ? b.plannedAt : null,
     contactIds: Array.isArray(b.contactIds) ? b.contactIds.map((x) => String(x).toLowerCase()) : [],
-    note: typeof b.note === 'string' ? b.note : '',
+    note: typeof b.note === 'string' ? cleanLight(b.note) : '',
     articleId: typeof b.articleId === 'string' && UUID_RE.test(b.articleId) ? b.articleId.toLowerCase() : null,
     reuseRoomOf: typeof b.reuseRoomOf === 'string' && UUID_RE.test(b.reuseRoomOf) ? b.reuseRoomOf.toLowerCase() : null,
   };
@@ -187,7 +190,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
         }
         await tx.query('UPDATE video_meeting SET title = $2, planned_at = $3, note = $4, article_id = $5, version = version + 1, updated_at = now() WHERE id = $1', [mid, input.title, input.plannedAt, input.note, input.articleId ?? null]);
         await audit(tx, actor, 'meeting', mid, 'update', `Meeting „${input.title}“ geändert`);
-        if (lateContacts.length) endedInfo = { started: new Date(m.started_at!), minutes: m.duration_minutes!, info: [`Meeting: ${input.title}`, input.note.trim()].filter(Boolean).join('\n').slice(0, 4000) };
+        if (lateContacts.length) endedInfo = { started: new Date(m.started_at!), minutes: m.duration_minutes!, info: clipLight(joinLight([`Meeting: ${input.title}`, input.note.trim()].filter(Boolean)), 4000) };
       }
       await setContacts(tx, actor, mid, input.contactIds);
       if (endedInfo) {
@@ -252,7 +255,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     const body = await req.body();
     if (!isRecord(body) || typeof body.note !== 'string' || typeof body.expectedVersion !== 'number') throw new ApiError('validation', 'Erwartet { note, expectedVersion }.');
     if (body.note.length > MEETING_NOTE_MAX) throw new ApiError('validation', 'Notiz ist zu lang.', [{ field: 'note', message: 'Notiz ist zu lang.' }]);
-    const note = body.note;
+    const note = cleanLight(body.note);
     return withTx(db, async (tx) => {
       const m = await own(tx, actor, id, true);
       if (m.version !== body.expectedVersion) throw new ApiError('conflict', CONFLICT);
@@ -260,7 +263,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
       const ended = new Date();
       const minutes = meetingMinutes(new Date(m.started_at!).toISOString(), ended.toISOString());
       await tx.query("UPDATE video_meeting SET state = 'ended', ended_at = $2, duration_minutes = $3, note = $4, version = version + 1, updated_at = now() WHERE id = $1", [id, ended, minutes, note]);
-      const info = [`Meeting: ${m.title}`, note.trim()].filter(Boolean).join('\n').slice(0, 4000);
+      const info = clipLight(joinLight([`Meeting: ${m.title}`, note.trim()].filter(Boolean)), 4000);
       const ids = (await tx.query('SELECT contact_id FROM video_meeting_contact WHERE meeting_id = $1 ORDER BY position', [id])).rows.map((x) => x.contact_id as string);
       let done = 0;
       for (const cid of ids) {
@@ -294,7 +297,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     const b = await req.body();
     const input: MeetingInviteInput = {
       recipients: isRecord(b) && Array.isArray(b.recipients) ? b.recipients.map((x) => (isRecord(x) ? { email: String(x.email ?? '').trim(), name: String(x.name ?? '').trim().slice(0, 200) } : { email: '', name: '' })) : [],
-      message: isRecord(b) && typeof b.message === 'string' ? b.message : '',
+      message: isRecord(b) && typeof b.message === 'string' ? cleanLight(b.message) : '',
     };
     const errs = meetingInviteIssues(input);
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
@@ -316,7 +319,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
       const text = meetingInviteText({ title: m.title, when, url: meetingJoinUrl(config.meetUrl, m.room), message: input.message, sender, name: rcpt.name });
       let error: string | null = null;
       try {
-        await send(cfg, { from: { address: s.from_address, name: sender }, to: rcpt.email, subject: text.subject, text: text.body, attachments: [] });
+        await send(cfg, { from: { address: s.from_address, name: sender }, to: rcpt.email, subject: text.subject, text: text.body, light: true, attachments: [] });
       } catch (e) {
         error = ((e as Error).message || 'Versand fehlgeschlagen').slice(0, 300);
         failed++;

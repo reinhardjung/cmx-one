@@ -1,4 +1,5 @@
 import {
+  isLightHtml,
   companyNameWithLegalForm,
   contactListName,
   formatPostalAddress,
@@ -32,7 +33,6 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   todayIso,
   useFormat,
@@ -48,6 +48,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
+import { LightText, LightTextField } from '../shared/RichTextField';
 
 /* ================================================================== Übergaben */
 
@@ -207,7 +208,7 @@ export function HandoverEditor({ id }: { id: string }) {
               <DateField label="Tatsächlicher Termin" value={d.actualDate ?? ''} onChange={(v) => set({ actualDate: v || null })} disabled={ro} />
             </FormGrid>
             <TextField label="Zubehör" className="mt-3" value={d.accessories} onChange={(v) => set({ accessories: v })} disabled={ro} />
-            <TextArea label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} />
+            <LightTextField label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} />
             <p className="mt-2 text-xs text-[var(--muted)]">Mit dem tatsächlichen Termin wird der Status gesetzt: Ausgabe → verliehen, Verkauf → verkauft, Rückgabe → Lager. Gestohlen, verloren, defekt, in Reparatur und entsorgt bleiben.</p>
           </SectionCard>
           <SectionCard title={`Geräte (${d.itemIds.length})`} icon={Package}>
@@ -337,7 +338,7 @@ export function HandoverPdf({ handover: h, onClose }: { handover: InventoryHando
           </tbody>
         </table>
         {h.accessories ? <p className="mt-3">Zubehör: {h.accessories}</p> : null}
-        {h.note ? <p className="mt-1">Bemerkung: {h.note}</p> : null}
+        {isLightHtml(h.note) ? <div className="mt-1">Bemerkung:<LightText value={h.note} /></div> : h.note ? <p className="mt-1">Bemerkung: {h.note}</p> : null}
         <div className="mt-16 grid grid-cols-2 gap-10">
           <div className="border-t border-black pt-1">Ort, Datum, Unterschrift Übergabe</div>
           <div className="border-t border-black pt-1">Ort, Datum, Unterschrift Empfang</div>

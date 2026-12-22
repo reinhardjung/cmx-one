@@ -2,7 +2,7 @@
  * G26 Zeiterfassung: Timer (Serverzeit) und Übernahme offener verrechenbarer Zeit in einen Beleg.
  * Eigene Pfade unter /time-tracking, damit sie nicht mit /time-entries/:id kollidieren.
  */
-import { ApiError, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, runningMinutes, timeBillingIssues, timePositions, type Receipt, type ReceiptInput, type TimeEntry } from '@cmx/contracts';
+import { ApiError, clipLight, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, runningMinutes, timeBillingIssues, timePositions, type Receipt, type ReceiptInput, type TimeEntry } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -49,7 +49,7 @@ export function registerWorkRoutes(r: Router, { db }: AppDeps): void {
     const body = await req.body();
     if (!isRecord(body) || !isRecord(body.target)) throw new ApiError('validation', 'Erwartet { target, description }.');
     const t = body.target;
-    const description = typeof body.description === 'string' ? body.description.slice(0, 2000) : '';
+    const description = typeof body.description === 'string' ? clipLight(body.description, 2000) : '';
     return withTx(db, async (tx) => {
       // bereits laufenden eigenen Timer zuerst stoppen (höchstens einer je Benutzer)
       const running = (await tx.query('SELECT id::text FROM time_entry WHERE user_id = $1 AND running_since IS NOT NULL AND deleted_at IS NULL FOR UPDATE', [actor.user.id])).rows[0];

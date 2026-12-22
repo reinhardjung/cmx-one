@@ -1,7 +1,8 @@
 import { positionTotal, type Article, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
-import { IconButton, NumberField, Package, SearchSelect, TextArea, TextField, Trash2, type PendingValue } from '@cmx/core';
+import { IconButton, NumberField, Package, SearchSelect, TextField, Trash2, type PendingValue } from '@cmx/core';
 import { LookupField, LookupLabel } from '../shared/fields';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * Belegpositionen wie im Original CMX One (core/ui ReceiptEditor): jede Position als eigene Karte „1 Artikel“,
@@ -194,7 +195,7 @@ export function ReceiptPositions({
                 {errors[`positions.${i}.vatPercent`] ? <p role="alert" data-field-label={`Position ${i + 1} MWST`} className="col-span-2 md:col-span-6 text-xs text-[var(--danger)]">{errors[`positions.${i}.vatPercent`]}</p> : null}
               </div>
             )}
-            <TextArea label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} error={errors[`positions.${i}.note`]} disabled={ro} data-testid="position-note" />
+            <LightTextField label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} error={errors[`positions.${i}.note`]} disabled={ro} data-testid="position-note" />
           </div>
         );
       })}

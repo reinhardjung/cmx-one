@@ -38,7 +38,6 @@ import { DateField,
   SelectField,
   StickyNote,
   SubCard,
-  TextArea,
   TextField,
   todayIso,
   nowTime,
@@ -86,6 +85,7 @@ import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
 import { downloadContactVCard } from './vcardExport';
+import { LightTextField } from '../shared/RichTextField';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
@@ -728,7 +728,7 @@ export function ContactEditor({ id }: { id: string }) {
                       <NumberField label="Dauer (h)" value={a.durationHours} onChange={(v) => up({ durationHours: v })} disabled={ro} />
                     </div>
                     <div className="grid gap-3 md:grid-cols-[1fr_200px] mt-3">
-                      <TextArea label="Info" rows={4} value={a.info} onChange={(v) => up({ info: v })} disabled={ro} data-testid="activity-info" />
+                      <LightTextField label="Info" rows={4} value={a.info} onChange={(v) => up({ info: v })} disabled={ro} data-testid="activity-info" />
                       <div className="space-y-3">
                         <DateWithToday label="Datum" value={a.date} onChange={(v) => up({ date: v ?? todayIso() })} disabled={ro} />
                         <TimeWithNow label="Uhrzeit" value={a.time} onChange={(v) => up({ time: v })} disabled={ro} />
@@ -755,7 +755,7 @@ export function ContactEditor({ id }: { id: string }) {
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
                     </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={ro} />
+                    <LightTextField label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={ro} />
                   </SubCard>
                 );
               })}

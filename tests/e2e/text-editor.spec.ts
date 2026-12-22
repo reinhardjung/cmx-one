@@ -1,0 +1,122 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { boot, waitList } from './helpers';
+
+const PROJECT = '#/projects?module=projects';
+const T = 'tickets/00000000-000e-4000-8000-000000000001?module=tickets';
+
+/** Formatierten oder reinen Text einfügen, wie es der Browser beim Einfügen tut */
+const paste = (el: Locator, html: string, text: string) =>
+  el.evaluate(
+    (n, d) => {
+      const dt = new DataTransfer();
+      if (d.html) dt.setData('text/html', d.html);
+      dt.setData('text/plain', d.text);
+      n.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    },
+    { html, text },
+  );
+const field = (page: Page) => page.getByTestId('ticket-editor').getByRole('textbox', { name: 'Beschreibung' });
+const bar = (page: Page) => page.getByTestId('ticket-editor').getByRole('toolbar', { name: 'Formatierung' }).first();
+const saveAndReload = async (page: Page) => {
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+};
+
+/** Regel 102 (22.12.2026): einfacher Editor statt Textfeld */
+test('Einfacher Editor: Zeilen, Fett, Liste, HTML-Ansicht; gespeichert und wieder geladen', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('Zeile eins');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Zeile drei ');
+  await bar(page).getByTestId('rt-bold').click();
+  await page.keyboard.type('wichtig');
+  await bar(page).getByTestId('rt-bold').click();
+  await page.keyboard.press('Enter');
+  await bar(page).getByTestId('rt-ul').click();
+  await page.keyboard.type('Punkt A');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Punkt B');
+  await expect(d.locator('strong, b')).toHaveText('wichtig');
+  await expect(d.locator('li')).toHaveText(['Punkt A', 'Punkt B']);
+  await saveAndReload(page);
+  await expect(d).toHaveText('Zeile eins\n\nZeile drei wichtig\nPunkt A\nPunkt B', { useInnerText: true });
+  await expect(d.locator('strong')).toHaveText('wichtig');
+
+  // HTML-Ansicht zeigt den Quelltext, Änderungen werden bereinigt übernommen
+  await bar(page).getByTestId('rt-html').click();
+  const src = page.getByTestId('ticket-editor').getByRole('textbox', { name: 'Beschreibung' });
+  await expect(src).toHaveValue(/<strong>wichtig<\/strong>/);
+  await src.fill('<p>Neu <em>kursiv</em></p>\n<p onclick="x()">zwei</p><script>alert(1)</script>');
+  await bar(page).getByTestId('rt-html').click();
+  await expect(d).toHaveText('Neu kursiv\nzwei', { useInnerText: true });
+  await expect(d.locator('em')).toHaveText('kursiv');
+  await expect(d.locator('script, [onclick]')).toHaveCount(0);
+});
+
+test('Einfacher Editor: reiner Text bleibt unverändert, Einfügen mit und ohne Formatierung, Zitat ein und aus', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  const text = 'a < b && c\n  eingerückt\n\n<b>kein HTML</b> &amp;';
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(d, '', text);
+  await expect(d).toHaveText(text, { useInnerText: true });
+  await saveAndReload(page);
+  await expect(d).toHaveText(text, { useInnerText: true });
+  // Anklicken und verlassen ändert nichts
+  await d.click();
+  await page.getByLabel('Betreff').first().click();
+  await expect(page.getByRole('button', { name: 'Archivieren' }).first()).toBeEnabled(); // gesperrt bei ungespeicherten Änderungen
+
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(d, '<html><body><!--StartFragment--><p class="x" style="color:red">Aus <b>Word</b></p><ul><li>eins</li></ul><img src="x"><!--EndFragment--></body></html>', 'Aus Word\neins');
+  await expect(d.locator('strong, b')).toHaveText('Word');
+  await expect(d.locator('li')).toHaveText('eins');
+  await expect(d.locator('img, [style], .x')).toHaveCount(0);
+
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('Zitat');
+  await bar(page).getByTestId('rt-quote').click();
+  await expect(d.locator('blockquote')).toHaveText('Zitat');
+  await bar(page).getByTestId('rt-quote').click();
+  await expect(d.locator('blockquote')).toHaveCount(0);
+  await expect(d).toHaveText('Zitat');
+});
+
+test('Einfacher Editor: Tippen mitten im Text behält den Cursor, Shift+Enter speichert', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Anfang Ende');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('Mitte ');
+  await expect(d).toHaveText('Anfang Mitte Ende');
+  await page.keyboard.press('Shift+Enter');
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await expect(d).toHaveText('Anfang Mitte Ende');
+});
+
+test('Einfacher Editor: formatierter Kommentar und lesbare Vorschau in der Projektliste', async ({ page }) => {
+  await boot(page, T);
+  const c = page.getByTestId('comment-text');
+  await c.click();
+  await page.keyboard.type('Bitte ');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type('sofort');
+  await page.getByTestId('comment-add').click();
+  await expect(page.getByTestId('comment').first().locator('strong')).toHaveText('sofort');
+  await expect(c).toHaveText('');
+
+  await page.goto(`/${PROJECT}`);
+  await waitList(page);
+  await expect(page.getByText(/<(p|strong|ul)>/)).toHaveCount(0);
+});

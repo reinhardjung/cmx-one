@@ -1,4 +1,5 @@
 import {
+  lightToPlain,
   ApiError,
   contactListName,
   MEETING_STATE_TEXT,
@@ -49,6 +50,7 @@ import { ArticleField, ContactField, TimeWithNow, useArticles, useContactOptions
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { EditorActions } from '../shared/EditorActions';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * 1.13 / G30 Videokonferenzen mit MiroTalk SFU: planen, mit mehreren Kontakten durchführen, Gäste per Link oder
@@ -114,7 +116,7 @@ export function MeetingsList() {
     return localListService<MeetingRow>({
       rows: () => rows.current,
       text,
-      search: (r) => `${r.title} ${text(r, 'contacts')} ${r.note}`,
+      search: (r) => `${r.title} ${text(r, 'contacts')} ${lightToPlain(r.note)}`,
       sortValue: (r, k) => (k === 'duration' ? (r.durationMinutes ?? -1) : text(r, k)),
       remove: async (id) => {
         await api.meetings.remove(id);
@@ -378,7 +380,7 @@ export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meet
     >
       <div className="space-y-3">
         <TextArea label="Empfänger (je Zeile, „Name <adresse>“ oder nur Adresse)" required rows={4} value={to} onChange={setTo} error={err instanceof ApiError ? err.fieldErrors.find((f) => f.field.startsWith('recipients'))?.message : undefined} data-testid="meeting-invite-to" />
-        <TextArea label="Persönliche Nachricht (optional)" rows={3} value={message} onChange={setMessage} data-testid="meeting-invite-message" />
+        <LightTextField label="Persönliche Nachricht (optional)" rows={3} value={message} onChange={setMessage} data-testid="meeting-invite-message" />
         <p className="text-sm text-[var(--muted)]">Versand über deinen persönlichen E-Mail-Versand (Einstellungen → Belege). Die Einladung enthält den Link zum Raum; Gäste brauchen kein Konto.</p>
       </div>
     </Dialog>
@@ -552,7 +554,7 @@ export function MeetingEditor({ id }: { id: string }) {
             </FormGrid>
           </SectionCard>
           <SectionCard title="Notiz" icon={NotebookPen}>
-            <TextArea label={undefined} aria-label="Notiz" rows={6} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} data-testid="meeting-note" />
+            <LightTextField label={undefined} aria-label="Notiz" rows={6} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} data-testid="meeting-note" />
             <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Meeting“ bei allen beteiligten Kontakten übernommen.</p>
           </SectionCard>
         </div>

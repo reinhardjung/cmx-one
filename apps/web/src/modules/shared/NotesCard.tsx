@@ -1,8 +1,9 @@
-import type { Note } from '@cmx/contracts';
-import { DateField, IconButton, NotebookPen, nowTime, SectionCard, StickyNote, SubCard, TextArea, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
+import { joinLight, lightToPlain, type Note } from '@cmx/contracts';
+import { DateField, IconButton, NotebookPen, nowTime, SectionCard, StickyNote, SubCard, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate } from '../../app/router';
 import { LookupField } from './fields';
+import { LightTextField } from './RichTextField';
 
 const newId = () => crypto.randomUUID();
 export const newNoteEntry = (): Note => ({ id: newId(), subjectId: null, date: todayIso(), time: nowTime(), text: '' });
@@ -20,11 +21,11 @@ export function NoteTicketButton({ note, origin, contactId, serverId }: { note: 
   const fmt = useFormat();
   if (!can('tickets.write')) return null;
   const subjectLabel = note.subjectId ? (lookups.find((l) => l.id === note.subjectId)?.label ?? '') : '';
-  const firstLine = note.text.trim().split('\n')[0]?.trim() ?? '';
+  const firstLine = lightToPlain(note.text, { links: false }).trim().split('\n')[0]?.trim() ?? '';
   const subject = (subjectLabel || firstLine || 'Notiz').slice(0, 120);
-  const body = note.text.trim().length > MAX_TICKET_TEXT ? `${note.text.trim().slice(0, MAX_TICKET_TEXT)}\n…` : note.text.trim();
+  const body = note.text.trim().length > MAX_TICKET_TEXT ? `${lightToPlain(note.text).trim().slice(0, MAX_TICKET_TEXT)}\n…` : note.text.trim();
   const stamp = [note.date ? fmt.date(note.date) : '', note.time].filter(Boolean).join(' ');
-  const text = `${body}\n\n— Aus der Notiz${stamp ? ` vom ${stamp}` : ''} zu ${origin}`.trim();
+  const text = joinLight([body, `— Aus der Notiz${stamp ? ` vom ${stamp}` : ''} zu ${origin}`], 1).trim();
   return (
     <IconButton
       icon={Ticket}
@@ -70,7 +71,7 @@ export function NotesCard({
                 <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={disabled} />
                 <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={disabled} />
               </div>
-              <TextArea label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={disabled} />
+              <LightTextField label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={disabled} />
             </SubCard>
           );
         })}

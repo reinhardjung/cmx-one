@@ -25,6 +25,8 @@ export interface Col {
   createOnly?: boolean;
   /** Fremdschlüssel auf Nachschlagewert dieses Typs (Typprüfung serverseitig). */
   lookup?: LookupType;
+  /** Text aus dem einfachen Editor (Regel 102): HTML wird beim Speichern bereinigt, Suche und Filter sehen nur den Text. */
+  light?: boolean;
   /** Erlaubte Werte (feste Systemwerte). */
   oneOf?: readonly string[];
 }

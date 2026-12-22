@@ -127,7 +127,7 @@ test('J6 Videokonferenz: Rückkehr und nicht verrechenbare Tätigkeit', async ({
   await expect(page.getByTestId('contact-editor')).toBeVisible();
   const card = page.getByTestId('activity-card').first();
   await expect(card).toContainText('Meeting');
-  await expect(card.getByTestId('activity-info')).toHaveValue('Meeting: Meeting mit Alex Sommer');
+  await expect(card.getByTestId('activity-info')).toHaveText('Meeting: Meeting mit Alex Sommer');
   await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
 });
 

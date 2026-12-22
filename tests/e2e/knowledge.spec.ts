@@ -21,7 +21,7 @@ test('Wissen: Eintrag anlegen und im Ticket-Antwortfeld einfügen', async ({ pag
   await expect(picker.getByTestId('knowledge-picker-item')).toHaveCount(1);
   await expect(picker.getByTestId('knowledge-picker-preview')).toContainText('Ticket T-000001 ist erledigt.');
   await picker.getByTestId('knowledge-picker-insert').click();
-  await expect(page.getByTestId('comment-text')).toHaveValue(/Ticket T-000001 ist erledigt\./);
+  await expect(page.getByTestId('comment-text')).toHaveText(/Ticket T-000001 ist erledigt\./);
 });
 
 /** SLA-Bürozeiten (Regel 84, Reiny 22.12.2026): Einstellungen → Tickets. */

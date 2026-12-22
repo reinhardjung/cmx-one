@@ -27,8 +27,8 @@ test('Fusszeile: Update-Ticket enthält einen anklickbaren Link auf System → U
   await page.getByTestId('app-version-update').click();
   const url = `${new URL(page.url()).origin}/#/system-updates?module=system`;
   const text = page.getByTestId('ticket-editor').getByLabel('Beschreibung');
-  await expect(text).toHaveValue(new RegExp(url.replace(/[.?/]/g, '\\$&')));
-  await expect(text).toHaveValue(/sudo \.\/cmx\.sh update 99\.0\.0/);
+  await expect(text).toHaveText(new RegExp(url.replace(/[.?/]/g, '\\$&')));
+  await expect(text).toHaveText(/sudo \.\/cmx\.sh update 99\.0\.0/);
   const link = page.getByTestId('ticket-links').getByRole('link');
   await expect(link).toHaveAttribute('href', url);
   const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);

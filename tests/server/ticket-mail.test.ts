@@ -1,4 +1,4 @@
-import { REPLY_MARKER, type TicketInboxInput } from '@cmx/contracts';
+import { lightToHtml, lightToPlain, REPLY_MARKER, type TicketInboxInput } from '@cmx/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { KeyRing } from '../../apps/server/src/auth/keys';
 import { ImapSession } from '../../apps/server/src/mail/imap';
@@ -252,6 +252,35 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
     } finally {
       await imap.close();
     }
+  });
+
+  it('formatierte Antwort geht als Text und HTML hinaus; Nachricht im HTML-Look bleibt reiner Text (Regel 102)', async () => {
+    const { imap, api, inbox, sent, out } = await setup();
+    imap.add(mail({ subject: 'Hinterlist', body: '<p>Hallo</p><img src=x onerror=alert(1)>' }).raw);
+    await api.ticketMail.poll(inbox.id);
+    const ticket = (await api.tickets.list({ page: 1, pageSize: 50 })).items.find((x) => x.subject === 'Hinterlist')!;
+    // fremder Text wird nie als HTML angezeigt, sondern genau so, wie er kam
+    expect(lightToHtml(ticket.description)).not.toContain('<img');
+    expect(lightToPlain(ticket.description)).toContain('<p>Hallo</p><img src=x onerror=alert(1)>');
+    await out();
+    const pub = await api.comments.add('ticket', ticket.id, '<p>Bitte <strong>neu starten</strong>:</p><ul><li>Drucker</li><li>PC</li></ul><script>x()</script>', 'public');
+    expect(pub.text).toBe('<p>Bitte <strong>neu starten</strong>:</p><ul><li>Drucker</li><li>PC</li></ul>');
+    await api.ticketMail.reply(ticket.id, { commentId: pub.id, inboxId: inbox.id, recipient: 'kunde@example.ch' });
+    await out();
+    const mime = sent.at(-1)!.mime;
+    expect(mime).toContain('multipart/alternative');
+    const parts = [...mime.matchAll(/Content-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)/g)].map((m) => Buffer.from(m[1]!.replace(/\s/g, ''), 'base64').toString('utf8'));
+    expect(parts[0]).toContain(REPLY_MARKER);
+    expect(parts[0]!.replace(/\r/g, '')).toContain('Bitte neu starten:\n• Drucker\n• PC');
+    expect(parts[0]).not.toContain('<strong>');
+    expect(parts[1]).toContain('<strong>neu starten</strong>');
+    expect(parts[1]).toContain('<li>Drucker</li>');
+    // reiner Text: Mail wie bisher ohne HTML-Teil
+    const plain = await api.comments.add('ticket', ticket.id, 'Nur Text', 'public');
+    await api.ticketMail.reply(ticket.id, { commentId: plain.id, inboxId: inbox.id, recipient: 'kunde@example.ch' });
+    await out();
+    expect(sent.at(-1)!.mime).not.toContain('text/html');
+    await imap.close();
   });
 
   it('Absenderregel, Ticketnummer im Betreff nur mit freigegebenem Absender, Projektgruppe erhält Freigabe', async () => {

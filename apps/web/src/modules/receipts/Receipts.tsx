@@ -91,6 +91,7 @@ import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptPositions } from './ReceiptPositions';
 import { BillTimeDialog } from '../projects/TimeTracking';
+import { LightTextField } from '../shared/RichTextField';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -552,7 +553,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
               <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
+            <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
             <FormGrid cols={2} className="mt-3">
               {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
               <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
@@ -638,7 +639,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={ed.fieldErrors[`notes.${ni}.date`]} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={ed.fieldErrors[`notes.${ni}.time`]} disabled={ro} />
                     </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={ed.fieldErrors[`notes.${ni}.text`]} disabled={ro} />
+                    <LightTextField label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={ed.fieldErrors[`notes.${ni}.text`]} disabled={ro} />
                   </SubCard>
                 );
               })}
@@ -787,7 +788,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 isDisabled={ro}
                 data-testid="field-paymentReason"
               />
-              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
+              <LightTextField label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
               {!ro && lookupLabels('receipt.paymentTerms').length ? (
                 <SelectField searchable
                   aria-label="Vorlage für Zahlungsbedingungen übernehmen"
