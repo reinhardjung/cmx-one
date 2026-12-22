@@ -640,8 +640,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <footer className="h-11 shrink-0 flex items-center justify-between gap-2 px-3 md:px-6 border-t border-[var(--border)] bg-[var(--cmx-chrome)]">
           <IconButton icon={Trash2} label="Papierkorb" onPress={() => navigate(href('trash', mod.key))} size="sm" data-testid="open-trash" />
           <div className="flex items-center gap-1 min-w-0">
-            {/* Dienste-Symbole nur für die Administration; alle anderen sehen nur Papierkorb und Version (15.12.2026) */}
-            {session.user.role === 'admin' ? <FooterServices /> : null}
+            {/* Dienste-Symbole: Administration alle; alle anderen nur die Tools ihrer Tool-Gruppen (Regel 97), sonst keine */}
+            <FooterServices />
             <VersionInfo admin={session.user.role === 'admin'} />
           </div>
         </footer>

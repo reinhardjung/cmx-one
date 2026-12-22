@@ -1,5 +1,5 @@
 # FleetDM: API für die Agenten (fleetd) offen. Fleet kennt kein OIDC; die Anmeldung ersetzt die Schranke:
-# /login leitet auf /cmx-sso (hinter der Schranke, nur cmx_admin), das die Sitzung des CMX-Administrators setzt
+# /login leitet auf /cmx-sso (hinter der Schranke, cmx_admin oder cmx_tool_devices), das die Sitzung des CMX-Administrators setzt
 # (Token aus secrets/fleet_ui_token, täglich erneuert durch cmx-fleet-token.timer). Lokales Formular: /login?local=1
 {$CMX_FLEET_HOST} {
 	# NetBird-Sperre: Oberfläche nur aus dem NetBird-Netz; API der Agenten (fleetd) und „Mein Gerät“ bleiben offen
@@ -12,7 +12,7 @@
 	}
 	handle /cmx-sso {
 		forward_auth gate:4180 {
-			uri /oauth2/auth
+			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_devices
 			@unauth status 401
 			handle_response @unauth {
 				redir * /oauth2/start?rd={scheme}://{host}/cmx-sso 302

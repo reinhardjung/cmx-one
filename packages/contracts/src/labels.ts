@@ -68,6 +68,24 @@ export const INTEGRATION_SERVICES = [
 ] as const;
 export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 
+/**
+ * Gruppe je Tool (21.12.2026, Reiny, Regel 97): Pocket-ID-Gruppe, deren Mitglieder das Tool sehen und öffnen dürfen, auch
+ * ohne Administration. Webmail hat keine Gruppe (eigenes Postfach für alle, öffnet über „Mail“ im Menü). Die Namen sind fest;
+ * deploy/cmx.sh tool-groups legt sie mit diesen Anzeigenamen an (deploy/tool-groups.txt, gleich halten – Test prüft das).
+ */
+export const TOOL_GROUPS: Partial<Record<IntegrationServiceKey, string>> = {
+  uptime: 'cmx_tool_uptime',
+  servers: 'cmx_tool_servers',
+  patch: 'cmx_tool_patch',
+  security: 'cmx_tool_security',
+  devices: 'cmx_tool_devices',
+  terminal: 'cmx_tool_terminal',
+  meet: 'cmx_tool_meet',
+  video: 'cmx_tool_video',
+  mail: 'cmx_tool_mail',
+  newsletter: 'cmx_tool_newsletter',
+};
+
 export const PRIORITY_TEXT: Record<import('./domain').Priority, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
 
 /** Altversion „Status je Bereich“: Grundbedeutungen der konfigurierbaren Status je Tabelle. */

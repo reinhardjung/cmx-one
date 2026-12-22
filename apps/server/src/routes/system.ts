@@ -49,7 +49,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
 import { purgeRecord } from '../trash';
 import { meetingTrash } from './meetings';
-import { footerServiceList } from '../platform/footer-services';
+import { footerServiceList, visibleFor } from '../platform/footer-services';
 import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -795,8 +795,11 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
 
   /* ------------------------------------------------------------ Footer: eingerichtete Dienste mit Adresse und Erreichbarkeit */
   r.get('/api/v1/integrations/status', async (req): Promise<ExternalServiceStatus[]> => {
-    actorOf(req);
-    return footerServiceList(config);
+    const { user } = actorOf(req);
+    const items = await footerServiceList(config);
+    if (user.role === 'admin') return items;
+    const groups = ((await db.query('SELECT oidc_groups FROM app_user WHERE id = $1', [user.id])).rows[0]?.oidc_groups ?? []) as string[];
+    return visibleFor(items, user.role, groups);
   });
 
 }

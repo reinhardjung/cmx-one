@@ -5,7 +5,7 @@ import { assignInstallRecords, ensureDoctorSnippet, ensureRootCredential } from 
 import { importInstallNotes } from '../platform/install-notes';
 import { loadMailProvision, provisionMailbox } from '../mail/provision';
 import { audit } from '../audit';
-import { OidcClient, OidcError, randomToken, roleFromGroups, type IdClaims } from '../auth/oidc';
+import { OidcClient, OidcError, randomToken, roleFromGroups, toolGroupsFrom, type IdClaims } from '../auth/oidc';
 import { deriveKey, open, seal } from '../auth/seal';
 import { clearCookies, createSession, permissionsFor, revokeSession, sessionCookies } from '../auth/session';
 import { withTx } from '../db/pool';
@@ -86,10 +86,11 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
     const result = await withTx(db, async (tx) => {
       const u = (
         await tx.query(
-          `INSERT INTO app_user (id, oidc_subject, display_name, email, role, last_login_at) VALUES ($1, $2, $3, $4, $5, now())
-           ON CONFLICT (oidc_subject) DO UPDATE SET display_name = EXCLUDED.display_name, email = EXCLUDED.email, role = EXCLUDED.role, last_login_at = now(), updated_at = now()
+          `INSERT INTO app_user (id, oidc_subject, display_name, email, role, oidc_groups, last_login_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+           ON CONFLICT (oidc_subject) DO UPDATE SET display_name = EXCLUDED.display_name, email = EXCLUDED.email, role = EXCLUDED.role, oidc_groups = EXCLUDED.oidc_groups, last_login_at = now(), updated_at = now()
            RETURNING id, active, display_name, email, role`,
-          [randomUUID(), claims.sub, displayName(claims), (claims.email ?? '').slice(0, 320), role],
+          // Tool-Gruppen (Regel 97) bei jeder Anmeldung neu aus Pocket ID
+          [randomUUID(), claims.sub, displayName(claims), (claims.email ?? '').slice(0, 320), role, toolGroupsFrom(claims.groups)],
         )
       ).rows[0];
       if (!u.active) return null;

@@ -1,4 +1,4 @@
-import { ApiError } from '@cmx/contracts';
+import { ApiError, TOOL_GROUPS } from '@cmx/contracts';
 import { createHash, createPublicKey, randomBytes, verify as verifySig, type JsonWebKeyInput, type KeyObject } from 'node:crypto';
 import type { OidcConfig } from '../config';
 
@@ -221,6 +221,13 @@ export function roleFromGroups(groups: unknown, map: OidcConfig['groups']): 'adm
   if (g.includes(map.member)) return 'member';
   if (g.includes(map.readonly)) return 'readonly';
   return null;
+}
+
+/** Tool-Gruppen (cmx_tool_*, Regel 97) aus dem Claim „groups“: nur bekannte Namen, sortiert, ohne Doppelte. */
+export function toolGroupsFrom(groups: unknown): string[] {
+  const known = new Set(Object.values(TOOL_GROUPS));
+  const g = Array.isArray(groups) ? groups.filter((x): x is string => typeof x === 'string' && known.has(x)) : [];
+  return [...new Set(g)].sort();
 }
 
 export const toApiError = (e: unknown) => (e instanceof OidcError && e.reason === 'unavailable' ? new ApiError('unavailable', e.message) : e);

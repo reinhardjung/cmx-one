@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { expect } from 'vitest';
 import { startFakeIdp, type FakeIdp } from './fake-idp';
+import type { ServerConfig } from '../../apps/server/src/config';
 import { Client, ORIGIN, startServer, type TestServer } from './helpers';
 
 /** Server mit Test-Identitätsanbieter (OIDC) statt Entwicklungsanmeldung. */
-export async function setupOidc(opts: { devLogin?: boolean; internal?: boolean } = {}): Promise<{ idp: FakeIdp; srv: TestServer }> {
+export async function setupOidc(opts: { devLogin?: boolean; internal?: boolean; extra?: Partial<ServerConfig> } = {}): Promise<{ idp: FakeIdp; srv: TestServer }> {
   const idp = await startFakeIdp();
   // internal: öffentlicher Issuer ist unerreichbar, Server-zu-Server-Aufrufe laufen über die interne Adresse
   const internalUrl = opts.internal ? idp.issuer : undefined;
@@ -21,6 +22,7 @@ export async function setupOidc(opts: { devLogin?: boolean; internal?: boolean }
       redirectUri: `${ORIGIN}/auth/callback`,
       postLogoutRedirectUri: `${ORIGIN}/`,
     },
+    ...opts.extra,
   });
   return { idp, srv };
 }

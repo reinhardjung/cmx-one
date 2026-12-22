@@ -1,5 +1,5 @@
 # Stalwart: Verwaltung, Webmail-Anbindung (JMAP), CalDAV/CardDAV; dazu Autoconfig/Autodiscover und MTA-STS der Basisdomain.
-# Entscheid 14.12.2026: die Verwaltungsoberfläche steht hinter der Schranke (Pocket ID, nur cmx_admin). Offen bleiben nur die
+# Entscheid 14.12.2026: die Verwaltungsoberfläche steht hinter der Schranke (Pocket ID, cmx_admin oder cmx_tool_mail). Offen bleiben nur die
 # Wege, die Mail-Apps und das Webmail (Bulwark, JMAP direkt aus dem Browser) brauchen (JMAP, CalDAV/CardDAV, .well-known,
 # OAuth-Anmeldung der Apps, Autoconfig/Autodiscover).
 {$CMX_MAIL_HOST} {
@@ -17,7 +17,7 @@
 	}
 	handle {
 		forward_auth gate:4180 {
-			uri /oauth2/auth
+			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_mail
 			@unauth status 401
 			handle_response @unauth {
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302

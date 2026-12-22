@@ -57,6 +57,7 @@ const nameOf = (s: ExternalServiceStatus) => `${s.integration}${s.version ? ` ${
  */
 export function FooterServices() {
   const { api } = useApp();
+  const can = useCan();
   const [items, setItems] = useState<ExternalServiceStatus[]>([]);
   const [sel, setSel] = useState<ExternalServiceStatus | null>(null);
   useEffect(() => {
@@ -78,6 +79,8 @@ export function FooterServices() {
       const tip = parts.map((p) => `${nameOf(p)} – ${levelText(p, levelOf(p))}`).join(' · ');
       return { s, level, tip };
     });
+  // Regel 97: ohne Tool (keine Tool-Gruppe) und ohne Systemstatus nichts zeigen – die Fusszeile bleibt wie bisher
+  if (!shown.length && !can('settings.manage')) return null;
   return (
     <>
       <div className="flex items-center gap-0.5 overflow-x-auto" data-testid="footer-services">

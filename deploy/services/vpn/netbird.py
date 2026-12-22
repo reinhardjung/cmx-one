@@ -6,14 +6,19 @@
                                             und die Hosting-Server (secrets/netbird_hosting_setup_key)
   python3 services/vpn/netbird.py dns <ip>  DNS-Zone der Basisdomain für die Geräte: Verwaltungsadressen → <ip>
                                             (NetBird-IP des CMX-Servers); Namen aus CMX_VPN_NAMES (Leerzeichen)
-  python3 services/vpn/netbird.py users     Benutzer aus Pocket ID (nur cmx_admin) zu NetBird-Administratoren machen
+  python3 services/vpn/netbird.py users     Benutzer aus Pocket ID: cmx_admin → NetBird-Administrator (Gruppe CMX-Admins),
+                                            Tool-Gruppen (cmx_tool_*, Regel 97) → nur CMX-Server (Gruppe CMX-Tools)
   python3 services/vpn/netbird.py pflege    wie users, dazu Zugriffs-Token und Einrichtungsschlüssel rechtzeitig erneuern
                                             (alle 5 Minuten über cmx.sh vpn-sperre)
   python3 services/vpn/netbird.py status    JSON: {"ok", "devices"} – Geräte der Administratoren (Gruppe CMX-Admins),
                                             die schon einmal verbunden waren (für die Sperre, lock.sh)
 
-Zugriff (Richtlinien „CMX: Verwaltung“ und „CMX: Hosting-Server“, nur in eine Richtung): Administratoren → CMX-Server und Hosting-Server,
-CMX-Server → Hosting-Server (Termix). Hosting-Server erreichen den CMX-Server und einander nicht; Geräte einander nicht.
+Zugriff (Richtlinien „CMX: Verwaltung“, „CMX: Hosting-Server“, „CMX: Tools“, nur in eine Richtung): Administratoren → CMX-Server
+und Hosting-Server, CMX-Server → Hosting-Server (Termix), Mitglieder der Tool-Gruppen → CMX-Server nur Web (TCP 80/443, Regel 97).
+Hosting-Server erreichen den CMX-Server und einander nicht; Geräte einander nicht.
+Wer Administrator ist, steht in secrets/netbird_users.json (E-Mail-Listen aus Pocket ID, cmx.sh tool-groups/admin-sync). Fehlt
+die Datei (vor der ersten Tool-Gruppen-Einrichtung), gilt wie bisher jeder Benutzer aus Pocket ID als Administrator; sonst gilt
+nur, wer in der Admin-Liste steht – alle anderen (auch noch unbekannte) erreichen nur den CMX-Server.
 
 Werte aus deploy/.env: CMX_BASE_DOMAIN, CMX_VPN_HOST, CMX_OIDC_ISSUER, CMX_NETBIRD_PORT (Management lokal).
 Geheimnisse nur in deploy/secrets/ (0600), nie in der Ausgabe: netbird_pat, netbird_owner_password,
@@ -34,7 +39,8 @@ SECRETS = DEPLOY / 'secrets'
 SERVER_GROUP = 'CMX-Server'     # der CMX-One-Server selbst
 HOSTING_GROUP = 'CMX-Hosting'   # Hosting-Server (Websites, WordPress)
 ADMIN_GROUP = 'CMX-Admins'      # Geräte der Administratoren (Benutzer aus Pocket ID, Gruppe cmx_admin)
-POLICIES = ('CMX: Verwaltung', 'CMX: Hosting-Server')
+TOOLS_GROUP = 'CMX-Tools'       # Geräte der Mitglieder von Tool-Gruppen (cmx_tool_*, Regel 97): nur CMX-Server, nur Web
+POLICIES = ('CMX: Verwaltung', 'CMX: Hosting-Server', 'CMX: Tools')
 OLD_POLICIES = ('Default', 'CMX: Zugriff auf die Server')
 KEYS = {SERVER_GROUP: 'netbird_setup_key', HOSTING_GROUP: 'netbird_hosting_setup_key'}
 IDP_NAME = 'Pocket ID'
@@ -178,14 +184,18 @@ def ensure_idp(pat):
 def ensure_policy(pat, gids):
     """je Regel eine eigene Richtlinie (NetBird übernimmt nur die erste Regel einer Richtlinie)"""
     want = {
-        POLICIES[0]: ('Administratoren erreichen den CMX-Server', [gids[ADMIN_GROUP]], [gids[SERVER_GROUP]]),
+        POLICIES[0]: ('Administratoren erreichen den CMX-Server', [gids[ADMIN_GROUP]], [gids[SERVER_GROUP]], None),
         POLICIES[1]: ('Administratoren und der CMX-Server (Termix) erreichen die Hosting-Server',
-                      [gids[ADMIN_GROUP], gids[SERVER_GROUP]], [gids[HOSTING_GROUP]]),
+                      [gids[ADMIN_GROUP], gids[SERVER_GROUP]], [gids[HOSTING_GROUP]], None),
+        POLICIES[2]: ('Mitglieder der Tool-Gruppen erreichen nur die Weboberflächen des CMX-Servers (Regel 97)',
+                      [gids[TOOLS_GROUP]], [gids[SERVER_GROUP]], ['80', '443']),
     }
     pols = call('GET', '/api/policies', token=pat) or []
-    for name, (desc, src, dst) in want.items():
-        rule = {'name': name, 'enabled': True, 'action': 'accept', 'bidirectional': False, 'protocol': 'all',
+    for name, (desc, src, dst, ports) in want.items():
+        rule = {'name': name, 'enabled': True, 'action': 'accept', 'bidirectional': False, 'protocol': 'tcp' if ports else 'all',
                 'sources': src, 'destinations': dst}
+        if ports:
+            rule['ports'] = ports
         body = {'name': name, 'description': desc, 'enabled': True, 'rules': [rule]}
         mine = [p for p in pols if p.get('name') == name]
         if mine:
@@ -199,7 +209,7 @@ def ensure_policy(pat, gids):
 
 
 def groups(pat):
-    return {n: group_id(pat, n) for n in (SERVER_GROUP, HOSTING_GROUP, ADMIN_GROUP)}
+    return {n: group_id(pat, n) for n in (SERVER_GROUP, HOSTING_GROUP, ADMIN_GROUP, TOOLS_GROUP)}
 
 
 def ensure_setup_keys(pat, gids):
@@ -219,27 +229,54 @@ def ensure_setup_keys(pat, gids):
         print(f'✓ NetBird: Einrichtungsschlüssel {name} erneuert (1 Jahr)')
 
 
-def promote_users(pat, admin_gid):
-    """Benutzer aus Pocket ID (dort dürfen nur cmx_admin sich bei NetBird anmelden): NetBird-Administrator, ihre Geräte in
-    die Gruppe CMX-Admins (auch Geräte, die vor diesem Lauf verbunden wurden)"""
-    n, users = 0, set()
+def member_lists():
+    """E-Mail-Listen aus Pocket ID (cmx.sh tool-groups/admin-sync) oder None, solange es sie noch nicht gibt"""
+    p = SECRETS / 'netbird_users.json'
+    if not p.exists():
+        return None
+    try:
+        d = json.loads(p.read_text())
+        return {k: {str(e).strip().lower() for e in d.get(k) or []} for k in ('admins', 'tools')}
+    except Exception:
+        die('secrets/netbird_users.json ist ungültig (sudo ./cmx.sh tool-groups)')
+
+
+def promote_users(pat, gids):
+    """Benutzer aus Pocket ID (bei NetBird anmelden dürfen cmx_admin und die Tool-Gruppen): Administratoren werden
+    NetBird-Administrator mit Geräten in CMX-Admins (alle Server); alle anderen normale Benutzer mit Geräten in CMX-Tools
+    (nur Web des CMX-Servers). Gilt auch für Geräte, die vor diesem Lauf verbunden wurden; wer kein Administrator mehr
+    ist, verliert die Rolle und seine Geräte kommen aus CMX-Admins (Regel 97)."""
+    admin_gid, tools_gid = gids[ADMIN_GROUP], gids[TOOLS_GROUP]
+    lists = member_lists()
+    n, admins, tools = 0, set(), set()
     for u in call('GET', '/api/users', token=pat) or []:
         if u.get('is_service_user') or u.get('is_blocked') or u.get('idp_id') in (None, '', 'local'):
             continue
-        users.add(u['id'])
-        groups_now = u.get('auto_groups') or []
-        if u.get('role') in ('owner', 'admin') and admin_gid in groups_now:
+        email = str(u.get('email') or '').strip().lower()
+        if lists is not None and not email:
+            continue  # ohne E-Mail nicht zuzuordnen: unverändert lassen
+        is_admin = lists is None or email in lists['admins'] or u.get('role') == 'owner'
+        (admins if is_admin else tools).add(u['id'])
+        groups_now = set(u.get('auto_groups') or [])
+        if is_admin:
+            role = u.get('role') if u.get('role') in ('owner', 'admin') else 'admin'
+            want = (groups_now | {admin_gid}) - {tools_gid}
+        else:
+            role = 'user'
+            want = (groups_now | {tools_gid}) - {admin_gid}
+        if u.get('role') == role and groups_now == want:
             continue
-        role = u.get('role') if u.get('role') in ('owner', 'admin') else 'admin'
-        call('PUT', f"/api/users/{u['id']}", {'role': role, 'auto_groups': sorted(set(groups_now) | {admin_gid}), 'is_blocked': False}, token=pat)
+        call('PUT', f"/api/users/{u['id']}", {'role': role, 'auto_groups': sorted(want), 'is_blocked': False}, token=pat)
         n += 1
     if n:
-        print(f'✓ NetBird: {n} Benutzer aus Pocket ID als Administrator')
-    g = call('GET', f'/api/groups/{admin_gid}', token=pat) or {}
-    have = {p.get('id') for p in g.get('peers') or []}
-    want = have | {p['id'] for p in call('GET', '/api/peers', token=pat) or [] if p.get('user_id') in users}
-    if want != have:
-        call('PUT', f'/api/groups/{admin_gid}', {'name': ADMIN_GROUP, 'peers': sorted(want)}, token=pat)
+        print(f'✓ NetBird: {n} Benutzer aus Pocket ID abgeglichen ({len(admins)} Administrator(en), {len(tools)} nur CMX-Server)')
+    peers = call('GET', '/api/peers', token=pat) or []
+    for gid, name, mine, other in ((admin_gid, ADMIN_GROUP, admins, tools), (tools_gid, TOOLS_GROUP, tools, admins)):
+        g = call('GET', f'/api/groups/{gid}', token=pat) or {}
+        have = {p.get('id') for p in g.get('peers') or []}
+        want = (have | {p['id'] for p in peers if p.get('user_id') in mine}) - {p['id'] for p in peers if p.get('user_id') in other}
+        if want != have:
+            call('PUT', f'/api/groups/{gid}', {'name': name, 'peers': sorted(want)}, token=pat)
 
 
 def cmd_setup():
@@ -248,7 +285,7 @@ def cmd_setup():
     gids = groups(pat)
     ensure_policy(pat, gids)
     ensure_setup_keys(pat, gids)
-    promote_users(pat, gids[ADMIN_GROUP])
+    promote_users(pat, gids)
     print('✓ NetBird: Gruppen und Regel, Einrichtungsschlüssel für diesen Server und die Hosting-Server bereit')
 
 
@@ -264,8 +301,9 @@ def cmd_dns(ip):
     names = [n for n in names if n == base or n.endswith('.' + base)]
     pat, _ = token()
     admin_gid = group_id(pat, ADMIN_GROUP)
+    tools_gid = group_id(pat, TOOLS_GROUP)
     zones = [z for z in call('GET', '/api/dns/zones', token=pat) or [] if z.get('domain') == base]
-    body = {'name': ZONE_NAME, 'domain': base, 'enabled': True, 'enable_search_domain': False, 'distribution_groups': [admin_gid]}
+    body = {'name': ZONE_NAME, 'domain': base, 'enabled': True, 'enable_search_domain': False, 'distribution_groups': [admin_gid, tools_gid]}
     zone = call('PUT', f"/api/dns/zones/{zones[0]['id']}", body, token=pat) if zones else call('POST', '/api/dns/zones', body, token=pat)
     zid = zone['id']
     have = {r['name'].rstrip('.'): r for r in call('GET', f'/api/dns/zones/{zid}/records', token=pat) or []}
@@ -302,11 +340,11 @@ if __name__ == '__main__':
         cmd_dns(a[1])
     elif a[0] == 'users':
         pat = token()[0]
-        promote_users(pat, group_id(pat, ADMIN_GROUP))
+        promote_users(pat, groups(pat))
     elif a[0] == 'pflege':
         pat = token()[0]
         gids = groups(pat)
-        promote_users(pat, gids[ADMIN_GROUP])
+        promote_users(pat, gids)
         ensure_setup_keys(pat, gids)
     elif a[0] == 'status':
         cmd_status()

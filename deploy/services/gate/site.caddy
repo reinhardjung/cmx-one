@@ -1,4 +1,5 @@
-# Snippet für geschützte Zusatzdienste: import cmx_gate <ziel:port>
+# Snippet für geschützte Zusatzdienste: import cmx_gate <ziel:port> <Tool-Gruppe>
+# Durch kommen die Administration und die Tool-Gruppe (Regel 97); angemeldet, aber ohne Gruppe → 403.
 # /oauth2/* geht an oauth2-proxy (Anmeldung, Rückruf), alles andere erst nach erfolgreicher Prüfung ans Ziel.
 (cmx_gate) {
 	encode zstd gzip
@@ -9,7 +10,7 @@
 	}
 	handle {
 		forward_auth gate:4180 {
-			uri /oauth2/auth
+			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},{args[1]}
 			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Groups
 			@unauth status 401
 			handle_response @unauth {

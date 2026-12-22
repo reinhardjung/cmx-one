@@ -1,4 +1,4 @@
-# Anmeldeschranke für alle Zusatzdienste: oauth2-proxy gegen Pocket ID, nur Gruppe cmx_admin.
+# Anmeldeschranke für alle Zusatzdienste: oauth2-proxy gegen Pocket ID, Gruppe cmx_admin und je Tool cmx_tool_<tool> (Regel 97).
 # Caddy fragt je Anfrage per forward_auth nach (Snippet cmx_gate in site.caddy); ein Cookie gilt für alle Subdomains.
 services:
   gate:
@@ -10,7 +10,9 @@ services:
       OAUTH2_PROXY_OIDC_ISSUER_URL: ${CMX_OIDC_ISSUER}
       OAUTH2_PROXY_CLIENT_ID: cmx-apps
       OAUTH2_PROXY_SCOPE: openid profile email groups
-      OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}
+      # Anmeldung für Administration und die Tool-Gruppen hinter der Schranke (Regel 97); welches Tool wer öffnen darf,
+      # prüft jede Site selbst (forward_auth …/oauth2/auth?allowed_groups=<Admin>,cmx_tool_<tool>, sonst 403)
+      OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin},cmx_tool_uptime,cmx_tool_servers,cmx_tool_security,cmx_tool_devices,cmx_tool_video,cmx_tool_mail
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
       # Pocket ID liefert email_verified=false, sonst bricht der Rückruf mit 500 ab; Zugang regelt ohnehin die Gruppe
@@ -33,6 +35,9 @@ services:
     # Zugänge der Installation für den Tresor der Administratoren (services/install-report.py notes)
     secrets: [install_notes]
   web:
+    environment:
+      # Admin-Gruppe für allowed_groups in den Sites hinter der Schranke
+      CMX_OIDC_GROUP_ADMIN: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin}
     volumes:
       - ./services/gate/site.caddy:/etc/caddy/sites/00-gate.caddy:ro
 secrets:
