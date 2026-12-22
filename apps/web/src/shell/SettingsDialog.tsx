@@ -193,7 +193,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'signals' ? (
           <SignalSettingsPanel />
         ) : active === 'addressBooks' ? (
-          <AddressBooksPanel />
+          <AddressBooksPanel onLeave={onClose} />
         ) : active === 'calendar' ? (
           <CalendarSyncPanel />
         ) : active === 'banks' ? (
@@ -222,7 +222,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'tickets' ? (
           <div className="space-y-6">
             <SlaCalendarPanel manage={manage} />
-            {manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />}
+            {manage ? <TicketInboxesPanel onLeave={onClose} /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />}
           </div>
         ) : active === 'articles' ? (
           <div className="space-y-5">

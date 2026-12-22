@@ -1,14 +1,11 @@
 import {
   ADDRESS_BOOK_KIND_HINT,
   ADDRESS_BOOK_KIND_TEXT,
-  ApiError,
   CONTACT_SYNC_TEXT,
   SYNC_CONFLICT_TEXT,
   SYNC_RESOLUTION_TEXT,
   SYNC_RUN_TEXT,
   type AddressBook,
-  type AddressBookInput,
-  type AddressBookKind,
   type Contact,
   type ContactSyncInfo,
   type SyncCardSummary,
@@ -18,10 +15,7 @@ import {
   AlertTriangle,
   BookUser,
   Button,
-  Checkbox,
   ConfirmDialog,
-  Dialog,
-  FormGrid,
   IconButton,
   notify,
   Pencil,
@@ -30,22 +24,21 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextField,
   Trash2,
   useFormat,
   type Tone,
 } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { href, navigate, useRoute } from '../../app/router';
+import { originParam } from '../shared/backTo';
 
 /**
  * 1.12 Adressbücher (Global/Team/Privat) und Abgleich mit Stalwart (CardDAV).
  * Das Adressbuch bestimmt, wer einen Kontakt sieht; der Abgleich überträgt nur gemeinsame Standardkontaktdaten.
  * Konflikte werden nie still aufgelöst – entschieden wird im Kontakt.
  */
-const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
-
 /* ------------------------------------------------------------------------------- gemeinsamer Zwischenspeicher */
 let cache: Promise<AddressBook[]> | null = null;
 const listeners = new Set<() => void>();
@@ -82,8 +75,8 @@ export function useAddressBooks(): { books: AddressBook[] | null; reload: () => 
 
 export const bookLabel = (b: Pick<AddressBook, 'name' | 'kind'>) => `${b.name} (${ADDRESS_BOOK_KIND_TEXT[b.kind]})`;
 
-const SYNC_TONE: Record<ContactSyncInfo['state'], Tone> = { synced: 'success', pending: 'neutral', conflict: 'warning', failed: 'danger' };
-const RUN_TONE: Record<string, Tone> = { never: 'neutral', running: 'accent', ok: 'success', error: 'danger' };
+export const SYNC_TONE: Record<ContactSyncInfo['state'], Tone> = { synced: 'success', pending: 'neutral', conflict: 'warning', failed: 'danger' };
+export const RUN_TONE: Record<string, Tone> = { never: 'neutral', running: 'accent', ok: 'success', error: 'danger' };
 
 /* ------------------------------------------------------------------------------- Kontakt: Adressbuch-Kachel */
 export function AddressBookCard({ value, onChange, disabled, sync, error }: { value: string; onChange: (id: string) => void; disabled?: boolean; sync?: ContactSyncInfo | null; error?: string }) {
@@ -204,13 +197,14 @@ export function AddressBookFilter({ value, onChange }: { value: string; onChange
 }
 
 /* ------------------------------------------------------------------------------- Einstellungen → Adressbücher */
-export function AddressBooksPanel() {
+/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 110). */
+export function AddressBooksPanel({ onLeave }: { onLeave: () => void }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const { books } = useAddressBooks();
-  const [edit, setEdit] = useState<AddressBook | 'new' | null>(null);
-  const [syncOf, setSyncOf] = useState<AddressBook | null>(null);
+  const mod = useRoute().params.get('module') ?? 'start';
+  const open = (id: string) => (onLeave(), navigate(href(`address-books/${id}`, mod, originParam())));
   const [removing, setRemoving] = useState<AddressBook | null>(null);
   const [busy, setBusy] = useState('');
   const run = async (b: AddressBook, what: 'test' | 'run') => {
@@ -239,7 +233,7 @@ export function AddressBooksPanel() {
         </h3>
         <span className="flex-1" />
         {can('contacts.write') ? (
-          <Button size="sm" variant="primary" onPress={() => setEdit('new')} data-testid="book-add">
+          <Button size="sm" variant="primary" onPress={() => open('new')} data-testid="book-add">
             <Plus size={16} aria-hidden /> Adressbuch
           </Button>
         ) : null}
@@ -271,7 +265,7 @@ export function AddressBooksPanel() {
               </div>
               {b.canManage ? (
                 <>
-                  <Button size="sm" onPress={() => setSyncOf(b)} data-testid="book-sync">
+                  <Button size="sm" onPress={() => open(b.id)} data-testid="book-sync">
                     Stalwart-Abgleich
                   </Button>
                   {b.sync ? (
@@ -284,7 +278,7 @@ export function AddressBooksPanel() {
                       <RefreshCw size={14} aria-hidden /> Jetzt abgleichen
                     </Button>
                   ) : null}
-                  <IconButton icon={Pencil} label={`${b.name} bearbeiten`} onPress={() => setEdit(b)} data-testid="book-edit" />
+                  <IconButton icon={Pencil} label={`${b.name} bearbeiten`} onPress={() => open(b.id)} data-testid="book-edit" />
                   {!b.isDefault ? <IconButton icon={Trash2} label={`${b.name} löschen`} onPress={() => setRemoving(b)} data-testid="book-remove" /> : null}
                 </>
               ) : null}
@@ -292,172 +286,12 @@ export function AddressBooksPanel() {
           ))}
         </ul>
       )}
-      <BookDialog value={edit} onClose={() => setEdit(null)} />
-      <SyncDialog book={syncOf} onClose={() => setSyncOf(null)} />
       <RemoveBookDialog book={removing} books={books ?? []} onClose={() => setRemoving(null)} />
     </section>
   );
 }
 
-function BookDialog({ value, onClose }: { value: AddressBook | 'new' | null; onClose: () => void }) {
-  const { api, lookups, session } = useApp();
-  const existing = value && value !== 'new' ? value : null;
-  const admin = session.user.role === 'admin';
-  const [d, setD] = useState<AddressBookInput>({ name: '', kind: 'private', groupId: null });
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!value) return;
-    setD(existing ? { name: existing.name, kind: existing.kind, groupId: existing.groupId } : { name: '', kind: 'private', groupId: null });
-    setErr(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  const groups = useMemo(() => lookups.filter((l) => l.type === 'project.group').sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')), [lookups]);
-  const kinds = (['global', 'team', 'private'] as AddressBookKind[]).filter((k) => existing || admin || k === 'private');
-  const save = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await api.addressBooks.save(existing?.id ?? null, d, existing?.version);
-      notify.success('Adressbuch gespeichert');
-      invalidateAddressBooks();
-      onClose();
-    } catch (e) {
-      setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={existing ? `Adressbuch ${existing.name}` : 'Neues Adressbuch'}
-      size="md"
-      testId="book-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button variant="primary" onPress={() => void save()} isPending={busy} data-testid="book-save">
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <FormGrid cols={1}>
-        <TextField label="Name" required value={d.name} onChange={(v) => setD({ ...d, name: v })} maxLength={80} error={fieldError(err, 'name')} data-testid="book-name" />
-        <SelectField
-          label="Art"
-          required
-          value={d.kind}
-          onChange={(v) => v && setD({ ...d, kind: v, groupId: v === 'team' ? d.groupId : null })}
-          options={kinds.map((k) => ({ value: k, label: ADDRESS_BOOK_KIND_TEXT[k] }))}
-          isDisabled={!!existing}
-          error={fieldError(err, 'kind')}
-          data-testid="book-kind"
-        />
-        {d.kind === 'team' ? (
-          <SelectField searchable label="Gruppe" required value={d.groupId} onChange={(v) => setD({ ...d, groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} error={fieldError(err, 'groupId')} data-testid="book-group" />
-        ) : null}
-        <p className="text-sm text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[d.kind]}</p>
-      </FormGrid>
-    </Dialog>
-  );
-}
-
-function SyncDialog({ book, onClose }: { book: AddressBook | null; onClose: () => void }) {
-  const { api } = useApp();
-  const [enabled, setEnabled] = useState(true);
-  const [url, setUrl] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState<'' | 'save' | 'remove'>('');
-  useEffect(() => {
-    if (!book) return;
-    setEnabled(book.sync?.enabled ?? true);
-    setUrl(book.sync?.url ?? '');
-    setUsername(book.sync?.username ?? '');
-    setPassword('');
-    setErr(null);
-  }, [book]);
-  const save = async (remove = false) => {
-    if (!book) return;
-    setBusy(remove ? 'remove' : 'save');
-    setErr(null);
-    try {
-      await api.addressBooks.saveSync(book.id, remove ? { enabled: false, url: '', username: '', password: '' } : { enabled, url, username, password: password || undefined });
-      notify.success(remove ? 'Abgleich entfernt' : 'Abgleich gespeichert', remove ? 'Kontakte bleiben in CMX und in Stalwart erhalten.' : enabled ? 'Der erste Abgleich läuft mit dem nächsten Durchlauf oder über „Jetzt abgleichen“.' : 'Abgleich ist deaktiviert.');
-      invalidateAddressBooks();
-      onClose();
-    } catch (e) {
-      setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
-    } finally {
-      setBusy('');
-    }
-  };
-  return (
-    <Dialog
-      open={!!book}
-      onClose={onClose}
-      title={`Stalwart-Abgleich: ${book?.name ?? ''}`}
-      size="lg"
-      testId="book-sync-dialog"
-      footer={
-        <>
-          {book?.sync ? (
-            <Button className="text-[var(--danger)]" onPress={() => void save(true)} isPending={busy === 'remove'} data-testid="book-sync-remove">
-              Abgleich entfernen
-            </Button>
-          ) : null}
-          <span className="flex-1" />
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button variant="primary" onPress={() => void save()} isPending={busy === 'save'} data-testid="book-sync-save">
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Checkbox label="Abgleich aktiv (alle 5 Minuten)" checked={enabled} onChange={setEnabled} data-testid="book-sync-enabled" />
-        <FormGrid cols={2}>
-          <TextField
-            label="CardDAV-Adresse des Stalwart-Adressbuchs"
-            required
-            value={url}
-            onChange={setUrl}
-            placeholder="https://mail.example.ch/dav/card/name/default/"
-            error={fieldError(err, 'url')}
-            className="sm:col-span-2"
-            data-testid="book-sync-url"
-          />
-          <TextField label="Benutzername" required value={username} onChange={setUsername} autoComplete="off" error={fieldError(err, 'username')} data-testid="book-sync-user" />
-          <TextField
-            label="App-Passwort"
-            required={!book?.sync?.hasPassword}
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={setPassword}
-            placeholder={book?.sync?.hasPassword ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
-            error={fieldError(err, 'password')}
-            data-testid="book-sync-password"
-          />
-        </FormGrid>
-        <ul className="text-sm text-[var(--muted)] list-disc pl-5 space-y-1">
-          <li>Nur verschlüsselte Verbindungen (https) mit gültigem Zertifikat. Das Passwort wird verschlüsselt gespeichert und nie angezeigt.</li>
-          <li>Ändert sich ein Kontakt nur auf einer Seite, wird er übertragen. Wurde er auf beiden Seiten unterschiedlich geändert, entscheidest du im Kontakt.</li>
-          <li>In Stalwart gelöschte Kontakte landen in CMX im Papierkorb. Foto, Notiz und andere Zusatzangaben in Stalwart bleiben erhalten.</li>
-          <li>Kundennummer, MWST-Nummer, Tätigkeiten, Notizen und Zusatzfelder bleiben ausschliesslich in CMX.</li>
-        </ul>
-      </div>
-    </Dialog>
-  );
-}
-
-function RemoveBookDialog({ book, books, onClose }: { book: AddressBook | null; books: AddressBook[]; onClose: () => void }) {
+export function RemoveBookDialog({ book, books, onClose, onRemoved }: { book: AddressBook | null; books: AddressBook[]; onClose: () => void; onRemoved?: () => void }) {
   const { api } = useApp();
   const targets = books.filter((b) => b.id !== book?.id);
   const [target, setTarget] = useState<string | null>(null);
@@ -480,6 +314,7 @@ function RemoveBookDialog({ book, books, onClose }: { book: AddressBook | null; 
           notify.success('Adressbuch gelöscht', `Die Kontakte liegen jetzt in „${books.find((b) => b.id === target)?.name ?? ''}“.`);
           invalidateAddressBooks();
           onClose();
+          onRemoved?.();
         } catch (e) {
           notify.error('Nicht gelöscht', errorMessage(e));
         }

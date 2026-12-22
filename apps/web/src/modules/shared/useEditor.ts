@@ -19,7 +19,7 @@ export function stripMeta<T extends RecordMeta>(r: T): Omit<T, keyof RecordMeta>
  * Speichern mit optimistischer Sperre, Feld- und Konfliktfehler.
  */
 export function useEditor<T extends RecordMeta, I>(
-  svc: ResourceService<T, I>,
+  svc: Pick<ResourceService<T, I>, 'get' | 'save'>,
   id: string | 'new',
   empty: () => I,
   /** Anderer Speicherweg für bestehende Datensätze (z. B. nur interne Notizen mit der Freigabe „Kommentieren“); null = üblich */

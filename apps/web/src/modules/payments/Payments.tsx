@@ -1,14 +1,13 @@
-import { allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, suggestAllocation, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type PaymentAllocation, type CamtPreview, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { DateField, Button, todayIso, Dialog, FileDrop, formatMoney, FormGrid, IconButton, NumberField, Trash2, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, TextField, useFormat, type ColumnDef } from '@cmx/core';
-import { useEffect, useState } from 'react';
+import { allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type Receipt } from '@cmx/contracts';
+import { Button, todayIso, Dialog, FileDrop, formatMoney, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, useFormat, type ColumnDef } from '@cmx/core';
+import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
-import { SelectField } from '@cmx/core';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
 
@@ -20,7 +19,7 @@ export function Payments() {
   const fmt = useFormat();
   // Modulübersicht wie CMX One: Bestand und zuletzt gebuchte Transaktionen
   // Kennzahlen als einzelne Kacheln wie überall (einzeln aus-/einblendbar, verschiebbar; 15.12.2026)
-  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: () => setTab('transactions') })]);
+  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')) })]);
   return (
     <div data-testid="page-payments">
       <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
@@ -316,13 +315,11 @@ function CamtImportButton() {
 function Transactions() {
   const { api } = useApp();
   const fmt = useFormat();
-  const [edit, setEdit] = useState<PaymentTransaction | 'new' | null>(null);
-  const [k, setK] = useState(0);
   // Bezeichnungen für Bankkonto und zugeordneten Beleg
   const { value: refs } = useLoad(async () => {
     const [accounts, receipts] = await Promise.all([api.bankAccounts.list({ page: 1, pageSize: 500 }), api.receipts.list({ page: 1, pageSize: 1000, includeArchived: true })]);
     return { accounts: accounts.items, receipts: receipts.items };
-  }, [api, k]);
+  }, [api]);
   const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
   // Original CMX One 1.17.39 (business/payments PaymentsWorkspace): Buchungsdatum, Valutadatum, Zahlungspflichtiger / Empfänger, Verwendungszweck, Referenznummer, Betrag, Währung,
   // Zugeordneter Beleg, Zuordnungsstatus (Auswahlfilter statt Reiter), Bankkonto; Rest (Altversion Teilzuordnung) bleibt
@@ -341,158 +338,19 @@ function Transactions() {
     { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'none', sortable: false, render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },
   ];
   return (
-    <>
-      <ResourceListPage<PaymentTransaction>
-        listKey="transactions"
-        hideHeader
-        pageKey="payments"
-        perm="payments"
-        entity="transaction"
-        backup="transactions"
-        service={api.transactions}
-        columns={columns}
-        rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
-        onOpen={(t) => setEdit(t)}
-        onNew={() => setEdit('new')}
-        reloadKey={k}
-        defaultSort={{ field: 'bookingDate', direction: 'desc' }}
-      />
-      <TransactionDialog value={edit} onNew={() => setEdit('new')} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
-    </>
-  );
-}
-
-function TransactionDialog({ value, onNew, onClose, onSaved }: { value: PaymentTransaction | 'new' | null; onNew: () => void; onClose: () => void; onSaved: () => void }) {
-  const { api, settings } = useApp();
-  const empty = (): PaymentTransactionInput => ({ bankAccountId: null, bookingDate: new Date().toISOString().slice(0, 10), amount: 0, currency: settings.defaultCurrency, counterparty: '', reference: '', receiptId: null, allocations: [], externalRef: '', camtImportId: null, reversalOfId: null, valueDate: null, purpose: '' });
-  const [d, setD] = useState<PaymentTransactionInput>(empty);
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
-  const [others, setOthers] = useState<PaymentTransaction[]>([]);
-  const base = useDraftBaseline(d);
-  const load = (v: PaymentTransaction | 'new') => {
-    let next = empty();
-    if (v !== 'new') {
-      const { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations, externalRef, camtImportId, reversalOfId, valueDate, purpose } = v;
-      next = { bankAccountId, bookingDate, amount, currency, counterparty, reference, receiptId, allocations: allocations ?? [], externalRef, camtImportId, reversalOfId, valueDate: valueDate ?? null, purpose: purpose ?? '' };
-    }
-    setD(next);
-    base.mark(next);
-  };
-  useEffect(() => {
-    if (!value) return;
-    api.receipts.list({ page: 1, pageSize: 500 }).then((r) => setReceipts(r.items), () => undefined);
-    api.transactions.list({ page: 1, pageSize: 500 }).then((r) => setOthers(r.items), () => undefined);
-    load(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, api]);
-  return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={value === 'new' ? 'Transaktion erfassen' : 'Transaktion'}
-      onAdd={() => (value === 'new' ? load('new') : onNew())}
-      addLabel="Transaktion: neu erfassen"
-      dirty={base.dirty}
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button
-            variant="primary"
-            onPress={async () => {
-              try {
-                await api.transactions.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                notify.success('Gespeichert');
-                onSaved();
-              } catch (e) {
-                notify.error('Speichern fehlgeschlagen', errorMessage(e));
-              }
-            }}
-          >
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <FormGrid cols={2}>
-        <DateField label="Buchungsdatum" value={d.bookingDate} onChange={(v) => setD({ ...d, bookingDate: v })} />
-        <NumberField label="Betrag" value={d.amount} onChange={(v) => setD({ ...d, amount: v ?? 0 })} />
-        <DateField label="Valutadatum" value={d.valueDate ?? ''} onChange={(v) => setD({ ...d, valueDate: v || null })} data-testid="field-valueDate" />
-        <TextField label="Gegenpartei" value={d.counterparty} onChange={(v) => setD({ ...d, counterparty: v })} />
-        <TextField label="Referenz" value={d.reference} onChange={(v) => setD({ ...d, reference: v })} />
-        <TextField label="Verwendungszweck" className="sm:col-span-2" value={d.purpose ?? ''} onChange={(v) => setD({ ...d, purpose: v })} data-testid="field-purpose" />
-        <Allocations className="sm:col-span-2" value={d} receipts={receipts} onChange={(allocations) => setD({ ...d, allocations, receiptId: allocations[0]?.receiptId ?? null })} />
-        {d.amount < 0 || d.reversalOfId ? (
-          <SelectField
-            label="Rückbuchung einer ursprünglichen Zahlung"
-            placeholder="Keine Rückbuchung"
-            className="sm:col-span-2"
-            value={d.reversalOfId}
-            onChange={(v) => {
-              const o = others.find((x) => x.id === v);
-              // Rückbuchung übernimmt die Belegzuordnungen der ursprünglichen Zahlung (negativ, höchstens der Rückbuchungsbetrag)
-              let left = Math.abs(d.amount);
-              const copied = (o?.allocations ?? []).map((a) => {
-                const amount = -Math.min(Math.abs(a.amount), left);
-                left -= Math.abs(amount);
-                return { id: crypto.randomUUID(), receiptId: a.receiptId, amount };
-              }).filter((a) => a.amount !== 0);
-              const allocations = v && !d.allocations.length ? copied : d.allocations;
-              setD({ ...d, reversalOfId: v, allocations, receiptId: allocations[0]?.receiptId ?? null });
-            }}
-            options={others
-              .filter((x) => x.amount > 0 && (value === 'new' || x.id !== value?.id))
-              .map((x) => ({ value: x.id, label: `${x.bookingDate} · ${x.counterparty || 'ohne Gegenpartei'} · ${formatMoney(x.amount, x.currency)}` }))}
-            data-testid="field-reversalOf"
-          />
-        ) : null}
-      </FormGrid>
-    </Dialog>
-  );
-}
-
-
-/**
- * Altversion „Zuordnung“: eine Zahlung auf mehrere Belege verteilen. Neuer Beleg schlägt den offenen Betrag
- * des Belegs vor (höchstens den Rest der Zahlung); der nicht zugeordnete Rest bleibt offen.
- */
-function Allocations({ value, receipts, onChange, className }: { value: PaymentTransactionInput; receipts: Receipt[]; onChange: (a: PaymentAllocation[]) => void; className?: string }) {
-  const list = value.allocations;
-  const { allocated, remaining } = allocationSummary({ amount: value.amount, allocations: list });
-  const label = (r: Receipt) => `${r.number || 'ohne Nummer'} ${r.subject} · offen ${formatMoney(receiptTotals(r).open, r.currency)}`;
-  const candidates = receipts.filter((r) => r.currency === value.currency && r.status !== 'cancelled' && !list.some((a) => a.receiptId === r.id));
-  return (
-    <div className={className} data-testid="allocations">
-      <div className="flex items-baseline justify-between gap-2 mb-2">
-        <h3 className="text-sm font-semibold">Zuordnungen</h3>
-        <span className="text-xs text-[var(--muted)]" data-testid="alloc-summary">
-          Zugeordnet {formatMoney(allocated, value.currency)} · Rest {formatMoney(remaining, value.currency)}
-        </span>
-      </div>
-      {list.map((a) => {
-        const r = receipts.find((x) => x.id === a.receiptId);
-        return (
-          <div key={a.id} className="grid grid-cols-[1fr_9rem_auto] gap-2 items-end mb-2" data-testid="alloc-row">
-            <div className="min-w-0 text-sm pb-2.5 truncate" title={r ? label(r) : ''}>
-              {r ? `${r.number || 'ohne Nummer'} ${r.subject}` : 'Beleg nicht verfügbar'}
-            </div>
-            <NumberField label="Anteil" value={a.amount} onChange={(v) => onChange(list.map((x) => (x.id === a.id ? { ...x, amount: v ?? 0 } : x)))} data-testid="alloc-amount" />
-            <IconButton icon={Trash2} size="sm" label="Zuordnung entfernen" onPress={() => onChange(list.filter((x) => x.id !== a.id))} />
-          </div>
-        );
-      })}
-      <SelectField searchable
-        label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
-        placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}
-        value={null}
-        isDisabled={value.amount === 0 || remaining === 0}
-        onChange={(id) => {
-          const r = receipts.find((x) => x.id === id);
-          if (!r) return;
-          onChange([...list, { id: crypto.randomUUID(), receiptId: r.id, amount: suggestAllocation(remaining, receiptTotals(r).open) }]);
-        }}
-        options={candidates.map((r) => ({ value: r.id, label: label(r) }))}
-        data-testid="alloc-add"
-      />
-    </div>
+    <ResourceListPage<PaymentTransaction>
+      listKey="transactions"
+      hideHeader
+      pageKey="payments"
+      perm="payments"
+      entity="transaction"
+      backup="transactions"
+      service={api.transactions}
+      columns={columns}
+      rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
+      onOpen={(t) => navigate(href(`payments/${t.id}`, 'business'))}
+      onNew={() => navigate(href('payments/new', 'business'))}
+      defaultSort={{ field: 'bookingDate', direction: 'desc' }}
+    />
   );
 }

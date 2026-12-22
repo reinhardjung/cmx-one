@@ -655,7 +655,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose')],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
   children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
   listExpr: {
     state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
@@ -666,7 +666,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   searchKeys: ['counterparty', 'reference', 'purpose'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,
-  href: () => '#/payments?module=business&tab=transactions',
+  href: (id) => `#/payments/${id}?module=business`,
   // Ältere Clients setzen nur receiptId → eine Zuordnung über den ganzen Betrag; sonst ist receiptId der erste Beleg
   normalize(t) {
     if (!Array.isArray(t.allocations)) t.allocations = [];
@@ -1255,7 +1255,7 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
   searchKeys: ['description', 'target'],
   titleExpr: `(to_char(t.entry_date, 'DD.MM.YYYY') || ' ' || ${TE_TARGET})`,
   title: (x) => `${x.date.split('-').reverse().join('.')} ${x.targetTitle ?? ''}`.trim(),
-  href: (id) => `#/time?module=projects&entry=${id}`,
+  href: (id) => `#/time/${id}?module=projects`,
   rowAccess: (actor, mode) => (actor.user.role === 'admin' ? null : mode === 'read' ? teLevel(1) : `((t.user_id = $UID AND ${teLevel(2)}) OR ${teLevel(3)})`),
   async validate(x, existing, { tx, actor }) {
     const e = timeEntryIssues(x, !!existing?.runningSince);
@@ -1414,7 +1414,7 @@ export const snippets: EntityDef<Snippet, SnippetInput> = {
   entity: 'snippet',
   module: 'snippets',
   table: 'snippet',
-  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
+  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
   listExpr: {
     scope: labelExpr('t.scope', SNIPPET_SCOPE_TEXT),
     target: `coalesce((SELECT s.name FROM server s WHERE s.id = t.server_id), (SELECT i.name FROM instance i WHERE i.id = t.instance_id), 'Alle Server')`,

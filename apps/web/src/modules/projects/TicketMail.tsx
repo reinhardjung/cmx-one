@@ -1,5 +1,4 @@
 import {
-  ApiError,
   INBOUND_STATE_TEXT,
   TICKET_MAIL_STATE_TEXT,
   type InboundAction,
@@ -7,49 +6,28 @@ import {
   type RecordComment,
   type TicketConversation,
   type TicketInbox,
-  type TicketInboxInput,
 } from '@cmx/contracts';
-import { Button, Checkbox, ConfirmDialog, Dialog, FormGrid, IconButton, Inbox, Mail, notify, Pencil, Plus, RefreshCw, SectionCard, SelectField, Send, StatusChip, Tabs, TextArea, TextField, useFormat, type Tone } from '@cmx/core';
+import { Button, Checkbox, ConfirmDialog, IconButton, Inbox, Mail, notify, Pencil, Plus, RefreshCw, SectionCard, SelectField, Send, StatusChip, Tabs, useFormat, type Tone } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
-import { navigate } from '../../app/router';
-import { UserField } from '../shared/fields';
+import { href, navigate, useRoute } from '../../app/router';
+import { originParam } from '../shared/backTo';
 
 /**
  * Altversion „E-Mail-Eingänge“ (CMX Projects, 5.7): Support-Postfächer erzeugen Tickets, Kundenantworten landen
  * eindeutig zugeordnet als öffentliche Kommentare, Unklares in der Quarantäne (Eingangsprotokoll). Öffentliche
  * Antworten gehen nur auf ausdrücklichen Wunsch per E-Mail an freigegebene Empfänger – interne Kommentare nie.
  */
-const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
-
-const EMPTY: TicketInboxInput = {
-  label: '',
-  address: '',
-  enabled: true,
-  imapHost: '',
-  imapPort: 993,
-  imapTls: 'imaps',
-  imapFolder: 'INBOX',
-  smtpHost: '',
-  smtpPort: 587,
-  smtpTls: 'starttls',
-  username: '',
-  fromName: '',
-  senderPolicy: 'any',
-  allowedSenders: [],
-  responsibleUserId: null,
-  responsibleGroupIds: [],
-  autoAck: true,
-  expectedVersion: 0,
-};
 
 /* ------------------------------------------------------------------------------- Einstellungen → Tickets */
-export function TicketInboxesPanel() {
+/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 110). */
+export function TicketInboxesPanel({ onLeave }: { onLeave: () => void }) {
   const { api } = useApp();
   const fmt = useFormat();
   const [items, setItems] = useState<TicketInbox[] | null>(null);
-  const [edit, setEdit] = useState<TicketInbox | 'new' | null>(null);
+  const mod = useRoute().params.get('module') ?? 'start';
+  const open = (id: string) => (onLeave(), navigate(href(`ticket-inboxes/${id}`, mod, originParam())));
   const [busy, setBusy] = useState('');
   const load = useCallback(() => api.ticketMail.inboxes().then(setItems, (e) => notify.error('E-Mail-Eingänge nicht geladen', errorMessage(e))), [api]);
   useEffect(() => void load(), [load]);
@@ -77,7 +55,7 @@ export function TicketInboxesPanel() {
           <Inbox size={18} className="text-[var(--accent)]" aria-hidden /> E-Mail-Eingänge
         </h3>
         <span className="flex-1" />
-        <Button size="sm" variant="primary" onPress={() => setEdit('new')} data-testid="inbox-add">
+        <Button size="sm" variant="primary" onPress={() => open('new')} data-testid="inbox-add">
           <Plus size={16} aria-hidden /> E-Mail-Eingang
         </Button>
       </div>
@@ -107,167 +85,13 @@ export function TicketInboxesPanel() {
               <Button size="sm" onPress={() => void run(b.id, 'poll')} isPending={busy === `poll:${b.id}`} isDisabled={!b.enabled} data-testid="inbox-poll">
                 <RefreshCw size={14} aria-hidden /> Jetzt abrufen
               </Button>
-              <IconButton icon={Pencil} label={`${b.label} bearbeiten`} onPress={() => setEdit(b)} />
+              <IconButton icon={Pencil} label={`${b.label} bearbeiten`} onPress={() => open(b.id)} />
             </li>
           ))}
         </ul>
       )}
-      <InboxDialog
-        value={edit}
-        onClose={() => setEdit(null)}
-        onSaved={async () => {
-          setEdit(null);
-          await load();
-        }}
-      />
       <InboundLog />
     </section>
-  );
-}
-
-function InboxDialog({ value, onClose, onSaved }: { value: TicketInbox | 'new' | null; onClose: () => void; onSaved: () => Promise<void> }) {
-  const { api, lookups } = useApp();
-  const [d, setD] = useState<TicketInboxInput>(EMPTY);
-  const [senders, setSenders] = useState('');
-  const [password, setPassword] = useState('');
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const existing = value && value !== 'new' ? value : null;
-  useEffect(() => {
-    if (!value) return;
-    const base = existing ? { ...EMPTY, ...existing, expectedVersion: existing.version } : EMPTY;
-    setD(base);
-    setSenders(base.allowedSenders.join('\n'));
-    setPassword('');
-    setErr(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  const groups = useMemo(() => lookups.filter((l) => l.type === 'project.group').sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')), [lookups]);
-  const set = (p: Partial<TicketInboxInput>) => setD((x) => ({ ...x, ...p }));
-  const save = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const allowedSenders = senders
-        .split(/[\n,;]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      await api.ticketMail.saveInbox(existing?.id ?? null, { ...d, allowedSenders, password: password || undefined });
-      notify.success('E-Mail-Eingang gespeichert', d.enabled ? 'Der erste Abruf setzt den Startpunkt.' : 'Eingang ist deaktiviert.');
-      await onSaved();
-    } catch (e) {
-      setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={existing ? `E-Mail-Eingang ${existing.label}` : 'Neuer E-Mail-Eingang'}
-      size="lg"
-      testId="inbox-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          <Button variant="primary" onPress={() => void save()} isPending={busy} data-testid="inbox-save">
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <FormGrid cols={2}>
-          <TextField label="Bezeichnung" required value={d.label} onChange={(v) => set({ label: v })} error={fieldError(err, 'label')} data-testid="inbox-label" />
-          <TextField label="E-Mail-Adresse des Postfachs" required type="email" value={d.address} onChange={(v) => set({ address: v })} error={fieldError(err, 'address')} data-testid="inbox-address" placeholder="support@example.ch" />
-          <TextField label="Benutzername" required value={d.username} onChange={(v) => set({ username: v })} autoComplete="off" error={fieldError(err, 'username')} data-testid="inbox-user" />
-          <TextField
-            label="Passwort"
-            required={!existing}
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={setPassword}
-            error={fieldError(err, 'password')}
-            placeholder={existing?.passwordConfigured ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
-            data-testid="inbox-password"
-          />
-        </FormGrid>
-        <FormGrid cols={4}>
-          <TextField label="IMAP-Server" required value={d.imapHost} onChange={(v) => set({ imapHost: v })} error={fieldError(err, 'imapHost')} data-testid="inbox-imap-host" className="col-span-2" />
-          <TextField label="IMAP-Port" type="number" value={String(d.imapPort)} onChange={(v) => set({ imapPort: Number(v) })} error={fieldError(err, 'imapPort')} />
-          <SelectField
-            label="IMAP-Verschlüsselung"
-            required
-            value={d.imapTls}
-            onChange={(v) => v && set({ imapTls: v, imapPort: v === 'imaps' ? 993 : 143 })}
-            options={[
-              { value: 'imaps', label: 'IMAPS' },
-              { value: 'starttls', label: 'STARTTLS' },
-            ]}
-          />
-          <TextField label="SMTP-Server" required value={d.smtpHost} onChange={(v) => set({ smtpHost: v })} error={fieldError(err, 'smtpHost')} data-testid="inbox-smtp-host" className="col-span-2" />
-          <TextField label="SMTP-Port" type="number" value={String(d.smtpPort)} onChange={(v) => set({ smtpPort: Number(v) })} error={fieldError(err, 'smtpPort')} />
-          <SelectField
-            label="SMTP-Verschlüsselung"
-            required
-            value={d.smtpTls}
-            onChange={(v) => v && set({ smtpTls: v, smtpPort: v === 'smtps' ? 465 : 587 })}
-            options={[
-              { value: 'starttls', label: 'STARTTLS' },
-              { value: 'smtps', label: 'SMTPS' },
-            ]}
-          />
-          <TextField label="Ordner" value={d.imapFolder} onChange={(v) => set({ imapFolder: v })} error={fieldError(err, 'imapFolder')} className="col-span-2" />
-          <TextField label="Absendername der Antworten" value={d.fromName} onChange={(v) => set({ fromName: v })} className="col-span-2" />
-        </FormGrid>
-        <div className="space-y-3">
-          <h4 className="font-semibold text-sm">Neue Tickets</h4>
-          <FormGrid cols={2}>
-            <SelectField
-              label="Absender für neue Tickets"
-              required
-              value={d.senderPolicy}
-              onChange={(v) => v && set({ senderPolicy: v })}
-              options={[
-                { value: 'any', label: 'Alle Absender' },
-                { value: 'allowlist', label: 'Nur zugelassene Absender' },
-              ]}
-              data-testid="inbox-policy"
-            />
-            <UserField label="Zuständige Person" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} />
-          </FormGrid>
-          {d.senderPolicy === 'allowlist' ? (
-            <TextArea label="Zugelassene Absender (Adresse oder @domain, je Zeile)" rows={3} value={senders} onChange={setSenders} error={fieldError(err, 'allowedSenders')} data-testid="inbox-senders" />
-          ) : null}
-          {groups.length ? (
-            <div>
-              <div className="text-sm font-medium mb-1">Projektgruppen mit Freigabe „Bearbeiten“</div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {groups.map((g) => (
-                  <Checkbox
-                    key={g.id}
-                    label={g.label}
-                    checked={d.responsibleGroupIds.includes(g.id)}
-                    onChange={(on) => set({ responsibleGroupIds: on ? [...d.responsibleGroupIds, g.id] : d.responsibleGroupIds.filter((x) => x !== g.id) })}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
-          {fieldError(err, 'responsibleUserId') ? <p className="text-sm text-[var(--danger)]">{fieldError(err, 'responsibleUserId')}</p> : null}
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <Checkbox label="Eingangsbestätigung mit Ticketnummer senden" checked={d.autoAck} onChange={(v) => set({ autoAck: v })} />
-            <Checkbox label="Eingang aktiv" checked={d.enabled} onChange={(v) => set({ enabled: v })} data-testid="inbox-enabled" />
-          </div>
-        </div>
-        <p className="text-xs text-[var(--muted)]">
-          Nur verschlüsselte Verbindungen (IMAPS/STARTTLS, SMTPS/STARTTLS) mit Zertifikatsprüfung. Das Passwort wird verschlüsselt gespeichert und nie angezeigt. Die Zuständigkeit legt die Administration fest – nie die Absenderadresse.
-        </p>
-      </div>
-    </Dialog>
   );
 }
 

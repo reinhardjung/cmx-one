@@ -491,6 +491,9 @@ export interface PaymentTransaction extends RecordMeta {
   /** Original 1.17.39: Valutadatum und Verwendungszweck */
   valueDate: IsoDate | null;
   purpose: string;
+  /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
 }
 
 /** Zustand einer Transaktion (Listenspalte, Reiter) – gleiche Texte in UI, Mock und Backend. */
@@ -507,7 +510,7 @@ export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reve
   if (!list.length) return 'open';
   return allocationSummary({ amount: t.amount, allocations: list }).remaining === 0 ? 'assigned' : 'partial';
 };
-export type PaymentTransactionInput = OptionalKeys<Omit<PaymentTransaction, keyof RecordMeta>, 'valueDate' | 'purpose'>;
+export type PaymentTransactionInput = OptionalKeys<Omit<PaymentTransaction, keyof RecordMeta>, 'valueDate' | 'purpose' | 'contactId' | 'responsibleUserId'>;
 
 /** Altversion „Importvorschau“: Ergebnis der Prüfung vor dem Import (nichts wird gebucht). */
 export interface CamtPreviewEntry {
@@ -1048,8 +1051,11 @@ export interface Snippet extends RecordMeta {
   /** Zuordnung: Server- oder Instanz-ID; null = alle. */
   targetId: Id | null;
   content: string;
+  /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
 }
-export type SnippetInput = Omit<Snippet, keyof RecordMeta>;
+export type SnippetInput = OptionalKeys<Omit<Snippet, keyof RecordMeta>, 'contactId' | 'responsibleUserId'>;
 
 /** Ausschliesslich ÖFFENTLICHE SSH-Schlüssel. Private Schlüssel werden nie angenommen. */
 export interface SshPublicKey extends RecordMeta {

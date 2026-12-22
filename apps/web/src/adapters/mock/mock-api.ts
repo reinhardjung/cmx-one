@@ -1744,7 +1744,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'timeEntries',
     module: 'tasks',
     title: (x, st) => `${x.date.split('-').reverse().join('.')} ${teTarget(st, x)}`.trim(),
-    href: (x) => `#/time?module=projects&entry=${x.id}`,
+    href: (x) => `#/time/${x.id}?module=projects`,
     searchKeys: ['description', 'target'],
     text: (x, k, st) =>
       k === 'target'
@@ -1887,6 +1887,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     text: (s, k, st) =>
       k === 'scope' ? norm(SNIPPET_SCOPE_TEXT[s.scope]) : k === 'target' ? norm(s.targetId ? st.collections.servers.find((x) => x.id === s.targetId)?.name ?? st.collections.instances.find((x) => x.id === s.targetId)?.name : 'Alle Server') : norm((s as unknown as AnyRecord)[k]),
     validate: (s) => (s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }]),
+    prepare: (s) => ({ contactId: s.contactId ?? null, responsibleUserId: s.responsibleUserId ?? null }),
   });
   const sshKeysBase = resource<SshPublicKey, SshPublicKeyInput>({
     entity: 'sshkey',
@@ -1935,7 +1936,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'transactions',
     module: 'payments',
     title: (t) => `${t.bookingDate} ${t.counterparty}`,
-    href: () => `#/payments?module=business&tab=transactions`,
+    href: (t) => `#/payments/${t.id}?module=business`,
     searchKeys: ['counterparty', 'reference', 'purpose'],
     text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : k === 'remaining' ? norm(allocationSummary(t).remaining) : norm((t as unknown as AnyRecord)[k])),
     validate: (t, existing, st) => {
@@ -1951,7 +1952,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (t, existing) => {
       touchedReceipts = (existing?.allocations ?? []).map((a) => a.receiptId);
       normalizeAllocations(t);
-      return { allocations: t.allocations, receiptId: t.receiptId, valueDate: t.valueDate ?? null, purpose: t.purpose ?? '' };
+      return { allocations: t.allocations, receiptId: t.receiptId, valueDate: t.valueDate ?? null, purpose: t.purpose ?? '', contactId: t.contactId ?? null, responsibleUserId: t.responsibleUserId ?? null };
     },
     decorate: (t) => ({ ...t, valueDate: t.valueDate ?? null, purpose: t.purpose ?? '' }),
     after: (rec, st) => {
@@ -2300,7 +2301,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
               bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
-              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null, valueDate: e.valueDate, purpose: e.purpose,
+              receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null, valueDate: e.valueDate, purpose: e.purpose, contactId: null, responsibleUserId: null,
             });
             imp.transactionCount++;
             if (hit) {
