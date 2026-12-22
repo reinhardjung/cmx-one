@@ -331,14 +331,14 @@ function Transactions() {
     { key: 'counterparty', label: 'Zahlungspflichtiger / Empfänger', width: 230, render: (t) => t.counterparty },
     { key: 'purpose', label: 'Verwendungszweck', width: 260, render: (t) => <span className="line-clamp-1">{t.purpose}</span> },
     { key: 'reference', label: 'Referenznummer', width: 200, render: (t) => t.reference },
-    { key: 'amount', label: 'Betrag', width: 150, render: (t) => <span className="tabular-nums">{new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.amount)}</span> },
+    { key: 'amount', label: 'Betrag', width: 150, amount: true, render: (t) => <span className="tabular-nums">{new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.amount)}</span> },
     { key: 'currency', label: 'Währung', width: 100, render: (t) => t.currency },
     { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, filter: 'none', sortable: false, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
     { key: 'state', label: 'Zuordnungsstatus', width: 200, filter: 'select', filterOptions: (Object.keys(TRANSACTION_STATE_TEXT) as (keyof typeof TRANSACTION_STATE_TEXT)[]).map((x) => ({ value: TRANSACTION_STATE_TEXT[x], label: TRANSACTION_STATE_TEXT[x] })), render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
     // Regel 115: nur mit Recht „budget“; zugeordneter Posten oder Vorschlag
     ...(bank.allowed ? [{ key: 'budget', label: 'Budget', width: 260, filter: 'none', sortable: false, render: (t) => { const b = budgetText(bank, t.id); return b ? b.suggested ? <StatusChip tone="warning">Vorschlag: {b.text}</StatusChip> : b.text : ''; } } satisfies ColumnDef<PaymentTransaction>] : []),
     // Altversion: offener Restbetrag einer Zahlung, die nur teilweise zugeordnet ist
-    { key: 'remaining', label: 'Rest', width: 120, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
+    { key: 'remaining', label: 'Rest', width: 120, amount: true, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
     { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'none', sortable: false, render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },
   ];
   return (

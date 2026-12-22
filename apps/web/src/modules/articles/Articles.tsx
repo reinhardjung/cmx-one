@@ -62,8 +62,8 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     .map((n) => ({ value: n, label: n }));
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
-  const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(n, 2));
-  // Original CMX One (ArticleWorkspace): Titel, Varianten-SKU, Art, Währung, Marke, Kategorien, Status; weitere über die Spaltenauswahl
+  const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(Math.round(n * 100) / 100, 2));
+  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, Einkaufspreis, Verkaufspreis; weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
   const setStatus = async (a: Article, status: VariantStatus) => {
     try {
@@ -81,7 +81,6 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
     { key: 'kind', label: 'Art', width: 130, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
-    { key: 'currency', label: 'Währung', width: 100, render: (a) => a.currency },
     { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
     { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
     {
@@ -109,10 +108,11 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
         );
       },
     },
-    { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, defaultVisible: false, render: (a) => money(defaultVariant(a)?.salesPrice) },
-    { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
-    { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
+    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
+    { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
+    { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
+    { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
     { key: 'margin', label: 'Marge', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
     { key: 'unit', label: 'Einheit', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => lookupLabel(defaultVariant(a)?.unitId) },
     { key: 'supplier', label: 'Lieferant', width: 200, defaultVisible: false, render: (a) => supplierNames(a) },
@@ -126,6 +126,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       perm="articles"
       entity="article"
       backup="articles"
+      stockColumnHidden
       service={api.articles}
       columns={columns}
       rowLabel={(a) => a.title}

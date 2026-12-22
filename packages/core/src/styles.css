@@ -360,6 +360,14 @@
   .cmx-table tbody tr[data-selected='true'] td {
     background: color-mix(in oklab, var(--accent) 7%, var(--surface));
   }
+  /* Beträge (Regel 119): rechtsbündig, Dezimalzeichen untereinander */
+  .cmx-table .cmx-amount {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .cmx-table td.cmx-amount {
+    white-space: nowrap;
+  }
   .cmx-table td.cmx-primary-cell {
     color: var(--foreground);
     font-weight: 600;

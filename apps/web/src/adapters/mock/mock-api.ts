@@ -340,6 +340,7 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
+import { MOCK_AI_MODEL, mockEmployee } from './employee';
 import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
@@ -4858,7 +4859,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const list = (db.state.assistantChats ??= []);
         let c = chatId ? mockChat(chatId) : null;
         if (!c) {
-          c = { id: uuid(), title: t.replace(/\s+/g, ' ').slice(0, 80), state: 'idle', updatedAt: now(), model: 'qwen2.5:1.5b', error: '', messages: [], userId: user().id };
+          c = { id: uuid(), title: t.replace(/\s+/g, ' ').slice(0, 80), state: 'idle', updatedAt: now(), model: MOCK_AI_MODEL, error: '', messages: [], userId: user().id };
           list.push(c);
         }
         for (const m of c.messages) if (m.actionState === 'pending') Object.assign(m, { actionState: 'rejected', content: 'Übergangen (neue Nachricht).', decidedBy: user().displayName, decidedAt: now() });
@@ -4904,10 +4905,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockChatOut(c);
       },
     },
+    employee: mockEmployee({ db, gate, user, audit, api: () => api, sources: async (id) => (await mockAiSources('ticket', id)).sources }),
     ai: {
       async config() {
         await gate(null, 'read');
-        return { configured: true, model: 'qwen2.5:1.5b', simulated: true };
+        return { configured: true, model: MOCK_AI_MODEL, simulated: true };
       },
       async start(task, targetId) {
         await gate(`${AI_TASK_MODULE[task]}.read`, 'read');
@@ -4916,7 +4918,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const { sources, similar } = await mockAiSources(task, targetId);
         const { facts, skipped } = aiFitFacts(sources);
         if (!facts.length) throw new ApiError('validation', skipped ? 'Die Quellen enthalten Zugangsdaten und werden der KI nicht vorgelegt.' : 'Keine geeigneten Quellen für die KI vorhanden.');
-        const a: AiAnalysis & { userId: Id } = { id: uuid(), task, targetId, state: 'running', model: 'qwen2.5:1.5b', facts, interpretation: null, similar, skipped, error: '', elapsedMs: null, createdAt: now(), finishedAt: null, userId: user().id };
+        const a: AiAnalysis & { userId: Id } = { id: uuid(), task, targetId, state: 'running', model: MOCK_AI_MODEL, facts, interpretation: null, similar, skipped, error: '', elapsedMs: null, createdAt: now(), finishedAt: null, userId: user().id };
         list.push(a);
         audit(task, targetId, 'access', `KI-Auswertung mit ${facts.length} Quelle(n) (simuliert)`);
         db.persist();

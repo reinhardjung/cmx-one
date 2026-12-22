@@ -83,6 +83,9 @@ const SETTINGS: [table: string, keepIf: string][] = [
   ['lookup_value', 'NOT EXISTS (SELECT 1 FROM lookup_value z WHERE z.type = k.type)'],
   ['ticket_sla_time', 'NOT EXISTS (SELECT 1 FROM ticket_sla_time)'],
   ['sla_calendar', 'true'],
+  // KI-Mitarbeiter: Gruppen vor den Einstellungen, denn sie gelten nur zusammen (beides aus der ZIP-Datei oder beides von hier)
+  ['ai_employee_group', 'NOT EXISTS (SELECT 1 FROM ai_employee)'],
+  ['ai_employee', 'true'],
   ['shop_settings', 'true'],
   ['receipt_print_type', 'true'],
   // Firmenadressbuch: Vorgabe jedes neuen Kontakts (contact.address_book_id)

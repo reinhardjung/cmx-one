@@ -12,6 +12,12 @@ describe('Menü-Reihenfolge', () => {
     }
   });
 
+  it('KI: Dashboard und Assistent (Regel 117)', () => {
+    expect(labels('assistant')).toEqual(['Dashboard', 'Assistent']);
+    expect(moduleOfRoute('ki', 'assistant').key).toBe('assistant');
+    expect(moduleOfRoute('assistant', 'assistant').key).toBe('assistant');
+  });
+
   it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme)', () => {
     for (const m of MODULES) {
       const items = m.items.filter((i) => i.key !== 'mon-alarms');

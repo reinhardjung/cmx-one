@@ -41,7 +41,7 @@ import {
   type LucideIcon,
 } from '@cmx/core';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { tileNumber, tileScale, tileShort, tileText, tileTrend } from './tile-format';
+import { isAmountColumn, tileColumn, tileNumber, tileScale, tileShort, tileText, tileTrend } from './tile-format';
 import './tiles.css';
 
 export const TILE_ICONS: Record<string, LucideIcon> = {
@@ -406,6 +406,7 @@ function Donut({ view, w, h, k }: Space) {
   const gap = parts.length > 1 ? Math.min(0.08, (5 * k) / r) : 0;
   const point = (a: number) => `${(c + r * Math.cos(a)).toFixed(1)},${(c + r * Math.sin(a)).toFixed(1)}`;
   const middle = tileShort(sum, view.data);
+  const texts = tileColumn(parts.map((p) => p.value), view.data);
   return (
     <div style={{ display: 'flex', flexDirection: tall ? 'column' : 'row', alignItems: 'center', gap: (tall ? 16 : 24) * k, height: '100%' }}>
       <svg className="chart" width={D} height={D} style={{ flex: 'none' }} role="img" aria-label={view.title}>
@@ -434,7 +435,7 @@ function Donut({ view, w, h, k }: Space) {
               {p.label}
             </span>
             <span className="val" style={{ color: 'var(--t-text)' }}>
-              {view.data.unit === 'money' ? tileNumber(p.value, 'money').text : tileText(p.value, view.data)}
+              {view.data.unit === 'money' ? texts[i]!.split('\u00a0')[0] : texts[i]}
             </span>
           </div>
         ))}
@@ -446,6 +447,7 @@ function Bars({ view, h, k }: Space) {
   const rank = view.type === 'rank';
   const parts = useful(view.data.parts).slice(0, Math.max(1, Math.floor(h / ((rank ? 56 : 58) * k))));
   const max = view.data.unit === 'percent' ? 100 : Math.max(1e-9, ...parts.map((p) => p.value));
+  const texts = tileColumn(parts.map((p) => p.value), view.data);
   return (
     <div className="tile-rows plain">
       {parts.map((p, i) => {
@@ -457,7 +459,7 @@ function Bars({ view, h, k }: Space) {
             <div className="grow">
               <div className="line">
                 <span className="name">{p.label}</span>
-                <span className="val">{tileText(p.value, view.data)}</span>
+                <span className="val">{texts[i]}</span>
               </div>
               <div className="tile-bar" style={{ height: (rank ? 6 : 12) * k, marginTop: 6 * k }}>
                 <i style={{ width: `${Math.max(p.value > 0 ? 2 : 0, Math.min(100, (p.value / max) * 100))}%`, background: tone }} />
@@ -494,6 +496,8 @@ function TableRows({ view, w, h, k }: Space) {
   const shown = rows.slice(0, Math.max(1, Math.floor((h - 46 * k) / (47 * k))));
   // mehrere Beträge nebeneinander: ohne Währung und Rappen, damit sie ganz zu lesen sind
   const plain = (c: string) => (n * 165 * k > w || w < 420 * k ? c.replace(/^([A-Z]{3}) (?=[-−\d])/, '').replace(/\.\d\d$/, '') : c);
+  // Beträge (Regel 119): ganze Spalte samt Kopf rechtsbündig
+  const amount = columns.map((_, c) => isAmountColumn(rows.map((r) => r.cells[c] ?? '')));
   const marks = rows.some((r) => r.health && r.health !== 'ok');
   // breitere erste Textspalte, Rest nach Inhalt
   const len = cols.map((c) => Math.min(26, Math.max(columns[c]!.length, ...shown.map((r) => plain(r.cells[c] ?? '').length)) + (c === cols[0] && marks ? 3 : 0) + 2));
@@ -508,7 +512,9 @@ function TableRows({ view, w, h, k }: Space) {
       <thead>
         <tr>
           {cols.map((c) => (
-            <th key={c}>{columns[c]}</th>
+            <th key={c} className={amount[c] ? 'amount' : undefined}>
+              {columns[c]}
+            </th>
           ))}
         </tr>
       </thead>
@@ -516,7 +522,7 @@ function TableRows({ view, w, h, k }: Space) {
         {shown.map((r, i) => (
           <tr key={i}>
             {cols.map((c, j) => (
-              <td key={c}>
+              <td key={c} className={amount[c] ? 'amount' : undefined}>
                 {!j && marks ? r.health ? <Mark health={r.health} /> : <span className="tile-mark" style={{ display: 'inline-block' }} /> : null}
                 {plain(r.cells[c] ?? '')}
               </td>

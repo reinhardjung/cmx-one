@@ -39,6 +39,7 @@ export const GENERAL_EXTRA_TILES: [string, string][] = [
 ];
 export const START_TAB_TILES: Record<StartTab, [string, string][]> = {
   general: [
+    ['panel-day', 'Tagesüberblick'],
     ['metric-servers', 'Server'],
     ['metric-instances', 'Instanzen'],
     ['metric-projects', 'Projekte'],
@@ -176,6 +177,18 @@ export const LIST_TILES: Record<string, [string, string][]> = {
     ['open', 'Offene Tickets'],
     ['recent', 'Zuletzt aktualisiert'],
   ],
+  ki: [
+    ['open', 'Offene Freigaben'],
+    ['today', 'Heute vorbereitet'],
+    ['used', 'Übernommen'],
+    ['queue', 'Warteschlange'],
+    ['prepared', 'Vorbereitet'],
+    ['result', 'Was daraus wurde'],
+    ['days', 'Vorschläge je Tag'],
+    ['chats', 'Letzte Gespräche'],
+    ['ai', 'KI auf deinem Server'],
+  ],
+  assistant: [],
   keys: [['count', 'Bestand']],
   vault: [['state', 'Tresorstatus'], ...COUNT_RECENT],
   time: [],

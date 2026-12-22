@@ -12,6 +12,7 @@ import { registerCalendarSyncRoutes } from './routes/calendar-sync';
 import { registerAuthRoutes } from './routes/auth';
 import { registerMeetingRoutes } from './routes/meetings';
 import { registerAiRoutes } from './routes/ai';
+import { registerEmployeeRoutes } from './routes/employee';
 import { registerAssistantRoutes } from './ai/assistant';
 import { registerBudgetBookingRoutes } from './routes/budget-bookings';
 import { registerCamtRoutes } from './routes/camt';
@@ -102,6 +103,7 @@ export function createApp(deps: AppDeps) {
   registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);
   registerAiRoutes(router, deps);
+  registerEmployeeRoutes(router, deps);
   // KI-Assistent: Qwen als Hauptclient (ruft intern dieselben Routen auf wie die Oberfläche)
   registerAssistantRoutes(router, { ...deps, log });
   registerVaultRoutes(router, deps);

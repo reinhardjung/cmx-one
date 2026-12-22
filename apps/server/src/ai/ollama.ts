@@ -12,7 +12,7 @@ const MAX_RESPONSE = 256 * 1024;
 
 export class AiError extends Error {}
 
-async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: unknown, deadline: number, maxRequest = MAX_REQUEST): Promise<Record<string, unknown>> {
+async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: unknown, deadline: number, maxRequest = MAX_REQUEST, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
   const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -22,7 +22,7 @@ async function call(cfg: AiServerConfig, path: '/api/tags' | '/api/chat', body: 
   if (cfg.token && cfg.url.startsWith('https://')) headers.authorization = `Bearer ${cfg.token}`;
   let res: Response;
   try {
-    res = await fetch(`${cfg.url}${path}`, { method: payload ? 'POST' : 'GET', headers, body: payload, redirect: 'manual', signal: AbortSignal.timeout(remaining) });
+    res = await fetch(`${cfg.url}${path}`, { method: payload ? 'POST' : 'GET', headers, body: payload, redirect: 'manual', signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining) });
   } catch (e) {
     if ((e as Error).name === 'TimeoutError') throw new AiError('Die lokale KI hat nicht rechtzeitig geantwortet.');
     throw new AiError('Der lokale KI-Dienst ist nicht erreichbar.');
@@ -74,6 +74,16 @@ export async function ollamaCheck(cfg: AiServerConfig, deadline: number): Promis
 /** Eine Chat-Anfrage ohne Streaming, mit festem Antwortschema; liefert den Antworttext. */
 export async function ollamaChat(cfg: AiServerConfig, messages: { role: string; content: string }[], deadline: number): Promise<string> {
   const r = await call(cfg, '/api/chat', { model: cfg.model, messages, stream: false, format: AI_ANSWER_SCHEMA, options: { temperature: 0, num_ctx: 8192 }, keep_alive: '10m' }, deadline);
+  const msg = r.message as { content?: unknown } | undefined;
+  if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
+  return msg.content;
+}
+
+/** KI-Mitarbeiter (Regel 117): Chat mit eigenem festem Antwortschema, ohne Werkzeuge; `signal` bricht ab, wenn ein Mensch die KI braucht. */
+export async function ollamaForm(cfg: AiServerConfig, messages: { role: string; content: string }[], format: Record<string, unknown>, deadline: number, signal?: AbortSignal): Promise<string> {
+  // Qwen 3 schreibt sonst zuerst lange Überlegungen
+  const think = /^qwen3(\.\d+)?:/.test(cfg.model) ? { think: false } : {};
+  const r = await call(cfg, '/api/chat', { model: cfg.model, messages, stream: false, format, ...think, options: { temperature: 0, num_ctx: 8192 }, keep_alive: '10m' }, deadline, MAX_REQUEST, signal);
   const msg = r.message as { content?: unknown } | undefined;
   if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
   return msg.content;

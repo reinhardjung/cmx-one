@@ -9,6 +9,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { startMeetingWith } from '../misc/Meetings';
 import { ReleasedTiles } from '../../app/released-tiles';
+import { DayTile } from '../employee/DayTile';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashGrid, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
@@ -260,16 +261,19 @@ export function Dashboard() {
             mod={mod}
             tabs={START_TABS.map((t) => t.key)}
             general={(d) => (
-              <General
-                d={d}
-                extras={
-                  <>
-                    {released}
-                    <ExtraPanels keys={extras} />
-                    <PortalCards scope="start:general" />
-                  </>
-                }
-              />
+              <>
+                <DayTile />
+                <General
+                  d={d}
+                  extras={
+                    <>
+                      {released}
+                      <ExtraPanels keys={extras} />
+                      <PortalCards scope="start:general" />
+                    </>
+                  }
+                />
+              </>
             )}
           />
         ) : mod.key === 'server' ? (

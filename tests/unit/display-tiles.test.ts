@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canPlace, displayTemplateIssues, displayTileIssues, EMPTY_TILE, fitTile, freePlace, movePlace, publicBlock, READY_TEMPLATES, rearrange, TILE_SOURCES, tileTypesFor, type TemplatePlace } from '../../packages/contracts/src';
-import { tileScale, tileTrend } from '../../apps/web/src/modules/displays/tile-format';
+import { isAmountColumn, tileColumn, tileScale, tileTrend } from '../../apps/web/src/modules/displays/tile-format';
 
 /** Kacheln und Vorlagen (Regel 113) */
 const id = (i: number) => `00000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;
@@ -65,5 +65,20 @@ describe('Zahlen der Kachel', () => {
     const d = { value: 5, compare: 3, compareText: 'als letzte Woche', unit: 'count' as const, currency: '' };
     expect(tileTrend(d, 'less')).toMatchObject({ good: false });
     expect(tileTrend(d, 'more')).toMatchObject({ good: true });
+  });
+});
+
+describe('Beträge untereinander (Regel 119)', () => {
+  it('alle Beträge einer Kachel haben gleich viele Nachkommastellen, andere Werte bleiben', () => {
+    const digits = (xs: number[]) => tileColumn(xs, { unit: 'money', currency: 'CHF' }).map((x) => /^[^.]*(?:\.(\d+))?\u00a0CHF$/.exec(x)?.[1]?.length ?? 0);
+    expect(digits([48.5, 20, 7.25])).toEqual([2, 2, 2]);
+    expect(digits([1200, 48.5, 20])).toEqual([0, 0, 0]);
+    expect(tileColumn([12, 3], { unit: 'percent', currency: '' })).toEqual(['12\u00a0%', '3\u00a0%']);
+  });
+  it('erkennt Spalten mit Beträgen', () => {
+    expect(isAmountColumn(['CHF 1’200.00', '–', 'CHF -50.00'])).toBe(true);
+    expect(isAmountColumn(['–', ''])).toBe(false);
+    expect(isAmountColumn(['12.12.2026', 'CHF 5.00'])).toBe(false);
+    expect(isAmountColumn(['RAM 12 GB', '4'])).toBe(false);
   });
 });
