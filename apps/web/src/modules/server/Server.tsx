@@ -44,6 +44,7 @@ import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstance
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { AiCard } from '../shared/AiCard';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
@@ -261,7 +262,7 @@ export function ServerEditor({ id }: { id: string }) {
           {/* Notizen wie bei Kontakten (17.12.2026); Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab */}
           <NotesCard notes={d.noteEntries ?? []} onChange={(noteEntries) => set({ noteEntries })} pending={ed.pending} setPending={ed.setPending} disabled={ro} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
@@ -283,7 +284,7 @@ export function ServerEditor({ id }: { id: string }) {
           {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );
@@ -529,7 +530,7 @@ export function InstanceEditor({ id }: { id: string }) {
               {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
               {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
             </div>
-            <div className="space-y-4">
+            <EditorAside>
               <SectionCard title="Zuständig" icon={Users}>
                 <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
               </SectionCard>
@@ -541,7 +542,7 @@ export function InstanceEditor({ id }: { id: string }) {
               {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
               {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
               {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
-            </div>
+            </EditorAside>
           </div>
         );
         return isSite ? (

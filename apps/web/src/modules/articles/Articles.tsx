@@ -41,6 +41,7 @@ import { DashboardMenu } from '../shared/DashboardMenu';
 import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
   { value: 'available', label: 'Lieferbar', tone: 'success' },
@@ -388,7 +389,7 @@ export function ArticleEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={fe('responsibleUserId')} disabled={ro} />
@@ -478,7 +479,7 @@ export function ArticleEditor({ id }: { id: string }) {
           ) : null}
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

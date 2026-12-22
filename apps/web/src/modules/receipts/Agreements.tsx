@@ -60,6 +60,7 @@ import { ContactField, DateWithToday, UserField, useContactOptions } from '../sh
 import { EditorActions } from '../shared/EditorActions';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
+import { EditorAside } from '../shared/EditorAside';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { AgreementPositions } from './AgreementPositions';
 
@@ -288,7 +289,7 @@ export function AgreementEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
 
-        <div className="space-y-4 min-w-0">
+        <EditorAside className="min-w-0">
           <SectionCard title="Status" icon={ScrollText} actions={<StateChip a={d} />}>
             <div className="space-y-3">
               <DateWithToday label="Nächste Rechnung" value={d.nextInvoiceDate} onChange={(v) => ed.update({ nextInvoiceDate: v })} error={ed.fieldErrors.nextInvoiceDate} disabled={ro} />
@@ -303,7 +304,7 @@ export function AgreementEditor({ id }: { id: string }) {
           <SectionCard title="Notiz" icon={ScrollText}>
             <TextArea aria-label="Notiz" rows={4} value={d.note} onChange={(v) => ed.update({ note: v })} disabled={ro} />
           </SectionCard>
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

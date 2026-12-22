@@ -49,6 +49,7 @@ import { ArticleField, ContactField, TimeWithNow, useArticles, useContactOptions
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 
 /**
  * 1.13 / G30 Videokonferenzen mit MiroTalk SFU: planen, mit mehreren Kontakten durchführen, Gäste per Link oder
@@ -556,7 +557,7 @@ export function MeetingEditor({ id }: { id: string }) {
             <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Meeting“ bei allen beteiligten Kontakten übernommen.</p>
           </SectionCard>
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro} locked={ended ? rec?.contactIds ?? [] : []} />
           {/* Abrechnung (14.12.2026): Artikel festlegen, dann per Klick als Rechnung abrechnen; Meetings mit Artikel erscheinen im Shop */}
           <SectionCard title="Abrechnung" icon={Receipt}>
@@ -591,7 +592,7 @@ export function MeetingEditor({ id }: { id: string }) {
               </ul>
             </SectionCard>
           ) : null}
-        </div>
+        </EditorAside>
       </div>
       {rec ? <InviteDialog meeting={rec} open={inviteOpen} onClose={() => setInviteOpen(false)} onSent={apply} /> : null}
     </div>

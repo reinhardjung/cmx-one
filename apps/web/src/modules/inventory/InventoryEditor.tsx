@@ -35,6 +35,7 @@ import { ContactField, LookupField, useContactOptions, UserField } from '../shar
 import { RecordFiles } from '../shared/RecordFiles';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
 
@@ -259,20 +260,23 @@ export function InventoryEditor({ id }: { id: string }) {
           </SectionCard>
         {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} /> : null}
       </div>
-      <div className="space-y-4 min-w-0">
-          <SectionCard title="Zuordnung" icon={MapPin}>
-            <div className="space-y-3">
-              {lf('Standort', 'inventory.location', 'locationId')}
-              <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-              <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
-              <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
-              {ed.record?.deviceId ? <ItemSetLink deviceId={ed.record.deviceId} /> : null}
-            </div>
-          </SectionCard>
+      <EditorAside className="min-w-0">
+          {/* Kunde und Verantwortlicher in einer Karte: Platz des Kontakts (Regel 104) */}
+          <AsideCard slot="contact">
+            <SectionCard title="Zuordnung" icon={MapPin}>
+              <div className="space-y-3">
+                {lf('Standort', 'inventory.location', 'locationId')}
+                <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
+                <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
+                <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+                {ed.record?.deviceId ? <ItemSetLink deviceId={ed.record.deviceId} /> : null}
+              </div>
+            </SectionCard>
+          </AsideCard>
           {/* G21: Kaufbeleg, Fotos, Handbücher */}
           {ed.record ? <ItemLabelCard item={ed.record} /> : null}
           <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
-      </div>
+      </EditorAside>
       </div>
     </div>
   );
