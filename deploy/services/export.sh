@@ -19,6 +19,15 @@ vol_tar() {  # vol_tar <volume> <datei> [ausschluss …]
   docker volume inspect "$v" >/dev/null 2>&1 || { echo "  – Volume $v fehlt"; return 0; }
   docker run --rm -v "$v:/v:ro" -v "$PWD/$TMP:/o" alpine:3.20 tar -C /v "${ex[@]}" -czf "/o/$f" . </dev/null
 }
+live_tar() {  # live_tar <volume> <datei>: Volume eines laufenden Dienstes; ändert sich eine Datei während tar läuft,
+  # bricht tar ab → bis zu dreimal versuchen (Sicherung vor Update 1.0.44 auf blumio, 22.12.2026: wazuh5_queue)
+  local i
+  for i in 1 2 3; do
+    vol_tar "$@" && return 0
+    echo "  – $1: Daten änderten sich beim Sichern, Versuch $i von 3" >&2; sleep 5
+  done
+  return 1
+}
 paused() {  # paused <container> <befehl …>: Dienst kurz anhalten (konsistente Dateien), immer wieder starten
   local c="$1"; shift
   if running "$c"; then docker stop -t 20 "$P-$c-1" >/dev/null; fi
@@ -50,7 +59,14 @@ export_all() {
     # Wazuh 5: Konfiguration und Schlüsselspeicher (etc), API-Benutzer (api) und Agenten-Register (queue: global.db
     # gehört zu client.keys in etc – beide zusammen, sonst passen Agenten und Register nicht mehr zusammen)
     # (wie bisher bei laufendem Manager: ein Anhalten dauert bei Wazuh 5 bis zu einer Minute)
-    vol_tar wazuh5_etc wazuh5-etc.tgz; vol_tar wazuh5_api_configuration wazuh5-api.tgz; vol_tar wazuh5_queue wazuh5-queue.tgz; n=$((n+1))
+    # Klappt es nicht, gilt für Wazuh der letzte Export; die übrigen Dienste werden trotzdem frisch gesichert
+    if live_tar wazuh5_etc wazuh5-etc.tgz && live_tar wazuh5_api_configuration wazuh5-api.tgz && live_tar wazuh5_queue wazuh5-queue.tgz; then
+      n=$((n+1))
+    else
+      echo "WARNUNG: Wazuh nicht frisch exportiert – es gilt der letzte Export" >&2
+      rm -f "$TMP"/wazuh5-*.tgz
+      for f in wazuh5-etc.tgz wazuh5-api.tgz wazuh5-queue.tgz; do [[ -f "$OUT/$f" ]] && cp -a "$OUT/$f" "$TMP/$f"; done
+    fi
   fi
   if [[ "${CMX_TERMIX:-0}" == "1" ]]; then paused termix vol_tar termix_data termix.tgz; n=$((n+1)); fi
   # Zugänge und Zertifikate nur verschlüsselt für den Betreiber

@@ -894,7 +894,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     # Instanzschlüssel nur verschlüsselt für den Betreiber (age), nie im Klartext in der Sicherung
     [[ -s secrets/instance_key.age ]] && cp secrets/instance_key.age "$tmp/instance_key.age"
     # Zusatzdienste (deploy/services): frischer Export, sonst der letzte vorhandene
-    if [[ -x services/export.sh && -n "${CMX_SERVICES:-}" ]]; then services/export.sh >/dev/null 2>&1 || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert" >&2; fi
+    if [[ -x services/export.sh && -n "${CMX_SERVICES:-}" ]]; then ( umask 077; mkdir -p backups; services/export.sh > backups/services-export.log 2>&1 ) || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert (Grund: deploy/backups/services-export.log)" >&2; fi
     [[ -d backups/services ]] && cp -a backups/services "$tmp/services"
     tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
     chmod 600 "$dir/cmx-$ts.tar.gz"
