@@ -3,6 +3,8 @@ import { meetingHooks } from '../../apps/server/src/routes/meetings';
 import type { MailMessage, SmtpConfig } from '../../apps/server/src/mail/smtp';
 import { meetingJoinUrl, meetOrigin } from '@cmx/contracts';
 import { sid } from '@cmx/fixtures';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loginAs, setupOidc } from './oidc-helpers';
 
@@ -24,6 +26,49 @@ describe('Videokonferenzen (MiroTalk)', () => {
     const host = new URL(meetingJoinUrl('https://meet.example.ch', room, { name: 'Ada\nLovelace' }));
     expect(Object.fromEntries(host.searchParams)).toMatchObject({ room, roomPassword: '0', name: 'Ada Lovelace', audio: '1', video: '1', screen: '0', notify: '0', duration: 'unlimited' });
     expect(meetingJoinUrl('https://meet.example.ch', '../admin')).toBe('');
+  });
+
+  it('Meetings eröffnet nur CMX (Regel 98): Beitritt des Besitzers mit Token von MiroTalk, Gästelink ohne', async () => {
+    const seen: { url?: string; auth?: string; body: Record<string, unknown> }[] = [];
+    let status = 200;
+    const miro = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (d) => (raw += d));
+      req.on('end', () => {
+        seen.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(raw) as Record<string, unknown> });
+        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(status === 200 ? { token: 'kopf.inhalt.signatur' } : { error: 'Unauthorized!' }));
+      });
+    });
+    await new Promise<void>((r) => miro.listen(0, '127.0.0.1', r));
+    try {
+      const { srv, idp } = await setupOidc();
+      srv.config.meetUrl = 'https://meet.example.invalid';
+      srv.config.meetHost = { url: `http://127.0.0.1:${(miro.address() as AddressInfo).port}`, apiKey: 'schluessel', user: 'cmx-gastgeber', password: 'geheim' };
+      const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada Muster');
+      const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
+      const m = await ada.api.meetings.save(null, { title: 'Besprechung', plannedAt: null, contactIds: [], note: '' });
+      const q = new URL((await ada.api.meetings.joinUrl(m.id)).url).searchParams;
+      expect(q.get('token')).toBe('kopf.inhalt.signatur');
+      expect(q.get('room')).toBe(m.room);
+      expect(seen).toEqual([{ url: '/api/v1/token', auth: 'schluessel', body: { username: 'cmx-gastgeber', password: 'geheim', presenter: true, expire: '12h' } }]);
+      // Gästelink und fremde Meetings: nie ein Token
+      expect(m.inviteUrl).toBe(`https://meet.example.invalid/join?room=${m.room}`);
+      await expect(ben.api.meetings.joinUrl(m.id)).rejects.toMatchObject({ code: 'not_found' });
+      expect(seen).toHaveLength(1);
+      // MiroTalk lehnt ab oder ist weg: klare Meldung statt Beitritt ohne Rechte
+      status = 403;
+      await expect(ada.api.meetings.joinUrl(m.id)).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('MiroTalk') });
+    } finally {
+      miro.close();
+    }
+  });
+
+  it('Gastgeber-Zugang nur vollständig', () => {
+    const base = { CMX_DATABASE_URL: 'postgres://x', NODE_ENV: 'test' };
+    const host = { CMX_MEET_API_URL: 'http://mirotalk:3010', CMX_MEET_API_KEY: 'k', CMX_MEET_HOST_USER: 'u', CMX_MEET_HOST_PASSWORD: 'p' };
+    expect(loadConfig({ ...base, ...host }).meetHost).toEqual({ url: 'http://mirotalk:3010', apiKey: 'k', user: 'u', password: 'p' });
+    expect(loadConfig(base).meetHost).toBeNull();
+    expect(() => loadConfig({ ...base, ...host, CMX_MEET_API_KEY: '' })).toThrow(ConfigError);
   });
 
   it('Einladung über den persönlichen Versand, Beitritt mit Namen, fremde Konferenzen unsichtbar', async () => {

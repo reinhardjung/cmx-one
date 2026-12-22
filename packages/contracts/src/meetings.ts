@@ -91,9 +91,9 @@ export const MEETING_ROOM_RE = /^cmx-[a-f0-9]{32}$/;
 
 /**
  * Direkter Beitritt (MiroTalk SFU /join): Gäste erhalten nur den Raum und wählen ihren Namen selbst;
- * CMX-Benutzer treten mit Namen, Kamera und Mikrofon bei.
+ * CMX-Benutzer treten mit Namen, Kamera und Mikrofon bei – mit Token als Gastgeber (nur damit eröffnet MiroTalk den Raum).
  */
-export function meetingJoinUrl(origin: string, room: string, who?: { name: string }): string {
+export function meetingJoinUrl(origin: string, room: string, who?: { name: string; token?: string }): string {
   if (!origin || !MEETING_ROOM_RE.test(room)) return '';
   const u = new URL('/join', origin);
   u.searchParams.set('room', room);
@@ -101,6 +101,7 @@ export function meetingJoinUrl(origin: string, room: string, who?: { name: strin
     u.searchParams.set('roomPassword', '0');
     u.searchParams.set('name', Array.from(who.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).slice(0, 32).join('') || 'CMX');
     for (const [k, v] of [['audio', '1'], ['video', '1'], ['screen', '0'], ['chat', '0'], ['hide', '0'], ['notify', '0'], ['duration', 'unlimited']] as const) u.searchParams.set(k, v);
+    if (who.token) u.searchParams.set('token', who.token);
   }
   return u.href;
 }

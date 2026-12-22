@@ -32,6 +32,8 @@ export interface ServerConfig {
   instanceKey: Buffer | null;
   /** 1.13 MiroTalk SFU: Ursprung der Installation (CMX_MEET_URL), '' = nicht eingerichtet */
   meetUrl: string;
+  /** Gastgeber-Zugang zu MiroTalk (secrets/meet-host.env, Regel 98); null = Instanz ohne Host-Schutz */
+  meetHost?: { url: string; apiKey: string; user: string; password: string } | null;
   /** Zugänge der Installation für den Tresor der Administratoren (CMX_INSTALL_NOTES_FILE), null = keine */
   installNotesFile: string | null;
   /** Postfach je Benutzer: Zugang zur Stalwart-Verwaltung (deploy/services/mail/stalwart.py) */
@@ -279,6 +281,9 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const serviceLinks = loadServiceLinks(e);
   const meetUrl = meetOrigin(e.CMX_MEET_URL, env !== 'production');
   if (e.CMX_MEET_URL?.trim() && !meetUrl) throw new ConfigError('CMX_MEET_URL muss ein reiner https-Ursprung sein (z. B. https://meet.example.ch).');
+  const meetApi = (e.CMX_MEET_API_URL ?? '').trim().replace(/\/+$/, '');
+  const meetHost = meetApi ? { url: meetApi, apiKey: (e.CMX_MEET_API_KEY ?? '').trim(), user: (e.CMX_MEET_HOST_USER ?? '').trim(), password: (e.CMX_MEET_HOST_PASSWORD ?? '').trim() } : null;
+  if (meetHost && (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(meetHost.url) || !meetHost.apiKey || !meetHost.user || !meetHost.password)) throw new ConfigError('Für den Gastgeber-Zugang zu MiroTalk sind CMX_MEET_API_URL, CMX_MEET_API_KEY, CMX_MEET_HOST_USER und CMX_MEET_HOST_PASSWORD erforderlich.');
   let ai: AiServerConfig | null = null;
   if (e.CMX_AI_URL?.trim()) {
     const url = aiOrigin(e.CMX_AI_URL);
@@ -388,6 +393,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     oidc,
     instanceKey,
     meetUrl,
+    meetHost,
     serviceLinks,
     installNotesFile: e.CMX_INSTALL_NOTES_FILE?.trim() || null,
     updateDir: e.CMX_UPDATE_DIR?.trim() || null,

@@ -55,7 +55,10 @@ export function MeetingCall() {
     if (!m || !cfg?.configured) return;
     api.meetings.joinUrl(m.id).then(
       (r) => setJoinUrl(r.url),
-      () => setJoinUrl(''),
+      (e) => {
+        setJoinUrl('');
+        notify.error('Raum nicht geöffnet', errorMessage(e));
+      },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, m?.id, cfg?.configured]);

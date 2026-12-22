@@ -134,7 +134,18 @@ meet_dirs() {
   [[ " ${CMX_SERVICES:-} " == *" meet "* ]] || return 0
   mkdir -p meet-rec
   if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then chown 1000:1000 meet-rec; chmod 700 meet-rec; fi
+  meet_host_secrets
   meet_ports
+}
+# Meetings eröffnet nur CMX (Regel 98, 22.12.2026): ein zufälliges Gastgeber-Konto und der Schlüssel der MiroTalk-API,
+# mit dem CMX je Beitritt ein Token für seine Benutzer holt. Einmal je Installation, auch bei bestehenden ab dem
+# nächsten Update. Gelesen von mirotalk (HOST_USERS, PRESENTERS, API_KEY_SECRET) und app (CMX_MEET_*).
+meet_host_secrets() {
+  local f=secrets/meet-host.env u p k
+  if [[ -s "$f" ]]; then return 0; fi
+  u="cmx-$(openssl rand -hex 16)"; p="$(openssl rand -hex 16)"; k="$(openssl rand -hex 32)"
+  (umask 077; printf '%s\n' "HOST_USERS=$u:$p::*" "PRESENTERS=$u" "API_KEY_SECRET=$k" \
+    "CMX_MEET_HOST_USER=$u" "CMX_MEET_HOST_PASSWORD=$p" "CMX_MEET_API_KEY=$k" > "$f.new" && mv "$f.new" "$f")
 }
 # MiroTalk-Medienports 40000-40100 (services/meet/compose.yaml) aus dem Bereich nehmen, aus dem Linux zufällige Ports für
 # ausgehende Verbindungen vergibt (32768-60999). Sonst kann ein solcher Port gerade belegt sein und MiroTalk startet
