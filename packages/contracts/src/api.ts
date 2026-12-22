@@ -39,6 +39,9 @@ import type {
   CamtImport,
   CamtPreview,
   CommentEntity,
+  Note,
+  NoteGrantEntity,
+  NoteGrantRecord,
   RecordComment,
   Contact,
   ContactInput,
@@ -224,7 +227,7 @@ export interface CmxApi {
     /** geplant → läuft (Beginn = jetzt) */
     start(id: Id): Promise<Meeting>;
     /** läuft → beendet; Tätigkeit „Videokonferenz“ mit Dauer und Notiz bei allen beteiligten Kontakten */
-    end(id: Id, note: string, expectedVersion: number): Promise<Meeting>;
+    end(id: Id, notes: Note[], expectedVersion: number): Promise<Meeting>;
     /** Einladung per E-Mail über den persönlichen Versand (Einstellungen → Belege) */
     invite(id: Id, input: MeetingInviteInput): Promise<Meeting>;
     /** Beitrittsadresse für den angemeldeten Benutzer (mit Namen) */
@@ -614,12 +617,20 @@ export interface CmxApi {
     /** Signale: seit `since` eigene SLA-Mitteilungen (75 % bzw. überschritten) */
     sla(since: IsoDateTime): Promise<import('./mail-dashboard').SlaSignal[]>;
   };
-  /** Altversion „Kommentare“: eigene bearbeiten/löschen, Administration alle; jede Änderung im Protokoll. */
+  /** Verlauf eines Tickets: Antworten an den Kunden; eigene bearbeiten/löschen, Administration alle; jede Änderung im Protokoll. */
   comments: {
     list(entity: CommentEntity, entityId: Id): Promise<RecordComment[]>;
-    add(entity: CommentEntity, entityId: Id, text: string, visibility: RecordComment['visibility']): Promise<RecordComment>;
+    /** Antwort an den Kunden (öffentlich); Internes gehört in die Kachel „Interne Notizen“ */
+    add(entity: CommentEntity, entityId: Id, text: string): Promise<RecordComment>;
     edit(id: Id, text: string): Promise<RecordComment>;
     remove(id: Id): Promise<void>;
+  };
+  /**
+   * Interne Notizen mit der Freigabe „Kommentieren“ (Regel 106): eigene anlegen, ändern und löschen; fremde und alle
+   * übrigen Felder bleiben, wie sie sind. Mit der Freigabe „Bearbeiten“ speichert der Editor sie mit dem Datensatz.
+   */
+  notes: {
+    save<E extends NoteGrantEntity>(entity: E, id: Id, notes: Note[], opts?: { expectedVersion?: number; pendingLookups?: PendingLookup[] }): Promise<NoteGrantRecord[E]>;
   };
   /** `entity`: nur in diesem Modul suchen („nur hier suchen“, 16.12.2026) */
   search(q: string, entity?: SearchHit['entity']): Promise<SearchHit[]>;

@@ -6,9 +6,12 @@
  * Reine Funktionen – gemeinsam für Server, Mock und Oberfläche.
  */
 import type { Id, IsoDateTime, RecordMeta } from './common';
+import type { Note } from './domain';
 import { richTextToPlain, RICH_TEXT_MAX } from './rich-text';
 
 export interface KnowledgeEntry extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   title: string;
   /** Text (eingeschränktes HTML wie die Artikelbeschreibung) */
   body: string;
@@ -23,7 +26,7 @@ export interface KnowledgeEntry extends RecordMeta {
 }
 export type KnowledgeEntryInput = Omit<KnowledgeEntry, keyof RecordMeta>;
 
-export const emptyKnowledgeEntry = (): KnowledgeEntryInput => ({ title: '', body: '', categoryId: null, keywords: '', public: false, fileIds: [] });
+export const emptyKnowledgeEntry = (): KnowledgeEntryInput => ({ title: '', body: '', categoryId: null, keywords: '', public: false, fileIds: [], notes: [] });
 
 export function knowledgeIssues(e: Partial<KnowledgeEntryInput>): { field: string; message: string }[] {
   const out: { field: string; message: string }[] = [];

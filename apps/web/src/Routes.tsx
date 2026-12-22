@@ -11,7 +11,9 @@ import { ContactsList } from './modules/contacts/ContactsList';
 import { AssistantPage } from './modules/assistant/Assistant';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
+import { CredentialEditor } from './modules/server/CredentialEditor';
 import { CredentialsPage } from './modules/server/Credentials';
+import { SshKeyEditor } from './modules/server/SshKeyEditor';
 import { InventoryPage } from './modules/inventory/Inventory';
 import { InventoryEditor } from './modules/inventory/InventoryEditor';
 import { HandoverEditor, InventoryHandoversPage } from './modules/inventory/InventoryHandovers';
@@ -93,8 +95,8 @@ const ROUTES: Record<string, RouteDef> = {
   // Websites sind Instanzen vom Typ „Astro“ (Entscheid 14.12.2026) – alte Links landen in der Instanzenliste
   websites: { perm: 'instances', render: () => <InstancesList /> },
   snippets: { perm: 'snippets', render: () => <SnippetsList /> },
-  keys: { perm: 'sshkeys', render: () => <SshKeysPage /> },
-  credentials: { perm: 'credentials', render: () => <CredentialsPage /> },
+  keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
+  credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },

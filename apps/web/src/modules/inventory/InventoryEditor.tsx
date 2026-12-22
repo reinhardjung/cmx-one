@@ -37,6 +37,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /** Rechte Spalte im Geräte-Editor: QR-Etikett mit Druck */
@@ -98,7 +99,7 @@ export function InventoryEditor({ id }: { id: string }) {
     assignedToUserId: null,
     responsibleUserId: session.user.id,
     tags: [],
-    notes: '',
+    notes: [],
     diskCount: null,
     sizeGb: null,
     osId: null,
@@ -234,7 +235,6 @@ export function InventoryEditor({ id }: { id: string }) {
                 ))}
               </div>
             </div>
-            <LightTextField label="Notizen" className="mt-3" rows={3} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
           <SectionCard title="Technische Daten" icon={Cpu}>
             <FormGrid cols={2}>
@@ -259,16 +259,17 @@ export function InventoryEditor({ id }: { id: string }) {
             ) : null}
           </SectionCard>
         {ed.record ? <ItemHandoversCard item={ed.record} ro={ro} dirty={ed.dirty} /> : null}
+        <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Inventar „${d.name}“`} contactId={d.contactId} />
       </div>
       <EditorAside className="min-w-0">
-          {/* Kunde und Verantwortlicher in einer Karte: Platz des Kontakts (Regel 104) */}
-          <AsideCard slot="contact">
+          {/* Zuständige Person und Kunde in einer Karte: Platz von „Zuständig“ (Regel 104) */}
+          <AsideCard slot="responsible">
             <SectionCard title="Zuordnung" icon={MapPin}>
               <div className="space-y-3">
                 {lf('Standort', 'inventory.location', 'locationId')}
                 <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-                <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
                 <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+                <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
                 {ed.record?.deviceId ? <ItemSetLink deviceId={ed.record.deviceId} /> : null}
               </div>
             </SectionCard>

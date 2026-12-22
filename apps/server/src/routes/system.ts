@@ -44,7 +44,7 @@ import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadModuleCountries } from '../engine/countries';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
+import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx, searchKeysOf } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
@@ -486,7 +486,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       const def = byEntity.get(name)!;
       if (!can(actor.user, `${def.module}.read` as never)) continue;
       const exprs = listExpressions(def as never);
-      const cond = def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
+      const cond = searchKeysOf(def as never).map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
       const params: unknown[] = [like, 30 - hits.length];
       const acc = accessSql(def as never, actor, 'read', params);
       const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond})${acc ? ` AND ${acc}` : ''} ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, params);

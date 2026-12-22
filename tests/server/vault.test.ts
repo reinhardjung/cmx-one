@@ -111,6 +111,34 @@ describe('Zugangsdaten: Besitzer, Freigabe, Admin (O14)', () => {
     await expect(ben.api.credentials.get(c.id)).rejects.toMatchObject({ code: 'not_found' });
   });
 
+  it('Kontakt und Zuständig (Regel 107) sind reine Zuordnung: kein Zugriff auf Eintrag oder Passwort', async () => {
+    const { ada, ben } = await team();
+    const c = await ada.api.credentials.save({ data: cred({ contactId: sid(3, 1), responsibleUserId: ben.id }) });
+    expect(c).toMatchObject({ contactId: sid(3, 1), responsibleUserId: ben.id, ownerUserId: ada.id, sharedWithUserIds: [] });
+    // Ben ist zuständig, sieht aber nichts: Liste, Detail, Passwort, Suche, Ändern
+    expect((await ben.api.credentials.list({ page: 1, pageSize: 50 })).items).toEqual([]);
+    await expect(ben.api.credentials.get(c.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.credentials.reveal(c.id, 'show')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.credentials.save({ id: c.id, expectedVersion: c.version, data: cred() })).rejects.toMatchObject({ code: 'not_found' });
+    expect(await ben.api.search('Root node')).toEqual([]);
+    // ohne Passwortfeld gespeichert (Editor-Seite): Passwort bleibt; Zuordnung lässt sich leeren
+    const { password: _pw, ...rest } = cred({ contactId: null, responsibleUserId: null });
+    const c2 = await ada.api.credentials.save({ id: c.id, expectedVersion: c.version, data: rest });
+    expect(c2).toMatchObject({ contactId: null, responsibleUserId: null, hasPassword: true });
+    expect((await ada.api.credentials.reveal(c.id, 'show')).password).toBe('Sehr-Geheim-42!');
+  });
+
+  it('SSH-Keys: Kontakt und Zuständig ändern, Fingerprint und Besitzer bleiben', async () => {
+    const { srv, idp, ada, chef } = await team();
+    const other = await loginAs(srv, idp, 'dora', 'cmx_admin', 'Dora');
+    const body = Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 7)]).toString('base64');
+    const k = await chef.api.sshKeys.save({ data: { name: 'Laptop', fileName: 'laptop.pub', publicKey: `ssh-ed25519 ${body} laptop` } });
+    expect(k).toMatchObject({ contactId: null, responsibleUserId: null });
+    const k2 = await other.api.sshKeys.save({ id: k.id, expectedVersion: k.version, data: { name: 'Laptop Büro', fileName: k.fileName, publicKey: k.publicKey, contactId: sid(3, 1), responsibleUserId: ada.id } });
+    expect(k2).toMatchObject({ name: 'Laptop Büro', contactId: sid(3, 1), responsibleUserId: ada.id, fingerprint: k.fingerprint });
+    expect((await srv.db.query('SELECT owner_user_id FROM ssh_public_key WHERE id = $1', [k.id])).rows[0].owner_user_id).toBe(chef.id);
+  });
+
   it('Admin liest alles (protokolliert), ändert aber keine fremden Einträge', async () => {
     const { srv, ada, chef } = await team();
     const c = await ada.api.credentials.save({ data: cred() });

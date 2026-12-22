@@ -105,7 +105,7 @@ test('Einfacher Editor: Tippen mitten im Text behält den Cursor, Shift+Enter sp
   await expect(d).toHaveText('Anfang Mitte Ende');
 });
 
-test('Einfacher Editor: formatierter Kommentar und lesbare Vorschau in der Projektliste', async ({ page }) => {
+test('Einfacher Editor: formatierte Antwort und lesbare Vorschau in der Projektliste', async ({ page }) => {
   await boot(page, T);
   const c = page.getByTestId('comment-text');
   await c.click();

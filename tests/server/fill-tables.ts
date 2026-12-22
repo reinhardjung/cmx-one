@@ -36,6 +36,8 @@ const FIXED: Record<string, unknown> = {
   'system_document.key': 'beispiel',
   'task_dependency.task_id': 'sql:SELECT id FROM task ORDER BY id LIMIT 1',
   'task_dependency.requires_task_id': 'sql:SELECT id FROM task ORDER BY id DESC LIMIT 1',
+  // altes Notizfeld (seit 0129 in note): leer, sonst zieht der Import es um
+  'video_meeting.note': '',
   'video_meeting.room': `cmx-${'a'.repeat(32)}`,
   'website_domain.domain': 'beispiel.example',
   'website_form.form_key': 'formular_beispiel_1234',

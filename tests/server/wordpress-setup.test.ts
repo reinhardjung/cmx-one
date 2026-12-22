@@ -105,11 +105,11 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
+  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
   await s.db.query('UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1', [server.id, fp(fake.serverKey.hex)]);
   await s.db.query("INSERT INTO server_hosting (server_id, state, ready_at) VALUES ($1, 'ready', now())", [server.id]);
   await s.db.query("INSERT INTO server_capability (server_id, capability) VALUES ($1, 'wordpress')", [server.id]);
-  const inst = await api.instances.save({ data: { name: 'Blog Kunde', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+  const inst = await api.instances.save({ data: { name: 'Blog Kunde', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
   return { s, c, api, inst, f: fake };
 }
 

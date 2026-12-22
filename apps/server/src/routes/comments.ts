@@ -1,4 +1,4 @@
-import { cleanLight, lightEmpty, ApiError, COMMENT_MODULE, type CommentEntity, type RecordComment } from '@cmx/contracts';
+import { cleanLight, lightEmpty, ApiError, type CommentEntity, type RecordComment } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -8,8 +8,8 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { ENTITIES } from '../entities';
 import type { Router } from '../http/http';
 
-const TABLE: Record<CommentEntity, string> = { task: 'task', ticket: 'ticket', project: 'project' };
-const isEntity = (v: unknown): v is CommentEntity => v === 'task' || v === 'ticket' || v === 'project';
+// Verlauf gibt es nur noch am Ticket (Regel 106); Internes steht überall in der Kachel „Interne Notizen“ (routes/notes.ts)
+const isEntity = (v: unknown): v is CommentEntity => v === 'ticket';
 const validId = (id: unknown) => {
   if (typeof id !== 'string' || !UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   return id.toLowerCase();
@@ -30,10 +30,10 @@ const toComment = (r: Record<string, unknown>): RecordComment => ({
 });
 
 async function ownerAccess(q: Queryable, entity: CommentEntity, id: string, actor: Parameters<typeof checkRowAccess>[3], mode: 'read' | 'write') {
-  requirePerm(actor, `${COMMENT_MODULE[entity]}.${mode === 'read' ? 'read' : 'write'}`);
+  requirePerm(actor, mode === 'read' ? 'tickets.read' : 'tickets.write');
   const def = ENTITIES.find((d) => d.entity === entity);
   if (!def) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
-  const ex = await q.query(`SELECT 1 FROM ${TABLE[entity]} WHERE id = $1 AND deleted_at IS NULL`, [id]);
+  const ex = await q.query('SELECT 1 FROM ticket WHERE id = $1 AND deleted_at IS NULL', [id]);
   if (!ex.rowCount) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   // Altversion: Kommentieren verlangt mindestens die Freigabe „Kommentieren“
   await checkRowAccess(q, def as never, id, actor, mode === 'write' ? 'comment' : 'read');
@@ -52,16 +52,17 @@ export function registerCommentRoutes(r: Router, { db }: AppDeps): void {
   r.post('/api/v1/comments', async (req) => {
     const actor = actorOf(req);
     const b = await req.body();
-    if (!isRecord(b) || !isEntity(b.entity) || typeof b.text !== 'string' || lightEmpty(b.text) || b.text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
-    const visibility = b.visibility === 'public' ? 'public' : 'internal';
+    if (!isRecord(b) || !isEntity(b.entity) || typeof b.text !== 'string' || lightEmpty(b.text) || b.text.length > 20000) throw new ApiError('validation', 'Antwort ist leer oder zu lang.');
+    // Ältere Aufrufer: Internes darf nie als Antwort beim Kunden landen
+    if (b.visibility !== undefined && b.visibility !== 'public') throw new ApiError('validation', 'Internes bitte als interne Notiz am Ticket speichern.');
     const entity = b.entity;
     const entityId = validId(b.entityId);
     const text = cleanLight(b.text);
     return withTx(db, async (tx) => {
       await ownerAccess(tx, entity, entityId, actor, 'write');
       const id = randomUUID();
-      await tx.query('INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, $2, $3, $4, $5, $6)', [id, entity, entityId, actor.user.id, text, visibility]);
-      await audit(tx, actor, entity, entityId, 'update', `${visibility === 'public' ? 'Öffentlicher' : 'Interner'} Kommentar hinzugefügt`);
+      await tx.query('INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, $2, $3, $4, $5, \'public\')', [id, entity, entityId, actor.user.id, text]);
+      await audit(tx, actor, entity, entityId, 'update', 'Öffentlicher Kommentar hinzugefügt');
       return toComment((await tx.query(`${SELECT} WHERE c.id = $1`, [id])).rows[0]);
     });
   });

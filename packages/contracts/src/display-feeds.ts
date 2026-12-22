@@ -5,6 +5,7 @@
  * grosse Zahl, kurze Angabe), höchstens eine Tabelle.
  */
 import type { IsoDateTime } from './common';
+import type { Note } from './domain';
 import type { Weather } from './dashboard-info';
 import type { MonitorHealth, MonitorSourceKey } from './monitor';
 
@@ -91,6 +92,8 @@ export interface DisplayOptions {
 export const DEFAULT_DISPLAY_OPTIONS: DisplayOptions = { ticketGroups: [], greeting: 'Willkommen', line: '', wifiSsid: '', wifiPassword: '', wifiShowPassword: false };
 
 export interface DisplayDevice {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   id: string;
   name: string;
   screen: DisplayScreenKey;
@@ -106,6 +109,8 @@ export interface DisplayDevice {
   version: number;
 }
 export interface DisplayDeviceInput {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   name: string;
   screen: DisplayScreenKey;
   options: DisplayOptions;

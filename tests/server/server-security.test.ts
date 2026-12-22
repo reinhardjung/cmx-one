@@ -47,10 +47,10 @@ async function setup(withService = true) {
   await c.login();
   const api = c.api();
   const base = { status: 'active' as const, hostname: 'one.example.ch', ipAddress: '', os: 'Ubuntu', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' };
-  const own = await api.servers.save({ data: { ...base, name: 'CMX One', notes: OWN_SERVER_NOTE } });
+  const own = await api.servers.save({ data: { ...base, name: 'CMX One' } });
   // wie deploy/services/setup.sh: eigener Server ohne Ersteller
-  await s.db.query('UPDATE server SET created_by = NULL WHERE id = $1', [own.id]);
-  const other = await api.servers.save({ data: { ...base, name: 'Kunde 1', notes: '', hostname: 'k1.example.ch' } });
+  await s.db.query('UPDATE server SET created_by = NULL, notes = $2 WHERE id = $1', [own.id, OWN_SERVER_NOTE]);
+  const other = await api.servers.save({ data: { ...base, name: 'Kunde 1', notes: [], hostname: 'k1.example.ch' } });
   return { s, api, dir, own, other };
 }
 
@@ -82,8 +82,8 @@ describe('Reparaturen auf dem eigenen Server', () => {
     const after = await api.hostSecurity.actions(own.id);
     expect(after.runs[0]).toMatchObject({ state: 'succeeded', output: expect.stringContaining('cs-firewall-bouncer') });
     const srv = await api.servers.get(own.id);
-    expect(srv.noteEntries).toHaveLength(1);
-    expect(srv.noteEntries[0]!.text).toMatch(/^CrowdSec starten: erledigt \(ausgelöst von .+\)\n\nactive/);
+    expect(srv.notes).toHaveLength(1);
+    expect(srv.notes![0]!.text).toMatch(/^CrowdSec starten: erledigt \(ausgelöst von .+\)\n\nactive/);
     expect(srv.version).toBeGreaterThan(own.version);
     // danach ist wieder ein Auftrag möglich
     await api.hostSecurity.runAction(own.id, 'doctor');
@@ -99,7 +99,7 @@ describe('Reparaturen auf dem eigenen Server', () => {
     await hostActionTick(s.db, s.config);
     const runs = (await api.hostSecurity.actions(own.id)).runs;
     expect(runs[0]).toMatchObject({ state: 'unknown_result', output: expect.stringContaining('nicht übernommen') });
-    expect((await api.servers.get(own.id)).noteEntries[0]!.text).toMatch(/^Doctor ausführen: Ergebnis unklar/);
+    expect((await api.servers.get(own.id)).notes![0]!.text).toMatch(/^Doctor ausführen: Ergebnis unklar/);
   });
 });
 

@@ -25,9 +25,9 @@ async function setup() {
   await c.login();
   const api = c.api();
   const base = { status: 'active' as const, hostname: 'one.example.ch', ipAddress: '', os: 'Ubuntu', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' };
-  const own = await api.servers.save({ data: { ...base, name: 'CMX One', notes: OWN_SERVER_NOTE } });
-  await s.db.query('UPDATE server SET created_by = NULL WHERE id = $1', [own.id]);
-  const notes = async () => (await api.servers.get(own.id)).noteEntries.map((n) => n.text);
+  const own = await api.servers.save({ data: { ...base, name: 'CMX One' } });
+  await s.db.query('UPDATE server SET created_by = NULL, notes = $2 WHERE id = $1', [own.id, OWN_SERVER_NOTE]);
+  const notes = async () => (await api.servers.get(own.id)).notes!.map((n) => n.text);
   return { s, dir, own, notes };
 }
 

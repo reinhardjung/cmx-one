@@ -3,7 +3,7 @@ import { BACKEND, boot, FIXED_NOW, waitList, openSelect } from './helpers';
 
 /** GUI-Welle 5: Ticketverlauf (G28), Dateien mit Ordnerbaum und Vorschau (G22), Papierkorb mit 90-Tage-Frist (G33). */
 
-test('G28: gemeinsamer Verlauf – Eröffnung, Notizen, Antworten und Statuswechsel mit Filter', async ({ page }) => {
+test('G28: gemeinsamer Verlauf – Eröffnung, Antworten und Statuswechsel mit Filter', async ({ page }) => {
   await boot(page, 'tickets?module=tickets');
   await waitList(page);
   await page.getByRole('link', { name: 'Zertifikat läuft ab' }).click();
@@ -12,7 +12,6 @@ test('G28: gemeinsamer Verlauf – Eröffnung, Notizen, Antworten und Statuswech
   await expect(tl.getByTestId('timeline-status').first()).toContainText('Ticket eröffnet');
   await page.getByTestId('comment-text').fill('Zertifikat bei der CA bestellt');
   await page.getByTestId('comment-add').click();
-  await page.getByTestId('comment-visibility-public').click();
   await page.getByTestId('comment-text').fill('Wir erneuern das Zertifikat heute.');
   await page.getByTestId('comment-add').click();
   await expect(tl.getByTestId('comment')).toHaveCount(2);
@@ -24,13 +23,11 @@ test('G28: gemeinsamer Verlauf – Eröffnung, Notizen, Antworten und Statuswech
   await expect(tl.getByTestId('timeline-status').last()).toHaveText(/^Status: Wartet· \S.+\d{2}:\d{2}$/);
   // Filter
   const filter = page.getByTestId('timeline-filter');
-  await filter.getByRole('radio', { name: 'Interne Notizen' }).click();
-  await expect(tl.getByTestId('comment')).toHaveCount(1);
-  await expect(tl.getByTestId('comment')).toContainText('bei der CA bestellt');
-  await expect(tl.getByTestId('timeline-status')).toHaveCount(0);
+  await expect(filter.getByRole('radio')).toHaveText(['Alles', 'Antworten', 'Statuswechsel']);
   await filter.getByRole('radio', { name: 'Antworten' }).click();
-  await expect(tl.getByTestId('comment')).toHaveCount(1);
-  await expect(tl.getByTestId('comment')).toContainText('Öffentliche Antwort');
+  await expect(tl.getByTestId('comment')).toHaveCount(2);
+  await expect(tl.getByTestId('comment').first()).toContainText('Öffentliche Antwort');
+  await expect(tl.getByTestId('timeline-status')).toHaveCount(0);
   await filter.getByRole('radio', { name: 'Statuswechsel' }).click();
   await expect(tl.getByTestId('comment')).toHaveCount(0);
   await expect(tl.getByTestId('timeline-status').last()).toContainText('Status: Wartet');

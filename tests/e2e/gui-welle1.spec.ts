@@ -987,22 +987,21 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await expect(page.getByTestId('task-children')).toContainText('Bilder übertragen');
 });
 
-test('Altversion: Kommentare an Tickets – intern/öffentlich, bearbeiten, löschen', async ({ page }) => {
+test('Altversion: Antworten im Ticketverlauf – erfassen, bearbeiten, löschen', async ({ page }) => {
   await boot(page, 'tickets?module=tickets');
   await waitList(page);
   await page.getByRole('link', { name: 'Zertifikat läuft ab' }).click();
   await page.getByTestId('comment-text').fill('Zertifikat wird erneuert');
   await page.getByTestId('comment-add').click();
   await expect(page.getByTestId('comment')).toHaveCount(1);
-  await page.getByTestId('comment-visibility-public').click();
   await page.getByTestId('comment-text').fill('Wir kümmern uns darum.');
   await page.getByTestId('comment-add').click();
   await expect(page.getByTestId('comment').nth(1)).toContainText('Öffentliche Antwort');
-  await page.getByTestId('comment').first().getByRole('button', { name: 'Kommentar bearbeiten' }).click();
-  await page.getByRole('textbox', { name: 'Kommentar bearbeiten' }).fill('Zertifikat erneuert');
+  await page.getByTestId('comment').first().getByRole('button', { name: 'Antwort bearbeiten' }).click();
+  await page.getByRole('textbox', { name: 'Antwort bearbeiten' }).fill('Zertifikat erneuert');
   await page.getByRole('button', { name: 'Korrektur speichern' }).click();
   await expect(page.getByTestId('comment').first()).toContainText('bearbeitet');
-  await page.getByTestId('comment').nth(1).getByRole('button', { name: 'Kommentar löschen' }).click();
+  await page.getByTestId('comment').nth(1).getByRole('button', { name: 'Eintrag löschen' }).click();
   await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Löschen', exact: true }).click();
   await expect(page.getByTestId('comment')).toHaveCount(1);
 });
@@ -1628,17 +1627,18 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await page.getByRole('option', { name: 'Toni Fischer', exact: true }).click();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await page.getByTestId('comment-text').fill('Nur intern: Ersatzteil bestellt');
-  await expect(page.getByTestId('comment-mail')).toHaveCount(0);
-  await page.getByTestId('comment-add').click();
-  await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' })).toBeVisible();
+  // Internes steht in der Kachel „Interne Notizen“, nie im Verlauf
+  const notes = page.getByTestId('notes-card');
+  await page.getByLabel('Interne Notiz hinzufügen').click();
+  await notes.getByLabel('Notiztext').fill('Nur intern: Ersatzteil bestellt');
+  await page.getByTestId('editor-save').click();
+  await expect(notes).toContainText('Notiz ·');
   await page.getByTestId('comment-text').fill('Wir haben das Ersatzteil bestellt und melden uns.');
-  await page.getByTestId('comment-visibility-public').click();
   await expect(page.getByTestId('comment-mail-to')).toContainText('toni@intern.example.invalid');
   await page.getByTestId('comment-add').click();
   const pub = page.getByTestId('comment').filter({ hasText: 'Ersatzteil bestellt und melden' });
   await expect(pub.getByTestId('comment-mail-state')).toHaveText(/Per E-Mail versandt|Wartet auf Versand|Übergabe|fehlgeschlagen/);
-  await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' }).getByTestId('comment-mail-state')).toHaveCount(0);
+  await expect(page.getByTestId('comment').filter({ hasText: 'Nur intern' })).toHaveCount(0);
   await expect(page.getByTestId('ticket-mail-card')).toContainText('toni@intern.example.invalid');
 });
 
@@ -1977,7 +1977,8 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   await openSelect(page.getByTestId('meeting-add-contact'));
   await page.getByRole('option', { name: 'Kim Berger', exact: true }).click();
   await expect(page.getByTestId('meeting-participant')).toHaveCount(2);
-  await page.getByTestId('meeting-note').fill('Offerte bis Freitag senden');
+  await page.getByLabel('Interne Notiz hinzufügen').click();
+  await page.getByTestId('notes-card').getByLabel('Notiztext').fill('Offerte bis Freitag senden');
   await page.getByTestId('end-call').click();
   await expect(page.getByText(/bei 2 Kontakten erfasst/).first()).toBeVisible();
   await expect(page.getByTestId('meeting-editor')).toBeVisible();

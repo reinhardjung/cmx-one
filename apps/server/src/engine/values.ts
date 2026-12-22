@@ -28,7 +28,7 @@ export function toDb(col: Col, v: unknown, path: string, errs: FieldError[]): un
     case 'textnull': {
       if (v === null) return col.t === 'text' ? '' : null;
       if (typeof v !== 'string') return fail('Text erwartet.');
-      if (v.length > MAX_TEXT) return fail('Text ist zu lang.');
+      if (v.length > (col.max ?? MAX_TEXT)) return fail('Text ist zu lang.');
       if (col.oneOf && !col.oneOf.includes(v)) return fail('Ungültiger Wert.');
       if (col.t === 'textnull' && v.trim() === '') return null;
       return col.light ? cleanLight(v) : v;

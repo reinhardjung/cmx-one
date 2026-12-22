@@ -164,7 +164,7 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
         <NumberField label="Menge" required value={d.quantity} onChange={(v) => set({ quantity: v ?? 0 })} error={errors.quantity} disabled={ro} data-testid="work-item-quantity" />
         <LookupField label={<LookupLabel type="article.unit">Einheit</LookupLabel>} type="article.unit" value={d.unitId} onChange={(v) => set({ unitId: (v as string | null) ?? null })} pending={pending} setPending={setPending} error={errors.unitId} disabled={ro} quiet testId="work-item-unit" />
         <NumberField label="Einzelpreis" value={d.unitPrice} onChange={(v) => set({ unitPrice: v })} error={errors.unitPrice} hint={d.unitPrice === null ? 'Für die Übernahme in einen Beleg nötig.' : `Betrag ${formatMoney(itemAmount(d))}`} disabled={ro} data-testid="work-item-price" />
-        <LightTextField label="Notiz" className="sm:col-span-2" rows={2} value={d.note} onChange={(v) => set({ note: v })} error={errors.note} disabled={ro} data-testid="work-item-note" />
+        <LightTextField label="Zusätzliche Notiz" className="sm:col-span-2" rows={2} hint="Steht auf der Rechnung." value={d.note} onChange={(v) => set({ note: v })} error={errors.note} disabled={ro} data-testid="work-item-note" />
       </FormGrid>
       {errors.target ? <p className="mt-2 text-sm text-[var(--danger)]">{errors.target}</p> : null}
       <ConfirmDialog open={askDelete} title="Artikel löschen?" message="Der Eintrag wird in den Papierkorb verschoben." confirmLabel="Löschen" danger onConfirm={() => (setAskDelete(false), void remove())} onClose={() => setAskDelete(false)} />

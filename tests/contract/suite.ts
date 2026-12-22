@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -225,7 +225,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(c.activities[0]).toMatchObject({ info: 'Meeting', billable: false, durationHours: 0.5, source: 'videoconference' });
     });
     it('R11: Inventarnummer automatisch', async () => {
-      const i = await api.inventory.save({ data: { name: 'Neu', categoryId: null, subcategoryId: null, manufacturerId: null, model: '', serialNumber: '', description: '', conditionId: null, partStatus: 'stock', purchaseDate: null, purchasePrice: null, supplierContactId: null, warrantyUntil: null, fileIds: [], contactId: null, locationId: null, assignedToUserId: null, responsibleUserId: null, tags: [], notes: '', diskCount: null, sizeGb: 256, osId: null, ipAddress: '', deviceId: null } });
+      const i = await api.inventory.save({ data: { name: 'Neu', categoryId: null, subcategoryId: null, manufacturerId: null, model: '', serialNumber: '', description: '', conditionId: null, partStatus: 'stock', purchaseDate: null, purchasePrice: null, supplierContactId: null, warrantyUntil: null, fileIds: [], contactId: null, locationId: null, assignedToUserId: null, responsibleUserId: null, tags: [], notes: [], diskCount: null, sizeGb: 256, osId: null, ipAddress: '', deviceId: null } });
       expect(i.inventoryNumber).toBe('INV-00005');
     });
     it('R12: Rückgabe setzt Komponenten auf Lager', async () => {
@@ -267,32 +267,32 @@ export function contractSuite(make: () => Promise<Harness>) {
     it('planen, starten, beenden: Tätigkeit mit Notiz bei allen Kontakten; Regeln für Status und Löschen', async () => {
       const cfg = await api.meetings.config();
       expect(typeof cfg.configured).toBe('boolean');
-      expect((await code(api.meetings.save(null, { title: ' ', plannedAt: null, contactIds: [], note: '' })))).toBe('validation');
-      expect((await code(api.meetings.save(null, { title: 'x', plannedAt: null, contactIds: [sid(3, 1), sid(3, 1)], note: '' })))).toBe('validation');
-      const m = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: '2026-12-03T09:00:00.000Z', contactIds: [sid(3, 1)], note: '' });
+      expect((await code(api.meetings.save(null, { title: ' ', plannedAt: null, contactIds: [], notes: [] })))).toBe('validation');
+      expect((await code(api.meetings.save(null, { title: 'x', plannedAt: null, contactIds: [sid(3, 1), sid(3, 1)], notes: [] })))).toBe('validation');
+      const m = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: '2026-12-03T09:00:00.000Z', contactIds: [sid(3, 1)], notes: [] });
       expect(m).toMatchObject({ state: 'planned', startedAt: null, contactIds: [sid(3, 1)], invites: [] });
       expect(m.room).toMatch(/^cmx-[a-f0-9]{32}$/);
       if (cfg.configured) expect(m.inviteUrl).toBe(`${cfg.origin}/join?room=${m.room}`);
-      expect(await code(api.meetings.end(m.id, '', m.version))).toBe('validation');
+      expect(await code(api.meetings.end(m.id, [], m.version))).toBe('validation');
       const running = await api.meetings.start(m.id);
       expect(running.state).toBe('running');
       expect((await api.meetings.start(m.id)).state).toBe('running'); // erneutes Beitreten
       expect(await code(api.meetings.remove(m.id))).toBe('validation');
-      const two = await api.meetings.save(m.id, { title: 'Projektbesprechung', plannedAt: running.plannedAt, contactIds: [sid(3, 1), sid(3, 2)], note: '' }, running.version);
+      const two = await api.meetings.save(m.id, { title: 'Projektbesprechung', plannedAt: running.plannedAt, contactIds: [sid(3, 1), sid(3, 2)], notes: [] }, running.version);
       if (cfg.configured) expect((await api.meetings.joinUrl(m.id)).url).toContain(`room=${m.room}`);
-      expect(await code(api.meetings.end(m.id, 'x', two.version - 1))).toBe('conflict');
-      const ended = await api.meetings.end(m.id, 'Offerte bis Freitag', two.version);
-      expect(ended).toMatchObject({ state: 'ended', note: 'Offerte bis Freitag' });
+      expect(await code(api.meetings.end(m.id, [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-03', time: '', text: 'x' }], two.version - 1))).toBe('conflict');
+      const ended = await api.meetings.end(m.id, [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-03', time: '', text: 'Offerte bis Freitag' }], two.version);
+      expect(ended).toMatchObject({ state: 'ended', notes: [{ text: 'Offerte bis Freitag' }] });
       expect(ended.durationMinutes).toBeGreaterThanOrEqual(1);
       for (const cid of [sid(3, 1), sid(3, 2)]) {
         const a = (await api.contacts.get(cid)).activities[0]!;
         expect(a).toMatchObject({ billable: false, source: 'videoconference', info: 'Meeting: Projektbesprechung\nOfferte bis Freitag' });
       }
       expect(await code(api.meetings.start(m.id))).toBe('validation');
-      expect(await code(api.meetings.save(m.id, { title: 'P', plannedAt: null, contactIds: [], note: '' }, ended.version))).toBe('validation');
+      expect(await code(api.meetings.save(m.id, { title: 'P', plannedAt: null, contactIds: [], notes: [] }, ended.version))).toBe('validation');
       expect(await code(api.meetings.invite(m.id, { recipients: [{ email: 'kein-mail', name: '' }], message: '' }))).toBe('validation');
       // Neustart (16.12.2026): neuer Eintrag im selben Raum, Gästelink bleibt
-      const again = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id });
+      const again = await api.meetings.save(null, { title: 'Projektbesprechung', plannedAt: null, contactIds: [], notes: [], reuseRoomOf: m.id });
       expect(again.id).not.toBe(m.id);
       expect(again.room).toBe(m.room);
       expect(again.inviteUrl).toBe(ended.inviteUrl);
@@ -583,26 +583,65 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
-  describe('Kommentare (Altversion CMX Projects)', () => {
-    it('anlegen intern/öffentlich, bearbeiten, löschen; Rechte und Protokoll', async () => {
-      const t = (await api.tasks.list({ page: 1, pageSize: 1 })).items[0]!;
-      const c1 = await api.comments.add('task', t.id, 'Erste Analyse', 'internal');
-      const c2 = await api.comments.add('task', t.id, 'Antwort an den Kunden', 'public');
-      expect(c1).toMatchObject({ entity: 'task', entityId: t.id, text: 'Erste Analyse', visibility: 'internal', editedAt: null });
+  describe('Interne Notizen (Regel 106)', () => {
+    const note = (text: string) => ({ id: crypto.randomUUID(), subjectId: null, date: '2026-12-22', time: '16:04', text });
+    const all = [
+      ['contacts', 'contact'], ['articles', 'article'], ['receipts', 'receipt'], ['projects', 'project'], ['tasks', 'task'], ['tickets', 'ticket'], ['appointments', 'appointment'],
+      ['inventory', 'inventory'], ['devices', 'device'], ['handovers', 'handover'], ['agreements', 'agreement'], ['servers', 'server'], ['instances', 'instance'],
+    ] as const;
+    it('Kachel in allen Datensätzen: speichern mit Verfasser, suchen, fehlend = unverändert, leeren', async () => {
+      const me = (await api.auth.session())!.user.id;
+      const kb = await api.knowledge.save({ data: { title: 'Notiztest', body: '<p>Text</p>', categoryId: null, keywords: '', public: false, fileIds: [], notes: [note('nadel im heu')] } });
+      expect(kb.notes![0]).toMatchObject({ text: 'nadel im heu', authorUserId: me });
+      for (const [key] of all) {
+        const svc = api[key] as unknown as ResourceService<RecordMeta & { notes?: Note[] }, Record<string, unknown>>;
+        const first = (await svc.list({ page: 1, pageSize: 1 })).items[0];
+        if (!first) continue;
+        const cur = await svc.get(first.id);
+        const saved = await svc.save({ id: cur.id, expectedVersion: cur.version, data: { ...cur, notes: [note('nadel im heu'), ...(cur.notes ?? [])] } });
+        expect(saved.notes![0], key).toMatchObject({ text: 'nadel im heu', date: '2026-12-22', time: '16:04', authorUserId: me });
+        expect(saved.notes![0]!.createdAt, key).toBeTruthy();
+        expect((await svc.list({ page: 1, pageSize: 50, search: 'nadel im heu' })).items.map((x) => x.id), key).toContain(cur.id);
+        // ältere Aufrufer ohne „notes“ löschen nichts
+        const { notes: _n, ...without } = saved;
+        const again = await svc.save({ id: cur.id, expectedVersion: saved.version, data: without });
+        expect(again.notes!.map((n) => n.text), key).toContain('nadel im heu');
+        const empty = await svc.save({ id: cur.id, expectedVersion: again.version, data: { ...again, notes: [] } });
+        expect(empty.notes, key).toEqual([]);
+      }
+    });
+    it('Kopien: Aufgaben ohne Notizen, Kontakte mit', async () => {
+      const t = await api.tasks.get((await api.tasks.list({ page: 1, pageSize: 1 })).items[0]!.id);
+      await api.tasks.save({ id: t.id, expectedVersion: t.version, data: { ...t, notes: [note('bleibt beim Original')] } });
+      expect((await api.tasks.duplicate(t.id)).notes).toEqual([]);
+      const c = await api.contacts.get(sid(3, 1));
+      const s = await api.contacts.save({ id: c.id, expectedVersion: c.version, data: { ...c, notes: [note('kommt mit')] } });
+      const d = await api.contacts.duplicate(c.id);
+      expect(d.notes[0]).toMatchObject({ text: 'kommt mit', authorUserId: s.notes[0]!.authorUserId });
+      expect(d.notes[0]!.id).not.toBe(s.notes[0]!.id);
+    });
+  });
+
+  describe('Verlauf am Ticket', () => {
+    it('Antworten an den Kunden: anlegen, bearbeiten, löschen; Rechte und Protokoll', async () => {
+      const t = (await api.tickets.list({ page: 1, pageSize: 1 })).items[0]!;
+      const c1 = await api.comments.add('ticket', t.id, 'Wir prüfen das.');
+      const c2 = await api.comments.add('ticket', t.id, 'Zweite Antwort');
+      expect(c1).toMatchObject({ entity: 'ticket', entityId: t.id, text: 'Wir prüfen das.', visibility: 'public', editedAt: null });
       expect(c1.authorName).toBeTruthy();
-      expect((await api.comments.list('task', t.id)).map((c) => c.text)).toEqual(['Erste Analyse', 'Antwort an den Kunden']);
-      const e = await api.comments.edit(c1.id, 'Erste Analyse (korrigiert)');
-      expect(e.text).toBe('Erste Analyse (korrigiert)');
+      expect((await api.comments.list('ticket', t.id)).map((c) => c.text)).toEqual(['Wir prüfen das.', 'Zweite Antwort']);
+      const e = await api.comments.edit(c1.id, 'Wir prüfen das (korrigiert)');
+      expect(e.text).toBe('Wir prüfen das (korrigiert)');
       expect(e.editedAt).toBeTruthy();
       await api.comments.remove(c2.id);
-      expect((await api.comments.list('task', t.id)).map((c) => c.id)).toEqual([c1.id]);
-      expect(await code(api.comments.add('task', t.id, '   ', 'internal'))).toBe('validation');
-      expect(await code(api.comments.add('task', '00000000-0000-4000-8000-00000000ffff', 'x', 'internal'))).toBe('not_found');
-      const log = (await api.audit('task', t.id)).map((a) => a.summary).join(' | ');
+      expect((await api.comments.list('ticket', t.id)).map((c) => c.id)).toEqual([c1.id]);
+      expect(await code(api.comments.add('ticket', t.id, '   '))).toBe('validation');
+      expect(await code(api.comments.add('ticket', '00000000-0000-4000-8000-00000000ffff', 'x'))).toBe('not_found');
+      const log = (await api.audit('ticket', t.id)).map((a) => a.summary).join(' | ');
       expect(log).toContain('Kommentar gelöscht');
       await h().setRole('readonly');
-      expect((await api.comments.list('task', t.id)).length).toBe(1);
-      expect(await code(api.comments.add('task', t.id, 'Lesen genügt nicht', 'internal'))).toBe('forbidden');
+      expect((await api.comments.list('ticket', t.id)).length).toBe(1);
+      expect(await code(api.comments.add('ticket', t.id, 'Lesen genügt nicht'))).toBe('forbidden');
     });
   });
 
@@ -645,10 +684,10 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(hits.items.map((x) => x.subject)).toEqual(['Original-Ticket']);
     });
     it('Server mit Provider und Tags (Filter), Instanz mit URL und Tags; ungültige URL abgewiesen', async () => {
-      const server = await api.servers.save({ data: { name: 'Original-Server', status: 'active', hostname: '', ipAddress: '', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '', provider: 'Infomaniak', tags: ['kunde', ' ', 'zürich '] } as never });
+      const server = await api.servers.save({ data: { name: 'Original-Server', status: 'active', hostname: '', ipAddress: '', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '', provider: 'Infomaniak', tags: ['kunde', ' ', 'zürich '] } as never });
       expect(await api.servers.get(server.id)).toMatchObject({ provider: 'Infomaniak', tags: ['kunde', 'zürich'] });
       expect((await api.servers.list({ page: 1, pageSize: 50, filters: { tags: 'zürich' } })).items.map((x) => x.name)).toEqual(['Original-Server']);
-      const inst = { name: 'Original-Instanz', status: 'active', serverId: server.id, domain: 'o.example.invalid', application: 'Astro', appVersion: '5.16', contactId: null, notes: '', responsibleUserId: null, installPath: '' };
+      const inst = { name: 'Original-Instanz', status: 'active', serverId: server.id, domain: 'o.example.invalid', application: 'Astro', appVersion: '5.16', contactId: null, notes: [], responsibleUserId: null, installPath: '' };
       const i = await api.instances.save({ data: { ...inst, url: 'https://o.example.invalid', tags: ['shop'] } as never });
       expect(await api.instances.get(i.id)).toMatchObject({ url: 'https://o.example.invalid', tags: ['shop'] });
       expect(await api.instances.save({ data: inst as never })).toMatchObject({ url: '', tags: [] });
@@ -814,14 +853,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(seen.myAccess).toBe('read');
       expect((await api.tasks.get(task.id)).myAccess).toBe('read');
       expect(await code(api.projects.save({ id: p.id, expectedVersion: seen.version, data: { ...strip(seen), name: 'Geändert' } }))).toBe('forbidden');
-      expect(await code(api.comments.add('project', p.id, 'Hallo', 'internal'))).toBe('forbidden');
+      const own = (text: string) => ({ id: crypto.randomUUID(), subjectId: null, date: '2026-12-22', time: '', text });
+      expect(await code(api.notes.save('project', p.id, [own('Hallo')]))).toBe('forbidden');
       expect(await code(api.grants.set('project', p.id, []))).toBe('forbidden');
 
       await h().setRole('admin');
       await api.grants.set('project', p.id, [{ subjectType: 'group', subjectId: g.id, level: 'comment' }]);
       await api.grants.set('task', task.id, [{ subjectType: 'user', subjectId: me, level: 'edit' }]);
       await h().setRole('member');
-      expect((await api.comments.add('project', p.id, 'Darf kommentieren', 'internal')).text).toBe('Darf kommentieren');
+      // Freigabe „Kommentieren“: eigene interne Notizen ja, übrige Felder nein (fremde Notizen: tests/server/internal-notes.test.ts)
+      const before = await api.projects.get(p.id);
+      const n1 = await api.notes.save('project', p.id, [own('Darf kommentieren')], { expectedVersion: before.version });
+      expect(n1.notes!.map((n) => [n.text, n.authorUserId])).toEqual([['Darf kommentieren', me]]);
+      expect(n1.name).toBe(before.name);
+      expect(await code(api.notes.save('project', p.id, [], { expectedVersion: before.version }))).toBe('conflict');
       expect(await code(api.projects.save({ id: p.id, expectedVersion: seen.version, data: { ...strip(seen), name: 'Geändert' } }))).toBe('forbidden');
       // höchste Stufe aus Aufgabe und Projekt zählt
       const t2 = await api.tasks.get(task.id);

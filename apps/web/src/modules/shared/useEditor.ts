@@ -1,5 +1,5 @@
 import { leaveGuard } from '../../app/router';
-import { isApiError, type RecordMeta, type ResourceService } from '@cmx/contracts';
+import { isApiError, type PendingLookup, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { notify, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -18,7 +18,13 @@ export function stripMeta<T extends RecordMeta>(r: T): Omit<T, keyof RecordMeta>
  * Gemeinsame Editorlogik: Laden, Entwurf, „ungespeichert“-Schutz, vorgemerkte Nachschlagewerte (R13),
  * Speichern mit optimistischer Sperre, Feld- und Konfliktfehler.
  */
-export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, id: string | 'new', empty: () => I) {
+export function useEditor<T extends RecordMeta, I>(
+  svc: ResourceService<T, I>,
+  id: string | 'new',
+  empty: () => I,
+  /** Anderer Speicherweg für bestehende Datensätze (z. B. nur interne Notizen mit der Freigabe „Kommentieren“); null = üblich */
+  saveOther?: (record: T, draft: I, pendingLookups: PendingLookup[]) => Promise<T> | null,
+) {
   const { refreshLookups } = useApp();
   const isNew = id === 'new';
   const [record, setRecord] = useState<T | null>(null);
@@ -78,12 +84,9 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
       setSaving(true);
       setFieldErrors({});
       try {
-        const saved = await svc.save({
-          id: record?.id,
-          expectedVersion: record?.version,
-          data: override ?? draft,
-          pendingLookups: pending.map((p) => ({ tempId: p.tempId, type: p.type, label: p.label })),
-        });
+        const data = override ?? draft;
+        const pendingLookups = pending.map((p) => ({ tempId: p.tempId, type: p.type, label: p.label }));
+        const saved = await ((record && saveOther?.(record, data, pendingLookups)) || svc.save({ id: record?.id, expectedVersion: record?.version, data, pendingLookups }));
         const d = stripMeta(saved) as unknown as I;
         if (pending.length) await refreshLookups();
         setRecord(saved);
@@ -105,7 +108,7 @@ export function useEditor<T extends RecordMeta, I>(svc: ResourceService<T, I>, i
         setSaving(false);
       }
     },
-    [svc, record, draft, pending, refreshLookups],
+    [svc, record, draft, pending, refreshLookups, saveOther],
   );
   saveRef.current = () => save();
 

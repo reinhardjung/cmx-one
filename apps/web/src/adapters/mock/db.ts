@@ -92,7 +92,7 @@ export interface DbState {
   geoCountries?: Record<string, import('@cmx/contracts').AddressDirectory>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
-  /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */
+  /** Verlauf der Tickets: Antworten und Einträge vom System */
   comments?: RecordComment[];
   /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */
   orgPeople?: Record<string, string[]>;
@@ -227,7 +227,7 @@ export function initialState(): DbState {
       credentials: [
         {
           id: seed.sid(30, 1), version: 1, createdAt: seed.SEED_AT, updatedAt: seed.SEED_AT, createdBy: seed.USER_ADMIN, updatedBy: seed.USER_ADMIN, deletedAt: null, archived: false,
-          title: 'Administrator-Zugang', serverId: seed.servers[0]!.id, instanceId: null, username: 'admin', address: 'ssh://node-1.example.invalid', port: 22, notes: 'Synthetischer Testeintrag',
+          title: 'Administrator-Zugang', serverId: seed.servers[0]!.id, instanceId: null, username: 'admin', address: 'ssh://node-1.example.invalid', port: 22, notes: 'Synthetischer Testeintrag', contactId: null, responsibleUserId: null,
           ownerUserId: seed.USER_ADMIN, sharedWithUserIds: [], hasPassword: true, canEdit: true,
         },
       ],
@@ -276,7 +276,7 @@ export function initialState(): DbState {
   };
 }
 
-const STATE_KEY = 'cmx.mock.state.v2';
+const STATE_KEY = 'cmx.mock.state.v3';
 const CONTROLS_KEY = 'cmx.mock.controls.v1';
 
 function safeStorage(): Storage | null {

@@ -28,6 +28,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
+import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /** G25: Termin als eigene Seite (wie Aufgaben): Titel, Beginn/Ende, ganztägig, Ort, Teilnehmende, Verknüpfung, Videolink, Erinnerung. */
@@ -117,7 +118,7 @@ export function AppointmentEditor({ id }: { id: string }) {
     if (!ed.record) return;
     setMeetingBusy(true);
     try {
-      const m = await api.meetings.save(null, { title: d.title || 'Meeting', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, note: '' });
+      const m = await api.meetings.save(null, { title: d.title || 'Meeting', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, notes: [] });
       const saved = await api.appointments.save({ id: ed.record.id, expectedVersion: ed.record.version, data: { ...d, meetingId: m.id } });
       ed.reload();
       notify.success('Meeting erzeugt', saved.title);
@@ -198,6 +199,7 @@ export function AppointmentEditor({ id }: { id: string }) {
               <PeoplePicker label="Kontakte" values={d.contactIds} options={contacts} onChange={(contactIds) => set({ contactIds })} disabled={ro} testId="appt-contacts" />
             </div>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Termin „${d.title}“`} contactId={d.contactId} />
         </div>
         <EditorAside>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />

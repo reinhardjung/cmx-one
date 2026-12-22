@@ -279,7 +279,8 @@ import {
   sanitizeRichText,
   RICH_TEXT_MAX,
   derivedPaymentStatus,
-  COMMENT_MODULE,
+  notesText,
+  type Note,
   type RecordComment,
   DEFAULT_ADDRESS_BOOK_ID,
   meetingInputIssues,
@@ -784,8 +785,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const iso = (ms: number) => new Date(t - ms).toISOString();
       const o = normalizeDisplayOptions({ greeting: 'Willkommen', wifiSsid: 'Gaeste' });
       db.state.displayDevices = [
-        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', options: o, contactId: null, responsibleUserId: null, online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
-        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
+        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', options: o, contactId: null, responsibleUserId: null, notes: [], online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
+        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, notes: [], online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
       ];
     }
     return db.state.displayDevices;
@@ -840,9 +841,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return { ...rec, customFields: redactSecretValues(r.customFields, cfDefs(module)) };
   };
 
+  /** wie Backend: Verfasser und Zeitpunkt setzt der Server; bestehende bleiben */
+  const stampNotes = (notes: Note[], before: Note[] | undefined): Note[] =>
+    notes.map((n) => {
+      const old = before?.find((x) => x.id === n.id);
+      return { ...n, authorUserId: old ? (old.authorUserId ?? null) : user().id, createdAt: old ? (old.createdAt ?? null) : now() };
+    });
+  /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets']);
+
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
+    const hasNotes = NOTE_COLLS.has(o.coll);
+    const searchKeys = hasNotes ? [...o.searchKeys, 'internalNotes'] : o.searchKeys;
     const rows = () => db.state.collections[o.coll] as unknown as T[];
-    const text = (t: T, key: string) => (o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
+    const text = (t: T, key: string) => (key === 'internalNotes' ? norm(lightToPlain(notesText((t as { notes?: Note[] }).notes))) : o.text ? o.text(t, key, db.state) : norm((t as unknown as AnyRecord)[key]));
     const level = (t: T) => (o.access ? o.access(t, db.state) : 'manage');
     const may = (t: T, mode: 'read' | 'comment' | 'write') => {
       const l = level(t);
@@ -855,6 +868,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     };
     const out = (t: T): T => {
       const c = o.decorate ? o.decorate(structuredClone(t), db.state) : structuredClone(t);
+      if (hasNotes) (c as { notes?: Note[] }).notes ??= [];
       if (o.access) (c as unknown as { myAccess?: GrantLevel }).myAccess = level(t) ?? 'read';
       return redact(o.module, c);
     };
@@ -884,7 +898,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (anyOf.length) items = items.filter((r) => anyOf.some(([k, n]) => text(r, k).includes(n)));
         if (q.search?.trim()) {
           const s = norm(q.search.trim());
-          items = items.filter((r) => o.searchKeys.some((k) => text(r, k).includes(s)));
+          items = items.filter((r) => searchKeys.some((k) => text(r, k).includes(s)));
         }
         if (q.sort) {
           const { field, direction } = q.sort;
@@ -911,6 +925,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const pre = [...(o.validate?.(cmd.data, existing, db.state) ?? []), ...customIssues(o.module, cmd.data)];
           if (pre.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', pre);
           cmd = { ...cmd, data: withSecrets(o.module, cmd.data, existing) };
+          if (hasNotes) {
+            // fehlt = unverändert (wie Backend)
+            const before = (existing as { notes?: Note[] } | null)?.notes;
+            cmd = { ...cmd, data: { ...cmd.data, notes: stampNotes((cmd.data as { notes?: Note[] }).notes ?? before ?? [], before) } };
+          }
           const data = resolvePendingLookups(cmd.data, cmd.pendingLookups);
           const u = user();
           const extra = o.prepare?.(data, existing, db.state) ?? {};
@@ -973,14 +992,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const data = JSON.parse(json) as AnyRecord;
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
+        if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
         if (o.coll === 'receipts') data.positions = (data.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
-        return svc.save({ data: data as unknown as I });
+        const saved = await svc.save({ data: data as unknown as I });
+        if (!hasNotes || NOTES_NOT_COPIED.has(o.coll)) return saved;
+        // wie Backend: kopierte Notizen behalten Verfasser und Zeitpunkt
+        const rec = find(saved.id) as { notes?: Note[] };
+        const from = (src as { notes?: Note[] }).notes ?? [];
+        rec.notes = (rec.notes ?? []).map((n, i) => ({ ...n, authorUserId: from[i]?.authorUserId ?? null, createdAt: from[i]?.createdAt ?? null }));
+        db.persist();
+        return out(find(saved.id));
       },
     };
-    entityRegistry.push({ entity: o.entity, coll: o.coll, module: o.module, title: (t) => o.title(t as unknown as T, db.state), href: (t) => o.href(t as unknown as T), searchKeys: o.searchKeys, text: (t, k) => text(t as unknown as T, k), may: (t, mode) => may(t as unknown as T, mode) });
+    entityRegistry.push({ entity: o.entity, coll: o.coll, module: o.module, title: (t) => o.title(t as unknown as T, db.state), href: (t) => o.href(t as unknown as T), searchKeys, text: (t, k) => text(t as unknown as T, k), may: (t, mode) => may(t as unknown as T, mode) });
     return svc;
   }
 
@@ -1443,8 +1470,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (s) => `#/servers/${s.id}?module=server`,
     searchKeys: ['name', 'hostname', 'ipAddress'],
     // wie Backend (Migration 0066): Provider/Tags optional, Tags ohne Leere
-    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean), noteEntries: s.noteEntries ?? [] }),
-    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [], noteEntries: s.noteEntries ?? [] }),
+    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
+    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [] }),
     text: (s, k, st) => (k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
     validate: (s) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
@@ -2064,7 +2091,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'sshKeys',
     module: 'sshkeys',
     title: (k) => k.name,
-    href: () => `#/keys?module=server`,
+    href: (k) => `#/keys/${k.id}?module=server`,
     searchKeys: ['name', 'fingerprint'],
     validate: (k) => {
       const r = parsePublicSshKey(k.publicKey);
@@ -2072,7 +2099,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     prepare: (k) => {
       const r = parsePublicSshKey(k.publicKey);
-      return 'error' in r ? {} : { keyType: r.keyType };
+      return { contactId: k.contactId ?? null, responsibleUserId: k.responsibleUserId ?? null, ...('error' in r ? {} : { keyType: r.keyType }) };
     },
   });
   const bankAccounts = resource<BankAccount, BankAccountInput>({
@@ -2138,7 +2165,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'credentials',
     module: 'credentials',
     title: (c) => c.title,
-    href: (c) => `#/credentials?module=server&id=${c.id}`,
+    href: (c) => `#/credentials/${c.id}?module=server`,
     searchKeys: ['title'],
     text: (c, k, st) => (k === 'target' ? norm(st.collections.servers.find((x) => x.id === c.serverId)?.name ?? st.collections.instances.find((x) => x.id === c.instanceId)?.name) : norm((c as unknown as AnyRecord)[k])),
     validate: (c) => {
@@ -2147,7 +2174,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (c.port != null && (c.port < 1 || c.port > 65535)) e.push({ field: 'port', message: 'Port 1–65535.' });
       return e;
     },
-    prepare: (_c, existing) => (existing ? {} : { ownerUserId: user().id, canEdit: true }) as Partial<Credential>,
+    prepare: (c, existing) => ({ contactId: c.contactId ?? null, responsibleUserId: c.responsibleUserId ?? null, ...(existing ? {} : { ownerUserId: user().id, canEdit: true }) }) as Partial<Credential>,
     after: (rec, st) => {
       const r = rec as unknown as Record<string, unknown>;
       if (typeof r.password === 'string') {
@@ -2171,6 +2198,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (task === 'ticket') {
       const t = await api.tickets.get(targetId);
       const out: AiSource[] = [{ kind: 'Ticket', title: `${t.number ? `${t.number} ` : ''}${t.subject}`, detail: lightToPlain(t.description), at: t.createdAt }];
+      for (const n of (t.notes ?? []).slice(0, 3).reverse()) out.push({ kind: 'Interne Notiz', title: `Interne Notiz vom ${n.date}`, detail: lightToPlain(n.text), at: n.createdAt ?? null });
       for (const c of (db.state.comments ?? []).filter((x) => x.entity === 'ticket' && x.entityId === t.id).slice(-3)) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.authorName}`, detail: lightToPlain(c.text), at: c.createdAt });
       const others = (await api.tickets.list({ page: 1, pageSize: 200 })).items.filter((x) => x.id !== t.id);
       const similar = others
@@ -2181,7 +2209,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return { sources: out, similar };
     }
     const sv = await api.servers.get(targetId);
-    return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, lightPreview(sv.notes)].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
+    return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, lightPreview(notesText(sv.notes))].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
   }
   /** simulierte Laufzeit: bei der ersten Abfrage nach dem Start abgeschlossen (unabhängig von der Uhr) */
   function mockChat(id: Id) {
@@ -4050,28 +4078,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     comments: {
       async list(entity, entityId) {
-        await gate(`${COMMENT_MODULE[entity]}.read`, 'read');
+        await gate('tickets.read', 'read');
         commentAccess(entity, entityId, 'read');
         return structuredClone((db.state.comments ?? []).filter((c) => c.entity === entity && c.entityId === entityId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
       },
-      async add(entity, entityId, text, visibility) {
-        await gate(`${COMMENT_MODULE[entity]}.write`, 'write');
+      async add(entity, entityId, text) {
+        await gate('tickets.write', 'write');
         if (lightEmpty(text) || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
-        const coll = db.state.collections[COMMENT_MODULE[entity]] as unknown as { id: string; deletedAt: string | null }[];
+        const coll = db.state.collections.tickets;
         if (!coll.some((x) => x.id === entityId && !x.deletedAt)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
         commentAccess(entity, entityId, 'comment');
         const u = user();
-        const c: RecordComment = { id: uuid(), entity, entityId, authorUserId: u.id, authorName: u.displayName, createdAt: now(), editedAt: null, text, visibility };
+        const c: RecordComment = { id: uuid(), entity, entityId, authorUserId: u.id, authorName: u.displayName, createdAt: now(), editedAt: null, text, visibility: 'public' };
         db.transaction(() => {
           db.state.comments = [...(db.state.comments ?? []), c];
-          audit(entity, entityId, 'update', `${visibility === 'public' ? 'Öffentlicher' : 'Interner'} Kommentar hinzugefügt`);
+          audit(entity, entityId, 'update', 'Öffentlicher Kommentar hinzugefügt');
         });
         return structuredClone(c);
       },
       async edit(id, text) {
         const c = (db.state.comments ?? []).find((x) => x.id === id);
         if (!c) throw new ApiError('not_found', 'Kommentar nicht gefunden.');
-        await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
+        await gate('tickets.write', 'write');
         commentAccess(c.entity, c.entityId, 'comment');
         if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
         if (lightEmpty(text) || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
@@ -4085,12 +4113,31 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async remove(id) {
         const c = (db.state.comments ?? []).find((x) => x.id === id);
         if (!c) throw new ApiError('not_found', 'Kommentar nicht gefunden.');
-        await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
+        await gate('tickets.write', 'write');
         if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
         db.transaction(() => {
           db.state.comments = (db.state.comments ?? []).filter((x) => x.id !== id);
           audit(c.entity, c.entityId, 'update', 'Kommentar gelöscht');
         });
+      },
+    },
+    /* Freigabe „Kommentieren“: nur eigene interne Notizen (Regel 106), fremde bleiben unverändert */
+    notes: {
+      async save(entity, id, notes, opts) {
+        await gate(`${GRANT_MODULE[entity]}.write`, 'write');
+        grantTarget(entity, id, 'comment');
+        db.transaction(() => {
+          const rec = (db.state.collections[GRANT_MODULE[entity]] as unknown as (RecordMeta & { notes?: Note[] })[]).find((x) => x.id === id)!;
+          if (opts?.expectedVersion !== undefined && rec.version !== opts.expectedVersion) throw new ApiError('conflict', 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.');
+          const sent = resolvePendingLookups({ notes }, opts?.pendingLookups).notes;
+          const foreign = (rec.notes ?? []).filter((n) => n.authorUserId !== user().id);
+          const ids = new Set(sent.map((n) => n.id));
+          rec.notes = stampNotes([...sent.map((n) => foreign.find((f) => f.id === n.id) ?? n), ...foreign.filter((f) => !ids.has(f.id))], rec.notes);
+          Object.assign(rec, { version: rec.version + 1, updatedAt: now(), updatedBy: user().id });
+          audit(entity, id, 'update', 'Interne Notizen geändert');
+        });
+        const svc = entity === 'task' ? api.tasks : entity === 'ticket' ? api.tickets : api.projects;
+        return (await svc.get(id)) as never;
       },
     },
     async search(q, only) {
@@ -4607,7 +4654,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!id) {
           // Neustart (16.12.2026): Raum eines eigenen Meetings übernehmen (wie Backend)
           const room = input.reuseRoomOf ? ownMeeting(input.reuseRoomOf).room : `cmx-${uuid().replace(/-/g, '')}`;
-          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, note: input.note, contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
+          const m: Meeting = { id: uuid(), version: 1, title: input.title.trim(), state: 'planned', plannedAt: input.plannedAt, startedAt: null, endedAt: null, durationMinutes: null, notes: stampNotes(input.notes ?? [], []), contactIds: [...input.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: input.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
           meetingsOf().push(m);
           audit('meeting', m.id, 'create', `Meeting „${m.title}“ angelegt`);
           db.persist();
@@ -4618,12 +4665,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         // Beendet (15.12.2026): Teilnehmende nachtragen (Tätigkeit nachträglich), erfasste nicht entfernen
         const late = m.state === 'ended' ? input.contactIds.filter((c) => !m.contactIds.includes(c)) : [];
         if (m.state === 'ended' && m.contactIds.some((c) => !input.contactIds.includes(c))) throw new ApiError('validation', 'Bereits erfasste Teilnehmende eines beendeten Meetings lassen sich nicht entfernen (Tätigkeit ist gebucht). Nachtragen ist möglich.');
+        const notes = input.notes ? stampNotes(input.notes, m.notes) : m.notes;
         for (const cid of late) {
           const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
-          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, m.durationMinutes!, joinLight([`Meeting: ${input.title.trim()}`, input.note.trim()].filter(Boolean)));
+          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, m.durationMinutes!, joinLight([`Meeting: ${input.title.trim()}`, notesText(notes)].filter(Boolean)));
         }
         if (late.length) audit('meeting', m.id, 'update', `Teilnehmende nachgetragen (${late.length})`);
-        Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], articleId: input.articleId ?? null, version: m.version + 1, updatedAt: at });
+        Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, notes, contactIds: [...input.contactIds], articleId: input.articleId ?? null, version: m.version + 1, updatedAt: at });
         db.persist();
         return structuredClone(m);
       },
@@ -4644,19 +4692,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return structuredClone(m);
       },
-      async end(id, note, expectedVersion) {
+      async end(id, input, expectedVersion) {
         await gate('contacts.write', 'write');
         const m = ownMeeting(id);
         if (m.version !== expectedVersion) throw new ApiError('conflict', 'Das Meeting wurde inzwischen geändert. Bitte neu laden.');
         if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Das Meeting wurde noch nicht gestartet.' : 'Das Meeting ist bereits beendet.');
         const ended = now();
         const minutes = meetingMinutes(m.startedAt!, ended);
-        const info = joinLight([`Meeting: ${m.title}`, note.trim()].filter(Boolean));
+        const notes = stampNotes(input, m.notes);
+        const info = joinLight([`Meeting: ${m.title}`, notesText(notes)].filter(Boolean));
         for (const cid of m.contactIds) {
           const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
           if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, minutes, info);
         }
-        Object.assign(m, { state: 'ended', endedAt: ended, durationMinutes: minutes, note, version: m.version + 1, updatedAt: ended });
+        Object.assign(m, { state: 'ended', endedAt: ended, durationMinutes: minutes, notes, version: m.version + 1, updatedAt: ended });
         db.persist();
         return structuredClone(m);
       },
@@ -4696,7 +4745,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const src = ownMeeting(id);
         const at = now();
         const room = `cmx-${uuid().replace(/-/g, '')}`;
-        const m: Meeting = { id: uuid(), version: 1, title: src.title, state: 'planned', plannedAt: null, startedAt: null, endedAt: null, durationMinutes: null, note: src.note, contactIds: [...src.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: src.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
+        const m: Meeting = { id: uuid(), version: 1, title: src.title, state: 'planned', plannedAt: null, startedAt: null, endedAt: null, durationMinutes: null, notes: src.notes.map((n) => ({ ...n, id: uuid() })), contactIds: [...src.contactIds], room, inviteUrl: meetingJoinUrl(MOCK_MEET, room), invites: [], ownerUserId: user().id, articleId: src.articleId ?? null, receiptId: null, archived: false, createdAt: at, updatedAt: at };
         meetingsOf().push(m);
         audit('meeting', m.id, 'create', `Meeting „${m.title}“ dupliziert`);
         db.persist();
@@ -4973,7 +5022,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         void requestKey;
         if (Object.values(db.state.websites ?? {}).some((w) => w.domains.includes(domain))) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
-        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: '', responsibleUserId: user().id, installPath: `/srv/cmx/astro/${domain}`, url: `https://${domain}`, tags: [] as string[] };
+        const base = { name: input.name.trim(), status: 'unknown' as const, serverId: input.serverId, domain, application: WEBSITE_APPLICATION, appVersion: '', contactId: input.contactId, notes: [], responsibleUserId: user().id, installPath: `/srv/cmx/astro/${domain}`, url: `https://${domain}`, tags: [] as string[] };
         // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen
         let inst;
         if (input.instanceId) {
@@ -5452,7 +5501,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (code !== '123456') throw new ApiError('validation', 'Diesen Code gibt es nicht (mehr). Der Bildschirm zeigt nach einem Neustart einen neuen.', [{ field: 'code', message: 'Code unbekannt oder abgelaufen.' }]);
         return db.transaction(() => {
           const at = now();
-          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
+          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: stampNotes(input.notes ?? [], []), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
           displays().push(d);
           audit('display', d.id, 'create', `Bildschirm angemeldet: ${d.name} (${displayScreenTitle(d.screen)})`);
           return d;
@@ -5466,7 +5515,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const d = displays().find((x) => x.id === id);
           if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
           if (version !== undefined && version !== d.version) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
-          Object.assign(d, { name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, updatedAt: now(), version: d.version + 1 });
+          Object.assign(d, { name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: input.notes ? stampNotes(input.notes, d.notes) : (d.notes ?? []), updatedAt: now(), version: d.version + 1 });
           audit('display', d.id, 'update', `Bildschirm geändert: ${d.name} (${displayScreenTitle(d.screen)})`);
           return { ...d };
         });

@@ -61,8 +61,8 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorAside } from '../shared/EditorAside';
 import { useRegisterNew } from '../inventory/inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
 import { AgreementPositions } from './AgreementPositions';
-import { LightTextField } from '../shared/RichTextField';
 
 const STATE_TONE: Record<AgreementState, Tone> = { active: 'success', cancelled: 'warning', ended: 'neutral' };
 const INTERVAL_OPTIONS = (Object.keys(AGREEMENT_INTERVAL_TEXT) as AgreementInterval[]).map((k) => ({ value: k, label: k === 'month' ? 'Monatlich' : 'Jährlich (im Voraus)' }));
@@ -287,6 +287,7 @@ export function AgreementEditor({ id }: { id: string }) {
               <p className="text-sm text-[var(--muted)]">Noch keine Rechnung. Der Rechnungslauf erstellt sie am 20. des Vormonats, fällig am 1.</p>
             )}
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Vertrag „${d.title}“`} contactId={d.contactId} />
         </div>
 
         <EditorAside className="min-w-0">
@@ -300,9 +301,6 @@ export function AgreementEditor({ id }: { id: string }) {
           </SectionCard>
           <SectionCard title="Zuständig" icon={User}>
             <UserField label="Zuständig" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
-          </SectionCard>
-          <SectionCard title="Notiz" icon={ScrollText}>
-            <LightTextField aria-label="Notiz" rows={4} value={d.note} onChange={(v) => ed.update({ note: v })} disabled={ro} />
           </SectionCard>
         </EditorAside>
       </div>

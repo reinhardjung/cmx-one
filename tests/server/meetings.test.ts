@@ -46,7 +46,7 @@ describe('Videokonferenzen (MiroTalk)', () => {
       srv.config.meetHost = { url: `http://127.0.0.1:${(miro.address() as AddressInfo).port}`, apiKey: 'schluessel', user: 'cmx-gastgeber', password: 'geheim' };
       const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada Muster');
       const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
-      const m = await ada.api.meetings.save(null, { title: 'Besprechung', plannedAt: null, contactIds: [], note: '' });
+      const m = await ada.api.meetings.save(null, { title: 'Besprechung', plannedAt: null, contactIds: [], notes: [] });
       const q = new URL((await ada.api.meetings.joinUrl(m.id)).url).searchParams;
       expect(q.get('token')).toBe('kopf.inhalt.signatur');
       expect(q.get('room')).toBe(m.room);
@@ -76,7 +76,7 @@ describe('Videokonferenzen (MiroTalk)', () => {
     srv.config.meetUrl = 'https://meet.example.invalid';
     const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada Muster');
     const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
-    const m = await ada.api.meetings.save(null, { title: 'Offertbesprechung', plannedAt: '2026-12-03T09:30:00.000Z', contactIds: [sid(3, 1)], note: '' });
+    const m = await ada.api.meetings.save(null, { title: 'Offertbesprechung', plannedAt: '2026-12-03T09:30:00.000Z', contactIds: [sid(3, 1)], notes: [] });
     expect(await ada.api.meetings.config()).toEqual({ configured: true, origin: 'https://meet.example.invalid', simulated: false });
     expect(m.inviteUrl).toBe(`https://meet.example.invalid/join?room=${m.room}`);
     expect(new URL((await ada.api.meetings.joinUrl(m.id)).url).searchParams.get('name')).toBe('Ada Muster');
@@ -111,7 +111,7 @@ describe('Videokonferenzen (MiroTalk)', () => {
     // unsichtbare Kontakte lassen sich nicht zuordnen
     const book = await ben.api.addressBooks.save(null, { name: 'Ben privat', kind: 'private', groupId: null });
     const secret = await ben.api.contacts.save({ data: { ...(await ben.api.contacts.get(sid(3, 2))), id: undefined, addressBookId: book.id } as never });
-    await expect(ada.api.meetings.save(m.id, { title: 'Offertbesprechung', plannedAt: null, contactIds: [secret.id], note: '' }, after.version)).rejects.toMatchObject({ code: 'validation' });
+    await expect(ada.api.meetings.save(m.id, { title: 'Offertbesprechung', plannedAt: null, contactIds: [secret.id], notes: [] }, after.version)).rejects.toMatchObject({ code: 'validation' });
   });
 
   it('Standardmenü (15.12.2026): archivieren, duplizieren, Papierkorb, wiederherstellen, endgültig löschen; Teilnehmende nachtragen', async () => {
@@ -119,7 +119,7 @@ describe('Videokonferenzen (MiroTalk)', () => {
     srv.config.meetUrl = 'https://meet.example.invalid';
     const ada = await loginAs(srv, idp, 'ada', 'cmx_admin', 'Ada Muster');
     const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
-    const m = await ada.api.meetings.save(null, { title: 'Jahresgespräch', plannedAt: null, contactIds: [sid(3, 1)], note: 'Agenda' });
+    const m = await ada.api.meetings.save(null, { title: 'Jahresgespräch', plannedAt: null, contactIds: [sid(3, 1)], notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-03', time: '', text: 'Agenda' }] });
     expect(m.archived).toBe(false);
 
     const arch = await ada.api.meetings.setArchived(m.id, true);
@@ -127,7 +127,7 @@ describe('Videokonferenzen (MiroTalk)', () => {
     expect((await ada.api.meetings.setArchived(m.id, false)).archived).toBe(false);
 
     const copy = await ada.api.meetings.duplicate(m.id);
-    expect(copy).toMatchObject({ title: 'Jahresgespräch', state: 'planned', contactIds: [sid(3, 1)], note: 'Agenda', archived: false });
+    expect(copy).toMatchObject({ title: 'Jahresgespräch', state: 'planned', contactIds: [sid(3, 1)], notes: [{ text: 'Agenda' }], archived: false });
     expect(copy.room).not.toBe(m.room);
     await expect(ben.api.meetings.duplicate(m.id)).rejects.toMatchObject({ code: 'not_found' });
 
@@ -149,12 +149,12 @@ describe('Videokonferenzen (MiroTalk)', () => {
     const started = await ada.api.meetings.start(m.id);
     // ohne Planung gestartet: Start wird „Geplant am“ (17.12.2026)
     if (!m.plannedAt) expect(started.plannedAt).toBe(started.startedAt);
-    const ended = await ada.api.meetings.end(m.id, '', (await ada.api.meetings.get(m.id)).version);
+    const ended = await ada.api.meetings.end(m.id, [], (await ada.api.meetings.get(m.id)).version);
     const before = (await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0;
-    const late = await ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 1), sid(3, 2)], note: '' }, ended.version);
+    const late = await ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 1), sid(3, 2)], notes: [] }, ended.version);
     expect(late.contactIds).toEqual([sid(3, 1), sid(3, 2)]);
     expect((await ada.api.contacts.get(sid(3, 2))).activities?.length ?? 0).toBe(before + 1);
-    await expect(ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 2)], note: '' }, late.version)).rejects.toMatchObject({ code: 'validation' });
+    await expect(ada.api.meetings.save(m.id, { title: m.title, plannedAt: null, contactIds: [sid(3, 2)], notes: [] }, late.version)).rejects.toMatchObject({ code: 'validation' });
   });
 
   it('Neustart (16.12.2026): beendetes Meeting im selben Raum, Gästelink bleibt; fremde Räume nicht übernehmbar', async () => {
@@ -162,13 +162,13 @@ describe('Videokonferenzen (MiroTalk)', () => {
     srv.config.meetUrl = 'https://meet.example.invalid';
     const ada = await loginAs(srv, idp, 'ada', 'cmx_admin', 'Ada Muster');
     const ben = await loginAs(srv, idp, 'ben', 'cmx_admin', 'Ben');
-    const m = await ada.api.meetings.save(null, { title: 'Kundengespräch', plannedAt: null, contactIds: [], note: '' });
+    const m = await ada.api.meetings.save(null, { title: 'Kundengespräch', plannedAt: null, contactIds: [], notes: [] });
     await ada.api.meetings.start(m.id);
-    await ada.api.meetings.end(m.id, '', (await ada.api.meetings.get(m.id)).version);
-    const again = await ada.api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id });
+    await ada.api.meetings.end(m.id, [], (await ada.api.meetings.get(m.id)).version);
+    const again = await ada.api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: [], notes: [], reuseRoomOf: m.id });
     expect(again.id).not.toBe(m.id);
     expect(again.room).toBe(m.room);
     expect(again.inviteUrl).toBe(m.inviteUrl);
-    await expect(ben.api.meetings.save(null, { title: 'X', plannedAt: null, contactIds: [], note: '', reuseRoomOf: m.id })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.meetings.save(null, { title: 'X', plannedAt: null, contactIds: [], notes: [], reuseRoomOf: m.id })).rejects.toMatchObject({ code: 'not_found' });
   });
 });

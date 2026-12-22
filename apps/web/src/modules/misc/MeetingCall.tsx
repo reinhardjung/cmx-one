@@ -1,11 +1,11 @@
-import { MEETING_IFRAME_ALLOW, type Meeting, type MeetingConfig } from '@cmx/contracts';
-import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, NotebookPen, notify, PageHeader, SectionCard, SimulatedBadge, Video, VideoOff } from '@cmx/core';
+import { MEETING_IFRAME_ALLOW, type Meeting, type MeetingConfig, type Note } from '@cmx/contracts';
+import { Button, Clock, Copy, ErrorState, ExternalLink, LoadingState, Mail, notify, PageHeader, SectionCard, SimulatedBadge, Video, VideoOff } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, parseHash, previousRoute, useRoute } from '../../app/router';
 import { copyInvite, InviteDialog, ParticipantsCard, useMeetingConfig } from './Meetings';
-import { LightTextField } from '../shared/RichTextField';
+import { NotesCard } from '../shared/NotesCard';
 
 /**
  * G30 / R16: laufende Videokonferenz. MiroTalk-Raum eingebettet (Installation CMX_MEET_URL), daneben Zeit,
@@ -36,7 +36,7 @@ export function MeetingCall() {
     if (id || !legacyContact) return;
     (async () => {
       const c = await api.contacts.get(legacyContact);
-      const created = await api.meetings.save(null, { title: `Meeting mit ${[c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName}`, plannedAt: null, contactIds: [c.id], note: '' });
+      const created = await api.meetings.save(null, { title: `Meeting mit ${[c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName}`, plannedAt: null, contactIds: [c.id], notes: [] });
       await api.meetings.start(created.id);
       navigate(href('meeting-call', mod, { id: created.id, ...(ret ? { return: ret, returnModule: retModule } : {}) }), { replace: true });
     })().catch((e) => setError(errorMessage(e)));
@@ -77,7 +77,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
   const { api } = useApp();
   const can = useCan();
   const ro = !can('contacts.write');
-  const [note, setNote] = useState(m.note);
+  const [notes, setNotes] = useState(m.notes);
   const [elapsed, setElapsed] = useState(0);
   const [ending, setEnding] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -96,11 +96,11 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
 
   // Speichervorgänge nacheinander (Notiz beim Verlassen des Felds, Teilnehmende, Beenden) – nie mit veralteter Version
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const persist = (patch: Partial<Pick<Meeting, 'contactIds' | 'note'>>) => {
+  const persist = (patch: Partial<Pick<Meeting, 'contactIds' | 'notes'>>) => {
     queue.current = queue.current.then(async () => {
       const cur = latest.current;
       try {
-        const saved = await api.meetings.save(cur.id, { title: cur.title, plannedAt: cur.plannedAt, contactIds: patch.contactIds ?? cur.contactIds, note: patch.note ?? cur.note }, cur.version);
+        const saved = await api.meetings.save(cur.id, { title: cur.title, plannedAt: cur.plannedAt, contactIds: patch.contactIds ?? cur.contactIds, notes: patch.notes }, cur.version);
         latest.current = saved;
         onChange(saved);
       } catch (e) {
@@ -109,11 +109,20 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
     });
     return queue.current;
   };
+  // Notizen speichern: beim Hinzufügen/Entfernen sofort, Texte beim Verlassen des Felds
+  const saveNotes = (next: Note[]) => {
+    const key = (ns: Note[]) => JSON.stringify(ns.map((n) => [n.id, n.subjectId, n.date, n.time, n.text]));
+    if (key(next) !== key(latest.current.notes)) void persist({ notes: next });
+  };
+  const changeNotes = (next: Note[]) => {
+    setNotes(next);
+    if (next.length < notes.length) saveNotes(next);
+  };
   const end = async () => {
     setEnding(true);
     try {
       await queue.current;
-      const ended = await api.meetings.end(m.id, note, latest.current.version);
+      const ended = await api.meetings.end(m.id, notes, latest.current.version);
       const n = ended.contactIds.length;
       notify.success('Meeting beendet', n ? `Tätigkeit (${ended.durationMinutes} min, nicht verrechenbar) bei ${n} Kontakt${n === 1 ? '' : 'en'} erfasst.` : `${ended.durationMinutes} min – ohne Kontakt wurde keine Tätigkeit erfasst.`);
       done();
@@ -184,6 +193,7 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
     <div data-testid="page-meeting-call">
       <PageHeader title="Meeting" onTitle={() => navigate(href('meetings', mod))} subtitle={m.title} badge={cfg.simulated ? <SimulatedBadge>Simulierte Konferenz</SimulatedBadge> : undefined} />
       <div className="grid gap-4 xl:grid-cols-[1fr_340px] items-start">
+        <div className="space-y-4 min-w-0">
         <div className="cmx-card overflow-hidden min-w-0" data-testid="meeting-room">
           {cfg.simulated ? (
             <div className="grid place-items-center text-center min-h-[60vh] p-6">
@@ -225,6 +235,10 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
             <LoadingState />
           )}
         </div>
+          <div onBlur={() => saveNotes(notes)}>
+            <NotesCard notes={notes} onChange={changeNotes} disabled={ro} origin={`Meeting „${m.title}“`} contactId={m.contactIds[0] ?? null} />
+          </div>
+        </div>
         <div className="space-y-4">
           <SectionCard title="Zeit" icon={Clock}>
             <p className="text-3xl font-semibold tabular-nums" aria-live="off" data-testid="call-timer">
@@ -264,10 +278,6 @@ function Call({ meeting: m, cfg, joinUrl, onChange, done, mod }: { meeting: Meet
               </Button>
             </div>
             {m.invites.length ? <p className="mt-2 text-xs text-[var(--muted)]">{m.invites.filter((i) => i.state === 'sent').length} Einladung(en) versandt</p> : null}
-          </SectionCard>
-          <SectionCard title="Notiz" icon={NotebookPen}>
-            <LightTextField label={undefined} aria-label="Notiz zum Meeting" rows={6} value={note} onChange={setNote} onBlur={() => note !== latest.current.note && void persist({ note })} disabled={ro} data-testid="meeting-note" />
-            <p className="mt-2 text-xs text-[var(--muted)]">Wird beim Beenden bei allen beteiligten Kontakten als Tätigkeit übernommen.</p>
           </SectionCard>
         </div>
       </div>

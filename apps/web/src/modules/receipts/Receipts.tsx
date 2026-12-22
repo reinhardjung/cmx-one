@@ -59,8 +59,6 @@ import { DateField,
   RadioGroup,
   SectionCard,
   SelectField,
-  StickyNote,
-  SubCard,
   TextArea,
   TextField,
   todayIso,
@@ -76,8 +74,8 @@ import { DateField,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { NoteTicketButton } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCreateLookup, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
+import { NotesCard } from '../shared/NotesCard';
+import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -294,7 +292,6 @@ const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kin
 
 export function ReceiptEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
-  const createLookup = useCreateLookup();
   const lookupLabels = (t: LookupType) =>
     lookups
       .filter((l) => l.type === t && l.active)
@@ -628,23 +625,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               }}
             />
           </SectionCard>
-          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: todayIso(), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
-            <div className="space-y-3">
-              {d.notes.map((n, ni) => {
-                const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
-                return (
-                  <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} error={ed.fieldErrors[`notes.${ni}.subjectId`]} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={ed.fieldErrors[`notes.${ni}.date`]} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={ed.fieldErrors[`notes.${ni}.time`]} disabled={ro} />
-                    </div>
-                    <LightTextField label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={ed.fieldErrors[`notes.${ni}.text`]} disabled={ro} />
-                  </SubCard>
-                );
-              })}
-            </div>
-          </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />
         </div>
 
         <EditorAside>

@@ -18,6 +18,7 @@ import {
   type AiSource,
   type AiTask,
   type Contact,
+  type Note,
   type Server,
   type Ticket,
 } from '@cmx/contracts';
@@ -131,6 +132,12 @@ async function contactSources(q: Queryable, c: Contact, actor: Actor): Promise<A
   return { sources: out, similar: [] };
 }
 
+/** Neueste interne Notizen als Zeilen (die Auswertung bleibt intern, Leserecht am Datensatz ist geprüft) */
+const notesLines = (notes: Note[] | undefined, max = 5): string => {
+  const xs = [...(notes ?? [])].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, max);
+  return xs.length ? `Interne Notizen:\n${xs.map((n) => `- ${n.date}: ${short(lightToPlain(n.text).trim().replace(/\s+/g, ' '), 600)}`).join('\n')}` : '';
+};
+
 async function ticketSources(q: Queryable, t: Ticket, actor: Actor): Promise<AiSourceSet> {
   const lk = await labels(q, [t.statusId]);
   const customer = await contactName(q, t.contactId);
@@ -142,6 +149,8 @@ async function ticketSources(q: Queryable, t: Ticket, actor: Actor): Promise<AiS
       at: t.createdAt,
     },
   ];
+  // höchstens drei jüngste interne Notizen, je eine Quelle: steht irgendwo ein Passwort, entfällt nur diese Notiz
+  for (const n of (t.notes ?? []).slice(0, 3).reverse()) out.push({ kind: 'Interne Notiz', title: `Interne Notiz vom ${n.date}`, detail: lightToPlain(n.text).trim(), at: n.createdAt ?? null });
   // höchstens drei jüngste Kommentare (Leserecht am Ticket ist bereits geprüft)
   const cm = await q.query(
     `SELECT c.text, c.visibility, c.created_at, coalesce(u.display_name, c.external_email::text, 'Unbekannt') AS author
@@ -174,7 +183,7 @@ async function serverSources(q: Queryable, s: Server, actor: Actor): Promise<AiS
           const h = aiHealthOf({ ram: s.ramUsagePercent ?? null, disk: s.diskUsagePercent ?? null });
           return h ? `Bewertung der Messwerte: ${h === 'ok' ? 'unauffällig (alle unter 70 %)' : h === 'warning' ? 'Warnung (ab 70 %)' : 'kritisch (ab 90 %)'}` : '';
         })(),
-        s.notes.trim() ? `Notizen: ${lightToPlain(s.notes).trim()}` : '',
+        notesLines(s.notes),
       ]
         .filter(Boolean)
         .join('\n'),

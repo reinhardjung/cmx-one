@@ -32,8 +32,8 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'kunde.ch · Hosting', status: 'active', hostname: 'host.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
-  const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '/srv/shop' } });
+  const server = await api.servers.save({ data: { name: 'kunde.ch · Hosting', status: 'active', hostname: 'host.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
+  const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '/srv/shop' } });
   await api.serverAccess.verify(server.id);
   await api.serverAccess.verify(server.id, fp(fake.serverKey.hex));
   await s.db.query("INSERT INTO server_hosting (server_id, state, ready_at) VALUES ($1, 'ready', now())", [server.id]);
@@ -89,12 +89,12 @@ describe('Hosting-Server neu starten', () => {
     m.boot = null;
     await hostRebootTick(s.db, s.config);
     expect((await api.hostSecurity.actions(server.id)).runs[0]!.state).toBe('running');
-    expect((await api.servers.get(server.id)).noteEntries).toHaveLength(0);
+    expect((await api.servers.get(server.id)).notes).toHaveLength(0);
 
     m.boot = BOOT_B;
     await hostRebootTick(s.db, s.config);
     expect((await api.hostSecurity.actions(server.id)).runs[0]!.state).toBe('succeeded');
-    expect((await api.servers.get(server.id)).noteEntries[0]!.text).toMatch(/^Server neu starten: erledigt \(ausgelöst von .+\)\n\n[\s\S]*wieder erreichbar/);
+    expect((await api.servers.get(server.id)).notes![0]!.text).toMatch(/^Server neu starten: erledigt \(ausgelöst von .+\)\n\n[\s\S]*wieder erreichbar/);
     expect((await api.hostSecurity.status(server.id)).rebootRequired).toBe(false);
     // steht unter „Reparaturen“, nicht doppelt unter „Serveraufträge“
     expect((await api.hostSecurity.jobs(server.id)).filter((j) => j.action === 'reboot')).toEqual([]);
@@ -110,7 +110,7 @@ describe('Hosting-Server neu starten', () => {
     await age(s, 16);
     await hostRebootTick(s.db, s.config);
     expect((await api.hostSecurity.actions(server.id)).runs[0]!.state).toBe('unknown_result');
-    expect((await api.servers.get(server.id)).noteEntries[0]!.text).toMatch(/^Server neu starten: Ergebnis unklar[\s\S]*nicht zurückgemeldet/);
+    expect((await api.servers.get(server.id)).notes![0]!.text).toMatch(/^Server neu starten: Ergebnis unklar[\s\S]*nicht zurückgemeldet/);
   });
 
   it('lehnt der Server ab, ist der Auftrag fehlgeschlagen und nichts gilt als Neustart', async () => {
@@ -120,7 +120,7 @@ describe('Hosting-Server neu starten', () => {
     await drain(s);
     await hostRebootTick(s.db, s.config);
     expect((await api.hostSecurity.actions(server.id)).runs[0]).toMatchObject({ state: 'failed', output: expect.stringMatching(/gerade Updates installiert/) });
-    expect((await api.servers.get(server.id)).noteEntries[0]!.text).toMatch(/^Server neu starten: fehlgeschlagen/);
+    expect((await api.servers.get(server.id)).notes![0]!.text).toMatch(/^Server neu starten: fehlgeschlagen/);
   });
 
   it('kein Neustart mitten in einem Auftrag auf dem Server', async () => {

@@ -59,7 +59,7 @@ describe('Meeting-Transkript', () => {
     const c = new Client(srv.url);
     await c.login();
     const api = c.api();
-    const m = await api.meetings.save(null, { title: 'Projektstart', plannedAt: null, contactIds: [], note: 'Agenda: Varianten' });
+    const m = await api.meetings.save(null, { title: 'Projektstart', plannedAt: null, contactIds: [], notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-03', time: '', text: 'Agenda: Varianten' }] });
     await api.meetings.start(m.id);
     await recording(dir, `ServerRec_${m.room}_2026-12-19_1`, m.room, [
       { peer_name: 'Reiny', file: 'Reiny.ogg' },
@@ -82,8 +82,9 @@ describe('Meeting-Transkript', () => {
     expect(whisper.seen.sort()).toEqual(['/v1/audio/transcriptions Reiny.ogg verbose_json', '/v1/audio/transcriptions Ricco.ogg verbose_json']);
     const after = await api.meetings.get(m.id);
     expect(after.version).toBeGreaterThan(m.version);
-    expect(after.note).toMatch(
-      /^Agenda: Varianten\n\nZusammenfassung \(lokale KI\)\nBeschlüsse:\n- Variante B\nAufgaben:\n- Ricco: Offerte bis Freitag\n\nTranskript der Aufnahme vom \d\d\.\d\d\.\d{4}, \d\d:\d\d \(Whisper, lokal\)\n\[00:00:00\] Reiny: Grüezi mitenand\.\n\[00:00:12\] Ricco: Ich schicke die Offerte bis Freitag\.\n\[00:00:30\] Reiny: Beschlossen: wir nehmen Variante B\.$/,
+    expect(after.notes.map((n) => [n.text === 'Agenda: Varianten', !!n.authorUserId])).toEqual([[false, false], [true, true]]);
+    expect(after.notes[0]!.text).toMatch(
+      /^Zusammenfassung \(lokale KI\)\nBeschlüsse:\n- Variante B\nAufgaben:\n- Ricco: Offerte bis Freitag\n\nTranskript der Aufnahme vom \d\d\.\d\d\.\d{4}, \d\d:\d\d \(Whisper, lokal\)\n\[00:00:00\] Reiny: Grüezi mitenand\.\n\[00:00:12\] Ricco: Ich schicke die Offerte bis Freitag\.\n\[00:00:30\] Reiny: Beschlossen: wir nehmen Variante B\.$/,
     );
     expect(JSON.stringify(ollama.requests[0])).toContain('Ich schicke die Offerte');
     expect(await readdir(dir)).toEqual(['ServerRec_laeuft_1']);
@@ -101,7 +102,7 @@ describe('Meeting-Transkript', () => {
     const srv = await startServer({ meetRecDir: dir, whisperUrl: broken.url, ai: null });
     const c = new Client(srv.url);
     await c.login();
-    const m = await c.api().meetings.save(null, { title: 'Kurz', plannedAt: null, contactIds: [], note: '' });
+    const m = await c.api().meetings.save(null, { title: 'Kurz', plannedAt: null, contactIds: [], notes: [] });
     await recording(dir, `ServerRec_${m.room}_x`, m.room, [{ peer_name: 'Reiny', file: 'Reiny.ogg' }]);
     await scanRecordings(srv.db, srv.config);
     for (let i = 0; i < 3; i++) expect(await transcriptTick(srv.db, srv.config)).toBe(true);
@@ -113,6 +114,6 @@ describe('Meeting-Transkript', () => {
     srv.config.whisperUrl = ok.url;
     await srv.db.query("UPDATE meeting_recording SET state = 'queued', attempts = 0");
     expect(await transcriptTick(srv.db, srv.config)).toBe(true);
-    expect((await c.api().meetings.get(m.id)).note).toMatch(/^Transkript der Aufnahme vom .+\(Whisper, lokal\)\n\[00:00:00\] Reiny: Kurze Notiz\.$/);
+    expect((await c.api().meetings.get(m.id)).notes[0]!.text).toMatch(/^Transkript der Aufnahme vom .+\(Whisper, lokal\)\n\[00:00:00\] Reiny: Kurze Notiz\.$/);
   });
 });

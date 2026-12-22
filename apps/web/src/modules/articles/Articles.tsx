@@ -2,7 +2,6 @@ import { sourceHref } from './source-href';
 import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
-  DateField,
   EditorHeader,
   ErrorState,
   ForbiddenState,
@@ -20,7 +19,6 @@ import {
   TextField,
   Checkbox,
   Truck,
-  StickyNote,
   Package,
   Receipt,
   type ColumnDef,
@@ -28,7 +26,7 @@ import {
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { NoteTicketButton } from '../shared/NotesCard';
+import { NotesCard } from '../shared/NotesCard';
 import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField } from '../shared/fields';
 import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
@@ -370,23 +368,7 @@ export function ArticleEditor({ id }: { id: string }) {
               ))}
             </div>
           </SectionCard>
-          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: new Date().toISOString().slice(0, 10), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
-            <div className="space-y-3">
-              {d.notes.map((n, ni) => {
-                const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
-                return (
-                  <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Artikel „${d.title}“`} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} error={fe(`notes.${ni}.subjectId`)} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={fe(`notes.${ni}.date`)} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={fe(`notes.${ni}.time`)} disabled={ro} />
-                    </div>
-                    <LightTextField label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={fe(`notes.${ni}.text`)} disabled={ro} />
-                  </SubCard>
-                );
-              })}
-            </div>
-          </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Artikel „${d.title}“`} />
         </div>
         <EditorAside>
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}

@@ -11,6 +11,7 @@ import { lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
+import { addSystemNote } from '../engine/repo';
 import { OWN_SERVER_NOTE } from '../platform/install-owner';
 import { enqueueServerJob } from './jobs';
 import { hostingRebootReady } from './reboot';
@@ -21,7 +22,6 @@ const LOG_BYTES = 60_000;
 const PICKUP_MS = 10 * 60_000;
 /** länger läuft keine Aktion (CrowdSec-Installation am längsten) */
 const RUN_MS = 45 * 60_000;
-const TZ = process.env.CMX_TIMEZONE || 'Europe/Zurich';
 
 /** der Server, den die Installation für sich selbst angelegt hat */
 export async function ownServerId(q: Queryable): Promise<string | null> {
@@ -99,12 +99,7 @@ export async function requestHostAction(db: Db, config: Pick<ServerConfig, 'host
 
 /** Notiz am Server (oben in der Kachel); Version erhöhen, damit ein offener Editor nicht darüber speichert */
 export async function addServerNote(q: Queryable, serverId: string, text: string): Promise<void> {
-  await q.query(
-    `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
-     VALUES ($1, 'server', $2, NULL, (now() AT TIME ZONE $4)::date, date_trunc('minute', (now() AT TIME ZONE $4)::time), $3,
-             (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = 'server' AND owner_id = $2))`,
-    [randomUUID(), serverId, lightFromPlain(text.slice(0, 100_000)), TZ],
-  );
+  await addSystemNote(q, 'server', serverId, lightFromPlain(text.slice(0, 100_000)));
   await q.query('UPDATE server SET version = version + 1, updated_at = now() WHERE id = $1', [serverId]);
 }
 

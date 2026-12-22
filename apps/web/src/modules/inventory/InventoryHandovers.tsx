@@ -49,6 +49,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
 import { LightText, LightTextField } from '../shared/RichTextField';
 
 /* ================================================================== Übergaben */
@@ -225,15 +226,16 @@ export function HandoverEditor({ id }: { id: string }) {
               ))}
             </ul>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={HANDOVER_KIND_TEXT[d.kind]} contactId={d.contactId} />
         </div>
         <EditorAside className="min-w-0">
-          {/* Kunde und Verantwortlicher in einer Karte: Platz des Kontakts (Regel 104) */}
-          <AsideCard slot="contact">
+          {/* Zuständige Person und Kunde in einer Karte: Platz von „Zuständig“ (Regel 104) */}
+          <AsideCard slot="responsible">
             <SectionCard title="Zuordnung" icon={MapPin}>
               <div className="space-y-3">
+                <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
                 <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
                 {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
-                <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
               </div>
             </SectionCard>
           </AsideCard>
