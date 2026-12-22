@@ -18,6 +18,8 @@ import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
 import type { FleetContactHosts } from './fleet';
 import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './display-feeds';
+import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTemplateInput, DisplayTile, DisplayTileInput, TemplateUsage } from './display-tiles';
+import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
@@ -728,6 +730,8 @@ export interface CmxApi {
     config(): Promise<VideoConfig>;
     cameras(): Promise<VideoCamera[]>;
     snapshot(cameraId: string): Promise<VideoSnapshot>;
+    /** „Darf öffentlich gezeigt werden“: Kamera auf öffentlichen Displays erlauben (Standard: nein) */
+    setPublic(cameraId: string, isPublic: boolean): Promise<void>;
     events(filter?: { cameraId?: string; label?: string }): Promise<VideoEvent[]>;
   };
   /** Newsletter (Listmonk, 16.12.2026): Übersicht nur Administration; Listen je Kontakt mit Kontaktrechten */
@@ -753,6 +757,36 @@ export interface CmxApi {
     reload(id: Id): Promise<DisplayDevice>;
     /** abmelden: das Gerät zeigt danach wieder einen Code */
     remove(id: Id): Promise<void>;
+  };
+  /** Eigene Kacheln der Displays (Regel 113) – nur Administration */
+  displayTiles: {
+    /** Datenquellen, zu denen CMX hier wirklich Werte hat, mit ihren wählbaren Datensätzen */
+    sources(): Promise<AvailableTileSource[]>;
+    list(): Promise<DisplayTile[]>;
+    get(id: Id): Promise<DisplayTile>;
+    /** ohne id neu */
+    save(id: Id | undefined, input: DisplayTileInput, version?: number): Promise<DisplayTile>;
+    duplicate(id: Id): Promise<DisplayTile>;
+    remove(id: Id): Promise<void>;
+    /** ungespeicherte Einstellungen in jedem passenden Typ mit echten Werten */
+    preview(input: DisplayTileInput): Promise<TileView[]>;
+    /** Werte gespeicherter Kacheln; bei „public“ wie auf einem öffentlichen Bildschirm */
+    views(ids: Id[], usage: TemplateUsage): Promise<{ id: Id; view: TileView }[]>;
+  };
+  /** Freigegebene Kacheln in den Dashboards der Module: nur, was die angemeldete Person sehen darf */
+  dashboardTiles: {
+    list(): Promise<DashboardTile[]>;
+    views(ids: Id[]): Promise<{ id: Id; view: TileView }[]>;
+  };
+  /** Eigene Vorlagen: Kacheln auf einem Raster (Regel 113) */
+  displayTemplates: {
+    list(): Promise<DisplayTemplate[]>;
+    get(id: Id): Promise<DisplayTemplate>;
+    save(id: Id | undefined, input: DisplayTemplateInput, version?: number): Promise<DisplayTemplate>;
+    duplicate(id: Id): Promise<DisplayTemplate>;
+    remove(id: Id): Promise<void>;
+    /** fertige Vorlage als eigene anlegen, samt Kacheln */
+    copyReady(key: string): Promise<DisplayTemplate>;
   };
   backup: {
     overview(): Promise<BackupOverview>;

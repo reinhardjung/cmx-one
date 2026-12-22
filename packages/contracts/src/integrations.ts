@@ -130,6 +130,8 @@ export interface VideoCamera {
   detect: boolean;
   lastDetectionAt: IsoDateTime | null;
   lastDetectionLabel: string | null;
+  /** darf auf öffentlichen Displays gezeigt werden */
+  isPublic?: boolean;
 }
 export const VIDEO_EVENT_LABELS = ['Person', 'Fahrzeug', 'Tier', 'Sonstiges'] as const;
 export type VideoEventLabel = (typeof VIDEO_EVENT_LABELS)[number];

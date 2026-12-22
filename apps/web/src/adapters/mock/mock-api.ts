@@ -329,6 +329,7 @@ import {
   siteBackupState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
+import { mockDisplayTiles } from './display-tiles';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
@@ -785,8 +786,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const iso = (ms: number) => new Date(t - ms).toISOString();
       const o = normalizeDisplayOptions({ greeting: 'Willkommen', wifiSsid: 'Gaeste' });
       db.state.displayDevices = [
-        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', options: o, contactId: null, responsibleUserId: null, notes: [], online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
-        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, notes: [], online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
+        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', templates: [], options: o, contactId: null, responsibleUserId: null, notes: [], online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
+        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', templates: [], options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, notes: [], online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
       ];
     }
     return db.state.displayDevices;
@@ -847,6 +848,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const old = before?.find((x) => x.id === n.id);
       return { ...n, authorUserId: old ? (old.authorUserId ?? null) : user().id, createdAt: old ? (old.createdAt ?? null) : now() };
     });
+  /** Eigene Kacheln und Vorlagen (Regel 113) */
+  const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
+
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
   const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements']);
   const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets']);
@@ -5420,7 +5424,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async cameras() {
         await gate('settings.manage', 'read');
         audit('video', 'cameras', 'export', 'Kameraübersicht abgerufen (simuliert)');
-        return simulatedCameras(new Date());
+        return simulatedCameras(new Date()).map((c) => ({ ...c, isPublic: db.state.publicCameras?.includes(c.id) ?? false }));
+      },
+      async setPublic(id, isPublic) {
+        await gate('settings.manage', 'write');
+        if (!simulatedCameras(new Date()).some((c) => c.id === id)) throw new ApiError('not_found', 'Kamera nicht gefunden.');
+        db.transaction(() => {
+          db.state.publicCameras = [...(db.state.publicCameras ?? []).filter((x) => x !== id), ...(isPublic ? [id] : [])];
+          audit('video', id, 'update', `Kamera ${id} ${isPublic ? 'darf öffentlich gezeigt werden' : 'nur noch intern'} (simuliert)`);
+        });
       },
       async snapshot(id) {
         await gate('settings.manage', 'read');
@@ -5482,6 +5494,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return nlState(id);
       },
     },
+    ...tileApi,
     // Display (20.12.2026): Bildschirme direkt in CMX – Testdaten; ein Code „123456“ meldet ein Gerät an
     displays: {
       async list() {
@@ -5502,7 +5515,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (code !== '123456') throw new ApiError('validation', 'Diesen Code gibt es nicht (mehr). Der Bildschirm zeigt nach einem Neustart einen neuen.', [{ field: 'code', message: 'Code unbekannt oder abgelaufen.' }]);
         return db.transaction(() => {
           const at = now();
-          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: stampNotes(input.notes ?? [], []), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
+          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: stampNotes(input.notes ?? [], []), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
           displays().push(d);
           audit('display', d.id, 'create', `Bildschirm angemeldet: ${d.name} (${displayScreenTitle(d.screen)})`);
           return d;
@@ -5516,7 +5529,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const d = displays().find((x) => x.id === id);
           if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
           if (version !== undefined && version !== d.version) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
-          Object.assign(d, { name: input.name.trim(), screen: input.screen, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: input.notes ? stampNotes(input.notes, d.notes) : (d.notes ?? []), updatedAt: now(), version: d.version + 1 });
+          Object.assign(d, { name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: input.notes ? stampNotes(input.notes, d.notes) : (d.notes ?? []), updatedAt: now(), version: d.version + 1 });
           audit('display', d.id, 'update', `Bildschirm geändert: ${d.name} (${displayScreenTitle(d.screen)})`);
           return { ...d };
         });

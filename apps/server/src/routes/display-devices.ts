@@ -17,6 +17,7 @@ import {
   displayScreenTitle,
   isDisplayFeed,
   normalizeDisplayOptions,
+  OWN_TEMPLATES_SCREEN,
   type DisplayClaimInput,
   type DisplayDevice,
   type DisplayDeviceInput,
@@ -25,17 +26,19 @@ import {
   type DisplayPairStart,
   type DisplayScreenKey,
   type DisplayView,
+  type DeviceTemplate,
   type Note,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
-import { displayFeed } from '../display/feeds';
+import { companyName, displayFeed } from '../display/feeds';
 import { loadChildList, requirePerm, saveChildList } from '../engine/repo';
 import { noteChild } from '../entities';
 import { RawResponse, type Router } from '../http/http';
 import { currentWeather } from './dashboard-info';
+import { deviceTemplateViews } from './display-tiles';
 
 /** Interne Notizen (Regel 106): nur für die Verwaltung; die Anzeige-Seite (/display/view) erhält sie nie */
 const NOTES = noteChild('display');
@@ -57,7 +60,10 @@ const tooMany = () => new RawResponse(429, { 'Retry-After': '900', 'Content-Type
 
 /* ------------------------------------------------------------------------------- Abbildung */
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-const SELECT = `SELECT d.*, COALESCE((SELECT array_agg(g.group_id::text ORDER BY g.group_id) FROM display_device_ticket_group g WHERE g.device_id = d.id), '{}') AS ticket_groups FROM display_device d`;
+const SELECT = `SELECT d.*, COALESCE((SELECT array_agg(g.group_id::text ORDER BY g.group_id) FROM display_device_ticket_group g WHERE g.device_id = d.id), '{}') AS ticket_groups,
+  coalesce((SELECT array_agg(p.template_id::text ORDER BY p.position) FROM display_device_template p WHERE p.device_id = d.id), '{}') AS template_ids,
+  coalesce((SELECT array_agg(p.seconds ORDER BY p.position) FROM display_device_template p WHERE p.device_id = d.id), '{}') AS template_seconds,
+  coalesce((SELECT array_agg(t.name ORDER BY p.position) FROM display_device_template p JOIN display_template t ON t.id = p.template_id WHERE p.device_id = d.id), '{}') AS template_names FROM display_device d`;
 const optionsOf = (r: Record<string, unknown>): DisplayOptions =>
   normalizeDisplayOptions({ greeting: r.greeting, line: r.line, wifiSsid: r.wifi_ssid, wifiPassword: r.wifi_password, wifiShowPassword: r.wifi_show_password, ticketGroups: r.ticket_groups });
 async function toDevices(q: Queryable, rows: Record<string, unknown>[]): Promise<DisplayDevice[]> {
@@ -71,6 +77,7 @@ function toDevice(r: Record<string, unknown>, notes: Note[]): DisplayDevice {
     id: r.id as string,
     name: r.name as string,
     screen: r.screen as DisplayScreenKey,
+    templates: (r.template_ids as string[]).map((templateId, i) => ({ templateId, seconds: (r.template_seconds as number[])[i]!, name: (r.template_names as string[])[i]! })),
     options: optionsOf(r),
     contactId: (r.contact_id as string) ?? null,
     responsibleUserId: (r.responsible_user_id as string) ?? null,
@@ -83,11 +90,11 @@ function toDevice(r: Record<string, unknown>, notes: Note[]): DisplayDevice {
     version: Number(r.version),
   };
 }
-function validInput(b: unknown): DisplayDeviceInput {
+function validInput(b: unknown): DisplayDeviceInput & { templates: DeviceTemplate[] } {
   const issues = displayDeviceIssues(b);
   if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
   const o = b as DisplayDeviceInput;
-  return { name: o.name.trim(), screen: o.screen, options: normalizeDisplayOptions(o.options), contactId: o.contactId ?? null, responsibleUserId: o.responsibleUserId ?? null };
+  return { name: o.name.trim(), screen: o.screen, templates: o.screen === OWN_TEMPLATES_SCREEN ? (o.templates ?? []) : [], options: normalizeDisplayOptions(o.options), contactId: o.contactId ?? null, responsibleUserId: o.responsibleUserId ?? null };
 }
 async function loadDevice(q: Queryable, id: string): Promise<Record<string, unknown>> {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
@@ -103,6 +110,16 @@ async function setGroups(q: Queryable, id: string, groups: string[]): Promise<vo
   const ok = (await q.query("SELECT id FROM lookup_value WHERE type = 'ticket.group' AND id = ANY($1::uuid[])", [groups])).rows.map((r) => r.id as string);
   if (ok.length !== groups.length) throw new ApiError('validation', 'Unbekannte Ticketgruppe.', [{ field: 'options.ticketGroups', message: 'Unbekannte Ticketgruppe.' }]);
   await q.query('INSERT INTO display_device_ticket_group (device_id, group_id) SELECT $1, unnest($2::uuid[])', [id, groups]);
+}
+
+/** Eigene Vorlagen in der Reihenfolge des Wechsels */
+async function setTemplates(q: Queryable, id: string, list: DeviceTemplate[]): Promise<void> {
+  await q.query('DELETE FROM display_device_template WHERE device_id = $1', [id]);
+  if (!list.length) return;
+  const ids = [...new Set(list.map((t) => t.templateId))];
+  const known = (await q.query('SELECT id FROM display_template WHERE id = ANY($1::uuid[]) FOR SHARE', [ids])).rows.length;
+  if (known !== ids.length) throw new ApiError('validation', 'Diese Vorlage gibt es nicht mehr.', [{ field: 'templates', message: 'Diese Vorlage gibt es nicht mehr.' }]);
+  await q.query('INSERT INTO display_device_template (device_id, position, template_id, seconds) SELECT $1, n, t, s FROM unnest($2::uuid[], $3::int[]) WITH ORDINALITY AS x(t, s, n)', [id, list.map((t) => t.templateId), list.map((t) => t.seconds)]);
 }
 
 /** Neuer Code: zufällig, unter den gültigen eindeutig */
@@ -156,7 +173,8 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
       const feeds = [];
       for (const k of keys) feeds.push(await displayFeed(db, cfg, k, { ticketGroups: options.ticketGroups }));
       const weather = screen === 'empfang' || screen === 'wetter' ? await currentWeather(db) : null;
-      const company = feeds[0]?.company ?? '';
+      const templates = screen === OWN_TEMPLATES_SCREEN ? await deviceTemplateViews(db, { ...cfg, frigate: config.frigate, env: config.env }, dev.id as string, dev.name as string) : [];
+      const company = feeds[0]?.company ?? (templates.length ? await companyName(db) : '');
       return {
         state: 'ready',
         name: dev.name as string,
@@ -165,6 +183,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         company,
         feeds,
         weather,
+        templates,
         reloadToken: dev.reload_token as string,
         serverTime: new Date().toISOString(),
       };
@@ -209,6 +228,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         [id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, p.secret_hash, actor.user.id, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, id, o.ticketGroups);
+      await setTemplates(q, id, input.templates);
       if (b?.notes) await saveChildList(q, NOTES, id, b.notes, actor);
       const row = await loadDevice(q, id);
       await audit(q, actor, 'display', id, 'create', `Bildschirm angemeldet: ${input.name} (${displayScreenTitle(input.screen)})`);
@@ -230,6 +250,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         [cur.id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, cur.id as string, o.ticketGroups);
+      await setTemplates(q, cur.id as string, input.templates);
       // fehlt = unverändert
       if (b?.notes) await saveChildList(q, NOTES, cur.id as string, b.notes, actor);
       const row = await loadDevice(q, cur.id as string);

@@ -21,6 +21,8 @@ import {
   Globe,
   LockKeyhole,
   LayoutDashboard,
+  LayoutGrid,
+  LayoutTemplate,
   ListChecks,
   Timer,
   Lock,
@@ -117,12 +119,8 @@ const vault: NavItem = { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault
 const credentials: NavItem = { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' };
 const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, path: 'calendar', perm: 'tasks' };
 
-/** Bereich, in dem „Displays“ unter Kontakte steht (22.12.2026) – hier umstellen, Menü und alte Links folgen */
-export const DISPLAYS_MODULE: string = 'inventory';
-const displays: NavItem = { key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' };
-
 /** Reihenfolge der Punkte je Bereich: DESIGN-DECISIONS.md Nr. 101 */
-const MODULE_DEFS: ModuleDef[] = [
+export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
@@ -204,7 +202,20 @@ const MODULE_DEFS: ModuleDef[] = [
   },
   // Bereich „Backup“ aufgelöst (16.12.2026): eine Seite „Backup“ (Kennzahlen und Sicherungen) unter System
   // Bereich „Video“ aufgelöst (16.12.2026): eine Seite „Video“ (Kennzahlen, Live, Aufnahmen) unter System
-  // Bereich „Display“ aufgelöst (22.12.2026): „Displays“ steht unter Kontakte im Bereich DISPLAYS_MODULE
+  // Bereich „Display“ (22.12.2026, Regel 113): Displays zeigen Vorlagen, Vorlagen bestehen aus Kacheln
+  {
+    key: 'display',
+    label: 'Display',
+    heading: 'Display',
+    icon: Monitor,
+    group: 2,
+    adminOnly: true,
+    items: [
+      { key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' },
+      { key: 'display-templates', label: 'Vorlagen', icon: LayoutTemplate, path: 'display-templates' },
+      { key: 'display-tiles', label: 'Kacheln', icon: LayoutGrid, path: 'display-tiles' },
+    ],
+  },
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, articles, servers, instances, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts] },
   // Bereich Monitor (13.12.2026, bis 15.12.2026 „Monitoring“): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
   {
@@ -233,18 +244,12 @@ const MODULE_DEFS: ModuleDef[] = [
   { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }] },
 ];
 
-export const MODULES: ModuleDef[] = MODULE_DEFS.map((m) => {
-  if (m.key !== DISPLAYS_MODULE) return m;
-  const at = m.items.indexOf(contacts) + 1;
-  return { ...m, items: [...m.items.slice(0, at), displays, ...m.items.slice(at)] };
-});
-
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system', display: DISPLAYS_MODULE };
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system' };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Bereich verschobener Seiten: alte Links und Lesezeichen mit dem früheren `module=…` öffnen den heutigen Bereich (22.12.2026) */
-const PAGE_HOME: Record<string, string> = { 'monitoring/alarms': 'tickets', displays: DISPLAYS_MODULE, vault: 'meeting', credentials: 'meeting', newsletter: 'meeting' };
+const PAGE_HOME: Record<string, string> = { 'monitoring/alarms': 'tickets', displays: 'display', 'display-templates': 'display', 'display-tiles': 'display', vault: 'meeting', credentials: 'meeting', newsletter: 'meeting' };
 /** Bereich einer Adresse: der genannte Bereich, solange die Seite dort steht, sonst der heutige Bereich der Seite */
 export function moduleOfRoute(path: string, module: string | null | undefined): ModuleDef {
   const mod = moduleByKey(module);
@@ -298,7 +303,9 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   newsletter: { title: 'Newsletter', subtitle: 'Listmonk · Listen, Einwilligungen und Kampagnen.' },
   video: { title: 'Video', subtitle: 'Frigate · Kameras, Live-Standbilder und Aufnahmen. Wiedergabe und Einrichtung in Frigate.' },
   monitoring: { title: 'Monitor', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
-  displays: { title: 'Displays', subtitle: 'Bildschirme im Büro: Gerät mit Code anmelden, Bildschirm wählen.' },
+  displays: { title: 'Displays', subtitle: 'Bildschirme im Büro: Gerät mit Code anmelden, Vorlage wählen.' },
+  'display-templates': { title: 'Vorlagen', subtitle: 'Kacheln zu einem Bildschirm zusammenstellen.' },
+  'display-tiles': { title: 'Kacheln', subtitle: 'Datenquelle wählen, Darstellung wählen, fertig.' },
   assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
   'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },

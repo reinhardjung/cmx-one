@@ -586,6 +586,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       config: () => call('GET', '/video/config'),
       cameras: () => call('GET', '/video/cameras'),
       snapshot: (id) => call('GET', `/video/cameras/${encodeURIComponent(id)}/snapshot`),
+      setPublic: async (id, isPublic) => void (await call('PUT', `/video/cameras/${encodeURIComponent(id)}/public`, { isPublic })),
       events: (f = {}) => call('GET', `/video/events?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`),
     },
     fleet: {
@@ -604,6 +605,28 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       save: (id, input, version) => call('PUT', `/display-devices/${encodeURIComponent(id)}`, { ...input, version }),
       reload: (id) => call('POST', `/display-devices/${encodeURIComponent(id)}/reload`),
       remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
+    },
+    displayTiles: {
+      sources: () => call('GET', '/display-tiles/sources'),
+      list: () => call('GET', '/display-tiles'),
+      get: (id) => call('GET', `/display-tiles/${encodeURIComponent(id)}`),
+      save: (id, input, version) => (id ? call('PUT', `/display-tiles/${encodeURIComponent(id)}`, { ...input, version }) : call('POST', '/display-tiles', input)),
+      duplicate: (id) => call('POST', `/display-tiles/${encodeURIComponent(id)}/duplicate`),
+      remove: async (id) => void (await call('DELETE', `/display-tiles/${encodeURIComponent(id)}`)),
+      preview: (input) => call('POST', '/display-tiles/preview', input),
+      views: (ids, usage) => call('POST', '/display-tiles/views', { ids, usage }),
+    },
+    dashboardTiles: {
+      list: () => call('GET', '/dashboard-tiles'),
+      views: (ids) => call('POST', '/dashboard-tiles/views', { ids }),
+    },
+    displayTemplates: {
+      list: () => call('GET', '/display-templates'),
+      get: (id) => call('GET', `/display-templates/${encodeURIComponent(id)}`),
+      save: (id, input, version) => (id ? call('PUT', `/display-templates/${encodeURIComponent(id)}`, { ...input, version }) : call('POST', '/display-templates', input)),
+      duplicate: (id) => call('POST', `/display-templates/${encodeURIComponent(id)}/duplicate`),
+      remove: async (id) => void (await call('DELETE', `/display-templates/${encodeURIComponent(id)}`)),
+      copyReady: (key) => call('POST', `/display-templates/ready/${encodeURIComponent(key)}`),
     },
     backup: {
       overview: () => call('GET', '/backup'),

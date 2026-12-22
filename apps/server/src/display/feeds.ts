@@ -28,7 +28,7 @@ const tz = () => process.env.TZ || 'Europe/Zurich';
 const fmtDay = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString('de-CH', { timeZone: tz(), day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const num = (v: number) => v.toLocaleString('de-CH');
 
-async function company(db: Db): Promise<string> {
+export async function companyName(db: Db): Promise<string> {
   const r = (await db.query("SELECT display_name FROM contact WHERE is_own_company AND deleted_at IS NULL LIMIT 1")).rows[0];
   return txt(r?.display_name);
 }
@@ -180,5 +180,5 @@ export async function displayFeed(db: Db, cfg: Cfg, key: DisplayFeedKey, opts: {
   const def = DISPLAY_FEEDS.find((f) => f.key === key)!;
   const monitor = 'monitor' in def ? (def.monitor as MonitorSourceKey) : null;
   const part = monitor ? fromMonitor(await monitorDetail(db, cfg, monitor)) : key === 'it-lage' ? await itLage(db, cfg) : key === 'tickets' ? await tickets(db, opts.ticketGroups ?? []) : key === 'geschaeft' ? await geschaeft(db) : empfang();
-  return { schema: 1, feed: key, title: def.title, company: await company(db), ...part, checkedAt: new Date().toISOString() };
+  return { schema: 1, feed: key, title: def.title, company: await companyName(db), ...part, checkedAt: new Date().toISOString() };
 }
