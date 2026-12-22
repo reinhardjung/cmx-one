@@ -258,6 +258,14 @@ termix_plugin_sync() {
     echo "WARNUNG: CMX-Plugin $want nach dem Neustart nicht aktiv (sudo ./cmx.sh termix-setup)." >&2; return 1
   fi
 }
+# Bis 1.0.45 gab /cmx-sso das Token des Fleet-Administrators schon vor der Anmeldung heraus (22.12.2026): nach dem Update
+# einmalig alle Sitzungen des Administrators beenden und ein neues Token holen (Merker secrets/fleet_sessions_reset).
+fleet_revoke() {
+  [[ " ${CMX_SERVICES:-} " == *" fleet "* && " ${CMX_SKIP_SERVICES:-} " != *" fleet "* && -s secrets/fleet_admin_password ]] || return 0
+  [[ ! -e secrets/fleet_sessions_reset && -f services/fleet/revoke.sh ]] || return 0
+  if bash services/fleet/revoke.sh </dev/null; then (umask 077; : > secrets/fleet_sessions_reset)
+  else echo "WARNUNG: Alte Fleet-Sitzungen nicht beendet (sudo bash services/fleet/revoke.sh)." >&2; return 1; fi
+}
 # FleetDM: Lesezugang für CMX (Geräte pro Kunde, 20.12.2026) einmalig anlegen; neues Token → App neu starten
 fleet_reader() {
   [[ " ${CMX_SERVICES:-} " == *" fleet "* && " ${CMX_SKIP_SERVICES:-} " != *" fleet "* && -f services/fleet/reader.sh ]] || return 0
@@ -556,6 +564,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      fleet_revoke || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
@@ -720,6 +729,7 @@ case "${1:-}" in
       retire_screentinker || true
       newsletter_no_pkce || true
       fleet_reader || true
+      fleet_revoke || true
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
