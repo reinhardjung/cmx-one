@@ -745,7 +745,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return r;
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
-  const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/shop/payrexx`, version: 1 } });
+  const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -2455,6 +2455,31 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* Online-Shop (simuliert): nur Einstellungen, Schaufenster braucht den Server */
+    /* Payrexx (simuliert): Schlüssel nur als „hinterlegt“; Prüfung und Zahlungslink brauchen den Server */
+    payrexx: {
+      async settings() {
+        await gate('settings.manage', 'read');
+        const st = shopState().settings;
+        return { instance: db.state.settings.receiptPrint?.payrexxInstance ?? '', configured: st.payrexxConfigured, webhookUrl: st.payrexxWebhookUrl, version: st.version };
+      },
+      async saveSecret(input) {
+        await gate('settings.manage', 'write');
+        const st = shopState();
+        if (input.secret.length > 200 || /[\s\u0000-\u001f]/.test(input.secret.trim())) throw new ApiError('validation', 'Payrexx-API-Schlüssel ungültig.', [{ field: 'secret', message: 'API-Schlüssel ungültig.' }]);
+        if (st.settings.version !== input.version) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        st.settings = { ...st.settings, payrexxConfigured: input.secret.trim() !== '', version: st.settings.version + 1 };
+        audit('settings', user().id, 'update', input.secret.trim() ? 'Payrexx-API-Schlüssel gesetzt' : 'Payrexx-API-Schlüssel entfernt');
+        db.persist();
+        return this.settings();
+      },
+      async check() {
+        await gate('settings.manage', 'write');
+        throw new ApiError('unavailable', 'Die Verbindung zu Payrexx lässt sich nur mit dem Server prüfen.');
+      },
+      async link() {
+        return { api: false, url: null };
+      },
+    },
     shop: {
       async settings() {
         await gate('settings.manage', 'read');

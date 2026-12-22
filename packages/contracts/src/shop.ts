@@ -139,6 +139,21 @@ export interface ShopRegisterInput {
 }
 
 /* ------------------------------------------------------------------------------- Einstellungen (CMX) */
+/** Payrexx-Zugang für Shop und Rechnungen (Einstellungen → Belege, 22.12.2026) */
+export interface PayrexxSettings {
+  /** Instanz aus der Druckvorlage */
+  instance: string;
+  /** API-Schlüssel hinterlegt (wird nie zurückgegeben) */
+  configured: boolean;
+  /** Adresse, die in Payrexx als Webhook eingetragen wird */
+  webhookUrl: string;
+  version: number;
+}
+/** Link „Jetzt online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
+export interface PayrexxLinkInfo {
+  api: boolean;
+  url: string | null;
+}
 export interface ShopSettings {
   enabled: boolean;
   /** Adresse des Schaufensters (aus der Installation, nur lesend) */

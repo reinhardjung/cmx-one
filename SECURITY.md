@@ -42,3 +42,4 @@ Formulare auf Websites (20.12.2026, Regel 90): `forms.<Domain>` gibt nur `POST /
   anderen Agenten-Schlüssel). Einrichtungsschlüssel gehen nur als Datei an den Client, nie als Argument oder ins Protokoll.
 - Hosting-Server schliessen öffentliches SSH erst, wenn CMX schon über NetBird verbunden ist.
 
+Payrexx für Rechnungen (22.12.2026): Der Link „Jetzt online bezahlen“ ist `/api/v1/pay/<Beleg>/<Prüfwert>`; der Prüfwert ist ein HMAC-SHA256 der Belegnummer mit dem Instanzschlüssel (nicht erratbar, konstante Vergleichszeit). Die Seite zeigt nur „bezahlt“ oder leitet zur Payrexx-Zahlungsseite weiter (keine Belegdaten im CMX-Link), Aufrufe sind je IP und neue Zahlungsseiten je Rechnung gedrosselt. Die Payrexx-Rückmeldung (`/api/v1/payrexx/webhook`) wird nicht geglaubt: verbucht wird nur nach Nachfrage bei Payrexx, einmal je Zahlungsseite (`external_ref = payrexx:<id>`).

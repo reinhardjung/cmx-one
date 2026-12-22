@@ -88,7 +88,7 @@ async function main(): Promise<void> {
   const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
-  const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring }, (m) => console.log(m));
+  const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring, config }, (m) => console.log(m));
   // SLAs (20.12.2026): Übernahme der Stufe und Warnung bei 75 % bzw. Überschreitung im Minutentakt
   const stopSla = config.env === 'test' ? () => undefined : startSlaWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren

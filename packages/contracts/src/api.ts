@@ -1,4 +1,4 @@
-import type { ShopSettings, ShopSettingsInput } from './shop';
+import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -330,6 +330,14 @@ export interface CmxApi {
   shop: {
     settings(): Promise<ShopSettings>;
     saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
+  };
+  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Jetzt online bezahlen“ je Rechnung */
+  payrexx: {
+    settings(): Promise<PayrexxSettings>;
+    /** '' entfernt den Schlüssel */
+    saveSecret(input: { secret: string; version: number }): Promise<PayrexxSettings>;
+    check(): Promise<{ ok: true; instance: string }>;
+    link(receiptId: string): Promise<PayrexxLinkInfo>;
   };
   /** 8.5 Alarmierung: Systemalarme als Tickets, Alarmempfänger (nur Administration) */
   alarms: {

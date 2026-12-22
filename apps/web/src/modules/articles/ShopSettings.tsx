@@ -14,21 +14,19 @@ export function ShopSettingsPanel() {
   const [enabled, setEnabled] = useState(false);
   const [sender, setSender] = useState<string | null>(null);
   const [days, setDays] = useState<number | null>(30);
-  const [secret, setSecret] = useState('');
-  const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  const take = (s: ShopSettings) => (setSaved(s), setEnabled(s.enabled), setSender(s.senderUserId), setDays(s.paymentDays), setSecret(''), setClear(false));
+  const take = (s: ShopSettings) => (setSaved(s), setEnabled(s.enabled), setSender(s.senderUserId), setDays(s.paymentDays));
   useEffect(() => {
     api.shop.settings().then(take, (e) => notify.error('Shop-Einstellungen nicht geladen', errorMessage(e)));
   }, [api]);
   if (!saved) return null;
-  const dirty = enabled !== saved.enabled || sender !== saved.senderUserId || days !== saved.paymentDays || !!secret || clear;
+  const dirty = enabled !== saved.enabled || sender !== saved.senderUserId || days !== saved.paymentDays;
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const s = await api.shop.saveSettings({ enabled, senderUserId: sender, paymentDays: days ?? -1, payrexxSecret: clear ? '' : secret.trim() || undefined, version: saved.version });
+      const s = await api.shop.saveSettings({ enabled, senderUserId: sender, paymentDays: days ?? -1, version: saved.version });
       take(s);
       notify.success('Shop-Einstellungen gespeichert');
     } catch (e) {
@@ -55,25 +53,9 @@ export function ShopSettingsPanel() {
         </div>
         <NumberField label="Zahlungsfrist (Tage)" value={days} onChange={(v) => setDays(v == null ? null : Math.round(v))} step={1} error={fieldError(err, 'paymentDays')} data-testid="shop-payment-days" />
       </FormGrid>
-      <h4 className="pt-2 text-sm font-semibold">Zahlung mit Payrexx</h4>
-      <p className="text-sm text-[var(--muted)]">
-        Ohne API-Schlüssel steht nur „Rechnung“ (Bank, QR-Rechnung) zur Wahl. Die Payrexx-Instanz kommt aus Belege → Druckvorlage{saved.payrexxInstance ? ` (${saved.payrexxInstance})` : ' (noch leer)'}. Der Schlüssel bleibt verschlüsselt auf dem Server und wird nie angezeigt.
+      <p className="text-sm text-[var(--muted)]" data-testid="shop-payrexx-hint">
+        Zahlung mit Payrexx: {saved.payrexxConfigured && saved.payrexxInstance ? 'eingerichtet.' : 'nicht eingerichtet, im Shop steht nur „Rechnung“ (Bank, QR-Rechnung) zur Wahl.'} Instanz und API-Schlüssel stehen unter Einstellungen → Belege → Payrexx-Zugang.
       </p>
-      <FormGrid cols={2}>
-        <TextField
-          label="Payrexx-API-Schlüssel"
-          type="password"
-          autoComplete="new-password"
-          value={secret}
-          onChange={setSecret}
-          disabled={clear}
-          error={fieldError(err, 'payrexxSecret')}
-          placeholder={saved.payrexxConfigured ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
-          data-testid="shop-payrexx-secret"
-        />
-        <TextField label="Webhook-Adresse für Payrexx" value={saved.payrexxWebhookUrl} onChange={() => {}} readOnly data-testid="shop-payrexx-webhook" />
-        <Checkbox label="Gespeicherten API-Schlüssel löschen" checked={clear} onChange={(v) => (setClear(v), setSecret(''))} isDisabled={!saved.payrexxConfigured} />
-      </FormGrid>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" isPending={busy} onPress={() => void save()} isDisabled={!dirty} data-testid="shop-settings-save">
           Speichern
