@@ -22,7 +22,6 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   useFormat,
 } from '@cmx/core';
@@ -38,6 +37,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
+import { LightTextField } from '../shared/RichTextField';
 
 /** Rechte Spalte im Geräte-Editor: QR-Etikett mit Druck */
 function ItemLabelCard({ item }: { item: InventoryItem }) {
@@ -201,7 +201,7 @@ export function InventoryEditor({ id }: { id: string }) {
           </FormGrid>
         </SectionCard>
           <SectionCard title="Beschreibung" icon={FileText}>
-            <TextArea label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <LightTextField label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <div className="mt-3">
               <TextField
                 label="Tags"
@@ -234,7 +234,7 @@ export function InventoryEditor({ id }: { id: string }) {
                 ))}
               </div>
             </div>
-            <TextArea label="Notizen" className="mt-3" rows={3} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
+            <LightTextField label="Notizen" className="mt-3" rows={3} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
           <SectionCard title="Technische Daten" icon={Cpu}>
             <FormGrid cols={2}>

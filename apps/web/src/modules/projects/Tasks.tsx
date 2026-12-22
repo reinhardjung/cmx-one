@@ -1,4 +1,4 @@
-import { type Priority, type Project, type Task, formatWorkMinutes } from '@cmx/contracts';
+import { lightPreview, type Priority, type Project, type Task, formatWorkMinutes } from '@cmx/contracts';
 import { CalendarDays, LoadingState, MiniProgress, DueDate, notify, SelectField, StatusChip, useFormat, Columns3, GanttChart, ListChecks, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
@@ -121,7 +121,7 @@ export function TasksPage() {
             <span className="font-semibold truncate flex-1">{t.title}</span>
             <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip>
           </span>
-          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{t.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{lightPreview(t.description) || 'Keine Beschreibung'}</span>
           <span className="block mt-2"><StatusBadge type="project.taskStatus" r={t} /></span>
           <span className="mt-2 flex items-center gap-2 text-sm">
             <DueDate value={t.dueDate} done={t.status === 'done'} />

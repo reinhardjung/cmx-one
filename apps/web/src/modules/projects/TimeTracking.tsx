@@ -1,4 +1,4 @@
-import { ApiError, durationInput, HOURLY_RATE_RE, formatWorkMinutes, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput, type TimeTarget } from '@cmx/contracts';
+import { lightPreview, ApiError, durationInput, HOURLY_RATE_RE, formatWorkMinutes, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput, type TimeTarget } from '@cmx/contracts';
 import {
   Button,
   Checkbox,
@@ -18,7 +18,6 @@ import {
   StatusChip,
   SwitchField,
   Tabs,
-  TextArea,
   TextField,
   StatRow,
   Timer,
@@ -38,6 +37,7 @@ import { periodRange } from '../payments/Payments';
 
 type Period = Parameters<typeof periodRange>[0];
 import { listAll } from './boards';
+import { LightTextField } from '../shared/RichTextField';
 
 /** G26 Zeiterfassung: Einträge je Aufgabe, Ticket oder Projekt, Timer, Übernahme offener verrechenbarer Zeit in Belege. */
 
@@ -156,7 +156,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
               <button type="button" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => setEdit(x)}>
                 <span className="tabular-nums text-[var(--muted)] w-20 shrink-0">{fmt.date(x.date)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{x.description || (isProject && x.targetTitle) || 'Ohne Beschreibung'}</span>
+                  <span className="block truncate">{lightPreview(x.description) || (isProject && x.targetTitle) || 'Ohne Beschreibung'}</span>
                   <span className="block text-xs text-[var(--muted)] truncate">
                     {userName(x.userId)}
                     {isProject && x.targetTitle && (x.taskId || x.ticketId) ? ` · ${x.targetTitle}` : ''}
@@ -320,7 +320,7 @@ export function TimeEntryDialog({ entry, target, canWrite, onClose, onSaved }: {
         <div className="sm:col-span-2">
           <UserField label="Person" value={d.userId} onChange={(v) => set({ userId: v })} disabled={ro} />
         </div>
-        <TextArea label="Beschreibung" className="sm:col-span-2" rows={3} value={d.description} onChange={(v) => set({ description: v })} error={errors.description} disabled={ro} data-testid="time-description" />
+        <LightTextField label="Beschreibung" className="sm:col-span-2" rows={3} value={d.description} onChange={(v) => set({ description: v })} error={errors.description} disabled={ro} data-testid="time-description" />
         <div className="sm:pt-7">
           <Checkbox label="Verrechenbar" checked={d.billable} onChange={(v) => set({ billable: v })} isDisabled={ro} data-testid="time-billable" />
         </div>
@@ -439,9 +439,9 @@ export function BillTimeDialog({ receiptId, contactId, onClose, onDone }: { rece
           </li>
           {items.map((x) => (
             <li key={x.id} className="py-1.5 flex items-start gap-3 text-sm" data-testid="bill-time-row">
-              <Checkbox label={`${fmt.date(x.date)} ${x.description || x.targetTitle}`} hideLabel checked={picked.includes(x.id)} onChange={(v) => setPicked((p) => (v ? [...p, x.id] : p.filter((y) => y !== x.id)))} />
+              <Checkbox label={`${fmt.date(x.date)} ${lightPreview(x.description) || x.targetTitle}`} hideLabel checked={picked.includes(x.id)} onChange={(v) => setPicked((p) => (v ? [...p, x.id] : p.filter((y) => y !== x.id)))} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{x.description || x.targetTitle}</span>
+                <span className="block truncate">{lightPreview(x.description) || x.targetTitle}</span>
                 <span className="block text-xs text-[var(--muted)] truncate">
                   {fmt.date(x.date)} · {userName(x.userId)} · {x.targetTitle}
                 </span>
@@ -497,7 +497,7 @@ export function TimePage() {
         </a>
       ),
     },
-    { key: 'description', label: 'Beschreibung', width: 200, render: (x) => <span className="line-clamp-1">{x.description}</span> },
+    { key: 'description', label: 'Beschreibung', width: 200, render: (x) => <span className="line-clamp-1">{lightPreview(x.description)}</span> },
     { key: 'project', label: 'Projekt', width: 140, render: (x) => x.effectiveProjectId ? <ProjectName id={x.effectiveProjectId} /> : '–' },
     { key: 'minutes', label: 'Dauer', width: 100, render: (x) => <span className="tabular-nums">{x.runningSince ? 'läuft' : formatWorkMinutes(x.minutes)}</span> },
     { key: 'billable', label: 'Verrechnung', width: 120, render: (x) => <BillableChip x={x} /> },

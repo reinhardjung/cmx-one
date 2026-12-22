@@ -47,7 +47,7 @@ test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktio
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('positions').getByTestId('position-number').nth(1)).toHaveText('2 Server');
-  await expect(page.getByTestId('positions').getByTestId('position-article').getByTestId('position-note')).toHaveValue('Monatlich im Voraus');
+  await expect(page.getByTestId('positions').getByTestId('position-article').getByTestId('position-note')).toHaveText('Monatlich im Voraus');
 });
 
 test('Original/G19: Belegliste mit Original-Spalten und Überfällig-Markierung, Zahlungsübersicht mit Anzahl und Betrag', async ({ page }) => {

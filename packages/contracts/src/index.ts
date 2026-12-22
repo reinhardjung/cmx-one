@@ -34,6 +34,7 @@ export * from './countries';
 export * from './pricing';
 export * from './custom-fields';
 export * from './rich-text';
+export * from './light-text';
 export * from './pdf/sign';
 export * from './vault-e2e';
 export * from './mail';

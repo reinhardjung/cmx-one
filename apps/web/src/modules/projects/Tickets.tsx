@@ -1,4 +1,4 @@
-import { type Priority, type Ticket, type SlaClockState, formatWorkMinutes, slaAtRisk, slaBreached, slaClockText, slaMainClock } from '@cmx/contracts';
+import { lightPreview, type Priority, type Ticket, type SlaClockState, formatWorkMinutes, slaAtRisk, slaBreached, slaClockText, slaMainClock } from '@cmx/contracts';
 import { Inbox, Clock, ErrorState, Headset, LoadingState, DueDate, PageHeader, SelectField, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
@@ -56,7 +56,7 @@ export function TicketsList() {
     { key: 'number', label: 'Nummer', width: 110, defaultVisible: false, render: (t) => t.number ?? '–' },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.updatedAt) },
     { key: 'createdAt', label: 'Erstellt', width: 170, defaultVisible: false, filter: 'none', render: (t) => fmt.dateTime(t.createdAt) },
-    { key: 'description', label: 'Beschreibung', width: 280, defaultVisible: false, render: (t) => <span className="line-clamp-1">{t.description}</span> },
+    { key: 'description', label: 'Beschreibung', width: 280, defaultVisible: false, render: (t) => <span className="line-clamp-1">{lightPreview(t.description)}</span> },
     { key: 'attachments', label: 'Anhang', width: 100, defaultVisible: false, filter: 'none', render: (t) => (t.fileIds.length ? `${t.fileIds.length}` : '–') },
   ];
   return (
@@ -81,7 +81,7 @@ export function TicketsList() {
             <span className="font-semibold truncate flex-1">{t.subject}</span>
             <StatusChip tone={PRIORITY_TONE[t.priority]}>{PRIORITY[t.priority]}</StatusChip>
           </span>
-          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{t.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{lightPreview(t.description) || 'Keine Beschreibung'}</span>
           <span className="block mt-2"><StatusBadge type="project.ticketStatus" r={t} /></span>
           <span className="mt-2 flex items-center gap-2 text-sm text-[var(--muted)]">
             <span className="truncate flex-1">{contacts.find((c) => c.value === t.contactId)?.label ?? ''}</span>

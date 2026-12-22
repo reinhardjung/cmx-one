@@ -18,7 +18,6 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   todayIso,
   Activity,
@@ -37,6 +36,7 @@ import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { TimeEntriesCard, TimeEntryDialog } from './TimeTracking';
 import { rankOf, TASK_STATUS, PRIORITY, useWorkflow } from './status';
+import { LightTextField } from '../shared/RichTextField';
 
 /** Aufgabe als eigene Seite wie der Kontakt-Editor (Designentscheid 30.11.2026, ersetzt den Dialog). */
 export function TaskEditor({ id }: { id: string }) {
@@ -132,7 +132,7 @@ export function TaskEditor({ id }: { id: string }) {
           {/* Original CMX One 1.17.39 (ObjectForm, Aufgabe): Titel, Beschreibung, darunter Übergeordnetes Projekt / Aufgabe, Status, Priorität, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
           <SectionCard title="Aufgabe" icon={ListChecks}>
             <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="task-title" />
-            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             {/* zwei Zeilen: Zuordnung, darunter Termine und Aufwand; Status, Priorität und Meilenstein rechts (17.12.2026) */}
             <FormGrid cols={2} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />

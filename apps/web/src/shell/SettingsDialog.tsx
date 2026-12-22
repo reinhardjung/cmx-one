@@ -17,12 +17,13 @@ import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { ShopSettingsPanel } from '../modules/articles/ShopSettings';
 import { PayrexxSettingsPanel } from '../modules/receipts/Payrexx';
 import { WpTemplatePanel } from '../modules/server/WpTemplate';
-import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
+import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 import { MODULES, moduleByKey } from '../app/nav';
 import { useRoute } from '../app/router';
 import { errorMessage } from '../app/hooks';
+import { LightTextField } from '../modules/shared/RichTextField';
 
 const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'dd.MM.yyyy', label: 'TT.MM.JJJJ (26.11.2026)' },
@@ -307,11 +308,11 @@ function ReceiptPrintEditor({ manage }: { manage: boolean }) {
       {RECEIPT_TYPE_ORDER.map((t) => (
         <div key={t} className="grid gap-3 sm:grid-cols-[180px_1fr] items-start" data-testid={`print-type-${t}`}>
           <SelectField label={RECEIPT_TYPE_LABEL[t]} value={d.types[t].profile} onChange={(v) => v && setType(t, { profile: v as LetterProfile })} options={LETTER_PROFILES} required isDisabled={!manage} data-testid={`print-profile-${t}`} />
-          <TextArea label="Fusstext" rows={2} value={d.types[t].footer} onChange={(v) => setType(t, { footer: v })} disabled={!manage} placeholder={t === 'invoice' ? '' : 'leer = wie Rechnung'} data-testid={`print-footer-${t}`} />
+          <LightTextField label="Fusstext" rows={2} value={d.types[t].footer} onChange={(v) => setType(t, { footer: v })} disabled={!manage} placeholder={t === 'invoice' ? '' : 'leer = wie Rechnung'} data-testid={`print-footer-${t}`} />
         </div>
       ))}
-      <TextArea label="Hinweis bei nicht MWST-pflichtigen Belegen" rows={2} value={d.exemptNote} onChange={(v) => setD({ ...d, exemptNote: v })} disabled={!manage} hint="Erscheint statt der MWST-Nummer, wenn ein Beleg keine Mehrwertsteuer enthält." data-testid="print-exempt" />
-      <TextArea label="AGB / Hinweis am Belegende" rows={3} value={d.terms} onChange={(v) => setD({ ...d, terms: v })} disabled={!manage} data-testid="print-terms" />
+      <LightTextField label="Hinweis bei nicht MWST-pflichtigen Belegen" rows={2} value={d.exemptNote} onChange={(v) => setD({ ...d, exemptNote: v })} disabled={!manage} hint="Erscheint statt der MWST-Nummer, wenn ein Beleg keine Mehrwertsteuer enthält." data-testid="print-exempt" />
+      <LightTextField label="AGB / Hinweis am Belegende" rows={3} value={d.terms} onChange={(v) => setD({ ...d, terms: v })} disabled={!manage} data-testid="print-terms" />
       <div className="grid gap-3 sm:grid-cols-2" data-testid="print-payrexx">
         <TextField
           label="Payrexx-Instanz"

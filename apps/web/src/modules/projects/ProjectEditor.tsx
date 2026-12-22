@@ -17,7 +17,6 @@ import {
   NumberField,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   todayIso,
   Activity,
@@ -38,6 +37,7 @@ import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, useWorkflow, StatusBadge } from './status';
+import { LightTextField } from '../shared/RichTextField';
 
 export function ProjectEditor({ id }: { id: string }) {
   const { api, session } = useApp();
@@ -94,7 +94,7 @@ export function ProjectEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (ObjectForm): Titel, Beschreibung, darunter Status, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
         <SectionCard title="Projekt" icon={FolderKanban}>
           <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
-          <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           <FormGrid cols={4} className="mt-3">
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />

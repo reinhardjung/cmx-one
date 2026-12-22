@@ -3,6 +3,7 @@
  * Die Konferenzadresse gehört der Installation (CMX_MEET_URL), nie Kontakt- oder Benutzerdaten.
  */
 import type { FieldError, Id, IsoDateTime } from './common';
+import { joinLight, lightToPlain } from './light-text';
 
 export type MeetingState = 'planned' | 'running' | 'ended';
 export const MEETING_STATE_TEXT: Record<MeetingState, string> = { planned: 'Geplant', running: 'Läuft', ended: 'Beendet' };
@@ -137,11 +138,11 @@ export function meetingInviteIssues(i: MeetingInviteInput): FieldError[] {
     i.recipients.forEach((r, n) => {
       if (!emailRe.test((r.email ?? '').trim()) || r.email.length > 254) errs.push({ field: `recipients.${n}`, message: `Ungültige E-Mail-Adresse „${r.email}“.` });
     });
-  if ((i.message ?? '').length > 2000) errs.push({ field: 'message', message: 'Nachricht ist zu lang.' });
+  if (lightToPlain(i.message).length > 2000 || (i.message ?? '').length > 20000) errs.push({ field: 'message', message: 'Nachricht ist zu lang.' });
   return errs;
 }
 
-/** Text der Einladung (Klartext, ohne HTML). `when` bereits formatiert oder ''. */
+/** Text der Einladung (Klartext; formatiert nur, wenn die Nachricht es ist). `when` bereits formatiert oder ''. */
 export function meetingInviteText(o: { title: string; when: string; url: string; message: string; sender: string; name: string }): { subject: string; body: string } {
   const greeting = o.name.trim() ? `Guten Tag ${o.name.trim()}` : 'Guten Tag';
   const lines = [
@@ -157,5 +158,5 @@ export function meetingInviteText(o: { title: string; when: string; url: string;
     'Freundliche Grüsse',
     o.sender,
   ];
-  return { subject: `Einladung: ${o.title}`, body: lines.join('\n') };
+  return { subject: `Einladung: ${o.title}`, body: joinLight(lines) };
 }

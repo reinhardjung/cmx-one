@@ -19,10 +19,11 @@ import {
   type SendReceiptCommand,
   type SmtpTls,
 } from '@cmx/contracts';
-import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextArea, TextField, useFormat, X } from '@cmx/core';
+import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextField, useFormat, X } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * Altversion „Beleg per E-Mail versenden“ (core/ui ReceiptDelivery): ausdrücklich bestätigter Versand genau dieses
@@ -303,7 +304,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
           ))}
         </div>
       ) : null}
-      <TextArea label="E-Mail-Text" required className="mt-3" rows={5} value={body} onChange={setBody} disabled={disabled} error={fieldError(err, 'body')} data-testid="send-body" />
+      <LightTextField label="E-Mail-Text" required className="mt-3" rows={5} value={body} onChange={setBody} disabled={disabled} error={fieldError(err, 'body')} data-testid="send-body" />
       <Checkbox className="mt-3" label="Zu einem bestimmten Termin versenden" checked={scheduled} onChange={setScheduled} isDisabled={disabled} data-testid="send-scheduled" />
       {scheduled ? (
         <FormGrid cols={3} className="mt-2">
@@ -499,7 +500,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
             <TextField label="Empfänger" type="email" value={draft.to} onChange={(v) => set({ to: v })} error={fieldError(err, 'to')} data-testid="rule-to" />
           </FormGrid>
           <TextField label="Betreff" className="mt-3" value={draft.subject} onChange={(v) => set({ subject: v })} maxLength={500} error={fieldError(err, 'subject')} />
-          <TextArea label="Nachricht" className="mt-3" rows={4} value={draft.body} onChange={(v) => set({ body: v })} error={fieldError(err, 'body')} />
+          <LightTextField label="Nachricht" className="mt-3" rows={4} value={draft.body} onChange={(v) => set({ body: v })} error={fieldError(err, 'body')} />
           <Checkbox className="mt-3" label={draft.mode === 'invoice' ? 'Wiederkehrende Rechnungen an diesen Empfänger ausdrücklich beauftragen.' : 'Dauerhaften erneuten Versand desselben PDFs an diesen Empfänger ausdrücklich beauftragen.'} checked={confirmed} onChange={setConfirmed} data-testid="rule-confirm" />
         </Dialog>
       ) : null}

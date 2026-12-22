@@ -1,4 +1,4 @@
-import { appointmentEnd, appointmentStart, eventToIcs, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
+import { lightToPlain, appointmentEnd, appointmentStart, eventToIcs, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
 import {
   Button,
   CalendarDays,
@@ -13,7 +13,6 @@ import {
   notify,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   todayIso,
   Users,
@@ -29,6 +28,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
+import { LightTextField } from '../shared/RichTextField';
 
 /** G25: Termin als eigene Seite (wie Aufgaben): Titel, Beginn/Ende, ganztägig, Ort, Teilnehmende, Verknüpfung, Videolink, Erinnerung. */
 
@@ -109,7 +109,7 @@ export function AppointmentEditor({ id }: { id: string }) {
   const downloadIcs = () => {
     const r = ed.record;
     if (!r) return;
-    const ics = eventToIcs({ title: r.title, description: r.description, location: r.location, allDay: r.allDay, startDate: r.startDate, startTime: r.startTime, endDate: r.endDate, endTime: r.endTime }, `${r.id}@cmx-one`, r.updatedAt);
+    const ics = eventToIcs({ title: r.title, description: lightToPlain(r.description), location: r.location, allDay: r.allDay, startDate: r.startDate, startTime: r.startTime, endDate: r.endDate, endTime: r.endTime }, `${r.id}@cmx-one`, r.updatedAt);
     downloadText(`${(r.title.trim() || 'Termin').replace(/[\\/:*?"<>|]+/g, '-')}.ics`, ics, 'text/calendar;charset=utf-8');
   };
 
@@ -189,7 +189,7 @@ export function AppointmentEditor({ id }: { id: string }) {
                 data-testid="appt-reminder"
               />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={4} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <LightTextField label="Beschreibung" className="mt-3" rows={4} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             {d.reminderMinutes !== null ? <p className="mt-2 text-xs text-[var(--muted)]">Die Erinnerung erscheint bei den teilnehmenden Benutzern unter den Benachrichtigungen.</p> : null}
           </SectionCard>
           <SectionCard title="Teilnehmende" icon={Users}>

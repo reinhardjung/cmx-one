@@ -1,5 +1,5 @@
 import type { Credential, CredentialInput, Instance, Server } from '@cmx/contracts';
-import { Checkbox, Copy, EditorHeader, ErrorState, Eye, EyeOff, ForbiddenState, FormGrid, IconButton, LoadingState, LockKeyhole, NotebookPen, notify, NumberField, SectionCard, SelectField, Share2, TextArea, TextField, Users } from '@cmx/core';
+import { Checkbox, Copy, EditorHeader, ErrorState, Eye, EyeOff, ForbiddenState, FormGrid, IconButton, LoadingState, LockKeyhole, NotebookPen, notify, NumberField, SectionCard, SelectField, Share2, TextField, Users } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -7,6 +7,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
+import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
 
 /**
@@ -146,7 +147,7 @@ export function CredentialEditor({ id }: { id: string }) {
             </FormGrid>
           </SectionCard>
           <SectionCard title="Notiz" icon={NotebookPen}>
-            <TextArea label={undefined} aria-label="Notiz" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} error={ed.fieldErrors.notes} disabled={ro} data-testid="credential-notes" />
+            <LightTextField label={undefined} aria-label="Notiz" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} error={ed.fieldErrors.notes} disabled={ro} data-testid="credential-notes" />
           </SectionCard>
         </div>
         <EditorAside>

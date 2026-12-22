@@ -3,6 +3,7 @@
  */
 import { loadModuleCountries } from './engine/countries';
 import {
+  cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
   withVariantCost,
@@ -94,7 +95,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
-import { loadRecords } from './engine/repo';
+import { lightTextSql, loadRecords } from './engine/repo';
 import { UUID_RE } from './engine/values';
 import type { Actor } from './engine/types';
 import type { Queryable, Tx } from './db/pool';
@@ -112,6 +113,8 @@ const lookupSetLabels = (table: string, fk: string) => `(SELECT string_agg(l.lab
 
 /* ------------------------------------------------------------------ Spaltenkürzel */
 const text = (f: string, c: string, extra: Partial<Col> = {}): Col => ({ f, c, t: 'text', ...extra });
+/** Mehrzeiliger Text aus dem einfachen Editor (Regel 102) */
+const light = (f: string, c: string): Col => text(f, c, { light: true });
 const bool = (f: string, c: string): Col => ({ f, c, t: 'bool' });
 const num = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'num', nullable });
 const int = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'int', nullable });
@@ -211,9 +214,9 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       fk: 'contact_id',
       position: 'position',
       stampCreatedBy: 'created_by',
-      cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), text('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference', 'sms']), ref('articleId', 'article_id')],
+      cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), light('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference', 'sms']), ref('articleId', 'article_id')],
     },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'contact' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'contact' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
   ],
   sets: [
     { f: 'categoryIds', table: 'contact_category', fk: 'contact_id', vc: 'lookup_id', t: 'uuid', lookup: 'contact.category' },
@@ -329,10 +332,10 @@ export const articles: EntityDef<Article, ArticleInput> = {
       table: 'article_variant',
       fk: 'article_id',
       position: 'position',
-      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), text('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
+      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
     },
-    { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), text('note', 'note')] },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'article' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+    { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'article' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
   ],
   sets: [
     { f: 'categoryIds', table: 'article_category', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.category' },
@@ -422,7 +425,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     num('manualAmount', 'manual_amount'),
     text('subject', 'subject'),
     { f: 'number', c: 'number', t: 'textnull', readOnly: true },
-    text('introText', 'intro_text'),
+    light('introText', 'intro_text'),
     ref('projectId', 'project_id'),
     ref('contactId', 'contact_id'),
     ref('billingAddressId', 'billing_address_id'),
@@ -442,7 +445,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     oneOf('paymentStatus', 'payment_status', ['not_recorded', 'open', 'partial', 'paid', 'overdue']),
     text('paymentMethod', 'payment_method'),
     text('paymentReason', 'payment_reason'),
-    text('paymentTerms', 'payment_terms'),
+    light('paymentTerms', 'payment_terms'),
     oneOf('status', 'status', ['draft', 'review', 'sent', 'accepted', 'cancelled']),
     ref('responsibleUserId', 'responsible_user_id'),
   ],
@@ -452,10 +455,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), text('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] },
+    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
   ],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'receipt' }, position: 'position' }],
   // Altversion: zugeordnete Bankzahlungen zählen als bezahlt (ohne Zahlungen im Papierkorb)
@@ -477,7 +480,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   },
   listExpr: {
     customer: contactNameOf('t.contact_id'),
-    notes: 't.intro_text',
+    notes: lightTextSql('t.intro_text'),
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
@@ -678,7 +681,7 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     ref('manufacturerId', 'manufacturer_id', { lookup: 'inventory.manufacturer' }),
     text('model', 'model'),
     text('serialNumber', 'serial_number'),
-    text('description', 'description'),
+    light('description', 'description'),
     ref('conditionId', 'condition_id', { lookup: 'inventory.condition' }),
     partStatusCol,
     date('purchaseDate', 'purchase_date'),
@@ -689,7 +692,7 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     ref('locationId', 'location_id', { lookup: 'inventory.location' }),
     ref('assignedToUserId', 'assigned_to_user_id'),
     ref('responsibleUserId', 'responsible_user_id'),
-    text('notes', 'notes'),
+    light('notes', 'notes'),
     int('diskCount', 'disk_count'),
     num('sizeGb', 'size_gb'),
     ref('osId', 'os_id', { lookup: 'inventory.os' }),
@@ -728,7 +731,7 @@ export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
   entity: 'device',
   module: 'inventory',
   table: 'inventory_device',
-  cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), text('description', 'description')],
+  cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), light('description', 'description')],
   listExpr: { components: `(SELECT count(*)::text FROM inventory_item i WHERE i.device_id = t.id AND i.deleted_at IS NULL)` },
   searchKeys: ['setNumber', 'name'],
   titleExpr: `t.set_number || ' ' || t.name`,
@@ -763,7 +766,7 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
   entity: 'handover',
   module: 'inventory',
   table: 'inventory_handover',
-  cols: [oneOf('kind', 'kind', ['issue', 'sale', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), ref('userId', 'user_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), text('note', 'note')],
+  cols: [oneOf('kind', 'kind', ['issue', 'sale', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), ref('userId', 'user_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), light('note', 'note')],
   sets: [{ f: 'itemIds', table: 'inventory_handover_item', fk: 'handover_id', vc: 'item_id', t: 'uuid' }],
   listExpr: {
     kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' WHEN 'sale' THEN 'Verkauf sale' ELSE 'Rückgabe return' END)`,
@@ -824,7 +827,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     ref('documentTypeId', 'document_type_id', { lookup: 'file.documentType' }),
     text('correspondent', 'correspondent'),
     date('documentDate', 'document_date'),
-    text('description', 'description'),
+    light('description', 'description'),
   ],
   sets: [{ f: 'tagIds', table: 'file_tag', fk: 'file_id', vc: 'lookup_id', t: 'uuid', lookup: 'file.tag' }],
   listExpr: {
@@ -926,7 +929,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
   entity: 'project',
   module: 'projects',
   table: 'project',
-  cols: [text('name', 'name'), text('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false)],
+  cols: [text('name', 'name'), light('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false)],
   sets: [
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' },
     { f: 'participantIds', table: 'project_participant', fk: 'project_id', vc: 'user_id', t: 'uuid', position: 'position' },
@@ -961,7 +964,7 @@ export const tasks: EntityDef<Task, TaskInput> = {
   entity: 'task',
   module: 'tasks',
   table: 'task',
-  cols: [text('title', 'title'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone'), int('estimateMinutes', 'estimate_minutes', false)],
+  cols: [text('title', 'title'), light('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone'), int('estimateMinutes', 'estimate_minutes', false)],
   sets: [
     { f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' },
     { f: 'participantIds', table: 'task_participant', fk: 'task_id', vc: 'user_id', t: 'uuid', position: 'position' },
@@ -1023,7 +1026,7 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   entity: 'ticket',
   module: 'tickets',
   table: 'ticket',
-  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), text('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('serverId', 'server_id'), ref('groupId', 'group_id', { lookup: 'ticket.group' }), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, date('dueDate', 'due_date')],
+  cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), light('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('serverId', 'server_id'), ref('groupId', 'group_id', { lookup: 'ticket.group' }), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, date('dueDate', 'due_date')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
   listExpr: { contact: contactNameOf('t.contact_id'), contactId: 't.contact_id::text', responsible: userNameOf('t.responsible_user_id'), responsibleUserId: 't.responsible_user_id::text', projectId: 't.project_id::text', serverId: 't.server_id::text', groupId: 't.group_id::text', group: `(SELECT g.label FROM lookup_value g WHERE g.id = t.group_id)`, status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
   searchKeys: ['number', 'subject', 'description'],
@@ -1118,7 +1121,7 @@ export const appointments: EntityDef<Appointment, AppointmentInput> = {
   table: 'appointment',
   cols: [
     text('title', 'title'),
-    text('description', 'description'),
+    light('description', 'description'),
     text('location', 'location'),
     bool('allDay', 'all_day'),
     date('startDate', 'start_date', false),
@@ -1187,7 +1190,7 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     ref('userId', 'user_id'),
     date('date', 'entry_date', false),
     int('minutes', 'minutes', false),
-    text('description', 'description'),
+    light('description', 'description'),
     bool('billable', 'billable'),
     num('rate', 'rate'),
     ref('taskId', 'task_id'),
@@ -1274,7 +1277,7 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     bool('autoInvoice', 'auto_invoice'),
     bool('autoSend', 'auto_send'),
     int('paymentDays', 'payment_days', false),
-    text('note', 'note'),
+    light('note', 'note'),
     ref('responsibleUserId', 'responsible_user_id'),
   ],
   listExpr: {
@@ -1308,9 +1311,9 @@ export const servers: EntityDef<Server, ServerInput> = {
   entity: 'server',
   module: 'servers',
   table: 'server',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), light('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
   // Notizen-Kachel (17.12.2026) wie bei Kontakten; Betreff aus derselben Nachschlagetabelle
-  children: [{ f: 'noteEntries', table: 'note', fk: 'owner_id', fixed: { owner_type: 'server' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, text('text', 'text')] }],
+  children: [{ f: 'noteEntries', table: 'note', fk: 'owner_id', fixed: { owner_type: 'server' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] }],
   sets: [
     { f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' },
     { f: 'tags', table: 'server_tag', fk: 'server_id', vc: 'tag', t: 'text', position: 'position' },
@@ -1335,7 +1338,7 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   entity: 'instance',
   module: 'instances',
   table: 'instance',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), text('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path'), text('url', 'url')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), light('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path'), text('url', 'url')],
   sets: [{ f: 'tags', table: 'instance_tag', fk: 'instance_id', vc: 'tag', t: 'text', position: 'position' }],
   normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
   listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM instance_tag x WHERE x.instance_id = t.id)`, server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
@@ -1494,7 +1497,7 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
     const owner = existing?.ownerUserId ?? actor.user.id;
     const k = await actor.keys.userKey(tx, owner);
     const out: Record<string, unknown> = {};
-    for (const [f, , col] of CRED_FIELDS) out[col] = encField(k, 'credential', col.replace('_enc', ''), recordId, (c[f] as string | undefined) ?? '');
+    for (const [f, , col] of CRED_FIELDS) out[col] = encField(k, 'credential', col.replace('_enc', ''), recordId, f === 'notes' ? cleanLight((c[f] as string | undefined) ?? '') : ((c[f] as string | undefined) ?? ''));
     if (c.password !== null && c.password !== undefined) out.password_enc = encField(k, 'credential', 'password', recordId, c.password);
     if (!existing) out.owner_user_id = owner;
     return out;

@@ -1,4 +1,4 @@
-import { formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
+import { isLightHtml, lightToPlain, formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
 import {
   DateField,
   Clock,
@@ -12,7 +12,6 @@ import {
   LoadingState,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   useFormat,
   Activity,
@@ -36,6 +35,7 @@ import { useTicketMail } from './TicketMail';
 import { useTicketPlaceholders } from './Knowledge';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
+import { LightTextField } from '../shared/RichTextField';
 
 const formatMinutes = formatWorkMinutes;
 
@@ -116,17 +116,19 @@ export function TicketEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (ObjectForm, Ticket): Betreff, Beschreibung, Kontaktangaben; Status und Priorität rechts (17.12.2026) */}
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
-          <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <LightTextField label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
           {(() => {
-            const links = [...new Set(d.description.match(/https?:\/\/[^\s<>"]+/g) ?? [])].slice(0, 5);
+            const plain = lightToPlain(d.description, { links: false });
+            const hrefs = isLightHtml(d.description) ? [...d.description.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, '&')) : [];
+            const links = [...new Set([...(plain.match(/https?:\/\/[^\s<>"]+/g) ?? []), ...hrefs])].slice(0, 5);
             // ältere System-Tickets ohne Link: Vorfall über die Zeile „Quelle: …“ in CMX öffnen (15.12.2026)
-            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(d.description)?.[1];
-            if (src && /^Vorfall: /m.test(d.description) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
+            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(plain)?.[1];
+            if (src && /^Vorfall: /m.test(plain) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
             const labelOf = (u: string) => {
-              const before = d.description.slice(0, Math.max(0, d.description.indexOf(u)));
+              const before = plain.slice(0, Math.max(0, plain.indexOf(u)));
               if (/Ereignis öffnen:\s*$/.test(before)) return 'Ereignis öffnen';
-              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && d.description.indexOf(u) < 0)) return 'Vorfall in CMX';
+              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && plain.indexOf(u) < 0)) return 'Vorfall in CMX';
               return u.replace(/^https?:\/\//, '').slice(0, 60);
             };
             return links.length ? (
