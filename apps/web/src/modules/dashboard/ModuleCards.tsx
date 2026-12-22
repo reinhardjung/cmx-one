@@ -347,7 +347,7 @@ function MonitoringBody({ size }: { size: TileSize }) {
       {(v) => {
         const tone = (s: string) => (s === 'error' || s === 'critical' ? 'danger' : 'warning') as 'danger' | 'warning';
         const rows: { key: string; title: string; kind: string; state: string; label: string; open: () => void }[] = [
-          ...v.incidents.filter((i) => i.state === 'firing').map((i) => ({ key: `i-${i.id}`, title: i.summary, kind: 'Alarm', state: i.severity, label: i.severity === 'critical' ? 'Kritisch' : i.severity === 'warning' ? 'Warnung' : 'Hinweis', open: () => navigate(href('alarms', 'server')) })),
+          ...v.incidents.filter((i) => i.state === 'firing').map((i) => ({ key: `i-${i.id}`, title: i.summary, kind: 'Alarm', state: i.severity, label: i.severity === 'critical' ? 'Kritisch' : i.severity === 'warning' ? 'Warnung' : 'Hinweis', open: () => navigate(href('monitoring/alarms', 'tickets')) })),
           ...v.servers.filter((s) => s.status === 'error' || s.status === 'warning').map((s) => ({ key: `s-${s.id}`, title: s.name, kind: 'Server', state: s.status, label: s.status === 'error' ? 'Fehler' : 'Warnung', open: () => navigate(href(`servers/${s.id}`, 'server')) })),
           ...v.instances.filter((s) => s.status === 'error' || s.status === 'warning').map((s) => ({ key: `n-${s.id}`, title: s.name, kind: 'Instanz', state: s.status, label: s.status === 'error' ? 'Fehler' : 'Warnung', open: () => navigate(href(`instances/${s.id}`, 'server')) })),
         ].sort((a, b) => (a.state === 'error' || a.state === 'critical' ? 0 : 1) - (b.state === 'error' || b.state === 'critical' ? 0 : 1));

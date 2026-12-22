@@ -76,6 +76,8 @@ export interface HookCtx {
   actor: Actor;
   /** ID des Datensatzes (beim Anlegen bereits vergeben, z. B. für AAD-Bindung von Chiffretexten) */
   recordId: string;
+  /** Bestehender Stand wird übernommen (Duplikat, Import, Seed): Auswahlregeln für neue Eingaben gelten nicht */
+  takeover: boolean;
 }
 
 export type Row = Record<string, unknown>;

@@ -2,10 +2,11 @@
  * 7.3 CMX-Zugang je Server: öffentlicher CMX-Schlüssel und bestätigter Host-Schlüssel (Grundlage für Serveraufträge).
  */
 import { hostKeyCheckCommands, type ServerAccess } from '@cmx/contracts';
-import { Button, Copy, Dialog, IconButton, KeyRound, notify, SectionCard, StatusChip, useFormat } from '@cmx/core';
+import { Button, Dialog, KeyRound, notify, SectionCard, StatusChip, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { CopyField } from '../shared/CopyField';
 
 /** Regel 94: Befehl zum Prüfen des Fingerabdrucks auf dem eigenen Computer, je mit Kopieren (wie „Befehl kopieren“ oben) */
 export function HostKeyCheck({ hostname, ipAddress, sshPort, testId }: { hostname: string; ipAddress: string; sshPort: number; testId: string }) {
@@ -14,12 +15,7 @@ export function HostKeyCheck({ hostname, ipAddress, sshPort, testId }: { hostnam
   const line = (label: string, cmd: string, id: string) => (
     <div className="space-y-1">
       <p className="text-xs text-[var(--muted)]">{label}</p>
-      <div className="flex items-start gap-1">
-        <code className="block flex-1 break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid={`${testId}-${id}`}>
-          {cmd}
-        </code>
-        <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(cmd)} />
-      </div>
+      <CopyField value={cmd} label="Befehl kopieren" testId={`${testId}-${id}`} />
     </div>
   );
   return (
@@ -77,12 +73,7 @@ export function CmxAccessCard({ serverId, dirty, hostname, ipAddress, sshPort }:
             <p className="text-[var(--muted)]">
               Für Serveraufträge verbindet sich CMX über Termix mit eigenem Schlüssel als „{a.sshUser || 'SSH-Benutzer fehlt'}“. Öffentlichen Schlüssel beim Benutzer eintragen:
             </p>
-            <div className="flex items-start gap-1">
-              <code className="block flex-1 break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="cmx-access-command">
-                {a.installCommand}
-              </code>
-              <IconButton icon={Copy} size="sm" label="Befehl kopieren" onPress={() => void navigator.clipboard?.writeText(a.installCommand)} />
-            </div>
+            <CopyField value={a.installCommand} label="Befehl kopieren" testId="cmx-access-command" />
           </>
         )}
         {a.verifiedAt ? (

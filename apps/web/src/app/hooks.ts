@@ -3,7 +3,7 @@ import { isApiError, type ListQuery, type ListResult, type ResourceService } fro
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tileLabel } from '../modules/dashboard/registry';
 import { useDashboardConfig } from './dashboard-config';
-import { moduleByKey } from './nav';
+import { moduleOfRoute } from './nav';
 import { useRoute } from './router';
 
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden';
@@ -122,13 +122,13 @@ export interface DashboardTile {
 /** Bereich der Übersichtskacheln einer Listenseite (gleich wie in useDashboardTiles): „<Modul>:<Seite>“ */
 export function useOverviewScope(): string {
   const route = useRoute();
-  return `${moduleByKey(route.params.get('module')).key}:${route.segments[0] ?? ''}`;
+  return `${moduleOfRoute(route.segments.join('/'), route.params.get('module')).key}:${route.segments[0] ?? ''}`;
 }
 
 export function useDashboardTiles(module: string, tiles: DashboardTile[]) {
   const cfg = useDashboardConfig();
   const route = useRoute();
-  const mod = moduleByKey(route.params.get('module')).key;
+  const mod = moduleOfRoute(route.segments.join('/'), route.params.get('module')).key;
   const area = route.segments[0] ?? module;
   const scope = `${mod}:${area}`;
   const sig = JSON.stringify(tiles);

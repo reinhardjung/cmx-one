@@ -258,10 +258,11 @@ export function useArticles() {
 }
 
 /** Artikel aus dem Artikelstamm (Altversion „Zugeordneter Artikel“). */
-export function ArticleField({ label = 'Artikel', value, onChange, disabled, testId }: { label?: string; value: string | null; onChange: (v: string | null, a: Article | null) => void; disabled?: boolean; testId?: string }) {
+/** `filter` grenzt die Auswahl ein (z. B. nur Abos im Vertrag); der gewählte Artikel bleibt immer sichtbar. */
+export function ArticleField({ label = 'Artikel', value, onChange, disabled, testId, filter, error, className, 'aria-label': ariaLabel }: { label?: string; value: string | null; onChange: (v: string | null, a: Article | null) => void; disabled?: boolean; testId?: string; filter?: (a: Article) => boolean; error?: string; className?: string; 'aria-label'?: string }) {
   const items = useArticles();
-  const opts = items.filter((a) => a.active || a.id === value).map((a) => ({ value: a.id, label: a.number ? `${a.number} · ${a.title}` : a.title }));
-  return <SearchSelect label={label} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} isDisabled={disabled} data-testid={testId} />;
+  const opts = items.filter((a) => (a.active && (!filter || filter(a))) || a.id === value).map((a) => ({ value: a.id, label: a.number ? `${a.number} · ${a.title}` : a.title }));
+  return <SearchSelect label={label} aria-label={ariaLabel} className={className} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} error={error} isDisabled={disabled} data-testid={testId} />;
 }
 
 /**

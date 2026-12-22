@@ -41,6 +41,7 @@ const WIN_ANSI: Record<string, { code: number; like?: string; w?: [number, numbe
   '«': { code: 0xab, w: [556, 556] },
   '»': { code: 0xbb, w: [556, 556] },
   '°': { code: 0xb0, w: [400, 400] },
+  '·': { code: 0xb7, w: [278, 278] },
   '×': { code: 0xd7, w: [584, 584] },
   'ß': { code: 0xdf, w: [611, 611] },
 };

@@ -202,10 +202,10 @@ export function useDashboardConfig(): DashboardConfig {
 const ScopeCtx = createContext<string | undefined>(undefined);
 export const useDashboardScope = () => useContext(ScopeCtx);
 
-export function DashboardScope({ id, label, kind = 'module', children }: { id: string; label?: string; kind?: 'dashboard' | 'module'; children: ReactNode }) {
+export function DashboardScope({ id, parentId: ownParent, label, kind = 'module', children }: { id: string; parentId?: string; label?: string; kind?: 'dashboard' | 'module'; children: ReactNode }) {
   const cfg = useDashboardConfig();
   const parent = useDashboardScope();
-  const parentId = parent === id ? undefined : parent ?? (id.includes(':') ? id.slice(0, id.lastIndexOf(':')) : undefined);
+  const parentId = ownParent ?? (parent === id ? undefined : parent ?? (id.includes(':') ? id.slice(0, id.lastIndexOf(':')) : undefined));
   useEffect(() => {
     cfg.register([{ id, parentId, label: label ?? id, kind }]);
   }, [cfg.register, id, parentId, label, kind]);
