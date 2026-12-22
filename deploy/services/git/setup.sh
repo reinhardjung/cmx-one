@@ -5,7 +5,7 @@
 # - Anmeldung über Pocket ID: cmx_admin wird Forgejo-Admin, Kunden kommen in die Gruppe cmx_git
 # - Tokens für CMX (Organisationen/Repos/Actions), Hosting-Server (read:package) und CI-Upload (write:package)
 # - Vorlage cmx/astro-starter aus services/git/astro-starter (bei Änderungen neu hochgeladen)
-# - Runner (Dienst „gitrunner“) nur für die Organisation cmx-websites registrieren: Kunden-Repos bekommen keine Builds
+# - Runner (Dienst „gitrunner“, services/gitrunner/setup.sh) nur für die Organisation cmx-websites: Kunden-Repos bekommen keine Builds
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -59,17 +59,9 @@ ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end
 python3 services/git/forgejo-setup.py --api "http://$ip:3000/api/v1" --token-file secrets/forgejo_token --admin "$ADMIN" --starter services/git/astro-starter
 ok "Forgejo: Vorlage cmx/astro-starter aktuell"
 
+# Runner (Dienst „gitrunner“, Standard seit 22.12.2026): eigenes Skript, läuft auch bei up/Update (cmx.sh runner_finish)
 if [[ " ${CMX_SERVICES:-} " == *" gitrunner "* ]]; then
-  ./cmx.sh compose up -d gitrunner-dind >/dev/null
-  ./cmx.sh compose run --rm --no-deps --user 0 --entrypoint sh gitrunner -c 'chown -R 1000:1000 /data' >/dev/null
-  if ! ./cmx.sh compose run --rm --no-deps --entrypoint sh gitrunner -c 'test -s /data/.runner'; then
-    rt="$(fx actions generate-runner-token --scope cmx-websites | tr -d '\r\n')"
-    ./cmx.sh compose run --rm --no-deps --entrypoint forgejo-runner gitrunner register --no-interactive \
-      --instance "https://$CMX_GIT_HOST" --token "$rt" --name "cmx-websites-$(hostname -s)" --labels "docker:docker://node:22-bookworm" --config /data/config.yaml >/dev/null
-    ok "Forgejo: Runner registriert"
-  fi
-  ./cmx.sh compose up -d gitrunner >/dev/null
-  ok "Forgejo: Runner läuft"
+  bash services/gitrunner/setup.sh
 else
-  echo "– Kein Runner (Dienst „gitrunner“ in CMX_SERVICES ergänzen, sonst baut keine Website)"
+  echo "– Kein Runner (CMX_NO_RUNNER=1 oder Dienst „gitrunner“ fehlt in CMX_SERVICES): Websites werden nicht gebaut"
 fi

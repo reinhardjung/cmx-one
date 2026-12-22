@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git shop help forms}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
 rnd() { openssl rand -hex "${1:-24}"; }
@@ -76,6 +76,8 @@ dns_a() {
 
 # Forgejo gehört zum Standard (Websites = Astro-Instanzen); ältere Installationen ohne „git“ bekommen es dazu
 [[ " $SERVICES " == *" git "* || "${CMX_NO_GIT:-0}" == "1" ]] || SERVICES+=" git"
+# Forgejo-Runner (22.12.2026) gehört zu Forgejo: ohne ihn baut keine Website. Abschalten mit CMX_NO_RUNNER=1
+[[ " $SERVICES " != *" git "* || " $SERVICES " == *" gitrunner "* || "${CMX_NO_RUNNER:-0}" == "1" ]] || SERVICES+=" gitrunner"
 # Online-Shop (20.12.2026) gehört zum Standard, auch für ältere Installationen; freigeschaltet wird er in CMX (Einstellungen)
 [[ " $SERVICES " == *" shop "* || "${CMX_NO_SHOP:-0}" == "1" ]] || SERVICES+=" shop"
 # Hilfeseite (20.12.2026) gehört zum Standard, auch für ältere Installationen; sie zeigt nur sichtbare Anleitungen aus „Wissen“

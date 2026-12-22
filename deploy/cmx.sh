@@ -322,6 +322,20 @@ vpn_enable() {
   fi
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then ufw allow 3478/udp comment 'cmx-vpn' >/dev/null || true; fi
 }
+# Forgejo-Runner gehört seit 22.12.2026 zum Standard, wo Forgejo („git“) läuft: ohne ihn baut keine Website. Bestehende
+# Installationen bekommen ihn beim nächsten up/Update (Eintrag in CMX_SERVICES), registriert wird nach dem Start
+# (runner_finish). Abschalten mit CMX_NO_RUNNER=1.
+runner_enable() {
+  [[ "${CMX_NO_RUNNER:-0}" != "1" && " ${CMX_SERVICES:-} " == *" git "* && -f services/gitrunner/compose.yaml ]] || return 0
+  [[ " $CMX_SERVICES " == *" gitrunner "* ]] && return 0
+  export CMX_SERVICES="$CMX_SERVICES gitrunner"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
+  echo "Forgejo-Runner (Website-Builds) wird eingerichtet."
+}
+runner_finish() {
+  [[ " ${CMX_SERVICES:-} " == *" gitrunner "* && " ${CMX_SKIP_SERVICES:-} " != *" gitrunner "* && -f services/gitrunner/setup.sh ]] || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
+  bash services/gitrunner/setup.sh </dev/null || echo "WARNUNG: Forgejo-Runner nicht eingerichtet, Websites werden nicht gebaut (sudo services/gitrunner/setup.sh)." >&2
+}
 # Pocket-ID-Client cmx-netbird (wie services/setup.sh), erst nach dem Start der Dienste (Pocket ID dann schon in der neuen Version)
 vpn_client() {
   local base="${CMX_BASE_DOMAIN:-}" pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code
@@ -572,6 +586,7 @@ case "${1:-}" in
     record_images
     if release_mode; then
       vpn_enable || true
+      runner_enable || true
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
@@ -586,6 +601,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      runner_finish || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -721,6 +737,7 @@ case "${1:-}" in
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
     vpn_enable || true
+    runner_enable || true
     # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
     if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
       bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
@@ -751,6 +768,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      runner_finish || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
