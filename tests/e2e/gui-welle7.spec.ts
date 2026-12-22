@@ -52,7 +52,8 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
   await expect(page.getByRole('heading', { level: 1, name: 'SSH-Keys' })).toBeVisible();
   await expect(page.getByText('Meine Public SSH Keys')).toHaveCount(0);
   // Schlüssel-Fenster (22.12.2026): Kopieren-Symbol im Feld, mit Maus nur beim Darüberfahren oder mit Tastaturfokus; Abstände gleich
-  await page.getByText('Testschlüssel', { exact: true }).first().click();
+  await page.getByRole('row', { name: /Testschlüssel/ }).getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'Schlüssel anzeigen' }).click();
   const dlg = page.getByRole('dialog');
   const copy = dlg.locator('button[aria-label="Kopieren"]');
   const field = dlg.getByTestId('sshkey-public').locator('..');

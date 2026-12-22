@@ -493,6 +493,8 @@ export const sshKeys: SshPublicKey[] = [
     fingerprint: 'SHA256:Fixture',
     fileName: 'id_ed25519.pub',
     publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixture test@example.invalid',
+    contactId: null,
+    responsibleUserId: null,
   },
 ];
 

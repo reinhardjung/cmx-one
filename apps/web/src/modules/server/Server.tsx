@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -54,6 +54,7 @@ import { WebsiteFormsCard } from './WebsiteForms';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
+import { useSshKeyUpload } from './SshKeyEditor';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -723,33 +724,16 @@ export function SshKeysPage() {
   const can = useCan();
   const [k, setK] = useState(0);
   const [view, setView] = useState<SshPublicKey | null>(null);
-  const [err, setErr] = useState('');
+  const { upload, err } = useSshKeyUpload(() => setK((x) => x + 1));
+  const open = (s: SshPublicKey) => navigate(href(`keys/${s.id}`, 'server'));
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'keyType', label: 'Typ', width: 140, render: (s) => s.keyType },
     { key: 'fingerprint', label: 'Fingerprint', width: 300, render: (s) => <code className="text-xs">{s.fingerprint}</code> },
     { key: 'fileName', label: 'Dateiname', width: 180, render: (s) => s.fileName },
   ];
-  const upload = async (files: File[]) => {
-    setErr('');
-    for (const f of files) {
-      const text = await f.text();
-      const parsed = parsePublicSshKey(text);
-      if ('error' in parsed) {
-        setErr(`${f.name}: ${parsed.error}`);
-        continue;
-      }
-      try {
-        await api.sshKeys.save({ data: { name: parsed.comment || f.name.replace(/\.pub$/, ''), fileName: f.name, publicKey: text.trim() } });
-        notify.success('Schlüssel hinzugefügt', f.name);
-        setK((x) => x + 1);
-      } catch (e) {
-        setErr(errorMessage(e));
-      }
-    }
-  };
   // G32: Schlüssel nicht doppelt – die Liste darunter zeigt sie; Übersicht nur mit dem Bestand
-  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: setView }).filter((t) => t.key === 'count'));
+  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: open }).filter((t) => t.key === 'count'));
   // Entscheid 14.12.2026: keine eigene Ablagefläche – die ganze Seite nimmt .pub-Dateien per Drag & Drop an, „+“ öffnet die Auswahl.
   // „Verbundene Dienste“ gehört nicht hierher (Zustand der Dienste steht im Monitoring).
   const pickRef = useRef<HTMLInputElement>(null);
@@ -781,7 +765,7 @@ export function SshKeysPage() {
         />
         {keysOverview.view}
         {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={open} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
         <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg" evenPadding>
           <CopyField value={view?.publicKey ?? ''} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
         </Dialog>
