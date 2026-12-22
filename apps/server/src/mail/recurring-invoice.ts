@@ -7,7 +7,7 @@
  */
 import { addDays, todayIn, type Receipt, type ReceiptInput, type Role } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
-import { serverReceiptPdf } from '../agreement-send';
+import { serverReceiptPdf, type AgreementSendOpts } from '../agreement-send';
 import { audit } from '../audit';
 import type { KeyRing } from '../auth/keys';
 import { permissionsFor } from '../auth/session';
@@ -29,7 +29,7 @@ export async function createRecurringInvoice(
   rule: { user_id: string; receipt_id: string; timezone: string },
   due: Date,
   next: Date | null,
-  opts: { storageDir: string; keys: KeyRing },
+  opts: { storageDir: string; keys: KeyRing; config?: AgreementSendOpts['config'] },
 ): Promise<RecurringInvoice | string> {
   const u = (await tx.query('SELECT id::text, display_name, email, role, active FROM app_user WHERE id = $1', [rule.user_id])).rows[0];
   if (!u?.active) return 'Benutzer nicht mehr aktiv';
@@ -67,7 +67,7 @@ export async function createRecurringInvoice(
   const created = (await saveRecordTx(tx, receipts as never, { data } as never, actor)) as Receipt;
   await tx.query('UPDATE receipt SET template_receipt_id = $2 WHERE id = $1', [created.id, t.id]);
   const saved: Receipt = { ...created, templateReceiptId: t.id };
-  const pdf = await serverReceiptPdf(tx, saved, actor, { storageDir: opts.storageDir, keys: opts.keys });
+  const pdf = await serverReceiptPdf(tx, saved, actor, { storageDir: opts.storageDir, keys: opts.keys, config: opts.config });
   if ('error' in pdf) return pdf.error;
   await audit(tx, actor, 'receipt', saved.id, 'create', `Wiederkehrende Rechnung aus ${t.number || t.subject} (${date})`);
   return { receipt: saved, pdf };

@@ -334,12 +334,16 @@ describe('Versandaufträge (API + Worker)', () => {
     try {
       const keys = new KeyRing(srv.config.instanceKey);
       const transport: Transport = (cfg, m) => sendMail({ ...cfg, ca: cert, timeoutMs: 3000 }, m);
-      const tick = (now: Date) => runDeliveryTick(srv.db, keys, { now, transport, storageDir: srv.config.storageDir });
+      const tick = (now: Date) => runDeliveryTick(srv.db, keys, { now, transport, storageDir: srv.config.storageDir, config: srv.config });
       const tpl = (await api.receipts.list({ page: 1, pageSize: 200 })).items.find((x) => x.area === 'sales' && x.type === 'invoice' && x.contactId)!;
       const base = { receiptVersion: tpl.version, startDate: '2026-01-05', endDate: null, sendTime: '09:00', timezone: 'Europe/Zurich', to: 'kunde@example.ch', subject: tpl.subject, body: 'Hallo', pdf: { name: 'Beleg.pdf', content: pdf }, attachments: [], confirmed: true, expectedVersion: 0 };
       const rule = await api.deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' });
       expect(rule).toMatchObject({ mode: 'invoice', frequency: 'every5min', runs: 0, state: 'active' });
       expect((await api.receipts.get(tpl.id)).recurringTemplate).toBe(true);
+      // Regel 99: mit Payrexx-Zugang trägt auch die neue Rechnung den festen CMX-Zahlungslink
+      await srv.db.query("UPDATE system_setting SET value = 'meinefirma' WHERE key = 'receipt_payrexx_instance'");
+      const pay = (await (await c.req('GET', '/api/v1/payrexx-settings')).json()) as { version: number };
+      expect((await c.req('PUT', '/api/v1/payrexx-settings', { secret: 'api-geheim', version: pay.version })).status).toBe(200);
       let at = new Date(rule.nextAt!);
       const r = await tick(at);
       expect([r.scheduled, r.accepted]).toEqual([1, 1]);
@@ -347,6 +351,8 @@ describe('Versandaufträge (API + Worker)', () => {
       expect(made).toHaveLength(1);
       expect(made[0]).toMatchObject({ status: 'sent', t: tpl.id });
       expect(made[0].number).not.toBe(tpl.number);
+      const sent = (await srv.db.query('SELECT pdf_bytes FROM receipt_delivery WHERE receipt_id = $1', [made[0].id])).rows[0].pdf_bytes as Buffer;
+      expect(sent.toString('latin1')).toContain(`/api/v1/pay/${made[0].id}/`);
       const got = await api.receipts.get(made[0].id);
       expect(got.templateReceiptId).toBe(tpl.id);
       expect(smtp.received).toHaveLength(1);
@@ -366,7 +372,6 @@ describe('Versandaufträge (API + Worker)', () => {
       const m = new Client(srv.url);
       await m.login('member');
       await expect(m.api().deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' })).rejects.toMatchObject({ code: 'validation' });
-      void c;
     } finally {
       await smtp.close();
     }

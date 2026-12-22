@@ -26,6 +26,7 @@ import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { readJson, type Router } from '../http/http';
+import type { AgreementSendOpts } from '../agreement-send';
 import { createRecurringInvoice } from './recurring-invoice';
 import { sendMail, SmtpError, type MailMessage, type SmtpConfig } from './smtp';
 
@@ -325,7 +326,7 @@ async function notify(q: Queryable, userId: string, receiptId: string, title: st
 }
 
 /** Fällige Versandpläne → je höchstens ein Auftrag; verpasste Termine werden übersprungen. */
-async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDir?: string }): Promise<number> {
+async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDir?: string; config?: AgreementSendOpts['config'] }): Promise<number> {
   let created = 0;
   for (;;) {
     const done = await withTx(db, async (tx) => {
@@ -346,7 +347,7 @@ async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDi
       // Neue Rechnung je Termin (Vorlage = dieser Beleg); sonst das bestätigte PDF
       let target = { receiptId: x.receipt_id as string, version: x.receipt_version as number, subject: x.subject as string, pdfName: x.pdf_name as string, pdf: x.pdf_bytes as Buffer, sha: x.pdf_sha256 as string };
       if (x.mode === 'invoice') {
-        const inv = opts.storageDir === undefined ? 'Rechnungserstellung im Versand nicht verfügbar' : await createRecurringInvoice(tx, x, due, next, { storageDir: opts.storageDir, keys: opts.keys });
+        const inv = opts.storageDir === undefined ? 'Rechnungserstellung im Versand nicht verfügbar' : await createRecurringInvoice(tx, x, due, next, { storageDir: opts.storageDir, keys: opts.keys, config: opts.config });
         if (typeof inv === 'string') {
           await tx.query("UPDATE receipt_delivery_rule SET state = 'blocked', last_error = $2, updated_at = now() WHERE id = $1", [x.id, inv]);
           await notify(tx, x.user_id, x.receipt_id, 'Wiederkehrende Rechnung angehalten', `${x.subject}: ${inv}. Bitte prüfen und den Versandplan erneut bestätigen.`);
@@ -384,11 +385,11 @@ export interface TickResult {
 }
 
 /** Ein begrenzter Worker-Lauf (Scheduler + Versand). Sicher bei mehreren Prozessen (Lease + SKIP LOCKED). */
-export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date; transport?: Transport; limit?: number; storageDir?: string } = {}): Promise<TickResult> {
+export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date; transport?: Transport; limit?: number; storageDir?: string; config?: AgreementSendOpts['config'] } = {}): Promise<TickResult> {
   const now = opts.now ?? new Date();
   const transport = opts.transport ?? sendMail;
   const res: TickResult = { scheduled: 0, accepted: 0, failed: 0, retried: 0, unknown: 0 };
-  res.scheduled = await scheduleRules(db, now, { keys, storageDir: opts.storageDir });
+  res.scheduled = await scheduleRules(db, now, { keys, storageDir: opts.storageDir, config: opts.config });
 
   // abgelaufene Leases: vor der Übergabe zurück in die Warteschlange, während der Übergabe → unklar (nie automatisch neu)
   await db.query("UPDATE receipt_delivery SET state = 'pending', lease_token = NULL, lease_until = NULL, updated_at = now() WHERE state = 'leased' AND lease_until < $1", [now]);
@@ -475,13 +476,13 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
 }
 
 /** Hintergrund-Worker im Serverprozess (alle 15 s, Ende über die zurückgegebene Funktion). */
-export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => void, storageDir?: string, everyMs = Number(process.env.CMX_MAIL_TICK_MS) || 15_000): () => void {
+export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => void, opts: { storageDir?: string; config?: AgreementSendOpts['config'] } = {}, everyMs = Number(process.env.CMX_MAIL_TICK_MS) || 15_000): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      const r = await runDeliveryTick(db, keys, { storageDir });
+      const r = await runDeliveryTick(db, keys, opts);
       if (r.accepted || r.failed || r.unknown || r.scheduled) log(`[mail] geplant ${r.scheduled}, übergeben ${r.accepted}, fehlgeschlagen ${r.failed}, unklar ${r.unknown}, erneut ${r.retried}`);
     } catch (e) {
       log(`[mail] Worker-Fehler: ${(e as Error).message}`);
