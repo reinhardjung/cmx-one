@@ -10,6 +10,7 @@ import type { BackupSettings, BackupSettingsInput } from './backup';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
+import type { BusinessCard, BusinessCardInput } from './business-card';
 import type { BudgetItem, BudgetItemInput } from './budget';
 import type { BudgetBankTransaction, BudgetBooking, BudgetBookingInput } from './budget-bank';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
@@ -768,6 +769,11 @@ export interface CmxApi {
     reload(id: Id): Promise<DisplayDevice>;
     /** abmelden: das Gerät zeigt danach wieder einen Code */
     remove(id: Id): Promise<void>;
+  };
+  /** Visitenkarte am eigenen Kontakt (Regel 116); null, wenn der Kontakt keinem Benutzer gehört oder einem anderen (ausser Administration) */
+  businessCard: {
+    get(contactId: Id): Promise<BusinessCard | null>;
+    save(contactId: Id, input: BusinessCardInput, version: number): Promise<BusinessCard>;
   };
   /** Eigene Kacheln der Displays (Regel 113) – nur Administration */
   displayTiles: {

@@ -10,6 +10,7 @@ import {
   type AddressKind,
   type ChannelType,
   type CommunicationChannel,
+  type ContactInput,
   type ContactStatus,
   type ContactPerson,
   customerNumberFor } from '@cmx/contracts';
@@ -68,6 +69,7 @@ import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
+import { BusinessCardCard } from './BusinessCardCard';
 import { ContactReportCard } from './ContactReportCard';
 import { FleetCard } from './ContactFleet';
 import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './AddressGeo';
@@ -183,7 +185,14 @@ export function ContactEditor({ id }: { id: string }) {
   const kindParam = kindRaw === 'organization' || (!kindRaw && catParam === 'lieferant') ? 'organization' : 'person';
   // „Neue Person“ aus den Ansprechpartnern einer Organisation: Organisation vorbelegen
   const orgParam = route.params.get('org');
-  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
+  // Klick auf das eigene Bild ohne eigenen Kontakt (Regel 116): „Das bin ich“ mit Name und E-Mail vorbelegt
+  const me = (): Partial<ContactInput> => {
+    const names = session.user.displayName.trim().split(/\s+/);
+    const lastName = names.length > 1 ? names.pop()! : '';
+    const firstName = names.join(' ');
+    return { isMe: true, firstName, lastName, persons: [{ ...newPerson(true), firstName, lastName, channels: session.user.email ? [{ ...newChannel('email', []), value: session.user.email }] : [] }] };
+  };
+  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), ...(route.params.get('me') ? me() : {}), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
   const projects = useProjects();
   const { books } = useAddressBooks();
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -621,6 +630,8 @@ export function ContactEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
+          {/* Regel 116: nur beim Kontakt eines Benutzers, für ihn selbst und die Administration */}
+          {ed.record?.kind === 'person' ? <BusinessCardCard contactId={ed.record.id} version={ed.record.version} /> : null}
           {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
           {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
           {/* Entscheid 14.12.2026: Kategorien und Stufe oberhalb des Adressbuchs */}

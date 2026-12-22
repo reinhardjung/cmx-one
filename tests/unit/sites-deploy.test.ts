@@ -14,7 +14,7 @@ const fn = (name: string) => cmx.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]
 
 const run = (env: string, extra = '') => {
   const dir = mkdtempSync(join(tmpdir(), 'cmx-sites-'));
-  for (const sv of ['shop', 'help']) {
+  for (const sv of ['shop', 'help', 'karte']) {
     mkdirSync(join(dir, 'services', sv), { recursive: true });
     writeFileSync(join(dir, 'services', sv, 'compose.yaml'), '');
   }
@@ -24,7 +24,7 @@ const run = (env: string, extra = '') => {
   return { env: readFileSync(join(dir, '.env'), 'utf8').trim().split('\n'), out };
 };
 
-describe('Online-Shop und Hilfeseite – bei Update von selbst', () => {
+describe('Online-Shop, Hilfeseite und Visitenkarten – bei Update von selbst', () => {
   it('wird bei up und Update aufgerufen', () => {
     expect(fn('sites_enable')).not.toBe('');
     expect(cmx.match(/^ +sites_enable \|\| true$/gm)).toHaveLength(2);
@@ -32,24 +32,41 @@ describe('Online-Shop und Hilfeseite – bei Update von selbst', () => {
 
   it('trägt fehlende Dienste und Adressen einmal ein', () => {
     const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate git"\n');
-    expect(r.env).toContain('CMX_SERVICES="gate git shop help"');
+    expect(r.env).toContain('CMX_SERVICES="gate git shop help karte"');
     expect(r.env).toContain('CMX_SHOP_HOST=shop.blumio.ch');
     expect(r.env).toContain('CMX_HELP_HOST=help.blumio.ch');
+    expect(r.env).toContain('CMX_KARTE_HOST=karte.blumio.ch');
     expect(r.out).toContain('Hilfeseite (help.blumio.ch) wird eingerichtet.');
+    expect(r.out).toContain('Visitenkarten (karte.blumio.ch) wird eingerichtet.');
   });
 
   it('lässt Bestehendes und eigene Adressen stehen', () => {
-    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate shop help"\nCMX_SHOP_HOST=laden.blumio.ch\n');
-    expect(r.env).toContain('CMX_SERVICES="gate shop help"');
+    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate shop help karte"\nCMX_SHOP_HOST=laden.blumio.ch\n');
+    expect(r.env).toContain('CMX_SERVICES="gate shop help karte"');
     expect(r.env).toContain('CMX_SHOP_HOST=laden.blumio.ch');
     expect(r.out).toBe('');
   });
 
   it('abgewählte Dienste bleiben aus, nie eingerichtete Installation bleibt unberührt', () => {
-    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate"\nCMX_NO_SHOP=1\n');
+    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate"\nCMX_NO_SHOP=1\nCMX_NO_KARTE=1\n');
     expect(r.env).toContain('CMX_SERVICES="gate help"');
-    expect(r.env.some((l) => l.startsWith('CMX_SHOP_HOST'))).toBe(false);
+    expect(r.env.some((l) => l.startsWith('CMX_SHOP_HOST') || l.startsWith('CMX_KARTE_HOST'))).toBe(false);
     const n = run('CMX_BASE_DOMAIN=blumio.ch\n');
     expect(n.env).toEqual(['CMX_BASE_DOMAIN=blumio.ch']);
+  });
+});
+
+describe('Visitenkarten – karte.<Domain> öffnet nur die Karte', () => {
+  const site = readFileSync('deploy/services/karte/site.caddy', 'utf8');
+  const re = new RegExp(site.match(/path_regexp karte (\S+)/)![1]!);
+  it('nur lesend, nur vier Wege, alles andere 404', () => {
+    expect(site).toContain('method GET HEAD');
+    for (const p of ['/k7mq2xw9rtbn', '/lina-muster/foto', '/lina-muster/logo', '/lina-muster/kontakt.vcf']) expect(re.test(p), p).toBe(true);
+    for (const p of ['/', '/api/v1/contacts', '/api/v1/card/x', '/lina-muster/', '/lina-muster/foto/x', '/lina-muster/../api', '/ab', '/index.html', '/lina-muster/kontakt_vcf']) expect(re.test(p), p).toBe(false);
+    expect(site.match(/reverse_proxy/g)).toHaveLength(1);
+    expect(site).toContain('respond 404');
+  });
+  it('liegt nicht hinter der NetBird-Sperre und nicht hinter der Anmeldung', () => {
+    expect(site).not.toMatch(/import|forward_auth/);
   });
 });

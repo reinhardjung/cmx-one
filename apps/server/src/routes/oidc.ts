@@ -79,6 +79,8 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
     }
     const role = roleFromGroups(claims.groups, config.oidc!.groups);
     if (!role) {
+      // ohne CMX-Gruppe auch keine öffentliche Visitenkarte mehr (Regel 116)
+      await db.query('UPDATE business_card b SET enabled = false, version = version + 1, updated_at = now() FROM app_user u WHERE u.id = b.user_id AND b.enabled AND u.oidc_subject = $1', [claims.sub]);
       await audit(db, null, 'session', claims.sub, 'login', `Anmeldung verweigert: ${displayName(claims)} ist keiner CMX-Gruppe zugeordnet`);
       return withClear(fail('denied'));
     }

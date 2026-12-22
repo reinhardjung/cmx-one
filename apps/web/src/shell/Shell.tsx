@@ -4,7 +4,7 @@ import { Popover } from '@heroui/react';
 import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
-import { useApp } from '../app/context';
+import { useApp, useCan } from '../app/context';
 import { MODULES, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
 import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
@@ -267,9 +267,19 @@ function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
 }
 
 function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: string; onPick: () => void }) {
-  const { settings, session, api, prefs } = useApp();
+  const { settings, session, api, prefs, users } = useApp();
+  const can = useCan();
   const pct = settings.storageQuotaBytes ? (settings.storageUsedBytes / settings.storageQuotaBytes) * 100 : 0;
   const roleText = { admin: 'Admin', member: 'Mitarbeitende', readonly: 'Nur lesen' }[session.user.role];
+  const who = `${session.user.displayName} · ${roleText}`;
+  // Eigener Kontakt samt Visitenkarte (Regel 116); ohne „Das bin ich“ ein neuer, vorausgefüllter
+  const mine = can('contacts.write') || !!users.find((u) => u.id === session.user.id)?.contactId;
+  const openOwnContact = async () => {
+    const id = (await api.users.list().catch(() => users)).find((u) => u.id === session.user.id)?.contactId;
+    if (!id && !can('contacts.write')) return;
+    onPick();
+    navigate(id ? href(`contacts/${id}`, 'start') : href('contacts/new', 'start', { me: '1' }));
+  };
   const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
   // Unterseite mit eigenem Navigationspunkt (z. B. monitoring/beszel) markiert genau diesen, sonst zählt die erste Pfadebene
   const current = items.some((i) => i.path === activePath) ? activePath : activePath.split('/')[0];
@@ -341,8 +351,8 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
           </div>
         </div>
         <div className="border-t border-[var(--border)] pt-3 flex items-center justify-between gap-2 px-1" data-testid="user-card">
-          {/* Name und Rolle nur als Tooltip am Avatar (Entscheid 04.12.2026) */}
-          <HoverHint label={`${session.user.displayName} · ${roleText}`}>
+          {/* Name und Rolle nur als Tooltip am Avatar (Entscheid 04.12.2026); Klick öffnet den eigenen Kontakt (Regel 116) */}
+          <HoverHint label={mine ? `Eigenen Kontakt öffnen: ${who}` : who} onPress={mine ? () => void openOwnContact() : undefined}>
             {/* Standard-Avatar der Installation (public/avatar.png, aus assets/branding/pocket-id/avatar.png) */}
             <img
               src={`${import.meta.env.BASE_URL}avatar.png`}
