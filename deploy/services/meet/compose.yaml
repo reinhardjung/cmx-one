@@ -4,8 +4,8 @@ services:
   mirotalk:
     # Feste Version: MiroTalk veröffentlicht nur „latest“, daher per Digest (amd64). Neuer Stand: Digest
     # aus hub.docker.com/r/mirotalk/sfu/tags übernehmen oder CMX_MEET_IMAGE in deploy/.env setzen.
-    # 21.12.2026: Stand vom 21.12. (vorher 19.12.: Aufnahme auf dem Server je Person, für das Meeting-Transkript)
-    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:5b3a4d5d186265d502bf31da98bb2ed74eccea237c48353142ba41baf461068b}
+    # 22.12.2026: Stand vom 22.12. (seit 19.12.: Aufnahme auf dem Server je Person, für das Meeting-Transkript)
+    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:910e60a548764b6a380cc7437c748871baef0613a4237533ef6a08cc6888fbc2}
     restart: unless-stopped
     init: true
     env_file: secrets/meet.env
