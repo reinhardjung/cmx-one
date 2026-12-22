@@ -1,18 +1,21 @@
 /**
  * Meeting-Transkript (Reiny 19.12.2026): MiroTalk nimmt auf Knopfdruck („Aufnahme“ in der Besprechung, nur
  * Gastgeber) auf dem eigenen Server je Person eine Tonspur auf (Ordner ServerRec_<raum>_… mit manifest.json). CMX
- * ordnet die Aufnahme über den Raum dem Meeting zu, lässt jede Spur vom lokalen Whisper abschreiben (nichts verlässt
+ * ordnet die Aufnahme über den Raum dem Meeting zu, lässt jede Spur (ohne die Stille, speech.ts) vom lokalen Whisper abschreiben (nichts verlässt
  * den Server), setzt das Transkript mit Namen und Zeitmarken zusammen und hängt es an die Notiz des Meetings an –
  * mit lokaler KI (Ollama) oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach werden die Tonspuren gelöscht.
  * Aufnahmen ohne passendes Meeting (Raum nicht aus CMX) werden ohne Abschrift gelöscht.
  */
 import { MEETING_NOTE_MAX } from '@cmx/contracts';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { AiError, ollamaCheck, ollamaMeetingSummary, SUMMARY_INPUT_MAX } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
+import { chunkWav, levels, openWav, pack, regions, toRecording, type ChunkSegment } from './speech';
 
 const FOLDER_RE = /^ServerRec_[A-Za-z0-9_.-]{1,200}$/;
 const FILE_RE = /^[A-Za-z0-9_.-]{1,120}\.(ogg|mp3|m4a|wav)$/;
@@ -21,6 +24,8 @@ const MAX_ATTEMPTS = 3;
 /** Whisper auf CPU: eine Stunde Ton kann lange dauern */
 const WHISPER_TIMEOUT_MS = 6 * 3600_000;
 const MAX_AUDIO_BYTES = 1024 * 1024 * 1024;
+/** WAV-Spuren werden stückweise gelesen (rund 350 MB je Stunde) */
+const MAX_WAV_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_RESPONSE = 8 * 1024 * 1024;
 
 type Cfg = Pick<ServerConfig, 'meetRecDir' | 'whisperUrl' | 'ai'>;
@@ -35,9 +40,6 @@ export interface Segment {
   end: number;
   text: string;
 }
-
-/** nur Tests: Whisper-Aufruf ersetzen */
-export const transcriptHooks: { fetch?: typeof fetch } = {};
 
 const exists = async (p: string) => {
   try {
@@ -94,36 +96,98 @@ export async function scanRecordings(db: Db, cfg: Cfg): Promise<number> {
   return n;
 }
 
-/** Eine Tonspur mit dem lokalen Whisper abschreiben (OpenAI-kompatibel, verbose_json mit Zeitmarken) */
+/**
+ * POST ohne das feste Zeitlimit von fetch: Node bricht dort nach 5 Minuten ohne Antwort ab. Whisper antwortet aber erst,
+ * wenn die ganze Spur abgeschrieben ist (blumio 22.12.2026: 98 s für 36 s Ton). Es gilt nur WHISPER_TIMEOUT_MS.
+ */
+async function postForm(url: string, form: FormData): Promise<{ status: number; body: string }> {
+  const enc = new Response(form);
+  const data = Buffer.from(await enc.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const req = (url.startsWith('https:') ? httpsRequest : httpRequest)(
+      url,
+      { method: 'POST', headers: { 'content-type': enc.headers.get('content-type')!, 'content-length': data.length }, signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS), agent: false },
+      (res) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size > MAX_RESPONSE) res.destroy(new Error('Antwort von Whisper zu gross.'));
+          else parts.push(c);
+        });
+        res.on('error', reject);
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') }));
+      },
+    );
+    // Verbindung während der stundenlangen Abschrift offen halten (Docker/Firewall)
+    req.on('socket', (s) => s.setKeepAlive(true, 60_000));
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+
+/** Eine Tonspur mit dem lokalen Whisper abschreiben: WAV ohne die stillen Stellen, andere Formate als Ganzes */
 export async function whisperTranscribe(url: string, file: string): Promise<Segment[]> {
   const st = await lstat(file);
-  if (!st.isFile() || st.size > MAX_AUDIO_BYTES) throw new Error('Tonspur fehlt oder ist zu gross.');
+  const wav = st.isFile() && st.size <= MAX_WAV_BYTES ? await openWav(file) : null;
+  const name = file.split('/').pop()!;
+  if (!wav) {
+    if (!st.isFile() || st.size > MAX_AUDIO_BYTES) throw new Error('Tonspur fehlt oder ist zu gross.');
+    return clean(await whisperRequest(url, await readFile(file), name));
+  }
+  try {
+    const out: ChunkSegment[] = [];
+    for (const parts of pack(regions(await levels(wav)))) out.push(...toRecording(await whisperRequest(url, await chunkWav(wav, parts), name), parts));
+    return clean(out);
+  } finally {
+    await wav.file.close();
+  }
+}
+
+const cleanText = (t: string) => t.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+const clean = (segs: ChunkSegment[]): Segment[] =>
+  segs
+    .map((s) => ({ start: s.start, end: s.end, text: cleanText(s.text) }))
+    // Whisper erfindet bei Stille gern Füllsätze in eckigen Klammern ([Musik], [BLANK_AUDIO])
+    .filter((s) => s.text && !/^[[(].*[\])]$/.test(s.text));
+
+/** Ton an Whisper schicken (OpenAI-kompatibel, verbose_json mit Zeitmarken) */
+async function whisperRequest(url: string, audio: Buffer, name: string): Promise<ChunkSegment[]> {
   const form = new FormData();
-  form.set('file', new Blob([await readFile(file)]), file.split('/').pop()!);
+  form.set('file', new Blob([new Uint8Array(audio)]), name);
   form.set('response_format', 'verbose_json');
   form.set('temperature', '0');
-  let res: Response;
+  let res: { status: number; body: string };
   try {
-    res = await (transcriptHooks.fetch ?? fetch)(`${url}/v1/audio/transcriptions`, { method: 'POST', body: form, redirect: 'manual', signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS) });
+    res = await postForm(`${url}/v1/audio/transcriptions`, form);
   } catch (e) {
-    throw new Error((e as Error).name === 'TimeoutError' ? 'Whisper hat nicht rechtzeitig geantwortet.' : 'Der Whisper-Dienst ist nicht erreichbar.');
+    const err = e as Error & { cause?: Error };
+    if (err.message === 'Antwort von Whisper zu gross.') throw err;
+    throw new Error(err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'Whisper hat nicht rechtzeitig geantwortet.' : 'Der Whisper-Dienst ist nicht erreichbar.');
   }
-  const body = await res.text();
   if (res.status !== 200) throw new Error(`Whisper antwortet mit Status ${res.status}.`);
-  if (body.length > MAX_RESPONSE) throw new Error('Antwort von Whisper zu gross.');
-  let j: { text?: unknown; segments?: { start?: unknown; end?: unknown; text?: unknown }[] };
+  let j: { text?: unknown; segments?: { start?: unknown; end?: unknown; text?: unknown; words?: { word?: unknown; start?: unknown }[] }[] };
   try {
-    j = JSON.parse(body) as typeof j;
+    j = JSON.parse(res.body) as typeof j;
   } catch {
     throw new Error('Whisper lieferte keine gültige Antwort.');
   }
-  const clean = (t: unknown) => (typeof t === 'string' ? t.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
-  const segs = (Array.isArray(j.segments) ? j.segments : [])
-    .map((s) => ({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: clean(s.text) }))
-    // Whisper erfindet bei Stille gern Füllsätze in eckigen Klammern ([Musik], [BLANK_AUDIO])
-    .filter((s) => s.text && !/^[[(].*[\])]$/.test(s.text));
-  if (!segs.length && clean(j.text)) segs.push({ start: 0, end: 0, text: clean(j.text) });
-  return segs;
+  const str = (t: unknown) => (typeof t === 'string' ? t : '');
+  const segs = (Array.isArray(j.segments) ? j.segments : []).map((s) => {
+    const start = Number(s.start) || 0;
+    const words = Array.isArray(s.words) ? s.words.map((w) => ({ start: Number(w.start), text: str(w.word) })) : [];
+    // ohne brauchbare Wortzeiten bleibt der Satz ganz
+    return { start, end: Number(s.end) || start, text: str(s.text), words: words.every((w) => Number.isFinite(w.start) && w.start >= 0) ? words : [] };
+  });
+  if (!segs.some((s) => cleanText(s.text)) && cleanText(str(j.text))) return [{ start: 0, end: 0, text: str(j.text) }];
+  // Whisper trennt lange Sätze auch mitten im Wort („gest|ern“): Ohne Leerzeichen am Anfang gehört es zum vorherigen
+  const out: typeof segs = [];
+  for (const s of segs) {
+    const last = out.at(-1);
+    if (last && /^[^\s[(]/.test(s.text)) out[out.length - 1] = { start: last.start, end: s.end, text: last.text + s.text, words: last.words.length && s.words.length ? [...last.words, ...s.words] : [] };
+    else out.push(s);
+  }
+  return out;
 }
 
 const stamp = (sec: number) => {
