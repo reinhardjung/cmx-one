@@ -79,6 +79,7 @@ import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
+import { EditorAside } from '../shared/EditorAside';
 import { SmsDialog } from './Sms';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner, useAddressBooks } from './AddressBooks';
 import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
@@ -617,7 +618,7 @@ export function ContactEditor({ id }: { id: string }) {
         </SectionCard>
         </div>
 
-        <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
+        <EditorAside className="xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
@@ -696,7 +697,7 @@ export function ContactEditor({ id }: { id: string }) {
           </SectionCard>
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
           {ed.record ? <AiCard task="contact" targetId={ed.record.id} /> : null}
-        </div>
+        </EditorAside>
 
         <div className="space-y-4 xl:col-start-1 xl:col-span-2 xl:row-start-2" data-testid="contact-main">
           {ed.record ? <MailHistoryCard addresses={contactChannels(d).filter((c) => c.type === 'email').map((c) => c.value)} /> : null}

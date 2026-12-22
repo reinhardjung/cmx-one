@@ -16,6 +16,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { RichTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
+import { EditorAside } from '../shared/EditorAside';
 
 const back = () => navigate(href('knowledge', 'tickets'));
 
@@ -136,7 +137,7 @@ export function KnowledgeEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
         </div>
-        <div className="space-y-4 min-w-0">
+        <EditorAside className="min-w-0">
           <SectionCard title="Hilfeseite" icon={Globe}>
             <div className="space-y-2">
               <SwitchField label="Für Kunden sichtbar" checked={d.public} onChange={(v) => set({ public: v })} isDisabled={ro} />
@@ -155,7 +156,7 @@ export function KnowledgeEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
           <RecordFiles title="Bilder und Dateien" fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `knowledge:${ed.record.id}` : undefined} disabled={ro} />
-        </div>
+        </EditorAside>
       </div>
     </div>
   );
