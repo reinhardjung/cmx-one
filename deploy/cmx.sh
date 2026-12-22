@@ -365,6 +365,13 @@ hostsec_service() {
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
   bash host-security/cmx-hostsec.sh install-service || true
 }
+# CrowdSec auf älteren Installationen nachholen (22.12.2026). Abschalten mit CMX_NO_CROWDSEC=1; ein entferntes oder
+# angehaltenes CrowdSec bleibt aus. Höchstens 10 Minuten, ein Fehler hält das Update nicht auf.
+crowdsec_ensure() {
+  release_mode || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
+  CMX_NO_CROWDSEC="${CMX_NO_CROWDSEC:-0}" timeout 600 bash host-security/cmx-hostsec.sh ensure-crowdsec </dev/null || true
+}
 
 compose() {
   own_secrets
@@ -593,6 +600,7 @@ case "${1:-}" in
       CMX_TAG="$(version)" compose up -d --no-build
       update_service
       hostsec_service
+      crowdsec_ensure || true
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
@@ -760,6 +768,7 @@ case "${1:-}" in
       [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
       update_service
       hostsec_service
+      crowdsec_ensure || true
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
