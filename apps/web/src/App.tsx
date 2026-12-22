@@ -1,6 +1,6 @@
 import type { CmxApi, LookupValue, Session, SystemSettings, UserPreferences, UserSummary } from '@cmx/contracts';
 import { Button, ErrorState, FormatProvider, LogIn, ThemeProvider, ToastHost, SimulatedBadge, InlineSpinner } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadApi, ADAPTER_KIND } from './adapters';
 import { DashboardConfigProvider } from './app/dashboard-config';
 import { homepageUrl } from './app/nav';
@@ -42,11 +42,17 @@ export function App() {
     };
   }, [tick]);
 
+  // Der Reihe nach speichern: Kommt eine ältere Antwort nach einer neueren, überschriebe sie sonst die letzte Wahl
+  const prefsChain = useRef<Promise<unknown>>(Promise.resolve());
   const updatePrefs = useCallback(
     async (p: Partial<UserPreferences>) => {
       if (!boot) return;
-      const prefs = await boot.api.preferences.update(p);
-      setBoot((b) => (b ? { ...b, prefs } : b));
+      const run = prefsChain.current.then(async () => {
+        const prefs = await boot.api.preferences.update(p);
+        setBoot((b) => (b ? { ...b, prefs } : b));
+      });
+      prefsChain.current = run.catch(() => undefined);
+      await run;
     },
     [boot],
   );
