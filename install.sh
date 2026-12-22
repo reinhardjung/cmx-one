@@ -13,7 +13,7 @@
 #   CMX_BASE_DOMAIN=example.ch CMX_YES=1 bash install.sh
 # Adressen sind fest: one.<Hauptdomain> (App), login.<Hauptdomain> (Anmeldung), <dienst>.<Hauptdomain> (Zusatzdienste).
 # Weitere Variablen: CMX_VERSION=1.2.0 (sonst neueste), CMX_DIR=/opt/cmx-one, CMX_SKIP_DNS_CHECK=1,
-# CMX_TESTED_ONLY=1 (Zusatzdienste genau in der getesteten Version statt im neuesten Stand)
+# CMX_NEWEST=1 (Zusatzdienste im neuesten kleinen Update statt in der getesteten Version; Regel 72)
 set -euo pipefail
 
 # Alles steckt in main(): bei "curl … | bash" liest bash so erst das ganze Skript, bevor etwas läuft
@@ -638,8 +638,9 @@ if [[ -n "$th" && "$ts" == "term.cloudmeister.one" && "$th" != "$ts" ]]; then
   ok "Termix-Adresse auf $th korrigiert"
 fi
 spin "Secrets erzeugen (deploy/secrets/)" ./cmx.sh init
-# Neuer Server: Zusatzdienste gleich im neuesten Stand (nur kleine Updates; 22.12.2026). Abschalten: CMX_TESTED_ONLY=1
-if [[ $fresh -eq 1 && "${CMX_TESTED_ONLY:-0}" != "1" ]]; then
+# Neuer Server: Zusatzdienste in der getesteten Version (Regel 72, Reiny 22.12.2026). Neuestes kleines Update nur auf
+# ausdrücklichen Wunsch: CMX_NEWEST=1
+if [[ $fresh -eq 1 && "${CMX_NEWEST:-0}" == "1" ]]; then
   SPIN_SOFT=1 spin "Neueste Versionen der Zusatzdienste wählen" python3 update-services.py newest || warn "Versionen nicht ermittelt – es gelten die getesteten"
 fi
 

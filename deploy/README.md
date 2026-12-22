@@ -472,11 +472,12 @@ Update zurück. Der Stand aller Dienste steht in `deploy/update/services.json` (
 Versionen liest CMX One direkt aus der Registry des Abbilds. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
 mit CMX-Releases.
 
-**Neuinstallation im neuesten Stand** (22.12.2026): Auf einem neuen Server ruft `install.sh` vor dem ersten Start
-`update-services.py newest` auf. Es liest die Registries und setzt je Zusatzdienst das neueste kleine Update in
-`deploy/.env` (gleiche Hauptversion; bei 0.x und Wazuh nur die letzte Stelle; MiroTalk: aktueller Stand von `latest`).
-Ist etwas nicht erreichbar, gilt die getestete Vorgabe. Neue Hauptversionen kommen weiterhin nur mit einem CMX-Release.
-Abschalten: `CMX_TESTED_ONLY=1`. Bestehende Server ändert das nicht.
+**Neuinstallation** (22.12.2026, Regel 72): Ein neuer Server startet jeden Zusatzdienst in der getesteten Version
+(Spalte „Getestet“). Nur mit `CMX_NEWEST=1` ruft `install.sh` vor dem ersten Start `update-services.py newest` auf. Es
+liest die Registries und setzt je Zusatzdienst das neueste kleine Update in `deploy/.env` (gleiche Hauptversion; bei 0.x
+und Wazuh nur die letzte Stelle; MiroTalk: aktueller Stand von `latest`). Diese Versionen sind dann ungetestet. Ist
+etwas nicht erreichbar, gilt die getestete Vorgabe. Neue Hauptversionen kommen nur mit einem CMX-Release. Bestehende
+Server ändert das nicht.
 
 **Hauptversionen mit Umbau** (20.12.2026): Braucht eine neue Hauptversion Vorbereitung vor dem Start, steht das im
 Katalog unter `prestart` – Besitzer der Daten (`owner`), für den Dienst lesbare Dateien (`readable`) oder ein eigenes

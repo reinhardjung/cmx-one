@@ -77,3 +77,15 @@ describe('update-services.py newest (Neuinstallation)', () => {
     expect(env()).toContain('CMX_FORGEJO_IMAGE=');
   });
 });
+
+describe('install.sh: Neuinstallation nur mit getesteten Versionen (Regel 72, Reiny 22.12.2026)', () => {
+  const install = readFileSync(resolve(__dirname, '../../install.sh'), 'utf8');
+
+  it('ruft newest nur mit CMX_NEWEST=1 auf', () => {
+    const lines = install.split('\n');
+    const call = lines.findIndex((l) => l.includes('update-services.py newest'));
+    expect(call).toBeGreaterThan(0);
+    expect(lines[call - 1]).toMatch(/\$\{CMX_NEWEST:-0\}" == "1"/);
+    expect(install).not.toMatch(/CMX_TESTED_ONLY/);
+  });
+});
