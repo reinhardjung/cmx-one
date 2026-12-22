@@ -162,7 +162,7 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
         <SearchSelect label="Artikelnummer" value={d.variantId} onChange={pick} options={options} displayLabel={(l) => l.split(' · ')[0] ?? l} error={errors.variantId ?? errors.articleId} isDisabled={ro} data-testid="work-item-article" />
         <TextField label="Bezeichnung" required className="sm:col-span-2" value={d.title} onChange={(v) => set({ title: v })} error={errors.title} disabled={ro} data-testid="work-item-title" />
         <NumberField label="Menge" required value={d.quantity} onChange={(v) => set({ quantity: v ?? 0 })} error={errors.quantity} disabled={ro} data-testid="work-item-quantity" />
-        <LookupField label={<LookupLabel type="article.unit">Einheit</LookupLabel>} type="article.unit" value={d.unitId} onChange={(v) => set({ unitId: (v as string | null) ?? null })} pending={pending} setPending={setPending} error={errors.unitId} disabled={ro} quiet testId="work-item-unit" />
+        <LookupField label={<LookupLabel type="article.unit">Einheit</LookupLabel>} type="article.unit" value={d.unitId} onChange={(v) => set({ unitId: (v as string | null) ?? null })} pending={pending} setPending={setPending} error={errors.unitId} disabled={ro} testId="work-item-unit" />
         <NumberField label="Einzelpreis" value={d.unitPrice} onChange={(v) => set({ unitPrice: v })} error={errors.unitPrice} hint={d.unitPrice === null ? 'Für die Übernahme in einen Beleg nötig.' : `Betrag ${formatMoney(itemAmount(d))}`} disabled={ro} data-testid="work-item-price" />
         <LightTextField label="Zusätzliche Notiz" className="sm:col-span-2" rows={2} hint="Steht auf der Rechnung." value={d.note} onChange={(v) => set({ note: v })} error={errors.note} disabled={ro} data-testid="work-item-note" />
       </FormGrid>
@@ -207,7 +207,7 @@ function ServiceList({ services, picks, setPicks }: { services: OpenService[]; p
               <Checkbox label={`${s.date ? `${fmt.date(s.date)} ` : ''}${text}`} hideLabel checked={s.key in picks} isDisabled={s.amount === null} onChange={(v) => toggle(s, v)} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{s.kind === 'fixed' ? 'Festpreis' : text}</span>
-                <span className="block text-xs text-[var(--muted)] truncate">
+                <span className="block text-xs text-[var(--muted)]">
                   {s.kind === 'fixed'
                     ? s.fixed
                       ? `Vereinbart ${formatMoney(s.fixed.price)} · verrechnet ${formatMoney(s.fixed.billed)}`
@@ -237,9 +237,8 @@ const Hint = ({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 
 
 function PickFooter({ count, sum, label, disabled, saving, onClose, onRun, testId }: { count: number; sum: number; label: string; disabled: boolean; saving?: boolean; onClose: () => void; onRun: () => void; testId: string }) {
   return (
-    <div className="flex w-full items-center gap-2">
-      <span className="text-sm text-[var(--muted)]" data-testid="service-sum">{count ? `${count} gewählt · ${formatMoney(sum)} ohne MWST` : ''}</span>
-      <span className="flex-1" />
+    <div className="flex w-full flex-wrap items-center justify-end gap-2">
+      <span className="w-full text-sm text-[var(--muted)] sm:w-auto sm:flex-1" data-testid="service-sum">{count ? `${count} gewählt · ${formatMoney(sum)} ohne MWST` : ''}</span>
       <Button onPress={onClose}>Abbrechen</Button>
       <Button variant="primary" onPress={onRun} isDisabled={disabled} isPending={saving} data-testid={testId}>
         {label}

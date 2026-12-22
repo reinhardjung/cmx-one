@@ -200,7 +200,7 @@ export function openServices(o: {
   const cmp = (a: string, b: string) => a.localeCompare(b, 'de-CH', { numeric: true });
   return out.sort(
     (a, b) =>
-      Number(!a.projectId) - Number(!b.projectId) || cmp(a.projectName, b.projectName) || cmp(a.projectId ?? '', b.projectId ?? '') || rank[a.target.kind] - rank[b.target.kind] || cmp(a.target.title, b.target.title) || cmp(a.target.id, b.target.id) || (a.date ?? '').localeCompare(b.date ?? '') || a.key.localeCompare(b.key),
+      Number(!a.projectId) - Number(!b.projectId) || cmp(a.projectName, b.projectName) || cmp(a.projectId ?? '', b.projectId ?? '') || Number(a.kind !== 'fixed') - Number(b.kind !== 'fixed') || rank[a.target.kind] - rank[b.target.kind] || cmp(a.target.title, b.target.title) || cmp(a.target.id, b.target.id) || (a.date ?? '').localeCompare(b.date ?? '') || a.key.localeCompare(b.key),
   );
 }
 
