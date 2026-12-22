@@ -12,6 +12,9 @@ export const UMLAUTS = 'Zürich «Ä Ö Ü ß é» 😀 "Zitat" \\ Zeile\nzwei';
 const FIXED: Record<string, unknown> = {
   'ai_analysis_fact.ref': 's1',
   'ai_analysis_similar.similarity': '0.5',
+  'ai_employee.id': 1,
+  'ai_employee.name': 'Cemi Ü',
+  'ai_employee.ready_at': '06:00',
   'contact_relation.contact_id': 'sql:SELECT id FROM contact ORDER BY id LIMIT 1',
   'contact_relation.related_contact_id': 'sql:SELECT id FROM contact ORDER BY id DESC LIMIT 1',
   'custom_field_definition.module': 'contacts',

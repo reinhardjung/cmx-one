@@ -132,6 +132,9 @@ export interface DbState {
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */
   aiAnalyses?: (import('@cmx/contracts').AiAnalysis & { userId: string })[];
+  /** KI-Mitarbeiter (Regel 117): Einstellungen und Vorschläge */
+  employee?: import('@cmx/contracts').EmployeeSettings;
+  ticketPreps?: import('./employee').MockPrep[];
   /** KI-Assistent (simuliert) */
   assistantChats?: (import('@cmx/contracts').AssistantChat & { userId: string })[];
   /** 1.12 Adressbücher (Mock): Abgleich mit Stalwart nur simuliert, ohne Passwort */

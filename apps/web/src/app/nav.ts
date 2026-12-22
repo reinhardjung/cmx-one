@@ -124,7 +124,8 @@ const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, 
 export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
-  { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
+  // Dashboard zum KI-Mitarbeiter und zur KI (22.12.2026, Regel 117)
+  { key: 'assistant', label: 'KI', heading: 'KI', icon: Sparkles, group: 1, items: [{ key: 'ki', label: 'Dashboard', icon: LayoutDashboard, path: 'ki' }, { key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
   { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, agreements, payments, budget, projects, servers, instances, files] },
   {
     key: 'projects',
@@ -246,7 +247,7 @@ export const MODULES: ModuleDef[] = [
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system' };
+const MODULE_ALIASES: Record<string, string> = { ki: 'assistant', support: 'tickets', files: 'business', backup: 'system', video: 'system' };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Bereich verschobener Seiten: alte Links und Lesezeichen mit dem früheren `module=…` öffnen den heutigen Bereich (22.12.2026) */
@@ -308,6 +309,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   displays: { title: 'Displays', subtitle: 'Bildschirme im Büro: Gerät mit Code anmelden, Vorlage wählen.' },
   'display-templates': { title: 'Vorlagen', subtitle: 'Kacheln zu einem Bildschirm zusammenstellen.' },
   'display-tiles': { title: 'Kacheln', subtitle: 'Datenquelle wählen, Darstellung wählen, fertig.' },
+  ki: { title: 'Dashboard', subtitle: 'Was für dich vorbereitet ist und wie die KI läuft.' },
   assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
   'remote-support': { title: 'Fernwartung', subtitle: 'Eigener RustDesk-Server für Fernsupport.' },

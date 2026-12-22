@@ -1,8 +1,6 @@
 import { ASSISTANT_ACTION_TEXT, ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT, type AiConfig, type AssistantChat, type AssistantChatSummary, type AssistantMessage } from '@cmx/contracts';
 import { Button, Check, cx, ErrorState, LoadingState, MessageSquare, Mic, MicOff, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
-import { DashboardSettingsButton } from '../../app/dashboard-config';
-import { KpiTiles } from '../shared/ModuleOverview';
 import { useApp } from '../../app/context';
 import { useDictation } from '../../app/useDictation';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -96,7 +94,7 @@ export function MessageView({ m, busy, onApprove, onReject }: { m: AssistantMess
  * KI-Assistent (14.12.2026): Qwen als Hauptclient. Gespräche mit der lokalen KI; sie schlägt nach und bereitet
  * Änderungen vor, die erst nach „Freigeben“ ausgeführt werden. Aufbau wie die Dashboards (Kacheln, Karten).
  */
-export function AssistantPage() {
+export function AssistantPage({ id }: { id?: string }) {
   const { api } = useApp();
   const fmt = useFormat();
   const [cfg, setCfg] = useState<AiConfig | null>(null);
@@ -141,6 +139,12 @@ export function AssistantPage() {
     }
   }
 
+  // Aus dem Dashboard („Letzte Gespräche“): dieses Gespräch gleich öffnen
+  useEffect(() => {
+    if (id) void open(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
   async function act(fn: () => Promise<AssistantChat>) {
     setBusy(true);
     try {
@@ -165,7 +169,6 @@ export function AssistantPage() {
   };
 
   const chats = list.value ?? [];
-  const waiting = chats.filter((c) => c.state === 'waiting').length;
   const notConfigured = cfg && !cfg.configured;
 
   return (
@@ -174,7 +177,6 @@ export function AssistantPage() {
         title={PAGE_TEXT.assistant!.title}
         subtitle={PAGE_TEXT.assistant!.subtitle}
         icon={Sparkles}
-        iconSlot={<DashboardSettingsButton rootId="assistant" />}
         onAdd={() => {
           clearTimeout(timer.current);
           setChat(null);
@@ -184,16 +186,6 @@ export function AssistantPage() {
         }}
         addLabel="Neues Gespräch"
         badge={cfg?.simulated ? <SimulatedBadge>Simulierte KI</SimulatedBadge> : undefined}
-      />
-
-      <KpiTiles
-        scope="assistant"
-        label="KI-Assistent"
-        items={[
-          { key: 'model', label: 'Modell', value: <span className="text-2xl">{cfg?.model || '–'}</span>, hint: 'Läuft auf deinem Server (Ollama)', testId: 'assistant-tile-model' },
-          { key: 'chats', label: 'Gespräche', value: chats.length, hint: 'Nur deine eigenen', testId: 'assistant-tile-chats' },
-          { key: 'waiting', label: 'Offene Freigaben', value: waiting, hint: 'Änderungen warten auf dich', testId: 'assistant-tile-waiting' },
-        ]}
       />
 
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-[300px_1fr]">

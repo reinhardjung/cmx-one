@@ -18,6 +18,7 @@ export function TicketTimeline({
   events,
   reloadKey,
   templates,
+  insert,
 }: {
   ticketId: string;
   /** Freigabe je Eintrag: mindestens „Kommentieren“ */
@@ -35,6 +36,8 @@ export function TicketTimeline({
   reloadKey?: unknown;
   /** Tickets (20.12.2026): „Textbaustein einfügen“ aus Wissen, mit diesen Platzhalterwerten */
   templates?: Partial<Record<KnowledgePlaceholder, string | null>>;
+  /** Antwortentwurf des KI-Mitarbeiters („Ins Antwortfeld“, Regel 117); jedes neue Objekt wird einmal eingefügt */
+  insert?: { text: string } | null;
 }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -48,6 +51,10 @@ export function TicketTimeline({
   const [filter, setFilter] = useState<TimelineFilter>('all');
   const [picker, setPicker] = useState(false);
   const write = can('tickets.write') && canComment;
+  const insertText = (t: string) => setText((cur) => (lightEmpty(cur) ? lightFromPlain(t) : joinLight([cur.trimEnd(), lightFromPlain(t)], 1)));
+  useEffect(() => {
+    if (insert) insertText(insert.text);
+  }, [insert]);
   const load = () => api.comments.list('ticket', ticketId).then(setItems, (e) => setError(errorMessage(e)));
   useEffect(() => {
     setItems(null);
@@ -170,7 +177,7 @@ export function TicketTimeline({
           </div>
         </div>
       ) : null}
-      {templates ? <KnowledgePicker open={picker} onClose={() => setPicker(false)} values={templates} onPick={(t) => setText((cur) => (lightEmpty(cur) ? lightFromPlain(t) : joinLight([cur.trimEnd(), lightFromPlain(t)], 1)))} /> : null}
+      {templates ? <KnowledgePicker open={picker} onClose={() => setPicker(false)} values={templates} onPick={insertText} /> : null}
       <ConfirmDialog
         open={!!confirm}
         title="Eintrag löschen?"

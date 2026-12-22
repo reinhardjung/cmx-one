@@ -13,7 +13,7 @@ import { Client, startServer, type TestServer } from './helpers';
 const CONFIRM = 'ALLES LÖSCHEN';
 const DEFAULT_BOOK = '00000000-0000-4000-8000-0000000ab001';
 /** Vorgaben, die beim Löschen stehen bleiben */
-const SETTINGS = ['lookup_value', 'ticket_sla_time', 'sla_calendar', 'shop_settings', 'receipt_print_type', 'address_book'];
+const SETTINGS = ['lookup_value', 'ticket_sla_time', 'sla_calendar', 'ai_employee', 'ai_employee_group', 'shop_settings', 'receipt_print_type', 'address_book'];
 /** wp_visual: CHECK „{0,300}“ ist in PostgreSQL ungültig, jede Zeile wird abgelehnt (gemeldet 22.12.2026) */
 const UNFILLABLE = ['wp_visual'];
 

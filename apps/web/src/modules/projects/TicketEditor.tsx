@@ -24,6 +24,7 @@ import { useApp, useCan, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, LookupField, ProjectField, UserField } from '../shared/fields';
+import { EmployeeCard, useTicketPrep } from '../employee/EmployeeCard';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
 import { NotesCard } from '../shared/NotesCard';
@@ -70,6 +71,9 @@ export function TicketEditor({ id }: { id: string }) {
   }));
   // Wissen (20.12.2026): Platzhalter für „Textbaustein einfügen“
   const placeholders = useTicketPlaceholders(ed.record ? { number: ed.record.number, subject: ed.record.subject, contactId: ed.record.contactId } : null);
+  // KI-Mitarbeiter (Regel 117): Vorschlag für die zuständige Person, sonst die bisherige KI-Auswertung
+  const { who, prep, setPrep } = useTicketPrep(recId, recVersion);
+  const [insert, setInsert] = useState<{ text: string } | null>(null);
   const back = () => navigate(href('tickets', mod));
   // „Per E-Mail antworten“: ins Antwortfeld des Verlaufs springen (Empfänger darunter)
   const replyByMail = () => {
@@ -159,10 +163,27 @@ export function TicketEditor({ id }: { id: string }) {
             <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
         </SectionCard>
-        {ed.record ? <TicketTimeline ticketId={ed.record.id} canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} /> : null}
+        {ed.record ? <TicketTimeline ticketId={ed.record.id} canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} insert={insert} /> : null}
         <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Ticket „${d.subject}“`} contactId={d.contactId} serverId={d.serverId} />
         </div>
         <EditorAside>
+          {who && prep ? (
+            <EmployeeCard
+              who={who}
+              prep={prep}
+              setPrep={setPrep}
+              contactId={d.contactId}
+              priority={d.priority}
+              canEdit={!ro}
+              canReply={can('tickets.write') && rankOf(ed.record?.myAccess) >= 2}
+              onContact={(contactId) => set({ contactId })}
+              onPriority={(priority) => set({ priority })}
+              onReply={(text) => {
+                setInsert({ text });
+                replyByMail();
+              }}
+            />
+          ) : null}
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -185,7 +206,7 @@ export function TicketEditor({ id }: { id: string }) {
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {ed.record ? <WorkItemsCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {timing ? <TicketTimingCard t={timing} /> : null}
-          {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
+          {ed.record && prep === null ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
         </EditorAside>
       </div>
     </div>
