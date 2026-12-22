@@ -24,19 +24,21 @@ function slotOf(node: ReactNode): AsideSlot | 'other' {
 }
 
 /** Kacheln in der Reihenfolge von Regel 104; gleichrangige behalten ihre Reihenfolge aus dem Editor. */
-export function sortAside(children: ReactNode): ReactNode[] {
-  return Children.toArray(children).sort((a, b) => RANK[slotOf(a)] - RANK[slotOf(b)]);
+export function sortAside(children: ReactNode, responsibleFirst = false): ReactNode[] {
+  const rank = responsibleFirst ? { ...RANK, responsible: RANK.contact, contact: RANK.responsible } : RANK;
+  return Children.toArray(children).sort((a, b) => rank[slotOf(a)] - rank[slotOf(b)]);
 }
 
 /**
  * Rechte Spalte aller Editoren (Regel 104): Kontakt, Zuständig, Dateien, übrige Kacheln, Zusatzfelder zuletzt.
  * Sortiert wird das DOM (nicht nur per CSS), damit Tabulator und Handy-Ansicht dieselbe Reihenfolge haben.
+ * `responsibleFirst`: Zuständig vor Kontakt (Beleg-Editor, Regel 108).
  * Die Kacheln müssen direkte Kinder sein, nicht in einem Fragment.
  */
-export function EditorAside({ children, className, 'data-testid': testId }: { children: ReactNode; className?: string; 'data-testid'?: string }) {
+export function EditorAside({ children, className, responsibleFirst, 'data-testid': testId }: { children: ReactNode; className?: string; responsibleFirst?: boolean; 'data-testid'?: string }) {
   return (
     <div className={cx('space-y-4', className)} data-testid={testId}>
-      {sortAside(children)}
+      {sortAside(children, responsibleFirst)}
     </div>
   );
 }

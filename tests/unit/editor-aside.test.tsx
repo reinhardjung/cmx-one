@@ -17,6 +17,12 @@ describe('Reihenfolge der rechten Spalte (Regel 104)', () => {
     expect(titles).toEqual(['Kontakt', 'Zuständig', 'Dateien', 'Status', 'KI', 'Zusatzfelder']);
   });
 
+  it('Beleg (Regel 108): Zuständig vor Kontakt, Rest unverändert', () => {
+    const { container } = render(h(EditorAside, { responsibleFirst: true, children: [card('Zusatzfelder'), card('Status'), card('Dateien'), card('Kontakt'), card('Zuständig')] }));
+    const titles = [...container.querySelectorAll('[data-section]')].map((x) => x.getAttribute('data-section'));
+    expect(titles).toEqual(['Zuständig', 'Kontakt', 'Dateien', 'Status', 'Zusatzfelder']);
+  });
+
   it('erkennt die gemeinsamen Kacheln und AsideCard unabhängig vom Titel', () => {
     const noop = () => undefined;
     const sorted = sortAside([
