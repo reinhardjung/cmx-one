@@ -1,6 +1,6 @@
 import { isLightHtml, lightEmpty, lightFromHtml, lightToHtml, sanitizeRichText, safeLink } from '@cmx/contracts';
 import { Bold, Button, Code, FieldShell, IconButton, Italic, Link, List, ListOrdered, Quote, TextField, Unlink } from '@cmx/core';
-import { useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 
 /**
  * Einfacher Editor für alle mehrzeiligen Texte (Altversion „Rich-Text-Beschreibung“, Regel 102): Fett, Kursiv, Listen,
@@ -60,17 +60,21 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
   const norm = codec.fromHtml(html);
   const visual = source === null;
 
+  // Safari ersetzt beim Tippen und Einfügen Leerzeichen durch geschützte: zurückwandeln, ausser der Text enthält selbst welche
+  const keepNbsp = !light || /\u00a0|&nbsp;/.test(value);
+  const read = useCallback((h: string) => codec.fromHtml(keepNbsp ? h : h.replace(/&nbsp;|\u00a0/g, ' ')), [codec, keepNbsp]);
+
   // Nur von aussen geänderte Werte übernehmen (sonst springt der Cursor beim Tippen)
   useEffect(() => {
     const el = ref.current;
-    if (visual && el && codec.fromHtml(el.innerHTML) !== norm) el.innerHTML = html;
+    if (visual && el && read(el.innerHTML) !== norm) el.innerHTML = html;
     if (!visual) setSource((s) => (s !== null && codec.fromHtml(s) !== norm ? sourceOf(html) : s));
-  }, [codec, html, norm, visual]);
+  }, [codec, html, norm, read, visual]);
 
   const emit = () => {
     const el = ref.current;
     if (!el) return;
-    const v = codec.fromHtml(el.innerHTML);
+    const v = read(el.innerHTML);
     if (v !== norm) onChange(v);
   };
   const exec = (cmd: string, arg?: string) => {

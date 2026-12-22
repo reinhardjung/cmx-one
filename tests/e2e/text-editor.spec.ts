@@ -120,3 +120,22 @@ test('Einfacher Editor: formatierter Kommentar und lesbare Vorschau in der Proje
   await waitList(page);
   await expect(page.getByText(/<(p|strong|ul)>/)).toHaveCount(0);
 });
+
+test('Einfacher Editor: geschützte Leerzeichen des Browsers (Safari) werden nicht gespeichert, eigene bleiben', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  const html = page.getByTestId('ticket-editor').getByTestId('rt-html').first();
+  const src = page.getByTestId('ticket-editor').locator('textarea').first();
+  const set = (h: string) => d.evaluate((n, x) => { n.innerHTML = x; n.dispatchEvent(new InputEvent('input', { bubbles: true })); }, h);
+  await set('<p>Anfang&nbsp;<b>Mitte</b>&nbsp;Ende</p>');
+  await html.click();
+  await expect(src).toHaveValue('<p>Anfang <strong>Mitte</strong> Ende</p>');
+  await src.fill('<p>10&nbsp;000 <em>CHF</em></p>');
+  await html.click();
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('!');
+  await expect.poll(() => d.innerText()).toBe('10\u00a0000 CHF!');
+  await html.click();
+  await expect(src).toHaveValue(/10(&nbsp;|\u00a0)000/);
+});
