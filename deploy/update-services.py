@@ -9,6 +9,8 @@ deploy/cmx.sh (update-run, update-watch). Katalog: deploy/update-catalog.json.
                                            Läuft sie nach 10 Minuten noch nicht gesund: Überwachung (update-watch).
                                            <tag> = „tested“: zurück auf die mit CMX One getestete Version.
   update-services.py restore <dienst>      Programm UND Daten auf den Stand vor dem letzten Update (Sicherung)
+  update-services.py newest                nur bei der Neuinstallation (install.sh, vor dem ersten Start): je Dienst das
+                                           neueste kleine Update wählen; nicht erreichbar → getestete Vorgabe
   update-services.py watch                 Überwachung: gesund → erledigt; nach 1 Stunde nie gesund → zurück
                                            (Programm und Daten; in der Zeit ist nichts Neues entstanden)
 
@@ -45,10 +47,15 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+import registry_versions  # noqa: E402
+
 UPD = 'update'
 BACKUPS = 'backups/updates'
 KEEP_BACKUPS = 3
@@ -566,6 +573,7 @@ def watch_cmd():
 
 # ---------------------------------------------------------------- mit dem Update von CMX One
 PREPARED = f'{UPD}/cmx-prepared.json'
+NEWEST = f'{UPD}/newest.json'        # von newest gewählte Abbilder und die Vorgabe von damals
 ALIGNED = f'{UPD}/cmx-aligned.json'   # von align entfernte Werte (für den Rückweg)
 SEMVER = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
 
@@ -580,9 +588,59 @@ def not_newer(tag, default_tag):
     return tuple(map(int, a.groups())) <= tuple(map(int, b.groups()))
 
 
+def image_available(ref):
+    """Abbild für die Architektur dieses Servers in der Registry vorhanden? (ohne es zu laden)"""
+    r = run(['docker', 'manifest', 'inspect', ref], check=False, capture=True)
+    if r.returncode != 0:
+        return False
+    arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(os.uname().machine, os.uname().machine)
+    found = [m.get('platform', {}).get('architecture') for m in json.loads(r.stdout).get('manifests', [])]
+    return not found or arch in found
+
+
+def newest():
+    """Neuinstallation (22.12.2026): vor dem ersten Start je Dienst das neueste kleine Update nach .env. Es gibt noch
+    keine Daten, darum ohne Sicherung. Jeder Fehler lässt den Dienst auf der getesteten Vorgabe."""
+    defaults = compose_defaults()
+
+    def pick(entry):
+        refs = {i['env']: defaults[i['env']] for i in entry['images'] if i['env'] in defaults}
+        if not refs or any(env_get(e) for e in refs):
+            return None
+        try:
+            found = {registry_versions.newest_small(r, entry.get('newest') == 'patch') for r in refs.values()}
+            if found == {None}:
+                return None
+            # mehrere Abbilder (z. B. Wazuh) nur gemeinsam auf dieselbe Version
+            if len(found) != 1:
+                raise ValueError('Abbilder haben verschiedene Versionen')
+            target = {e: split_image(r)[0] + next(iter(found)) for e, r in refs.items()}
+            for ref in target.values():
+                if not image_available(ref):
+                    raise ValueError(f'{ref} nicht ladbar')
+            return target
+        except Exception as e:  # noqa: BLE001
+            say(f"    {entry['label']}: getestete Version bleibt ({str(e)[:120]})")
+            return None
+
+    entries = list(catalog().values())
+    with ThreadPoolExecutor(8) as pool:
+        picks = list(pool.map(pick, entries))
+    chosen = {}
+    for entry, target in zip(entries, picks):
+        for env, ref in (target or {}).items():
+            env_set(env, ref)
+            chosen[env] = {'image': ref, 'default': defaults[env]}
+        if target:
+            say(f"    {entry['label']}: {split_image(next(iter(target.values())))[1]} (neuer als getestet)")
+    jsave(NEWEST, chosen)
+    return 0
+
+
 def align():
     """Von Hand gewählte Versionen, die die neue CMX-Version eingeholt hat, entfernen → getestete Vorgabe gilt"""
     defaults = compose_defaults()
+    chosen = jload(NEWEST, {})
     removed = {}
     for key, entry in catalog().items():
         for i in entry['images']:
@@ -592,7 +650,10 @@ def align():
                 continue
             (r1, t1), (r2, t2) = split_image(cur), split_image(default)
             # frühere Vorgabe per Digest (z. B. MiroTalk vor dem Transkript, 19.12.2026): kein Vergleich möglich → ersetzen
-            if cur in entry.get('superseded', []):
+            # ebenso ein bei der Neuinstallation gewählter Digest, sobald CMX eine andere Vorgabe mitbringt
+            auto = chosen.get(i['env'], {})
+            renewed = t1.startswith('@') and auto.get('image') == cur and auto.get('default') != default
+            if cur in entry.get('superseded', []) or renewed:
                 removed[i['env']] = cur
                 env_set(i['env'], None)
                 say(f"    {entry['label']}: frühere Vorgabe {t1 or cur} entfernt – getestete Vorgabe {t2} gilt")
@@ -717,8 +778,8 @@ def main(argv):
             rc = watch_cmd()
         elif cmd == 'snapshot':
             rc = 0
-        elif cmd in ('align', 'prepare', 'settle', 'unprepare', 'prestart') and len(argv) == 2:
-            rc = {'align': align, 'prepare': prepare, 'settle': settle, 'unprepare': unprepare, 'prestart': prestart_all}[cmd]()
+        elif cmd in ('newest', 'align', 'prepare', 'settle', 'unprepare', 'prestart') and len(argv) == 2:
+            rc = {'newest': newest, 'align': align, 'prepare': prepare, 'settle': settle, 'unprepare': unprepare, 'prestart': prestart_all}[cmd]()
         else:
             print(__doc__)
             return 2
