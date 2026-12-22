@@ -51,6 +51,26 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
   await page.goto('/#/keys?module=server');
   await expect(page.getByRole('heading', { level: 1, name: 'SSH-Keys' })).toBeVisible();
   await expect(page.getByText('Meine Public SSH Keys')).toHaveCount(0);
+  // Schlüssel-Fenster (22.12.2026): Kopieren-Symbol im Feld, mit Maus nur beim Darüberfahren oder mit Tastaturfokus; Abstände gleich
+  await page.getByText('Testschlüssel', { exact: true }).first().click();
+  const dlg = page.getByRole('dialog');
+  const copy = dlg.locator('button[aria-label="Kopieren"]');
+  const field = dlg.getByTestId('sshkey-public').locator('..');
+  const holder = copy.locator('xpath=ancestor::span[1]');
+  await page.mouse.move(5, 5);
+  await expect(holder).toHaveCSS('opacity', '0');
+  await field.hover();
+  await expect(holder).toHaveCSS('opacity', '1');
+  await page.mouse.move(5, 5);
+  await expect(holder).toHaveCSS('opacity', '0');
+  for (let i = 0; i < 3 && !(await copy.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(copy).toBeFocused();
+  await expect(holder).toHaveCSS('opacity', '1');
+  const [d, f] = [(await dlg.boundingBox())!, (await field.boundingBox())!];
+  const left = f.x - d.x;
+  expect(Math.abs(d.x + d.width - f.x - f.width - left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(d.y + d.height - f.y - f.height - left)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
   // Zugangsdaten: Hinweis unter dem Titel wie überall
   await page.goto('/#/credentials?module=server');
   await expect(page.getByTestId('credentials-info')).toHaveCount(0);
