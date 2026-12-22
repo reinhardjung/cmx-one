@@ -10,7 +10,7 @@ import type { Actor } from '../engine/types';
 import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
-import { contactReportSettingsView, createContactReport, currentPeriod, saveContactReportSettings } from '../reports/contact-report';
+import { contactReportSettingsView, createContactReport, currentPeriod, saveContactReportSettings, sendContactReportNow } from '../reports/contact-report';
 
 function admin(actor: Actor, perm: 'contacts.read' | 'contacts.write') {
   requirePerm(actor, perm);
@@ -30,6 +30,12 @@ export function registerContactReportRoutes(r: Router, { db, config }: AppDeps):
     const fileId = (await createContactReport(db, config, id, currentPeriod(now), now, false))!;
     const name = (await db.query('SELECT name FROM file WHERE id = $1', [fileId])).rows[0].name as string;
     return { fileId, name };
+  });
+
+  /** Test „Jetzt senden“: sofort an die Standard-E-Mail, ohne den Monatslauf als erledigt zu vermerken */
+  r.post('/api/v1/contacts/:id/report/send', async (req) => {
+    admin(actorOf(req), 'contacts.read');
+    return sendContactReportNow(db, config, await contactId(db, req.params.id!));
   });
 
   r.get('/api/v1/contacts/:id/report-settings', async (req) => {

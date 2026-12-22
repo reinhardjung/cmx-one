@@ -165,6 +165,8 @@ export interface CmxApi {
     /** Kundenbericht am Kontakt: aktiv (Lauf am 25.) und Abschnitte; Ändern nur Administration */
     reportSettings(contactId: Id): Promise<ContactReportSettings>;
     setReportSettings(contactId: Id, input: { enabled: boolean; sections: ContactReportSection[] }): Promise<ContactReportSettings>;
+    /** Test: Bericht (letzter 25. bis heute) sofort an die Standard-E-Mail senden; zählt nicht als Monatsbericht (22.12.2026) */
+    sendReport(contactId: Id): Promise<{ fileId: Id; name: string; sentTo: string }>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {

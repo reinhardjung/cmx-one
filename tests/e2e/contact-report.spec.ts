@@ -44,6 +44,13 @@ test('Kontakt: Karte „Kundenbericht“ – aktivieren und Abschnitte wählen, 
   await expect(page.getByTestId('contact-report-card').getByTestId('contact-report-section-tickets').getByRole('checkbox')).toBeChecked();
   // Editor bleibt ohne ungespeicherte Änderungen
   await expect(page.getByTestId('contact-report')).toBeEnabled();
+  // Test „Jetzt senden“: mit Backend sofort an die eingetragene Adresse, in der Frontend-Edition nicht möglich
+  const send = page.getByTestId('contact-report-card').getByTestId('contact-report-send');
+  await expect(send).toBeVisible();
+  if (!BACKEND) {
+    await send.click();
+    await expect(page.getByText('Kundenbericht nicht gesendet').first()).toBeVisible();
+  }
 });
 
 test('Kontakt: kein Kundenbericht ohne Administration', async ({ page }) => {
