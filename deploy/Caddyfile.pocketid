@@ -1,5 +1,6 @@
 # Pocket ID (Anmeldung) unter eigener Adresse – eingebunden über compose.pocketid.yaml.
 {$CMX_LOGIN_SITE_ADDRESS} {
+	import cmx_zugriffe
 	encode zstd gzip
 	header -Server
 

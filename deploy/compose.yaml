@@ -58,6 +58,9 @@ services:
     volumes:
       - caddy_data:/data
       - caddy_config:/config
+      # Zugriffsprotokolle überstehen das Neuerstellen des Containers (mit CMX_TLS=1: /var/log/cmx-caddy auf dem Host)
+      - caddy_logs:/var/log/caddy
+      - ./Caddyfile.zugriffe:/etc/caddy/sites/00-zugriffe.caddy:ro
       # NetBird-Sperre (services/vpn/lock.sh schreibt vpn/sperre.caddy, solange sie gilt)
       - ./vpn:/etc/caddy/vpn:ro
     depends_on:
@@ -75,6 +78,7 @@ volumes:
   storage:
   caddy_data:
   caddy_config:
+  caddy_logs:
 
 networks:
   internal:

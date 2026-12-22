@@ -2,6 +2,7 @@
 # Startseite: eigene Seite mit dem Raum-Formular im CMX-One-Look, Logo aus dem CMX-Frontend (/srv).
 # Hell/Dunkel folgt der Einstellung des Geräts (prefers-color-scheme), wie CMX One mit „Wie System“.
 {$CMX_MEET_HOST} {
+	import cmx_zugriffe
 	encode zstd gzip
 	header -Server
 	handle_path /cmx/* {

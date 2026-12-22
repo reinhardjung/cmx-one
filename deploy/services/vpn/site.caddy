@@ -1,6 +1,7 @@
 # NetBird unter vpn.<Domain>: öffentlich, denn die Geräte melden sich hier an (Anmeldung über Pocket ID) und halten
 # darüber die Verbindung (Management per gRPC, Signal, Relay). Das Dashboard meldet ebenfalls über Pocket ID an.
 {$CMX_VPN_HOST} {
+	import cmx_zugriffe
 	encode zstd gzip
 	header -Server
 	# Ersteinrichtung des Kontos nur von CMX selbst (services/vpn/netbird.py über 127.0.0.1), nie von aussen

@@ -1,4 +1,5 @@
 {$CMX_UPTIME_HOST} {
+	import cmx_zugriffe
 	# NetBird-Sperre: nur aus dem NetBird-Netz (services/vpn/lock.sh)
 	import /etc/caddy/vpn/sperre*.caddy /.cmx-keine-ausnahme
 	import cmx_gate uptime-kuma:3001 cmx_tool_uptime

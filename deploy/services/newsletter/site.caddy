@@ -3,6 +3,7 @@
 # Automatische Anmeldung (16.12.2026): auf /admin/login sendet ein Skript das Formular „Mit CMX One anmelden“ ab
 # (Listmonk startet OIDC nur per POST /auth/oidc). Passwort-Formular über ?local=1; keine Schleife (30 s Sperre).
 {$CMX_NEWSLETTER_HOST} {
+	import cmx_zugriffe
 	# NetBird-Sperre: nur die Verwaltung (/admin) aus dem NetBird-Netz; Anmelde-, Abmelde- und Archivseiten bleiben öffentlich
 	import /etc/caddy/vpn/teil*.caddy /admin /admin/*
 	encode zstd gzip

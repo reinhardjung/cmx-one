@@ -1,6 +1,7 @@
 # Nach der Schranke (cmx_admin oder Tool-Gruppe, Regel 97) meldet Caddy den Beszel-Administrator per vertrautem Kopf an.
 # Eigenes CSS (Spalte „System“ breit, übrige Spalten kompakt) fügt Caddy in die HTML-Seite ein (Modul replace-response).
 {$CMX_BESZEL_HOST} {
+	import cmx_zugriffe
 	# NetBird-Sperre: nur aus dem NetBird-Netz, ausser der Verbindung der Agenten (services/vpn/lock.sh)
 	import /etc/caddy/vpn/sperre*.caddy /api/beszel/agent-connect
 	encode zstd gzip
