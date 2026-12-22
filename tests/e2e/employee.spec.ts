@@ -14,7 +14,7 @@ test('Start: Tagesüberblick zuerst, Zeile öffnet den Datensatz, Kachel lässt 
   await boot(page, 'dashboard?module=start');
   const tile = page.getByTestId('tile-day');
   await expect(tile).toContainText('Cemi, KI-Mitarbeiter');
-  await expect(tile.getByTestId('day-intro')).toContainText('Guten Morgen.');
+  await expect(tile.getByTestId('day-intro')).toContainText(BACKEND ? /Guten (Morgen|Tag|Abend)\./ : 'Guten Morgen.');
   // steht über den Kennzahlen
   const y = async (l: ReturnType<Page['getByTestId']>) => (await l.boundingBox())!.y;
   expect(await y(tile)).toBeLessThan(await y(page.getByText('Personen und Organisationen')));
