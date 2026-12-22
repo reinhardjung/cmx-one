@@ -1,5 +1,5 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
-import { payrexxVposUrl } from './payrexx';
+import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
 import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionTotal, receiptPrintFor, receiptTotals, servicePeriodLabel, swissNumber } from '../rules';
 import { contactChannels, type Article, type BankAccount, type Contact, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
@@ -74,6 +74,11 @@ export interface ReceiptPdfContext {
   logo: ReceiptPdfLogo | null;
   /** Altversion „Mahnung als PDF“: Mahnung zu einer offenen Rechnung (Datum der Mahnung, Zahlungsfrist in Tagen) */
   dunning?: { date: string; days: number };
+  /**
+   * Payrexx mit API-Zugang (22.12.2026): fester CMX-Link je Rechnung statt VPOS (Zahlung wird automatisch verbucht).
+   * undefined = kein API-Zugang → VPOS wie Altversion; null = API-Zugang, aber kein Link → kein Kasten.
+   */
+  payrexxUrl?: string | null;
 }
 
 /** Mahnung möglich: eigene Rechnung mit Nummer, offener Betrag und überschrittene Fälligkeit. */
@@ -171,7 +176,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     const org = counterparty?.kind === 'organization';
     const person = counterparty ? (org ? (counterparty.persons.find((p) => p.isDefault) ?? counterparty.persons[0] ?? null) : null) : null;
     const channels = counterparty ? contactChannels(counterparty) : [];
-    const url = payrexxVposUrl({
+    const url = ctx.payrexxUrl !== undefined ? (payrexxAmount(t.open) ? ctx.payrexxUrl : null) : payrexxVposUrl({
       instance: ctx.print.payrexxInstance,
       terminalId: ctx.print.payrexxTerminalId ?? '',
       open: t.open,

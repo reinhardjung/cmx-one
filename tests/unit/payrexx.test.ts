@@ -97,6 +97,11 @@ describe('Payrexx – Beleg-PDF', () => {
     for (const variant of [{ type: 'quote' as const }, { area: 'purchase' as const }, { origin: 'received' as const }, { paymentStatus: 'paid' as const }, { status: 'cancelled' as const }, { positions: [] }]) {
       expect(buildReceiptPdf({ ...invoice, ...variant }, ctx()).data.onlinePayment).toBeNull();
     }
+    // 22.12.2026: mit API-Zugang der feste CMX-Link statt VPOS (null = kein Kasten), gleiche Bedingungen
+    const cmx = 'https://one.example.test/api/v1/pay/x/y';
+    expect(buildReceiptPdf(invoice, { ...ctx(), payrexxUrl: cmx }).data.onlinePayment?.url).toBe(cmx);
+    expect(buildReceiptPdf(invoice, { ...ctx(), payrexxUrl: null }).data.onlinePayment).toBeNull();
+    expect(buildReceiptPdf({ ...invoice, paymentStatus: 'paid' }, { ...ctx(), payrexxUrl: cmx }).data.onlinePayment).toBeNull();
   });
 
   it('Einstellungen: Instanz wird normalisiert, ungültige abgelehnt', async () => {

@@ -5,6 +5,8 @@
  * der zuständigen Person) und setzt die Rechnung auf „versendet“. Geht das nicht, bleibt sie ein Entwurf und der
  * Grund kommt in die Mitteilung.
  */
+import { payrexxLinkFor } from './routes/payrexx';
+import type { ServerConfig } from './config';
 import {
   buildReceiptPdf,
   contactChannels,
@@ -31,6 +33,8 @@ import { loadSettings } from './routes/system';
 export interface AgreementSendOpts {
   storageDir: string;
   keys: KeyRing | null;
+  /** für den Payrexx-Link „Jetzt online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
+  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi'>;
 }
 
 const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
@@ -65,7 +69,8 @@ async function receiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendO
   const artIds = [...new Set(r.positions.map((p) => p.articleId).filter((x): x is string => !!x))];
   const arts = artIds.length ? await loadRecords<Article>(tx, articles as never, artIds, actor) : [];
   const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo });
+  const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
   const bytes = renderReceiptPdf(out.data);
   try {

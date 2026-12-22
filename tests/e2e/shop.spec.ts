@@ -23,3 +23,18 @@ test('Einstellungen · Online-Shop: Freischalten braucht einen Absender', async 
   await expect(panel.getByText('Bitte wählen.')).toBeVisible();
   await expect(panel.getByTestId('shop-settings-state')).toContainText('Nicht freigeschaltet');
 });
+
+test('Einstellungen · Belege: Payrexx-Zugang mit API-Schlüssel (nur schreibend)', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Belege' }).click();
+  const box = dlg.getByTestId('payrexx-settings');
+  await expect(box.getByTestId('payrexx-state')).toHaveText('Kein API-Schlüssel');
+  await expect(box.getByTestId('payrexx-check')).toBeDisabled();
+  await box.getByTestId('payrexx-secret').fill('api-geheim');
+  await box.getByTestId('payrexx-save').click();
+  await expect(box.getByTestId('payrexx-state')).toHaveText('Schlüssel gespeichert, Instanz fehlt');
+  await expect(box.getByTestId('payrexx-secret')).toHaveValue('');
+  await expect(box.getByTestId('payrexx-webhook')).toHaveValue(/\/api\/v1\/payrexx\/webhook$/);
+});

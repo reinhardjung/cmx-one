@@ -82,7 +82,8 @@ describe('Online-Shop', () => {
     expect(((await (await shop.req('GET', '/api/v1/shop/info')).json()) as ShopInfo).enabled).toBe(false);
     expect((await shop.req('GET', '/api/v1/shop/catalog')).status).toBe(404);
     const cur = (await (await admin.req('GET', '/api/v1/shop-settings')).json()) as ShopSettings;
-    expect(cur).toMatchObject({ enabled: false, url: SHOP, payrexxConfigured: false, payrexxWebhookUrl: `${SHOP}/api/v1/shop/payrexx` });
+    expect(cur).toMatchObject({ enabled: false, url: SHOP, payrexxConfigured: false });
+    expect(cur.payrexxWebhookUrl).toMatch(/\/api\/v1\/payrexx\/webhook$/);
     expect((await admin.req('PUT', '/api/v1/shop-settings', { enabled: true, senderUserId: null, paymentDays: 30, version: cur.version })).status).toBe(422);
     const ok = await admin.req('PUT', '/api/v1/shop-settings', { enabled: true, senderUserId: adminId, paymentDays: 30, payrexxSecret: 'geheim', version: cur.version });
     expect(ok.status).toBe(200);
@@ -160,7 +161,9 @@ describe('Online-Shop', () => {
     const { s, admin, shop, a1 } = await setup();
     await s.db.query("UPDATE system_setting SET value = 'meinefirma' WHERE key = 'receipt_payrexx_instance'");
     const cur = (await (await admin.req('GET', '/api/v1/shop-settings')).json()) as ShopSettings;
-    await admin.req('PUT', '/api/v1/shop-settings', { enabled: true, senderUserId: cur.senderUserId, paymentDays: 20, payrexxSecret: 'api-geheim', version: cur.version });
+    await admin.req('PUT', '/api/v1/shop-settings', { enabled: true, senderUserId: cur.senderUserId, paymentDays: 20, version: cur.version });
+    const px = (await (await admin.req('GET', '/api/v1/payrexx-settings')).json()) as { version: number };
+    await admin.req('PUT', '/api/v1/payrexx-settings', { secret: 'api-geheim', version: px.version });
     let status = 'waiting';
     const calls: { method: string; url: string; key: string | null; body: string }[] = [];
     shopHooks.payrexxFetch = (async (url: string | URL, init?: RequestInit) => {

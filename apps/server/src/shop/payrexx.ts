@@ -67,11 +67,29 @@ export function createGateway(
   f.set('failedRedirectUrl', p.failedUrl);
   f.set('cancelRedirectUrl', p.cancelUrl);
   f.set('skipResultPage', '1');
-  f.set('fields[email][value]', p.email);
-  f.set('fields[company][value]', p.company);
-  f.set('fields[forename][value]', p.firstName);
-  f.set('fields[surname][value]', p.lastName);
+  for (const [k, v] of [['email', p.email], ['company', p.company], ['forename', p.firstName], ['surname', p.lastName]] as const) if (v.trim()) f.set(`fields[${k}][value]`, v.trim());
   return call(cfg, 'POST', 'Gateway/', f);
 }
 
 export const getGateway = (cfg: PayrexxConfig, id: number): Promise<PayrexxGateway> => call(cfg, 'GET', `Gateway/${id}/`);
+
+/** Zugang prüfen (Instanz + API-Schlüssel) über SignatureCheck; wirft PayrexxError mit verständlichem Grund */
+export async function checkAccess(cfg: PayrexxConfig): Promise<void> {
+  let res: Response;
+  try {
+    res = await (cfg.fetch ?? fetch)(`${cfg.api}/SignatureCheck/?instance=${encodeURIComponent(cfg.instance)}`, {
+      headers: { 'X-API-KEY': cfg.secret, Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new PayrexxError('Payrexx ist nicht erreichbar.');
+  }
+  let b: { status?: string; message?: string } = {};
+  try {
+    b = JSON.parse((await res.text()).slice(0, 100_000)) as typeof b;
+  } catch {
+    /* unten */
+  }
+  if (!res.ok || b.status !== 'success') throw new PayrexxError(`Payrexx lehnt den Zugang ab: ${String(b.message ?? `HTTP ${res.status}`).slice(0, 200)}`);
+}

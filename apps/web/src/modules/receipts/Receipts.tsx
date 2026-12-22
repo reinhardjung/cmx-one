@@ -16,6 +16,8 @@ import {
   positionHasAmount,
   DEFAULT_VAT_PERCENT,
   type AuditEntry,
+  type CmxApi,
+  type PayrexxLinkInfo,
   type BankAccount,
   type PartialPayment,
   type Contact,
@@ -142,7 +144,7 @@ function useReceiptActions() {
     const issuer = letterheadContact(r, all);
     const logoId = issuer?.photoFileId ?? issuer?.logoFileId ?? null;
     const logo = logoId ? await api.files.content(logoId).then(prepareLogo, () => null) : null;
-    const out = buildReceiptPdf(r, { contacts: all, ...c, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo });
+    const out = buildReceiptPdf(r, { contacts: all, ...c, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo, ...(await payrexxCtx(api, r.id)) });
     if (out.missingIssuer) throw new Error('Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     const bytes = renderReceiptPdf(out.data);
     const signed = signing?.enabled && signing.certificate && can('receipts.write') ? await api.signing.sign(bytes, { reason: out.fileName.replace(/\.pdf$/i, ''), fileName: out.fileName }).catch(() => bytes) : bytes;
@@ -160,6 +162,13 @@ function useReceiptActions() {
     );
   };
   return { showPdf, emails, make, canSend: can('receipts.write') };
+}
+
+const NO_RECEIPT = '00000000-0000-4000-8000-000000000000';
+/** Payrexx mit API-Zugang: fester CMX-Link je Rechnung statt VPOS; ohne Zugang (oder Fehler) wie bisher */
+async function payrexxCtx(api: CmxApi, id: string): Promise<{ payrexxUrl?: string | null }> {
+  const p = await api.payrexx.link(id).catch(() => null);
+  return p?.api ? { payrexxUrl: p.url } : {};
 }
 
 export function ReceiptsList() {
@@ -387,6 +396,19 @@ export function ReceiptEditor({ id }: { id: string }) {
     };
   }, [api, logoFileId]);
   const d = ed.draft;
+  // Payrexx mit API-Zugang: fester CMX-Link je Rechnung (vorab geladen, damit das PDF ohne Wartezeit entsteht)
+  const [payLink, setPayLink] = useState<PayrexxLinkInfo | null>(null);
+  const payFor = ed.record?.id ?? NO_RECEIPT;
+  useEffect(() => {
+    let live = true;
+    api.payrexx.link(payFor).then(
+      (x) => live && setPayLink(x),
+      () => live && setPayLink(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, payFor]);
   const currencyOptions = useCurrencyOptions('receipts', ed.record?.currency);
   const totals = useMemo(() => receiptTotals(d), [d]);
   const ro = !can('receipts.write');
@@ -409,7 +431,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   const typeLabel = RECEIPT_TYPES.find((t) => t.value === d.type)?.label ?? '';
   /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
   const mailPdf = async () => {
-    const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null });
+    const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(await payrexxCtx(api, ed.record!.id)) });
     if (missingIssuer) throw new Error('Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     const bytes = renderReceiptPdf(data);
     return { fileName, bytes: signing?.enabled && signing.certificate ? await api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }) : bytes };
@@ -430,7 +452,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   const setServiceMonth = (ym: string) => set({ servicePeriod: ym, serviceFrom: ym ? `${ym}-01` : null, serviceTo: ym ? monthEndOf(ym) : null });
   const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden.', purchase: 'Geschäftsvorgang mit einem Lieferanten.', other: 'Allgemeiner Geschäftsvorgang.' };
   const pdf = (dunning?: boolean) => {
-    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
+    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     if (paymentError && !dunning) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
     deliverPdf(renderReceiptPdf(data), fileName);

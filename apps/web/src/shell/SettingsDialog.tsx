@@ -14,6 +14,7 @@ import { SignalSettingsPanel } from './Signals';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { ShopSettingsPanel } from '../modules/articles/ShopSettings';
+import { PayrexxSettingsPanel } from '../modules/receipts/Payrexx';
 import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
@@ -200,6 +201,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <div className="space-y-5">
             <ModuleCurrencyEditor module="receipts" manage={manage} />
             <ReceiptPrintEditor manage={manage} />
+            <PayrexxSettingsPanel manage={manage} />
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
           </div>
