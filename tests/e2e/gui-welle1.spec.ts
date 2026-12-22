@@ -1157,6 +1157,7 @@ test('Altversion: Einstellungen · Artikel – Standardwährung aus der Ländera
   const dlg = page.getByTestId('settings-dialog');
   await dlg.getByRole('tab', { name: 'Artikel' }).click();
   await selectOption(page, 'default-currency-articles', 'EUR – Euro');
+  await expect(page.getByText('Standardwährung EUR gespeichert')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto('/#/articles/new?module=business');
   await expect(page.getByText('EUR – Euro').first()).toBeVisible();
