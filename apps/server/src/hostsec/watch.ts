@@ -11,6 +11,7 @@ import type { Db } from '../db/pool';
 import { alarmIntake } from '../routes/alarms';
 import { ownServerId } from './actions';
 import { enqueueServerJob } from './jobs';
+import { REBOOT_WINDOW_SQL } from './reboot';
 
 /** Abstand der Prüfungen je Server */
 export const WATCH_INTERVAL_MINUTES = 60;
@@ -22,8 +23,14 @@ export async function hostWatchTick(db: Db, config: Pick<ServerConfig, 'termix'>
     await db.query(
       `SELECT s.id FROM server s LEFT JOIN host_security h ON h.server_id = s.id
        WHERE s.deleted_at IS NULL AND s.access_verified_at IS NOT NULL
-         AND coalesce(greatest(h.checked_at, h.error_at), 'epoch') < now() - make_interval(mins => $1)
-         AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND (j.state IN ('queued','running') OR j.created_at > now() - make_interval(mins => $1)))
+         AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND j.state IN ('queued','running'))
+         -- während eines Neustarts und kurz danach laufen die Dienste noch nicht alle: nicht lesen, sonst Fehlalarm (S1)
+         AND s.id NOT IN (${REBOOT_WINDOW_SQL})
+         AND ((coalesce(greatest(h.checked_at, h.error_at), 'epoch') < now() - make_interval(mins => $1)
+               AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND j.created_at > now() - make_interval(mins => $1)))
+              -- nach einem Neustart sofort neu lesen
+              OR EXISTS (SELECT 1 FROM host_action a WHERE a.server_id = s.id AND a.job_id IS NOT NULL AND a.state = 'succeeded' AND a.finished_at > now() - interval '1 hour'
+                         AND a.finished_at > coalesce(greatest(h.checked_at, h.error_at), 'epoch')))
        ORDER BY s.created_at LIMIT 20`,
       [WATCH_INTERVAL_MINUTES - 5],
     )

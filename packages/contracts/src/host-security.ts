@@ -99,6 +99,8 @@ export const HOST_ACTIONS: Record<HostActionKind, { label: string; confirm: stri
   reboot: { label: 'Server neu starten', confirm: 'Startet den Server in einer Minute neu. CMX One ist dann einige Minuten nicht erreichbar.' },
   doctor: { label: 'Doctor ausführen', confirm: 'Prüft die Installation (DNS, HTTPS, Container, Dienste) und ändert nichts. Die Ausgabe kommt als Notiz an den Server.' },
 };
+/** Hosting-Server (22.12.2026): nur der Neustart, über den CMX-Zugang – CMX One läuft dabei weiter */
+export const HOSTING_REBOOT_CONFIRM = 'Startet den Server in einer Minute neu. Die Websites auf diesem Server sind dann einige Minuten nicht erreichbar.';
 export const isHostAction = (s: unknown): s is HostActionKind => typeof s === 'string' && s in HOST_ACTIONS;
 export type HostActionState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result';
 export const HOST_ACTION_STATE_TEXT: Record<HostActionState, string> = { queued: 'Wartet', running: 'Läuft', succeeded: 'Erledigt', failed: 'Fehlgeschlagen', unknown_result: 'Ergebnis unklar' };
@@ -113,8 +115,10 @@ export interface HostActionRun {
   output: string;
 }
 export interface HostActions {
-  /** Reparaturen sind nur auf dem eigenen CMX-Server mit eingerichtetem Reparatur-Dienst möglich */
+  /** eigener CMX-Server mit eingerichtetem Reparatur-Dienst oder vorbereiteter Hosting-Server (dort nur `kinds`) */
   available: boolean;
+  /** mögliche Aktionen; ohne Angabe alle (eigener CMX-Server) */
+  kinds?: HostActionKind[];
   /** Grund, wenn nicht verfügbar (leer beim fremden Server) */
   reason: string | null;
   runs: HostActionRun[];
@@ -125,7 +129,7 @@ export interface HostIssue {
   key: string;
   tone: 'danger' | 'warning';
   text: string;
-  /** passende Reparatur (nur auf dem eigenen CMX-Server ausführbar) */
+  /** passende Reparatur (ausführbar auf dem eigenen CMX-Server, der Neustart auch auf Hosting-Servern) */
   fix?: HostActionKind;
 }
 
@@ -229,7 +233,7 @@ export function sitePolicyIssues(p: SiteSecurityPolicy): { field: string; messag
 export const parseCountries = (s: string) => [...new Set(s.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
 
 /* ---------------------------------------------------------------------------------- Serveraufträge */
-export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply' | 'app_version';
+export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply' | 'app_version' | 'reboot';
 export type ServerJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result' | 'cancelled' | 'expired';
 export const SERVER_JOB_TEXT: Record<ServerJobAction, string> = {
   security_status: 'Sicherheitsstatus abrufen',
@@ -237,6 +241,7 @@ export const SERVER_JOB_TEXT: Record<ServerJobAction, string> = {
   container_start: 'Container starten (Host-Reparatur)',
   waf_apply: 'WAF/GeoBlocking anwenden',
   app_version: 'Installierte Version lesen',
+  reboot: 'Server neu starten',
 };
 export const SERVER_JOB_STATE_TEXT: Record<ServerJobState, string> = {
   queued: 'Eingeplant',

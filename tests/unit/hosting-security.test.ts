@@ -230,3 +230,22 @@ describe('Hosting – Sicherheitsstatus und WAF über Termix', () => {
     expect(s).toContain('$C reload --config /etc/caddy/Caddyfile');
   });
 });
+
+describe('Hosting-Server neu starten und PatchMon-Befehle (22.12.2026)', () => {
+  it('Plugin: Neustart ohne freie Eingaben, nicht während apt/dpkg läuft', () => {
+    const base = { installation: 'x', host_id: 1, fingerprint: null };
+    expect(validateHost({ ...base, action: 'reboot' }).action).toBe('reboot');
+    expect(() => validateHost({ ...base, action: 'reboot', delay: 0 })).toThrow('invalid_host_action');
+    const sh = hostScript({ action: 'reboot' });
+    expect(sh.indexOf('/proc/locks')).toBeGreaterThan(0);
+    expect(sh.indexOf('/proc/locks')).toBeLessThan(sh.indexOf('shutdown -r +1'));
+    expect(execFileSync('sh', ['-n', '-c', sh]).toString()).toBe('');
+    expect(execFileSync('sh', ['-c', hostScript({ action: 'reboot_check' })]).toString()).toMatch(/^CMX_BOOT:[0-9a-f-]{36}\n$/);
+  });
+
+  it('PatchMon: der Steuerkanal der Agenten bleibt trotz NetBird-Sperre offen, sonst wirkt „Patch all“ dort nicht', () => {
+    const line = readFileSync('deploy/services/patchmon/site.caddy', 'utf8').split('\n').find((l) => l.includes('sperre*.caddy'))!;
+    expect(line).toContain('/api/v1/agents/ws');
+    expect(line).not.toMatch(/\/api\/v1\/(agents\/)?\*/);
+  });
+});

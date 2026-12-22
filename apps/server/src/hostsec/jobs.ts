@@ -12,6 +12,7 @@ import { withTermix } from '../termix/client';
 import { parseAppVersion, parseContainers, parseHostSecurity } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
+import { hostRebootTick, releaseHeldAlarms } from './reboot';
 import { updateNotesTick } from './update-notes';
 import type { HostSecurity } from '@cmx/contracts';
 
@@ -42,6 +43,8 @@ const REASON: Record<string, string> = {
   unreachable: 'Server nicht erreichbar.',
   host_busy: 'Auf diesem Server läuft bereits ein ändernder Auftrag.',
   window_expired: 'Das freigegebene Zeitfenster ist abgelaufen.',
+  // Termix hat noch das CMX-Plugin der vorigen Version
+  invalid_host_action: 'Das CMX-Plugin in Termix passt nicht zu dieser CMX-Version (läuft gerade ein Update?). Nach dem Update erneut versuchen.',
 };
 const EXIT_TEXT: Record<number, string> = {
   130: 'CMX-Layout /etc/caddy/cmx fehlt oder ist für den SSH-Benutzer nicht beschreibbar.',
@@ -57,6 +60,9 @@ const EXIT_TEXT: Record<number, string> = {
   145: 'Container konnte nicht gestartet werden.',
   146: 'Container läuft nach dem Start nicht stabil.',
   147: 'Installationspfad der Instanz nicht gefunden.',
+  148: 'Auf dem Server werden gerade Updates installiert – nicht neu gestartet. Bitte danach erneut versuchen.',
+  149: 'Der SSH-Benutzer darf den Server nicht neu starten (sudo ohne Rückfrage nötig).',
+  150: 'Neustart konnte nicht ausgelöst werden.',
 };
 
 async function finish(q: Queryable, id: string, state: string, x: { exitCode?: number | null; output?: string; error?: string | null } = {}) {
@@ -183,6 +189,10 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
           await tx.query('UPDATE instance SET app_version = $2, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL AND app_version IS DISTINCT FROM $2', [job.instance_id, v.version]);
         }
         await finish(tx, job.id, 'succeeded', { exitCode: 0, output: v ? `${v.app} ${v.version}` : 'Keine Version gefunden (weder WordPress noch Generator-Angabe noch Astro).' });
+      } else if (job.action === 'reboot') {
+        // nur ausgelöst; fertig ist der Neustart erst in hostRebootTick
+        const ok = r.stdout.includes('CMX_REBOOT:');
+        await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Neustart nicht bestätigt.' });
       } else {
         const ok = r.stdout.includes('CMX_WAF_APPLIED:');
         await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Anwendung nicht bestätigt.' });
@@ -214,6 +224,9 @@ export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: stri
       for (let i = 0; i < 20 && !stopped && (await serverJobTick(db, config, log)); i++);
       // Reparaturen auf dem eigenen Server (Zustand aus dem Ordner des Dienstes)
       await hostActionTick(db, config);
+      // Neustart von Hosting-Servern verfolgen, zurückgehaltene Alarme freigeben
+      await hostRebootTick(db, config);
+      await releaseHeldAlarms(db, config);
       // stündlicher Sicherheitsstatus aller Server mit CMX-Zugang (alle 5 Minuten fällige einreihen)
       if (Date.now() - lastWatch > 5 * 60_000) {
         lastWatch = Date.now();
