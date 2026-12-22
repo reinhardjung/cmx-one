@@ -12,6 +12,7 @@ export const MODULE_KEYS = [
   'articles',
   'receipts',
   'payments',
+  'budget',
   'inventory',
   'files',
   'vault',
@@ -55,6 +56,8 @@ export function permissionsForRole(role: Role): Permission[] {
   for (const m of MODULE_KEYS) {
     for (const a of ALL_ACTIONS) {
       if (role === 'admin') out.push(`${m}.${a}`);
+      // Budget (Regel 114): enthält Posten wie Löhne, daher nur Administration, auch nicht lesend
+      else if (m === 'budget') continue;
       else if (role === 'member') {
         // O14: Mitglieder verwalten eigene Zugangsdaten; Datensatzrechte (Besitzer/Freigabe) prüft der Server zusätzlich
         if (a === 'manage' && (m === 'settings' || m === 'credentials')) continue;

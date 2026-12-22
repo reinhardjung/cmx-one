@@ -35,4 +35,25 @@ describe('Budgetposten', () => {
     await api.budgetItems.remove(a.id, b.version);
     expect((await api.budgetItems.save({ data: input({ title: 'Neu' }) })).contactIds).toEqual([CONTACT]);
   });
+
+  it('nur Administration: weder Liste, Datensatz, Verlauf, Papierkorb noch Export für andere', async () => {
+    const s = await startServer();
+    const admin = new Client(s.url);
+    await admin.login('admin');
+    const a = await admin.api().budgetItems.save({ data: input({ title: 'Löhne geheim' }) });
+    const gone = await admin.api().budgetItems.save({ data: input({ title: 'Löhne gelöscht', source: 'none' }) });
+    await admin.api().budgetItems.remove(gone.id, gone.version);
+    for (const role of ['member', 'readonly'] as const) {
+      const c = new Client(s.url);
+      await c.login(role);
+      const api = c.api();
+      const code = (p: Promise<unknown>) => p.then(() => 'ok', (e: { code?: string }) => e.code);
+      expect(await code(api.budgetItems.list({ page: 1, pageSize: 10 })), role).toBe('forbidden');
+      expect(await code(api.budgetItems.get(a.id)), role).toBe('forbidden');
+      expect(await code(api.budgetItems.save({ data: input({ title: 'x' }) })), role).toBe('forbidden');
+      expect(await code(api.audit('budget', a.id)), role).toBe('forbidden');
+      expect((await api.trash.list()).map((x) => x.entity), role).not.toContain('budget');
+      expect(JSON.stringify(await api.search('Löhne')), role).not.toContain('geheim');
+    }
+  });
 });

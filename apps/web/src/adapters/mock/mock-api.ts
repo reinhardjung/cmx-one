@@ -1335,7 +1335,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const budgetItems = resource<BudgetItem, BudgetItemInput>({
     entity: 'budget',
     coll: 'budgetItems',
-    module: 'receipts',
+    module: 'budget',
     title: (b) => b.title,
     href: (b) => `#/budget/${b.id}?module=business`,
     searchKeys: ['title', 'category', 'contact'],
@@ -4273,7 +4273,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         });
         db.state.meetings = meetingsOf().filter((m) => !((m as MockMeeting).deletedAt && (m as MockMeeting).deletedAt! < cutoff));
         const out: TrashEntry[] = [];
-        for (const e of entityRegistry)
+        for (const e of entityRegistry.filter((x) => can(user(), `${x.module}.read`)))
           for (const r of db.state.collections[e.coll] as unknown as RecordMeta[]) if (r.deletedAt) out.push({ entity: e.entity, id: r.id, title: e.title(r), deletedAt: r.deletedAt, purgeAt: trashPurgeAt(r.deletedAt) });
         if (can(user(), 'contacts.read' as never))
           for (const m of meetingsOf() as MockMeeting[]) if (m.deletedAt && m.ownerUserId === user().id) out.push({ entity: 'meeting', id: m.id, title: m.title, deletedAt: m.deletedAt, purgeAt: trashPurgeAt(m.deletedAt) });

@@ -95,6 +95,7 @@ describe('Sicherheit & Nachschlagewerte', () => {
     expect(permissionsForRole('member')).not.toContain('credentials.manage');
     expect(permissionsForRole('readonly').some((p) => p.startsWith('credentials.'))).toBe(false);
     expect(permissionsForRole('admin')).toContain('settings.manage');
+    for (const r of ['member', 'readonly'] as const) expect(permissionsForRole(r).some((p) => p.startsWith('budget.'))).toBe(false);
   });
 });
 

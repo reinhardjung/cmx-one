@@ -68,7 +68,7 @@ const ROUTES: Record<string, RouteDef> = {
   // Verträge und Abos (20.12.2026)
   agreements: { perm: 'receipts', render: (id) => (id ? <AgreementEditor id={id} key={id} /> : <AgreementsPage />) },
   // Budgetposten (22.12.2026, Regel 114)
-  budget: { perm: 'receipts', render: (id) => (id ? <BudgetEditor id={id} key={id} /> : <BudgetPage />) },
+  budget: { perm: 'budget', render: (id) => (id ? <BudgetEditor id={id} key={id} /> : <BudgetPage />) },
   // Wissen (20.12.2026)
   knowledge: { perm: 'tickets', render: (id) => (id ? <KnowledgeEditor id={id} key={id} /> : <KnowledgeList />) },
   payments: { perm: 'payments', render: (id) => (id ? <TransactionEditor id={id} key={id} /> : <Payments />) },

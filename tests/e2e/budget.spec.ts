@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot } from './helpers';
+import { boot, mockOnly } from './helpers';
 
 test('Budgetposten erfassen und im Business-Dashboard mit Plan, Ist und Forecast sehen', async ({ page }) => {
   await boot(page, 'budget/new?module=business');
@@ -27,4 +27,15 @@ test('Budgetposten erfassen und im Business-Dashboard mit Plan, Ist und Forecast
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await row.getByRole('button', { name: 'Löhne Test' }).click();
   await expect(page.getByTestId('budget-editor')).toBeVisible();
+});
+
+test('Mitglieder sehen weder das Budget noch seine Kacheln', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'dashboard?module=business', { role: 'member' });
+  await expect(page.getByTestId('kpi-income').first()).toBeVisible();
+  await expect(page.getByTestId('chart-cash').getByRole('table')).toBeAttached();
+  for (const t of ['nav-budget', 'tile-budget', 'budget-income', 'budget-table']) await expect(page.getByTestId(t), t).toHaveCount(0);
+  await page.goto('/#/budget?module=business');
+  await expect(page.locator('main')).not.toContainText('Miete Büro');
+  await expect(page.getByRole('table')).toHaveCount(0);
 });

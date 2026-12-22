@@ -137,7 +137,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     articles: ['articles', api.articles],
     receipts: ['receipts', api.receipts],
     payments: ['payments', api.transactions],
-    budget: ['receipts', api.budgetItems],
+    budget: ['budget', api.budgetItems],
     inventory: ['inventory', api.inventory],
     files: ['files', api.files],
     projects: ['projects', api.projects],
