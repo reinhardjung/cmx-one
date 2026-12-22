@@ -117,12 +117,16 @@ const vault: NavItem = { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault
 const credentials: NavItem = { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' };
 const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, path: 'calendar', perm: 'tasks' };
 
+/** Bereich, in dem „Displays“ unter Kontakte steht (22.12.2026) – hier umstellen, Menü und alte Links folgen */
+export const DISPLAYS_MODULE: string = 'inventory';
+const displays: NavItem = { key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' };
+
 /** Reihenfolge der Punkte je Bereich: DESIGN-DECISIONS.md Nr. 101 */
-export const MODULES: ModuleDef[] = [
+const MODULE_DEFS: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
-  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, agreements, payments, projects, servers, instances, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, agreements, payments, projects, servers, instances, files] },
   {
     key: 'projects',
     label: 'Projekte',
@@ -168,9 +172,11 @@ export const MODULES: ModuleDef[] = [
       { key: 'knowledge', label: 'Wissen', icon: BookOpen, path: 'knowledge', perm: 'tickets' },
       { key: 'remote-support', label: 'Fernwartung', icon: Monitor, path: 'remote-support', perm: 'tickets' },
       contacts,
+      // Alarme (22.12.2026, vorher unter Monitor): Adresse bleibt monitoring/alarms, weiterhin nur Administration
+      { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers', adminOnly: true },
     ],
   },
-  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien, Tresor und Zugangsdaten stehen in Business; alte Links → Business
+  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
   {
     key: 'meeting',
@@ -178,7 +184,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, calendar, projects, files, vault, credentials, contacts],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, calendar, projects, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }, contacts],
   },
   {
     key: 'server',
@@ -198,7 +204,7 @@ export const MODULES: ModuleDef[] = [
   },
   // Bereich „Backup“ aufgelöst (16.12.2026): eine Seite „Backup“ (Kennzahlen und Sicherungen) unter System
   // Bereich „Video“ aufgelöst (16.12.2026): eine Seite „Video“ (Kennzahlen, Live, Aufnahmen) unter System
-  { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
+  // Bereich „Display“ aufgelöst (22.12.2026): „Displays“ steht unter Kontakte im Bereich DISPLAYS_MODULE
   { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, articles, servers, instances, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts] },
   // Bereich Monitor (13.12.2026, bis 15.12.2026 „Monitoring“): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
   {
@@ -221,16 +227,31 @@ export const MODULES: ModuleDef[] = [
       { key: 'mon-mail', label: 'Stalwart', icon: Mail, path: 'monitoring/mail', perm: 'servers' },
       { key: 'mon-meet', label: 'MiroTalk', icon: Video, path: 'monitoring/meet', perm: 'servers' },
       { key: 'mon-terminal', label: 'Termix', icon: Terminal, path: 'monitoring/terminal', perm: 'servers' },
-      { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers' },
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
   { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }] },
 ];
 
+export const MODULES: ModuleDef[] = MODULE_DEFS.map((m) => {
+  if (m.key !== DISPLAYS_MODULE) return m;
+  const at = m.items.indexOf(contacts) + 1;
+  return { ...m, items: [...m.items.slice(0, at), displays, ...m.items.slice(at)] };
+});
+
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
-const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system' };
+const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'business', backup: 'system', video: 'system', display: DISPLAYS_MODULE };
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
+
+/** Bereich verschobener Seiten: alte Links und Lesezeichen mit dem früheren `module=…` öffnen den heutigen Bereich (22.12.2026) */
+const PAGE_HOME: Record<string, string> = { 'monitoring/alarms': 'tickets', displays: DISPLAYS_MODULE, vault: 'meeting', credentials: 'meeting', newsletter: 'meeting' };
+/** Bereich einer Adresse: der genannte Bereich, solange die Seite dort steht, sonst der heutige Bereich der Seite */
+export function moduleOfRoute(path: string, module: string | null | undefined): ModuleDef {
+  const mod = moduleByKey(module);
+  const page = PAGE_HOME[path] ? path : (path.split('/')[0] ?? path);
+  const home = PAGE_HOME[page];
+  return home && !mod.items.some((i) => i.path === page) ? moduleByKey(home) : mod;
+}
 
 /** Titel/Untertitel je Listenseite (aus den Referenzaufnahmen übernommen). */
 export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {

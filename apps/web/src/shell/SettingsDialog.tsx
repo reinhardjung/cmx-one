@@ -20,7 +20,7 @@ import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
-import { MODULES, moduleByKey } from '../app/nav';
+import { MODULES, moduleOfRoute } from '../app/nav';
 import { useRoute } from '../app/router';
 import { errorMessage } from '../app/hooks';
 
@@ -71,13 +71,12 @@ const MODULE_TEXT: Record<string, string> = {
   server: 'Dein Bereich für Server, Instanzen und wiederverwendbare Snippets.',
   meeting: 'Der Arbeitsbereich für Besprechungen.',
   system: 'Systemverwaltung: Daten und Sicherungen (Backup). Die Einrichtung der Sicherung gehört hierher.',
-  display: 'Der Display-Arbeitsbereich.',
   shop: 'Dein Shop mit den zugehörigen Websites.',
 };
 
 export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
   const route = useRoute();
-  const mod = moduleByKey(route.params.get('module'));
+  const mod = moduleOfRoute(route.segments.join('/'), route.params.get('module'));
   const [showAll, setShowAll] = useState(false);
   const own = MODULE_TABS[mod.key] ?? [];
   const visibleTabs = showAll ? ALL_TABS : ALL_TABS.filter((t) => own.includes(t) || t === initialTab);

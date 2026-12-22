@@ -123,9 +123,9 @@ function TabbedDashboard({ mod, tabs, general }: { mod: ModuleDef; tabs: StartTa
 
 /** Original ModuleDashboard: eine Karte je Bereich des Moduls mit Anzahl Einträge */
 function AreaCards({ mod }: { mod: ModuleDef }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
-  const areas = mod.items.filter((i) => !i.external).map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard' && i.area !== 'websites');
+  const areas = mod.items.filter((i) => !i.external && (!i.adminOnly || session.user.role === 'admin')).map((i) => ({ ...i, area: areaOf(i.path) })).filter((i) => i.area !== 'dashboard' && i.area !== 'websites');
   const svc: Record<string, [string, Svc<unknown>] | undefined> = {
     contacts: ['contacts', api.contacts],
     articles: ['articles', api.articles],

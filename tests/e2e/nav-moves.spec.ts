@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+import { boot, mockOnly } from './helpers';
+
+/** Verschobene Menüpunkte (22.12.2026, Regel 101) */
+test('Alarme: im Bereich Tickets unter Kontakte, nicht mehr unter Monitor; alter Link und Kachel führen dorthin', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'monitoring/alarms?module=monitoring');
+  const nav = page.getByRole('navigation', { name: 'Tickets Navigation' });
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme']);
+  await expect(nav.getByRole('link', { name: 'Alarme' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Brotkrumen' })).toHaveText(/Tickets.*Alarme/);
+  await expect(page.getByTestId('monitor-facts')).toBeVisible();
+
+  await page.getByTestId('rail-monitoring').click();
+  await expect(page.getByRole('navigation', { name: 'Monitor Navigation' }).getByRole('link', { name: 'Alarme' })).toHaveCount(0);
+  await page.getByTestId('monitor-tile-alarms').click();
+  await expect(page).toHaveURL(/#\/monitoring\/alarms\?module=tickets$/);
+  await expect(nav).toBeVisible();
+});
+
+test('Alarme: ohne Administrationsrecht weder im Menü noch über den Link', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'support?module=tickets', { role: 'member' });
+  const nav = page.getByRole('navigation', { name: 'Tickets Navigation' });
+  await expect(nav.getByRole('link', { name: 'Kontakte' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Alarme' })).toHaveCount(0);
+  await page.goto('/#/monitoring/alarms?module=tickets');
+  await expect(page.getByTestId('monitor-facts')).toHaveCount(0);
+  await expect(page.getByText('diesen Bereich')).toBeVisible();
+});
+
+test('Alarme bleiben gefüllt, wenn der Bereich Monitor ausgeblendet ist', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'dashboard?module=start');
+  await page.getByTestId('open-settings').waitFor();
+  await page.goto('/#/monitoring?module=monitoring');
+  await page.getByTestId('dashboard-menu').click();
+  await page.getByTestId('cfg-module-monitoring').click();
+  await expect(page.getByTestId('rail-monitoring')).toHaveCount(0);
+  await page.goto('/#/monitoring/alarms?module=tickets');
+  await expect(page.getByTestId('monitor-fact').first()).toBeVisible();
+});
+
+test('Displays unter Kontakte, Bereich Display entfällt; Tresor, Zugangsdaten und Newsletter in Office statt Business', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'displays?module=display');
+  await expect(page.getByTestId('rail-display')).toHaveCount(0);
+  await expect(page.getByTestId('nav-displays')).toHaveAttribute('aria-current', 'page');
+  const nav = page.locator('nav[aria-label$=" Navigation"]');
+  const labels = await nav.getByRole('link').allInnerTexts();
+  expect(labels[labels.indexOf('Kontakte') + 1]).toBe('Displays');
+  await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toBeVisible();
+
+  await page.goto('/#/dashboard?module=business');
+  await expect(page.getByTestId('tile-receipts')).toBeVisible();
+  for (const k of ['vault', 'credentials', 'newsletter']) {
+    await expect(page.getByTestId(`nav-${k}`), k).toHaveCount(0);
+    await expect(page.getByTestId(`tile-${k}`), k).toHaveCount(0);
+    await page.goto(`/#/${k}?module=business`);
+    await expect(page.getByRole('navigation', { name: 'Office Navigation' }).getByTestId(`nav-${k}`), k).toHaveAttribute('aria-current', 'page');
+    await page.goto('/#/dashboard?module=business');
+    await expect(page.getByTestId('tile-receipts')).toBeVisible();
+  }
+});
+
+test('Mitglieder sehen Newsletter und Alarme weder im Menü noch als Karte im Dashboard', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'dashboard?module=meeting', { role: 'member' });
+  await expect(page.getByTestId('tile-credentials')).toBeVisible();
+  await expect(page.getByTestId('nav-newsletter')).toHaveCount(0);
+  await expect(page.getByTestId('tile-newsletter')).toHaveCount(0);
+  await page.goto('/#/dashboard?module=tickets');
+  await expect(page.getByTestId('tile-tickets')).toBeVisible();
+  await expect(page.getByTestId('tile-mon-alarms')).toHaveCount(0);
+});

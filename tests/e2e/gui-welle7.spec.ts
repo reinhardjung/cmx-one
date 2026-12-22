@@ -158,9 +158,9 @@ test('G01 Backup: Dateien einer Sicherung durchsuchen und einzeln herunterladen 
   await expect(entries).toHaveCount(2);
 });
 
-test('Newsletter (Listmonk, Testdaten): Seite in Business mit Listen und Kampagnen, nur Administration', async ({ page }) => {
+test('Newsletter (Listmonk, Testdaten): Seite in Office mit Listen und Kampagnen, nur Administration', async ({ page }) => {
   mockOnly(); // Testserver ohne Listmonk; Listen und Kampagnen kommen hier aus den Testdaten
-  await boot(page, 'newsletter?module=business');
+  await boot(page, 'newsletter?module=meeting');
   await expect(page.getByTestId('newsletter-kpis')).toContainText('Abonnenten');
   await expect(page.getByTestId('newsletter-lists')).toContainText('RZ Berlin');
   await expect(page.getByTestId('newsletter-campaigns')).toContainText('Versendet');

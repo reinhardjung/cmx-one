@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MODULES } from '../../apps/web/src/app/nav';
+import { DISPLAYS_MODULE, moduleOfRoute, MODULES } from '../../apps/web/src/app/nav';
 
 /** Reihenfolge der Menüpunkte je Bereich (DESIGN-DECISIONS.md Nr. 101) */
 describe('Menü-Reihenfolge', () => {
@@ -12,18 +12,43 @@ describe('Menü-Reihenfolge', () => {
     }
   });
 
-  it('Kontakte stehen zuletzt, ausser in Start und Business', () => {
+  it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme bzw. Displays)', () => {
     for (const m of MODULES) {
-      const at = m.items.findIndex((i) => i.key === 'contacts');
+      const items = m.items.filter((i) => i.key !== 'mon-alarms' && i.key !== 'displays');
+      const at = items.findIndex((i) => i.key === 'contacts');
       if (at < 0) continue;
-      expect(at, m.label).toBe(m.key === 'start' || m.key === 'business' ? 1 : m.items.length - 1);
+      expect(at, m.label).toBe(m.key === 'start' || m.key === 'business' ? 1 : items.length - 1);
     }
+  });
+
+  it('Alarme stehen nur im Bereich Tickets, nur für die Administration; alte Links führen dorthin', () => {
+    expect(labels('tickets')).toEqual(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme']);
+    const found = MODULES.flatMap((m) => m.items.filter((i) => i.path === 'monitoring/alarms'));
+    expect(found).toHaveLength(1);
+    expect(found[0]!.adminOnly).toBe(true);
+    expect(moduleOfRoute('monitoring/alarms', 'monitoring').key).toBe('tickets');
+    expect(moduleOfRoute('monitoring/wazuh', 'monitoring').key).toBe('monitoring');
+  });
+
+  it('Displays stehen direkt unter Kontakte, der Bereich Display entfällt', () => {
+    const l = labels(DISPLAYS_MODULE);
+    expect(l[l.indexOf('Kontakte') + 1]).toBe('Displays');
+    expect(MODULES.some((m) => m.key === 'display')).toBe(false);
+    for (const old of ['display', null, 'start']) expect(moduleOfRoute('displays/123', old).key).toBe(DISPLAYS_MODULE);
+  });
+
+  it('Business ohne Tresor, Zugangsdaten und Newsletter; alte Links öffnen Office, Server behält Zugangsdaten', () => {
+    expect(labels('business')).toEqual(['Dashboard', 'Kontakte', 'Artikel', 'Belege', 'Verträge', 'Zahlungen', 'Projekte', 'Server', 'Instanzen', 'Dateien']);
+    for (const p of ['vault', 'credentials', 'newsletter']) expect(moduleOfRoute(p, 'business').key, p).toBe('meeting');
+    expect(moduleOfRoute('vault', 'files').key).toBe('meeting');
+    expect(moduleOfRoute('credentials', 'server').key).toBe('server');
+    expect(moduleOfRoute('files', 'business').key).toBe('business');
   });
 
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte']);
-    expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Kontakte']);
+    expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Kontakte']);
     expect(labels('shop')).toEqual(['Dashboard', 'Artikel', 'Server', 'Instanzen', 'Meetings', 'Kontakte']);
   });
 });
