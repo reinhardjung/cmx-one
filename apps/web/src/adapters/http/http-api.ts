@@ -188,6 +188,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       report: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report`, {}),
       reportSettings: (id) => call('GET', `/contacts/${encodeURIComponent(id)}/report-settings`),
       setReportSettings: (id, input) => call('PUT', `/contacts/${encodeURIComponent(id)}/report-settings`, input),
+      sendReport: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report/send`, {}),
     },
     articles: resource('articles'),
     receipts: resource('receipts'),

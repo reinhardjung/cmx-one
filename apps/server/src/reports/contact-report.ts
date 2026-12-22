@@ -10,7 +10,7 @@
  */
 import { ApiError, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { KeyRing } from '../auth/keys';
 import { audit } from '../audit';
@@ -453,26 +453,48 @@ export async function createContactReport(db: Db, config: ServerConfig, contactI
   if (!send) return fileId;
   const to = await contactEmail(db, contactId);
   if (!to) return fileId;
-  let error: string | null = null;
-  const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
-  if (!smtp) error = 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
-  else {
-    const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : ''].filter(Boolean);
-    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}` : parts[0];
-    try {
-      await (alarmHooks.transport ?? sendMail)(smtp.cfg, {
-        from: smtp.from,
-        to,
-        subject: `Kundenbericht ${d.customer} – ${periodLabel(period)}`,
-        text: `Guten Tag\n\nIm Anhang finden Sie Ihren Bericht für ${periodLabel(period)}: ${list}.\n\nFreundliche Grüsse\n${smtp.from.name}`,
-        attachments: [{ name, mime: 'application/pdf', content }],
-      });
-    } catch (e) {
-      error = ((e as Error).message || 'Versand fehlgeschlagen').slice(0, 300);
-    }
-  }
+  const error = await mailReport(db, config, d, period, name, content, to);
   await db.query('UPDATE contact_report SET sent_to = $3, sent_at = CASE WHEN $4::text IS NULL THEN now() END, error = $4 WHERE contact_id = $1 AND period_start = $2', [contactId, period.start, to, error]);
   return fileId;
+}
+
+/** Bericht per E-Mail (SMTP-Konto der Alarme); gibt den Fehler zurück, null = gesendet */
+async function mailReport(db: Db, config: ServerConfig, d: ContactReportData, period: Period, name: string, content: Buffer, to: string): Promise<string | null> {
+  const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
+  if (!smtp) return 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
+  const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : ''].filter(Boolean);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}` : (parts[0] ?? 'Übersicht');
+  try {
+    await (alarmHooks.transport ?? sendMail)(smtp.cfg, {
+      from: smtp.from,
+      to,
+      subject: `Kundenbericht ${d.customer} – ${periodLabel(period)}`,
+      text: `Guten Tag\n\nIm Anhang finden Sie Ihren Bericht für ${periodLabel(period)}: ${list}.\n\nFreundliche Grüsse\n${smtp.from.name}`,
+      attachments: [{ name, mime: 'application/pdf', content }],
+    });
+    return null;
+  } catch (e) {
+    return ((e as Error).message || 'Versand fehlgeschlagen').slice(0, 300);
+  }
+}
+
+/**
+ * Test „Jetzt senden“ (Reiny 22.12.2026): Bericht vom letzten 25. bis heute mit den gewählten Abschnitten sofort an die
+ * Standard-E-Mail des Kontakts senden. Legt die Datei ab, vermerkt aber keinen Monatsbericht – der Lauf am 25. bleibt fällig.
+ */
+export async function sendContactReportNow(db: Db, config: ServerConfig, contactId: string, now = new Date()): Promise<{ fileId: string; name: string; sentTo: string }> {
+  const to = await contactEmail(db, contactId);
+  if (!to) throw new ApiError('validation', 'Der Kontakt hat keine E-Mail-Adresse. Bitte zuerst eine eintragen.');
+  const period = currentPeriod(now);
+  const { sections } = await contactReportSettings(db, contactId);
+  const d = await contactReportData(db, config, contactId, period, sections);
+  const fileId = (await createContactReport(db, config, contactId, period, now, false))!;
+  const name = (await db.query('SELECT name FROM file WHERE id = $1', [fileId])).rows[0].name as string;
+  const key = (await db.query('SELECT storage_key FROM file WHERE id = $1', [fileId])).rows[0].storage_key as string;
+  const content = await readFile(objectPath(config.storageDir, key));
+  const error = await mailReport(db, config, d, period, name, content, to);
+  if (error) throw new ApiError('unavailable', `Bericht nicht gesendet: ${error}`);
+  return { fileId, name, sentTo: to };
 }
 
 /** Lauf (alle 5 Minuten): ab dem 25. je höchstens 10 aktivierte Kontakte ohne Bericht für den fälligen Zeitraum */

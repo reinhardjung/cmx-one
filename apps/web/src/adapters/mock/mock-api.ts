@@ -2048,6 +2048,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
         return { ...s, sections: [...s.sections], email };
       },
+      async sendReport() {
+        await gate('contacts.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
+      },
       async setReportSettings(id, input) {
         await gate('contacts.write', 'write');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
