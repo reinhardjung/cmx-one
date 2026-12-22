@@ -117,6 +117,7 @@ const vault: NavItem = { key: 'vault', label: 'Tresor', icon: Lock, path: 'vault
 const credentials: NavItem = { key: 'credentials', label: 'Zugangsdaten', icon: LockKeyhole, path: 'credentials', perm: 'credentials' };
 const calendar: NavItem = { key: 'calendar', label: 'Kalender', icon: Calendar, path: 'calendar', perm: 'tasks' };
 
+/** Reihenfolge der Punkte je Bereich: DESIGN-DECISIONS.md Nr. 101 */
 export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
@@ -130,11 +131,11 @@ export const MODULES: ModuleDef[] = [
     group: 1,
     items: [
       dash,
-      contacts,
-      calendar,
       projects,
       { key: 'tasks', label: 'Aufgaben', icon: ListChecks, path: 'tasks', perm: 'tasks' },
+      calendar,
       { key: 'time', label: 'Zeiterfassung', icon: Timer, path: 'time', perm: 'tasks' },
+      contacts,
     ],
   },
   // Bereich „Inventar“ (17.12.2026, vorher Reiter unter Business): Geräte, Sets, wer hat was, Übergaben, Scanner
@@ -177,7 +178,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts, calendar, projects, files, vault, credentials],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, calendar, projects, files, vault, credentials, contacts],
   },
   {
     key: 'server',
@@ -187,18 +188,18 @@ export const MODULES: ModuleDef[] = [
     group: 2,
     items: [
       dash,
-      contacts,
       servers,
       instances,
       credentials,
-      { key: 'snippets', label: 'Snippets', icon: Code, path: 'snippets', perm: 'snippets' },
       { key: 'keys', label: 'SSH-Keys', icon: ServerCog, path: 'keys', perm: 'sshkeys' },
+      { key: 'snippets', label: 'Snippets', icon: Code, path: 'snippets', perm: 'snippets' },
+      contacts,
     ],
   },
   // Bereich „Backup“ aufgelöst (16.12.2026): eine Seite „Backup“ (Kennzahlen und Sicherungen) unter System
   // Bereich „Video“ aufgelöst (16.12.2026): eine Seite „Video“ (Kennzahlen, Live, Aufnahmen) unter System
   { key: 'display', label: 'Display', heading: 'Display', icon: Monitor, group: 2, items: [{ key: 'displays', label: 'Displays', icon: Monitor, path: 'displays' }] },
-  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, contacts, articles, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, servers, instances] },
+  { key: 'shop', label: 'Shop', heading: 'Shop', icon: ShoppingCart, group: 2, items: [dash, articles, servers, instances, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, contacts] },
   // Bereich Monitor (13.12.2026, bis 15.12.2026 „Monitoring“): Leitstand aller eingebundenen Dienste mit CMX-eigener Detailansicht
   {
     key: 'monitoring',
