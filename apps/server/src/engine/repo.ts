@@ -421,6 +421,8 @@ export interface SaveOpts {
   requireVersion?: boolean;
   /** Nur Seed/Import: feste ID beim Anlegen (stabile IDs, R17) */
   createId?: string;
+  /** Nur Import: Spalten, die beim Anlegen sonst der Server vergibt (Nummer, Archiv) */
+  createValues?: Record<string, unknown>;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -462,7 +464,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
       [id, actor.user.id, ...keys.map((k) => values[k])],
     );
   } else {
-    const all: Row = { ...values, id, created_by: actor.user.id, updated_by: actor.user.id };
+    const all: Row = { ...values, ...opts.createValues, id, created_by: actor.user.id, updated_by: actor.user.id };
     const keys = Object.keys(all);
     await tx.query(`INSERT INTO ${q(def.table)} (${keys.map(q).join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`, keys.map((k) => all[k]));
   }

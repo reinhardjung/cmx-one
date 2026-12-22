@@ -53,7 +53,9 @@ async function main(): Promise<void> {
   }
   if (config.devLogin) console.warn('[warn] CMX_DEV_LOGIN aktiv – Entwicklungsanmeldung ohne Identitätsanbieter. Niemals produktiv verwenden.');
   const app = createApp({ db, config });
-  const server = createServer({ requestTimeout: 120_000, headersTimeout: 30_000 }, (req, res) => void app(req, res));
+  // Frist für den ganzen Empfang einer Anfrage: Grosse Uploads (Datensicherung bis 3.5 GB) brauchen bei üblichen
+  // Leitungen länger als zwei Minuten und wurden sonst mittendrin getrennt. Kopfzeilen weiterhin höchstens 30 Sekunden.
+  const server = createServer({ requestTimeout: 3_600_000, headersTimeout: 30_000 }, (req, res) => void app(req, res));
   server.listen(config.port, config.host, () => console.log(`[http] CMX One API ${__CMX_VERSION__} auf http://${config.host}:${config.port} (${config.env})`));
   // Versandaufträge (E-Mail) im selben Prozess, ohne zusätzlichen Dienst
   const ring = new KeyRing(config.instanceKey);
