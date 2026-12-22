@@ -133,6 +133,8 @@ export interface TimeEntry extends RecordMeta {
   targetTitle?: string;
   effectiveProjectId?: Id | null;
   contactId?: Id | null;
+  /** Nur lesend: gehört zu einem Projekt zum Festpreis – nur zur Kontrolle, wird nicht verrechnet */
+  covered?: boolean;
 }
 export type TimeEntryInput = Pick<TimeEntry, 'userId' | 'date' | 'minutes' | 'description' | 'billable' | 'rate' | 'taskId' | 'ticketId' | 'projectId'>;
 
@@ -176,13 +178,14 @@ export const durationInput = (m: number) => `${Math.floor(m / 60)}:${String(m % 
 export const formatWorkMinutes = (m: number) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 
 /** Gründe, warum Einträge nicht übernommen werden können (leer = alles in Ordnung). */
-export function timeBillingIssues(entries: Pick<TimeEntry, 'id' | 'billable' | 'receiptId' | 'runningSince' | 'rate' | 'deletedAt' | 'contactId'>[], receiptContactId: Id | null): string[] {
+export function timeBillingIssues(entries: Pick<TimeEntry, 'id' | 'billable' | 'receiptId' | 'runningSince' | 'rate' | 'deletedAt' | 'contactId' | 'covered'>[], receiptContactId: Id | null): string[] {
   const out: string[] = [];
   if (!entries.length) out.push('Keine Zeiteinträge gewählt.');
   if (entries.some((x) => x.deletedAt)) out.push('Ein Zeiteintrag liegt im Papierkorb.');
   if (entries.some((x) => !x.billable)) out.push('Nicht verrechenbare Zeit kann nicht übernommen werden.');
   if (entries.some((x) => x.receiptId)) out.push('Ein Zeiteintrag ist bereits verrechnet.');
   if (entries.some((x) => x.runningSince)) out.push('Ein Timer läuft noch – zuerst stoppen.');
+  if (entries.some((x) => x.covered)) out.push('Zeit in einem Projekt zum Festpreis dient nur zur Kontrolle und wird nicht verrechnet.');
   if (entries.some((x) => x.rate === null)) out.push('Bei mindestens einem Zeiteintrag fehlt der Satz.');
   const contacts = new Set(entries.map((x) => x.contactId ?? null));
   if (contacts.size > 1) out.push('Die Zeiteinträge gehören zu verschiedenen Kontakten.');
@@ -190,23 +193,23 @@ export function timeBillingIssues(entries: Pick<TimeEntry, 'id' | 'billable' | '
   return out;
 }
 
-const dmy = (d: IsoDate) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+export const formatDmy = (d: IsoDate) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 
-/** Belegpositionen aus Zeiteinträgen: Menge in Stunden (2 Dezimalen), Preis = Satz, Notiz mit Datum, Person und Dauer. */
+/** Belegposition eines Zeiteintrags: Menge in Stunden (2 Dezimalen), Preis = Satz, Notiz mit Datum, Person und Dauer. */
+export const timePosition = (x: TimeEntry, o: { userName: (id: Id | null) => string; vatPercent: number }): Omit<ReceiptPosition, 'id'> => ({
+  kind: 'article',
+  title: (lightPreview(x.description).trim() || x.targetTitle || 'Arbeitszeit').slice(0, 300),
+  articleId: null,
+  variantId: null,
+  serverId: null,
+  quantity: Math.round((x.minutes / 60) * 100) / 100,
+  unitPrice: x.rate,
+  discountPercent: null,
+  vatPercent: o.vatPercent,
+  note: [formatDmy(x.date), o.userName(x.userId), formatWorkMinutes(x.minutes), x.description.trim() && x.targetTitle ? x.targetTitle : ''].filter(Boolean).join(' · '),
+  timeEntryId: x.id,
+});
+
 export function timePositions(entries: TimeEntry[], o: { newId: () => Id; userName: (id: Id | null) => string; vatPercent: number }): ReceiptPosition[] {
-  return [...entries]
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
-    .map((x) => ({
-      id: o.newId(),
-      kind: 'article' as const,
-      title: (lightPreview(x.description).trim() || x.targetTitle || 'Arbeitszeit').slice(0, 300),
-      articleId: null,
-      variantId: null,
-      serverId: null,
-      quantity: Math.round((x.minutes / 60) * 100) / 100,
-      unitPrice: x.rate,
-      discountPercent: null,
-      vatPercent: o.vatPercent,
-      note: [dmy(x.date), o.userName(x.userId), formatWorkMinutes(x.minutes), x.description.trim() && x.targetTitle ? x.targetTitle : ''].filter(Boolean).join(' · '),
-    }));
+  return [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)).map((x) => ({ id: o.newId(), ...timePosition(x, o) }));
 }

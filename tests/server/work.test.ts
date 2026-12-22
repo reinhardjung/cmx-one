@@ -100,6 +100,51 @@ describe('G26 Zeiterfassung', () => {
   });
 });
 
+describe('Leistungen abrechnen (22.12.2026)', () => {
+  it('gleichzeitige Rechnungen: genau eine verrechnet, die andere wird abgewiesen', async () => {
+    const { api, s } = await setup();
+    const p = await api.projects.save({ data: { name: 'Fest', description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: ORG_ATELIER, groupId: null, responsibleUserId: null, fileIds: [], billingMode: 'fixed', fixedPrice: 100 } as never });
+    for (let i = 0; i < 4; i++) {
+      const a = await api.timeEntries.save({ data: entry({ taskId: TASK_1 }, 30) });
+      const b = await api.timeEntries.save({ data: entry({ taskId: TASK_1 }, 45) });
+      const run = (ids: string[]) => api.services.invoice({ taskId: TASK_1 }, ids.map((id) => ({ key: `time:${id}` })));
+      const res = await Promise.allSettled([run([a.id, b.id]), run([b.id, a.id]), run([a.id]), run([b.id])]);
+      for (const x of res) if (x.status === 'rejected') expect(x.reason).toMatchObject({ code: 'validation' });
+      for (const id of [a.id, b.id]) {
+        const n = (await s.db.query('SELECT count(*)::int AS n FROM receipt_position WHERE time_entry_id = $1', [id])).rows[0].n;
+        expect(n).toBe(1);
+      }
+    }
+    const res = await Promise.allSettled([60, 60, 60].map((amount) => api.services.invoice({ projectId: p.id }, [{ key: `fixed:${p.id}`, amount }])));
+    expect(res.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect((await api.projects.get(p.id)).fixedBilled).toBe(60);
+  });
+
+  it('gleichzeitiges Speichern zweier Entwürfe mit derselben Position (ohne Verklemmung)', async () => {
+    const { api } = await setup();
+    const x = await api.timeEntries.save({ data: entry({ taskId: TASK_1 }, 30) });
+    const position = (await api.services.open({ taskId: TASK_1 })).services.find((y) => y.id === x.id)!.position;
+    const d1 = await api.services.invoice({ taskId: TASK_1 }, [{ key: `time:${x.id}` }]);
+    const empty = await api.receipts.save({ id: d1.id, expectedVersion: d1.version, data: { ...d1, positions: [] } });
+    const d2 = await api.receipts.duplicate(d1.id);
+    const save = (r: typeof d1, n: number) => api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, positions: [{ ...position, id: sid(99, n) }] } });
+    const res = await Promise.allSettled([save(empty, 1), save(d2, 2)]);
+    expect(res.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect((res.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ code: 'validation', message: expect.stringContaining('bereits verrechnet') });
+  });
+
+  it('Belegliste als ZIP einspielen: Verbindung bleibt, fremde Verweise entfallen', async () => {
+    const { api, c } = await setup();
+    const x = await api.timeEntries.save({ data: entry({ taskId: TASK_1 }, 30) });
+    const r = await api.services.invoice({ taskId: TASK_1 }, [{ key: `time:${x.id}` }]);
+    const stranger = { ...r, id: sid(98, 1), number: '', positions: [{ ...r.positions[0]!, id: sid(98, 2), timeEntryId: sid(98, 3) }] };
+    const res = await c.req('POST', '/api/v1/portability/receipts/import', { mode: 'overwrite', records: [r, stranger] });
+    expect(await res.json()).toMatchObject({ created: 1, updated: 1, errors: [] });
+    expect((await api.timeEntries.get(x.id)).receiptId).toBe(r.id);
+    expect((await api.receipts.get(stranger.id)).positions[0]!.timeEntryId).toBeNull();
+  });
+});
+
 describe('G25 Termine', () => {
   const base = { title: 'Abnahme', description: '', location: 'Zürich', allDay: false, startDate: '2026-12-03', startTime: '10:00', endDate: '2026-12-03', endTime: '11:00', userIds: [] as string[], contactIds: [] as string[], contactId: null, projectId: null, meetingId: null, reminderMinutes: 15 as number | null };
 

@@ -365,6 +365,10 @@ export interface ReceiptPosition {
   /** Entscheidung O7 (27.11.2026): MWST-Satz je Position; bei section/text ohne Bedeutung (null). */
   vatPercent: number | null;
   note: string;
+  /** Verrechnete Leistung (22.12.2026): Zeiteintrag, Artikel oder Festpreis eines Projekts – höchstens eine */
+  timeEntryId?: Id | null;
+  workItemId?: Id | null;
+  fixedProjectId?: Id | null;
 }
 
 export interface PartialPayment {
@@ -827,6 +831,11 @@ export interface Project extends RecordMeta {
   estimateMinutes: number;
   participantIds: Id[];
   responsibleGroups: string[];
+  /** Abrechnung (22.12.2026): nach Aufwand oder zum vereinbarten Festpreis (Stunden dann nur zur Kontrolle) */
+  billingMode?: 'effort' | 'fixed';
+  fixedPrice?: number | null;
+  /** Nur lesend: bereits verrechneter Teil des Festpreises */
+  fixedBilled?: number;
 }
 export type ProjectInput = OptionalKeys<Omit<Project, keyof RecordMeta>, 'priority' | 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>;
 

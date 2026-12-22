@@ -1008,6 +1008,140 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.timeEntries.save({ id: x.id, expectedVersion: billed.version, data: te({ taskId: task }, 30) }))).toBe('validation');
     });
 
+    /* ---- Leistungen abrechnen (22.12.2026) */
+    const item = (target: Record<string, string>, extra: Record<string, unknown> = {}) => ({ date: '2026-11-25', articleId: null, variantId: null, title: 'Netzteil', quantity: 2, unitId: null, unitPrice: 45.5, note: '', taskId: null, ticketId: null, projectId: null, ...target, ...extra }) as never;
+    const edit = async (id: string, patch: Record<string, unknown>) => {
+      const r = await api.receipts.get(id);
+      return api.receipts.save({ id, expectedVersion: r.version, data: { ...r, ...patch } });
+    };
+    const project = (extra: Record<string, unknown> = {}) => api.projects.save({ data: { name: 'Festes Projekt', description: '', status: 'planned', progress: 0, startDate: null, dueDate: null, contactId: ORG.atelier, groupId: null, responsibleUserId: null, fileIds: [], ...extra } as never });
+
+    it('Artikel an der Aufgabe: Prüfung, Bezug, Bearbeiten nur solange offen', async () => {
+      const x = await api.workItems.save({ data: item({ taskId: sid(13, 1) }) });
+      expect([x.targetTitle, x.effectiveProjectId, x.contactId, x.receiptId]).toEqual(['Inhalte migrieren', sid(6, 4), ORG.atelier, null]);
+      expect(await code(api.workItems.save({ data: item({ taskId: sid(13, 1), projectId: sid(6, 4) }) }))).toBe('validation');
+      expect(await code(api.workItems.save({ data: item({ taskId: sid(13, 1) }, { quantity: 0 }) }))).toBe('validation');
+      await api.services.invoice({ taskId: sid(13, 1) }, [{ key: `item:${x.id}` }]);
+      const billed = await api.workItems.get(x.id);
+      expect(billed.receiptId).toBeTruthy();
+      expect(await code(api.workItems.save({ id: x.id, expectedVersion: billed.version, data: item({ taskId: sid(13, 1) }, { quantity: 3 }) }))).toBe('validation');
+    });
+
+    it('Projekt abrechnen: eigene Zeit und die der Aufgaben, ohne Satz gesperrt, Rechnung mit Empfänger', async () => {
+      const x = await api.workItems.save({ data: item({ taskId: sid(13, 1) }) });
+      const o = await api.services.open({ projectId: sid(6, 4) });
+      expect(o.contactId).toBe(ORG.atelier);
+      const time = o.services.filter((s) => s.kind === 'time');
+      expect(o.services.map((s) => s.target.kind)).toEqual([...o.services.map((s) => s.target.kind)].sort((a, b) => ['project', 'task', 'ticket'].indexOf(a) - ['project', 'task', 'ticket'].indexOf(b)));
+      const noRate = time.find((s) => s.amount === null)!;
+      expect(noRate.target.kind).toBe('project');
+      expect(await code(api.services.invoice({ projectId: sid(6, 4) }, [{ key: noRate.key }]))).toBe('validation');
+      expect(await code(api.services.invoice({ projectId: sid(6, 4) }, []))).toBe('validation');
+      const picks = o.services.filter((s) => s.amount !== null).map((s) => ({ key: s.key }));
+      const r = await api.services.invoice({ projectId: sid(6, 4) }, picks);
+      expect([r.type, r.status, r.contactId, r.projectId, r.positions.length]).toEqual(['invoice', 'draft', ORG.atelier, sid(6, 4), picks.length]);
+      expect(r.postalAddress).not.toBe('');
+      expect(r.positions.find((p) => p.workItemId === x.id)).toMatchObject({ title: 'Netzteil', quantity: 2, unitPrice: 45.5 });
+      const after = await api.services.open({ projectId: sid(6, 4) });
+      expect(after.services.map((s) => s.key)).toEqual([noRate.key]);
+      expect(await code(api.services.invoice({ projectId: sid(6, 4) }, picks))).toBe('validation');
+    });
+
+    it('wieder offen, wenn Position, Beleg oder Rechnung wegfällt; Wiederherstellen prüft auf doppelte Verrechnung', async () => {
+      const x = await api.timeEntries.save({ data: te({ taskId: sid(13, 1) }, 60) });
+      const y = await api.workItems.save({ data: item({ taskId: sid(13, 1) }) });
+      const keys = [{ key: `time:${x.id}` }, { key: `item:${y.id}` }];
+      const claims = async () => [(await api.timeEntries.get(x.id)).receiptId, (await api.workItems.get(y.id)).receiptId];
+      const r = await api.services.invoice({ taskId: sid(13, 1) }, keys);
+      expect(await claims()).toEqual([r.id, r.id]);
+      await edit(r.id, { positions: r.positions.filter((p) => !p.timeEntryId) });
+      expect(await claims()).toEqual([null, r.id]);
+      await edit(r.id, { positions: r.positions });
+      expect(await claims()).toEqual([r.id, r.id]);
+      await edit(r.id, { status: 'cancelled' });
+      expect(await claims()).toEqual([null, null]);
+      await edit(r.id, { status: 'draft' });
+      expect(await claims()).toEqual([r.id, r.id]);
+      await api.receipts.remove(r.id);
+      expect(await claims()).toEqual([null, null]);
+      await api.receipts.restore(r.id);
+      expect(await claims()).toEqual([r.id, r.id]);
+      await api.receipts.remove(r.id);
+      const r2 = await api.services.invoice({ taskId: sid(13, 1) }, keys);
+      expect(await code(api.receipts.restore(r.id))).toBe('validation');
+      expect((await api.receipts.list({ page: 1, pageSize: 200 })).items.some((z) => z.id === r.id)).toBe(false);
+      expect(await claims()).toEqual([r2.id, r2.id]);
+    });
+
+    it('zweiter Entwurf, doppelte Position, Offerte und Kopie verrechnen nicht nochmals', async () => {
+      const x = await api.timeEntries.save({ data: te({ taskId: sid(13, 1) }, 60) });
+      const o = await api.services.open({ contactId: ORG.atelier });
+      const position = { ...o.services.find((s) => s.key === `time:${x.id}`)!.position, id: '00000000-00bb-4000-8000-000000000001' };
+      const base = await api.receipts.get((await api.receipts.list({ page: 1, pageSize: 1, filters: { type: 'invoice' } })).items[0]!.id);
+      const { id: _i, version: _v, ...rest } = base;
+      const draft = (extra: Record<string, unknown>) => api.receipts.save({ data: { ...rest, area: 'sales', type: 'invoice', status: 'draft', number: '', contactId: ORG.atelier, billingAddressId: null, projectId: null, partialPayments: [], fileIds: [], notes: [], positions: [position], ...extra } as never });
+      const offer = await draft({ type: 'quote' });
+      expect(offer.positions[0]!.timeEntryId).toBe(x.id);
+      expect((await api.timeEntries.get(x.id)).receiptId).toBeNull();
+      expect(await code(draft({ positions: [position, { ...position, id: '00000000-00bb-4000-8000-000000000002' }] }))).toBe('validation');
+      expect(await code(draft({ contactId: ORG.bergwerk }))).toBe('validation');
+      const r = await draft({});
+      expect((await api.timeEntries.get(x.id)).receiptId).toBe(r.id);
+      const e = await draft({}).catch((err: ApiError) => err);
+      expect((e as ApiError).fieldErrors).toEqual([{ field: 'positions.0.service', message: `Arbeitszeit ist bereits verrechnet (${r.number}).` }]);
+      // bereits auf diesem Beleg: beim Bearbeiten weiterhin wählbar, für andere nicht
+      expect((await api.services.open({ contactId: ORG.atelier, receiptId: r.id })).services.some((s) => s.id === x.id)).toBe(true);
+      expect((await api.services.open({ contactId: ORG.atelier })).services.some((s) => s.id === x.id)).toBe(false);
+      const copy = await api.receipts.duplicate(r.id);
+      expect(copy.positions[0]!.timeEntryId ?? null).toBeNull();
+      expect((await api.timeEntries.get(x.id)).receiptId).toBe(r.id);
+      await api.receipts.remove(r.id);
+      expect((await api.timeEntries.get(x.id)).receiptId).toBeNull();
+    });
+
+    it('Festpreis: Teilrechnungen bis zum vereinbarten Betrag, Zeit nur zur Kontrolle', async () => {
+      const p = await project({ billingMode: 'fixed', fixedPrice: 1000 });
+      const t = await api.timeEntries.save({ data: te({ projectId: p.id }, 120) });
+      expect(t.covered).toBe(true);
+      const o = await api.services.open({ projectId: p.id });
+      expect([o.services.map((s) => [s.key, s.amount]), o.coveredMinutes]).toEqual([[[`fixed:${p.id}`, 1000]], 120]);
+      expect(await code(api.timeEntries.bill([t.id], null))).toBe('validation');
+      const pick = (amount: number | null) => api.services.invoice({ projectId: p.id }, [{ key: `fixed:${p.id}`, amount }]);
+      expect(await code(pick(1000.01))).toBe('validation');
+      expect(await code(pick(0))).toBe('validation');
+      const r1 = await pick(400);
+      expect(r1.positions[0]).toMatchObject({ title: 'Festes Projekt', quantity: 1, unitPrice: 400, fixedProjectId: p.id });
+      expect((await api.projects.get(p.id)).fixedBilled).toBe(400);
+      expect((await api.services.open({ projectId: p.id })).services[0]!.amount).toBe(600);
+      expect(await code(edit(r1.id, { positions: [{ ...r1.positions[0]!, unitPrice: 1100 }] }))).toBe('validation');
+      const r2 = await pick(null);
+      expect(r2.positions[0]!.unitPrice).toBe(600);
+      expect((await api.services.open({ projectId: p.id })).services).toEqual([]);
+      expect(await code(edit(r1.id, { positions: [{ ...r1.positions[0]!, unitPrice: 401 }] }))).toBe('validation');
+      await edit(r1.id, { subject: 'Akonto' });
+      await api.receipts.remove(r1.id);
+      expect((await api.projects.get(p.id)).fixedBilled).toBe(600);
+      const r3 = await pick(null);
+      expect(r3.positions[0]!.unitPrice).toBe(400);
+      expect(await code(api.receipts.restore(r1.id))).toBe('validation');
+    });
+
+    it('ohne Kontakt keine Rechnung; ohne Kontakt erfasste Leistungen nur auf Wunsch beim Kunden', async () => {
+      const p = await project({ contactId: null });
+      const x = await api.workItems.save({ data: item({ projectId: p.id }) });
+      expect((await api.services.open({ projectId: p.id })).contactId).toBeNull();
+      expect(await code(api.services.invoice({ projectId: p.id }, [{ key: `item:${x.id}` }]))).toBe('validation');
+      expect((await api.workItems.get(x.id)).receiptId).toBeNull();
+      expect((await api.services.open({ contactId: ORG.atelier })).services.some((s) => s.id === x.id)).toBe(false);
+      expect((await api.services.open({ contactId: ORG.atelier, withoutContact: true })).services.some((s) => s.id === x.id)).toBe(true);
+    });
+
+    it('ohne Recht auf Belege kein Abrechnen', async () => {
+      await h().setRole('readonly');
+      expect(await code(api.services.open({ taskId: sid(13, 1) }))).toBe('forbidden');
+      expect(await code(api.services.invoice({ taskId: sid(13, 1) }, [{ key: 'time:x' }]))).toBe('forbidden');
+    });
+
     it('Timer: Start, laufender Eintrag, Stopp', async () => {
       const a = await api.timeEntries.start({ projectId: sid(6, 3) }, 'Workshop');
       expect(a.runningSince).toBeTruthy();

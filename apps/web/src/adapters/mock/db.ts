@@ -51,6 +51,7 @@ export type Collections = {
   tickets: typeof seed.tickets;
   appointments: typeof seed.appointments;
   timeEntries: typeof seed.timeEntries;
+  workItems: import('@cmx/contracts').WorkItem[];
   servers: typeof seed.servers;
   instances: typeof seed.instances;
   snippets: typeof seed.snippets;
@@ -218,6 +219,7 @@ export function initialState(): DbState {
       tickets: seed.tickets,
       appointments: seed.appointments,
       timeEntries: seed.timeEntries,
+      workItems: [],
       servers: seed.servers,
       instances: seed.instances,
       snippets: seed.snippets,
@@ -313,6 +315,7 @@ export class MockDb {
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
+      st.collections.workItems ??= [];
       for (const t of st.collections.tasks ?? []) delete (t as { timeEntries?: unknown }).timeEntries;
     }
     this.state = st ?? initialState();

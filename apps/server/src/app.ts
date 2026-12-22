@@ -50,6 +50,7 @@ import { registerContactReportRoutes } from './routes/contact-report';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
+import { registerServiceRoutes } from './routes/services';
 import { registerWorkRoutes } from './routes/work';
 import { registerAgreementRoutes } from './routes/agreements';
 import { registerKnowledgeRoutes } from './routes/knowledge';
@@ -99,6 +100,7 @@ export function createApp(deps: AppDeps) {
   registerAssistantRoutes(router, { ...deps, log });
   registerVaultRoutes(router, deps);
   registerWorkRoutes(router, deps);
+  registerServiceRoutes(router, deps);
   registerAgreementRoutes(router, deps);
   registerKnowledgeRoutes(router, deps);
   registerSystemRoutes(router, deps);
