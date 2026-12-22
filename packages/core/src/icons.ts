@@ -90,6 +90,8 @@ export {
   Landmark,
   LayoutDashboard,
   LayoutGrid,
+  LayoutTemplate,
+  Repeat,
   LifeBuoy,
   Link,
   Bold,

@@ -1,5 +1,5 @@
 /**
- * Verlauf der Überwachung (Regel 111): Server, Instanzen, Dienste, Updates und Sicherheitsmeldungen liefern sonst nur den
+ * Verlauf der Überwachung (Regel 113): Server, Instanzen, Dienste, Updates und Sicherheitsmeldungen liefern sonst nur den
  * aktuellen Stand. Alle 10 Minuten hält CMX ihn in display_history fest, damit Kacheln Verläufe und Vergleiche zeigen.
  */
 import { TILE_SOURCES } from '@cmx/contracts';

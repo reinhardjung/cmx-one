@@ -184,6 +184,8 @@ export const LIST_TILES: Record<string, [string, string][]> = {
   video: [],
   newsletter: [],
   displays: [],
+  'display-templates': [],
+  'display-tiles': [],
   backup: [],
   websites: [],
 };

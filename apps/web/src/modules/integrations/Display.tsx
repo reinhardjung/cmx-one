@@ -1,11 +1,14 @@
 /**
  * Display (Reiny 20.12.2026, ersetzt ScreenTinker): Bildschirme direkt in CMX. Ein Raspberry Pi oder TV-Browser öffnet
- * die Anzeige-Seite und zeigt einen Code; „+“ meldet ihn mit Code, Name und Bildschirm an. Liste mit Status, Editor mit
+ * die Anzeige-Seite und zeigt einen Code; „+“ meldet ihn mit Code, Name und Vorlage an: eine eigene (Regel 113, auch
+ * mehrere im Wechsel) oder eine fertige. Liste mit Status, Editor mit
  * den Optionen des Bildschirms (Empfang: Begrüssung und WLAN, Tickets: Gruppen). „Neu laden“ lädt die Anzeige neu,
  * Abmelden sperrt das Gerät (es zeigt danach wieder einen Code). Offline-Geräte meldet der Server (Dashboard + System-Ticket).
  */
-import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_SCREENS, displayScreenTitle, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type RecordMeta } from '@cmx/contracts';
+import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, OWN_TEMPLATES_SCREEN, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
 import {
+  ArrowDown,
+  ArrowUp,
   Checkbox,
   EditorHeader,
   ErrorState,
@@ -15,13 +18,16 @@ import {
   LoadingState,
   Monitor,
   notify,
+  NumberField,
   RefreshCw,
+  Repeat,
   SectionCard,
   SelectField,
   StatusChip,
   TextArea,
   TextField,
   Ticket,
+  Trash2,
   useFormat,
   Users,
   Wifi,
@@ -31,6 +37,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
+import { TemplatePreview } from '../displays/TemplatePreview';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
@@ -41,7 +48,9 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 type Row = DisplayDevice & RecordMeta;
 const toRow = (d: DisplayDevice): Row => ({ ...d, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
-const SCREEN_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key, label: s.title }));
+const READY_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key as string, label: s.title, group: 'Fertige Vorlagen' }));
+/** Bezeichnung dessen, was der Bildschirm zeigt: Namen der eigenen Vorlagen oder die fertige */
+const showsText = (d: Pick<DisplayDevice, 'screen' | 'templates'>) => (d.screen === OWN_TEMPLATES_SCREEN ? d.templates.map((t) => t.name).join(', ') : displayScreenTitle(d.screen));
 /** Adresse, die der Pi im Vollbild öffnet */
 export const displayPageUrl = () => `${window.location.origin}/display`;
 
@@ -70,11 +79,11 @@ function DisplaysList() {
   rows.current = (value ?? []).map(toRow);
   const signature = rows.current.map((r) => `${r.id}:${r.version}:${r.online}`).join('|');
   const service = useMemo(() => {
-    const text = (r: Row, k: string) => (k === 'screen' ? displayScreenTitle(r.screen) : k === 'state' ? (!r.lastSeenAt ? 'Noch nie gemeldet' : r.online ? 'Online' : 'Offline') : k === 'lastSeenAt' ? (r.lastSeenAt ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
+    const text = (r: Row, k: string) => (k === 'screen' ? showsText(r) : k === 'state' ? (!r.lastSeenAt ? 'Noch nie gemeldet' : r.online ? 'Online' : 'Offline') : k === 'lastSeenAt' ? (r.lastSeenAt ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
     return localListService<Row>({
       rows: () => rows.current,
       text,
-      search: (r) => `${r.name} ${displayScreenTitle(r.screen)}`,
+      search: (r) => `${r.name} ${showsText(r)}`,
       remove: async (rid) => {
         await api.displays.remove(rid);
         reload();
@@ -85,7 +94,7 @@ function DisplaysList() {
   if (!admin) return <ForbiddenState what="die Bildschirme (nur Administration)" />;
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 240, primary: true, render: (d) => <span className="truncate">{d.name}</span> },
-    { key: 'screen', label: 'Bildschirm', width: 220, render: (d) => displayScreenTitle(d.screen) },
+    { key: 'screen', label: 'Vorlage', width: 220, render: (d) => <span className="truncate">{showsText(d)}</span> },
     { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
     { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
   ];
@@ -113,7 +122,7 @@ function DisplaysList() {
           </span>
           <span className="min-w-0">
             <span className="block font-semibold truncate">{d.name}</span>
-            <span className="block text-sm text-[var(--muted)] truncate">{displayScreenTitle(d.screen)}</span>
+            <span className="block text-sm text-[var(--muted)] truncate">{showsText(d)}</span>
           </span>
         </div>
       )}
@@ -121,8 +130,8 @@ function DisplaysList() {
   );
 }
 
-type Draft = DisplayDeviceInput & { code: string };
-const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', options: DEFAULT_DISPLAY_OPTIONS, contactId: null, responsibleUserId: null, notes: [] };
+type Draft = DisplayDeviceInput & { code: string; templates: NonNullable<DisplayDeviceInput['templates']> };
+const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', templates: [], options: DEFAULT_DISPLAY_OPTIONS, contactId: null, responsibleUserId: null, notes: [] };
 
 function DisplayEditor({ id }: { id: string }) {
   const { api, session } = useApp();
@@ -131,6 +140,7 @@ function DisplayEditor({ id }: { id: string }) {
   const admin = can('settings.manage');
   const isNew = id === 'new';
   const groups = useLookups('ticket.group');
+  const own = useLoad<DisplayTemplate[]>(() => (admin ? api.displayTemplates.list() : Promise.resolve([])), [api, admin]).value ?? [];
   const [rec, setRec] = useState<DisplayDevice | null>(null);
   // Verantwortlich: Vorgabe wie bei Servern die angemeldete Person, lässt sich leeren
   const [d, setD] = useState<Draft>(() => ({ ...EMPTY, responsibleUserId: session.user.id }));
@@ -141,7 +151,7 @@ function DisplayEditor({ id }: { id: string }) {
   const [saving, setSaving] = useState(false);
 
   const apply = (r: DisplayDevice) => {
-    const next: Draft = { code: '', name: r.name, screen: r.screen, options: r.options, contactId: r.contactId ?? null, responsibleUserId: r.responsibleUserId ?? null, notes: r.notes ?? [] };
+    const next: Draft = { code: '', name: r.name, screen: r.screen, templates: r.templates.map(({ templateId, seconds }) => ({ templateId, seconds })), options: r.options, contactId: r.contactId ?? null, responsibleUserId: r.responsibleUserId ?? null, notes: r.notes ?? [] };
     setRec(r);
     setD(next);
     setBase(JSON.stringify(next));
@@ -168,11 +178,11 @@ function DisplayEditor({ id }: { id: string }) {
     setSaving(true);
     setErr(null);
     try {
-      const input = { name: d.name, screen: d.screen, options: d.options, contactId: d.contactId, responsibleUserId: d.responsibleUserId, notes: d.notes };
+      const input = { name: d.name, screen: d.screen, templates: d.templates, options: d.options, contactId: d.contactId, responsibleUserId: d.responsibleUserId, notes: d.notes };
       const r = rec ? await api.displays.save(rec.id, input, rec.version) : await api.displays.claim({ ...input, code: d.code });
       apply(r);
       leaveGuard.markSaved();
-      notify.success(rec ? 'Gespeichert' : 'Bildschirm angemeldet', rec ? undefined : 'Er zeigt den gewählten Bildschirm in wenigen Sekunden.');
+      notify.success(rec ? 'Gespeichert' : 'Bildschirm angemeldet', rec ? undefined : 'Er zeigt die gewählte Vorlage in wenigen Sekunden.');
       if (isNew) navigate(href(`displays/${r.id}`, 'display'), { replace: true });
       return r;
     } catch (e) {
@@ -193,13 +203,28 @@ function DisplayEditor({ id }: { id: string }) {
       notify.error('Nicht ausgeführt', errorMessage(e));
     }
   };
+  const isOwn = d.screen === OWN_TEMPLATES_SCREEN;
+  const ownOptions = own.map((t) => ({ value: t.id, label: t.name }));
+  const options = [...own.map((t) => ({ value: `own:${t.id}`, label: t.name, group: 'Eigene Vorlagen' })), ...READY_OPTIONS];
+  /** Vorlage oben im Editor: eine eigene steht an erster Stelle des Wechsels */
+  const pick = (v: string) =>
+    v.startsWith('own:')
+      ? set({ screen: OWN_TEMPLATES_SCREEN, templates: [{ templateId: v.slice(4), seconds: d.templates[0]?.seconds ?? TEMPLATE_SECONDS.default }, ...(isOwn ? d.templates.slice(1) : [])] })
+      : set({ screen: v as DisplayScreenKey, templates: [] });
+  const setStep = (i: number, p: Partial<Draft['templates'][number]>) => set({ templates: d.templates.map((t, n) => (n === i ? { ...t, ...p } : t)) });
+  const swap = (i: number, k: number) => set({ templates: d.templates.map((t, n) => (n === i ? d.templates[k]! : n === k ? d.templates[i]! : t)) });
+  const addStep = () => {
+    const next = own.find((t) => !d.templates.some((x) => x.templateId === t.id)) ?? own[0];
+    if (next) set({ templates: [...d.templates, { templateId: next.id, seconds: d.templates.at(-1)?.seconds ?? TEMPLATE_SECONDS.default }] });
+  };
+  const shown = isOwn ? d.templates.flatMap((x) => own.find((t) => t.id === x.templateId) ?? []) : [];
   const toggleGroup = (gid: string, on: boolean) => setOpt({ ticketGroups: on ? [...d.options.ticketGroups, gid] : d.options.ticketGroups.filter((x) => x !== gid) });
 
   return (
     <div className="pb-6" data-testid="display-editor">
       <EditorHeader
         title={isNew ? 'Bildschirm anmelden' : rec?.name || 'Bildschirm'}
-        subtitle={rec ? displayScreenTitle(rec.screen) : 'Code vom Bildschirm eingeben, Namen und Bildschirm wählen'}
+        subtitle={rec ? showsText(rec) : 'Code vom Bildschirm eingeben, Namen und Vorlage wählen'}
         onAdd={() => navigate(href('displays/new', 'display'), { force: true })}
         addLabel="Bildschirm: neu anmelden"
         dirty={dirty}
@@ -242,9 +267,40 @@ function DisplayEditor({ id }: { id: string }) {
                 />
               ) : null}
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
-              <SelectField<DisplayScreenKey> label="Bildschirm" required allowEmpty={false} value={d.screen} onChange={(v) => v && set({ screen: v })} options={SCREEN_OPTIONS} error={fieldError(err, 'screen')} data-testid="display-screen-select" />
+              <SelectField searchable label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
             </FormGrid>
+            {shown.length ? (
+              <div className={`mt-4 grid gap-4 items-start ${shown.length > 1 ? 'md:grid-cols-2' : ''}`} data-testid="display-preview">
+                {shown.map((t, i) => (
+                  <div key={`${t.id}-${i}`} className={t.format === 'portrait' ? 'max-w-[420px]' : undefined}>
+                    <TemplatePreview template={t} />
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </SectionCard>
+          {isOwn ? (
+            <SectionCard title="Wechsel" icon={Repeat} onAdd={d.templates.length < DEVICE_TEMPLATES_MAX ? addStep : undefined} addLabel="Weitere Vorlage im Wechsel zeigen">
+              {d.templates.length < 2 ? (
+                <p className="text-sm text-[var(--muted)]">„+“ fügt weitere Vorlagen hinzu, der Bildschirm zeigt sie dann abwechselnd.</p>
+              ) : (
+                <ul className="space-y-3" data-testid="display-rotation">
+                  {d.templates.map((x, i) => (
+                    <li key={i} className="flex items-end gap-2">
+                      <SelectField searchable label={i ? undefined : 'Vorlage'} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
+                      <NumberField label={i ? undefined : 'Sekunden'} aria-label={`Sekunden für Vorlage ${i + 1}`} step={1} value={x.seconds} onChange={(v) => setStep(i, { seconds: Math.round(v ?? 0) })} className="w-28" />
+                      <span className="flex pb-0.5">
+                        <IconButton icon={ArrowUp} label="Früher zeigen" size="sm" isDisabled={!i} onPress={() => swap(i, i - 1)} />
+                        <IconButton icon={ArrowDown} label="Später zeigen" size="sm" isDisabled={i === d.templates.length - 1} onPress={() => swap(i, i + 1)} />
+                        <IconButton icon={Trash2} label="Aus dem Wechsel entfernen" size="sm" onPress={() => set({ templates: d.templates.filter((_, n) => n !== i) })} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {fieldError(err, 'templates') ? <p role="alert" className="mt-2 text-xs text-[var(--danger)]">{fieldError(err, 'templates')}</p> : null}
+            </SectionCard>
+          ) : null}
           {d.screen === 'empfang' ? (
             <SectionCard title="Empfang" icon={Wifi}>
               <FormGrid cols={2}>

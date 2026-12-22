@@ -1,5 +1,5 @@
 /**
- * Eine Kachel (Regel 111): dieselbe Komponente auf Displays, in den Editoren und in Dashboards. Sie zeigt nur, was der
+ * Eine Kachel (Regel 113): dieselbe Komponente auf Displays, in den Editoren und in Dashboards. Sie zeigt nur, was der
  * Server fertig gerechnet hat (`TileView`), kennt also keine Datensätze. Grösse: passt sich dem Platz an; auf einem
  * Bildschirm gibt `scale` eine gemeinsame Schriftgrösse für alle Kacheln vor. Farben: nur --t-* (tiles.css). Reines SVG
  * ohne Animation, damit auch ein Raspberry Pi nichts nachrechnen muss.
@@ -69,7 +69,7 @@ export const TILE_ICONS: Record<string, LucideIcon> = {
   general: Clock,
 };
 /** Klasse mit den Farben eines Designs */
-export const designClass = (d: (typeof TEMPLATE_DESIGNS)[number]['key']) => (d === 'color' ? 't-color' : d === 'light' ? 't-light' : 't-dark');
+export const designClass = (d: (typeof TEMPLATE_DESIGNS)[number]['key']) => (d === 'light' ? 't-light' : 't-dark');
 
 const TZ = 'Europe/Zurich';
 const time = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(d);
@@ -224,8 +224,8 @@ function Spark({ values, w, h, k }: { values: (number | null)[]; w: number; h: n
   const last = pts.reduce((a, p, i) => (p ? i : a), 0);
   return (
     <svg className="chart" width={w} height={h} style={{ flex: 'none' }} aria-hidden>
-      {pts.every(Boolean) ? <path d={`${linePath(pts)}L${pts[last]![0]},${h}L${pts[first]![0]},${h}Z`} fill="var(--fig)" opacity="0.14" /> : null}
-      <path d={linePath(pts)} fill="none" stroke="var(--fig)" strokeWidth={4 * k} strokeLinejoin="round" strokeLinecap="round" />
+      {pts.every(Boolean) ? <path d={`${linePath(pts)}L${pts[last]![0]},${h}L${pts[first]![0]},${h}Z`} fill="var(--tone)" opacity="0.14" /> : null}
+      <path d={linePath(pts)} fill="none" stroke="var(--tone)" strokeWidth={4 * k} strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
@@ -373,7 +373,7 @@ function Gauge({ view, w, h, k }: Space) {
   return (
     <svg className="chart" width={w} height={h} role="img" aria-label={`${view.title}: ${text}`}>
       <path d={arc(1)} fill="none" stroke="var(--t-track)" strokeWidth={sw} strokeLinecap="round" />
-      <path d={arc(f)} fill="none" stroke="var(--fig)" strokeWidth={sw} strokeLinecap="round" />
+      <path d={arc(f)} fill="none" stroke="var(--tone)" strokeWidth={sw} strokeLinecap="round" />
       {(['warn', 'crit'] as const).map((key) => {
         const v = view[key];
         return v != null && v > 0 && v < max ? <path key={key} d={`M${at(v / max, r - sw * 0.75)}L${at(v / max, r + sw * 0.75)}`} stroke={key === 'crit' ? 'var(--t-crit)' : 'var(--t-warn)'} strokeWidth={5 * k} strokeLinecap="round" /> : null;
@@ -457,9 +457,7 @@ function Bars({ view, h, k }: Space) {
             <div className="grow">
               <div className="line">
                 <span className="name">{p.label}</span>
-                <span className="val" style={{ color: tone }}>
-                  {tileText(p.value, view.data)}
-                </span>
+                <span className="val">{tileText(p.value, view.data)}</span>
               </div>
               <div className="tile-bar" style={{ height: (rank ? 6 : 12) * k, marginTop: 6 * k }}>
                 <i style={{ width: `${Math.max(p.value > 0 ? 2 : 0, Math.min(100, (p.value / max) * 100))}%`, background: tone }} />

@@ -1,13 +1,10 @@
 /*
- * Selbst erstellte Kacheln im Dashboard sehen aus wie die eingebauten (Regel 112): gleicher Grund und Rand, Titel und Zahlen
- * in der Textfarbe, Farbe nur in Symbol, Diagramm und Schild. Auf Displays gelten allein die Farben aus displays/tiles.css.
+ * Selbst erstellte Kacheln haben im Dashboard Grund, Rand und Ecken der eingebauten (Regel 112).
+ * Auf Displays gelten allein die Farben aus displays/tiles.css.
  */
 .cmx-released.t-light { --t-card: #fff; --t-line: #e4e9f2; --t-text: #141b2d; --t-sec: #4c5872; --t-shadow: var(--cmx-shadow); }
 .cmx-released.t-dark { --t-card: #172038; --t-line: #2a3553; --t-text: #f2f5fc; --t-sec: #b4bfd8; --t-track: #2a3553; }
 .cmx-released .cmx-tile { border: 1px solid var(--t-line); border-radius: 1rem; }
-.cmx-released .cmx-tile .tile-title { color: var(--t-text); }
-.cmx-released .cmx-tile:not([data-health]) .tile-figure { color: var(--t-text); }
-.cmx-released .cmx-tile:is([data-type='bars'], [data-type='rank']) .tile-row .val { color: var(--t-text) !important; } /* die Farbe steht sonst direkt am Element */
 /* Platz für × bzw. Häkchen oben rechts */
 .cmx-released .cmx-tile .tile-head { padding-right: 1.25rem; }
 .released-picker .cmx-released .cmx-tile .tile-head { padding-right: 1.75rem; }

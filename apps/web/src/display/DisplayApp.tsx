@@ -2,6 +2,7 @@
  * Anzeige-Seite der Bildschirme (Reiny 20.12.2026, ersetzt ScreenTinker): Ein Raspberry Pi oder TV-Browser öffnet
  * display.<Domain> (leitet auf /display) im Vollbild. Ohne Anmeldung: Das Gerät hält ein eigenes Geheimnis im Browser,
  * zeigt bis zur Anmeldung in CMX einen 6-stelligen Code und danach den gewählten Bildschirm. Daten alle 2 Minuten;
+ * eigene Vorlagen (Regel 113) laufen einzeln oder im Wechsel, mit Kamerabild alle 30 Sekunden neu;
  * fällt das Netz aus, bleibt der letzte Stand mit Uhrzeit stehen. „Neu laden“ aus CMX lädt die Seite neu.
  */
 import {
@@ -9,6 +10,7 @@ import {
   DISPLAY_ROTATION_SECONDS,
   displayScreenTitle,
   forecastWindow,
+  OWN_TEMPLATES_SCREEN,
   weatherKind,
   weatherText,
   type DisplayFeed,
@@ -22,11 +24,14 @@ import {
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Sun, type LucideIcon } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { QrSvg } from '../modules/inventory/InventoryLabels';
+import { designClass } from '../modules/displays/TileCard';
+import { TemplateScreen } from '../modules/displays/TemplateScreen';
 import './display.css';
 
 type Ready = Extract<DisplayView, { state: 'ready' }>;
 const SECRET_KEY = 'cmx.display.secret';
 const PAIR_POLL_MS = 5_000;
+const CAMERA_REFRESH_SECONDS = 30;
 const TZ = 'Europe/Zurich';
 
 const readSecret = () => {
@@ -88,7 +93,9 @@ function useDisplay(): State {
         if (reloadToken.current !== null && reloadToken.current !== v.reloadToken) return window.location.reload();
         reloadToken.current = v.reloadToken;
         setState({ kind: 'ready', view: v, at: Date.now(), offline: false });
-        next(DISPLAY_REFRESH_SECONDS * 1000);
+        // Kamerabilder altern schnell
+        const camera = v.templates.some((t) => t.tiles.some((x) => x.view.type === 'camera'));
+        next((camera ? CAMERA_REFRESH_SECONDS : DISPLAY_REFRESH_SECONDS) * 1000);
       } catch (e) {
         if (!alive) return;
         // letzten Stand stehen lassen, nur „offline“ markieren
@@ -349,6 +356,25 @@ function Screen({ v, portrait }: { v: Ready; portrait: boolean }) {
   return <Dashboard feed={feed} company={v.company} portrait={portrait} />;
 }
 
+/** Eigene Vorlagen (Regel 113): eine oder mehrere im Wechsel, jede so lange wie eingestellt; füllt den Bildschirm */
+function Templates({ v, at, offline }: { v: Ready; at: number; offline: boolean }) {
+  const [i, setI] = useState(0);
+  const n = v.templates.length;
+  const cur = v.templates[n ? i % n : 0];
+  const seconds = cur?.seconds ?? 0;
+  useEffect(() => {
+    if (n < 2) return;
+    const t = setTimeout(() => setI((x) => (x + 1) % n), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [n, i, seconds]);
+  if (!cur) return <div className="msg">Keine Vorlage gewählt.</div>;
+  return (
+    <div className={`own ${designClass(cur.design)}`}>
+      <TemplateScreen key={i % n} design={cur.design} format={cur.format} company={v.company} stale={offline ? `Keine Verbindung, Stand ${hhmm(new Date(at))}` : undefined} fit="both" tiles={cur.tiles.map((t, k) => ({ key: String(k), ...t }))} />
+    </div>
+  );
+}
+
 function Pairing({ code }: { code: string }) {
   return (
     <main className="pairing">
@@ -357,7 +383,7 @@ function Pairing({ code }: { code: string }) {
       <div className="code">
         {code.slice(0, 3)} {code.slice(3)}
       </div>
-      <p>In CMX One unter Display auf „+“ tippen, diesen Code eingeben und den Bildschirm wählen.</p>
+      <p>In CMX One unter Display auf „+“ tippen, diesen Code eingeben und die Vorlage wählen.</p>
       <p className="host">{window.location.host}</p>
     </main>
   );
@@ -403,6 +429,8 @@ export function DisplayApp() {
           <Pairing code={s.code} />
         ) : s.kind === 'error' ? (
           <div className="msg">{s.text}</div>
+        ) : s.view.screen === OWN_TEMPLATES_SCREEN ? (
+          <Templates v={s.view} at={s.at} offline={s.offline} />
         ) : (
           <>
             <Screen v={s.view} portrait={portrait} />

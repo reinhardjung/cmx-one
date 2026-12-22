@@ -18,7 +18,9 @@ const LISTS: [module: string, area: string][] = [
   ['servers', 'server'],
   ['instances', 'server'],
   ['meetings', 'meeting'],
-  ['displays', 'inventory'],
+  ['displays', 'display'],
+  ['display-templates', 'display'],
+  ['display-tiles', 'display'],
 ];
 
 for (const [module, area] of LISTS) {

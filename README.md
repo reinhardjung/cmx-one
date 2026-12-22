@@ -35,7 +35,7 @@ Die folgenden Abschnitte richten sich an Entwicklerinnen und Entwickler.
 | Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
-| Display | Bildschirme direkt in CMX (Raspberry Pi/TV-Browser unter `display.<Domain>`): Anmeldung per Code, fertige Übersichten und KPI-Dashboards, Wetter, Tickets nach Gruppe; offline → System-Ticket; Neu laden |
+| Display | Bildschirme direkt in CMX (Raspberry Pi/TV-Browser unter `display.<Domain>`): Anmeldung per Code, eigene Kacheln und Vorlagen (Regel 113) auch im Wechsel und Hochformat, fertige Übersichten und KPI-Dashboards, Wetter, Tickets nach Gruppe; offline → System-Ticket; Neu laden |
 | Online-Shop | Schaufenster für Geschäftskunden unter `shop.<Domain>` auf dem CMX-Server: Artikel mit Kennzeichen „Online-Shop“, Preise ohne MWST, Registrierung mit E-Mail-Bestätigung, Bestellung = Rechnung (automatisch versendet), Zahlung per Rechnung (QR) oder Payrexx, Versand je Versandart einmal; Freischaltung unter Einstellungen → Online-Shop |
 | Video | Frigate angebunden (nur lesend): Live-Standbilder, Kameras mit Zustand und Erkennung, Ereignisse mit Vorschaubild und Filter; Wiedergabe in Frigate |
 | SMS, Alarmierung, Fernwartung (8.5) | Versand über das eigene SMSly-Konto aus dem Kontakt, Postausgang; Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden Tickets „[System]“, Alarmempfänger per E-Mail und SMS; eigener RustDesk-Server mit Seite „Fernwartung“ |

@@ -1,5 +1,5 @@
 /**
- * Fertige Vorlagen als Ausgangspunkt (Regel 111): „Kopieren“ legt die Kacheln und die Vorlage als eigene Datensätze an,
+ * Fertige Vorlagen als Ausgangspunkt (Regel 113): „Kopieren“ legt die Kacheln und die Vorlage als eigene Datensätze an,
  * danach sind sie frei änderbar. Die fertigen Bildschirme (DISPLAY_SCREENS) bleiben daneben unverändert wählbar.
  */
 import { EMPTY_TILE, normalizeTile, tileMetric, type DisplayTileInput, type TemplateDesign, type TemplateFormat, type TemplateUsage } from './display-tiles';

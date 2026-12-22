@@ -6,7 +6,7 @@ import { resetDisplayThrottle } from '../../apps/server/src/routes/display-devic
 import { startFakeFrigate, type FakeFrigate } from './fake-frigate';
 import { Client, ORIGIN, startServer } from './helpers';
 
-/** Eigene Kacheln, Vorlagen und Displays (Regel 111): Verwaltung nur Administration, Öffentlich ohne Beträge und Namen. */
+/** Eigene Kacheln, Vorlagen und Displays (Regel 113): Verwaltung nur Administration, Öffentlich ohne Beträge und Namen. */
 let fake: FakeFrigate | null = null;
 afterEach(async () => {
   resetDisplayThrottle();

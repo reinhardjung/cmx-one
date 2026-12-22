@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const stopMonitoring = config.env === 'test' ? () => undefined : startMonitoringWorker(db, config.monitoring, (m) => console.log(m));
   // Bildschirme: offline → Meldung im Dashboard und System-Ticket (jede Minute)
   const stopDisplay = config.env === 'test' ? () => undefined : startDisplayWatch(db, config, (m) => console.log(m));
-  // Verlauf der Überwachung für die Kacheln (Regel 111)
+  // Verlauf der Überwachung für die Kacheln (Regel 113)
   const stopHistory = config.env === 'test' ? () => undefined : startDisplayHistory(db, config, (m) => console.log(m));
   // Geräte pro Kunde: FleetDM alle 15 Minuten abgleichen (nur wenn angebunden)
   const stopFleet = config.env === 'test' ? () => undefined : startFleetWorker(db, config.monitoring, (m) => console.log(m));

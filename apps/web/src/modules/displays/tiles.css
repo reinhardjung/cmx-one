@@ -1,46 +1,34 @@
 /*
- * Kacheln (Regel 111): Displays, Editoren und Dashboards zeigen dieselbe Komponente. Alle Masse hängen an --k (Grösse der
- * Kachel), alle Farben an --t-*. Die drei Designs stehen nur hier; wer Kacheln einbettet, setzt eine der Klassen
- * t-dark, t-light, t-color oder eigene --t-*-Werte auf ein umgebendes Element.
+ * Kacheln (Regel 113): Displays, Editoren und Dashboards zeigen dieselbe Komponente. Alle Masse hängen an --k (Grösse der
+ * Kachel), alle Farben an --t-*. Kachelgrund, Titel und Zahlen bleiben ruhig, Farbe tragen Symbol, Diagramm und Schild.
+ * Die zwei Designs stehen nur hier; wer Kacheln einbettet, setzt eine der Klassen t-dark, t-light oder eigene --t-*-Werte auf ein umgebendes Element.
  */
 @font-face { font-family: 'CMX Display Inter'; font-weight: 100 900; font-style: normal; src: url(../../display/fonts/inter.woff2) format('woff2'); }
 
 .t-dark {
   --t-bg: #0b1020; --t-card: #151c30; --t-line: #27314d; --t-text: #f3f5fb; --t-sec: #a9b3cb; --t-dim: #8791ad; --t-track: #27314d;
   --t-s1: #338ced; --t-s2: #e76624; --t-s3: #00a888; --t-s4: #d28e05; --t-s5: #e24d8b; --t-s6: #9887ef;
-  --t-ok: #2fd08b; --t-warn: #ffb547; --t-crit: #ff6b6b; --t-ok-bg: #12382f; --t-warn-bg: #3a2e18; --t-crit-bg: #421d2a;
+  --t-ok: #2fd08b; --t-warn: #ffb547; --t-crit: #ff6b6b; --t-ok-bg: #12382f;
   --t-c1: #4a9bf5; --t-c2: #ee6aa4; --t-c3: #f58545; --t-c4: #1fc2a4; --t-c5: #a593f5; --t-c6: #4fc777;
   --t-shadow: none;
 }
 .t-light {
   --t-bg: #eef2f9; --t-card: #ffffff; --t-line: #e1e7f1; --t-text: #141a2b; --t-sec: #55607a; --t-dim: #667189; --t-track: #e6ebf5;
   --t-s1: #257de0; --t-s2: #f47230; --t-s3: #00b894; --t-s4: #f2a600; --t-s5: #ee7fac; --t-s6: #6a4ce2;
-  --t-ok: #12803f; --t-warn: #a85b00; --t-crit: #c62828; --t-ok-bg: #e3f5ea; --t-warn-bg: #fdf0d9; --t-crit-bg: #fde8e8;
+  --t-ok: #12803f; --t-warn: #a85b00; --t-crit: #c62828; --t-ok-bg: #e3f5ea;
   --t-c1: #2f6fe4; --t-c2: #c9347a; --t-c3: #c4500c; --t-c4: #0b8074; --t-c5: #7a4be0; --t-c6: #1c7f3f;
   --t-shadow: 0 1px 3px rgb(30 50 90 / 0.1);
 }
-/* Bunt: jede Kachel ganz in der Farbe ihrer Datenquelle, Schrift weiss, eigene Diagrammfarben */
-.t-color {
-  --t-bg: #ebe9fb; --t-line: rgb(255 255 255 / 0.26); --t-text: #fff; --t-sec: rgb(255 255 255 / 0.94); --t-dim: rgb(255 255 255 / 0.9); --t-track: rgb(255 255 255 / 0.26);
-  --t-s1: #8df5d4; --t-s2: #ffd45e; --t-s3: #a9dcff; --t-s4: #ff8a30; --t-s5: #ff9ccf; --t-s6: #ffffff;
-  --t-ok: #8df5d4; --t-warn: #ffe14d; --t-crit: #ffc0b8;
-  --t-c1: #2f6fe4; --t-c2: #c9347a; --t-c3: #c4500c; --t-c4: #0b8074; --t-c5: #7a4be0; --t-c6: #1c7f3f;
-  --t-e1: #1f55c4; --t-e2: #a92363; --t-e3: #a53f06; --t-e4: #07655c; --t-e5: #5f33c4; --t-e6: #126331;
-  --t-card: linear-gradient(140deg, var(--from), var(--to) 70%);
-  --t-shadow: 0 4px 16px rgb(60 45 140 / 0.12);
-}
-
-.cmx-tile { --k: 1; --c: var(--t-c1); --fig: var(--c); --main: var(--c); --hole: var(--t-card); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; box-sizing: border-box; padding: calc(24px * var(--k)) calc(28px * var(--k)); border-radius: calc(24px * var(--k)); background: var(--t-card); box-shadow: var(--t-shadow, none); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; font-size: calc(26px * var(--k)); line-height: 1.2; letter-spacing: 0; text-align: left; -webkit-font-smoothing: antialiased; }
+.cmx-tile { --k: 1; --c: var(--t-c1); --fig: var(--t-text); --main: var(--c); --tone: var(--c); --hole: var(--t-card); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; box-sizing: border-box; padding: calc(24px * var(--k)) calc(28px * var(--k)); border-radius: calc(24px * var(--k)); background: var(--t-card); box-shadow: var(--t-shadow, none); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; font-size: calc(26px * var(--k)); line-height: 1.2; letter-spacing: 0; text-align: left; -webkit-font-smoothing: antialiased; }
 .cmx-tile *, .cmx-tile *::before { box-sizing: border-box; margin: 0; }
 .cmx-tile[data-color='2'] { --c: var(--t-c2); } .cmx-tile[data-color='3'] { --c: var(--t-c3); } .cmx-tile[data-color='4'] { --c: var(--t-c4); } .cmx-tile[data-color='5'] { --c: var(--t-c5); } .cmx-tile[data-color='6'] { --c: var(--t-c6); }
-.cmx-tile[data-health='ok'] { --fig: var(--t-ok); }
-.cmx-tile[data-health='warning'] { --fig: var(--t-warn); background: var(--t-warn-bg); }
-.cmx-tile[data-health='critical'] { --fig: var(--t-crit); background: var(--t-crit-bg); }
+/* Farbe von Verlauf und Tacho nach den Grenzwerten */
+.cmx-tile[data-health='ok'] { --tone: var(--t-ok); } .cmx-tile[data-health='warning'] { --tone: var(--t-warn); } .cmx-tile[data-health='critical'] { --tone: var(--t-crit); }
 
 .cmx-tile .tile-head { display: flex; align-items: center; gap: 0.5em; flex: none; height: calc(40px * var(--k)); min-width: 0; }
 .cmx-tile .tile-icon { flex: none; display: grid; place-items: center; width: calc(40px * var(--k)); height: calc(40px * var(--k)); border-radius: calc(12px * var(--k)); background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
 .cmx-tile .tile-icon svg { width: 58%; height: 58%; }
-.cmx-tile .tile-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: color-mix(in srgb, var(--c) 78%, var(--t-text)); }
+.cmx-tile .tile-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
 .cmx-tile .tile-state { flex: none; display: inline-flex; align-items: center; gap: 0.35em; padding: 0.22em 0.5em 0.22em 0.3em; border-radius: 0.5em; font-size: 0.82em; font-weight: 700; background: var(--t-ok-bg); color: var(--t-ok); }
 .cmx-tile .tile-state[data-short] { padding: 0.25em; }
 .cmx-tile[data-health='warning'] .tile-state { background: color-mix(in srgb, var(--t-warn) 20%, transparent); color: var(--t-warn); } .cmx-tile[data-health='critical'] .tile-state { background: color-mix(in srgb, var(--t-crit) 20%, transparent); color: var(--t-crit); }
@@ -83,7 +71,7 @@
 .cmx-tile td { height: calc(46px * var(--k)); padding: 0 0.5em 0 0; border-top: 1px solid var(--t-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .cmx-tile td:nth-child(n + 2) { color: var(--t-sec); } .cmx-tile td:first-child { font-weight: 600; }
 .cmx-tile td:last-child, .cmx-tile th:last-child { padding-right: 0; text-align: right; } .cmx-tile td:last-child { color: var(--t-text); font-weight: 600; }
-.cmx-tile td .tile-mark { width: 0.95em; height: 0.95em; margin-right: 0.45em; vertical-align: -0.12em; }
+.cmx-tile td .tile-mark { display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.45em; vertical-align: -0.12em; }
 .cmx-tile .tile-message { margin: auto; max-width: 95%; text-align: center; color: var(--t-sec); }
 .cmx-tile .tile-words { margin: auto 0; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden; }
 .cmx-tile .tile-sky { width: 1.05em; height: 1.05em; align-self: center; margin-right: 0.12em; color: var(--c); }
@@ -96,19 +84,6 @@
 .cmx-tile .tile-cams figcaption { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; gap: 0.6em; padding: 1.4em 0.9em 0.6em; font-size: 0.9em; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); white-space: nowrap; }
 .cmx-tile .tile-cams figcaption span:first-child { overflow: hidden; text-overflow: ellipsis; }
 
-/* Bunt */
-.t-color .cmx-tile { --from: var(--c); --to: var(--t-e1); --fig: #fff; --main: #fff; --hole: var(--from); background: linear-gradient(140deg, var(--from), var(--to) 70%); color: #fff; }
-.t-color .cmx-tile[data-color='2'] { --to: var(--t-e2); } .t-color .cmx-tile[data-color='3'] { --to: var(--t-e3); } .t-color .cmx-tile[data-color='4'] { --to: var(--t-e4); } .t-color .cmx-tile[data-color='5'] { --to: var(--t-e5); } .t-color .cmx-tile[data-color='6'] { --to: var(--t-e6); }
-.t-color .cmx-tile[data-health='critical'] { --from: #cf2b2b; --to: #9d1717; }
-.t-color .cmx-tile .tile-title { color: #fff; } .t-color .cmx-tile .tile-icon, .t-color .cmx-tile .pos { background: rgb(255 255 255 / 0.22); color: #fff; }
-.t-color .cmx-tile .tile-sky { color: #fff; }
-.t-color .cmx-tile .tile-mark { --mark: #23204a; }
-.t-color .cmx-tile .tile-state, .t-color .cmx-tile .tile-arrow { background: #fff; }
-.t-color .cmx-tile .tile-state { --t-ok: #12803f; --t-warn: #a85b00; --t-crit: #c62828; }
-.t-color .cmx-tile .tile-state .tile-mark { --mark: #fff; }
-.t-color .cmx-tile .tile-arrow { color: #23204a; } .t-color .cmx-tile .tile-arrow[data-good='true'] { background: #fff; color: #12803f; } .t-color .cmx-tile .tile-arrow[data-good='false'] { background: #fff; color: #c62828; }
-.t-color .cmx-tile .tile-arrow + b { color: #fff; }
-
 /* Bildschirm: feste Zeichenfläche 1920 × 1080 bzw. 1080 × 1920, als Ganzes skaliert */
 .cmx-screen { position: relative; overflow: hidden; }
 .cmx-screen > .screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; gap: 24px; padding: 36px 48px 40px; box-sizing: border-box; overflow: hidden; background: var(--t-bg); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; line-height: 1.2; text-align: left; -webkit-font-smoothing: antialiased; }
@@ -120,5 +95,3 @@
 .cmx-screen .screen-head .when .stale { color: var(--t-warn); }
 .cmx-screen .screen-grid { flex: 1; min-height: 0; display: grid; gap: 20px; }
 .cmx-screen .screen-cell { position: relative; min-width: 0; min-height: 0; }
-.cmx-screen.t-color > .screen { background: linear-gradient(160deg, #e4ecff, #efe5fb 55%, #ffe9e4); color: #17152e; --t-text: #17152e; --t-sec: #4d4870; --t-warn: #a85b00; }
-.cmx-screen.t-color .screen-grid { --t-text: #fff; --t-sec: rgb(255 255 255 / 0.94); --t-warn: #ffe14d; }
