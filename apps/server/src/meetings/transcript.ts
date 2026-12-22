@@ -184,7 +184,7 @@ async function whisperRequest(url: string, audio: Buffer, name: string): Promise
   const out: typeof segs = [];
   for (const s of segs) {
     const last = out.at(-1);
-    if (last && /^\S/.test(s.text)) out[out.length - 1] = { start: last.start, end: s.end, text: last.text + s.text, words: last.words.length && s.words.length ? [...last.words, ...s.words] : [] };
+    if (last && /^[^\s[(]/.test(s.text)) out[out.length - 1] = { start: last.start, end: s.end, text: last.text + s.text, words: last.words.length && s.words.length ? [...last.words, ...s.words] : [] };
     else out.push(s);
   }
   return out;
