@@ -25,6 +25,17 @@ const pageCount = (pdf: string) => Number(/\/Count (\d+)/.exec(pdf)![1]);
 
 /** G03: echtes PDF ohne Fremdbibliothek – Struktur muss für jeden PDF-Viewer gültig sein. */
 describe('PDF-Erzeuger', () => {
+  it('druckt formatierte Texte (Regel 102): fett, Listen, Links – ohne HTML im Dokument', () => {
+    const rich = '<p>Bitte <strong>beachten</strong> und <em>pruefen</em></p><ul><li>Punkt eins</li><li>Punkt zwei</li></ul><p><a href="https://example.invalid/agb">Bedingungen</a></p>';
+    const pdf = ascii(renderReceiptPdf({ ...base, introText: rich, rows: [item(1, 'Hosting', { details: [rich] })], notes: { ...base.notes, paymentTerms: rich } }));
+    expect(pdf).not.toMatch(/<(strong|li|p|a)\b/);
+    expect(pdf.match(/\(beachten\)/g)).toHaveLength(3);
+    expect(pdf.match(/\(Punkt zwei\)/g)).toHaveLength(3);
+    expect(pdf).toContain('/URI (https://example.invalid/agb)');
+    // sehr langes Wort und schmale Spalte brechen um, ohne Text zu verlieren
+    const long = ascii(renderReceiptPdf({ ...base, rows: [item(1, 'X', { details: [`<p><strong>${'W'.repeat(200)}</strong></p>`] })] }));
+    expect((long.match(/\(W+\)/g) ?? []).join('').replace(/[()]/g, '')).toHaveLength(200);
+  });
   it('erzeugt gültiges PDF mit korrekten xref-Offsets', () => {
     const pdf = ascii(renderReceiptPdf(base));
     expect(pdf.startsWith('%PDF-1.4\n')).toBe(true);

@@ -1,4 +1,4 @@
-import { ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
+import { LIGHT_HTML_SQL, ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import { open, seal } from '../auth/seal';
@@ -129,10 +129,14 @@ export async function loadRecords<T extends RecordMeta>(qx: Queryable, def: Enti
 
 /* ======================================================================== Liste */
 
+/** Lesbarer Text eines Felds aus dem einfachen Editor (Regel 102); reiner Text bleibt unverändert. */
+export const lightTextSql = (e: string) =>
+  `(CASE WHEN ${e} ~ '${LIGHT_HTML_SQL}' THEN replace(replace(replace(replace(regexp_replace(regexp_replace(${e}, '</?(strong|em|a|code)( [^>]*)?>', '', 'g'), '<[^>]*>', ' ', 'g'), '&nbsp;', ' '), '&lt;', '<'), '&gt;', '>'), '&amp;', '&') ELSE ${e} END)`;
+
 /** Erlaubte Filter-/Sortierschlüssel: skalare Spalten + entitätsspezifische Ausdrücke. Unbekannte Schlüssel werden abgewiesen. */
 export function listExpressions(def: EntityDef<never, never>): Record<string, string> {
   const m: Record<string, string> = { id: 't.id::text', createdAt: "to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')", updatedAt: "to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')" };
-  for (const c of def.cols) if (!c.f.startsWith('_') && c.t !== 'bytes') m[c.f] = `t.${q(c.c)}::text`;
+  for (const c of def.cols) if (!c.f.startsWith('_') && c.t !== 'bytes') m[c.f] = c.light ? lightTextSql(`t.${q(c.c)}`) : `t.${q(c.c)}::text`;
   return { ...m, ...(def.listExpr ?? {}) };
 }
 

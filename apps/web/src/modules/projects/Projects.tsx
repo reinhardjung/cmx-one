@@ -1,4 +1,4 @@
-import { type Priority, type Project, formatWorkMinutes } from '@cmx/contracts';
+import { lightPreview, type Priority, type Project, formatWorkMinutes } from '@cmx/contracts';
 import { FolderKanban, MiniProgress, DueDate, notify, SelectField, useFormat, Columns3, GanttChart, type ColumnDef } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups, useUserName } from '../../app/context';
@@ -103,7 +103,7 @@ export function ProjectsList() {
             <FolderKanban size={20} className="shrink-0 text-[var(--accent)]" aria-hidden />
             <span className="font-semibold truncate flex-1">{p.name}</span>
           </span>
-          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{p.description || 'Keine Beschreibung'}</span>
+          <span className="block mt-1 text-sm text-[var(--muted)] line-clamp-2">{lightPreview(p.description) || 'Keine Beschreibung'}</span>
           <span className="block mt-2"><StatusBadge type="project.status" r={p} /></span>
           <span className="mt-2 flex items-center justify-between gap-2 text-sm">
             <DueDate value={p.dueDate} done={p.status === 'done'} />

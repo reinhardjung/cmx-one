@@ -1,9 +1,10 @@
-import { type CommentEntity, type KnowledgePlaceholder, type RecordComment } from '@cmx/contracts';
-import { ArrowRight, Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextArea, TextQuote, Trash2, useFormat } from '@cmx/core';
+import { joinLight, lightEmpty, lightFromPlain, type CommentEntity, type KnowledgePlaceholder, type RecordComment } from '@cmx/contracts';
+import { ArrowRight, Button, ConfirmDialog, IconButton, MessageSquare, notify, Pencil, SectionCard, StatusChip, TextQuote, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { KnowledgePicker } from '../projects/Knowledge';
+import { LightText, LightTextField } from './RichTextField';
 
 /**
  * Kommentare wie CMX Projects (Altversion): intern oder öffentlich, eigene bearbeiten/löschen, Administration alle.
@@ -60,7 +61,7 @@ export function CommentsCard({
   const mine = (c: RecordComment) => c.authorUserId === session.user.id || session.user.role === 'admin';
 
   const add = async () => {
-    if (!text.trim()) return;
+    if (lightEmpty(text)) return;
     setBusy(true);
     try {
       const c = await api.comments.add(entity, entityId, text, visibility);
@@ -90,7 +91,7 @@ export function CommentsCard({
       </div>
       {edit?.id === c.id ? (
         <div className="space-y-2">
-          <TextArea aria-label="Kommentar bearbeiten" rows={3} value={edit.text} onChange={(v) => setEdit({ ...edit, text: v })} />
+          <LightTextField aria-label="Kommentar bearbeiten" rows={3} value={edit.text} onChange={(v) => setEdit({ ...edit, text: v })} />
           <div className="flex justify-end gap-2">
             <Button size="sm" onPress={() => setEdit(null)}>
               Abbrechen
@@ -98,7 +99,7 @@ export function CommentsCard({
             <Button
               size="sm"
               variant="primary"
-              isDisabled={!edit.text.trim()}
+              isDisabled={lightEmpty(edit.text)}
               onPress={async () => {
                 try {
                   await api.comments.edit(edit.id, edit.text);
@@ -114,7 +115,7 @@ export function CommentsCard({
           </div>
         </div>
       ) : (
-        <p className="text-sm whitespace-pre-wrap break-words">{c.text}</p>
+        <LightText value={c.text} />
       )}
     </li>
   );
@@ -164,7 +165,7 @@ export function CommentsCard({
       )}
       {write ? (
         <div className="space-y-2">
-          <TextArea aria-label="Kommentar hinzufügen" placeholder="Kommentar hinzufügen …" rows={3} value={text} onChange={setText} data-testid="comment-text" />
+          <LightTextField aria-label="Kommentar hinzufügen" placeholder="Kommentar hinzufügen …" rows={3} value={text} onChange={setText} data-testid="comment-text" />
           <div className="flex flex-wrap items-center gap-2">
             <span role="radiogroup" aria-label="Sichtbarkeit" className="inline-flex rounded-lg border border-[var(--border)] overflow-hidden">
               {(
@@ -189,13 +190,13 @@ export function CommentsCard({
             {templates && can('tickets.read') ? <IconButton icon={TextQuote} size="sm" label="Textbaustein einfügen" onPress={() => setPicker(true)} data-testid="comment-insert-template" /> : null}
             {visibility === 'public' ? mail?.compose : null}
             <span className="flex-1" />
-            <Button variant="primary" size="sm" onPress={() => void add()} isPending={busy} isDisabled={!text.trim()} data-testid="comment-add">
+            <Button variant="primary" size="sm" onPress={() => void add()} isPending={busy} isDisabled={lightEmpty(text)} data-testid="comment-add">
               Kommentieren
             </Button>
           </div>
         </div>
       ) : null}
-      {templates ? <KnowledgePicker open={picker} onClose={() => setPicker(false)} values={templates} onPick={(t) => setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${t}` : t))} /> : null}
+      {templates ? <KnowledgePicker open={picker} onClose={() => setPicker(false)} values={templates} onPick={(t) => setText((cur) => (lightEmpty(cur) ? lightFromPlain(t) : joinLight([cur.trimEnd(), lightFromPlain(t)], 1)))} /> : null}
       <ConfirmDialog
         open={!!confirm}
         title="Kommentar löschen?"

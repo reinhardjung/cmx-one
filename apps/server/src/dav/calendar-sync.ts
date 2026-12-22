@@ -1,4 +1,7 @@
 import {
+  isLightHtml,
+  lightFromPlain,
+  lightToPlain,
   ApiError,
   eventCanonical,
   eventInWindow,
@@ -92,7 +95,8 @@ async function userActor(q: Queryable, userId: string): Promise<Actor | null> {
 type EventFields = Omit<CalendarEvent, 'uid'>;
 export const eventOf = (a: Pick<Appointment, 'title' | 'description' | 'location' | 'allDay' | 'startDate' | 'startTime' | 'endDate' | 'endTime'>): EventFields => ({
   title: a.title,
-  description: a.description,
+  // Kalender kennen nur Text
+  description: lightToPlain(a.description),
   location: a.location,
   allDay: a.allDay,
   startDate: a.startDate,
@@ -117,7 +121,9 @@ async function applyEvent(db: Db, actor: Actor, ev: EventFields | CalendarEvent,
   const base: AppointmentInput = existing
     ? inputOf(existing)
     : { title: '', description: '', location: '', allDay: false, startDate: ev.startDate, startTime: '', endDate: ev.endDate, endTime: '', userIds: [], contactIds: [], contactId: null, projectId: null, meetingId: null, reminderMinutes: null };
-  const data: AppointmentInput = { ...base, ...eventOf(ev), userIds: base.userIds.includes(actor.user.id) ? base.userIds : [...base.userIds, actor.user.id] };
+  // Text im Kalender unverändert (bis auf Leerraum): Formatierung in CMX behalten
+  const same = existing && isLightHtml(existing.description) && lightToPlain(existing.description).trim() === ev.description.trim();
+  const data: AppointmentInput = { ...base, ...eventOf(ev), description: same ? existing.description : lightFromPlain(ev.description), userIds: base.userIds.includes(actor.user.id) ? base.userIds : [...base.userIds, actor.user.id] };
   return withTx(db, async (tx) => {
     const saved = await saveRecordTx(tx, appointments, { id: existing?.id, expectedVersion: existing?.version, data }, actor, createId ? { createId } : {});
     // neu aus dem Kalender: UID merken (Wiederzuordnung nach erneuter Einrichtung)

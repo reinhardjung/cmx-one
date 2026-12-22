@@ -5,6 +5,7 @@
 import type { FieldError, Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 import type { AppointmentSyncInfo } from './calendar-sync';
 import type { ReceiptPosition } from './domain';
+import { lightPreview } from './light-text';
 
 /* =========================================================================================
  * G25 Termine
@@ -198,7 +199,7 @@ export function timePositions(entries: TimeEntry[], o: { newId: () => Id; userNa
     .map((x) => ({
       id: o.newId(),
       kind: 'article' as const,
-      title: (x.description.trim() || x.targetTitle || 'Arbeitszeit').slice(0, 300),
+      title: (lightPreview(x.description).trim() || x.targetTitle || 'Arbeitszeit').slice(0, 300),
       articleId: null,
       variantId: null,
       serverId: null,

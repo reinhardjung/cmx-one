@@ -1,4 +1,5 @@
 import {
+  cleanLight,
   ApiError,
   DEFAULT_ADDRESS_BOOK_ID,
   can,
@@ -294,7 +295,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const [k, key] of [['exemptNote', 'receipt_exempt_note'], ['terms', 'receipt_terms']] as const) {
           if (rp[k] === undefined) continue;
           if (typeof rp[k] !== 'string' || (rp[k] as string).length > 20000) throw new ApiError('validation', 'Ungültiger Text in der Druckvorlage.', [{ field: `receiptPrint.${k}`, message: 'Text zu lang (max. 20 000 Zeichen).' }]);
-          await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [rp[k], key]);
+          await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [cleanLight(rp[k] as string), key]);
         }
         // 3.6 Payrexx: Instanzname oder https://<instanz>.payrexx.com (normalisiert), Terminal-ID als Text
         if (rp.payrexxInstance !== undefined) {
@@ -312,7 +313,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           for (const [type, t] of Object.entries(rp.types)) {
             if (!RECEIPT_TYPE_ORDER.includes(type as ReceiptType) || !isRecord(t) || !LETTER_PROFILES.some((p) => p.value === t.profile) || typeof t.footer !== 'string' || t.footer.length > 4000)
               throw new ApiError('validation', 'Ungültige Druckvorlage.', [{ field: `receiptPrint.types.${type}`, message: 'Belegart, Briefprofil oder Fusstext ungültig (Fusstext max. 4000 Zeichen).' }]);
-            await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, t.footer]);
+            await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, cleanLight(t.footer)]);
           }
         }
       }

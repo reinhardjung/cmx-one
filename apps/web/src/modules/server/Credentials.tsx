@@ -1,10 +1,11 @@
 import type { Credential, CredentialInput, Instance, Server } from '@cmx/contracts';
-import { Button, Checkbox, Copy, Dialog, Eye, EyeOff, FormGrid, IconButton, notify, NumberField, SelectField, TextArea, TextField, type ColumnDef } from '@cmx/core';
+import { Button, Checkbox, Copy, Dialog, Eye, EyeOff, FormGrid, IconButton, notify, NumberField, SelectField, TextField, type ColumnDef } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
 import { useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * Zugangsdaten zu Servern und Instanzen (Entscheidungen O10/O14, 27.11.2026).
@@ -204,7 +205,7 @@ function CredentialDialog({ value, onNew, servers, instances, onClose, onSaved }
         <TextField label="Adresse (URL/Host)" value={d.address} onChange={(v) => setD({ ...d, address: v })} disabled={ro} data-testid="credential-address" />
         <NumberField label="Port" value={d.port} onChange={(v) => setD({ ...d, port: v })} error={errs.port} disabled={ro} />
       </FormGrid>
-      <TextArea label="Notiz" className="mt-3" rows={3} value={d.notes} onChange={(v) => setD({ ...d, notes: v })} disabled={ro} />
+      <LightTextField label="Notiz" className="mt-3" rows={3} value={d.notes} onChange={(v) => setD({ ...d, notes: v })} disabled={ro} />
       {!ro ? (
         <fieldset className="mt-4" data-testid="credential-shares">
           <legend className="text-sm font-medium mb-1">Freigeben für (nur lesen)</legend>

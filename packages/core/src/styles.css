@@ -191,7 +191,12 @@
   .cmx-rich code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
   .cmx-rich a { color: var(--accent); text-decoration: underline; }
   .cmx-field.cmx-rich { padding: 0.625rem 0.75rem; min-height: 8rem; height: auto; cursor: text; }
-  .cmx-rich[contenteditable='true']:empty::before { content: attr(data-placeholder); color: var(--muted); }
+  .cmx-rich[contenteditable='true'][data-empty]::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
+  /* Einfacher Editor (Regel 102): Zeilen ohne Abstand wie im früheren Textfeld, Leerraum bleibt erhalten */
+  .cmx-light { white-space: pre-wrap; line-height: 1.5; }
+  .cmx-light > * + *, .cmx-light li + li { margin-top: 0; }
+  .cmx-field.cmx-light { min-height: 0; overflow-y: auto; resize: vertical; }
+  .cmx-field.cmx-light[aria-disabled='true'] { background: var(--surface-secondary); cursor: not-allowed; }
   textarea.cmx-field {
     padding: 0.625rem 0.75rem;
     min-height: 5rem;

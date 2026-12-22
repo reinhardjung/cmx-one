@@ -3,6 +3,10 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  joinLight,
+  lightEmpty,
+  lightPreview,
+  lightToPlain,
   EMAIL_SIMPLE_RE,
   DEFAULT_WP_TEMPLATE,
   wpTemplateIssues,
@@ -323,7 +327,7 @@ const now = () => new Date().toISOString();
 /** Heutiges Datum in Zürich (wie Backend) */
 const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
 const uuid = () => crypto.randomUUID();
-const norm = (s: unknown) => String(s ?? '').toLocaleLowerCase('de-CH');
+const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s ?? '')).toLocaleLowerCase('de-CH');
 
 type AnyRecord = RecordMeta & Record<string, unknown>;
 
@@ -1962,24 +1966,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (task === 'contact') {
       const c = await api.contacts.get(targetId);
       const out: AiSource[] = [{ kind: 'Kontakt', title: c.kind === 'person' ? [c.firstName, c.lastName].filter(Boolean).join(' ') || c.displayName : c.companyName || c.displayName, detail: `${c.kind === 'person' ? 'Person' : 'Organisation'} · Status ${c.status}`, at: c.updatedAt }];
-      if (c.activities.length) out.push({ kind: 'Tätigkeiten', title: `Letzte ${Math.min(8, c.activities.length)} Tätigkeit(en)`, detail: c.activities.slice(0, 8).map((a) => `- ${a.date}: ${[a.service, a.product, a.info].filter(Boolean).join(' · ')}`).join('\n'), at: null });
-      if (c.notes.length) out.push({ kind: 'Notizen', title: `Letzte ${Math.min(5, c.notes.length)} Notiz(en)`, detail: c.notes.slice(0, 5).map((n) => `- ${n.date}: ${n.text}`).join('\n'), at: null });
+      if (c.activities.length) out.push({ kind: 'Tätigkeiten', title: `Letzte ${Math.min(8, c.activities.length)} Tätigkeit(en)`, detail: c.activities.slice(0, 8).map((a) => `- ${a.date}: ${[a.service, a.product, lightPreview(a.info)].filter(Boolean).join(' · ')}`).join('\n'), at: null });
+      if (c.notes.length) out.push({ kind: 'Notizen', title: `Letzte ${Math.min(5, c.notes.length)} Notiz(en)`, detail: c.notes.slice(0, 5).map((n) => `- ${n.date}: ${lightPreview(n.text)}`).join('\n'), at: null });
       return { sources: out, similar: [] };
     }
     if (task === 'ticket') {
       const t = await api.tickets.get(targetId);
-      const out: AiSource[] = [{ kind: 'Ticket', title: `${t.number ? `${t.number} ` : ''}${t.subject}`, detail: t.description, at: t.createdAt }];
-      for (const c of (db.state.comments ?? []).filter((x) => x.entity === 'ticket' && x.entityId === t.id).slice(-3)) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.authorName}`, detail: c.text, at: c.createdAt });
+      const out: AiSource[] = [{ kind: 'Ticket', title: `${t.number ? `${t.number} ` : ''}${t.subject}`, detail: lightToPlain(t.description), at: t.createdAt }];
+      for (const c of (db.state.comments ?? []).filter((x) => x.entity === 'ticket' && x.entityId === t.id).slice(-3)) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.authorName}`, detail: lightToPlain(c.text), at: c.createdAt });
       const others = (await api.tickets.list({ page: 1, pageSize: 200 })).items.filter((x) => x.id !== t.id);
       const similar = others
-        .map((x) => ({ id: x.id, title: `${x.number ? `${x.number} ` : ''}${x.subject}`, similarity: Math.round(textSimilarity(`${t.subject} ${t.description}`, `${x.subject} ${x.description}`) * 1000) / 1000 }))
+        .map((x) => ({ id: x.id, title: `${x.number ? `${x.number} ` : ''}${x.subject}`, similarity: Math.round(textSimilarity(`${t.subject} ${lightToPlain(t.description)}`, `${x.subject} ${lightToPlain(x.description)}`) * 1000) / 1000 }))
         .filter((x) => x.similarity >= AI_SIMILAR_MIN)
         .sort((a, b) => b.similarity - a.similarity)
         .slice(0, 5);
       return { sources: out, similar };
     }
     const sv = await api.servers.get(targetId);
-    return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, sv.notes].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
+    return { sources: [{ kind: 'Server', title: sv.name, detail: [sv.hostname, sv.os, `RAM ${sv.ramUsagePercent ?? '–'} %`, `Festplatte ${sv.diskUsagePercent ?? '–'} %`, lightPreview(sv.notes)].filter(Boolean).join(' · '), at: sv.updatedAt }], similar: [] };
   }
   /** simulierte Laufzeit: bei der ersten Abfrage nach dem Start abgeschlossen (unabhängig von der Uhr) */
   function mockChat(id: Id) {
@@ -3852,7 +3856,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async add(entity, entityId, text, visibility) {
         await gate(`${COMMENT_MODULE[entity]}.write`, 'write');
-        if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+        if (lightEmpty(text) || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
         const coll = db.state.collections[COMMENT_MODULE[entity]] as unknown as { id: string; deletedAt: string | null }[];
         if (!coll.some((x) => x.id === entityId && !x.deletedAt)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
         commentAccess(entity, entityId, 'comment');
@@ -3870,7 +3874,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(`${COMMENT_MODULE[c.entity]}.write`, 'write');
         commentAccess(c.entity, c.entityId, 'comment');
         if (c.authorUserId !== user().id && user().role !== 'admin') throw new ApiError('forbidden', 'Nur eigene Kommentare können geändert werden.');
-        if (!text.trim() || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+        if (lightEmpty(text) || text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
         db.transaction(() => {
           c.text = text;
           c.editedAt = now();
@@ -4416,7 +4420,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (m.state === 'ended' && m.contactIds.some((c) => !input.contactIds.includes(c))) throw new ApiError('validation', 'Bereits erfasste Teilnehmende eines beendeten Meetings lassen sich nicht entfernen (Tätigkeit ist gebucht). Nachtragen ist möglich.');
         for (const cid of late) {
           const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
-          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, m.durationMinutes!, [`Meeting: ${input.title.trim()}`, input.note.trim()].filter(Boolean).join('\n'));
+          if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, m.durationMinutes!, joinLight([`Meeting: ${input.title.trim()}`, input.note.trim()].filter(Boolean)));
         }
         if (late.length) audit('meeting', m.id, 'update', `Teilnehmende nachgetragen (${late.length})`);
         Object.assign(m, { title: input.title.trim(), plannedAt: input.plannedAt, note: input.note, contactIds: [...input.contactIds], articleId: input.articleId ?? null, version: m.version + 1, updatedAt: at });
@@ -4447,7 +4451,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (m.state !== 'running') throw new ApiError('validation', m.state === 'planned' ? 'Das Meeting wurde noch nicht gestartet.' : 'Das Meeting ist bereits beendet.');
         const ended = now();
         const minutes = meetingMinutes(m.startedAt!, ended);
-        const info = [`Meeting: ${m.title}`, note.trim()].filter(Boolean).join('\n');
+        const info = joinLight([`Meeting: ${m.title}`, note.trim()].filter(Boolean));
         for (const cid of m.contactIds) {
           const c = db.state.collections.contacts.find((x) => x.id === cid && !x.deletedAt);
           if (c && bookVisible(db.state, c.addressBookId)) videoActivity(c, m.startedAt!, minutes, info);

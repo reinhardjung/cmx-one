@@ -1,4 +1,4 @@
-import { contactChannels, contactListName, TICKET_STATUS_TEXT, type Article, type Contact, type FileRecord } from '@cmx/contracts';
+import { lightPreview, contactChannels, contactListName, TICKET_STATUS_TEXT, type Article, type Contact, type FileRecord } from '@cmx/contracts';
 import {
   Clock,
   Database,
@@ -263,7 +263,7 @@ export function TicketsTab({ d }: { d: StartData }) {
                   <h3 className="text-[13px] font-semibold break-words">
                     <NameLink onPress={() => navigate(href(`tickets/${t.id}`, 'tickets'))}>{t.subject}</NameLink>
                   </h3>
-                  {t.description ? <p className="mt-2 text-[11px] text-[var(--muted)] line-clamp-3">{t.description.replace(/<[^>]*>/g, ' ')}</p> : null}
+                  {t.description ? <p className="mt-2 text-[11px] text-[var(--muted)] line-clamp-3">{lightPreview(t.description)}</p> : null}
                   <div className="mt-3 pt-3 border-t border-[var(--border)] grid gap-1">
                     <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
                       <Users size={13} aria-hidden />

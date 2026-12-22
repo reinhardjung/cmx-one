@@ -1,4 +1,4 @@
-import { ApiError, COMMENT_MODULE, type CommentEntity, type RecordComment } from '@cmx/contracts';
+import { cleanLight, lightEmpty, ApiError, COMMENT_MODULE, type CommentEntity, type RecordComment } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -52,14 +52,15 @@ export function registerCommentRoutes(r: Router, { db }: AppDeps): void {
   r.post('/api/v1/comments', async (req) => {
     const actor = actorOf(req);
     const b = await req.body();
-    if (!isRecord(b) || !isEntity(b.entity) || typeof b.text !== 'string' || !b.text.trim() || b.text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+    if (!isRecord(b) || !isEntity(b.entity) || typeof b.text !== 'string' || lightEmpty(b.text) || b.text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
     const visibility = b.visibility === 'public' ? 'public' : 'internal';
     const entity = b.entity;
     const entityId = validId(b.entityId);
+    const text = cleanLight(b.text);
     return withTx(db, async (tx) => {
       await ownerAccess(tx, entity, entityId, actor, 'write');
       const id = randomUUID();
-      await tx.query('INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, $2, $3, $4, $5, $6)', [id, entity, entityId, actor.user.id, b.text, visibility]);
+      await tx.query('INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, $2, $3, $4, $5, $6)', [id, entity, entityId, actor.user.id, text, visibility]);
       await audit(tx, actor, entity, entityId, 'update', `${visibility === 'public' ? 'Öffentlicher' : 'Interner'} Kommentar hinzugefügt`);
       return toComment((await tx.query(`${SELECT} WHERE c.id = $1`, [id])).rows[0]);
     });
@@ -78,10 +79,11 @@ export function registerCommentRoutes(r: Router, { db }: AppDeps): void {
     const actor = actorOf(req);
     const id = validId(req.params.id);
     const b = await req.body();
-    if (!isRecord(b) || typeof b.text !== 'string' || !b.text.trim() || b.text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+    if (!isRecord(b) || typeof b.text !== 'string' || lightEmpty(b.text) || b.text.length > 20000) throw new ApiError('validation', 'Kommentar ist leer oder zu lang.');
+    const text = cleanLight(b.text);
     return withTx(db, async (tx) => {
       const row = await own(tx, id, actor);
-      await tx.query('UPDATE record_comment SET text = $2, edited_at = now() WHERE id = $1', [id, b.text]);
+      await tx.query('UPDATE record_comment SET text = $2, edited_at = now() WHERE id = $1', [id, text]);
       await audit(tx, actor, row.entity, row.entity_id, 'update', 'Kommentar bearbeitet');
       return toComment((await tx.query(`${SELECT} WHERE c.id = $1`, [id])).rows[0]);
     });

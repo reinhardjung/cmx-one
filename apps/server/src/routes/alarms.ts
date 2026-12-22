@@ -6,6 +6,7 @@
  * Alarmempfänger per E-Mail (SMTP-Konto der Administration) und SMS (SMSly); je Vorfallzustand höchstens einmal.
  */
 import {
+  lightFromPlain,
   ApiError,
   isAlarmSource,
   normalizeAlarm,
@@ -135,7 +136,7 @@ async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyU
 
 /* ------------------------------------------------------------------ Eingang */
 async function addComment(tx: Tx, ticketId: string, text: string) {
-  await tx.query("INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, 'ticket', $2, NULL, $3, 'internal')", [randomUUID(), ticketId, text.slice(0, 20_000)]);
+  await tx.query("INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, 'ticket', $2, NULL, $3, 'internal')", [randomUUID(), ticketId, lightFromPlain(text.slice(0, 20_000)).slice(0, 20_000)]);
 }
 
 /**
@@ -230,7 +231,7 @@ export function alarmIntake(db: Db, config: ServerConfig) {
     const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
     const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
     const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), desc.slice(0, 100_000), st.status, st.status_id, ev.priority])
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), lightFromPlain(desc.slice(0, 100_000)), st.status, st.status_id, ev.priority])
     ).rows[0].number as string;
     await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
     return { id, number };

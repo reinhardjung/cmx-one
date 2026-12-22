@@ -323,7 +323,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   await page.getByTestId('open-settings').click();
   await page.getByRole('tab', { name: 'Belege' }).click();
   const box = page.getByTestId('receipt-print-settings');
-  await expect(box.getByTestId('print-footer-invoice')).toHaveValue('**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**');
+  await expect(box.getByTestId('print-footer-invoice')).toHaveText('**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**');
   await box.getByTestId('print-footer-invoice').fill('**Merci vielmal**');
   await box.getByTestId('print-profile-invoice').getByRole('button').click();
   await page.getByRole('option', { name: 'DL, Fenster rechts' }).click();
@@ -798,11 +798,11 @@ test('Tätigkeit: Dienstleistung aus den Artikeln wählen (17.12.2026), Reihenfo
   await page.getByRole('option', { name: /Wartung/ }).first().click();
   await expect(first.getByTestId('activity-service')).toContainText('Wartung');
   await first.getByTestId('activity-down').click();
-  await expect(page.getByTestId('activity-info').first()).toHaveValue('Zweite');
+  await expect(page.getByTestId('activity-info').first()).toHaveText('Zweite');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('activity-info').nth(1)).toHaveValue('Erste');
+  await expect(page.getByTestId('activity-info').nth(1)).toHaveText('Erste');
   await expect(page.getByTestId('activity-card').nth(1).getByTestId('activity-service')).toContainText('Wartung');
 });
 
@@ -811,7 +811,7 @@ test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage,
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
   await openSelect(page.getByTestId('payment-terms-template'));
   await page.getByRole('option', { name: /50 % bei Auftragsannahme/ }).click();
-  await expect(page.getByTestId('field-paymentTerms')).toHaveValue('50 % bei Auftragsannahme, 50 % bei Auftragsabgabe');
+  await expect(page.getByTestId('field-paymentTerms')).toHaveText('50 % bei Auftragsannahme, 50 % bei Auftragsabgabe');
   // Zahlungsart als durchsuchbare Auswahl aus der Nachschlagetabelle (14.12.2026)
   await openSelect(page.getByTestId('field-paymentMethod'));
   await expect(page.getByRole('option')).toHaveCount(4);
@@ -1143,10 +1143,10 @@ test('Entscheid 07.12.2026: Artikel-Varianten wie Lieferanten – zu Beginn leer
   await page.getByLabel('Variante hinzufügen').first().click();
   await expect(page.getByTestId('variant-card')).toHaveCount(2);
   // Standardvariante entfernen: die verbleibende wird Standard, auch sie ist löschbar
-  await page.getByTestId('variant-card').first().getByLabel('Entfernen').last().click();
+  await page.getByTestId('variant-card').first().getByLabel('Entfernen', { exact: true }).last().click();
   await expect(page.getByTestId('variant-card')).toHaveCount(1);
   await expect(page.getByTestId('variant-card').first()).toContainText('Standard');
-  await page.getByTestId('variant-card').first().getByLabel('Entfernen').last().click();
+  await page.getByTestId('variant-card').first().getByLabel('Entfernen', { exact: true }).last().click();
   await expect(page.getByTestId('variant-card')).toHaveCount(0);
   await expect(page.getByText('Keine Varianten.')).toBeVisible();
 });
@@ -1157,6 +1157,7 @@ test('Altversion: Einstellungen · Artikel – Standardwährung aus der Ländera
   const dlg = page.getByTestId('settings-dialog');
   await dlg.getByRole('tab', { name: 'Artikel' }).click();
   await selectOption(page, 'default-currency-articles', 'EUR – Euro');
+  await expect(page.getByText('Standardwährung EUR gespeichert')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto('/#/articles/new?module=business');
   await expect(page.getByText('EUR – Euro').first()).toBeVisible();
@@ -1368,6 +1369,7 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
   await page.getByTestId('row').first().click();
   await expect(page.getByTestId('editor-title')).toBeVisible();
   const ed = page.getByTestId('article-description');
+  const tools = ed.locator('xpath=..');
   // bisheriger Klartext erscheint als Absatz
   await expect(ed.locator('p').first()).toBeVisible();
   await ed.click();
@@ -1375,7 +1377,7 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
   await page.keyboard.press('Delete');
   await page.keyboard.type('Wichtig');
   await page.keyboard.press('ControlOrMeta+a');
-  await page.getByTestId('rt-bold').click();
+  await tools.getByTestId('rt-bold').click();
   await expect(ed.locator('b, strong')).toHaveText('Wichtig');
   // Cursor ans Ende (Auswahl aufheben)
   await ed.evaluate((el) => {
@@ -1387,16 +1389,16 @@ test('Altversion: Artikelbeschreibung als formatierter Text (Fett, Liste, Link; 
     s.addRange(r);
   });
   await page.keyboard.press('Enter');
-  await page.getByTestId('rt-ul').click();
+  await tools.getByTestId('rt-ul').click();
   await page.keyboard.type('Punkt eins');
   await expect(ed.locator('ul li')).toHaveText('Punkt eins');
   // Link über das Formular (nur http/https)
   await page.keyboard.press('Enter');
-  await page.getByTestId('rt-link').click();
-  await page.getByTestId('rt-link-url').fill('javascript:alert(1)');
-  await expect(page.getByTestId('rt-link-apply')).toBeDisabled();
-  await page.getByTestId('rt-link-url').fill('https://cmx.example/doku');
-  await page.getByTestId('rt-link-apply').click();
+  await tools.getByTestId('rt-link').click();
+  await tools.getByTestId('rt-link-url').fill('javascript:alert(1)');
+  await expect(tools.getByTestId('rt-link-apply')).toBeDisabled();
+  await tools.getByTestId('rt-link-url').fill('https://cmx.example/doku');
+  await tools.getByTestId('rt-link-apply').click();
   await expect(ed.locator('a[href="https://cmx.example/doku"]')).toHaveCount(1);
   // Einfügen von HTML mit Skript wird bereinigt
   await ed.evaluate((el) => {
@@ -1986,7 +1988,7 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   for (const id of [ALEX, '00000000-0003-4000-8000-000000000002']) {
     await page.goto(`/#/contacts/${id}?module=start`);
     const card = page.getByTestId('activity-card').first();
-    await expect(card.getByTestId('activity-info')).toHaveValue('Meeting: Meeting mit Alex Sommer\nOfferte bis Freitag senden');
+    await expect(card.getByTestId('activity-info')).toHaveText('Meeting: Meeting mit Alex Sommer\nOfferte bis Freitag senden', { useInnerText: true });
   }
 });
 
@@ -2241,7 +2243,7 @@ test('Integration 8.5: SMS – SMSly einrichten, Zugang prüfen, aus dem Kontakt
   await dlg.getByRole('button', { name: 'Schliessen', exact: true }).click();
   // Tätigkeit „SMS“ beim Kontakt (nicht verrechenbar)
   const card = page.getByTestId('activity-card').first();
-  await expect(card.getByTestId('activity-info')).toHaveValue('SMS an +41791234567: Grüsse aus dem Büro – Termin bestätigt.');
+  await expect(card.getByTestId('activity-info')).toHaveText('SMS an +41791234567: Grüsse aus dem Büro – Termin bestätigt.');
   await expect(card.getByTestId('activity-billable')).not.toHaveAttribute('data-selected', 'true');
   // Postausgang
   await page.getByTestId('open-settings').click();

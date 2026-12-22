@@ -1,3 +1,4 @@
+import { lightMailHtml, lightToPlain } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect, type ConnectionOptions, type TLSSocket } from 'node:tls';
@@ -25,6 +26,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Text stammt aus dem einfachen Editor (Regel 102): ist er formatiert, geht zusätzlich ein HTML-Teil mit. */
+  light?: boolean;
   attachments: { name: string; mime: string; content: Buffer }[];
   messageId?: string;
   date?: Date;
@@ -59,6 +62,13 @@ const noCrlf = (s: string) => {
   return s;
 };
 
+const textPart = (boundary: string, kind: 'plain' | 'html', text: string) =>
+  [`--${boundary}`, `Content-Type: text/${kind}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', b64lines(Buffer.from(text.replace(/\r?\n/g, '\r\n'), 'utf8'))].join('\r\n');
+const alternative = (plain: string, html: string, outer: string) => {
+  const b = `${outer}-alt`;
+  return [`--${outer}`, `Content-Type: multipart/alternative; boundary="${b}"`, '', textPart(b, 'plain', plain), textPart(b, 'html', html), `--${b}--`, ''].join('\r\n');
+};
+
 export function buildMime(m: MailMessage): { data: Buffer; messageId: string } {
   const domain = m.from.address.split('@')[1] ?? 'localhost';
   const messageId = m.messageId ?? `<${randomUUID()}@${domain}>`;
@@ -78,8 +88,11 @@ export function buildMime(m: MailMessage): { data: Buffer; messageId: string } {
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
   ];
+  // Formatierter Text (Regel 102): Textteil und HTML-Teil als Alternativen, sonst nur Text
+  const html = m.light ? lightMailHtml(m.text) : null;
+  const plain = m.light ? lightToPlain(m.text) : m.text;
   const parts = [
-    [`--${boundary}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64lines(Buffer.from(m.text.replace(/\r?\n/g, '\r\n'), 'utf8'))].join('\r\n'),
+...(html ? [alternative(plain, html, boundary)] : [textPart(boundary, 'plain', plain)]),
     ...m.attachments.map((a) =>
       [`--${boundary}`, `Content-Type: ${noCrlf(a.mime)}; name="${encWord(noCrlf(a.name)).replace(/"/g, '')}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; ${fileParam(noCrlf(a.name))}`, '', b64lines(a.content)].join('\r\n'),
     ),

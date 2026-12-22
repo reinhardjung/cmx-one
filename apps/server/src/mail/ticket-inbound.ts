@@ -1,4 +1,4 @@
-import { ApiError, REPLY_MARKER, senderAllowed, TICKET_NUMBER_RE, ticketSubject } from '@cmx/contracts';
+import { joinLight, lightFromPlain, ApiError, REPLY_MARKER, senderAllowed, TICKET_NUMBER_RE, ticketSubject } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -73,7 +73,7 @@ export async function enqueueOutgoing(
   const refs = thread.map((t) => t.message_id as string).reverse();
   const id = randomUUID();
   const ticket = (await tx.query('SELECT number FROM ticket WHERE id = $1', [o.ticketId])).rows[0];
-  const text = `${REPLY_MARKER}\n\n${o.body.trim()}\n\n-- \nTicket ${ticket?.number ?? ''}`;
+  const text = joinLight([REPLY_MARKER, o.body.trim(), `-- \nTicket ${ticket?.number ?? ''}`], 1);
   await tx.query(
     `INSERT INTO ticket_mail_out (id, inbox_id, ticket_id, kind, comment_id, inbound_id, user_id, recipient, subject, body, message_id, in_reply_to, refs)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
@@ -228,7 +228,7 @@ export async function processMessage(
     const allowed = (await tx.query('SELECT 1 FROM ticket_mail_contact WHERE inbox_id = $1 AND ticket_id = $2 AND address = $3', [inbox.id, ticketId, sender])).rowCount;
     if (!allowed) return quarantine(`Absender ist für Ticket ${t.number} nicht freigegeben.`);
     await storeAttachments(ticketId);
-    const text = [stripQuoted(body, REPLY_MARKER) || '(Ohne Text)', ...(notes.length ? ['', ...notes.map((n) => `[${n}]`)] : [])].join('\n').slice(0, 20000);
+    const text = lightFromPlain([stripQuoted(body, REPLY_MARKER) || '(Ohne Text)', ...(notes.length ? ['', ...notes.map((n) => `[${n}]`)] : [])].join('\n').slice(0, 20000)).slice(0, 20000);
     await tx.query("INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility, external_email, inbound_id) VALUES ($1, 'ticket', $2, NULL, $3, 'public', $4, $5)", [randomUUID(), ticketId, text, sender, id]);
     await tx.query('UPDATE ticket SET updated_at = now() WHERE id = $1', [ticketId]);
     await rememberThread(ticketId);
@@ -257,14 +257,16 @@ export async function processMessage(
     : [];
   const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
   const from = sender ? `\n\n— ${senderName ? `${senderName} <${sender}>` : sender}` : '';
+  // Fremder Text bleibt Text, auch wenn er wie HTML beginnt (Regel 102)
+  const description = lightFromPlain(`${body || '(Ohne Text)'}${from}`.slice(0, 100_000));
   const number = (
     await tx.query(
       `INSERT INTO ticket (id, subject, description, status, status_id, priority, contact_id, responsible_user_id, group_id) VALUES ($1, $2, $3, $4, $5, 'normal', $6, $7, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'support' AND active)) RETURNING number`,
-      [tid, (subject || '(Ohne Betreff)').slice(0, 255), `${body || '(Ohne Text)'}${from}`.slice(0, 100_000), st.status, st.status_id, contacts.length === 1 ? contacts[0].contact_id : null, inbox.responsible_user_id],
+      [tid, (subject || '(Ohne Betreff)').slice(0, 255), description, st.status, st.status_id, contacts.length === 1 ? contacts[0].contact_id : null, inbox.responsible_user_id],
     )
   ).rows[0].number as string;
   await storeAttachments(tid);
-  if (notes.length) await tx.query('UPDATE ticket SET description = description || $2 WHERE id = $1', [tid, `\n\n${notes.map((n) => `[${n}]`).join('\n')}`]);
+  if (notes.length) await tx.query('UPDATE ticket SET description = $2 WHERE id = $1', [tid, joinLight([description, notes.map((n) => `[${n}]`).join('\n')], 1)]);
   // Zuständigkeit legt die Administration im Eingang fest (Projektgruppen erhalten „Bearbeiten“)
   for (const { group_id } of (await tx.query('SELECT group_id FROM ticket_inbox_group WHERE inbox_id = $1', [inbox.id])).rows)
     await tx.query("INSERT INTO record_grant (entity, record_id, subject_type, subject_id, level) VALUES ('ticket', $1, 'group', $2, 'edit') ON CONFLICT DO NOTHING", [tid, group_id]);

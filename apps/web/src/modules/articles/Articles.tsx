@@ -17,7 +17,6 @@ import {
   SelectField,
   StatusChip,
   SubCard,
-  TextArea,
   TextField,
   Checkbox,
   Truck,
@@ -31,7 +30,7 @@ import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NoteTicketButton } from '../shared/NotesCard';
 import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField } from '../shared/fields';
-import { RichTextField } from '../shared/RichTextField';
+import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleImage } from './ArticleImage';
@@ -329,7 +328,7 @@ export function ArticleEditor({ id }: { id: string }) {
                     {lookupLabels('article.size').length || v.size ? <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} list="dl-article-size" data-testid="variant-size" /> : null}
                     {lookupLabels('article.color').length || v.color ? <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} error={fe(`variants.${vi}.color`)} disabled={ro} list="dl-article-color" data-testid="variant-color" /> : null}
                   </FormGrid>
-                  <TextArea label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe(`variants.${vi}.receiptDescription`)} disabled={ro} data-testid="variant-description" />
+                  <LightTextField label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe(`variants.${vi}.receiptDescription`)} disabled={ro} data-testid="variant-description" />
                   <div className="mt-3 flex gap-4">
                     <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
                     {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
@@ -366,7 +365,7 @@ export function ArticleEditor({ id }: { id: string }) {
                     <NumberField label="Lieferzeit (Tage)" value={s.leadTimeDays} onChange={(x) => setS(s.id, { leadTimeDays: x })} error={fe(`suppliers.${i}.leadTimeDays`)} disabled={ro} />
                     <NumberField label="Lagerbestand" value={s.stock} onChange={(x) => setS(s.id, { stock: x })} error={fe(`suppliers.${i}.stock`)} disabled={ro} />
                   </FormGrid>
-                  <TextArea label="Lieferanten-Notiz" className="mt-3" rows={2} value={s.note} onChange={(x) => setS(s.id, { note: x })} error={fe(`suppliers.${i}.note`)} disabled={ro} />
+                  <LightTextField label="Lieferanten-Notiz" className="mt-3" rows={2} value={s.note} onChange={(x) => setS(s.id, { note: x })} error={fe(`suppliers.${i}.note`)} disabled={ro} />
                 </SubCard>
               ))}
             </div>
@@ -382,7 +381,7 @@ export function ArticleEditor({ id }: { id: string }) {
                       <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={fe(`notes.${ni}.date`)} disabled={ro} />
                       <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={fe(`notes.${ni}.time`)} disabled={ro} />
                     </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={fe(`notes.${ni}.text`)} disabled={ro} />
+                    <LightTextField label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={fe(`notes.${ni}.text`)} disabled={ro} />
                   </SubCard>
                 );
               })}

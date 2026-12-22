@@ -1,6 +1,7 @@
 import type { LetterProfile } from '../domain';
 import type { PaymentPart } from './payment';
 import { A4, BLACK, GRAY, mm, PdfDocument, textWidth, WHITE, wrapText, type PdfColor, type PdfFont, type PdfImage, type PdfPage } from './pdf-writer';
+import { isLightHtml, lightLines } from '../light-text';
 import { qrMatrix } from './qr';
 
 /**
@@ -96,15 +97,85 @@ export function renderReceiptPdf(d: ReceiptPdfData): Uint8Array {
   return doc.toBytes();
 }
 
-/** Text mit **fett**-Zeilen (Fusstexte) in Zeilen zerlegen. */
-function richLines(text: string, width: number, size: number): { text: string; font: PdfFont }[] {
-  const out: { text: string; font: PdfFont }[] = [];
-  for (const raw of text.replace(/\r/g, '').split('\n')) {
-    const m = /^\s*\*\*(.*)\*\*\s*$/.exec(raw);
-    const font: PdfFont = m ? 'bold' : 'regular';
-    for (const l of wrapText(m ? m[1]! : raw, width, size, font)) out.push({ text: l, font });
+/** Eine gedruckte Zeile: Teile mit eigener Schrift, x = Versatz vom linken Rand */
+interface PdfLine {
+  parts: { x: number; text: string; font: PdfFont; uri?: string }[];
+}
+const plainLine = (text: string, font: PdfFont = 'regular'): PdfLine => ({ parts: [{ x: 0, text, font }] });
+
+/**
+ * Text aus dem einfachen Editor (Regel 102) umbrechen: fett, kursiv, Listen, Links; reiner Text wie bisher.
+ * `marks`: im reinen Text gelten Zeilen in **Sternchen** als fett (Fusstexte).
+ */
+function textLines(text: string, width: number, size: number, marks = false): PdfLine[] {
+  if (!isLightHtml(text))
+    return text
+      .replace(/\r/g, '')
+      .split('\n')
+      .flatMap((raw) => {
+        const m = marks ? /^\s*\*\*(.*)\*\*\s*$/.exec(raw) : null;
+        const font: PdfFont = m ? 'bold' : 'regular';
+        return wrapText(m ? m[1]! : raw, width, size, font).map((l) => plainLine(l, font));
+      });
+  const out: PdfLine[] = [];
+  for (const l of lightLines(text)) {
+    const left = l.indent * size * 1.2;
+    let cur: PdfLine = { parts: l.marker ? [{ x: left - textWidth(`${l.marker} `, size), text: l.marker, font: 'regular' }] : [] };
+    let x = left;
+    let gap = 0;
+    const next = () => {
+      out.push(cur);
+      cur = { parts: [] };
+      x = left;
+      gap = 0;
+    };
+    const put = (word: string, font: PdfFont, uri?: string) => {
+      const last = cur.parts.at(-1);
+      // Wörter gleicher Schrift zusammenhalten (ein Textstück, sauber kopierbar)
+      if (gap && last && last.font === font && last.uri === uri && last.x >= left) last.text += ` ${word}`;
+      else cur.parts.push({ x: x + gap, text: word, font, ...(uri ? { uri } : {}) });
+      x += gap + textWidth(word, size, font);
+      gap = 0;
+    };
+    // Wörter können aus mehreren Schriften bestehen („<b>Fett</b>er“): Teile ohne Leerraum dazwischen bleiben zusammen
+    let word: { text: string; font: PdfFont; uri?: string }[] = [];
+    const flush = () => {
+      if (!word.length) return;
+      const w = word.reduce((n, p) => n + textWidth(p.text, size, p.font), 0);
+      if (x > left && x + gap + w > width) next();
+      for (const p of word) {
+        let rest = p.text;
+        while (rest && x + gap + textWidth(rest, size, p.font) > width) {
+          let n = rest.length;
+          while (n > 1 && x + gap + textWidth(rest.slice(0, n), size, p.font) > width) n--;
+          put(rest.slice(0, n), p.font, p.uri);
+          rest = rest.slice(n);
+          if (rest) next();
+        }
+        if (rest) put(rest, p.font, p.uri);
+      }
+      word = [];
+    };
+    for (const r of l.runs) {
+      const font: PdfFont = r.bold ? 'bold' : r.italic ? 'italic' : 'regular';
+      for (const t of r.text.split(/(\s+)/)) {
+        if (!t) continue;
+        if (/^\s/.test(t)) {
+          flush();
+          if (x > left) gap = textWidth(' ', size, font);
+        } else word.push({ text: t, font, ...(r.href ? { uri: r.href } : {}) });
+      }
+    }
+    flush();
+    out.push(cur);
   }
   return out;
+}
+function drawLine(page: PdfPage, x: number, top: number, l: PdfLine, size: number): void {
+  for (const p of l.parts) {
+    page.text(x + p.x, base(top, size), p.text, { size, font: p.font });
+    if (p.uri) page.link(x + p.x, top, textWidth(p.text, size, p.font), size * 1.2, p.uri);
+  }
 }
 
 function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
@@ -187,8 +258,8 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
   }
   if (d.introText.trim()) {
     y += 1.5;
-    for (const l of wrapText(d.introText, CW, 9)) {
-      page.text(X0, base(y, 9), l, { size: 9 });
+    for (const l of textLines(d.introText, CW, 9)) {
+      drawLine(page, X0, y, l, 9);
       y += 10.8;
     }
   }
@@ -235,14 +306,14 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
     y += HEAD_H;
     page.line(X0, y, X1, y, { width: 0.75 });
   };
-  const sectionLines = (r: ReceiptPdfRow) => ({ title: wrapText(r.label, CW - 12, 9, 'bold'), text: r.details.flatMap((t) => wrapText(t, CW - 12, 9)) });
+  const sectionLines = (r: ReceiptPdfRow) => ({ title: wrapText(r.label, CW - 12, 9, 'bold'), text: r.details.flatMap((t) => textLines(t, CW - 12, 9)) });
   const rowHeight = (r: ReceiptPdfRow) => {
     if (r.kind === 'section') {
       const s = sectionLines(r);
       return 4.5 + 10.8 + s.title.length * 10.8 + (s.text.length ? 3 + s.text.length * 10.8 : 0) + 4.5;
     }
     const name = wrapText(r.label, textW, 9, 'bold').length;
-    const det = r.details.flatMap((t) => wrapText(t, textW, 9)).length;
+    const det = r.details.flatMap((t) => textLines(t, textW, 9)).length;
     return 4.5 + name * 10.8 + (det ? mm(1.2) + det * 10.8 : 0) + 4.5;
   };
   let zebra = 0;
@@ -260,7 +331,7 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
       }
       if (s.text.length) ty += 3;
       for (const l of s.text) {
-        page.text(X0 + 6, base(ty, 9), l, { size: 9 });
+        drawLine(page, X0 + 6, ty, l, 9);
         ty += 10.8;
       }
       y += h;
@@ -280,10 +351,10 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
       page.text(colX(art) + 6, base(ty, 9), l, { size: 9, font: 'bold' });
       ty += 10.8;
     }
-    const det = r.details.flatMap((t) => wrapText(t, textW, 9));
+    const det = r.details.flatMap((t) => textLines(t, textW, 9));
     if (det.length) ty += mm(1.2);
     for (const l of det) {
-      page.text(colX(art) + 6, base(ty, 9), l, { size: 9 });
+      drawLine(page, colX(art) + 6, ty, l, 9);
       ty += 10.8;
     }
     y += h;
@@ -299,10 +370,10 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
   const bankH = bank ? 9 + bank.length * 10.8 : 0;
   const n = d.notes;
   const notesW = CW;
-  const mwstL = n.mwst.trim() ? wrapText(n.mwst, notesW, 8.25) : [];
-  const termsPayL = d.prices && n.paymentTerms.trim() ? wrapText(n.paymentTerms, notesW, 8.25) : [];
-  const footerL = n.footer.trim() ? richLines(n.footer, notesW, 8.25) : [];
-  const agbL = n.terms.trim() ? richLines(n.terms, notesW, 8.25) : [];
+  const mwstL = n.mwst.trim() ? textLines(n.mwst, notesW, 8.25) : [];
+  const termsPayL = d.prices && n.paymentTerms.trim() ? textLines(n.paymentTerms, notesW, 8.25) : [];
+  const footerL = n.footer.trim() ? textLines(n.footer, notesW, 8.25, true) : [];
+  const agbL = n.terms.trim() ? textLines(n.terms, notesW, 8.25, true) : [];
   const hasNotes = mwstL.length + termsPayL.length + footerL.length + agbL.length > 0;
   const LH8 = 9.9;
   const notesH = hasNotes ? 15 + mwstL.length * LH8 + (termsPayL.length ? 9 + termsPayL.length * LH8 : 0) + (footerL.length ? 15 + footerL.length * LH8 : 0) + (agbL.length ? 6 + agbL.length * LH8 : 0) : 0;
@@ -345,17 +416,16 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
     if (!hasNotes) return;
     ensure(notesH);
     y += 15;
-    const put = (lines: { text: string; font: PdfFont }[]) => {
+    const put = (lines: PdfLine[]) => {
       for (const l of lines) {
-        page.text(X0, base(y, 8.25), l.text, { size: 8.25, font: l.font });
+        drawLine(page, X0, y, l, 8.25);
         y += LH8;
       }
     };
-    const plain = (ls: string[]) => ls.map((text) => ({ text, font: 'regular' as PdfFont }));
-    put(plain(mwstL));
+    put(mwstL);
     if (termsPayL.length) {
       y += 9;
-      put(plain(termsPayL));
+      put(termsPayL);
     }
     if (footerL.length) {
       y += 15;

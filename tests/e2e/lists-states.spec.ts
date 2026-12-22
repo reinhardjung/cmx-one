@@ -107,7 +107,7 @@ test('Zustand: Speichern mit Eingabefehler nennt das Feld, zeigt den Grund und s
   await expect(page.getByText('Titel ist erforderlich.')).toBeVisible();
   await expect(page.getByTestId('field-title')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('field-title')).toBeFocused();
-  await expect(page.getByTestId('variant-description').first()).toHaveValue('Bleibt erhalten');
+  await expect(page.getByTestId('variant-description').first()).toHaveText('Bleibt erhalten');
 });
 
 test('Rechte: Nur-Lesen sieht keine Speicher-/Anlegeaktionen', async ({ page }) => {

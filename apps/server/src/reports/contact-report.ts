@@ -8,7 +8,7 @@
  * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (SMTP-Konto der Alarme). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { ApiError, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
+import { lightPreview, ApiError, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -228,7 +228,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
     time: {
       minutes: entries.reduce((n, e) => n + e.minutes, 0),
       billableMinutes: entries.filter((e) => e.billable).reduce((n, e) => n + e.minutes, 0),
-      list: entries.map((e) => ({ date: typeof e.entry_date === 'string' ? e.entry_date : ymd(e.entry_date), description: e.description, minutes: e.minutes, billable: e.billable })),
+      list: entries.map((e) => ({ date: typeof e.entry_date === 'string' ? e.entry_date : ymd(e.entry_date), description: lightPreview(e.description), minutes: e.minutes, billable: e.billable })),
     },
     devices: devices.map((x) => ({ number: x.inventory_number, name: x.name, category: x.category })),
     installation: new URL(config.publicOrigin).host,
