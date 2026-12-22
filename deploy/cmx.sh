@@ -331,6 +331,23 @@ runner_enable() {
   export CMX_SERVICES="$CMX_SERVICES gitrunner"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
   echo "Forgejo-Runner (Website-Builds) wird eingerichtet."
 }
+# Online-Shop (shop.<Domain>) und Hilfeseite (help.<Domain>) gehören seit 20.12.2026 zum Standard. Bestehende
+# Installationen bekommen sie beim nächsten up/Update (Eintrag in CMX_SERVICES und Adresse), ohne services/setup.sh.
+# Nur Caddy-Seiten im CMX-Frontend, kein eigener Container. Abschalten mit CMX_NO_SHOP=1 bzw. CMX_NO_HELP=1.
+sites_enable() {
+  [[ -n "${CMX_SERVICES:-}" ]] || return 0
+  local base="${CMX_BASE_DOMAIN:-}" sv var
+  [[ "$base" =~ ^[A-Za-z0-9.-]+$ ]] || return 0
+  for sv in shop help; do
+    var="CMX_NO_${sv^^}"
+    [[ "${!var:-0}" != "1" && -f "services/$sv/compose.yaml" ]] || continue
+    var="CMX_${sv^^}_HOST"
+    if [[ -z "${!var:-}" ]]; then set_env "$var" "$sv.$base"; export "$var=$sv.$base"; fi
+    [[ " $CMX_SERVICES " == *" $sv "* ]] && continue
+    export CMX_SERVICES="$CMX_SERVICES $sv"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
+    echo "$([[ $sv == shop ]] && echo Online-Shop || echo Hilfeseite) ($sv.$base) wird eingerichtet."
+  done
+}
 runner_finish() {
   [[ " ${CMX_SERVICES:-} " == *" gitrunner "* && " ${CMX_SKIP_SERVICES:-} " != *" gitrunner "* && -f services/gitrunner/setup.sh ]] || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
@@ -587,6 +604,7 @@ case "${1:-}" in
     if release_mode; then
       vpn_enable || true
       runner_enable || true
+      sites_enable || true
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
@@ -738,6 +756,7 @@ case "${1:-}" in
     svc_ok=1
     vpn_enable || true
     runner_enable || true
+    sites_enable || true
     # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
     if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
       bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
