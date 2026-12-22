@@ -33,6 +33,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { useTicketPlaceholders } from './Knowledge';
+import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
@@ -92,7 +93,10 @@ export function TicketEditor({ id }: { id: string }) {
             canDelete={!ro && can('tickets.delete')}
             dirty={ed.dirty}
             actions={
-              <IconButton icon={Mail} label="Per E-Mail antworten" isDisabled={!ticketMail.mail || ro || ed.dirty} onPress={replyByMail} data-testid="ticket-reply-mail" />
+              <>
+                <IconButton icon={Mail} label="Per E-Mail antworten" isDisabled={!ticketMail.mail || ro || ed.dirty} onPress={replyByMail} data-testid="ticket-reply-mail" />
+                <BillServicesAction target={ed.record ? { ticketId: ed.record.id } : null} dirty={ed.dirty} />
+              </>
             }
             onDuplicate={(rid) => api.tickets.duplicate(rid)}
             onArchive={(rid, a) => api.tickets.setArchived(rid, a)}
@@ -175,6 +179,7 @@ export function TicketEditor({ id }: { id: string }) {
           {ticketMail.card}
           {ed.record ? <GrantsCard entity="ticket" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
+          {ed.record ? <WorkItemsCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {timing ? <TicketTimingCard t={timing} /> : null}
           {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
         </EditorAside>

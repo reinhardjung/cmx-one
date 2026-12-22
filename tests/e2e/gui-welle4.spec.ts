@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, pickView, waitList } from './helpers';
+import { boot, pickView, selectOption, waitList } from './helpers';
 
 /** GUI-Welle 4: Arbeit organisieren (G24 Kennzahlenleiste, G25 Termine, G26 Zeiterfassung, G29 Tickets/Projekt-Editor). */
 const TASK_1 = '00000000-000d-4000-8000-000000000001';
@@ -122,31 +122,91 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await expect(cards.getByTestId('project-receipts')).toContainText('Website-Konzept');
   await expect(cards.getByText('Noch keine Tickets.')).toBeVisible();
   await expect(page.getByTestId('time-total')).toHaveText('Total 2 h 00 min');
-  // Satz fehlt beim direkten Projekteintrag → Hinweis, Übernahme abgewiesen
-  await page.getByTestId('time-bill').click();
-  await expect(page.getByText('Bei mindestens einem Zeiteintrag fehlt der Satz.')).toBeVisible();
+  // Satz fehlt beim direkten Projekteintrag → im Dialog gesperrt und nicht vorgewählt
+  await page.getByTestId('bill-services').click();
+  const bill = page.getByTestId('bill-services-dialog');
+  await expect(bill.getByTestId('service-row')).toHaveCount(2);
+  await expect(bill.getByTestId('service-row').filter({ hasText: 'Abstimmung mit Kunde' })).toContainText('Satz fehlt');
+  await expect(bill.getByTestId('service-row').filter({ hasText: 'Abstimmung mit Kunde' }).getByRole('checkbox')).toBeDisabled();
+  await expect(bill.getByTestId('service-sum')).toContainText('1 gewählt');
+  await bill.getByRole('button', { name: 'Abbrechen' }).click();
   await page.getByTestId('time-entry').filter({ hasText: 'Abstimmung mit Kunde' }).click();
   await page.getByTestId('time-rate').fill('120');
   await page.getByTestId('time-save').click();
   await expect(page.getByTestId('time-dialog')).toHaveCount(0);
-  await page.getByTestId('time-bill').click();
-  await expect(page.getByTestId('positions')).toBeVisible();
+  await page.getByTestId('bill-services').click();
+  await expect(bill.getByTestId('service-sum')).toContainText('2 gewählt');
+  await page.getByTestId('bill-services-run').click();
   await expect(page.getByTestId('positions').getByTestId('position-article')).toHaveCount(2);
 
-  // bestehender Entwurf: Kundenportal-Zeit über das Symbol „Arbeitszeit übernehmen“ übernehmen
+  // neuer, noch nicht gespeicherter Beleg: Positionen → + → Leistungen
   await page.goto(`/#/receipts/new?module=business&contact=00000000-0003-4000-8000-000000000066`);
   await page.getByRole('radio', { name: 'Rechnung' }).check({ force: true });
   await page.getByTestId('field-subject').fill('Portal Dezember');
-  await page.getByTestId('editor-save').click();
-  await expect(page.getByText('Gespeichert').first()).toBeVisible();
-  await page.getByTestId('receipt-bill-time').click();
-  const dlg = page.getByTestId('bill-time-dialog');
-  await expect(dlg.getByTestId('bill-time-row')).toHaveCount(1);
-  await expect(dlg.getByTestId('bill-time-row')).toContainText('Workshop Rollen');
+  const dlg = page.getByTestId('services-dialog');
+  const openServices = async () => {
+    await page.getByTestId('add-position').click();
+    await page.getByRole('menuitem', { name: 'Leistungen' }).click();
+  };
+  await openServices();
+  await expect(dlg.getByTestId('service-row')).toHaveCount(1);
+  await expect(dlg.getByTestId('service-row')).toContainText('Workshop Rollen');
   await dlg.getByRole('checkbox', { name: 'Alle' }).check({ force: true });
-  await page.getByTestId('bill-time-run').click();
+  await page.getByTestId('services-run').click();
   await expect(dlg).toHaveCount(0);
   await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Workshop Rollen');
+  // schon im Entwurf: nicht nochmals wählbar
+  await openServices();
+  await expect(dlg).toContainText('Keine offenen Leistungen');
+  await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await expect(page).not.toHaveURL(/receipts\/new/);
+  // zweiter Entwurf: bereits verrechnet, also nicht mehr angeboten
+  await page.goto(`/#/receipts/new?module=business&contact=00000000-0003-4000-8000-000000000066&type=invoice`);
+  await expect(page.getByTestId('field-subject')).toHaveValue('');
+  await openServices();
+  await expect(dlg).toContainText('Keine offenen Leistungen');
+});
+
+test('Leistungen: Artikel in der Aufgabe erfassen und abrechnen, Projekt zum Festpreis mit Teilrechnung', async ({ page }) => {
+  await boot(page, `tasks/${TASK_1}?module=projects`);
+  const card = page.locator('[data-section="Artikel"]');
+  await card.getByRole('button', { name: 'Artikel erfassen' }).first().click();
+  await page.getByTestId('work-item-save').click();
+  await expect(page.getByText('Bezeichnung ist erforderlich.').first()).toBeVisible();
+  await page.getByTestId('work-item-title').fill('Anfahrt');
+  await page.getByTestId('work-item-quantity').fill('2');
+  await page.getByTestId('work-item-price').fill('35');
+  await page.getByTestId('work-item-save').click();
+  await expect(card.getByTestId('work-item')).toContainText('offen');
+  await expect(card.getByTestId('work-items-open')).toContainText('70.00');
+  await page.getByTestId('bill-services').click();
+  const bill = page.getByTestId('bill-services-dialog');
+  await expect(bill.getByTestId('service-row')).toHaveCount(2);
+  await bill.getByRole('checkbox', { name: /Inhalte gesichtet/ }).uncheck({ force: true });
+  await expect(bill.getByTestId('service-sum')).toContainText('70.00');
+  await page.getByTestId('bill-services-run').click();
+  await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Anfahrt');
+  await page.goto(`/#/tasks/${TASK_1}?module=projects`);
+  await expect(card.getByTestId('work-item')).toContainText('verrechnet');
+
+  await page.goto(`/#/projects/${PROJ_WEBSITE}?module=projects`);
+  await selectOption(page, 'field-billing-mode', 'Festpreis');
+  await page.getByTestId('field-fixed-price').fill('5000');
+  await expect(page.getByTestId('bill-services')).toBeDisabled();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('bill-services').click();
+  await expect(bill).toContainText('dienen nur zur Kontrolle');
+  await expect(bill.getByTestId('service-row')).toHaveCount(1);
+  await page.getByTestId('service-fixed-amount').fill('6000');
+  await expect(page.getByTestId('bill-services-run')).toBeDisabled();
+  await page.getByTestId('service-fixed-amount').fill('2000');
+  await page.getByTestId('bill-services-run').click();
+  await expect(page.getByTestId('positions').getByTestId('position-price')).toHaveValue(/2.?000/);
+  await page.goto(`/#/projects/${PROJ_WEBSITE}?module=projects`);
+  await expect(page.locator('[data-section="Projekt"]').first()).toContainText(/Verrechnet .*2.000\.00 · offen .*3.000\.00/);
 });
 
 test('Original statt G29: Ticketliste Titel (mit Nummer), Status, Verantwortlich, Priorität, Kontakt; Zeit im Ticket', async ({ page }) => {

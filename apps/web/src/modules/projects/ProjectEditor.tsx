@@ -1,4 +1,4 @@
-import { type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
+import { PROJECT_BILLING_TEXT, type ProjectBillingMode, type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
 import {
   DateField,
   PercentField,
@@ -35,6 +35,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
+import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, useWorkflow, StatusBadge } from './status';
 import { LightTextField } from '../shared/RichTextField';
@@ -46,7 +47,7 @@ export function ProjectEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'projects';
   const wf = useWorkflow('project.status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }));
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [], billingMode: 'effort', fixedPrice: null }));
   const ro = !can('projects.write') || rankOf(ed.record?.myAccess) < 3;
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
@@ -68,9 +69,12 @@ export function ProjectEditor({ id }: { id: string }) {
             canDelete={!ro && can('projects.delete')}
             dirty={ed.dirty}
             actions={
-              can('contacts.write') ? (
-                <IconButton icon={Video} label="Meeting zum Projekt planen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('meetings/new', 'meeting', { title: `Meeting: ${ed.record!.name}`, ...(ed.record!.contactId ? { contact: ed.record!.contactId } : {}) }))} data-testid="project-meeting" />
-              ) : null
+              <>
+                {can('contacts.write') ? (
+                  <IconButton icon={Video} label="Meeting zum Projekt planen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('meetings/new', 'meeting', { title: `Meeting: ${ed.record!.name}`, ...(ed.record!.contactId ? { contact: ed.record!.contactId } : {}) }))} data-testid="project-meeting" />
+                ) : null}
+                <BillServicesAction target={ed.record ? { projectId: ed.record.id } : null} dirty={ed.dirty} />
+              </>
             }
             onDuplicate={(rid) => api.projects.duplicate(rid)}
             onArchive={(rid, a) => api.projects.setArchived(rid, a)}
@@ -101,6 +105,21 @@ export function ProjectEditor({ id }: { id: string }) {
             <PercentField label="Fortschritt (%)" value={d.progress} onChange={(v) => set({ progress: v ?? 0 })} disabled={ro} data-testid="field-progress" />
             <NumberField label="Aufwand (Min.)" title="Geschätzte Arbeitszeit in Minuten" value={d.estimateMinutes ?? 0} onChange={(v) => set({ estimateMinutes: Math.max(0, Math.min(10_000_000, Math.round(v ?? 0))) })} error={ed.fieldErrors.estimateMinutes} disabled={ro} data-testid="field-estimate" />
           </FormGrid>
+          {/* 22.12.2026: nach Aufwand oder zum vereinbarten Festpreis (Teilrechnungen über „Abrechnen“) */}
+          <FormGrid cols={4} className="mt-3">
+            <SelectField label="Abrechnung" value={d.billingMode ?? 'effort'} onChange={(v) => v && set({ billingMode: v as ProjectBillingMode })} allowEmpty={false} options={Object.entries(PROJECT_BILLING_TEXT).map(([value, label]) => ({ value, label }))} isDisabled={ro} data-testid="field-billing-mode" />
+            {d.billingMode === 'fixed' ? (
+              <NumberField
+                label="Festpreis"
+                value={d.fixedPrice ?? null}
+                onChange={(v) => set({ fixedPrice: v })}
+                error={ed.fieldErrors.fixedPrice}
+                hint={d.fixedPrice != null && ed.record?.billingMode === 'fixed' ? `Verrechnet ${formatMoney(ed.record.fixedBilled ?? 0)} · offen ${formatMoney(Math.max(0, d.fixedPrice - (ed.record.fixedBilled ?? 0)))}` : 'Ohne MWST, Teilrechnungen möglich'}
+                disabled={ro}
+                data-testid="field-fixed-price"
+              />
+            ) : null}
+          </FormGrid>
         </SectionCard>
         {/* G29: Aufgaben, Tickets, Belege und Zeiteinträge des Projekts mit Summen, neben den Dateien */}
         {ed.record ? (
@@ -109,6 +128,7 @@ export function ProjectEditor({ id }: { id: string }) {
             {can('tickets.read') ? <ProjectTicketsCard projectId={ed.record.id} contactId={d.contactId} canWrite={!ro && can('tickets.write')} /> : null}
             {can('receipts.read') ? <ProjectReceiptsCard projectId={ed.record.id} contactId={d.contactId} canWrite={can('receipts.write')} /> : null}
             <TimeEntriesCard target={{ projectId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} />
+            <WorkItemsCard target={{ projectId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} />
           </div>
         ) : null}
         {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}

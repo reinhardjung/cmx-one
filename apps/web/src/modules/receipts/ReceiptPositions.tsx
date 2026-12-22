@@ -135,6 +135,7 @@ export function ReceiptPositions({
                 {errors[`positions.${i}.vatPercent`] ? <p role="alert" data-field-label={`Position ${i + 1} MWST`} className="col-span-2 md:col-span-6 text-xs text-[var(--danger)]">{errors[`positions.${i}.vatPercent`]}</p> : null}
               </div>
             )}
+            {errors[`positions.${i}.service`] ? <p role="alert" data-field-label={`Position ${i + 1} Leistung`} className="mt-2 text-xs text-[var(--danger)]" data-testid="position-service-error">{errors[`positions.${i}.service`]}</p> : null}
             <LightTextField label="Zusätzliche Notiz" aria-label={`Position ${i + 1} zusätzliche Notiz`} className="mt-3" rows={2} value={p.note} onChange={(v) => setP(p.id, { note: v })} error={errors[`positions.${i}.note`]} disabled={ro} data-testid="position-note" />
           </PositionCard>
         );

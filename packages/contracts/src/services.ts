@@ -228,3 +228,16 @@ export function servicePickIssues(services: OpenService[], picks: ServicePick[])
   }
   return [...out];
 }
+
+/** Was neben den Positionen eines ungespeicherten Belegs noch wählbar ist: Übernommenes entfällt, beim Festpreis bleibt der Rest. */
+export function remainingServices(services: OpenService[], positions: ReceiptPosition[]): OpenService[] {
+  const used = new Set(positions.flatMap((p) => [p.timeEntryId, p.workItemId]).filter(Boolean));
+  return services.flatMap((s) => {
+    if (s.kind !== 'fixed') return used.has(s.id) ? [] : [s];
+    const here = fixedShareOf(positions, s.id);
+    if (!s.fixed || !here) return [s];
+    const billed = round2(s.fixed.billed + here);
+    const rest = round2(s.fixed.price - billed);
+    return rest > 0 ? [{ ...s, amount: rest, fixed: { ...s.fixed, billed }, position: { ...s.position, unitPrice: rest, note: fixedNote(s.fixed.price, billed, rest) } }] : [];
+  });
+}

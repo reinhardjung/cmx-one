@@ -34,6 +34,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
+import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard, TimeEntryDialog } from './TimeTracking';
 import { rankOf, TASK_STATUS, PRIORITY, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
@@ -106,9 +107,12 @@ export function TaskEditor({ id }: { id: string }) {
             canDelete={!ro && can('tasks.delete')}
             dirty={ed.dirty}
             actions={
-              can('tasks.write') ? (
-                <IconButton icon={Timer} label="Zeit erfassen" isDisabled={!ed.record || rankOf(ed.record.myAccess) < 2} onPress={() => setTimeOpen(true)} data-testid="task-log-time" />
-              ) : null
+              <>
+                {can('tasks.write') ? (
+                  <IconButton icon={Timer} label="Zeit erfassen" isDisabled={!ed.record || rankOf(ed.record.myAccess) < 2} onPress={() => setTimeOpen(true)} data-testid="task-log-time" />
+                ) : null}
+                <BillServicesAction target={ed.record ? { taskId: ed.record.id } : null} dirty={ed.dirty} />
+              </>
             }
             onDuplicate={(rid) => api.tasks.duplicate(rid)}
             onArchive={(rid, a) => api.tasks.setArchived(rid, a)}
@@ -228,6 +232,7 @@ export function TaskEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TimeEntriesCard key={timeKey} target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
+          {ed.record ? <WorkItemsCard target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
         </EditorAside>
       </div>
       {timeOpen && ed.record ? <TimeEntryDialog entry={null} target={{ taskId: ed.record.id }} canWrite onClose={() => setTimeOpen(false)} onSaved={() => (setTimeOpen(false), setTimeKey((k) => k + 1))} /> : null}
