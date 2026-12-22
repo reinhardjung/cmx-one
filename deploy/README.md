@@ -497,8 +497,14 @@ Abbild, hält ihn an und sichert seine Volumes (wie oben). Danach startet alles 
 setzt `settle` den Verlauf auf erledigt (noch nicht gesunde Dienste überwacht der Fallback 1 Stunde). Scheitert der
 Start, spielt `unprepare` die Daten dieser Dienste zurück, und CMX One geht mit den alten Betriebsdateien samt alten
 Dienst-Versionen zurück. Neue Versionen der Dienste sucht jeden Montag `.github/workflows/service-versions.yml`
-(`scripts/check-service-versions.py`) und hält sie im Issue „Neue Versionen der Zusatzdienste“ fest – ausgerollt wird
-nichts: kleine Updates im Repo anheben, testen, zuerst auf dem Testserver, dann Release; Hauptversionen einzeln testen.
+(`scripts/check-service-versions.py`) und hält sie im Issue „Neue Versionen der Zusatzdienste“ fest. Kleine Updates
+hebt derselbe Lauf gleich als getestete Vorgabe an (`scripts/bump-service-versions.py`, auch fester Digest, fleetctl und
+„superseded“), macht einen Starttest (`scripts/service-smoke.py`: Abbild für linux/amd64 ladbar, Werkzeuge der
+Gesundheitsprüfung vorhanden, Benutzer/Einstiegspunkt/Ports/Volumes gegenüber der bisherigen Version) und öffnet einen
+Pull Request vom Branch `dienst-updates`, auf dem alle Tests laufen. Ausgerollt wird nichts: Reiny gibt den PR frei,
+danach Versions-Commit und Tag, zuerst blumio aktualisieren. Hauptversionen werden einzeln getestet. Damit der Lauf den
+PR anlegen darf, muss unter Settings → Actions → General „Allow GitHub Actions to create and approve pull requests“
+eingeschaltet sein.
 
 ## Live stellen ohne Pipeline
 
