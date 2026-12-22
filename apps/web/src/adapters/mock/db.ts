@@ -118,6 +118,10 @@ export interface DbState {
   /** G08 Display (simuliert): Bildschirm ein/aus je Gerät, bereits gemeldete Offline-Zustände */
   /** Bildschirme (Display, 20.12.2026) */
   displayDevices?: DisplayDevice[];
+  /** Eigene Kacheln und Vorlagen (Regel 111); Kameras, die öffentlich gezeigt werden dürfen */
+  displayTiles?: Omit<import('@cmx/contracts').DisplayTile, 'usedIn'>[];
+  displayTemplates?: Omit<import('@cmx/contracts').DisplayTemplate, 'usedOn'>[];
+  publicCameras?: string[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */

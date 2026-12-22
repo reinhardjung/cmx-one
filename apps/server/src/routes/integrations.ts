@@ -30,6 +30,7 @@ import { getRecord, requirePerm } from '../engine/repo';
 import { instances, servers } from '../entities';
 import type { Router } from '../http/http';
 import { FRESH_SQL } from '../monitoring/poller';
+import { loadPublicCameras } from '../display/facts';
 import { FrigateFailure, frigateClient } from '../video/frigate';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -94,8 +95,22 @@ export function registerIntegrationRoutes(r: Router, { db, config }: AppDeps): v
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
     await audit(db, actor, 'video', 'cameras', 'export', `Kameraübersicht abgerufen${simVideo ? ' (simuliert)' : ''}`);
-    if (fr) return live(() => fr.cameras());
-    return simVideo ? simulatedCameras(new Date()) : [];
+    const shown = await loadPublicCameras(db);
+    return (fr ? await live(() => fr.cameras()) : simVideo ? simulatedCameras(new Date()) : []).map((c) => ({ ...c, isPublic: shown.has(c.id) }));
+  });
+  /** „Darf öffentlich gezeigt werden“ (Reiny 22.12.2026): Kamera auf öffentlichen Displays erlauben */
+  r.put('/api/v1/video/cameras/:id/public', async (req): Promise<{ ok: true }> => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const id = req.params.id ?? '';
+    const on = ((await req.body()) as { isPublic?: unknown } | null)?.isPublic;
+    if (typeof on !== 'boolean') throw new ApiError('validation', 'Ja oder Nein erwartet.');
+    const known = fr ? !!(await live(() => fr.camera(id))) : simVideo && simulatedCameras(new Date()).some((c) => c.id === id);
+    if (on && !known) throw new ApiError('not_found', 'Kamera nicht gefunden.');
+    if (on) await db.query('INSERT INTO display_public_camera (camera, allowed_by) VALUES ($1, $2) ON CONFLICT (camera) DO NOTHING', [id, actor.user.id]);
+    else await db.query('DELETE FROM display_public_camera WHERE camera = $1', [id]);
+    await audit(db, actor, 'video', id.slice(0, 64), 'update', `Kamera ${id.slice(0, 64)} ${on ? 'darf öffentlich gezeigt werden' : 'nur noch intern'}`);
+    return { ok: true };
   });
   r.get('/api/v1/video/cameras/:id/snapshot', async (req): Promise<VideoSnapshot> => {
     requirePerm(actorOf(req), 'settings.manage');
