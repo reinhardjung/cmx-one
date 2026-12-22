@@ -19,6 +19,12 @@ test('Updates: Übersicht aller Dienste, CMX One per Kachel „Neueste“', asyn
   await expect(page.getByTestId('updates-run')).toContainText('Wartet auf Server');
 });
 
+test('Updates: CMX One zuoberst, darunter die Dienste alphabetisch von A bis Z', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'system-updates?module=system');
+  await expect(page.getByTestId('updates-service').locator('td:first-child')).toHaveText(['CMX One', 'Pocket ID', 'Stalwart (Mailserver)', 'Uptime Kuma', 'Wazuh']);
+});
+
 test('Updates: CMX-Versionen mit Rückweg auf ältere', async ({ page }) => {
   mockOnly();
   await boot(page, 'system-updates/cmx?module=system');
