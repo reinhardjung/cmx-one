@@ -14,6 +14,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { LookupField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { NotesCard } from '../shared/NotesCard';
 import { RichTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
 import { EditorAside } from '../shared/EditorAside';
@@ -136,6 +137,7 @@ export function KnowledgeEditor({ id }: { id: string }) {
               </p>
             </div>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Wissen „${d.title}“`} />
         </div>
         <EditorAside className="min-w-0">
           <SectionCard title="Hilfeseite" icon={Globe}>

@@ -1,5 +1,6 @@
 import type { NotifyEvent, NotifyRule, VipMail } from './mail-dashboard';
 import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
+import { joinLight, lightEmpty } from './light-text';
 
 /** Felder, die nachträglich ergänzt wurden (Original 1.17.39, Migrationen 0065/0066): beim Speichern optional, damit ältere Aufrufer und Sicherungen gültig bleiben; gelesen immer vorhanden. */
 export type OptionalKeys<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
@@ -201,6 +202,9 @@ export interface Note {
   date: IsoDate;
   time: string;
   text: string;
+  /** nur lesend: Verfasser und Zeitpunkt der Erfassung; leer bei Notizen vom System und aus der Zeit davor */
+  authorUserId?: Id | null;
+  createdAt?: IsoDateTime | null;
 }
 
 export interface CustomFieldValue {
@@ -583,7 +587,8 @@ export interface InventoryItem extends RecordMeta {
   assignedToUserId: Id | null;
   responsibleUserId: Id | null;
   tags: string[];
-  notes: string;
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   diskCount: number | null;
   /** Numerische Grösse in GB. */
   sizeGb: number | null;
@@ -596,6 +601,8 @@ export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'invento
 
 /** Set (bis 16.12.2026 „Gerät“): mehrere Geräte, die zusammen ausgegeben werden, z. B. ein Arbeitsplatz. */
 export interface InventoryDevice extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   /** Automatisch vergeben, Format DV-JJ-NNNN, z. B. DV-26-0008 (steht auf dem QR-Etikett). */
   setNumber: string;
   name: string;
@@ -608,6 +615,8 @@ export type InventoryDeviceInput = Omit<InventoryDevice, keyof RecordMeta | 'set
 export type HandoverKind = 'issue' | 'sale' | 'return';
 
 export interface InventoryHandover extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   kind: HandoverKind;
   deviceId: Id | null;
   itemIds: Id[];
@@ -807,6 +816,8 @@ export type TaskStatus = 'open' | 'in_progress' | 'done';
 export type Priority = 'low' | 'normal' | 'high' | 'urgent';
 
 export interface Project extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   name: string;
   description: string;
   /** Grundbedeutung des Status (folgt dem konfigurierten Status). */
@@ -830,8 +841,11 @@ export interface Project extends RecordMeta {
 }
 export type ProjectInput = OptionalKeys<Omit<Project, keyof RecordMeta>, 'priority' | 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>;
 
-/** Altversion „Kommentare“ (CMX Projects): an Aufgaben, Tickets und Projekten; intern oder öffentlich. */
-export type CommentEntity = 'task' | 'ticket' | 'project';
+/**
+ * Verlauf eines Tickets: Antworten an den Kunden, Kundenantworten und Einträge vom System. Internes steht seit
+ * Regel 106 bei allen Datensätzen in der Kachel „Interne Notizen“ (Note), nicht mehr hier.
+ */
+export type CommentEntity = 'ticket';
 export interface RecordComment {
   id: Id;
   entity: CommentEntity;
@@ -841,14 +855,25 @@ export interface RecordComment {
   createdAt: IsoDateTime;
   editedAt: IsoDateTime | null;
   text: string;
-  /** internal = nur Team; public = für den Kunden bestimmt (Versand per E-Mail über den E-Mail-Eingang) */
+  /** internal = Eintrag vom System (nur Team); public = für den Kunden bestimmt (Versand per E-Mail über den E-Mail-Eingang) */
   visibility: 'internal' | 'public';
   /** Kundenantwort per E-Mail: Absenderadresse (kein Benutzerkonto) */
   externalEmail?: string | null;
 }
-export const COMMENT_MODULE: Record<CommentEntity, 'tasks' | 'tickets' | 'projects'> = { task: 'tasks', ticket: 'tickets', project: 'projects' };
+
+/** Datensätze mit Freigaben: Wer nur „Kommentieren“ darf, schreibt über `api.notes` eigene interne Notizen */
+export type NoteGrantEntity = 'task' | 'ticket' | 'project';
+export interface NoteGrantRecord {
+  task: Task;
+  ticket: Ticket;
+  project: Project;
+}
+/** Alle Notiztexte zusammen (z. B. für die Tätigkeit beim Beenden eines Meetings), neueste zuletzt */
+export const notesText = (notes: readonly Note[] | undefined): string => joinLight([...(notes ?? [])].reverse().map((n) => n.text.trim()).filter((t) => !lightEmpty(t)), 1);
 
 export interface Task extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   title: string;
   description: string;
   status: TaskStatus;
@@ -880,6 +905,8 @@ export type TaskInput = OptionalKeys<Omit<Task, keyof RecordMeta>, 'estimateMinu
 export type TicketStatus = 'open' | 'in_progress' | 'waiting' | 'closed';
 
 export interface Ticket extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   /** Altversion: eindeutige Ticketnummer T-000001 (vom Server vergeben, nur lesend) */
   number?: string | null;
   subject: string;
@@ -977,7 +1004,6 @@ export interface Server extends RecordMeta {
   diskUsagePercent: number | null;
   contactId: Id | null;
   sshKeyIds: Id[];
-  notes: string;
   responsibleUserId: Id | null;
   /** 7.1 SSH-Verbindung (Termix): Port und Benutzer; Anmeldung und Schlüssel bleiben in Termix */
   sshPort: number;
@@ -985,10 +1011,10 @@ export interface Server extends RecordMeta {
   /** Original 1.17.39: Provider und Tags */
   provider: string;
   tags: string[];
-  /** Notizen-Kachel (17.12.2026) wie bei Kontakten; Aktionen am Server legt CMX hier automatisch ab */
-  noteEntries: Note[];
+  /** Kachel „Interne Notizen“ (Regel 106); Aktionen am Server legt CMX hier automatisch ab */
+  notes?: Note[];
 }
-export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags' | 'noteEntries'>;
+export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags'>;
 
 export interface Instance extends RecordMeta {
   name: string;
@@ -998,7 +1024,8 @@ export interface Instance extends RecordMeta {
   application: string;
   appVersion: string;
   contactId: Id | null;
-  notes: string;
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   responsibleUserId: Id | null;
   /** 7.1 absoluter Installationspfad auf dem Server (Arbeitsverzeichnis für Instanz-Snippets) */
   installPath: string;

@@ -52,7 +52,7 @@ const agreement = (over: Partial<AgreementInput> = {}): AgreementInput => ({
   autoInvoice: false,
   autoSend: false,
   paymentDays: 30,
-  note: '',
+  notes: [],
   responsibleUserId: null,
   ...over,
 });
@@ -100,7 +100,7 @@ describe('SLAs', () => {
     // Priorität ändern → neue Zeiten
     const u = await api.tickets.save({ id: t.id, expectedVersion: t.version, data: { ...ticket(), priority: 'urgent' } });
     expect(u.sla?.response.limitMinutes).toBe(60);
-    await api.comments.add('ticket', t.id, 'Wir schauen es uns an.', 'public');
+    await api.comments.add('ticket', t.id, 'Wir schauen es uns an.');
     expect((await api.tickets.get(t.id)).sla?.response.state).toBe('met');
     // ohne Kontakt kein SLA
     expect((await api.tickets.save({ data: ticket({ contactId: null }) })).sla ?? null).toBeNull();

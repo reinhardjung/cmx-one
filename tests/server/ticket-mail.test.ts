@@ -194,10 +194,11 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
       expect(sent[0]!.mime).toContain('X-CMX-One: ticket');
       expect(sent[0]!.password).toBe('Imap-Geheim-7');
 
-      // interne Kommentare verlassen die App nie
-      const internal = await api.comments.add('ticket', ticket.id, 'Nur intern: Toner bestellen', 'internal');
-      await expect(api.ticketMail.reply(ticket.id, { commentId: internal.id, inboxId: inbox.id, recipient: 'kunde@example.ch' })).rejects.toMatchObject({ code: 'validation' });
-      const pub = await api.comments.add('ticket', ticket.id, 'Wir schicken morgen einen Techniker.', 'public');
+      // interne Notizen verlassen die App nie
+      const cur = await api.tickets.get(ticket.id);
+      const internal = await api.tickets.save({ id: cur.id, expectedVersion: cur.version, data: { ...cur, notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-22', time: '', text: 'Nur intern: Toner bestellen' }] } });
+      await expect(api.ticketMail.reply(ticket.id, { commentId: internal.notes![0]!.id, inboxId: inbox.id, recipient: 'kunde@example.ch' })).rejects.toMatchObject({ code: 'validation' });
+      const pub = await api.comments.add('ticket', ticket.id, 'Wir schicken morgen einen Techniker.');
       const msg = await api.ticketMail.reply(ticket.id, { commentId: pub.id, inboxId: inbox.id, recipient: 'kunde@example.ch' });
       expect(msg.state).toBe('pending');
       expect((await api.ticketMail.reply(ticket.id, { commentId: pub.id, inboxId: inbox.id, recipient: 'KUNDE@example.ch' })).id).toBe(msg.id);
@@ -263,7 +264,7 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
     expect(lightToHtml(ticket.description)).not.toContain('<img');
     expect(lightToPlain(ticket.description)).toContain('<p>Hallo</p><img src=x onerror=alert(1)>');
     await out();
-    const pub = await api.comments.add('ticket', ticket.id, '<p>Bitte <strong>neu starten</strong>:</p><ul><li>Drucker</li><li>PC</li></ul><script>x()</script>', 'public');
+    const pub = await api.comments.add('ticket', ticket.id, '<p>Bitte <strong>neu starten</strong>:</p><ul><li>Drucker</li><li>PC</li></ul><script>x()</script>');
     expect(pub.text).toBe('<p>Bitte <strong>neu starten</strong>:</p><ul><li>Drucker</li><li>PC</li></ul>');
     await api.ticketMail.reply(ticket.id, { commentId: pub.id, inboxId: inbox.id, recipient: 'kunde@example.ch' });
     await out();
@@ -276,7 +277,7 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
     expect(parts[1]).toContain('<strong>neu starten</strong>');
     expect(parts[1]).toContain('<li>Drucker</li>');
     // reiner Text: Mail wie bisher ohne HTML-Teil
-    const plain = await api.comments.add('ticket', ticket.id, 'Nur Text', 'public');
+    const plain = await api.comments.add('ticket', ticket.id, 'Nur Text');
     await api.ticketMail.reply(ticket.id, { commentId: plain.id, inboxId: inbox.id, recipient: 'kunde@example.ch' });
     await out();
     expect(sent.at(-1)!.mime).not.toContain('text/html');

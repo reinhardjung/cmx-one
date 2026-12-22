@@ -99,7 +99,7 @@ import { lightTextSql, loadRecords } from './engine/repo';
 import { UUID_RE } from './engine/values';
 import type { Actor } from './engine/types';
 import type { Queryable, Tx } from './db/pool';
-import type { Col, EntityDef } from './engine/types';
+import type { ChildDef, Col, EntityDef } from './engine/types';
 
 /* ------------------------------------------------------------------ SQL-Hilfen */
 const sqlLit = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -122,6 +122,35 @@ const date = (f: string, c: string, nullable = true): Col => ({ f, c, t: 'date',
 const ref = (f: string, c: string, extra: Partial<Col> = {}): Col => ({ f, c, t: 'uuid', nullable: true, ...extra });
 const oneOf = (f: string, c: string, values: readonly string[]): Col => ({ f, c, t: 'text', oneOf: values });
 const ID: Col = { f: 'id', c: 'id', t: 'uuid' };
+
+/**
+ * Kachel „Interne Notizen“ (Regel 106): überall dieselbe Liste; Betreff aus derselben Nachschlagetabelle. Fehlt die
+ * Liste beim Speichern (ältere Aufrufer, Schnittstellen), bleiben die Notizen unverändert.
+ */
+export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => ({
+  f: 'notes',
+  table: 'note',
+  fk: 'owner_id',
+  fixed: { owner_type: ownerType },
+  position: 'position',
+  stampCreatedBy: 'created_by',
+  keepIfMissing: true,
+  cols: [
+    ID,
+    ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }),
+    date('date', 'noted_on', false),
+    { f: 'time', c: 'noted_at', t: 'time' },
+    { ...light('text', 'text'), max },
+    ref('authorUserId', 'created_by', { readOnly: true }),
+    // timestamptz wird als ISO-Text geliefert; nur lesend
+    { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
+  ],
+});
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'meeting' | 'display';
+/** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
+const withoutNotes = (d: Record<string, unknown>) => {
+  d.notes = [];
+};
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const required = (cond: boolean, field: string, message: string): FieldError[] => (cond ? [] : [{ field, message }]);
@@ -216,7 +245,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       stampCreatedBy: 'created_by',
       cols: [ID, text('service', 'service'), text('product', 'product'), num('durationHours', 'duration_hours'), light('info', 'info'), date('date', 'occurred_on', false), { f: 'time', c: 'occurred_at', t: 'time' }, bool('billable', 'billable'), bool('billed', 'billed'), oneOf('source', 'source', ['manual', 'videoconference', 'sms']), ref('articleId', 'article_id')],
     },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'contact' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
+    noteChild('contact'),
   ],
   sets: [
     { f: 'categoryIds', table: 'contact_category', fk: 'contact_id', vc: 'lookup_id', t: 'uuid', lookup: 'contact.category' },
@@ -335,7 +364,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
       cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
     },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'article' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
+    noteChild('article'),
   ],
   sets: [
     { f: 'categoryIds', table: 'article_category', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.category' },
@@ -458,7 +487,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
-    { f: 'notes', table: 'note', fk: 'owner_id', fixed: { owner_type: 'receipt' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id'), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] },
+    noteChild('receipt'),
   ],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'receipt' }, position: 'position' }],
   // Altversion: zugeordnete Bankzahlungen zählen als bezahlt (ohne Zahlungen im Papierkorb)
@@ -692,13 +721,13 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     ref('locationId', 'location_id', { lookup: 'inventory.location' }),
     ref('assignedToUserId', 'assigned_to_user_id'),
     ref('responsibleUserId', 'responsible_user_id'),
-    light('notes', 'notes'),
     int('diskCount', 'disk_count'),
     num('sizeGb', 'size_gb'),
     ref('osId', 'os_id', { lookup: 'inventory.os' }),
     { f: 'ipAddress', c: 'ip_address', t: 'inet' },
     { f: 'deviceId', c: 'device_id', t: 'uuid', nullable: true, readOnly: true },
   ],
+  children: [noteChild('inventory')],
   sets: [
     { f: 'tags', table: 'inventory_item_tag', fk: 'item_id', vc: 'tag', t: 'text' },
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'inventory' }, position: 'position' },
@@ -732,6 +761,7 @@ export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
   module: 'inventory',
   table: 'inventory_device',
   cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), light('description', 'description')],
+  children: [noteChild('device')],
   listExpr: { components: `(SELECT count(*)::text FROM inventory_item i WHERE i.device_id = t.id AND i.deleted_at IS NULL)` },
   searchKeys: ['setNumber', 'name'],
   titleExpr: `t.set_number || ' ' || t.name`,
@@ -767,6 +797,7 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
   module: 'inventory',
   table: 'inventory_handover',
   cols: [oneOf('kind', 'kind', ['issue', 'sale', 'return']), ref('deviceId', 'device_id'), ref('contactId', 'contact_id'), ref('userId', 'user_id'), date('plannedDate', 'planned_date'), date('actualDate', 'actual_date'), ref('performedByUserId', 'performed_by_user_id'), text('accessories', 'accessories'), light('note', 'note')],
+  children: [noteChild('handover')],
   sets: [{ f: 'itemIds', table: 'inventory_handover_item', fk: 'handover_id', vc: 'item_id', t: 'uuid' }],
   listExpr: {
     kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' WHEN 'sale' THEN 'Verkauf sale' ELSE 'Rückgabe return' END)`,
@@ -930,6 +961,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
   module: 'projects',
   table: 'project',
   cols: [text('name', 'name'), light('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false)],
+  children: [noteChild('project')],
   sets: [
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' },
     { f: 'participantIds', table: 'project_participant', fk: 'project_id', vc: 'user_id', t: 'uuid', position: 'position' },
@@ -956,6 +988,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
   },
   prepare: (p, existing, { tx }) => statusColumns(tx, 'project.status', p, existing),
   rowAccess: grantAccess('project'),
+  duplicate: withoutNotes,
   decorate: (recs, { tx, actor }) => decorateAccess('project', recs, tx, actor),
 };
 
@@ -965,6 +998,7 @@ export const tasks: EntityDef<Task, TaskInput> = {
   module: 'tasks',
   table: 'task',
   cols: [text('title', 'title'), light('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'done']), ref('statusId', 'status_id', { lookup: 'project.taskStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('projectId', 'project_id'), date('startDate', 'start_date'), date('dueDate', 'due_date'), int('progress', 'progress', false), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, ref('parentTaskId', 'parent_task_id'), bool('isMilestone', 'is_milestone'), int('estimateMinutes', 'estimate_minutes', false)],
+  children: [noteChild('task')],
   sets: [
     { f: 'dependsOnIds', table: 'task_dependency', fk: 'task_id', vc: 'requires_task_id', t: 'uuid', position: 'position' },
     { f: 'participantIds', table: 'task_participant', fk: 'task_id', vc: 'user_id', t: 'uuid', position: 'position' },
@@ -974,6 +1008,7 @@ export const tasks: EntityDef<Task, TaskInput> = {
   normalize: (t) => normalizeOriginalPlanning(t as unknown as Record<string, unknown>),
   // G26: erfasste Zeit = Summe der Zeiteinträge (vom Server gepflegt, siehe timeEntries)
   rowAccess: grantAccess('task'),
+  duplicate: withoutNotes,
   decorate: (recs, { tx, actor }) => decorateAccess('task', recs, tx, actor),
   prepare: (t, existing, { tx }) => statusColumns(tx, 'project.taskStatus', t, existing),
   listExpr: {
@@ -1027,6 +1062,7 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   module: 'tickets',
   table: 'ticket',
   cols: [{ f: 'number', c: 'number', t: 'textnull', readOnly: true }, text('subject', 'subject'), light('description', 'description'), oneOf('status', 'status', ['open', 'in_progress', 'waiting', 'closed']), ref('statusId', 'status_id', { lookup: 'project.ticketStatus' }), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), ref('contactId', 'contact_id'), ref('projectId', 'project_id'), ref('serverId', 'server_id'), ref('groupId', 'group_id', { lookup: 'ticket.group' }), ref('responsibleUserId', 'responsible_user_id'), { f: 'timeSpentMinutes', c: 'time_spent_minutes', t: 'int', readOnly: true }, date('dueDate', 'due_date')],
+  children: [noteChild('ticket')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'ticket' }, position: 'position' }],
   listExpr: { contact: contactNameOf('t.contact_id'), contactId: 't.contact_id::text', responsible: userNameOf('t.responsible_user_id'), responsibleUserId: 't.responsible_user_id::text', projectId: 't.project_id::text', serverId: 't.server_id::text', groupId: 't.group_id::text', group: `(SELECT g.label FROM lookup_value g WHERE g.id = t.group_id)`, status: statusLabelExpr(TICKET_STATUS_TEXT), statusId: 't.status_id::text', priority: labelExpr('t.priority', PRIORITY_TEXT), attachments: `(SELECT lpad(count(*)::text, 5, '0') FROM file_link x WHERE x.entity_type = 'ticket' AND x.entity_id = t.id)` },
   searchKeys: ['number', 'subject', 'description'],
@@ -1036,6 +1072,7 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   validate: (t) => required(!!t.subject.trim(), 'subject', 'Betreff ist erforderlich.'),
   prepare: (t, existing, { tx }) => statusColumns(tx, 'project.ticketStatus', t, existing),
   rowAccess: grantAccess('ticket'),
+  duplicate: withoutNotes,
   // SLA-Stand (20.12.2026) zusätzlich zur Zugriffsstufe
   decorate: async (recs, { tx, actor }) => {
     await decorateAccess('ticket', recs, tx, actor);
@@ -1059,6 +1096,7 @@ export const knowledge: EntityDef<KnowledgeEntry, KnowledgeEntryInput> = {
   module: 'tickets',
   table: 'knowledge_entry',
   cols: [text('title', 'title'), text('body', 'body'), ref('categoryId', 'category_id', { lookup: 'ticket.knowledgeCategory' }), text('keywords', 'keywords'), bool('public', 'public')],
+  children: [noteChild('knowledge')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'knowledge' }, position: 'position' }],
   listExpr: {
     category: `(SELECT l.label FROM lookup_value l WHERE l.id = t.category_id)`,
@@ -1133,6 +1171,7 @@ export const appointments: EntityDef<Appointment, AppointmentInput> = {
     ref('meetingId', 'meeting_id'),
     int('reminderMinutes', 'reminder_minutes'),
   ],
+  children: [noteChild('appointment')],
   sets: [
     { f: 'userIds', table: 'appointment_user', fk: 'appointment_id', vc: 'user_id', t: 'uuid', position: 'position' },
     { f: 'contactIds', table: 'appointment_contact', fk: 'appointment_id', vc: 'contact_id', t: 'uuid', position: 'position' },
@@ -1277,9 +1316,9 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     bool('autoInvoice', 'auto_invoice'),
     bool('autoSend', 'auto_send'),
     int('paymentDays', 'payment_days', false),
-    light('note', 'note'),
     ref('responsibleUserId', 'responsible_user_id'),
   ],
+  children: [noteChild('agreement')],
   listExpr: {
     contact: contactNameOf('t.contact_id'),
     article: '(SELECT a.title FROM article a WHERE a.id = t.article_id)',
@@ -1311,9 +1350,8 @@ export const servers: EntityDef<Server, ServerInput> = {
   entity: 'server',
   module: 'servers',
   table: 'server',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), light('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
-  // Notizen-Kachel (17.12.2026) wie bei Kontakten; Betreff aus derselben Nachschlagetabelle
-  children: [{ f: 'noteEntries', table: 'note', fk: 'owner_id', fixed: { owner_type: 'server' }, position: 'position', cols: [ID, ref('subjectId', 'subject_id', { lookup: 'contact.noteSubject' }), date('date', 'noted_on', false), { f: 'time', c: 'noted_at', t: 'time' }, light('text', 'text')] }],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
+  children: [noteChild('server')],
   sets: [
     { f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' },
     { f: 'tags', table: 'server_tag', fk: 'server_id', vc: 'tag', t: 'text', position: 'position' },
@@ -1338,7 +1376,8 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   entity: 'instance',
   module: 'instances',
   table: 'instance',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), light('notes', 'notes'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path'), text('url', 'url')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), ref('serverId', 'server_id'), text('domain', 'domain'), text('application', 'application'), text('appVersion', 'app_version'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), text('installPath', 'install_path'), text('url', 'url')],
+  children: [noteChild('instance')],
   sets: [{ f: 'tags', table: 'instance_tag', fk: 'instance_id', vc: 'tag', t: 'text', position: 'position' }],
   normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
   listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM instance_tag x WHERE x.instance_id = t.id)`, server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },

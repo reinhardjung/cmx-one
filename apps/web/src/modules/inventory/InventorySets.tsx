@@ -32,6 +32,7 @@ import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl, type InventoryLabel } from './InventoryLabels';
 import { PART_STATUS, useRegisterNew, setLabel, useHolder, handoverHref } from './inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /* ================================================================== Sets */
@@ -200,6 +201,7 @@ export function InventorySetEditor({ id }: { id: string }) {
               })}
             </ul>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Set „${d.name}“`} />
         </div>
         <EditorAside className="min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</EditorAside>
       </div>

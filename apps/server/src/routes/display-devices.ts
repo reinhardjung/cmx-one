@@ -25,16 +25,20 @@ import {
   type DisplayPairStart,
   type DisplayScreenKey,
   type DisplayView,
+  type Note,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { displayFeed } from '../display/feeds';
-import { requirePerm } from '../engine/repo';
+import { loadChildList, requirePerm, saveChildList } from '../engine/repo';
+import { noteChild } from '../entities';
 import { RawResponse, type Router } from '../http/http';
 import { currentWeather } from './dashboard-info';
 
+/** Interne Notizen (Regel 106): nur für die Verwaltung; die Anzeige-Seite (/display/view) erhält sie nie */
+const NOTES = noteChild('display');
 const PAIR_MINUTES = 30;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -56,7 +60,12 @@ const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const SELECT = `SELECT d.*, COALESCE((SELECT array_agg(g.group_id::text ORDER BY g.group_id) FROM display_device_ticket_group g WHERE g.device_id = d.id), '{}') AS ticket_groups FROM display_device d`;
 const optionsOf = (r: Record<string, unknown>): DisplayOptions =>
   normalizeDisplayOptions({ greeting: r.greeting, line: r.line, wifiSsid: r.wifi_ssid, wifiPassword: r.wifi_password, wifiShowPassword: r.wifi_show_password, ticketGroups: r.ticket_groups });
-function toDevice(r: Record<string, unknown>): DisplayDevice {
+async function toDevices(q: Queryable, rows: Record<string, unknown>[]): Promise<DisplayDevice[]> {
+  const notes = await loadChildList(q, NOTES, rows.map((r) => r.id as string));
+  return rows.map((r) => toDevice(r, (notes.get(r.id as string) ?? []) as unknown as Note[]));
+}
+const one = async (q: Queryable, r: Record<string, unknown>) => (await toDevices(q, [r]))[0]!;
+function toDevice(r: Record<string, unknown>, notes: Note[]): DisplayDevice {
   const seen = iso(r.last_seen_at);
   return {
     id: r.id as string,
@@ -65,6 +74,7 @@ function toDevice(r: Record<string, unknown>): DisplayDevice {
     options: optionsOf(r),
     contactId: (r.contact_id as string) ?? null,
     responsibleUserId: (r.responsible_user_id as string) ?? null,
+    notes,
     online: !!seen && Date.now() - Date.parse(seen) < DISPLAY_OFFLINE_MINUTES * 60_000,
     lastSeenAt: seen,
     userAgent: (r.user_agent as string) ?? '',
@@ -166,12 +176,12 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
   r.get('/api/v1/display-devices', async (req): Promise<DisplayDevice[]> => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
-    return (await db.query(`${SELECT} ORDER BY lower(d.name), d.created_at`)).rows.map(toDevice);
+    return toDevices(db, (await db.query(`${SELECT} ORDER BY lower(d.name), d.created_at`)).rows);
   });
 
   r.get('/api/v1/display-devices/:id', async (req): Promise<DisplayDevice> => {
     requirePerm(actorOf(req), 'settings.manage');
-    return toDevice(await loadDevice(db, req.params.id ?? ''));
+    return one(db, await loadDevice(db, req.params.id ?? ''));
   });
 
   /** Gerät anmelden: Code vom Bildschirm + Name + Bildschirm */
@@ -199,9 +209,10 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         [id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, p.secret_hash, actor.user.id, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, id, o.ticketGroups);
+      if (b?.notes) await saveChildList(q, NOTES, id, b.notes, actor);
       const row = await loadDevice(q, id);
       await audit(q, actor, 'display', id, 'create', `Bildschirm angemeldet: ${input.name} (${displayScreenTitle(input.screen)})`);
-      return toDevice(row);
+      return one(q, row);
     });
   });
 
@@ -219,9 +230,11 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         [cur.id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, cur.id as string, o.ticketGroups);
+      // fehlt = unverändert
+      if (b?.notes) await saveChildList(q, NOTES, cur.id as string, b.notes, actor);
       const row = await loadDevice(q, cur.id as string);
       await audit(q, actor, 'display', cur.id as string, 'update', `Bildschirm geändert: ${input.name} (${displayScreenTitle(input.screen)})`);
-      return toDevice(row);
+      return one(q, row);
     });
   });
 
@@ -232,7 +245,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
     await db.query('UPDATE display_device SET reload_token = $2 WHERE id = $1', [cur.id, randomBytes(8).toString('hex')]);
     const row = await loadDevice(db, cur.id as string);
     await audit(db, actor, 'display', cur.id as string, 'update', `Neu laden: ${cur.name as string}`);
-    return toDevice(row);
+    return one(db, row);
   });
 
   /** Abmelden: das Gerät zeigt danach wieder einen Code */

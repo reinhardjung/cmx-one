@@ -14,6 +14,7 @@ import { registerAiRoutes } from './routes/ai';
 import { registerAssistantRoutes } from './ai/assistant';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
+import { registerNoteRoutes } from './routes/notes';
 import { registerGrantRoutes } from './routes/grants';
 import { registerSigningRoutes } from './routes/signing';
 import { registerDeliveryRoutes } from './mail/delivery';
@@ -78,6 +79,7 @@ export function createApp(deps: AppDeps) {
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
   registerCommentRoutes(router, deps);
+  registerNoteRoutes(router, deps);
   registerGrantRoutes(router, deps);
   registerSigningRoutes(router, deps);
   registerDeliveryRoutes(router, deps);

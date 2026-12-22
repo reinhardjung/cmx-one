@@ -26,7 +26,7 @@ const input = (over: Partial<AgreementInput> = {}): AgreementInput => ({
   autoInvoice: true,
   autoSend: false,
   paymentDays: 30,
-  note: '',
+  notes: [],
   responsibleUserId: null,
   ...over,
 });

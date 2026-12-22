@@ -3,6 +3,7 @@ import {
   ApiError,
   contactListName,
   MEETING_STATE_TEXT,
+  notesText,
   type CmxApi,
   type Contact,
   type Meeting,
@@ -26,7 +27,6 @@ import {
   IconButton,
   LoadingState,
   Mail,
-  NotebookPen,
   notify,
   Receipt,
   SectionCard,
@@ -50,6 +50,7 @@ import { ArticleField, ContactField, TimeWithNow, useArticles, useContactOptions
 import { localListService } from '../shared/localList';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { EditorActions } from '../shared/EditorActions';
+import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 import { EditorAside } from '../shared/EditorAside';
 
@@ -77,7 +78,7 @@ export function useMeetingConfig(): MeetingConfig | null {
 /** Aus dem Kontakt: Konferenz anlegen, sofort starten und den Raum öffnen. */
 export async function startMeetingWith(api: CmxApi, contact: Contact | null, returnTo?: { path: string; module: string }) {
   const title = contact ? `Meeting mit ${contactListName(contact)}` : 'Meeting';
-  const m = await api.meetings.save(null, { title, plannedAt: null, contactIds: contact ? [contact.id] : [], note: '' });
+  const m = await api.meetings.save(null, { title, plannedAt: null, contactIds: contact ? [contact.id] : [], notes: [] });
   await api.meetings.start(m.id);
   navigate(href('meeting-call', 'meeting', { id: m.id, ...(returnTo ? { return: returnTo.path, returnModule: returnTo.module } : {}) }));
 }
@@ -117,7 +118,7 @@ export function MeetingsList() {
     return localListService<MeetingRow>({
       rows: () => rows.current,
       text,
-      search: (r) => `${r.title} ${text(r, 'contacts')} ${lightToPlain(r.note)}`,
+      search: (r) => `${r.title} ${text(r, 'contacts')} ${lightToPlain(notesText(r.notes))}`,
       sortValue: (r, k) => (k === 'duration' ? (r.durationMinutes ?? -1) : text(r, k)),
       remove: async (id) => {
         await api.meetings.remove(id);
@@ -262,7 +263,7 @@ export function MeetingsList() {
   }
   async function end(m: Meeting) {
     try {
-      await api.meetings.end(m.id, m.note ?? '', m.version);
+      await api.meetings.end(m.id, m.notes, m.version);
       notify.success('Meeting beendet', m.contactIds.length ? 'Die Dauer ist bei den Teilnehmenden als Tätigkeit erfasst.' : undefined);
       reload();
     } catch (e) {
@@ -273,7 +274,7 @@ export function MeetingsList() {
    *  eigener Eintrag (Dauer bleibt je Sitzung erhalten) */
   async function restart(m: Meeting) {
     try {
-      const n = await api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: m.contactIds, note: '', reuseRoomOf: m.id, ...(m.articleId ? { articleId: m.articleId } : {}) });
+      const n = await api.meetings.save(null, { title: m.title, plannedAt: null, contactIds: m.contactIds, notes: [], reuseRoomOf: m.id, ...(m.articleId ? { articleId: m.articleId } : {}) });
       await api.meetings.start(n.id);
       navigate(href('meeting-call', mod, { id: n.id }));
     } catch (e) {
@@ -417,7 +418,7 @@ export function MeetingEditor({ id }: { id: string }) {
   // Vorgabe aus anderen Editoren, z. B. „Meeting zum Projekt planen“
   const titleParam = route.params.get('title');
   const [rec, setRec] = useState<Meeting | null>(null);
-  const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], note: '', articleId: null, date: '', time: '' });
+  const [d, setD] = useState<MeetingInput & { date: string; time: string }>({ title: '', plannedAt: null, contactIds: [], notes: [], articleId: null, date: '', time: '' });
   const [base, setBase] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
@@ -428,14 +429,14 @@ export function MeetingEditor({ id }: { id: string }) {
   const ro = !can('contacts.write');
 
   const apply = (m: Meeting) => {
-    const next = { title: m.title, plannedAt: m.plannedAt, contactIds: m.contactIds, note: m.note, articleId: m.articleId ?? null, ...splitLocal(m.plannedAt) };
+    const next = { title: m.title, plannedAt: m.plannedAt, contactIds: m.contactIds, notes: m.notes, articleId: m.articleId ?? null, ...splitLocal(m.plannedAt) };
     setRec(m);
     setD(next);
     setBase(JSON.stringify(next));
   };
   useEffect(() => {
     if (isNew) {
-      const next = { title: titleParam ?? '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], note: '', articleId: null, date: '', time: '' };
+      const next = { title: titleParam ?? '', plannedAt: null, contactIds: contactParam ? [contactParam] : [], notes: [], articleId: null, date: '', time: '' };
       setRec(null);
       setD(next);
       setBase(JSON.stringify({ ...next, contactIds: [] }));
@@ -478,7 +479,7 @@ export function MeetingEditor({ id }: { id: string }) {
     setErr(null);
     try {
       const plannedAt = d.date ? new Date(`${d.date}T${d.time || '00:00'}`).toISOString() : null;
-      const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, note: d.note, articleId: d.articleId ?? null }, rec?.version);
+      const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, notes: d.notes, articleId: d.articleId ?? null }, rec?.version);
       apply(m);
       leaveGuard.markSaved(); // gespeichert: Wechsel auf die Detailseite ohne „Ungespeichert“-Abfrage
       notify.success('Gespeichert');
@@ -554,10 +555,8 @@ export function MeetingEditor({ id }: { id: string }) {
               <TimeWithNow label="Uhrzeit" value={d.time} onChange={(v) => set({ time: v })} disabled={ro || ended || !d.date} />
             </FormGrid>
           </SectionCard>
-          <SectionCard title="Notiz" icon={NotebookPen}>
-            <LightTextField label={undefined} aria-label="Notiz" rows={6} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} data-testid="meeting-note" />
-            <p className="mt-2 text-xs text-[var(--muted)]">Die Notiz wird beim Beenden als Tätigkeit „Meeting“ bei allen beteiligten Kontakten übernommen.</p>
-          </SectionCard>
+          {/* Das Transkript einer Aufnahme kommt hier als eigene Notiz dazu (Regel 106) */}
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={err instanceof ApiError ? Object.fromEntries(err.fieldErrors.map((f) => [f.field, f.message])) : undefined} origin={`Meeting „${d.title}“`} contactId={d.contactIds[0] ?? null} />
         </div>
         <EditorAside>
           <ParticipantsCard ids={d.contactIds} onChange={(contactIds) => set({ contactIds })} disabled={ro} locked={ended ? rec?.contactIds ?? [] : []} />

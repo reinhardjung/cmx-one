@@ -53,7 +53,6 @@ import { WebsiteFormsCard } from './WebsiteForms';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
-import { LightTextField } from '../shared/RichTextField';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -189,7 +188,7 @@ export function ServerEditor({ id }: { id: string }) {
   useEffect(() => {
     api.sshKeys.list({ page: 1, pageSize: 200 }).then((r) => setKeys(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
+  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
   const ro = !can('servers.write');
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
@@ -253,15 +252,14 @@ export function ServerEditor({ id }: { id: string }) {
               <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>
-            <LightTextField label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerSiteBackupsCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
-          {/* Notizen wie bei Kontakten (17.12.2026); Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab */}
-          <NotesCard notes={d.noteEntries ?? []} onChange={(noteEntries) => set({ noteEntries })} pending={ed.pending} setPending={ed.setPending} disabled={ro} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
+          {/* Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab (17.12.2026) */}
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
@@ -355,7 +353,7 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: [], responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
   const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
   const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
@@ -517,7 +515,6 @@ export function InstanceEditor({ id }: { id: string }) {
                   <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
                   <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
                 </FormGrid>
-                <LightTextField label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
               </SectionCard>
               {ed.isNew && d.application === WEBSITE_APPLICATION ? (
                 <SectionCard title="Website" icon={Globe}>
@@ -530,6 +527,7 @@ export function InstanceEditor({ id }: { id: string }) {
               {isSite ? null : hostingCard}
               {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
               {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+              <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Instanz „${d.name}“`} contactId={d.contactId} serverId={d.serverId} />
             </div>
             <EditorAside>
               <SectionCard title="Zuständig" icon={Users}>

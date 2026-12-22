@@ -73,7 +73,7 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '' } });
+  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '' } });
   return { s, c, api, server, f: fake };
 }
 // Auf langsamen CI-Rechnern (GitHub Actions) braucht ein Lauf länger als lokal: bis 30 s warten (17.12.2026)
@@ -210,7 +210,7 @@ describe('Hosting-Server vorbereiten', () => {
     expect(f.hosts[0]!.ip).toBe('100.92.10.7');
 
     // zweiter Server: über NetBird nicht erreichbar → Adresse zurück, Warnung, Vorbereitung trotzdem fertig
-    const other = await api.servers.save({ data: { name: 'zwei.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: '' } });
+    const other = await api.servers.save({ data: { name: 'zwei.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '' } });
     vps(f, { state: vpnState, sudoVia: (ip) => !ip.startsWith('100.') });
     // Termix-Einträge: der erste Server läuft weiter über NetBird, der zweite ist neu
     const before = f.hosts.length;
@@ -239,7 +239,7 @@ describe('Hosting-Server vorbereiten', () => {
     const { api, server, f } = await setup();
     vps(f);
     const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
-    const inst = await api.instances.save({ data: { name: 'Kunde', status: 'unknown', serverId: server.id, domain: 'kunde.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    const inst = await api.instances.save({ data: { name: 'Kunde', status: 'unknown', serverId: server.id, domain: 'kunde.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
     await expect(api.hosting.provision(inst.id)).rejects.toMatchObject({ code: 'validation' });
     await api.hosting.prepare(server.id, input);
     await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
@@ -267,7 +267,7 @@ describe('Temp-Domain (Stage) und Live', () => {
     await api.hosting.prepare(server.id, input);
     await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
     await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
-    const inst = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'www.shop.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    const inst = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'www.shop.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
     // ohne Temp-Domain gibt es nichts zu übernehmen
     await expect(api.hosting.promote(inst.id)).rejects.toMatchObject({ code: 'validation' });
     let cmds = vps(f, { jobOutput: [line('dns', 'ok', 'www-shop-ch.test.example.ch zeigt auf den Server'), JSON.stringify({ ok: true, domain: 'www.shop.ch', type: 'astro', stage: 'www-shop-ch.test.example.ch', live: false })] });
@@ -294,7 +294,7 @@ describe('Temp-Domain (Stage) und Live', () => {
     expect(kuma.calls.at(-1)!.args[0]).toMatchObject({ type: 'http', url: 'https://www.shop.ch/' });
 
     // WordPress ebenso mit Temp-Domain; „Auf Live übernehmen“ beim ersten Mal mit Datenbank, danach nur Dateien
-    const wp = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.shop.ch', application: 'WordPress', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    const wp = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.shop.ch', application: 'WordPress', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
     cmds = vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', stage: 'blog-shop-ch.test.example.ch', live: false })] });
     await api.hosting.provision(wp.id);
     h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
@@ -338,7 +338,7 @@ describe('Temp-Domain (Stage) und Live', () => {
     await api.hosting.prepare(server.id, input);
     await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
     await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
-    const inst = await api.instances.save({ data: { name: 'Demo', status: 'unknown', serverId: server.id, domain: 'demo.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    const inst = await api.instances.save({ data: { name: 'Demo', status: 'unknown', serverId: server.id, domain: 'demo.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
     // der Server meldet: die Instanz gab es schon, sie ist live
     const cmds = vps(f, { jobOutput: [line('takeover', 'ok', 'Bestehende Instanz übernommen – Inhalte bleiben, wie sie sind'), line('dns', 'ok', 'demo.ch zeigt auf den Server'), JSON.stringify({ ok: true, domain: 'demo.ch', existing: true, type: 'astro', stage: 'demo-ch.test.example.ch', live: true })] });
     await api.hosting.provision(inst.id);

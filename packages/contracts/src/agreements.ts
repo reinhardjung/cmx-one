@@ -6,6 +6,7 @@
  * nächsten Rechnung um eine Periode vor. Reine Funktionen – gemeinsam für Server und Mock.
  */
 import type { Id, IsoDate, RecordMeta } from './common';
+import type { Note } from './domain';
 import { addDays } from './dashboards';
 
 export type AgreementInterval = 'month' | 'year';
@@ -43,7 +44,8 @@ export interface Agreement extends RecordMeta {
   autoSend: boolean;
   /** Zahlungsfrist in Tagen */
   paymentDays: number;
-  note: string;
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   responsibleUserId: Id | null;
   /** berechnet (nur lesend): aktiv, gekündigt, beendet */
   state?: AgreementState;
@@ -82,7 +84,7 @@ export const emptyAgreement = (today: IsoDate): AgreementInput => ({
   autoInvoice: true,
   autoSend: false,
   paymentDays: 30,
-  note: '',
+  notes: [],
   responsibleUserId: null,
 });
 

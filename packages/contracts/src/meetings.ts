@@ -3,6 +3,7 @@
  * Die Konferenzadresse gehört der Installation (CMX_MEET_URL), nie Kontakt- oder Benutzerdaten.
  */
 import type { FieldError, Id, IsoDateTime } from './common';
+import type { Note } from './domain';
 import { joinLight, lightToPlain } from './light-text';
 
 export type MeetingState = 'planned' | 'running' | 'ended';
@@ -30,7 +31,8 @@ export interface Meeting {
   startedAt: IsoDateTime | null;
   endedAt: IsoDateTime | null;
   durationMinutes: number | null;
-  note: string;
+  /** Kachel „Interne Notizen“ (Regel 106); das Transkript einer Aufnahme kommt als eigene Notiz dazu */
+  notes: Note[];
   /** beteiligte Kontakte; beim Beenden erhält jeder die Tätigkeit „Videokonferenz“ */
   contactIds: Id[];
   /** Raumkennung (zufällig, nicht erratbar) */
@@ -53,7 +55,8 @@ export interface MeetingInput {
   title: string;
   plannedAt: IsoDateTime | null;
   contactIds: Id[];
-  note: string;
+  /** fehlt = unverändert */
+  notes?: Note[];
   /** abrechenbarer Artikel (optional) */
   articleId?: Id | null;
   /** Nur beim Anlegen (16.12.2026): Raum dieses eigenen Meetings übernehmen – Neustart mit gleichem Gästelink */
@@ -126,7 +129,9 @@ export function meetingInputIssues(m: MeetingInput): FieldError[] {
   if (m.plannedAt !== null && Number.isNaN(new Date(m.plannedAt).getTime())) errs.push({ field: 'plannedAt', message: 'Ungültiger Zeitpunkt.' });
   if (!Array.isArray(m.contactIds) || m.contactIds.length > MEETING_CONTACTS_MAX) errs.push({ field: 'contactIds', message: `Höchstens ${MEETING_CONTACTS_MAX} Kontakte.` });
   else if (new Set(m.contactIds).size !== m.contactIds.length) errs.push({ field: 'contactIds', message: 'Ein Kontakt ist doppelt aufgeführt.' });
-  if ((m.note ?? '').length > MEETING_NOTE_MAX) errs.push({ field: 'note', message: 'Notiz ist zu lang.' });
+  (m.notes ?? []).forEach((n, i) => {
+    if ((n.text ?? '').length > MEETING_NOTE_MAX) errs.push({ field: `notes.${i}.text`, message: 'Notiz ist zu lang.' });
+  });
   return errs;
 }
 

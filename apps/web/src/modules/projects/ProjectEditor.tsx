@@ -29,7 +29,7 @@ import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, LookupField, ParticipantsField, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
-import { CommentsCard } from '../shared/Comments';
+import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
@@ -46,8 +46,11 @@ export function ProjectEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'projects';
   const wf = useWorkflow('project.status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }));
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('project', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
+
   const ro = !can('projects.write') || rankOf(ed.record?.myAccess) < 3;
+  // Freigabe „Kommentieren“: nur eigene interne Notizen (Regel 106)
+  const notesOnly = ro && can('projects.write') && rankOf(ed.record?.myAccess) === 2;
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Projekt" />;
@@ -83,7 +86,7 @@ export function ProjectEditor({ id }: { id: string }) {
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
-        onSave={ro ? undefined : async () => {
+        onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`projects/${s.id}`, mod), { replace: true });
         }}
@@ -111,7 +114,7 @@ export function ProjectEditor({ id }: { id: string }) {
             <TimeEntriesCard target={{ projectId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} />
           </div>
         ) : null}
-        {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
+        <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Projekt „${d.name}“`} contactId={d.contactId} />
         </div>
         <EditorAside>
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}

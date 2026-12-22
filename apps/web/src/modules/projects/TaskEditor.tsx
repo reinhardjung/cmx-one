@@ -28,7 +28,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { ParticipantsField, ProjectField, useProjects, UserField } from '../shared/fields';
-import { CommentsCard } from '../shared/Comments';
+import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
@@ -66,7 +66,8 @@ export function TaskEditor({ id }: { id: string }) {
     estimateMinutes: 0,
     participantIds: [],
     responsibleGroups: [],
-  }));
+  }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('task', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
+
   const projectList = useProjects();
   const [timeOpen, setTimeOpen] = useState(false);
   const [timeKey, setTimeKey] = useState(0);
@@ -75,6 +76,8 @@ export function TaskEditor({ id }: { id: string }) {
     listAll(api.tasks, {}).then(setAllTasks, () => setAllTasks([]));
   }, [api, ed.record?.version]);
   const ro = !can('tasks.write') || rankOf(ed.record?.myAccess) < 3;
+  // Freigabe „Kommentieren“: nur eigene interne Notizen (Regel 106)
+  const notesOnly = ro && can('tasks.write') && rankOf(ed.record?.myAccess) === 2;
   const back = () => navigate(href(ret, mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diese Aufgabe" />;
@@ -121,7 +124,7 @@ export function TaskEditor({ id }: { id: string }) {
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
-        onSave={ro ? undefined : async () => {
+        onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`tasks/${s.id}`, mod, ret !== 'tasks' ? { return: ret } : {}), { replace: true });
         }}
@@ -179,7 +182,7 @@ export function TaskEditor({ id }: { id: string }) {
               )}
             </SectionCard>
           ) : null}
-          {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Aufgabe „${d.title}“`} />
         </div>
         <EditorAside>
           {/* 17.12.2026: Status, Priorität und Meilenstein als eigene Karte rechts (Regel 67) */}

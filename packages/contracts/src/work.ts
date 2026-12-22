@@ -4,7 +4,7 @@
  */
 import type { FieldError, Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 import type { AppointmentSyncInfo } from './calendar-sync';
-import type { ReceiptPosition } from './domain';
+import type { Note, ReceiptPosition } from './domain';
 import { lightPreview } from './light-text';
 
 /* =========================================================================================
@@ -28,6 +28,8 @@ export const REMINDER_OPTIONS: { minutes: number; label: string }[] = [
  * auskommen und ein späterer CalDAV-Abgleich die Zeitzone ausdrücklich setzen kann.
  */
 export interface Appointment extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   title: string;
   description: string;
   location: string;

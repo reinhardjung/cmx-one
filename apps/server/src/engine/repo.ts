@@ -137,8 +137,15 @@ export const lightTextSql = (e: string) =>
 export function listExpressions(def: EntityDef<never, never>): Record<string, string> {
   const m: Record<string, string> = { id: 't.id::text', createdAt: "to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')", updatedAt: "to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS')" };
   for (const c of def.cols) if (!c.f.startsWith('_') && c.t !== 'bytes') m[c.f] = c.light ? lightTextSql(`t.${q(c.c)}`) : `t.${q(c.c)}::text`;
+  // Interne Notizen (Regel 106) sind bei jedem Datensatz durchsuchbar
+  const nc = notesChild(def);
+  if (nc) m.internalNotes = `(SELECT string_agg(${lightTextSql('n.text')}, ' ') FROM note n WHERE n.owner_type = '${nc.fixed!.owner_type}' AND n.owner_id = t.id)`;
   return { ...m, ...(def.listExpr ?? {}) };
 }
+
+const notesChild = (def: EntityDef<never, never>) => def.children?.find((c) => c.table === 'note');
+/** Suchschlüssel eines Datensatztyps einschliesslich seiner internen Notizen */
+export const searchKeysOf = (def: EntityDef<never, never>): string[] => [...def.searchKeys, ...(notesChild(def) ? ['internalNotes'] : [])];
 
 const likeParam = (v: string) => `%${v.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
 
@@ -171,7 +178,7 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
   if (query.search?.trim()) {
     params.push(likeParam(query.search.trim()));
     const n = params.length;
-    where.push(`(${def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $${n} ESCAPE '\\'`).join(' OR ')})`);
+    where.push(`(${searchKeysOf(def as never).map((k) => `coalesce(${exprs[k]}, '') ILIKE $${n} ESCAPE '\\'`).join(' OR ')})`);
   }
   let order = 't.created_at DESC, t.id';
   if (query.sort) {
@@ -440,13 +447,14 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
     throw new ApiError('validation', 'Dieser Datensatztyp kann hier nicht angelegt werden.');
   }
   const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
+  const kept = new Set((def.children ?? []).filter((cd) => cd.keepIfMissing && (data[cd.f] === undefined || data[cd.f] === null)).map((cd) => cd.f));
   fillDefaults(def.cols, def.children, def.sets, data);
   def.normalize?.(data as I);
 
   const errs: FieldError[] = [];
   const refs: LookupRef[] = [];
   const main = convertCols(def.cols, data, '', errs, refs, existing ? 'update' : 'create');
-  const childPlans = (def.children ?? []).map((cd) => convertChildren(cd, data[cd.f], cd.f, errs, refs));
+  const childPlans = (def.children ?? []).filter((cd) => !(existing && kept.has(cd.f))).map((cd) => convertChildren(cd, data[cd.f], cd.f, errs, refs));
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
@@ -479,6 +487,63 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   }
   await audit(tx, actor, def.entity, id, existing ? 'update' : 'create', `${def.title(rec!)} ${existing ? 'geändert' : 'angelegt'}`);
   return rec!;
+}
+
+/**
+ * Unterdatensätze ausserhalb von saveRecordTx (Meetings, Bildschirme): laden bzw. abgleichen.
+ */
+export const loadChildList = (qx: Queryable, cd: ChildDef, parentIds: string[]) => loadChildren(qx, cd, parentIds);
+export async function saveChildList(tx: Tx, cd: ChildDef, parentId: string, items: unknown, actor: Actor): Promise<void> {
+  const errs: FieldError[] = [];
+  const refs: LookupRef[] = [];
+  if (Array.isArray(items)) for (const it of items) if (isRecord(it)) fillDefaults(cd.cols, cd.children, undefined, it);
+  const plan = convertChildren(cd, items, cd.f, errs, refs);
+  errs.push(...(await checkLookupTypes(tx, refs)));
+  if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+  await writeChildren(tx, plan, parentId, actor);
+}
+
+/** Kopierte Notizen behalten Verfasser und Zeitpunkt des Originals (gleiche Reihenfolge vorausgesetzt) */
+export async function copyNoteAuthors(tx: Tx, ownerType: string, fromId: string, toId: string): Promise<void> {
+  const ranked = (p: string) => `SELECT id, created_by, created_at, row_number() OVER (ORDER BY position, id) AS i FROM note WHERE owner_type = $1 AND owner_id = ${p}`;
+  await tx.query(`UPDATE note n SET created_by = o.created_by, created_at = o.created_at FROM (${ranked('$2')}) o JOIN (${ranked('$3')}) c ON c.i = o.i WHERE n.id = c.id`, [ownerType, fromId, toId]);
+}
+
+/** Notiz vom System zuoberst in der Kachel „Interne Notizen“ (ohne Verfasser); die Version des Datensatzes erhöht der Aufrufer. */
+export async function addSystemNote(qx: Queryable, ownerType: string, ownerId: string, text: string): Promise<void> {
+  await qx.query(
+    `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
+     VALUES ($1, $2, $3, NULL, (now() AT TIME ZONE $5)::date, date_trunc('minute', (now() AT TIME ZONE $5)::time), $4,
+             (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = $2 AND owner_id = $3))`,
+    [randomUUID(), ownerType, ownerId, text, process.env.CMX_TIMEZONE || 'Europe/Zurich'],
+  );
+}
+
+/**
+ * Interne Notizen mit der Freigabe „Kommentieren“ (Regel 106): eigene anlegen, ändern, löschen. Fremde Notizen gelten
+ * wie gespeichert, egal was mitgeschickt wird; alle übrigen Felder bleiben unberührt.
+ */
+export async function saveOwnNotes(tx: Tx, def: EntityDef<never, never>, id: string, body: { notes: unknown; pendingLookups?: unknown }, actor: Actor, expectedVersion?: number): Promise<RecordMeta> {
+  requirePerm(actor, `${def.module}.write`);
+  const cd = notesChild(def);
+  if (!cd || !UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  const row = (await tx.query(`SELECT version, deleted_at FROM ${q(def.table)} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+  if (!row || row.deleted_at) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+  await checkRowAccess(tx, def, id, actor, 'comment');
+  if (expectedVersion !== undefined && row.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
+  if (!Array.isArray(body.notes)) throw new ApiError('validation', 'Notizen fehlen.');
+  const { notes } = (await resolvePendingLookups(tx, actor, { notes: body.notes }, body.pendingLookups as never)) as { notes: unknown[] };
+  const stored = (await loadChildren(tx, cd, [id])).get(id) ?? [];
+  const foreign = new Map(stored.filter((n) => n.authorUserId !== actor.user.id).map((n) => [n.id as string, n]));
+  const sent = notes.filter(isRecord);
+  const ids = new Set(sent.map((n) => n.id));
+  // weggelassene fremde Notizen bleiben erhalten
+  const next = [...sent.map((n) => foreign.get(n.id as string) ?? n), ...[...foreign.values()].filter((n) => !ids.has(n.id))];
+  await saveChildList(tx, cd, id, next, actor);
+  await tx.query(`UPDATE ${q(def.table)} SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1`, [id, actor.user.id]);
+  const [rec] = await loadRecords(tx, def, [id], actor);
+  await audit(tx, actor, def.entity, id, 'update', `${def.title(rec as never)}: interne Notizen geändert`);
+  return rec as RecordMeta;
 }
 
 export async function saveRecord<T extends RecordMeta, I>(db: Db, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -531,6 +596,10 @@ export async function duplicateRecord<T extends RecordMeta>(db: Db, def: EntityD
     for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete data[k];
     regenerateChildIds(def.children, data);
     def.duplicate?.(data);
-    return saveRecordTx(tx, def, { data }, actor);
+    const ownerType = notesChild(def as never)?.fixed?.owner_type;
+    const rec = await saveRecordTx(tx, def, { data }, actor);
+    if (!ownerType || !Array.isArray(data.notes) || !data.notes.length) return rec;
+    await copyNoteAuthors(tx, ownerType, id, rec.id);
+    return (await getRecord(tx, def as never, rec.id, actor)) as T;
   });
 }

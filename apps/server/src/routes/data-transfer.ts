@@ -411,6 +411,8 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
         }
       }
       await cleared?.finish();
+      // Ältere Sicherungen: Notizfelder und interne Kommentare in die Kachel „Interne Notizen“ (Regel 106)
+      await tx.query('SELECT move_legacy_notes()');
       await advanceSequences(tx, tables);
       return { counts, errors, skippedTables: skipped };
     });

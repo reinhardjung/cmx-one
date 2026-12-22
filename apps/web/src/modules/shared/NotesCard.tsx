@@ -1,8 +1,8 @@
 import { joinLight, lightToPlain, type Note } from '@cmx/contracts';
-import { DateField, IconButton, NotebookPen, nowTime, SectionCard, StickyNote, SubCard, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
+import { DateField, IconButton, NotebookPen, nowTime, SectionCard, SelectField, StickyNote, SubCard, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate } from '../../app/router';
-import { LookupField } from './fields';
+import { LookupField, useCreateLookup } from './fields';
 import { LightTextField } from './RichTextField';
 
 const newId = () => crypto.randomUUID();
@@ -38,40 +38,60 @@ export function NoteTicketButton({ note, origin, contactId, serverId }: { note: 
   );
 }
 
-/** Notizen-Kachel wie bei Kontakten (Betreff, Datum, Uhrzeit, Notiztext; „+“ und Papierkorb), dazu „Als Ticket erstellen“ */
+/**
+ * Kachel „Interne Notizen“ (Regel 106): in allen Editoren dieselbe, links zuunterst. Betreff, Datum, Uhrzeit, Notiztext;
+ * „+“, „Als Ticket erstellen“ und Papierkorb. Nur fürs Team, nie für Kunden.
+ */
 export function NotesCard({
-  notes,
+  notes = [],
   onChange,
   pending,
   setPending,
   disabled,
+  ownOnly,
+  errors,
   origin,
   contactId,
   serverId,
 }: {
-  notes: Note[];
+  notes: Note[] | undefined;
   onChange: (notes: Note[]) => void;
-  pending: PendingValue[];
-  setPending: (p: PendingValue[]) => void;
+  /** Neue Betreffe erst beim Speichern anlegen (useEditor); ohne diese Angaben sofort */
+  pending?: PendingValue[];
+  setPending?: (p: PendingValue[]) => void;
   disabled?: boolean;
+  /** Freigabe „Kommentieren“: eigene Notizen schreiben, fremde nur lesen */
+  ownOnly?: boolean;
+  /** Feldfehler des Editors, Schlüssel „notes.0.date“ */
+  errors?: Record<string, string>;
   origin: string;
   contactId?: string | null;
   serverId?: string | null;
 }) {
+  const { session, users, lookups } = useApp();
+  const createLookup = useCreateLookup();
+  const add = () => onChange([{ ...newNoteEntry(), authorUserId: session.user.id }, ...notes]);
   return (
-    <SectionCard title="Notizen" icon={StickyNote} warm onAdd={disabled ? undefined : () => onChange([newNoteEntry(), ...notes])} addLabel="Notiz hinzufügen">
+    <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={disabled ? undefined : add} addLabel="Interne Notiz hinzufügen">
       {notes.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Notizen.</p> : null}
       <div className="space-y-3" data-testid="notes-card">
-        {notes.map((n) => {
+        {notes.map((n, i) => {
           const up = (patch: Partial<Note>) => onChange(notes.map((x) => (x.id === n.id ? { ...x, ...patch } : x)));
+          const ro = disabled || (ownOnly && n.authorUserId !== session.user.id);
+          const author = users.find((u) => u.id === n.authorUserId)?.displayName;
+          const err = (f: string) => errors?.[`notes.${i}.${f}`];
           return (
-            <SubCard key={n.id} title="Notiz" icon={NotebookPen} trailing={<NoteTicketButton note={n} origin={origin} contactId={contactId} serverId={serverId} />} onRemove={disabled ? undefined : () => onChange(notes.filter((x) => x.id !== n.id))}>
+            <SubCard key={n.id} title={author ? `Notiz · ${author}` : 'Notiz'} icon={NotebookPen} trailing={<NoteTicketButton note={n} origin={origin} contactId={contactId} serverId={serverId} />} onRemove={ro ? undefined : () => onChange(notes.filter((x) => x.id !== n.id))}>
               <div className="grid gap-3 md:grid-cols-3">
-                <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={pending} setPending={setPending} disabled={disabled} />
-                <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={disabled} />
-                <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={disabled} />
+                {pending && setPending ? (
+                  <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={pending} setPending={setPending} error={err('subjectId')} disabled={ro} />
+                ) : (
+                  <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && (l.active || l.id === n.subjectId)).map((l) => ({ value: l.id, label: l.label }))} error={err('subjectId')} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
+                )}
+                <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={err('date')} disabled={ro} />
+                <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={err('time')} disabled={ro} />
               </div>
-              <LightTextField label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={disabled} />
+              <LightTextField label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} error={err('text')} disabled={ro} />
             </SubCard>
           );
         })}

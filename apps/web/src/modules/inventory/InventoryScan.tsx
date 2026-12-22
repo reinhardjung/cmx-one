@@ -26,6 +26,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { handoverHref, itemLabel, SCAN_BASKET_KEY, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './inventoryCommon';
 import { LabelSheet, type InventoryLabel } from './InventoryLabels';
+import { newNoteEntry } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /**
@@ -298,13 +299,13 @@ function StatusDialog({ open, items, onClose, onDone }: { open: boolean; items: 
                 try {
                   const cur = await api.inventory.get(it.id);
                   const { id, version, inventoryNumber: _n, ...rest } = cur;
-                  const head = `${todayIso()}: ${PART_STATUS[status].label}`;
+                  const head = `Status: ${PART_STATUS[status].label}`;
                   // formatierte Notiz beginnt auf eigener Zeile, reiner Text wie bisher dahinter
                   const stamp = lightEmpty(note) ? head : isLightHtml(note) ? joinLight([head, note]) : `${head} – ${note.trim()}`;
                   await api.inventory.save({
                     id,
                     expectedVersion: version,
-                    data: { ...rest, partStatus: status, ...(clears ? { contactId: null, assignedToUserId: null } : {}), notes: lightEmpty(rest.notes) ? stamp : joinLight([rest.notes, stamp]) } as never,
+                    data: { ...rest, partStatus: status, ...(clears ? { contactId: null, assignedToUserId: null } : {}), notes: [{ ...newNoteEntry(), text: stamp }, ...(rest.notes ?? [])] } as never,
                   });
                   ok++;
                 } catch (e) {

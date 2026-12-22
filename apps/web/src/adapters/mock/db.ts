@@ -91,7 +91,7 @@ export interface DbState {
   geoCountries?: Record<string, import('@cmx/contracts').AddressDirectory>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
-  /** Kommentare an Aufgaben, Tickets und Projekten (Altversion CMX Projects) */
+  /** Verlauf der Tickets: Antworten und Einträge vom System */
   comments?: RecordComment[];
   /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */
   orgPeople?: Record<string, string[]>;
@@ -274,7 +274,7 @@ export function initialState(): DbState {
   };
 }
 
-const STATE_KEY = 'cmx.mock.state.v2';
+const STATE_KEY = 'cmx.mock.state.v3';
 const CONTROLS_KEY = 'cmx.mock.controls.v1';
 
 function safeStorage(): Storage | null {

@@ -238,7 +238,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
         application: WEBSITE_APPLICATION,
         appVersion: '',
         contactId: input.contactId,
-        notes: '',
+        notes: [],
         responsibleUserId: actor.user.id,
         installPath: `/srv/cmx/astro/${input.domain}`,
         url: `https://${input.domain}`,

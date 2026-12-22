@@ -72,7 +72,7 @@ async function setup(fg = fakeForgejo()) {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
+  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
   await api.serverAccess.verify(server.id);
   await api.serverAccess.verify(server.id, fp(fake.serverKey.hex));
   return { s, c, api, server, f: fake, fg, ring: new KeyRing(s.config.instanceKey) };
@@ -123,11 +123,11 @@ describe('Modul „Websites“', () => {
 
   it('Nachholen: gespeicherte Instanz ohne Website wird zur Website (gleiche Instanz, Notizen bleiben); kein zweites Mal', async () => {
     const { api, server } = await setup();
-    const inst = await api.instances.save({ data: { name: 'Später', status: 'unknown', serverId: server.id, domain: 'spaeter.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: 'bleibt', responsibleUserId: null, installPath: '', url: '', tags: [] } });
+    const inst = await api.instances.save({ data: { name: 'Später', status: 'unknown', serverId: server.id, domain: 'spaeter.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-01', time: '', text: 'bleibt' }], responsibleUserId: null, installPath: '', url: '', tags: [] } });
     await expect(api.websites.get(inst.id)).rejects.toMatchObject({ code: 'not_found' });
     const w = await api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: inst.domain, instanceId: inst.id }, 'key-00000021');
     expect(w.instanceId).toBe(inst.id);
-    expect(await api.instances.get(inst.id)).toMatchObject({ notes: 'bleibt', url: 'https://spaeter.example.ch', installPath: '/srv/cmx/astro/spaeter.example.ch' });
+    expect(await api.instances.get(inst.id)).toMatchObject({ notes: [{ text: 'bleibt' }], url: 'https://spaeter.example.ch', installPath: '/srv/cmx/astro/spaeter.example.ch' });
     await expect(api.websites.create({ name: inst.name, contactId: null, serverId: server.id, domain: 'anders.example.ch', instanceId: inst.id }, 'key-00000022')).rejects.toMatchObject({ code: 'validation' });
   });
 

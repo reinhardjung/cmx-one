@@ -64,7 +64,7 @@ export function MeetingInviteDialog({ contact, onClose, returnTo }: { contact: C
     setBusy(true);
     try {
       const plannedAt = when === 'later' ? zurichLocalToIso(date, time) : null;
-      const m = await api.meetings.save(null, { title: `Meeting mit ${name}`, plannedAt, contactIds: [contact.id], note: '' });
+      const m = await api.meetings.save(null, { title: `Meeting mit ${name}`, plannedAt, contactIds: [contact.id], notes: [] });
       const intro = (!lightEmpty(message) && message.trim()) || `Guten Tag ${name}, hier ist der Link zu unserem Meeting ${whenText}:`;
       const problems: string[] = [];
       if (mailTo.length) await api.meetings.invite(m.id, { recipients: mailTo.map((email) => ({ email, name })), message: intro }).catch((e) => problems.push(`E-Mail: ${errorMessage(e)}`));
