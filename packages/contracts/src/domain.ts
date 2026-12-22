@@ -481,6 +481,8 @@ export interface PaymentTransaction extends RecordMeta {
   amount: number;
   currency: string;
   counterparty: string;
+  /** IBAN der Gegenpartei aus dem Kontoauszug (nur lesend) */
+  counterpartyIban?: string;
   reference: string;
   /** Erster zugeordneter Beleg (abgeleitet aus allocations; ältere Clients setzen nur dieses Feld). */
   receiptId: Id | null;

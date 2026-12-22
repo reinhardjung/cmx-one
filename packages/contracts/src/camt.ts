@@ -14,6 +14,8 @@ export interface CamtEntry {
   amount: number;
   currency: string;
   counterparty: string;
+  /** IBAN der Gegenpartei ohne Leerzeichen, falls angegeben (erkennt Wiederholungen und Umbuchungen) */
+  counterpartyIban: string;
   /** Strukturierte Referenz (QR/SCOR) oder unstrukturierte Mitteilung */
   reference: string;
   /** Eindeutige Bankreferenz für Duplikaterkennung (AcctSvcrRef, sonst EndToEndId) */
@@ -116,6 +118,7 @@ export function parseCamt(xml: string): CamtEntry[] {
         const txSign = tx && txt(tx, 'CdtDbtInd') ? (txt(tx, 'CdtDbtInd') === 'DBIT' ? -1 : 1) : sign;
         const parties = kid(tx, 'RltdPties');
         const counterparty = txSign > 0 ? partyName(kid(parties, 'Dbtr')) || partyName(kid(parties, 'UltmtDbtr')) : partyName(kid(parties, 'Cdtr')) || partyName(kid(parties, 'UltmtCdtr'));
+        const counterpartyIban = txt(parties, txSign > 0 ? 'DbtrAcct' : 'CdtrAcct', 'Id', 'IBAN').replace(/\s+/g, '').toUpperCase().slice(0, 34);
         const rmt = kid(tx, 'RmtInf');
         const structured = kids(rmt, 'Strd').map((s) => txt(s, 'CdtrRefInf', 'Ref')).filter(Boolean);
         const unstructured = kids(rmt, 'Ustrd').map((u) => u.text.trim()).filter(Boolean);
@@ -129,6 +132,7 @@ export function parseCamt(xml: string): CamtEntry[] {
           amount: Math.round(amount * 100 * txSign) / 100,
           currency: (a.attrs.Ccy ?? '').toUpperCase(),
           counterparty: counterparty.slice(0, 200),
+          counterpartyIban,
           reference: reference.slice(0, 500),
           externalRef: (txRef || (ntryRef ? `${ntryRef}${txs.length > 1 ? `#${i + 1}` : ''}` : '')).slice(0, 200),
           valueDate: /^\d{4}-\d{2}-\d{2}$/.test(valueDate) ? valueDate : null,

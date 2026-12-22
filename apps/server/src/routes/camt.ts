@@ -2,6 +2,7 @@ import { ApiError, CamtParseError, matchInvoice, parseCamt, receiptTotals, type 
 import { createHash, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
+import { autoAssignBudget } from '../budget-bank';
 import { withTx, type Queryable } from '../db/pool';
 import { loadRecords, requirePerm } from '../engine/repo';
 import { isRecord } from '../engine/values';
@@ -109,9 +110,9 @@ export function registerCamtRoutes(r: Router, { db }: AppDeps): void {
         }
         const txId = randomUUID();
         await tx.query(
-          `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by, value_date, purpose)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13)`,
-          [txId, accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id, e.valueDate, e.purpose],
+          `INSERT INTO payment_transaction (id, bank_account_id, camt_import_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by, value_date, purpose, counterparty_iban)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14)`,
+          [txId, accountId, id, e.bookingDate, e.amount, e.currency, e.counterparty, e.reference, hit?.id ?? null, e.externalRef, actor.user.id, e.valueDate, e.purpose, e.counterpartyIban],
         );
         created++;
         if (hit) {
@@ -122,6 +123,8 @@ export function registerCamtRoutes(r: Router, { db }: AppDeps): void {
           matched++;
         }
       }
+      // Regel 115: wiederkehrende Buchungen und Umbuchungen; die Antwort verrät nichts davon (Recht budget)
+      await autoAssignBudget(tx);
       const res = await tx.query('UPDATE camt_import SET transaction_count = $2, matched_count = $3, duplicate_count = $4 WHERE id = $1 RETURNING *', [id, created, matched, duplicates]);
       await audit(tx, actor, 'payments', id, 'import', `CAMT ${fileName}: ${created} Buchungen, ${matched} zugeordnet, ${duplicates} Duplikate`);
       return rowToImport(res.rows[0]);

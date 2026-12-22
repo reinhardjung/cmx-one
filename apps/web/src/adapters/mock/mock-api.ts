@@ -326,6 +326,10 @@ import {
   type BudgetItem,
   type BudgetItemInput,
   budgetIssues,
+  budgetBookingIssues,
+  budgetSuggestions,
+  autoBudgetBookings,
+  type BudgetSuggestContext,
   BUDGET_INTERVAL_TEXT,
   BUDGET_KIND_TEXT,
   formatAgreementNumber,
@@ -1344,6 +1348,57 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     validate: (b, existing, st) => budgetIssues(b, st.collections.budgetItems.filter((x) => !x.archived && !x.deletedAt && x.id !== existing?.id)),
     prepare: (b) => ({ title: b.title.trim(), category: b.category.trim(), contactIds: b.source === 'contacts' ? b.contactIds : [] }) as Partial<BudgetItem>,
   });
+  // Bankbuchungen im Budget (22.12.2026, Regel 115): dieselben Regeln wie das Backend
+  const budgetContext = (st: DbState): BudgetSuggestContext => {
+    const from = new Date(Date.parse(now()) - 400 * 86_400_000).toISOString().slice(0, 10);
+    const linked = new Set(st.collections.transactions.filter((t) => !t.deletedAt).flatMap((t) => (t.allocations ?? []).map((a) => a.receiptId)));
+    return {
+      transactions: st.collections.transactions
+        .filter((t) => !t.deletedAt && (st.budgetBookings?.[t.id] || t.bookingDate > from))
+        .map((t) => ({ id: t.id, bankAccountId: t.bankAccountId, bookingDate: t.bookingDate, amount: t.amount, currency: t.currency, counterparty: t.counterparty, counterpartyIban: t.counterpartyIban ?? '', contactId: t.contactId ?? null, reversalOfId: t.reversalOfId, allocations: (t.allocations ?? []).map(({ receiptId, amount }) => ({ receiptId, amount })), booking: st.budgetBookings?.[t.id] ?? null })),
+      items: st.collections.budgetItems.filter((b) => !b.archived && !b.deletedAt),
+      receipts: st.collections.receipts.filter((r) => !r.archived && !r.deletedAt && !linked.has(r.id)),
+      ownAccounts: st.collections.bankAccounts.filter((a) => !a.deletedAt).map((a) => ({ id: a.id, iban: a.iban.replace(/\s+/g, '').toUpperCase() })),
+      currency: st.settings.defaultCurrency || 'CHF',
+    };
+  };
+  const autoBudget = (st: DbState): number => {
+    const c = budgetContext(st);
+    if (!c.items.length) return 0;
+    const found = autoBudgetBookings(c);
+    for (const { transactionId, booking } of found) {
+      (st.budgetBookings ??= {})[transactionId] = booking;
+      const date = c.transactions.find((t) => t.id === transactionId)!.bookingDate.split('-').reverse().join('.');
+      for (const s of booking.shares) audit('budget', s.budgetItemId, 'update', `Bankbuchung vom ${date} automatisch zugeordnet`);
+    }
+    return found.length;
+  };
+  const budgetBookings: CmxApi['budgetBookings'] = {
+    async list() {
+      await gate('budget.read', 'read');
+      await gate('payments.read', 'read');
+      return structuredClone(budgetSuggestions(budgetContext(db.state)));
+    },
+    async save(transactionId, input) {
+      await gate('payments.read', 'read');
+      await gate('budget.write', 'write');
+      return db.transaction(() => {
+        const st = db.state;
+        const t = st.collections.transactions.find((x) => x.id === transactionId && !x.deletedAt);
+        if (!t) throw new ApiError('not_found', 'Buchung nicht gefunden.');
+        const shares = input.state === 'assigned' ? input.shares.map((s) => ({ ...s })) : [];
+        const issues = budgetBookingIssues({ state: input.state, shares }, t, st.collections.budgetItems, st.settings.defaultCurrency || 'CHF');
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const booking = { state: input.state, shares, origin: 'manual' as const, sourceTransactionId: null };
+        const before = st.budgetBookings?.[transactionId]?.shares ?? [];
+        (st.budgetBookings ??= {})[transactionId] = booking;
+        const date = t.bookingDate.split('-').reverse().join('.');
+        for (const s of shares) audit('budget', s.budgetItemId, 'update', `Bankbuchung vom ${date} zugeordnet`);
+        for (const s of before) if (!shares.some((x) => x.budgetItemId === s.budgetItemId)) audit('budget', s.budgetItemId, 'update', `Bankbuchung vom ${date} entfernt`);
+        return structuredClone({ booking, also: input.state === 'assigned' ? autoBudget(st) : 0 });
+      });
+    },
+  };
   // Wissen (20.12.2026): Textbausteine und Anleitungen
   const knowledge = resource<KnowledgeEntry, KnowledgeEntryInput>({
     entity: 'knowledge',
@@ -2431,6 +2486,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     receipts,
     agreements,
     budgetItems,
+    budgetBookings,
     knowledge: { ...knowledge, info: async () => (await gate('tickets.read', 'read'), { helpUrl: `${window.location.origin}/help` }) },
     slaTimes: {
       list: async () => structuredClone(slaTimesOf()),
@@ -2523,7 +2579,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             st.collections.transactions.push({
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
-              bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference,
+              bankAccountId: account?.id ?? null, bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, counterpartyIban: e.counterpartyIban, reference: e.reference,
               receiptId: hit?.id ?? null, externalRef: e.externalRef, camtImportId: imp.id, reversalOfId: null, valueDate: e.valueDate, purpose: e.purpose, contactId: null, responsibleUserId: null,
             });
             imp.transactionCount++;
@@ -2533,6 +2589,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               syncReceiptPayments(st, [hit.id]);
             }
           }
+          autoBudget(st);
           st.camtImports.unshift(imp);
           st.camtHashes = [...(st.camtHashes ?? []), hash];
           audit('payments', imp.id, 'import', `CAMT ${file.name}: ${imp.transactionCount} Buchungen, ${imp.matchedCount} zugeordnet, ${imp.duplicateCount} Duplikate`);

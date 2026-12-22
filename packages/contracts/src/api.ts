@@ -11,6 +11,7 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { BudgetItem, BudgetItemInput } from './budget';
+import type { BudgetBankTransaction, BudgetBooking, BudgetBookingInput } from './budget-bank';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
 import type { SlaLevelTimes, SlaTime } from './sla';
 import type { SlaCalendar } from './sla-calendar';
@@ -285,8 +286,15 @@ export interface CmxApi {
     /** Rechnungen dieses Vertrags, neueste zuerst */
     invoices(id: Id): Promise<AgreementInvoice[]>;
   };
-  /** Budgetposten (22.12.2026, Regel 114): Plan je Monat, Quartal oder Jahr; das Ist rechnet budgetMonth aus den Belegen */
+  /** Budgetposten (22.12.2026, Regel 114): Plan je Monat, Quartal oder Jahr; das Ist rechnet budgetMonth aus Belegen und Bankbuchungen */
   budgetItems: ResourceService<BudgetItem, BudgetItemInput>;
+  /** Bankbuchungen im Budget (22.12.2026, Regel 115); braucht die Rechte budget und payments.read */
+  budgetBookings: {
+    /** Buchungen der letzten 400 Tage und alle zugeordneten, mit Vorschlag für offene */
+    list(): Promise<BudgetBankTransaction[]>;
+    /** Zuordnung einer Buchung ersetzen; gleiche offene Buchungen werden danach automatisch zugeordnet (Anzahl in `also`) */
+    save(transactionId: Id, input: BudgetBookingInput): Promise<{ booking: BudgetBooking; also: number }>;
+  };
   /** Wissen (20.12.2026): Textbausteine und Anleitungen; sichtbare Einträge erscheinen auf der Hilfeseite help.<Domain> */
   knowledge: ResourceService<KnowledgeEntry, KnowledgeEntryInput> & {
     /** Adresse der Hilfeseite (für {Link}) */

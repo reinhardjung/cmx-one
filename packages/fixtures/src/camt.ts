@@ -5,6 +5,7 @@ export interface CamtFixtureEntry {
   date: string;
   ref: string;
   party: string;
+  iban?: string;
   acctSvcrRef: string;
   structured?: boolean;
 }
@@ -26,7 +27,7 @@ export function camt053(iban: string, entries: CamtFixtureEntry[]): string {
           <Refs><AcctSvcrRef>${esc(e.acctSvcrRef)}</AcctSvcrRef><EndToEndId>NOTPROVIDED</EndToEndId></Refs>
           <Amt Ccy="CHF">${e.amount.toFixed(2)}</Amt>
           <CdtDbtInd>${e.credit ? 'CRDT' : 'DBIT'}</CdtDbtInd>
-          <RltdPties>${e.credit ? `<Dbtr><Pty><Nm>${esc(e.party)}</Nm></Pty></Dbtr>` : `<Cdtr><Pty><Nm>${esc(e.party)}</Nm></Pty></Cdtr>`}</RltdPties>
+          <RltdPties>${e.credit ? `<Dbtr><Pty><Nm>${esc(e.party)}</Nm></Pty></Dbtr>` : `<Cdtr><Pty><Nm>${esc(e.party)}</Nm></Pty></Cdtr>`}${e.iban ? `<${e.credit ? 'Dbtr' : 'Cdtr'}Acct><Id><IBAN>${e.iban}</IBAN></Id></${e.credit ? 'Dbtr' : 'Cdtr'}Acct>` : ''}</RltdPties>
           <RmtInf>${e.structured ? `<Strd><CdtrRefInf><Tp><CdOrPrtry><Prtry>QRR</Prtry></CdOrPrtry></Tp><Ref>${esc(e.ref)}</Ref></CdtrRefInf></Strd>` : `<Ustrd>${esc(e.ref)}</Ustrd>`}</RmtInf>
         </TxDtls></NtryDtls>
       </Ntry>`,

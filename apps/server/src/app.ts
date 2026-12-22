@@ -12,6 +12,7 @@ import { registerAuthRoutes } from './routes/auth';
 import { registerMeetingRoutes } from './routes/meetings';
 import { registerAiRoutes } from './routes/ai';
 import { registerAssistantRoutes } from './ai/assistant';
+import { registerBudgetBookingRoutes } from './routes/budget-bookings';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerNoteRoutes } from './routes/notes';
@@ -80,6 +81,7 @@ export function createApp(deps: AppDeps) {
   registerAuthRoutes(router, { ...deps, log });
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
+  registerBudgetBookingRoutes(router, deps);
   registerCommentRoutes(router, deps);
   registerNoteRoutes(router, deps);
   registerGrantRoutes(router, deps);

@@ -8,6 +8,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
+import { budgetText, useBudgetBank } from './BudgetBooking';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
 
@@ -320,6 +321,7 @@ function Transactions() {
     const [accounts, receipts] = await Promise.all([api.bankAccounts.list({ page: 1, pageSize: 500 }), api.receipts.list({ page: 1, pageSize: 1000, includeArchived: true })]);
     return { accounts: accounts.items, receipts: receipts.items };
   }, [api]);
+  const bank = useBudgetBank();
   const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
   // Original CMX One 1.17.39 (business/payments PaymentsWorkspace): Buchungsdatum, Valutadatum, Zahlungspflichtiger / Empfänger, Verwendungszweck, Referenznummer, Betrag, Währung,
   // Zugeordneter Beleg, Zuordnungsstatus (Auswahlfilter statt Reiter), Bankkonto; Rest (Altversion Teilzuordnung) bleibt
@@ -333,6 +335,8 @@ function Transactions() {
     { key: 'currency', label: 'Währung', width: 100, render: (t) => t.currency },
     { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, filter: 'none', sortable: false, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
     { key: 'state', label: 'Zuordnungsstatus', width: 200, filter: 'select', filterOptions: (Object.keys(TRANSACTION_STATE_TEXT) as (keyof typeof TRANSACTION_STATE_TEXT)[]).map((x) => ({ value: TRANSACTION_STATE_TEXT[x], label: TRANSACTION_STATE_TEXT[x] })), render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
+    // Regel 115: nur mit Recht „budget“; zugeordneter Posten oder Vorschlag
+    ...(bank.allowed ? [{ key: 'budget', label: 'Budget', width: 260, filter: 'none', sortable: false, render: (t) => { const b = budgetText(bank, t.id); return b ? b.suggested ? <StatusChip tone="warning">Vorschlag: {b.text}</StatusChip> : b.text : ''; } } satisfies ColumnDef<PaymentTransaction>] : []),
     // Altversion: offener Restbetrag einer Zahlung, die nur teilweise zugeordnet ist
     { key: 'remaining', label: 'Rest', width: 120, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
     { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'none', sortable: false, render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },

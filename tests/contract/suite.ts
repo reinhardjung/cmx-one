@@ -1000,6 +1000,64 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 115: Bankbuchungen im Budget', () => {
+    const rent = sid(62, 1);
+    const debit = (date: string, ref: string, o = {}) => ({ amount: 2400, credit: false, date, ref: 'Miete', party: 'Immo Muster AG', iban: 'CH5604835012345678009', acctSvcrRef: ref, ...o });
+    const load = (name: string, ...e: ReturnType<typeof debit>[]) => api.transactions.importCamt(new File([camt053('CH9300762011623852957', e)], name, { type: 'application/xml' }));
+    const by = async (ref: string) => {
+      const id = (await api.transactions.list({ page: 1, pageSize: 100 })).items.find((t) => t.externalRef === ref)!.id;
+      return (await api.budgetBookings.list()).find((t) => t.id === id)!;
+    };
+
+    it('erste Zuordnung von Hand, danach automatisch; entfernen bleibt entfernt', async () => {
+      await load('okt.xml', debit('2026-10-01', 'M-10'), debit('2026-11-02', 'M-11'));
+      // ohne Vorbild nur ein Vorschlag aus Betrag und Fälligkeit
+      expect(await by('M-10')).toMatchObject({ booking: null, counterpartyIban: 'CH5604835012345678009', suggestion: { kind: 'item', budgetItemId: rent, sure: false } });
+      const first = await by('M-10');
+      expect(await api.budgetBookings.save(first.id, { state: 'assigned', shares: [{ budgetItemId: rent, amount: -2400 }] })).toMatchObject({ booking: { origin: 'manual' }, also: 1 });
+      expect((await by('M-11')).booking).toMatchObject({ state: 'assigned', origin: 'auto', sourceTransactionId: first.id, shares: [{ budgetItemId: rent, amount: -2400 }] });
+
+      // beim nächsten Import erkannt; die Antwort sagt nichts über das Budget
+      expect(JSON.stringify(await load('dez.xml', debit('2026-12-01', 'M-12', { amount: 2450 }), debit('2026-12-02', 'M-13', { amount: 9000 })))).not.toMatch(/budget/i);
+      const dec = await by('M-12');
+      expect(dec.booking).toMatchObject({ origin: 'auto', shares: [{ budgetItemId: rent, amount: -2450 }] });
+      expect(await by('M-13')).toMatchObject({ booking: null, suggestion: { budgetItemId: rent, sure: false } });
+      expect((await api.audit('budget', rent)).map((a) => a.summary)).toContain('Bankbuchung vom 01.12.2026 automatisch zugeordnet');
+
+      await api.budgetBookings.save(dec.id, { state: 'dismissed', shares: [] });
+      await load('spaeter.xml', debit('2026-12-20', 'M-14', { amount: 5, party: 'Andere' }));
+      expect(await by('M-12')).toMatchObject({ booking: { state: 'dismissed', shares: [] }, suggestion: null });
+    });
+
+    it('Umbuchung auf das eigene Konto, Aufteilung, ungültige Eingaben, gelöschter Posten', async () => {
+      await load('um.xml', debit('2026-12-03', 'U-1', { iban: 'CH4431999123000889012', party: 'Eigener Betrieb GmbH' }), debit('2026-12-04', 'U-2', { party: 'Sammel AG', iban: undefined }));
+      expect((await by('U-1')).booking).toMatchObject({ state: 'transfer', origin: 'auto', shares: [] });
+      const t = await by('U-2');
+      const other = sid(62, 3);
+      const save = (shares: { budgetItemId: string; amount: number }[], id = t.id) => code(api.budgetBookings.save(id, { state: 'assigned', shares }));
+      expect(await save([{ budgetItemId: rent, amount: -2000 }, { budgetItemId: other, amount: -400 }])).toBe('ok');
+      for (const bad of [[], [{ budgetItemId: rent, amount: 2400 }], [{ budgetItemId: rent, amount: -2401 }], [{ budgetItemId: sid(62, 99), amount: -1 }]]) expect(await save(bad)).toBe('validation');
+      expect(await save([{ budgetItemId: rent, amount: -1 }], sid(99, 99))).toBe('not_found');
+      expect((await by('U-2')).booking!.shares).toHaveLength(2);
+      const item = await api.budgetItems.get(rent);
+      await api.budgetItems.remove(rent, item.version);
+      expect(await save([{ budgetItemId: rent, amount: -2400 }])).toBe('validation');
+    });
+
+    it('ohne Recht „budget“ weder lesen noch schreiben; Zahlung und Verlauf verraten nichts', async () => {
+      await load('okt.xml', debit('2026-10-01', 'M-10'));
+      const t = await by('M-10');
+      await api.budgetBookings.save(t.id, { state: 'assigned', shares: [{ budgetItemId: rent, amount: -2400 }] });
+      for (const role of ['member', 'readonly'] as const) {
+        await h().setRole(role);
+        expect(await code(api.budgetBookings.list()), role).toBe('forbidden');
+        expect(await code(api.budgetBookings.save(t.id, { state: 'dismissed', shares: [] })), role).toBe('forbidden');
+        const seen = JSON.stringify([await api.transactions.get(t.id), await api.audit('transaction', t.id).catch(() => null)]);
+        expect(seen, role).not.toMatch(/budget|Miete Büro/i);
+      }
+    });
+  });
+
   describe('O10/O14: Tresor und Zugangsdaten', () => {
     it('Zugangsdaten: Passwort nie im Datensatz, nur per reveal; bleibt bei Änderung erhalten', async () => {
       const data = { title: 'Wartungszugang', serverId: sid(7, 1), instanceId: null, username: 'wartung', address: 'ssh://node-1.example.invalid', port: 22, notes: '', sharedWithUserIds: [], password: 'Pw-Test-1' };

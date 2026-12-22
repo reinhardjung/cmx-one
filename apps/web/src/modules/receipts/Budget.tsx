@@ -14,6 +14,7 @@ import { useRegisterNew } from '../inventory/inventoryCommon';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { DateWithToday, UserField, useContactOptions } from '../shared/fields';
+import { BudgetBookingsCard } from '../payments/BudgetBooking';
 import { NotesCard } from '../shared/NotesCard';
 import { PeoplePicker } from '../shared/PeoplePicker';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -26,7 +27,7 @@ const SOURCE_TEXT: Record<BudgetSource, string> = { contacts: 'Belege bestimmter
 const SOURCE_HINT: Record<BudgetSource, string> = {
   contacts: 'Zählt alle Rechnungen der gewählten Kontakte.',
   rest: 'Zählt alle Rechnungen, die zu keinem anderen Budgetposten gehören.',
-  none: 'Gilt am Tag der Fälligkeit als bezahlt, z. B. Löhne.',
+  none: 'Gilt am Tag der Fälligkeit als bezahlt, z. B. Löhne. Sobald eine Bankbuchung zugeordnet ist, zählt nur noch das Konto.',
 };
 const back = () => navigate(href('budget', 'business'));
 
@@ -134,8 +135,12 @@ export function BudgetEditor({ id }: { id: string }) {
               <SelectField<BudgetSource> label="Kommt aus" value={d.source} onChange={(v) => v && ed.update({ source: v })} options={options(SOURCE_TEXT)} allowEmpty={false} isDisabled={ro} error={ed.fieldErrors.source} data-testid="budget-source" />
               <p className="text-xs text-[var(--muted)]">{SOURCE_HINT[d.source]}</p>
               {d.source === 'contacts' ? <PeoplePicker label={d.kind === 'income' ? 'Kunden' : 'Lieferanten'} empty="Noch kein Kontakt gewählt." values={d.contactIds} options={contacts} onChange={(contactIds) => ed.update({ contactIds })} error={ed.fieldErrors.contactIds} disabled={ro} testId="budget-contacts" /> : null}
+              <FormGrid cols={3}>
+                <NumberField label="MWST in Bankbuchungen %" value={d.bankVatPercent ?? null} onChange={(v) => ed.update({ bankVatPercent: v })} error={ed.fieldErrors.bankVatPercent} hint="Leer = keine MWST, z. B. Löhne" disabled={ro} data-testid="budget-bank-vat" />
+              </FormGrid>
             </div>
           </SectionCard>
+          {ed.record ? <BudgetBookingsCard item={ed.record} /> : null}
           <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Budgetposten „${d.title}“`} contactId={d.contactIds[0] ?? null} />
         </div>
         <EditorAside className="min-w-0">
