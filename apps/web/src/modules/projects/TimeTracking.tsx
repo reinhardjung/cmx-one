@@ -207,8 +207,8 @@ export function TimePage() {
     { key: 'project', label: 'Projekt', width: 140, render: (x) => x.effectiveProjectId ? <ProjectName id={x.effectiveProjectId} /> : '–' },
     { key: 'minutes', label: 'Dauer', width: 100, render: (x) => <span className="tabular-nums">{x.runningSince ? 'läuft' : formatWorkMinutes(x.minutes)}</span> },
     { key: 'billable', label: 'Verrechnung', width: 120, render: (x) => <BillableChip x={x} /> },
-    { key: 'rate', label: 'Satz', width: 90, defaultVisible: false, filter: 'none', render: (x) => (x.rate === null ? '–' : formatMoney(x.rate)) },
-    { key: 'amount', label: 'Betrag', width: 110, filter: 'none', render: (x) => <span className="tabular-nums">{amountOf(x) === null ? '–' : formatMoney(amountOf(x))}</span> },
+    { key: 'rate', label: 'Satz', width: 90, amount: true, defaultVisible: false, filter: 'none', render: (x) => (x.rate === null ? '–' : formatMoney(x.rate)) },
+    { key: 'amount', label: 'Betrag', width: 110, amount: true, filter: 'none', render: (x) => <span className="tabular-nums">{amountOf(x) === null ? '–' : formatMoney(amountOf(x))}</span> },
     { key: 'receipt', label: 'Beleg', width: 140, defaultVisible: false, render: (x) => (x.receiptId ? <a className="hover:underline" href={href(`receipts/${x.receiptId}`, 'business')} onClick={(e) => e.stopPropagation()}>Beleg öffnen</a> : '–') },
   ];
   const bill = async (ids: string[], reload: () => void) => {

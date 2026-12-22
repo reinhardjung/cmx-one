@@ -40,7 +40,7 @@ export function BudgetPage() {
     { key: 'kind', label: 'Art', width: 120, filter: 'select', filterOptions: KIND_OPTIONS, render: (b) => BUDGET_KIND_TEXT[b.kind] },
     { key: 'category', label: 'Kategorie', width: 160, render: (b) => b.category || '–' },
     { key: 'interval', label: 'Zahlbar pro', width: 130, filter: 'select', filterOptions: INTERVAL_OPTIONS, render: (b) => BUDGET_INTERVAL_TEXT[b.interval] },
-    { key: 'amount', label: 'Plan', width: 140, filter: 'none', render: (b) => <span className="tabular-nums">{formatMoney(b.amount, settings.defaultCurrency || 'CHF')}</span> },
+    { key: 'amount', label: 'Plan', width: 140, amount: true, filter: 'none', render: (b) => <span className="tabular-nums">{formatMoney(b.amount, settings.defaultCurrency || 'CHF')}</span> },
     { key: 'startDate', label: 'Erste Fälligkeit', width: 150, render: (b) => fmt.date(b.startDate) },
     { key: 'endDate', label: 'Gültig bis', width: 130, render: (b) => (b.endDate ? fmt.date(b.endDate) : '–') },
   ];
