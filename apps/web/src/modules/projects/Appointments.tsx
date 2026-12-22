@@ -26,6 +26,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
 import { LightTextField } from '../shared/RichTextField';
 
@@ -198,7 +199,7 @@ export function AppointmentEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <SectionCard title="Projekt" icon={FolderKanban}>
             <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
@@ -229,7 +230,7 @@ export function AppointmentEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.record?.sync ? <AppointmentSyncState sync={ed.record.sync} /> : null}
           {ed.record ? <p className="text-xs text-[var(--muted)] px-1">Angelegt von {userName(ed.record.createdBy) || '–'}</p> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

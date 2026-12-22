@@ -29,6 +29,7 @@ import { listAll } from '../projects/boards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl, type InventoryLabel } from './InventoryLabels';
 import { PART_STATUS, useRegisterNew, setLabel, useHolder, handoverHref } from './inventoryCommon';
 import { LightTextField } from '../shared/RichTextField';
@@ -200,7 +201,7 @@ export function InventorySetEditor({ id }: { id: string }) {
             </ul>
           </SectionCard>
         </div>
-        <div className="space-y-4 min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</div>
+        <EditorAside className="min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</EditorAside>
       </div>
     </div>
   );

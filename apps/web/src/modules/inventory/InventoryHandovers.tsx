@@ -47,6 +47,7 @@ import { ContactField, useContactOptions, UserField } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
 import { LightText, LightTextField } from '../shared/RichTextField';
 
@@ -225,20 +226,23 @@ export function HandoverEditor({ id }: { id: string }) {
             </ul>
           </SectionCard>
         </div>
-        <div className="space-y-4 min-w-0">
-          <SectionCard title="Zuordnung" icon={MapPin}>
-            <div className="space-y-3">
-              <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
-              {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
-              <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
-            </div>
-          </SectionCard>
+        <EditorAside className="min-w-0">
+          {/* Kunde und Verantwortlicher in einer Karte: Platz des Kontakts (Regel 104) */}
+          <AsideCard slot="contact">
+            <SectionCard title="Zuordnung" icon={MapPin}>
+              <div className="space-y-3">
+                <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
+                {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
+                <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
+              </div>
+            </SectionCard>
+          </AsideCard>
           {ed.record ? (
             <SectionCard title="Übergabeprotokoll" icon={FileText} actions={<Button size="sm" icon={Printer} onPress={() => setPdf(ed.record)} data-testid="handover-protocol">Drucken</Button>}>
               <p className="text-sm text-[var(--muted)]">Protokoll als PDF zum Unterschreiben bei der Übergabe.</p>
             </SectionCard>
           ) : null}
-        </div>
+        </EditorAside>
       </div>
       <HandoverPdf
         handover={pdf}

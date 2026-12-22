@@ -32,6 +32,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard } from '../shared/Comments';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { TimeEntriesCard } from './TimeTracking';
@@ -112,7 +113,7 @@ export function ProjectEditor({ id }: { id: string }) {
         ) : null}
         {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -131,7 +132,7 @@ export function ProjectEditor({ id }: { id: string }) {
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

@@ -84,6 +84,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
+import { EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
@@ -647,7 +648,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
 
-        <div className="space-y-4">
+        <EditorAside>
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
@@ -849,7 +850,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               );
             })()}
           </SectionCard>
-        </div>
+        </EditorAside>
       </div>
       {billOpen && ed.record ? <BillTimeDialog receiptId={ed.record.id} contactId={ed.record.contactId} onClose={() => setBillOpen(false)} onDone={() => (setBillOpen(false), ed.reload())} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}

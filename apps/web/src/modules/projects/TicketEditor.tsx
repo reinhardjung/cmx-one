@@ -29,6 +29,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { CommentsCard, type TimelineEvent } from '../shared/Comments';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { useTicketPlaceholders } from './Knowledge';
@@ -153,7 +154,7 @@ export function TicketEditor({ id }: { id: string }) {
         </SectionCard>
         {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} /> : null}
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -176,7 +177,7 @@ export function TicketEditor({ id }: { id: string }) {
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {timing ? <TicketTimingCard t={timing} /> : null}
           {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

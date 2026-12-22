@@ -31,6 +31,7 @@ import { ParticipantsField, ProjectField, useProjects, UserField } from '../shar
 import { CommentsCard } from '../shared/Comments';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { TimeEntriesCard, TimeEntryDialog } from './TimeTracking';
@@ -180,7 +181,7 @@ export function TaskEditor({ id }: { id: string }) {
           ) : null}
           {ed.record ? <CommentsCard entity="task" entityId={ed.record.id} perm="tasks" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* 17.12.2026: Status, Priorität und Meilenstein als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -227,7 +228,7 @@ export function TaskEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.record ? <GrantsCard entity="task" id={ed.record.id} myAccess={ed.record.myAccess} inherited={!!ed.record.projectId} /> : null}
           {ed.record ? <TimeEntriesCard key={timeKey} target={{ taskId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
-        </div>
+        </EditorAside>
       </div>
       {timeOpen && ed.record ? <TimeEntryDialog entry={null} target={{ taskId: ed.record.id }} canWrite onClose={() => setTimeOpen(false)} onSaved={() => (setTimeOpen(false), setTimeKey((k) => k + 1))} /> : null}
     </div>
