@@ -6,7 +6,7 @@
 import { INTEGRATION_SERVICES, TOOL_GROUPS, type ExternalServiceStatus } from '@cmx/contracts';
 import type { IntegrationServiceKey } from '@cmx/contracts';
 import type { ServerConfig } from '../config';
-import { latestVersion } from './service-versions';
+import { isNewer, latestVersions, versionOf } from './service-versions';
 
 /** Testersatz */
 export const footerHooks: { fetch?: typeof fetch; now?: () => number } = {};
@@ -77,9 +77,12 @@ export async function footerServiceList(config: Pick<ServerConfig, 'serviceLinks
   return Promise.all(
     INTEGRATION_SERVICES.map(async (s): Promise<ExternalServiceStatus> => {
       const hit = live.find((x) => x.key === s.key);
-      if (!hit) return { ...s, url: null, state: 'not_installed', detail: 'Nicht installiert', version: null, latestVersion: null, configured: false };
+      if (!hit) return { ...s, url: null, state: 'not_installed', detail: 'Nicht installiert', version: null, latestVersion: null, latestPreview: null, configured: false };
       const version = config.serviceVersions?.[s.key] ?? null;
-      return { ...hit, version, latestVersion: version ? await latestVersion(s.key) : null, configured: configuredOf(s.key, config) };
+      const { stable, preview } = version ? await latestVersions(s.key) : { stable: null, preview: null };
+      // Vorabversion nur nennen, wenn sie neuer ist als die installierte Version
+      const latestPreview = version && preview && isNewer(versionOf(preview)!, version) ? preview : null;
+      return { ...hit, version, latestVersion: stable, latestPreview, configured: configuredOf(s.key, config) };
     }),
   );
 }
