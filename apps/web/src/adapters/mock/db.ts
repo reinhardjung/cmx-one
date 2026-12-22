@@ -131,6 +131,7 @@ export interface DbState {
   counters: { inventory: number; sets?: number; agreements?: number; receipt: Record<string, number> };
   /** SLAs (Mock): Zeiten je Service-Level */
   slaTimes?: import('@cmx/contracts').SlaLevelTimes[];
+  slaCalendar?: import('@cmx/contracts').SlaCalendar;
   /** Verträge (Mock): verrechnete Perioden */
   agreementInvoices?: { agreementId: string; from: string; to: string; receiptId: string }[];
   /** Tresor (simuliert, unverschlüsselt im Browser-Speicher): Notiztext bzw. Dateiinhalt als Base64 */

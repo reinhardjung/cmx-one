@@ -1,6 +1,11 @@
 import {
   fillPlaceholders,
   formatSlaMinutes,
+  SLA_DEFAULT_CALENDAR,
+  slaAddBusinessMs,
+  slaBusinessMs,
+  slaCalendarIssues,
+  slaHolidayDates,
   helpEntryUrl,
   knowledgeIssues,
   knowledgeMatches,
@@ -70,7 +75,7 @@ describe('SLA-Uhr', () => {
     expect(strictestSla([{ responseMinutes: 240, resolveMinutes: 480 }, { responseMinutes: 60, resolveMinutes: 900 }])?.responseMinutes).toBe(60);
     expect(formatSlaMinutes(45)).toBe('45 Min.');
     expect(formatSlaMinutes(200)).toBe('3 Std. 20 Min.');
-    expect(formatSlaMinutes(1440 * 2 + 240)).toBe('2 Tage 4 Std.');
+    expect(formatSlaMinutes(1440 * 2 + 240)).toBe('52 Std.');
     expect(slaClockText(ticketSla(basis({ status: 'waiting', history: [{ status: 'waiting', at: T0 }] }), at(60)).response)).toBe('noch 4 Std. (angehalten)');
   });
 });
@@ -89,5 +94,36 @@ describe('Wissen', () => {
     expect(knowledgeMatches(e, 'drucker')).toBe(false);
     expect(knowledgeIssues({ title: '' }).some((i) => i.field === 'title')).toBe(true);
     expect(helpEntryUrl('https://help.example.ch/', 'k1')).toBe('https://help.example.ch/#/k1');
+  });
+});
+
+describe('SLA-Bürozeiten', () => {
+  const cal = SLA_DEFAULT_CALENDAR;
+  const t = (s: string) => new Date(s).getTime();
+  it('zählt nur Bürozeit (Zürich, Sommer- und Winterzeit)', () => {
+    // Freitag 16:00 bis Montag 09:00 (Winterzeit, UTC+1) = 1 Std. + 1 Std.
+    expect(slaBusinessMs(cal, t('2026-12-04T15:00:00Z'), t('2026-12-07T08:00:00Z'))).toBe(2 * 3600_000);
+    // Sommerzeit (UTC+2): Mittwoch 8–17 Uhr = 9 Std.
+    expect(slaBusinessMs(cal, t('2026-07-15T00:00:00Z'), t('2026-07-16T00:00:00Z'))).toBe(9 * 3600_000);
+    // ohne Kalender rund um die Uhr
+    expect(slaBusinessMs(null, t('2026-12-04T15:00:00Z'), t('2026-12-07T08:00:00Z'))).toBe(65 * 3600_000);
+  });
+
+  it('Feiertage: Ostern beweglich, 1. August, Weihnachten', () => {
+    const d = slaHolidayDates(2027, ['karfreitag', 'ostermontag', 'auffahrt', 'pfingstmontag', 'bundesfeiertag']);
+    expect([...d]).toEqual(['2027-03-26', '2027-03-29', '2027-05-06', '2027-05-17', '2027-08-01']);
+    // Do 24.12.2026 16:00 → Mo 28.12. 09:00: 25./26.12. frei, Wochenende → 1 Std. + 1 Std.
+    expect(slaBusinessMs(cal, t('2026-12-24T15:00:00Z'), t('2026-12-28T08:00:00Z'))).toBe(2 * 3600_000);
+  });
+
+  it('Frist und Ablauf in Bürozeit: Premium 4 Std. am Freitagnachmittag läuft am Montag ab', () => {
+    const b = basis({ responseMinutes: 240, resolveMinutes: 540, createdAt: '2026-12-04T14:00:00.000Z', history: [], calendar: cal });
+    const s = ticketSla(b, '2026-12-05T20:00:00.000Z'); // Samstag: 2 Std. verbraucht (15–17 Uhr)
+    expect(s.response.usedMinutes).toBe(120);
+    expect(s.response.state).toBe('running');
+    expect(s.response.dueAt).toBe('2026-12-07T09:00:00.000Z'); // Montag 10 Uhr Zürich
+    expect(slaAddBusinessMs(cal, t('2026-12-04T15:30:00Z'), 3600_000)).toBe(t('2026-12-07T07:30:00Z'));
+    expect(slaCalendarIssues({ ...cal, start: '17:00', end: '08:00' })).toHaveLength(1);
+    expect(slaCalendarIssues({ ...cal, end: '24:00' })).toEqual([]);
   });
 });

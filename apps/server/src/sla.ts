@@ -6,7 +6,7 @@
  * sie an. Bei 75 % und bei Überschreitung bekommt die verantwortliche Person (sonst die Administration) genau eine
  * Mitteilung je Frist – mit Ton und Hinweis über die Signale („SLA-Frist“).
  */
-import { ApiError, SLA_PRIORITIES, slaClockText, slaTimesIssues, strictestSla, ticketSla, type Priority, type SlaLevelTimes, type SlaTime, type TicketSla, type TicketSlaBasis, type TicketStatus } from '@cmx/contracts';
+import { ApiError, SLA_DEFAULT_CALENDAR, SLA_PRIORITIES, slaCalendarIssues, slaClockText, slaTimesIssues, strictestSla, ticketSla, type Priority, type SlaCalendar, type SlaHolidayKey, type SlaLevelTimes, type SlaTime, type TicketSla, type TicketSlaBasis, type TicketStatus } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { withTx, type Db, type Queryable } from './db/pool';
 
@@ -64,6 +64,7 @@ export async function slaBases(q: Queryable, ids: string[]): Promise<Map<string,
     )
   ).rows;
   if (!rows.length) return out;
+  const calendar = await loadSlaCalendar(q);
   const hist = (await q.query('SELECT ticket_id::text, status, at FROM ticket_status_history WHERE ticket_id = ANY($1::uuid[]) ORDER BY at, seq', [rows.map((r) => r.id)])).rows;
   for (const r of rows) {
     const h = hist.filter((x) => x.ticket_id === r.id).map((x) => ({ status: x.status as TicketStatus, at: iso(x.at) }));
@@ -77,6 +78,7 @@ export async function slaBases(q: Queryable, ids: string[]): Promise<Map<string,
       // ohne Verlauf (z. B. Systemalarm): aktueller Status seit Eröffnung
       history: h.length ? h : [{ status: r.status as TicketStatus, at: iso(r.created_at) }],
       firstResponseAt: r.first_response ? iso(r.first_response) : null,
+      calendar,
     });
   }
   return out;
@@ -197,5 +199,30 @@ export async function saveSlaTimes(db: Db, levelId: string, times: unknown): Pro
     // offene Tickets neu übernehmen (beim nächsten Takt)
     await tx.query("UPDATE ticket SET sla_basis = NULL WHERE deleted_at IS NULL AND status <> 'closed' AND contact_id IS NOT NULL");
     return { levelId, times: SLA_PRIORITIES.map((p) => (times as SlaTime[]).find((t) => t.priority === p)!) };
+  });
+}
+
+/* ------------------------------------------------------------------------------- Bürozeiten (22.12.2026) */
+/** Bürozeiten der Installation (ohne Zeile: Vorgabe Mo–Fr 8–17 Uhr) */
+export async function loadSlaCalendar(q: Queryable): Promise<SlaCalendar> {
+  const r = (await q.query('SELECT days, start_time, end_time, holidays FROM sla_calendar WHERE id = 1')).rows[0];
+  if (!r) return { ...SLA_DEFAULT_CALENDAR, days: [...SLA_DEFAULT_CALENDAR.days], holidays: [...SLA_DEFAULT_CALENDAR.holidays] };
+  return { days: (r.days as number[]).map(Number).sort(), start: r.start_time, end: r.end_time, holidays: r.holidays as SlaHolidayKey[] };
+}
+
+/** Bürozeiten speichern (gilt sofort für alle offenen Fristen) */
+export async function saveSlaCalendar(db: Db, input: unknown): Promise<SlaCalendar> {
+  const c = (input ?? {}) as Partial<SlaCalendar>;
+  const issues = slaCalendarIssues(c);
+  if (issues.length) throw new ApiError('validation', issues[0]!);
+  const days = [...new Set(c.days!)].sort();
+  const holidays = [...new Set(c.holidays!)];
+  return withTx(db, async (tx) => {
+    await tx.query(
+      `INSERT INTO sla_calendar (id, days, start_time, end_time, holidays, updated_at) VALUES (1, $1, $2, $3, $4, now())
+       ON CONFLICT (id) DO UPDATE SET days = EXCLUDED.days, start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, holidays = EXCLUDED.holidays, updated_at = now()`,
+      [days, c.start, c.end, holidays],
+    );
+    return { days, start: c.start!, end: c.end!, holidays };
   });
 }

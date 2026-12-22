@@ -23,3 +23,22 @@ test('Wissen: Eintrag anlegen und im Ticket-Antwortfeld einfügen', async ({ pag
   await picker.getByTestId('knowledge-picker-insert').click();
   await expect(page.getByTestId('comment-text')).toHaveValue(/Ticket T-000001 ist erledigt\./);
 });
+
+/** SLA-Bürozeiten (Regel 84, Reiny 22.12.2026): Einstellungen → Tickets. */
+test('SLA-Bürozeiten: Vorgabe Mo–Fr 8–17, ändern und speichern', async ({ page }) => {
+  await boot(page, 'tickets?module=tickets');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Tickets' }).click();
+  const panel = dlg.getByTestId('sla-calendar');
+  await expect(panel.getByRole('checkbox', { name: 'Fr', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Sa', exact: true })).not.toBeChecked();
+  await expect(panel).toContainText('Ein Arbeitstag zählt 9 Bürostunden.');
+  await expect(panel.getByTestId('sla-calendar-save')).toBeDisabled();
+  await panel.getByText('Sa', { exact: true }).click();
+  await panel.getByRole('textbox', { name: 'Ende' }).fill('16:00');
+  await expect(panel).toContainText('Ein Arbeitstag zählt 8 Bürostunden.');
+  await panel.getByTestId('sla-calendar-save').click();
+  await expect(panel.getByTestId('sla-calendar-save')).toBeDisabled();
+  await expect(panel.getByRole('checkbox', { name: 'Sa', exact: true })).toBeChecked();
+});

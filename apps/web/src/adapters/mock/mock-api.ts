@@ -290,6 +290,8 @@ import {
   knowledgeIssues,
   SLA_DEFAULT_TIMES,
   slaTimesIssues,
+  slaCalendarIssues,
+  SLA_DEFAULT_CALENDAR,
   agreementIssues,
   agreementState,
   agreementPeriodAmount,
@@ -2188,6 +2190,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.state.slaTimes = [...all, next];
         db.persist();
         return structuredClone(next);
+      },
+    },
+    slaCalendar: {
+      get: async () => (await gate('tickets.read', 'read'), structuredClone(db.state.slaCalendar ?? SLA_DEFAULT_CALENDAR)),
+      async save(c) {
+        await gate('settings.manage', 'write');
+        const issues = slaCalendarIssues(c);
+        if (issues.length) throw new ApiError('validation', issues[0]!);
+        db.state.slaCalendar = { days: [...new Set(c.days)].sort(), start: c.start, end: c.end, holidays: [...new Set(c.holidays)] };
+        db.persist();
+        return structuredClone(db.state.slaCalendar);
       },
     },
     bankAccounts,

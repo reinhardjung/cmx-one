@@ -514,7 +514,7 @@ function GroupMembers({ groupId, label }: { groupId: string; label: string }) {
   );
 }
 
-/** SLAs (20.12.2026): Reaktions- und Lösungszeit einer Service-Level-Stufe je Priorität, in Stunden. */
+/** SLAs (20.12.2026): Reaktions- und Lösungszeit einer Service-Level-Stufe je Priorität, in Bürostunden (22.12.2026). */
 function SlaTimesEditor({ levelId, label, write }: { levelId: string; label: string; write: boolean }) {
   const { api } = useApp();
   const [times, setTimes] = useState<SlaTime[] | null>(null);
@@ -551,7 +551,7 @@ function SlaTimesEditor({ levelId, label, write }: { levelId: string; label: str
   };
   return (
     <div className="px-3 py-2.5 bg-[var(--surface-secondary)]" data-testid="sla-times">
-      <div className="text-xs font-semibold text-[var(--muted)] mb-1.5">Zeiten von „{label}“ in Stunden (Uhr läuft rund um die Uhr, „Wartet“ hält sie an)</div>
+      <div className="text-xs font-semibold text-[var(--muted)] mb-1.5">Zeiten von „{label}“ in Stunden (Bürostunden: die Uhr läuft nur in den Bürozeiten unter Einstellungen → Tickets, „Wartet“ hält sie an)</div>
       <div className="grid grid-cols-[minmax(80px,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 items-center text-sm">
         <span />
         <span className="text-xs text-[var(--muted)]">Reaktion</span>

@@ -2,13 +2,15 @@
  * SLAs für Tickets (Reiny 20.12.2026): Reaktions- und Lösungszeit je Service-Level und Priorität. Die Stufen stehen in
  * der Nachschlagetabelle „Service-Level“ (Tickets), die Zeiten je Stufe darunter. Der Service-Level hängt am
  * Abo-Artikel; ein Ticket bekommt die Stufe über das laufende Abo (Vertrag) seines Kontakts bzw. dessen Organisation
- * (bei mehreren die strengste). Die Uhr läuft rund um die Uhr; „Wartet“ (auf den Kunden) und „Geschlossen“ halten sie an.
+ * (bei mehreren die strengste). Die Uhr läuft nur in den Bürozeiten (Reiny 22.12.2026, sla-calendar.ts; vorher rund um
+ * die Uhr); „Wartet“ (auf den Kunden) und „Geschlossen“ halten sie zusätzlich an. Fristen sind Bürominuten.
  * Als Reaktion zählt die erste öffentliche Antwort (die automatische Eingangsbestätigung zählt nicht), gelöst ist das
  * Ticket mit „Geschlossen“. Gewarnt wird bei 75 % der Frist, ein zweites Mal bei Überschreitung.
  * Reine Funktionen – gemeinsam für Server und Mock.
  */
 import type { Id, IsoDateTime } from './common';
 import type { Priority, TicketStatus } from './domain';
+import { slaAddBusinessMs, slaBusinessMs, type SlaCalendar } from './sla-calendar';
 
 /** Zeiten einer Stufe für eine Priorität (Minuten) */
 export interface SlaTime {
@@ -88,12 +90,14 @@ export interface TicketSlaBasis {
   history: { status: TicketStatus; at: IsoDateTime }[];
   /** erste öffentliche Antwort eines Benutzers */
   firstResponseAt: IsoDateTime | null;
+  /** Bürozeiten (null = rund um die Uhr) */
+  calendar?: SlaCalendar | null;
 }
 
 const ms = (s: string) => new Date(s).getTime();
 
-/** Laufzeit ohne Pausen von createdAt bis `until` (Millisekunden) */
-export function slaActiveMs(createdAt: IsoDateTime, history: TicketSlaBasis['history'], until: IsoDateTime): number {
+/** Laufzeit ohne Pausen von createdAt bis `until` (Millisekunden, nur Bürozeit, wenn ein Kalender gilt) */
+export function slaActiveMs(createdAt: IsoDateTime, history: TicketSlaBasis['history'], until: IsoDateTime, calendar: SlaCalendar | null = null): number {
   const h = [...history].sort((a, b) => ms(a.at) - ms(b.at));
   const segs: { status: TicketStatus; from: number }[] = [];
   if (!h.length || ms(h[0]!.at) > ms(createdAt)) segs.push({ status: 'open', from: ms(createdAt) });
@@ -102,31 +106,32 @@ export function slaActiveMs(createdAt: IsoDateTime, history: TicketSlaBasis['his
   let active = 0;
   segs.forEach((s, i) => {
     const to = Math.min(i + 1 < segs.length ? segs[i + 1]!.from : end, end);
-    if (to > s.from && !SLA_PAUSED.includes(s.status)) active += to - s.from;
+    if (to > s.from && !SLA_PAUSED.includes(s.status)) active += slaBusinessMs(calendar, s.from, to);
   });
   return active;
 }
 
-function clock(limitMinutes: number, usedMs: number, done: boolean, doneInTime: boolean, paused: boolean, now: IsoDateTime): SlaClock {
+function clock(limitMinutes: number, usedMs: number, done: boolean, doneInTime: boolean, paused: boolean, now: IsoDateTime, calendar: SlaCalendar | null): SlaClock {
   const limit = limitMinutes * 60_000;
   const usedMinutes = Math.round(usedMs / 60_000);
   if (done) return { state: doneInTime ? 'met' : 'late', limitMinutes, usedMinutes, paused, dueAt: null };
   const state: SlaClockState = usedMs > limit ? 'breached' : usedMs >= limit * SLA_WARN_RATIO ? 'warning' : 'running';
-  return { state, limitMinutes, usedMinutes, paused, dueAt: new Date(ms(now) + (limit - usedMs)).toISOString() };
+  return { state, limitMinutes, usedMinutes, paused, dueAt: new Date(usedMs > limit ? ms(now) + (limit - usedMs) : slaAddBusinessMs(calendar, ms(now), limit - usedMs)).toISOString() };
 }
 
 /** SLA-Stand eines Tickets zum Zeitpunkt `now` */
 export function ticketSla(b: TicketSlaBasis, now: IsoDateTime): TicketSla {
   const paused = SLA_PAUSED.includes(b.status);
-  const used = slaActiveMs(b.createdAt, b.history, now);
+  const cal = b.calendar ?? null;
+  const used = slaActiveMs(b.createdAt, b.history, now, cal);
   const respAt = b.firstResponseAt && ms(b.firstResponseAt) <= ms(now) ? b.firstResponseAt : null;
-  const respUsed = respAt ? slaActiveMs(b.createdAt, b.history, respAt) : used;
+  const respUsed = respAt ? slaActiveMs(b.createdAt, b.history, respAt, cal) : used;
   const closed = b.status === 'closed';
   return {
     levelId: b.levelId,
     level: b.level,
-    response: clock(b.responseMinutes, respUsed, !!respAt || closed, respUsed <= b.responseMinutes * 60_000, paused, now),
-    resolve: clock(b.resolveMinutes, used, closed, used <= b.resolveMinutes * 60_000, paused, now),
+    response: clock(b.responseMinutes, respUsed, !!respAt || closed, respUsed <= b.responseMinutes * 60_000, paused, now, cal),
+    resolve: clock(b.resolveMinutes, used, closed, used <= b.resolveMinutes * 60_000, paused, now, cal),
   };
 }
 
@@ -134,14 +139,12 @@ export function ticketSla(b: TicketSlaBasis, now: IsoDateTime): TicketSla {
 export const slaAtRisk = (s: TicketSla | null | undefined) => !!s && (s.response.state === 'warning' || s.resolve.state === 'warning') && !slaBreached(s);
 export const slaBreached = (s: TicketSla | null | undefined) => !!s && [s.response, s.resolve].some((c) => c.state === 'breached' || c.state === 'late');
 
-/** Dauer lesbar: „45 Min.“, „3 Std. 20 Min.“, „2 Tage 4 Std.“ */
+/** Dauer lesbar in Bürozeit: „45 Min.“, „3 Std. 20 Min.“, „18 Std.“ (keine Tage – ein Bürotag hat keine 24 Std.) */
 export function formatSlaMinutes(min: number): string {
   const m = Math.max(0, Math.round(Math.abs(min)));
   if (m < 60) return `${m} Min.`;
-  const d = Math.floor(m / 1440);
-  const h = Math.floor((m % 1440) / 60);
+  const h = Math.floor(m / 60);
   const r = m % 60;
-  if (d) return h ? `${d} ${d === 1 ? 'Tag' : 'Tage'} ${h} Std.` : `${d} ${d === 1 ? 'Tag' : 'Tage'}`;
   return r ? `${h} Std. ${r} Min.` : `${h} Std.`;
 }
 
