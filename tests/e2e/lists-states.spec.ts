@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { boot, mockOnly, waitList, openSelect } from './helpers';
+import { readFile } from 'node:fs/promises';
+import { BACKEND, boot, mockOnly, waitList, openSelect } from './helpers';
 
 test('Liste: Filter, Sortierung, Pagination, Kacheln', async ({ page }) => {
   await boot(page, 'contacts?module=start');
@@ -312,4 +313,22 @@ test('System → Daten: Kacheln „Dateien“ und „Kontakte“ öffnen das Mod
   await page.goto('/#/system-data?module=system');
   await page.getByTestId('sysdata-tile-contacts').getByRole('button', { name: 'Kontakte öffnen' }).click();
   await expect(page.getByTestId('page-contacts')).toBeVisible();
+});
+
+test('System → Daten: exportieren, alles löschen, ZIP wieder einspielen (22.12.2026)', async ({ page }) => {
+  test.skip(!BACKEND, 'Rundlauf braucht den Server');
+  await boot(page, 'system-data?module=system');
+  const tile = page.getByTestId('sysdata-tile-contacts');
+  const before = await tile.innerText();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('sysdata-export').click()]);
+  const zip = await download.path();
+  await page.getByTestId('sysdata-delete').click();
+  await page.getByTestId('sysdata-delete-dialog').getByRole('button', { name: 'ALLES LÖSCHEN' }).click();
+  await page.getByTestId('sysdata-delete-confirm').click();
+  await expect(page.getByTestId('sysdata-delete-dialog')).toHaveCount(0);
+  await expect(tile).not.toHaveText(before);
+  await page.getByTestId('sysdata-file').setInputFiles({ name: 'cmx-daten.zip', mimeType: 'application/zip', buffer: await readFile(zip) });
+  await page.getByTestId('sysdata-import-replace').click();
+  await expect(page.getByTestId('sysdata-last')).toContainText('alles ersetzt');
+  expect(await tile.innerText()).toBe(before);
 });
