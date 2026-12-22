@@ -100,7 +100,7 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
         await tx.query('UPDATE app_user SET display_name = $2 WHERE id = $1', [u.id, self.slice(0, 200)]);
         u.display_name = self.slice(0, 200);
       }
-      const s = await createSession(tx, config, u.id, 'oidc', ua, req.ip);
+      const s = await createSession(tx, config, u.id, 'oidc', ua, req.ip, claims.auth_time);
       const enc = tokenKey ? seal(tokenKey, idToken, s.id) : null;
       await tx.query('UPDATE user_session SET id_token_enc = $2, oidc_sid = $3 WHERE id = $1', [s.id, enc, claims.sid ?? null]);
       const user = { id: u.id, displayName: u.display_name, email: u.email, role: u.role, permissions: await permissionsFor(tx, u.id, u.role) };
