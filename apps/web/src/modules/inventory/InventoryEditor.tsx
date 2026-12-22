@@ -262,14 +262,14 @@ export function InventoryEditor({ id }: { id: string }) {
         <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Inventar „${d.name}“`} contactId={d.contactId} />
       </div>
       <EditorAside className="min-w-0">
-          {/* Kunde und Verantwortlicher in einer Karte: Platz des Kontakts (Regel 104) */}
-          <AsideCard slot="contact">
+          {/* Zuständige Person und Kunde in einer Karte: Platz von „Zuständig“ (Regel 104) */}
+          <AsideCard slot="responsible">
             <SectionCard title="Zuordnung" icon={MapPin}>
               <div className="space-y-3">
                 {lf('Standort', 'inventory.location', 'locationId')}
                 <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-                <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
                 <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+                <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
                 {ed.record?.deviceId ? <ItemSetLink deviceId={ed.record.deviceId} /> : null}
               </div>
             </SectionCard>

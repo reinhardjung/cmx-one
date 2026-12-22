@@ -110,10 +110,10 @@ export function SshKeyEditor({ id }: { id: string }) {
           </SectionCard>
         </div>
         <EditorAside>
-          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
+          <ContactCard value={d.contactId ?? null} onChange={(v) => set({ contactId: v })} disabled={ro} />
         </EditorAside>
       </div>
     </div>
