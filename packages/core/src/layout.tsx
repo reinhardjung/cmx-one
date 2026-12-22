@@ -365,7 +365,7 @@ export function StatTile({
       {hint ? <small className={cx('text-xs', colored ? 'opacity-80' : 'text-[var(--muted)]')}>{hint}</small> : null}
     </>
   );
-  const cls = cx('cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left', colored && cx(toneClass[tone], 'border-transparent'));
+  const cls = cx('cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left', colored && cx(toneClass[tone], 'border-transparent'));
   return (
     <div className="relative min-w-0 h-full" data-testid={testId} data-tone={colored ? tone : undefined}>
       {onPress ? (

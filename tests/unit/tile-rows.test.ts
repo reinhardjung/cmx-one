@@ -4,7 +4,7 @@ import { sizedWidths, tileRows, tileWidths, type TileKind } from '../../apps/web
 const kinds = (s: string): TileKind[] => [...s].map((c) => (c === 'L' ? 'list' : 'stat'));
 const rows = (s: string, width: number) => tileRows(kinds(s), width, 16, 210);
 
-describe('Kacheln ohne Lücken (Regel 109)', () => {
+describe('Kacheln ohne Lücken (Regel 110)', () => {
   it('Tickets: vier Kennzahlen oben, die zwei Listen darunter nebeneinander', () => {
     for (const w of [900, 1040, 1160, 1360, 1900]) expect(rows('SSSSLL', w)).toEqual([4, 2]);
   });

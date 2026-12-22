@@ -52,11 +52,11 @@ export function Metric({ id, label, value, detail, onPress, footer, testId }: { 
     <DashTile id={`metric-${id}`} label={label} hideLabel={`Kachel ${label} ausblenden`}>
       {/* gleiche Kachel wie die Modul-Dashboards (ModuleDashboard): Titel, grosse Zahl, kurze Angabe */}
       {onPress ? (
-        <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={testId ?? `tile-${id}`}>
+        <button type="button" className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={testId ?? `tile-${id}`}>
           {body}
         </button>
       ) : (
-        <div className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5" data-testid={testId ?? `tile-${id}`}>
+        <div className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5" data-testid={testId ?? `tile-${id}`}>
           {body}
         </div>
       )}

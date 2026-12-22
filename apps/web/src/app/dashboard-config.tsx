@@ -217,7 +217,7 @@ export function DashboardScope({ id, parentId: ownParent, label, kind = 'module'
 /** Frist bis das offene Schloss von selbst wieder zugeht */
 export const LOCK_IDLE_MS = 5000;
 
-/** Raster für Kacheln eines Dashboards oder einer Übersicht: füllt jede Zeile, in der Reihenfolge der Person (Regel 109) */
+/** Raster für Kacheln eines Dashboards oder einer Übersicht: füllt jede Zeile, in der Reihenfolge der Person (Regel 110) */
 export function DashGrid(p: Omit<ComponentProps<typeof TileGrid>, 'order'>) {
   return <TileGrid {...p} order={useDashboardConfig().order} />;
 }

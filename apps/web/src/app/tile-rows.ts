@@ -1,7 +1,7 @@
 import type { TileSize } from '@cmx/contracts';
 
 /**
- * Kacheln lückenlos in Zeilen verteilen (Regel 109, 22.12.2026). Die Reihenfolge der Kacheln bleibt immer erhalten; bestimmt
+ * Kacheln lückenlos in Zeilen verteilen (Regel 110, 22.12.2026). Die Reihenfolge der Kacheln bleibt immer erhalten; bestimmt
  * wird nur, wo eine neue Zeile beginnt. Jede Zeile füllt danach die ganze Breite.
  */
 export type TileKind = 'stat' | 'list';

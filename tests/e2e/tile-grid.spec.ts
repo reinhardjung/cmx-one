@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { boot } from './helpers';
 
-/** Kacheln je Zeile in sichtbarer Reihenfolge; prüft zugleich, dass jede Zeile die ganze Breite füllt (Regel 109) */
+/** Kacheln je Zeile in sichtbarer Reihenfolge; prüft zugleich, dass jede Zeile die ganze Breite füllt (Regel 110) */
 async function rows(page: Page): Promise<string[][]> {
   const r = await page.getByTestId('module-overview').evaluate((grid) => {
     const g = grid.getBoundingClientRect();
@@ -42,4 +42,16 @@ test('Tickets: Kacheln ohne Lücken; Ausblenden, Verschieben und schmale Fenster
 
   await page.setViewportSize({ width: 390, height: 800 });
   await expect.poll(async () => (await rows(page)).map((r) => r.length)).toEqual([1, 1, 1, 1, 1]);
+});
+
+test('Unter den Zahlen steht nirgends „Einträge“ (22.12.2026)', async ({ page }) => {
+  await boot(page, 'dashboard?module=business');
+  const contacts = page.getByTestId('tile-contacts');
+  await expect(contacts.locator('b')).toContainText(/\d/);
+  await expect(contacts.locator('small')).toHaveCount(0);
+  await expect(page.getByTestId('fin-open')).toContainText('CHF');
+  await page.goto('/#/servers?module=server');
+  const count = page.getByTestId('overview-count');
+  await expect(count).toContainText(/\d/);
+  await expect(count.locator('small')).toHaveCount(0);
 });

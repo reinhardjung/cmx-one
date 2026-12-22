@@ -1,4 +1,4 @@
-/** Gemeinsames Kachelraster aller Dashboards und Modulübersichten: Zeilen ohne Lücken (Regel 109, siehe tile-rows.ts) */
+/** Gemeinsames Kachelraster aller Dashboards und Modulübersichten: Zeilen ohne Lücken (Regel 110, siehe tile-rows.ts) */
 import type { TileSize } from '@cmx/contracts';
 import { cx } from '@cmx/core';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';

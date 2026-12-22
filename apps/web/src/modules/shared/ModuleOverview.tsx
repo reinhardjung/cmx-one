@@ -31,6 +31,9 @@ export interface StatValue {
   testId?: string;
 }
 
+/** „Einträge“ steht nicht sichtbar unter der Zahl (Reiny 22.12.2026), nur für Vorleseprogramme */
+export const EntryUnit = ({ n }: { n: number }) => <span className="sr-only"> {n === 1 ? 'Eintrag' : 'Einträge'}</span>;
+
 /** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
 export const statTile = (key: string, label: string, stat: () => StatValue | null): OverviewTileDef => ({ key, label, icon: Database, stat });
 
@@ -121,7 +124,7 @@ export function OverviewCard({ title, hint, testId, children }: { title: string;
 
 /**
  * Übersicht über den Listen – einheitlich mit den Dashboards (Entscheid 14.12.2026): jede Kachel ist eine eigene
- * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster ohne Lücken (Regel 109).
+ * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster ohne Lücken (Regel 110).
  */
 export function OverviewStrip({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   // meldet sich beim Seitenkopf an: Schloss zum Verschieben der Kacheln (Entscheid 14.12.2026)
@@ -221,7 +224,7 @@ export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>;
       icon: Database,
       stat: () => {
         const { value } = useLoad(() => o.service.list({ page: 1, pageSize: 1, filters: o.filters }), [o.service, JSON.stringify(o.filters ?? {}), o.reloadKey]);
-        return value ? { value: value.total, hint: 'Einträge', testId: 'overview-count-value' } : null;
+        return value ? { value: <>{value.total}<EntryUnit n={value.total} /></>, testId: 'overview-count-value' } : null;
       },
     },
     { key: 'recent', label: 'Zuletzt geändert', icon: Clock, render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },

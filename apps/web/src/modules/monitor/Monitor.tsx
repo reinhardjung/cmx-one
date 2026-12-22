@@ -272,7 +272,7 @@ function Table({ t, i, className, onChanged }: { t: MonitorTable; i: number; cla
   const can = useCan();
   const assign = can('servers.write') && t.rows.some((r) => r.assign);
   return (
-    <Panel id={`table-${i}`} title={t.title} description={t.rows.length ? `${t.rows.length} ${t.rows.length === 1 ? 'Eintrag' : 'Einträge'}` : undefined} className={className ?? (t.rows.length && (t.columns.length > 5 || assign) ? 'lg:col-span-2' : undefined)} testId="monitor-table">
+    <Panel id={`table-${i}`} title={t.title} className={className ?? (t.rows.length && (t.columns.length > 5 || assign) ? 'lg:col-span-2' : undefined)} testId="monitor-table">
       {t.rows.length ? (
         <div className="overflow-x-auto -mx-5">
           <table className="w-full text-xs">

@@ -17,6 +17,7 @@ import { OverviewCards } from './OverviewCards';
 import { areaOf, GENERAL_EXTRA_TILES, START_TABS, type StartTab } from './registry';
 import { type Svc } from './DashboardParts';
 import { type StartData, useStartData } from './startData';
+import { EntryUnit } from '../shared/ModuleOverview';
 import { General } from './General';
 import { ServersTab, InstancesTab } from './ServerTabs';
 import { ContactsTab, ArticlesTab, FilesTab, TicketsTab } from './RecordTabs';
@@ -162,13 +163,13 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
       {areas.map((a) => (
         <DashboardScope key={a.key} id={`${mod.key}:${a.area}`} label={a.label}>
           <DashTile id="summary" label={a.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href(a.path, mod.key))} data-testid={`tile-${a.key}`}>
+            <button type="button" className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href(a.path, mod.key))} data-testid={`tile-${a.key}`}>
               <strong className="text-sm font-semibold pr-6">{a.label}</strong>
               {value && value[a.area] != null ? (
-                <>
-                  <b className="text-[32px] leading-[1.1] tabular-nums">{value[a.area]}</b>
-                  <small className="text-xs text-[var(--muted)]">{value[a.area] === 1 ? 'Eintrag' : 'Einträge'}</small>
-                </>
+                <b className="text-[32px] leading-[1.1] tabular-nums">
+                  {value[a.area]}
+                  <EntryUnit n={value[a.area]!} />
+                </b>
               ) : (
                 <small className="text-xs text-[var(--muted)]">Bereich öffnen</small>
               )}
@@ -189,7 +190,7 @@ function FinanceTiles({ mod }: { mod: ModuleDef }) {
       {tiles.map((t) => (
         <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
           <DashTile id="summary" label={t.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={t.onOpen} data-testid={t.key}>
+            <button type="button" className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={t.onOpen} data-testid={t.key}>
               <strong className="text-sm font-semibold pr-6">{t.label}</strong>
               <b className={`text-[32px] leading-[1.1] tabular-nums ${t.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={`${t.key}-count`}>
                 {t.value}
@@ -222,7 +223,7 @@ function BackupTiles({ mod }: { mod: ModuleDef }) {
       {tiles.map((t) => (
         <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
           <DashTile id="summary" label={t.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href('backup', mod.key))} data-testid={`tile-backup-${t.key}`}>
+            <button type="button" className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href('backup', mod.key))} data-testid={`tile-backup-${t.key}`}>
               <strong className="text-sm font-semibold pr-6">{t.label}</strong>
               <b className="text-[32px] leading-[1.1] tabular-nums">{t.value}</b>
               <small className="text-xs text-[var(--muted)]">{t.hint}</small>
