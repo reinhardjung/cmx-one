@@ -334,6 +334,8 @@ export interface Option<V extends string = string> {
   value: V;
   label: string;
   description?: string;
+  /** Zwischenüberschrift (nur durchsuchbare Auswahl) */
+  group?: string;
 }
 
 export interface SelectFieldProps<V extends string> {

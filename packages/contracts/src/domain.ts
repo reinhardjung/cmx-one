@@ -369,6 +369,10 @@ export interface ReceiptPosition {
   /** Entscheidung O7 (27.11.2026): MWST-Satz je Position; bei section/text ohne Bedeutung (null). */
   vatPercent: number | null;
   note: string;
+  /** Verrechnete Leistung (22.12.2026): Zeiteintrag, Artikel oder Festpreis eines Projekts – höchstens eine */
+  timeEntryId?: Id | null;
+  workItemId?: Id | null;
+  fixedProjectId?: Id | null;
 }
 
 export interface PartialPayment {
@@ -491,6 +495,9 @@ export interface PaymentTransaction extends RecordMeta {
   /** Original 1.17.39: Valutadatum und Verwendungszweck */
   valueDate: IsoDate | null;
   purpose: string;
+  /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
 }
 
 /** Zustand einer Transaktion (Listenspalte, Reiter) – gleiche Texte in UI, Mock und Backend. */
@@ -507,7 +514,7 @@ export const transactionState = (t: Pick<PaymentTransaction, 'receiptId' | 'reve
   if (!list.length) return 'open';
   return allocationSummary({ amount: t.amount, allocations: list }).remaining === 0 ? 'assigned' : 'partial';
 };
-export type PaymentTransactionInput = OptionalKeys<Omit<PaymentTransaction, keyof RecordMeta>, 'valueDate' | 'purpose'>;
+export type PaymentTransactionInput = OptionalKeys<Omit<PaymentTransaction, keyof RecordMeta>, 'valueDate' | 'purpose' | 'contactId' | 'responsibleUserId'>;
 
 /** Altversion „Importvorschau“: Ergebnis der Prüfung vor dem Import (nichts wird gebucht). */
 export interface CamtPreviewEntry {
@@ -843,6 +850,11 @@ export interface Project extends RecordMeta {
   estimateMinutes: number;
   participantIds: Id[];
   responsibleGroups: string[];
+  /** Abrechnung (22.12.2026): nach Aufwand oder zum vereinbarten Festpreis (Stunden dann nur zur Kontrolle) */
+  billingMode?: 'effort' | 'fixed';
+  fixedPrice?: number | null;
+  /** Nur lesend: bereits verrechneter Teil des Festpreises */
+  fixedBilled?: number;
 }
 export type ProjectInput = OptionalKeys<Omit<Project, keyof RecordMeta>, 'priority' | 'estimateMinutes' | 'participantIds' | 'responsibleGroups'>;
 
@@ -936,8 +948,10 @@ export interface Ticket extends RecordMeta {
   dueDate: IsoDate | null;
   /** SLA (20.12.2026, nur lesend): Service-Level aus dem Abo des Kontakts, null = ohne SLA */
   sla?: import('./sla').TicketSla | null;
+  /** Zeitpunkt des letzten Abschlusses aus dem Statusverlauf (nur lesend); null = offen */
+  closedAt?: IsoDateTime | null;
 }
-export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla'>, 'dueDate'>;
+export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla' | 'closedAt'>, 'dueDate'>;
 
 /** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
 export interface TicketStatusChange {
@@ -1048,8 +1062,11 @@ export interface Snippet extends RecordMeta {
   /** Zuordnung: Server- oder Instanz-ID; null = alle. */
   targetId: Id | null;
   content: string;
+  /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
 }
-export type SnippetInput = Omit<Snippet, keyof RecordMeta>;
+export type SnippetInput = OptionalKeys<Omit<Snippet, keyof RecordMeta>, 'contactId' | 'responsibleUserId'>;
 
 /** Ausschliesslich ÖFFENTLICHE SSH-Schlüssel. Private Schlüssel werden nie angenommen. */
 export interface SshPublicKey extends RecordMeta {
@@ -1119,6 +1136,8 @@ export interface UserPreferences {
   listView: Record<string, ListView>;
   /** Altversion Portal: Kachelgrösse je Übersichtskarte (klein/mittel/gross). */
   tileSizes?: Record<string, TileSize>;
+  /** Freigegebene Kacheln je Dashboard (Bereich im Dashboard-Baum → Kacheln in Reihenfolge der Auswahl, Regel 112) */
+  dashboardTiles?: Record<string, Id[]>;
   /** Altversion Portal „Lieblinks“: persönliche Links in eigener Reihenfolge. */
   favoriteLinks?: FavoriteLink[];
   /** Mail-Dashboard: VIP-Absender, je eine Kachel (15.12.2026) */

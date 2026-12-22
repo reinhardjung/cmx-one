@@ -34,7 +34,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   const navigate = opts.navigate ?? ((url: string) => window.location.assign(url));
 
   /** API-Schlüssel der Frontend-Dienste → Ressourcenname auf dem Server */
-  const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys', timeEntries: 'time-entries' };
+  const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys', timeEntries: 'time-entries', workItems: 'work-items' };
 
   async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
@@ -192,6 +192,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     },
     articles: resource('articles'),
     receipts: resource('receipts'),
+    budgetItems: resource('budgetItems'),
     agreements: { ...resource('agreements'), invoiceNow: (id) => call('POST', `/agreement-billing/${encodeURIComponent(id)}/invoice`), invoices: (id) => call('GET', `/agreement-billing/${encodeURIComponent(id)}/invoices`) },
     knowledge: { ...resource('knowledge'), info: () => call('GET', '/knowledge-info') },
     slaTimes: { list: () => call('GET', '/sla-times'), save: (id, times) => call('PUT', `/sla-times/${encodeURIComponent(id)}`, { times }) },
@@ -373,6 +374,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       start: (target, description) => call('POST', '/time-tracking/start', { target, description }),
       stop: (id) => call('POST', `/time-tracking/${encodeURIComponent(id)}/stop`),
       bill: (ids, receiptId) => call('POST', '/time-tracking/bill', { ids, receiptId }),
+    },
+    workItems: resource('work-items'),
+    services: {
+      open: (query) => call('POST', '/services/open', query),
+      invoice: (target, picks) => call('POST', '/services/invoice', { target, picks }),
     },
     servers: resource('servers'),
     instances: resource('instances'),
@@ -581,6 +587,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       config: () => call('GET', '/video/config'),
       cameras: () => call('GET', '/video/cameras'),
       snapshot: (id) => call('GET', `/video/cameras/${encodeURIComponent(id)}/snapshot`),
+      setPublic: async (id, isPublic) => void (await call('PUT', `/video/cameras/${encodeURIComponent(id)}/public`, { isPublic })),
       events: (f = {}) => call('GET', `/video/events?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`),
     },
     fleet: {
@@ -599,6 +606,28 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       save: (id, input, version) => call('PUT', `/display-devices/${encodeURIComponent(id)}`, { ...input, version }),
       reload: (id) => call('POST', `/display-devices/${encodeURIComponent(id)}/reload`),
       remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
+    },
+    displayTiles: {
+      sources: () => call('GET', '/display-tiles/sources'),
+      list: () => call('GET', '/display-tiles'),
+      get: (id) => call('GET', `/display-tiles/${encodeURIComponent(id)}`),
+      save: (id, input, version) => (id ? call('PUT', `/display-tiles/${encodeURIComponent(id)}`, { ...input, version }) : call('POST', '/display-tiles', input)),
+      duplicate: (id) => call('POST', `/display-tiles/${encodeURIComponent(id)}/duplicate`),
+      remove: async (id) => void (await call('DELETE', `/display-tiles/${encodeURIComponent(id)}`)),
+      preview: (input) => call('POST', '/display-tiles/preview', input),
+      views: (ids, usage) => call('POST', '/display-tiles/views', { ids, usage }),
+    },
+    dashboardTiles: {
+      list: () => call('GET', '/dashboard-tiles'),
+      views: (ids) => call('POST', '/dashboard-tiles/views', { ids }),
+    },
+    displayTemplates: {
+      list: () => call('GET', '/display-templates'),
+      get: (id) => call('GET', `/display-templates/${encodeURIComponent(id)}`),
+      save: (id, input, version) => (id ? call('PUT', `/display-templates/${encodeURIComponent(id)}`, { ...input, version }) : call('POST', '/display-templates', input)),
+      duplicate: (id) => call('POST', `/display-templates/${encodeURIComponent(id)}/duplicate`),
+      remove: async (id) => void (await call('DELETE', `/display-templates/${encodeURIComponent(id)}`)),
+      copyReady: (key) => call('POST', `/display-templates/ready/${encodeURIComponent(key)}`),
     },
     backup: {
       overview: () => call('GET', '/backup'),

@@ -95,31 +95,6 @@ function OpenTicketsBody({ size }: { size: TileSize }) {
 }
 
 /* ------------------------------------------------------------------------------- Business */
-/** Finanz-Kennzahlen als kleine Kacheln wie die Bereichskacheln (Anzahl gross, Betrag darunter; Klick öffnet Zahlungen) */
-export interface SmallTileDef {
-  key: string;
-  label: string;
-  value: ReactNode;
-  hint: ReactNode;
-  tone?: 'danger';
-  onOpen: () => void;
-}
-export function useFinanceTiles(): SmallTileDef[] {
-  const { api } = useApp();
-  const can = useCan();
-  const today = todayIso();
-  const load = useSharedLoad('dash-finance', async () => ({ receipts: can('receipts.read') ? await listAll(api.receipts, {}) : [], tx: can('payments.read') ? await listAll(api.transactions, {}) : [] }), [api]);
-  if (!can('receipts.read')) return [];
-  const f = load.value ? businessFigures(load.value.receipts, load.value.tx, today) : null;
-  const toPayments = () => navigate(href('payments', 'business'));
-  const tiles: SmallTileDef[] = [
-    { key: 'fin-open', label: 'Offene Rechnungen', value: f ? f.open.count : '…', hint: f ? money(f.open.amount) : '', onOpen: toPayments },
-    { key: 'fin-overdue', label: 'Überfällige Rechnungen', value: f ? f.overdue.count : '…', hint: f ? money(f.overdue.amount) : '', tone: f && f.overdue.count ? 'danger' : undefined, onOpen: toPayments },
-  ];
-  if (can('payments.read')) tiles.push({ key: 'fin-unassigned', label: 'Nicht zugeordnete Zahlungen', value: f ? f.unassigned.count : '…', hint: f ? money(f.unassigned.amount) : '', onOpen: () => navigate(href('payments', 'business', { tab: 'transactions' })) });
-  return tiles;
-}
-
 function RevenueBody() {
   const { api } = useApp();
   const can = useCan();
@@ -423,7 +398,7 @@ export function useModuleCards(): LeadCard[] {
     { key: 'todayAppointments', title: 'Termine heute', icon: CalendarDays, need: can('tasks.read'), render: (s) => <TodayAppointmentsBody size={s} /> },
     { key: 'todayTasks', title: 'Fällige Aufgaben', icon: ListChecks, hint: 'Überfällig und heute fällig', need: can('tasks.read'), render: (s) => <TodayTasksBody size={s} /> },
     { key: 'openTickets', title: 'Offene Tickets', icon: MessagesSquare, need: can('tickets.read'), render: (s) => <OpenTicketsBody size={s} /> },
-    { key: 'revenue', title: 'Umsatz', icon: Wallet, hint: 'Fakturiert und eingegangen', need: can('receipts.read'), render: () => <RevenueBody /> },
+    { key: 'revenue', title: 'Fakturiert und eingegangen', icon: Wallet, hint: 'inklusive MWST', need: can('receipts.read'), render: () => <RevenueBody /> },
     { key: 'lentInventory', title: 'Verliehenes Inventar', icon: Globe, need: can('inventory.read'), render: (s) => <LentInventoryBody size={s} /> },
     { key: 'overdueTasks', title: 'Überfällige Aufgaben', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="overdue" /> },
     { key: 'weekTasks', title: 'Diese Woche fällig', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="week" /> },

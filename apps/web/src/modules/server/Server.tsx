@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -25,17 +25,21 @@ import {
   SimulatedBadge,
   useFormat,
   StatusChip,
-  TextArea,
   TextField,
   Terminal,
   IconButton,
   type ColumnDef,
-  type Tone, Globe, Users, LogIn, CircleArrowUp, FileText,
+  type Tone,
+  Globe,
+  Users,
+  LogIn,
+  CircleArrowUp,
+  FileText,
 } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useDraftBaseline, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
@@ -54,6 +58,7 @@ import { WebsiteFormsCard } from './WebsiteForms';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
+import { SNIPPET_SCOPES } from './SnippetEditor';
 import { useSshKeyUpload } from './SshKeyEditor';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
@@ -610,16 +615,9 @@ function SnippetRunCell({ snippet, targets }: { snippet: Snippet; targets: RunTa
   );
 }
 
-const SCOPES: { value: SnippetScope; label: string }[] = [
-  { value: 'general', label: 'Allgemein' },
-  { value: 'server', label: 'Server' },
-  { value: 'instance', label: 'Instanz' },
-];
-
 export function SnippetsList() {
   const { api } = useApp();
-  const [edit, setEdit] = useState<Snippet | 'new' | null>(null);
-  const [k, setK] = useState(0);
+  const mod = useRoute().params.get('module') ?? 'server';
   const [targets, setTargets] = useState<RunTarget[]>([]);
   const runAllowed = useTerminalAllowed();
   useEffect(() => {
@@ -630,91 +628,26 @@ export function SnippetsList() {
   }, [api]);
   const columns: ColumnDef<Snippet>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
-    { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SCOPES.find((x) => x.value === s.scope)?.label },
+    { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
     { key: 'target', label: 'Zuordnung', width: 180, render: (s) => (s.targetId ? targets.find((t) => t.id === s.targetId)?.name ?? '' : 'Alle Server') },
     { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs">{s.content}</code> },
     // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
     ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),
   ];
   return (
-    <>
-      <ResourceListPage<Snippet>
-        listKey="snippets"
-        pageKey="snippets"
-        perm="snippets"
-        entity="snippet"
-        backup="snippets"
-        service={api.snippets}
-        columns={columns}
-        rowLabel={(s) => s.name}
-        onOpen={setEdit}
-        onNew={() => setEdit('new')}
-        reloadKey={k}
-        extraRowActions={(s) => [{ key: 'copy', label: 'Befehl kopieren', icon: Copy, onAction: () => void navigator.clipboard?.writeText(s.content).then(() => notify.success('In die Zwischenablage kopiert')) }]}
-      />
-      <SnippetDialog value={edit} onNew={() => setEdit('new')} targets={targets} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), setK((x) => x + 1))} />
-    </>
-  );
-}
-
-function SnippetDialog({ value, onNew, targets, onClose, onSaved }: { value: Snippet | 'new' | null; onNew: () => void; targets: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
-  const { api } = useApp();
-  const can = useCan();
-  const [d, setD] = useState<SnippetInput>({ name: '', scope: 'general', targetId: null, content: '' });
-  const [err, setErr] = useState('');
-  const base = useDraftBaseline(d);
-  const load = (v: Snippet | 'new') => {
-    setErr('');
-    const next: SnippetInput = v === 'new' ? { name: '', scope: 'general', targetId: null, content: '' } : { name: v.name, scope: v.scope, targetId: v.targetId, content: v.content };
-    setD(next);
-    base.mark(next);
-  };
-  useEffect(() => {
-    if (value) load(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  const ro = !can('snippets.write');
-  return (
-    <Dialog
-      open={!!value}
-      onClose={onClose}
-      title={value === 'new' ? 'Neues Snippet' : 'Snippet bearbeiten'}
-      onAdd={ro ? undefined : () => (value === 'new' ? load('new') : onNew())}
-      addLabel="Snippet: neu anlegen"
-      dirty={base.dirty}
-      size="lg"
-      testId="snippet-dialog"
-      footer={
-        <>
-          <Button onPress={onClose}>Abbrechen</Button>
-          {!ro ? (
-            <Button
-              variant="primary"
-              onPress={async () => {
-                try {
-                  await api.snippets.save({ id: value !== 'new' ? value?.id : undefined, expectedVersion: value !== 'new' ? value?.version : undefined, data: d });
-                  notify.success('Snippet gespeichert');
-                  onSaved();
-                } catch (e) {
-                  setErr(errorMessage(e));
-                }
-              }}
-            >
-              Speichern
-            </Button>
-          ) : null}
-        </>
-      }
-    >
-      <FormGrid cols={2}>
-        <TextField label="Name" required value={d.name} onChange={(v) => setD({ ...d, name: v })} disabled={ro} />
-        <SelectField label="Verfügbar für" required value={d.scope} onChange={(v) => v && setD({ ...d, scope: v, targetId: null })} options={SCOPES} isDisabled={ro} />
-        {d.scope !== 'general' ? <SelectField searchable label="Zuordnung" value={d.targetId} onChange={(v) => setD({ ...d, targetId: v })} options={targets.map((t) => ({ value: t.id, label: t.name }))} isDisabled={ro} className="sm:col-span-2" /> : null}
-      </FormGrid>
-      <TextArea label="Inhalt" required className="mt-3 font-mono" rows={6} value={d.content} onChange={(v) => setD({ ...d, content: v })} disabled={ro} />
-      <p className="mt-2 text-xs text-[var(--muted)]">Snippets sind Vorlagen. Eine Ausführung erfolgt nie direkt aus dem Browser.</p>
-      {err ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p> : null}
-    </Dialog>
+    <ResourceListPage<Snippet>
+      listKey="snippets"
+      pageKey="snippets"
+      perm="snippets"
+      entity="snippet"
+      backup="snippets"
+      service={api.snippets}
+      columns={columns}
+      rowLabel={(s) => s.name}
+      onOpen={(s) => navigate(href(`snippets/${s.id}`, mod))}
+      onNew={() => navigate(href('snippets/new', mod))}
+      extraRowActions={(s) => [{ key: 'copy', label: 'Befehl kopieren', icon: Copy, onAction: () => void navigator.clipboard?.writeText(s.content).then(() => notify.success('In die Zwischenablage kopiert')) }]}
+    />
   );
 }
 

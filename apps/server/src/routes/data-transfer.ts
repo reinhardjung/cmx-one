@@ -215,7 +215,7 @@ async function mergeRules(q: Queryable): Promise<(t: string) => { where: string;
   return (t) => {
     const { deferrable, pk } = info.get(t)!;
     const where: string[] = [];
-    if (!pk) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE x::text = r::text)`);
+    if (!pk) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} cmx_row WHERE cmx_row::text = r::text)`);
     else if (deferrable) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE ${pk.map((c) => `x.${qi(c)} = r.${qi(c)}`).join(' AND ')})`);
     if (t === 'receipt_position') where.push('NOT EXISTS (SELECT 1 FROM imp_receipt i WHERE i.receipt_id = r.receipt_id)');
     return { where: where.length ? ` WHERE ${where.join(' AND ')}` : '', conflict: deferrable ? '' : ' ON CONFLICT DO NOTHING' };
@@ -249,7 +249,8 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       await allowLong(tx);
       const tables = await dataTables(tx);
       for (const t of tables) {
-        const res = await tx.query(`SELECT coalesce(json_agg(x), '[]'::json)::text AS j, count(*)::int AS n FROM ${qi(t)} x`);
+        // Alias, den keine Spalte trägt: „x“ meinte bei display_template_tile die Spalte x statt der Zeile
+        const res = await tx.query(`SELECT coalesce(json_agg(cmx_row), '[]'::json)::text AS j, count(*)::int AS n FROM ${qi(t)} cmx_row`);
         counts[t] = res.rows[0].n as number;
         const data = enc.encode(res.rows[0].j as string);
         total += data.length;

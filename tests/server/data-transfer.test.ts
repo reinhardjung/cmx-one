@@ -25,7 +25,7 @@ const zipFile = (d: Uint8Array | Blob) => new File([d as BlobPart], 'daten.zip',
 async function snapshot(db: Db): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
   const tables = (await db.query(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1`)).rows;
-  for (const { t } of tables) if (!['audit_log', 'user_session', 'dav_lock'].includes(t)) out[t] = (await db.query(`SELECT x::text AS v FROM "${t}" x ORDER BY 1`)).rows.map((r) => r.v as string);
+  for (const { t } of tables) if (!['audit_log', 'user_session', 'dav_lock'].includes(t)) out[t] = (await db.query(`SELECT cmx_row::text AS v FROM "${t}" cmx_row ORDER BY 1`)).rows.map((r) => r.v as string);
   return out;
 }
 

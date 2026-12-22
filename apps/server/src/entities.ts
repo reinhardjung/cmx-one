@@ -90,7 +90,8 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, type KnowledgeEntry, type KnowledgeEntryInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+import { syncServiceClaims } from './service-claims';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { assignTicketSla, decorateTicketSla } from './sla';
@@ -110,6 +111,15 @@ const contactNameOf = (col: string) => `(SELECT ${contactNameSql('c2')} FROM con
 const userNameOf = (col: string) => `(SELECT u.display_name FROM app_user u WHERE u.id = ${col})`;
 const lookupLabelOf = (col: string) => `(SELECT l.label FROM lookup_value l WHERE l.id = ${col})`;
 const lookupSetLabels = (table: string, fk: string) => `(SELECT string_agg(l.label, ' ' ORDER BY l.label) FROM ${table} x JOIN lookup_value l ON l.id = x.lookup_id WHERE x.${fk} = t.id)`;
+
+/** Kontakt samt Organisation als mögliche Rechnungsempfänger */
+export const contactIdsSql = (...exprs: string[]) =>
+  `coalesce((SELECT array_agg(DISTINCT v::text) FROM contact c CROSS JOIN LATERAL (VALUES (c.id), (c.organization_id)) y(v) WHERE v IS NOT NULL AND c.id IN (${exprs.join(', ')})), '{}')`;
+
+/** Auf gültigen Rechnungen verrechneter Teil des Festpreises von Projekt `p`, ohne den Beleg `except` */
+export const fixedBilledSql = (except = 'NULL') =>
+  `(SELECT coalesce(sum(round(coalesce(x.quantity, 0) * coalesce(x.unit_price, 0), 2)), 0) FROM receipt_position x JOIN receipt r ON r.id = x.receipt_id
+     WHERE x.fixed_project_id = p.id AND r.area = 'sales' AND r.type IN ('invoice', 'receipt') AND r.status <> 'cancelled' AND r.deleted_at IS NULL AND r.id IS DISTINCT FROM ${except}::uuid)`;
 
 /* ------------------------------------------------------------------ Spaltenkürzel */
 const text = (f: string, c: string, extra: Partial<Col> = {}): Col => ({ f, c, t: 'text', ...extra });
@@ -146,7 +156,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'meeting' | 'display';
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -484,7 +494,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' })],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -524,6 +534,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   // Originalbeleg gehört nur zum Ursprungsbeleg
   duplicate: (d) => {
     d.originalFileId = null;
+    d.positions = (d.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
   },
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
@@ -600,9 +611,15 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     return { number, ...subject(number) };
   },
   /** Erste Rechnung an einen Kontakt: leeres „Kunde seit“ erhält das Rechnungsdatum (17.12.2026). */
-  async after(rec, _input, _existing, { tx, actor }) {
+  async after(rec, _input, existing, { tx, actor }) {
+    await syncServiceClaims(tx, rec, existing, actor);
     if (rec.type !== 'invoice' || rec.area === 'purchase' || rec.status === 'cancelled' || !rec.contactId || !rec.receiptDate) return;
     await tx.query('UPDATE contact SET customer_since = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE id = $1 AND customer_since IS NULL AND deleted_at IS NULL', [rec.contactId, rec.receiptDate, actor.user.id]);
+  },
+  /** Papierkorb gibt die verrechneten Leistungen frei; beim Wiederherstellen müssen sie noch offen sein. */
+  async afterTouch(rec, action, { tx, actor }) {
+    // Vorher lag der Beleg im Papierkorb und verrechnete nichts: Festpreise werden neu geprüft
+    if (action !== 'archive') await syncServiceClaims(tx, rec, action === 'restore' ? { ...rec, deletedAt: rec.updatedAt } : rec, actor);
   },
 };
 /* ================================================================== Zahlungen */
@@ -655,7 +672,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose')],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
   children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
   listExpr: {
     state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
@@ -666,7 +683,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   searchKeys: ['counterparty', 'reference', 'purpose'],
   titleExpr: `t.booking_date::text || ' ' || t.counterparty`,
   title: (t) => `${t.bookingDate} ${t.counterparty}`,
-  href: () => '#/payments?module=business&tab=transactions',
+  href: (id) => `#/payments/${id}?module=business`,
   // Ältere Clients setzen nur receiptId → eine Zuordnung über den ganzen Betrag; sonst ist receiptId der erste Beleg
   normalize(t) {
     if (!Array.isArray(t.allocations)) t.allocations = [];
@@ -960,7 +977,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
   entity: 'project',
   module: 'projects',
   table: 'project',
-  cols: [text('name', 'name'), light('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false)],
+  cols: [text('name', 'name'), light('description', 'description'), oneOf('status', 'status', ['planned', 'in_progress', 'done', 'on_hold']), ref('statusId', 'status_id', { lookup: 'project.status' }), int('progress', 'progress', false), date('startDate', 'start_date'), date('dueDate', 'due_date'), ref('contactId', 'contact_id'), ref('groupId', 'group_id', { lookup: 'project.group' }), ref('responsibleUserId', 'responsible_user_id'), oneOf('priority', 'priority', ['low', 'normal', 'high', 'urgent']), int('estimateMinutes', 'estimate_minutes', false), oneOf('billingMode', 'billing_mode', ['effort', 'fixed']), num('fixedPrice', 'fixed_price')],
   children: [noteChild('project')],
   sets: [
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'project' }, position: 'position' },
@@ -977,6 +994,7 @@ export const projects: EntityDef<Project, ProjectInput> = {
     if (p.startDate && p.dueDate && p.dueDate < p.startDate) e.push({ field: 'dueDate', message: 'Fälligkeit liegt vor dem Start.' });
     if (p.progress < 0 || p.progress > 100) e.push({ field: 'progress', message: 'Fortschritt 0–100 %.' });
     if (!Number.isInteger(p.estimateMinutes) || p.estimateMinutes! < 0 || p.estimateMinutes! > 10_000_000) e.push({ field: 'estimateMinutes', message: 'Geschätzte Arbeitszeit 0–10 000 000 Minuten.' });
+    e.push(...projectBillingIssues(p));
     return e;
   },
   // Originalfelder (Migration 0065) sind für ältere Aufrufer und Sicherungen optional: Standard „Normal“ / 0 Minuten;
@@ -984,12 +1002,19 @@ export const projects: EntityDef<Project, ProjectInput> = {
   normalize: (p) => {
     const x = p as unknown as Record<string, unknown>;
     if (x.priority === undefined || x.priority === null || x.priority === '') x.priority = 'normal';
+    x.billingMode ||= 'effort';
     normalizeOriginalPlanning(x);
   },
   prepare: (p, existing, { tx }) => statusColumns(tx, 'project.status', p, existing),
   rowAccess: grantAccess('project'),
   duplicate: withoutNotes,
-  decorate: (recs, { tx, actor }) => decorateAccess('project', recs, tx, actor),
+  async decorate(recs, { tx, actor }) {
+    await decorateAccess('project', recs, tx, actor);
+    const fixed = recs.filter((p) => p.billingMode === 'fixed');
+    if (!fixed.length) return;
+    const by = new Map((await tx.query(`SELECT p.id::text, ${fixedBilledSql()} AS billed FROM project p WHERE p.id = ANY($1::uuid[])`, [fixed.map((p) => p.id)])).rows.map((x) => [x.id as string, Number(x.billed)]));
+    for (const p of fixed) p.fixedBilled = by.get(p.id) ?? 0;
+  },
 };
 
 export const tasks: EntityDef<Task, TaskInput> = {
@@ -1077,6 +1102,9 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   decorate: async (recs, { tx, actor }) => {
     await decorateAccess('ticket', recs, tx, actor);
     await decorateTicketSla(tx, recs);
+    const closed = (await tx.query("SELECT ticket_id::text AS id, max(at) AS at FROM ticket_status_history WHERE ticket_id = ANY($1::uuid[]) AND status = 'closed' GROUP BY ticket_id", [recs.map((r) => r.id)])).rows;
+    // ohne Verlauf (übernommene Altdaten): letzte Änderung
+    for (const r of recs) r.closedAt = r.status !== 'closed' ? null : ((closed.find((c) => c.id === r.id)?.at as string | undefined) ?? r.updatedAt);
   },
   // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
   async after(rec, _input, _existing, { tx, actor }) {
@@ -1208,6 +1236,12 @@ export const appointments: EntityDef<Appointment, AppointmentInput> = {
 const TE_PROJECT = `coalesce(t.project_id, (SELECT x.project_id FROM task x WHERE x.id = t.task_id), (SELECT x.project_id FROM ticket x WHERE x.id = t.ticket_id))`;
 const TE_CONTACT = `coalesce((SELECT x.contact_id FROM ticket x WHERE x.id = t.ticket_id), (SELECT p.contact_id FROM project p WHERE p.id = ${TE_PROJECT}))`;
 const TE_TARGET = `coalesce((SELECT x.title FROM task x WHERE x.id = t.task_id), (SELECT trim(coalesce(x.number, '') || ' ' || x.subject) FROM ticket x WHERE x.id = t.ticket_id), (SELECT x.name FROM project x WHERE x.id = t.project_id))`;
+/** Projekt einer Leistung, auch über Aufgabe oder Ticket */
+export const SERVICE_PROJECT = TE_PROJECT;
+/** Zeit in einem Projekt zum Festpreis: nur zur Kontrolle */
+export const SERVICE_COVERED = `coalesce((SELECT p.billing_mode = 'fixed' FROM project p WHERE p.id = ${TE_PROJECT}), false)`;
+/** mögliche Rechnungsempfänger einer Leistung: Kontakt von Ticket und Projekt, je samt Organisation */
+export const SERVICE_CONTACTS = contactIdsSql('(SELECT x.contact_id FROM ticket x WHERE x.id = t.ticket_id)', `(SELECT p.contact_id FROM project p WHERE p.id = ${TE_PROJECT})`);
 /** Zugriff über den Bezug (Freigaben je Aufgabe/Ticket/Projekt); eigene Einträge mit Kommentarrecht änderbar. */
 const teLevel = (n: number) =>
   `((t.task_id IS NULL OR record_level('task', t.task_id, $UID) >= ${n}) AND (t.ticket_id IS NULL OR record_level('ticket', t.ticket_id, $UID) >= ${n}) AND (t.project_id IS NULL OR record_level('project', t.project_id, $UID) >= ${n}))`;
@@ -1248,14 +1282,14 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     user: userNameOf('t.user_id'),
     minutes: "lpad(t.minutes::text, 5, '0')",
     billable: "(CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END)",
-    billed: "(CASE WHEN t.receipt_id IS NULL THEN 'offen' ELSE 'verrechnet' END)",
+    billed: `(CASE WHEN t.receipt_id IS NOT NULL THEN 'verrechnet' WHEN ${SERVICE_COVERED} THEN 'festpreis' ELSE 'offen' END)`,
     receipt: '(SELECT r.number FROM receipt r WHERE r.id = t.receipt_id)',
     running: "(CASE WHEN t.running_since IS NULL THEN '' ELSE 'läuft' END)",
   },
   searchKeys: ['description', 'target'],
   titleExpr: `(to_char(t.entry_date, 'DD.MM.YYYY') || ' ' || ${TE_TARGET})`,
   title: (x) => `${x.date.split('-').reverse().join('.')} ${x.targetTitle ?? ''}`.trim(),
-  href: (id) => `#/time?module=projects&entry=${id}`,
+  href: (id) => `#/time/${id}?module=projects`,
   rowAccess: (actor, mode) => (actor.user.role === 'admin' ? null : mode === 'read' ? teLevel(1) : `((t.user_id = $UID AND ${teLevel(2)}) OR ${teLevel(3)})`),
   async validate(x, existing, { tx, actor }) {
     const e = timeEntryIssues(x, !!existing?.runningSince);
@@ -1276,14 +1310,70 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
   },
   async decorate(recs, { tx }) {
     if (!recs.length) return;
-    const rows = (await tx.query(`SELECT t.id::text AS id, ${TE_TARGET} AS target, ${TE_PROJECT}::text AS project, ${TE_CONTACT}::text AS contact FROM time_entry t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
+    const rows = (await tx.query(`SELECT t.id::text AS id, ${TE_TARGET} AS target, ${TE_PROJECT}::text AS project, ${TE_CONTACT}::text AS contact, ${SERVICE_COVERED} AS covered FROM time_entry t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
     const by = new Map(rows.map((r) => [r.id as string, r]));
     for (const r of recs) {
       const x = by.get(r.id);
       r.targetTitle = (x?.target as string) ?? '';
       r.effectiveProjectId = (x?.project as string) ?? null;
       r.contactId = (x?.contact as string) ?? null;
+      r.covered = !!x?.covered;
     }
+  },
+};
+
+/** Artikel an Aufgabe, Ticket oder Projekt (22.12.2026): Rechte und Bezug wie bei der Zeiterfassung */
+export const workItems: EntityDef<WorkItem, WorkItemInput> = {
+  resource: 'work-items',
+  entity: 'workItem',
+  module: 'tasks',
+  table: 'work_item',
+  cols: [
+    date('date', 'item_date', false),
+    ref('articleId', 'article_id'),
+    ref('variantId', 'variant_id'),
+    text('title', 'title'),
+    num('quantity', 'quantity', false),
+    ref('unitId', 'unit_id', { lookup: 'article.unit' }),
+    num('unitPrice', 'unit_price'),
+    light('note', 'note'),
+    ref('taskId', 'task_id'),
+    ref('ticketId', 'ticket_id'),
+    ref('projectId', 'project_id'),
+    { f: 'receiptId', c: 'receipt_id', t: 'uuid', nullable: true, readOnly: true },
+  ],
+  listExpr: {
+    target: TE_TARGET,
+    effectiveProjectId: `${TE_PROJECT}::text`,
+    contactId: `${TE_CONTACT}::text`,
+    billed: "(CASE WHEN t.receipt_id IS NULL THEN 'offen' ELSE 'verrechnet' END)",
+  },
+  searchKeys: ['title', 'target'],
+  titleExpr: `(t.title || ' (' || ${TE_TARGET} || ')')`,
+  title: (x) => `${x.title} (${x.targetTitle ?? ''})`,
+  href: () => '#/time?module=projects',
+  rowAccess: (actor, mode) => (actor.user.role === 'admin' ? null : mode === 'read' ? teLevel(1) : `((t.created_by = $UID AND ${teLevel(2)}) OR ${teLevel(3)})`),
+  duplicate: (d) => {
+    d.receiptId = null;
+  },
+  async validate(x, existing, { tx, actor }) {
+    const e = workItemIssues(x);
+    if (existing?.receiptId) e.push({ field: 'receiptId', message: 'Verrechnete Artikel können nicht mehr geändert werden.' });
+    if (x.articleId && !(await tx.query('SELECT 1 FROM article WHERE id = $1', [x.articleId])).rowCount) e.push({ field: 'variantId', message: 'Artikel nicht gefunden.' });
+    if (x.variantId && !(await tx.query('SELECT 1 FROM article_variant WHERE id = $1 AND article_id = $2', [x.variantId, x.articleId])).rowCount) e.push({ field: 'variantId', message: 'Artikelnummer gehört nicht zum Artikel.' });
+    for (const [kind, id] of [['task', x.taskId], ['ticket', x.ticketId], ['project', x.projectId]] as const) {
+      if (!id) continue;
+      const r = (await tx.query(`SELECT record_level($1, $2::uuid, $3::uuid) AS l FROM ${kind} WHERE id = $2 AND deleted_at IS NULL`, [kind, id, actor.user.id])).rows[0];
+      if (!r) e.push({ field: 'target', message: 'Bezug nicht gefunden.' });
+      else if (actor.user.role !== 'admin' && r.l < (!existing || existing.createdBy === actor.user.id ? 2 : 3)) e.push({ field: 'target', message: 'Für diesen Bezug fehlt die Freigabe.' });
+    }
+    return e;
+  },
+  async decorate(recs, { tx }) {
+    if (!recs.length) return;
+    const rows = (await tx.query(`SELECT t.id::text AS id, ${TE_TARGET} AS target, ${TE_PROJECT}::text AS project, ${TE_CONTACT}::text AS contact FROM work_item t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
+    const by = new Map(rows.map((r) => [r.id as string, r]));
+    for (const r of recs) Object.assign(r, { targetTitle: by.get(r.id)?.target ?? '', effectiveProjectId: by.get(r.id)?.project ?? null, contactId: by.get(r.id)?.contact ?? null });
   },
 };
 
@@ -1358,6 +1448,54 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
   },
 };
 
+/* ================================================================== Budgetposten (22.12.2026, Regel 114) */
+export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
+  resource: 'budgetItems',
+  entity: 'budget',
+  module: 'budget',
+  table: 'budget_item',
+  cols: [
+    text('title', 'title'),
+    oneOf('kind', 'kind', ['expense', 'income']),
+    text('category', 'category'),
+    oneOf('interval', 'interval', ['month', 'quarter', 'year']),
+    num('amount', 'amount', false),
+    date('startDate', 'start_date', false),
+    date('endDate', 'end_date'),
+    oneOf('source', 'source', ['contacts', 'rest', 'none']),
+    ref('responsibleUserId', 'responsible_user_id'),
+  ],
+  children: [noteChild('budget')],
+  sets: [{ f: 'contactIds', table: 'budget_item_contact', fk: 'budget_item_id', vc: 'contact_id', t: 'uuid', position: 'position' }],
+  listExpr: {
+    kind: labelExpr('t.kind', BUDGET_KIND_TEXT),
+    interval: labelExpr('t.interval', BUDGET_INTERVAL_TEXT),
+    amount: `lpad(t.amount::text, 14, '0')`,
+    contact: `(SELECT string_agg(${contactNameOf('x.contact_id')}, ', ' ORDER BY x.position) FROM budget_item_contact x WHERE x.budget_item_id = t.id)`,
+  },
+  searchKeys: ['title', 'category', 'contact'],
+  titleExpr: 't.title',
+  title: (b) => b.title,
+  href: (id) => `#/budget/${id}?module=business`,
+  normalize(b) {
+    if (typeof b.title === 'string') b.title = b.title.trim();
+    if (typeof b.category === 'string') b.category = b.category.trim();
+    if (b.source !== 'contacts') b.contactIds = [];
+  },
+  async validate(b, _existing, { tx, recordId, takeover }) {
+    if (takeover) return budgetIssues(b, []);
+    // zwei gleichzeitige Eingaben dürfen denselben Kontakt nicht doppelt zählen
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext('budget_item'))`);
+    const others = await tx.query(
+      `SELECT t.title, t.kind, t.source, t.start_date AS "startDate", t.end_date AS "endDate",
+              ARRAY(SELECT x.contact_id::text FROM budget_item_contact x WHERE x.budget_item_id = t.id) AS "contactIds"
+         FROM budget_item t WHERE t.deleted_at IS NULL AND NOT t.archived AND t.id <> $1 ORDER BY t.created_at`,
+      [recordId],
+    );
+    return budgetIssues({ ...b, contactIds: b.contactIds.map((x) => x.toLowerCase()) }, others.rows as never);
+  },
+};
+
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
 const health = ['active', 'warning', 'error', 'unknown'] as const;
 export const servers: EntityDef<Server, ServerInput> = {
@@ -1414,7 +1552,7 @@ export const snippets: EntityDef<Snippet, SnippetInput> = {
   entity: 'snippet',
   module: 'snippets',
   table: 'snippet',
-  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
+  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
   listExpr: {
     scope: labelExpr('t.scope', SNIPPET_SCOPE_TEXT),
     target: `coalesce((SELECT s.name FROM server s WHERE s.id = t.server_id), (SELECT i.name FROM instance i WHERE i.id = t.instance_id), 'Alle Server')`,
@@ -1562,6 +1700,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

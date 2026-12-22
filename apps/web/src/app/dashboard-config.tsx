@@ -4,12 +4,15 @@
  * blendet alles darunter aus. Speicherung: Rail-Module in `hiddenModules` (Navigation + Dashboard), alles übrige in
  * `hiddenTiles` (hierarchische Schlüssel).
  */
-import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Unlock, X } from '@cmx/core';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Tabs, tileCloseClass, Unlock, X } from '@cmx/core';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
 import { MODULES } from './nav';
 import { useApp } from './context';
 import { errorMessage } from './hooks';
+import { ReleasedTilePicker, useReleasedList } from './released-tiles';
+import { TileGrid, useTileStyle } from './tile-grid';
+import { type TileKind } from './tile-rows';
 
 const ROOTS = new Set(MODULES.map((m) => m.key));
 /** Rail-Module (ausser Start) werden zusammen mit der Navigation ausgeblendet (R15) */
@@ -28,7 +31,7 @@ export interface DashboardConfig {
   /** Schloss offen: Kacheln per Drag & Drop verschieben */
   editing: boolean;
   setEditing: (on: boolean) => void;
-  /** Position einer Kachel innerhalb ihres Rasters (CSS order); undefined = Reihenfolge wie im Code */
+  /** gespeicherte Position einer Kachel innerhalb ihres Rasters; undefined = Reihenfolge wie im Code */
   order: (id: string) => number | undefined;
   /** `dragId` vor bzw. nach `targetId` setzen (nur Kacheln desselben Rasters) */
   move: (dragId: string, targetId: string, after: boolean) => void;
@@ -215,6 +218,11 @@ export function DashboardScope({ id, parentId: ownParent, label, kind = 'module'
 /** Frist bis das offene Schloss von selbst wieder zugeht */
 export const LOCK_IDLE_MS = 5000;
 
+/** Raster für Kacheln eines Dashboards oder einer Übersicht: füllt jede Zeile, in der Reihenfolge der Person (Regel 110) */
+export function DashGrid(p: Omit<ComponentProps<typeof TileGrid>, 'order'>) {
+  return <TileGrid {...p} order={useDashboardConfig().order} />;
+}
+
 /** gerade gezogene Kachel (nur eine gleichzeitig) */
 let dragging: string | null = null;
 
@@ -252,9 +260,11 @@ export function DashboardLockButton() {
 /**
  * Verschieben einer Kachel per Drag & Drop, solange das Schloss offen ist (Dashboards und Übersichten über den
  * Listen, Entscheid 14.12.2026). Liefert Klassen und Ereignisse für das Element, das direkt im Raster liegt.
+ * `kind`: Listen sind doppelt so breit wie Kennzahlen (DashGrid).
  */
-export function useTileDrag(full: string) {
+export function useTileDrag(full: string, kind: TileKind = 'stat') {
   const cfg = useDashboardConfig();
+  const style = useTileStyle(full, cfg.order(full));
   const [over, setOver] = useState<'before' | 'after' | null>(null);
   const edit = cfg.editing;
   const side = (e: DragEvent<HTMLElement>) => {
@@ -270,13 +280,14 @@ export function useTileDrag(full: string) {
       over === 'after' && 'shadow-[4px_0_0_0_var(--accent)]',
     ),
     props: {
-      style: { order: cfg.order(full) },
+      style,
       'data-dashboard-tile': full,
+      'data-tile-kind': kind,
       draggable: edit,
       onDragStart: (e: DragEvent<HTMLElement>) => {
         if (!edit) return;
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('application/x-cmx-tile', full);
+        e.dataTransfer.setData('application/x-cmx-dash-tile', full);
         dragging = full;
       },
       onDragEnd: () => {
@@ -308,7 +319,7 @@ export function OverviewLockButton({ always }: { always?: boolean } = {}) {
 }
 
 /** Kachel mit × oben rechts (Original: DashboardTile). `transient` = Datensatz-Karte, meldet sich beim Verlassen ab. */
-export function DashTile({ id, label, children, className = '', transient = false, testId, hideLabel }: { id: string; label: string; children: ReactNode; className?: string; transient?: boolean; testId?: string; hideLabel?: string }) {
+export function DashTile({ id, label, children, className = '', transient = false, kind, testId, hideLabel }: { id: string; label: string; children: ReactNode; className?: string; kind?: TileKind; transient?: boolean; testId?: string; hideLabel?: string }) {
   const cfg = useDashboardConfig();
   const scope = useDashboardScope();
   const full = scope ? `${scope}:${id}` : id;
@@ -318,7 +329,7 @@ export function DashTile({ id, label, children, className = '', transient = fals
       if (transient) cfg.unregister([full]);
     };
   }, [cfg.register, cfg.unregister, full, scope, label, transient]);
-  const drag = useTileDrag(full);
+  const drag = useTileDrag(full, kind);
   if (!cfg.visible(full)) return null;
   const edit = cfg.editing;
   return (
@@ -330,7 +341,7 @@ export function DashTile({ id, label, children, className = '', transient = fals
         aria-label={hideLabel ?? `Kachel ${label} ausblenden`}
         title="Kachel ausblenden"
         onClick={() => void cfg.setVisible([full], false)}
-        className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)] disabled:opacity-45"
+        className={tileCloseClass}
       >
         <X size={14} aria-hidden />
       </button>
@@ -341,10 +352,12 @@ export function DashTile({ id, label, children, className = '', transient = fals
 /* --------------------------------------------------------------------------------- Konfigurationsdialog */
 /**
  * Dialog „Dashboard konfigurieren“: Baum ab `rootId` (bzw. aktuellem Bereich); `central` = alle Dashboards
- * (Kopfzeile „Dashboards konfigurieren“). Jede Änderung wird sofort gespeichert.
+ * (Kopfzeile „Dashboards konfigurieren“); `board` = Dashboard, das freigegebene Kacheln aufnimmt (Regel 112). Jede Änderung wird sofort gespeichert.
  */
-export function DashboardConfigDialog({ open, onClose, rootId, central = false, testId }: { open: boolean; onClose: () => void; rootId?: string; central?: boolean; testId?: string }) {
+export function DashboardConfigDialog({ open, onClose, rootId, board, central = false, testId }: { open: boolean; onClose: () => void; rootId?: string; board?: string; central?: boolean; testId?: string }) {
   const cfg = useDashboardConfig();
+  const [tab, setTab] = useState<'built-in' | 'released'>('built-in');
+  const released = useReleasedList(open && !!board);
   const within = (e: DashEntry): boolean => {
     if (central || !rootId) return true;
     const seen = new Set<string>();
@@ -395,8 +408,22 @@ export function DashboardConfigDialog({ open, onClose, rootId, central = false, 
     );
   };
   return (
-    <Dialog open={open} onClose={onClose} title={central ? 'Dashboards konfigurieren' : 'Dashboard konfigurieren'} size="md" testId={testId}>
-      <div className="min-w-0" aria-busy={cfg.busy} data-testid={testId ? `${testId}-tree` : undefined}>
+    <Dialog open={open} onClose={onClose} title={central ? 'Dashboards konfigurieren' : 'Dashboard konfigurieren'} size={board ? 'half' : 'md'} testId={testId}>
+      {board ? (
+        <div className="mb-3 border-b border-[var(--border)]">
+          <Tabs
+            label="Art der Kacheln"
+            selected={tab}
+            onChange={setTab}
+            tabs={[
+              { key: 'built-in', label: 'Eingebaute Kacheln' },
+              { key: 'released', label: 'Freigegebene Kacheln', count: released.value?.length },
+            ]}
+          />
+        </div>
+      ) : null}
+      {board && tab === 'released' ? <ReleasedTilePicker board={board} list={released} /> : null}
+      <div className="min-w-0" hidden={!!board && tab === 'released'} aria-busy={cfg.busy} data-testid={testId ? `${testId}-tree` : undefined}>
         <p className="text-[13px] text-[var(--muted)] mb-2">Ausgeblendete Elemente bleiben hier erreichbar. Deine Auswahl gilt für Dein Benutzerkonto.</p>
         {tree()}
         <footer className="flex flex-wrap gap-2 mt-4">
@@ -413,7 +440,7 @@ export function DashboardConfigDialog({ open, onClose, rootId, central = false, 
 }
 
 /** Symbol links vom Seitentitel (Original: DashboardSettingsButton) – öffnet den Dialog für diesen Bereich. */
-export function DashboardSettingsButton({ rootId, label = 'Dashboard konfigurieren', testId = 'dashboard-menu' }: { rootId: string; label?: string; testId?: string }) {
+export function DashboardSettingsButton({ rootId, board, label = 'Dashboard konfigurieren', testId = 'dashboard-menu' }: { rootId: string; board?: string; label?: string; testId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -429,7 +456,7 @@ export function DashboardSettingsButton({ rootId, label = 'Dashboard konfigurier
       >
         <LayoutDashboard size={18} aria-hidden />
       </button>
-      <DashboardConfigDialog open={open} onClose={() => setOpen(false)} rootId={rootId} testId={`${testId}-panel`} />
+      <DashboardConfigDialog open={open} onClose={() => setOpen(false)} rootId={rootId} board={board} testId={`${testId}-panel`} />
     </>
   );
 }

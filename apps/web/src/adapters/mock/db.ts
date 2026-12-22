@@ -39,6 +39,7 @@ export type Collections = {
   articles: typeof seed.articles;
   receipts: typeof seed.receipts;
   agreements: import('@cmx/contracts').Agreement[];
+  budgetItems: import('@cmx/contracts').BudgetItem[];
   knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
@@ -51,6 +52,7 @@ export type Collections = {
   tickets: typeof seed.tickets;
   appointments: typeof seed.appointments;
   timeEntries: typeof seed.timeEntries;
+  workItems: import('@cmx/contracts').WorkItem[];
   servers: typeof seed.servers;
   instances: typeof seed.instances;
   snippets: typeof seed.snippets;
@@ -118,6 +120,10 @@ export interface DbState {
   /** G08 Display (simuliert): Bildschirm ein/aus je Gerät, bereits gemeldete Offline-Zustände */
   /** Bildschirme (Display, 20.12.2026) */
   displayDevices?: DisplayDevice[];
+  /** Eigene Kacheln und Vorlagen (Regel 113); Kameras, die öffentlich gezeigt werden dürfen */
+  displayTiles?: Omit<import('@cmx/contracts').DisplayTile, 'usedIn'>[];
+  displayTemplates?: Omit<import('@cmx/contracts').DisplayTemplate, 'usedOn'>[];
+  publicCameras?: string[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */
@@ -206,6 +212,7 @@ export function initialState(): DbState {
       articles: seed.articles,
       receipts: seed.receipts,
       agreements: seed.agreements,
+      budgetItems: seed.budgetItems,
       knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
@@ -218,6 +225,7 @@ export function initialState(): DbState {
       tickets: seed.tickets,
       appointments: seed.appointments,
       timeEntries: seed.timeEntries,
+      workItems: [],
       servers: seed.servers,
       instances: seed.instances,
       snippets: seed.snippets,
@@ -312,7 +320,9 @@ export class MockDb {
     // G25/G26 Termine und Zeiteinträge (ältere Zustände)
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
+      st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
+      st.collections.workItems ??= [];
       for (const t of st.collections.tasks ?? []) delete (t as { timeEntries?: unknown }).timeEntries;
     }
     this.state = st ?? initialState();

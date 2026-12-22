@@ -47,7 +47,6 @@ import { DateField,
   ErrorState,
   FileText,
   ForbiddenState,
-  FormGrid,
   IconButton,
   LoadingState,
   Mail,
@@ -82,14 +81,14 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
-import { EditorAside } from '../shared/EditorAside';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptPositions } from './ReceiptPositions';
-import { BillTimeDialog } from '../projects/TimeTracking';
+import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
@@ -316,7 +315,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   };
   const lookupLabel = useLookupLabel();
   const [sendOpen, setSendOpen] = useState(false);
-  const [billOpen, setBillOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
   /** bei „Offen“ entfernte Teilzahlungen – bis zum Speichern wiederherstellbar */
   const parkedPayments = useRef<PartialPayment[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
@@ -442,7 +441,6 @@ export function ReceiptEditor({ id }: { id: string }) {
     const addr = pickBillingAddress(c.addresses);
     set({ contactId: cid, billingAddressId: addr?.id ?? null, postalAddress: recipientBlock(c, contacts.map((x) => x.contact), lookupLabel).join('\n') });
   };
-  const typeLabel = RECEIPT_TYPES.find((t) => t.value === d.type)?.label ?? '';
   /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
   const mailPdf = async () => {
     const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(await payrexxCtx(api, ed.record!.id)) });
@@ -464,7 +462,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   };
   const setServiceMonth = (ym: string) => set({ servicePeriod: ym, serviceFrom: ym ? `${ym}-01` : null, serviceTo: ym ? monthEndOf(ym) : null });
-  const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden.', purchase: 'Geschäftsvorgang mit einem Lieferanten.', other: 'Allgemeiner Geschäftsvorgang.' };
+  const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden', purchase: 'Geschäftsvorgang mit einem Lieferanten', other: 'Allgemeiner Geschäftsvorgang' };
   const pdf = (dunning?: boolean) => {
     const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
@@ -481,6 +479,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     <div className="pb-6" data-testid="receipt-editor">
       <EditorHeader
         title={d.subject || 'Neuer Beleg'}
+        subtitle={<span aria-live="polite">{areaText[d.area]}</span>}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('receipts/new', mod), { force: true })}
         addLabel="Beleg: neu anlegen"
         dirty={ed.dirty}
@@ -514,9 +513,6 @@ export function ReceiptEditor({ id }: { id: string }) {
             actions={
               <>
                 <IconButton icon={Mail} label={canSend ? 'Beleg per E-Mail senden' : 'Beleg per E-Mail senden (zuerst speichern)'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
-                {!ed.isNew && !ro && ed.record?.status === 'draft' && ed.record.area === 'sales' && can('tasks.read') ? (
-                  <IconButton icon={Timer} label="Arbeitszeit übernehmen" isDisabled={ed.dirty} onPress={() => setBillOpen(true)} data-testid="receipt-bill-time" />
-                ) : null}
               </>
             }
             exports={
@@ -534,60 +530,21 @@ export function ReceiptEditor({ id }: { id: string }) {
           />
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_320px] items-start">
+      {/* Kopfkarte über beide Spalten wie im Kontakt (Regel 108) */}
+      <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Beleg" data-testid="receipt-head">
+        <div className="flex flex-wrap gap-x-14 gap-y-4">
+          <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
+          <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
+        </div>
+        <div className="grid gap-3 mt-4 md:grid-cols-[minmax(0,1fr)_320px]">
+          <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
+          <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
+        </div>
+      </section>
+      <div className="grid gap-4 grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_320px] items-start">
         <div className="space-y-4 min-w-0">
-          <SectionCard title="Beleg" icon={FileText}>
-            <div className="flex flex-wrap gap-x-10 gap-y-3">
-              <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
-              <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
-            </div>
-            <div className="mt-4" aria-live="polite">
-              <p className="font-semibold text-sm">
-                {AREAS.find((a) => a.value === d.area)?.label} · {typeLabel}
-              </p>
-              <p className="text-xs text-[var(--muted)] mt-0.5">{areaText[d.area]}</p>
-            </div>
-            <FormGrid cols={2} className="mt-3">
-              <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
-              <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
-            </FormGrid>
-            <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
-            <FormGrid cols={2} className="mt-3">
-              {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
-              <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
-              <SelectField searchable
-                label={<ContactListLabel />}
-                aria-label="Kontakt"
-                value={d.contactId}
-                onChange={applyContact}
-                options={contacts.filter((c) => activeContactOption(c.contact, d.contactId)).map((c) => ({ value: c.value, label: c.label }))}
-                error={ed.fieldErrors.contactId}
-                isDisabled={ro}
-                data-testid="field-receipt-contact"
-                labelAction={
-                  d.contactId ? (
-                    <a href={href(`contacts/${d.contactId}`, 'start')} className="text-xs text-[var(--accent)] hover:underline mb-1.5 inline-flex items-center gap-0.5" data-testid="contact-open">
-                      öffnen <ArrowUpRight size={12} aria-hidden />
-                    </a>
-                  ) : undefined
-                }
-              />
-            </FormGrid>
-            {contact && contact.addresses.length > 1 ? (
-              <SelectField
-                label="Rechnungsadresse"
-                error={ed.fieldErrors.billingAddressId}
-                className="mt-3"
-                value={d.billingAddressId}
-                onChange={(aid) => {
-                  const a = contact.addresses.find((x) => x.id === aid) ?? null;
-                  set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
-                }}
-                options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
-                isDisabled={ro}
-              />
-            ) : null}
-            <TextArea label="Postanschrift" className="mt-3" rows={5} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} error={ed.fieldErrors.postalAddress} disabled={ro} data-testid="field-postal" />
+          <SectionCard title="Beschreibung" icon={FileText}>
+            <LightTextField aria-label="Beschreibung" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
           </SectionCard>
 
           <SectionCard
@@ -603,6 +560,8 @@ export function ReceiptEditor({ id }: { id: string }) {
                     { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => addPosition('section') },
                     { key: 'server', label: 'Server', icon: ServerIcon, onAction: () => addPosition('server') },
                     { key: 'text', label: 'Text', icon: FileText, onAction: () => addPosition('text') },
+                    // offene Zeit, Artikel und Festpreise des Kunden (22.12.2026)
+                    ...(d.area === 'sales' && d.type !== 'credit_note' && (ed.record?.status ?? 'draft') === 'draft' ? [{ key: 'services', label: 'Leistungen', icon: Timer, onAction: () => setServicesOpen(true) }] : []),
                   ]}
                 />
               )
@@ -629,11 +588,51 @@ export function ReceiptEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />
         </div>
 
+        {/* Reihenfolge nach Regel 104 */}
         <EditorAside>
-          {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
           </SectionCard>
+          <AsideCard slot="contact">
+            <SectionCard title="Projekt und Kontakt" icon={FolderKanban}>
+              <div className="space-y-3">
+                {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
+                <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
+                <SelectField searchable
+                  label={<ContactListLabel />}
+                  aria-label="Kontakt"
+                  value={d.contactId}
+                  onChange={applyContact}
+                  options={contacts.filter((c) => activeContactOption(c.contact, d.contactId)).map((c) => ({ value: c.value, label: c.label }))}
+                  error={ed.fieldErrors.contactId}
+                  isDisabled={ro}
+                  data-testid="field-receipt-contact"
+                  labelAction={
+                    d.contactId ? (
+                      <a href={href(`contacts/${d.contactId}`, 'start')} className="text-xs text-[var(--accent)] hover:underline mb-1.5 inline-flex items-center gap-0.5" data-testid="contact-open">
+                        öffnen <ArrowUpRight size={12} aria-hidden />
+                      </a>
+                    ) : undefined
+                  }
+                />
+              </div>
+              {contact && contact.addresses.length > 1 ? (
+                <SelectField
+                  label="Rechnungsadresse"
+                  error={ed.fieldErrors.billingAddressId}
+                  className="mt-3"
+                  value={d.billingAddressId}
+                  onChange={(aid) => {
+                    const a = contact.addresses.find((x) => x.id === aid) ?? null;
+                    set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
+                  }}
+                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
+                  isDisabled={ro}
+                />
+              ) : null}
+              <TextArea label="Postanschrift" className="mt-3" rows={5} value={d.postalAddress} onChange={(v) => set({ postalAddress: v })} error={ed.fieldErrors.postalAddress} disabled={ro} data-testid="field-postal" />
+            </SectionCard>
+          </AsideCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           <SectionCard title="Gesamtsumme" icon={Wallet}>
@@ -808,9 +807,6 @@ export function ReceiptEditor({ id }: { id: string }) {
               </div>
             ) : null}
           </SectionCard>
-          <SectionCard title="Projektzuordnung" icon={FolderKanban}>
-            <ProjectField label="Zugeordnetes Projekt" value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} testId="field-project-assignment" />
-          </SectionCard>
           {ed.record && !ro ? <DeliveryRuleCard key={`${ed.record.id}:${ed.record.version}`} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} disabled={!canSend} /> : null}
           <SectionCard title="Aufrufhistorie" icon={History}>
             {/* Entscheid 14.12.2026: nur Aufrufe ausserhalb der App (Versand an den Kunden), keine internen Bearbeitungen;
@@ -833,7 +829,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </EditorAside>
       </div>
-      {billOpen && ed.record ? <BillTimeDialog receiptId={ed.record.id} contactId={ed.record.contactId} onClose={() => setBillOpen(false)} onDone={() => (setBillOpen(false), ed.reload())} /> : null}
+      {servicesOpen ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesOpen(false)} onAdd={(positions) => (set({ positions: [...d.positions, ...positions] }), setServicesOpen(false))} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

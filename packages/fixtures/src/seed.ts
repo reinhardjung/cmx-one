@@ -28,7 +28,7 @@ import type {
   Appointment,
   TimeEntry,
 } from '@cmx/contracts';
-import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml, type Agreement } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml, type Agreement, type BudgetItem } from '@cmx/contracts';
 
 const hex = (n: number, len: number) => n.toString(16).padStart(len, '0');
 /** Deterministische UUID-v4-förmige ID: Segment 2 kodiert den Entitätstyp. */
@@ -350,6 +350,8 @@ const project = (id: string, name: string, status: Project['status'], resp: stri
   fileIds: [],
   priority: 'normal',
   estimateMinutes: 0,
+  billingMode: 'effort',
+  fixedPrice: null,
   participantIds: [],
   responsibleGroups: [],
   ...extra,
@@ -385,9 +387,9 @@ const receipt = (n: number, subject: string, number: string, contactId: string, 
   billingAddressId: POSTAL[n]![0],
   postalAddress: POSTAL[n]![1],
   positions: [
-    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, discountAmount: null, unitId: null, vatPercent: null, note: '' },
-    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, discountAmount: null, unitId: null, vatPercent: 8.1, note: '' },
-    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, serverId: sid(7, 2), quantity: 1, unitPrice: 120, discountPercent: null, discountAmount: null, unitId: null, vatPercent: 8.1, note: '' },
+    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: null, note: '' },
+    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '' },
+    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, serverId: sid(7, 2), quantity: 1, unitPrice: 120, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '' },
   ],
   receiptDate: '2026-11-02',
   dueDate: '2026-12-02',
@@ -480,9 +482,9 @@ export const instances: Instance[] = [
 ];
 
 export const snippets: Snippet[] = [
-  { ...meta(sid(11, 1)), name: 'Dienststatus', scope: 'server', targetId: sid(7, 1), content: 'systemctl status nginx' },
-  { ...meta(sid(11, 2)), name: 'Speicherplatz prüfen', scope: 'general', targetId: null, content: 'df -h' },
-  { ...meta(sid(11, 3)), name: 'Build-Ausgabe auflisten', scope: 'instance', targetId: sid(10, 1), content: 'ls -la dist' },
+  { ...meta(sid(11, 1)), name: 'Dienststatus', scope: 'server', targetId: sid(7, 1), content: 'systemctl status nginx', contactId: null, responsibleUserId: null },
+  { ...meta(sid(11, 2)), name: 'Speicherplatz prüfen', scope: 'general', targetId: null, content: 'df -h', contactId: null, responsibleUserId: null },
+  { ...meta(sid(11, 3)), name: 'Build-Ausgabe auflisten', scope: 'instance', targetId: sid(10, 1), content: 'ls -la dist', contactId: null, responsibleUserId: null },
 ];
 
 export const sshKeys: SshPublicKey[] = [
@@ -750,4 +752,15 @@ export const agreements: Agreement[] = [
     notes: [],
     responsibleUserId: USER_ADMIN,
   },
+];
+
+/** Budgetposten (22.12.2026, Regel 114): je einer ohne Beleg, mit Kontakt und für alle übrigen Einnahmen */
+const budget = (n: number, b: Partial<BudgetItem> & Pick<BudgetItem, 'title' | 'amount'>): BudgetItem => ({
+  ...meta(sid(62, n)), kind: 'expense', category: '', interval: 'month', startDate: '2026-01-01', endDate: null, source: 'none', contactIds: [], notes: [], responsibleUserId: USER_ADMIN, ...b,
+});
+export const budgetItems: BudgetItem[] = [
+  budget(1, { title: 'Miete Büro', category: 'Miete', amount: 2400 }),
+  budget(2, { title: 'Wareneinkauf', category: 'Einkauf', amount: 800, source: 'rest' }),
+  budget(3, { title: 'Versicherungen', category: 'Versicherung', amount: 1100, interval: 'quarter', startDate: '2026-02-28' }),
+  budget(4, { title: 'Dienstleistungen', category: 'Verkauf', kind: 'income', amount: 5000, source: 'rest' }),
 ];

@@ -1,10 +1,8 @@
-import { type Folder, decryptE2EBytes, decryptE2EText, encryptE2EBytes, encryptE2EText, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
+import { type Folder, decryptE2EBytes, encryptE2EBytes, encryptE2EText, type RecordMeta, type ResourceService, type VaultItem } from '@cmx/contracts';
 import { localListService } from '../shared/localList';
 import {
-  Button,
   Checkbox,
   KeyRound,
-  Dialog,
   Download,
   FileDrop,
   FileText,
@@ -15,15 +13,14 @@ import {
   SelectField,
   ShieldCheck,
   StickyNote,
-  TextArea,
-  TextField,
   useFormat,
   type ColumnDef,
 } from '@cmx/core';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { DRAG_FILES, FolderTree, type FolderOps } from './FolderBar';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage, useLoad, useDraftBaseline } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
+import { href, navigate, useRoute } from '../../app/router';
 import { useE2EKey, useE2ETitles, VaultE2EPanel } from './vaultE2E';
 import type { OverviewTileDef } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -37,12 +34,14 @@ export function VaultPage() {
   const { api, session, users } = useApp();
   const can = useCan();
   const fmt = useFormat();
+  const route = useRoute();
   const isAdmin = session.user.role === 'admin';
-  const [owner, setOwner] = useState<string>(session.user.id);
+  const [owner, setOwner] = useState<string>(() => (isAdmin && route.params.get('owner')) || session.user.id);
   const own = owner === session.user.id;
+  const mod = route.params.get('module') ?? 'meeting';
   const { value, reload } = useLoad<VaultItem[]>(() => api.vault.list(own ? undefined : owner), [api, owner]);
   // Ordner (15.12.2026): gleicher Ordnerbaum wie bei den Dateien
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(route.params.get('folder'));
   const [folderTick, setFolderTick] = useState(0);
   const { value: vfolders } = useLoad(() => api.vault.folders.list(own ? undefined : owner), [api, owner, folderTick]);
   const folders: Folder[] = (vfolders ?? []).map((f) => ({ ...f, area: 'files' as const }));
@@ -50,62 +49,15 @@ export function VaultPage() {
   const intoFolder = async (id: string) => {
     if (folder) await api.vault.folders.move([id], folder);
   };
-  const [note, setNote] = useState<{ id?: string; version?: number; title: string; text: string; e2e?: boolean } | null>(null);
   // Ende-zu-Ende (Entscheid 01.12.2026): nur entsperrt lesbar, Verschlüsselung im Browser
   const e2eKey = useE2EKey();
   const titleOf = useE2ETitles(value);
   const [e2eFiles, setE2eFiles] = useState(true);
-  const [noteErr, setNoteErr] = useState<Record<string, string>>({});
-  const noteBase = useDraftBaseline(note && { title: note.title, text: note.text });
-  const showNote = (n: { id?: string; version?: number; title: string; text: string; e2e?: boolean }) => {
-    setNoteErr({});
-    setNote(n);
-    noteBase.mark({ title: n.title, text: n.text });
-  };
-  const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // gewählter Tresor und Ordner bleiben beim Öffnen einer Notiz und zurück erhalten
+  const keep: Record<string, string> = { ...(own ? {} : { owner }), ...(folder ? { folder } : {}) };
   const writable = own && can('vault.write');
 
-  const openNote = async (it: VaultItem) => {
-    try {
-      const n = await api.vault.getNote(it.id);
-      if (n.e2e) {
-        if (!e2eKey) return notify.info('Verschlüsselte Notiz', 'Bitte zuerst den Ende-zu-Ende-Tresor entsperren.');
-        return showNote({ id: n.id, version: n.version, title: await decryptE2EText(e2eKey, n.title, 'title'), text: await decryptE2EText(e2eKey, n.text, 'text'), e2e: true });
-      }
-      showNote({ id: n.id, version: n.version, title: n.title, text: n.text });
-    } catch (e) {
-      notify.error('Notiz konnte nicht geöffnet werden', errorMessage(e));
-    }
-  };
-  const saveNote = async () => {
-    if (!note) return;
-    setBusy(true);
-    try {
-      if (note.e2e) {
-        if (!e2eKey) throw new Error('Der Ende-zu-Ende-Tresor ist gesperrt.');
-        if (!note.title.trim()) return setNoteErr({ title: 'Titel ist erforderlich.' });
-        const saved = await api.vault.saveNote({
-          id: note.id,
-          expectedVersion: note.version,
-          data: { title: await encryptE2EText(e2eKey, note.title.trim(), 'title'), text: await encryptE2EText(e2eKey, note.text, 'text'), e2e: true },
-        });
-        if (!note.id) await intoFolder(saved.id);
-      } else {
-        const saved = await api.vault.saveNote({ id: note.id, expectedVersion: note.version, data: { title: note.title, text: note.text } });
-        if (!note.id) await intoFolder(saved.id);
-      }
-      notify.success('Gespeichert');
-      setNote(null);
-      reload();
-    } catch (e) {
-      const fe = (e as { fieldErrors?: { field: string; message: string }[] }).fieldErrors ?? [];
-      setNoteErr(Object.fromEntries(fe.map((f) => [f.field, f.message])));
-      notify.error('Speichern fehlgeschlagen', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   const download = async (it: VaultItem) => {
     try {
       let blob = await api.vault.download(it.id);
@@ -248,8 +200,8 @@ export function VaultPage() {
         service={service}
         columns={columns}
         rowLabel={(r) => r.label}
-        onOpen={(r) => void (r.kind === 'note' ? openNote(r) : download(r))}
-        onNew={writable ? () => showNote({ title: '', text: '', e2e: !!e2eKey }) : undefined}
+        onOpen={(r) => (r.kind === 'note' ? navigate(href(`vault/${r.id}`, mod, keep)) : void download(r))}
+        onNew={writable ? () => navigate(href('vault/new', mod, keep)) : undefined}
         headerBadge={<Lock size={16} aria-hidden />}
         overview={(defaults) => [...defaults, securityTile]}
         subtitle={`Persönliche Notizen und Dateien, verschlüsselt gespeichert. ${stateText}`}
@@ -293,41 +245,6 @@ export function VaultPage() {
           </div>
         )}
       />
-        <Dialog
-          open={!!note}
-          onClose={() => setNote(null)}
-          title={note?.id ? (own ? 'Notiz bearbeiten' : 'Notiz') : 'Neue Notiz'}
-          onAdd={writable ? () => showNote({ title: '', text: '', e2e: !!e2eKey }) : undefined}
-          addLabel="Notiz: neu anlegen"
-          dirty={noteBase.dirty}
-          size="lg"
-          testId="vault-note-dialog"
-          footer={
-            own ? (
-              <>
-                <Button onPress={() => setNote(null)}>Abbrechen</Button>
-                <Button variant="primary" isPending={busy} onPress={() => void saveNote()} data-testid="vault-note-save">
-                  Speichern
-                </Button>
-              </>
-            ) : (
-              <Button onPress={() => setNote(null)}>Schliessen</Button>
-            )
-          }
-        >
-          {note ? (
-            <div className="space-y-3">
-              {note.e2e ? (
-                <p className="text-sm flex items-center gap-2 text-[var(--accent)]" data-testid="vault-note-e2e">
-                  <KeyRound size={14} aria-hidden /> Ende-zu-Ende verschlüsselt – nur mit deiner Passphrase lesbar.
-                </p>
-              ) : null}
-              {!note.id && e2eKey ? <Checkbox label="Ende-zu-Ende verschlüsseln" checked={!!note.e2e} onChange={(v) => setNote({ ...note, e2e: v })} data-testid="vault-note-e2e-toggle" /> : null}
-              <TextField label="Titel" required value={note.title} onChange={(v) => setNote({ ...note, title: v })} error={noteErr.title} disabled={!own} data-testid="vault-note-title" />
-              <TextArea label="Inhalt" rows={10} value={note.text} onChange={(v) => setNote({ ...note, text: v })} error={noteErr.text} disabled={!own} data-testid="vault-note-text" />
-            </div>
-          ) : null}
-        </Dialog>
     </FileDropArea>
   );
 }

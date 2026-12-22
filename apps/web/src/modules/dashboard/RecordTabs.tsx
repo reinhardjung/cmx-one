@@ -21,7 +21,7 @@ import {
 } from '@cmx/core';
 import { type ReactNode } from 'react';
 import { useLookupLabel } from '../../app/context';
-import { DashTile } from '../../app/dashboard-config';
+import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { openMailCompose } from '../../app/nav';
 import { href, navigate } from '../../app/router';
 import { contactEvents } from '../contacts/ContactDashboard';
@@ -30,12 +30,12 @@ import { type StartData } from './startData';
 
 /* ------------------------------------------------------------------------------- Kontakte, Artikel, Dateien, Tickets */
 function ContactDetails({ c }: { c: Contact | null; fallback?: string }) {
-  if (!c) return <span className="text-[10px] text-[var(--muted)]">Keine Kontaktdaten hinterlegt</span>;
+  if (!c) return <span className="text-xs text-[var(--muted)]">Keine Kontaktdaten hinterlegt</span>;
   const ch = contactChannels(c);
   const email = ch.find((x) => x.type === 'email')?.value;
   const phone = ch.find((x) => x.type === 'phone' || x.type === 'mobile')?.value;
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--muted)] min-w-0">
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--muted)] min-w-0">
       {email ? (
         <a className="inline-flex items-center gap-1 hover:text-[var(--accent)] truncate" href={`mailto:${email}`} onClick={(e) => (e.preventDefault(), openMailCompose(email))}>
           <Mail size={12} aria-hidden />
@@ -72,7 +72,7 @@ export function ContactsTab({ d }: { d: StartData }) {
       .join('');
     return (
       <article key={c.id} className="flex gap-3 py-3 border-b border-[var(--border)] last:border-0 min-w-0" data-testid="dash-contact-row">
-        <span className="size-8 shrink-0 rounded-lg grid place-items-center text-[11px] font-semibold text-[var(--accent)] bg-[var(--cmx-icon-tile)]" aria-hidden>
+        <span className="size-8 shrink-0 rounded-lg grid place-items-center text-xs font-semibold text-[var(--accent)] bg-[var(--cmx-icon-tile)]" aria-hidden>
           {initials || <Users size={16} />}
         </span>
         <div className="min-w-0 flex flex-col gap-1.5">
@@ -87,18 +87,18 @@ export function ContactsTab({ d }: { d: StartData }) {
   };
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="contacts" label="Kontakte" value={contacts.length} detail="Menschen und Organisationen" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
         <Metric id="customers" label="Kunden" value={customers.length} detail="Kontakte mit der Kategorie Kunde" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
         <Metric id="birthdays" label="Geburtstage" value={birthdays.length} detail="Hinterlegte Geburtstage" icon={Clock} onPress={() => navigate(href('contacts', 'start'))} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      </DashGrid>
+      <DashGrid>
         <Panel id="birthdays" title="Nächste Geburtstage" description="Die nächsten sechs Geburtstage." onTitlePress={() => navigate(href('contacts', 'start'))}>
           {birthdays.length ? (
             birthdays.slice(0, 6).map((e) =>
               row(
                 contacts.find((c) => c.id === e.contactId)!,
-                <span className="text-[10px] text-[var(--accent)]">
+                <span className="text-xs text-[var(--accent)]">
                   {fmt.date(e.date)} · <span className="text-[var(--muted)]">{days(e.date) === 0 ? 'Heute' : days(e.date) === 1 ? 'Morgen' : `in ${days(e.date)} Tagen`} · {e.years} Jahre</span>
                 </span>,
               ),
@@ -117,7 +117,7 @@ export function ContactsTab({ d }: { d: StartData }) {
                 c,
                 <span className="flex flex-wrap gap-1">
                   {c.categoryIds.map((id) => (
-                    <span key={id} className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                    <span key={id} className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-xs text-[var(--muted)]">
                       {label(id)}
                     </span>
                   ))}
@@ -128,7 +128,7 @@ export function ContactsTab({ d }: { d: StartData }) {
             <EmptyBox>Noch keine Kundenkontakte mit Bearbeitungsdatum vorhanden.</EmptyBox>
           )}
         </Panel>
-      </div>
+      </DashGrid>
     </>
   );
 }
@@ -151,13 +151,13 @@ const Dl = ({ items }: { items: [string, ReactNode, boolean?][] }) => (
   <dl className="mt-3 grid gap-2">
     {items.map(([k, v, big]) => (
       <div key={k}>
-        <dt className="text-[10px] text-[var(--muted)]">{k}</dt>
+        <dt className="text-xs text-[var(--muted)]">{k}</dt>
         <dd className={big ? 'text-[15px] font-semibold' : 'text-xs'}>{v}</dd>
       </div>
     ))}
   </dl>
 );
-const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">{children}</span>;
+const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{children}</span>;
 
 export function ArticlesTab({ d }: { d: StartData }) {
   const label = useLookupLabel();
@@ -167,11 +167,11 @@ export function ArticlesTab({ d }: { d: StartData }) {
   const go = () => navigate(href('articles', 'business'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="articles" label="Artikel" value={articles.length} detail="Artikel in Deinem Bestand" icon={Package} onPress={go} />
         <Metric id="categories" label="Kategorien" value={new Set(articles.flatMap((a) => a.categoryIds)).size} detail="Im Artikelstamm verwendet" icon={Layers} onPress={go} />
         <Metric id="priced" label="Mit Verkaufspreis" value={articles.filter((a) => price(a) != null).length} detail="Artikel mit hinterlegtem Preis" icon={Receipt} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Zuletzt bearbeitete Artikel" description="Die sechs zuletzt bearbeiteten Artikel." onTitlePress={go}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))]">
@@ -208,11 +208,11 @@ export function FilesTab({ d }: { d: StartData }) {
   const go = () => navigate(href('files', 'business'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="files" label="Dateien" value={files.length} detail="Dateien in Deinen Ablagen" icon={Files} onPress={go} />
         <Metric id="recent-storage" label="Speicher der gezeigten Dateien" value={formatBytes(sum(recent))} detail={`${recent.length} ${recent.length === 1 ? 'Datei' : 'Dateien'} im Überblick`} icon={HardDrive} onPress={go} />
         <Metric id="storage" label="Gesamter Dateibestand" value={formatBytes(sum(files))} detail="Speicher aller erfassten Dateien" icon={Database} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Zuletzt geänderte Dateien" description="Die sechs zuletzt geänderten Dateien." onTitlePress={go} testId="tile-recentFiles">
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">
@@ -248,11 +248,11 @@ export function TicketsTab({ d }: { d: StartData }) {
   const go = () => navigate(href('tickets', 'tickets'));
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3 mb-5">
+      <DashGrid className="mb-5">
         <Metric id="open" label="Offene Tickets" value={open.length} detail="Noch nicht abgeschlossene Vorgänge" icon={TicketIcon} onPress={go} />
         <Metric id="with-contact" label="Mit Kontakt" value={open.filter((t) => t.contactId).length} detail="Offene Tickets mit Kontaktdaten" icon={Users} onPress={go} />
         <Metric id="with-attachment" label="Mit Anhang" value={open.filter((t) => t.fileIds.length).length} detail="Offene Tickets mit einer Datei" icon={Paperclip} onPress={go} />
-      </div>
+      </DashGrid>
       <Panel id="recent" title="Neueste offene Tickets" description="Die sechs zuletzt erstellten offenen Vorgänge." onTitlePress={go}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">
@@ -263,9 +263,9 @@ export function TicketsTab({ d }: { d: StartData }) {
                   <h3 className="text-[13px] font-semibold break-words">
                     <NameLink onPress={() => navigate(href(`tickets/${t.id}`, 'tickets'))}>{t.subject}</NameLink>
                   </h3>
-                  {t.description ? <p className="mt-2 text-[11px] text-[var(--muted)] line-clamp-3">{lightPreview(t.description)}</p> : null}
+                  {t.description ? <p className="mt-2 text-xs text-[var(--muted)] line-clamp-3">{lightPreview(t.description)}</p> : null}
                   <div className="mt-3 pt-3 border-t border-[var(--border)] grid gap-1">
-                    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
                       <Users size={13} aria-hidden />
                       Kontakt
                     </span>
@@ -279,7 +279,7 @@ export function TicketsTab({ d }: { d: StartData }) {
                     <ContactDetails c={c} />
                   </div>
                   {t.fileIds.length ? (
-                    <span className="mt-2 inline-flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
                       <Paperclip size={13} aria-hidden />
                       {t.fileIds.length} {t.fileIds.length === 1 ? 'Anhang' : 'Anhänge'}
                     </span>

@@ -4,19 +4,23 @@
  * und Karten; Server-Modul mit Allgemein/Server/Instanzen; übrige Module mit einer Karte je Bereich.
  * Jede Kachel ist über × und den Dialog „Dashboard konfigurieren“ ausblendbar. G09-Kacheln folgen nach den Originalkarten.
  */
-import { notify, ErrorState, LoadingState, PageHeader, Tabs, useFormat } from '@cmx/core';
+import { CountTile, notify, ErrorState, LoadingState, PageHeader, StatTile, Tabs, TileCard, type TileColor, type Tone, useFormat } from '@cmx/core';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { startMeetingWith } from '../misc/Meetings';
-import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashTile, useDashboardConfig } from '../../app/dashboard-config';
+import { ReleasedTiles } from '../../app/released-tiles';
+import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashGrid, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { moduleByKey, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
-import { useFinanceTiles, useModuleCards } from './ModuleCards';
+import { BusinessTiles } from './Business';
+import { useModuleCards } from './ModuleCards';
+import { ServerCharts } from './ServerCharts';
 import { OverviewCards } from './OverviewCards';
 import { areaOf, GENERAL_EXTRA_TILES, START_TABS, type StartTab } from './registry';
 import { type Svc } from './DashboardParts';
 import { type StartData, useStartData } from './startData';
+import { EntryUnit } from '../shared/ModuleOverview';
 import { General } from './General';
 import { ServersTab, InstancesTab } from './ServerTabs';
 import { ContactsTab, ArticlesTab, FilesTab, TicketsTab } from './RecordTabs';
@@ -27,19 +31,15 @@ function ExtraPanels({ keys }: { keys: string[] }) {
   const cards = useModuleCards().filter((c) => keys.includes(c.key));
   if (!cards.length) return null;
   return (
-    <div className="grid gap-5 grid-cols-[repeat(auto-fit,minmax(340px,1fr))] mb-5">
+    <DashGrid gap={20} className="mb-5">
       {cards.map((c) => (
-        <DashTile key={c.key} id={c.key} label={c.title}>
-          <section className="cmx-card p-5 min-w-0 h-full" aria-label={c.title} data-testid={`tile-${c.key}`}>
-            <header className="mb-[18px] pr-8">
-              <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{c.title}</h2>
-              {c.hint ? <p className="mt-[7px] text-xs text-[var(--muted)]">{c.hint}</p> : null}
-            </header>
+        <DashTile key={c.key} id={c.key} label={c.title} kind="list">
+          <TileCard title={c.title} icon={c.icon} hint={c.hint} testId={`tile-${c.key}`}>
             {c.render('medium')}
-          </section>
+          </TileCard>
         </DashTile>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -121,6 +121,12 @@ function TabbedDashboard({ mod, tabs, general }: { mod: ModuleDef; tabs: StartTa
   );
 }
 
+/** feste Farbe je Bereich, in allen Modulen gleich */
+const AREA_COLOR: Record<string, TileColor> = {
+  contacts: 'blue', articles: 'teal', receipts: 'violet', agreements: 'pink', payments: 'green', budget: 'violet', projects: 'orange', servers: 'indigo', instances: 'teal', files: 'blue',
+  tasks: 'violet', calendar: 'teal', time: 'green', tickets: 'pink', credentials: 'orange', keys: 'violet', snippets: 'pink', inventory: 'teal', knowledge: 'green',
+};
+
 /** Original ModuleDashboard: eine Karte je Bereich des Moduls mit Anzahl Einträge */
 function AreaCards({ mod }: { mod: ModuleDef }) {
   const { api, session } = useApp();
@@ -131,6 +137,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     articles: ['articles', api.articles],
     receipts: ['receipts', api.receipts],
     payments: ['payments', api.transactions],
+    budget: ['budget', api.budgetItems],
     inventory: ['inventory', api.inventory],
     files: ['files', api.files],
     projects: ['projects', api.projects],
@@ -158,50 +165,29 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     [api, mod.key],
   );
   return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="dashboard-tiles">
+    <DashGrid minStat={150} className="mb-5" testId="dashboard-tiles">
       {areas.map((a) => (
         <DashboardScope key={a.key} id={`${mod.key}:${a.area}`} label={a.label}>
           <DashTile id="summary" label={a.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href(a.path, mod.key))} data-testid={`tile-${a.key}`}>
-              <strong className="text-sm font-semibold pr-6">{a.label}</strong>
-              {value && value[a.area] != null ? (
-                <>
-                  <b className="text-[32px] leading-[1.1] tabular-nums">{value[a.area]}</b>
-                  <small className="text-xs text-[var(--muted)]">{value[a.area] === 1 ? 'Eintrag' : 'Einträge'}</small>
-                </>
-              ) : (
-                <small className="text-xs text-[var(--muted)]">Bereich öffnen</small>
-              )}
-            </button>
+            <CountTile
+              label={a.label}
+              icon={a.icon}
+              color={AREA_COLOR[a.area]}
+              value={
+                value && value[a.area] != null ? (
+                  <>
+                    {value[a.area]}
+                    <EntryUnit n={value[a.area]!} />
+                  </>
+                ) : null
+              }
+              onPress={() => navigate(href(a.path, mod.key))}
+              testId={`tile-${a.key}`}
+            />
           </DashTile>
         </DashboardScope>
       ))}
-    </div>
-  );
-}
-
-/** Finanz-Kennzahlen im Business-Dashboard: kleine Kacheln wie die Bereichskacheln (eine Zahl je Kachel) */
-function FinanceTiles({ mod }: { mod: ModuleDef }) {
-  const tiles = useFinanceTiles();
-  if (!tiles.length) return null;
-  return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="finance-tiles">
-      {tiles.map((t) => (
-        <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
-          <DashTile id="summary" label={t.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={t.onOpen} data-testid={t.key}>
-              <strong className="text-sm font-semibold pr-6">{t.label}</strong>
-              <b className={`text-[32px] leading-[1.1] tabular-nums ${t.tone === 'danger' ? 'text-[var(--danger)]' : ''}`} data-testid={`${t.key}-count`}>
-                {t.value}
-              </b>
-              <small className="text-xs text-[var(--muted)] tabular-nums" data-testid={`${t.key}-amount`}>
-                {t.hint}
-              </small>
-            </button>
-          </DashTile>
-        </DashboardScope>
-      ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -211,26 +197,22 @@ function BackupTiles({ mod }: { mod: ModuleDef }) {
   const fmt = useFormat();
   const { value } = useLoad(() => api.backup.overview(), [api]);
   const workerOk = value?.workerSeenAt ? Date.now() - new Date(value.workerSeenAt).getTime() < 120_000 : false;
-  const tiles: { key: string; label: string; value: ReactNode; hint: ReactNode }[] = [
-    { key: 'storage', label: 'Speicher', value: value ? (value.configured ? 'Verbunden' : 'Offen') : '…', hint: value?.repository || 'Noch nicht eingerichtet' },
+  const tiles: { key: string; label: string; value: ReactNode; hint: ReactNode; tone?: Tone }[] = [
+    { key: 'storage', label: 'Speicher', value: value ? (value.configured ? 'Verbunden' : 'Offen') : '…', hint: value?.repository || 'Noch nicht eingerichtet', tone: value ? (value.configured ? 'success' : 'warning') : undefined },
     { key: 'last', label: 'Letzte Sicherung', value: value?.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : value ? 'keine' : '…', hint: `Zeitplan: ${value?.schedule ?? 'aus'}` },
     { key: 'snapshots', label: 'Sicherungen', value: value ? value.snapshots.length : '…', hint: 'gespeicherte Stände' },
-    { key: 'worker', label: 'Sicherungsdienst', value: value ? (workerOk ? 'Läuft' : 'Aus') : '…', hint: workerOk ? 'meldet sich regelmässig' : 'nicht aktiv' },
+    { key: 'worker', label: 'Sicherungsdienst', value: value ? (workerOk ? 'Läuft' : 'Aus') : '…', hint: workerOk ? 'meldet sich regelmässig' : 'nicht aktiv', tone: value ? (workerOk ? 'success' : 'danger') : undefined },
   ];
   return (
-    <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-5" data-testid="dashboard-tiles">
+    <DashGrid className="mb-5" testId="dashboard-tiles">
       {tiles.map((t) => (
         <DashboardScope key={t.key} id={`${mod.key}:${t.key}`} label={t.label}>
           <DashTile id="summary" label={t.label}>
-            <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={() => navigate(href('backup', mod.key))} data-testid={`tile-backup-${t.key}`}>
-              <strong className="text-sm font-semibold pr-6">{t.label}</strong>
-              <b className="text-[32px] leading-[1.1] tabular-nums">{t.value}</b>
-              <small className="text-xs text-[var(--muted)]">{t.hint}</small>
-            </button>
+            <StatTile label={t.label} value={t.value} hint={t.hint} tone={t.tone} onPress={() => navigate(href('backup', mod.key))} testId={`tile-backup-${t.key}`} />
           </DashTile>
         </DashboardScope>
       ))}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -246,12 +228,17 @@ export function Dashboard() {
   const description = mod.key === 'start' ? 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' : `Dein Überblick für ${mod.label}.`;
   const hidden = !cfg.visible(mod.key);
   const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['todayAppointments', 'todayTasks', 'openTickets'] : []), [mod.key]);
+  const released = (
+    <DashGrid className="mb-5" testId="released-tiles">
+      <ReleasedTiles board={mod.key} />
+    </DashGrid>
+  );
   return (
     <div data-testid="page-dashboard">
       <PageHeader
         title="Dashboard"
         subtitle={description}
-        iconSlot={<DashboardSettingsButton rootId={mod.key} />}
+        iconSlot={<DashboardSettingsButton rootId={mod.key} board={mod.key} />}
         actions={<DashboardLockButton />}
         addActions={mod.items
           .filter((i) => NEW_PATHS.has(i.path) && (!i.perm || can(`${i.perm}.write`)))
@@ -277,6 +264,7 @@ export function Dashboard() {
                 d={d}
                 extras={
                   <>
+                    {released}
                     <ExtraPanels keys={extras} />
                     <PortalCards scope="start:general" />
                   </>
@@ -288,8 +276,10 @@ export function Dashboard() {
           <TabbedDashboard
             mod={mod}
             tabs={['general', 'servers', 'instances']}
-            general={() => (
+            general={(d) => (
               <>
+                <ServerCharts d={d} />
+                {released}
                 <AreaCards mod={mod} />
                 <ExtraPanels keys={extras} />
               </>
@@ -297,11 +287,15 @@ export function Dashboard() {
           />
         ) : (
           mod.key === 'backup' ? (
-            <BackupTiles mod={mod} />
+            <>
+              <BackupTiles mod={mod} />
+              {released}
+            </>
           ) : (
             <>
+              {mod.key === 'business' ? <BusinessTiles mod={mod.key} /> : null}
+              {released}
               <AreaCards mod={mod} />
-              {mod.key === 'business' ? <FinanceTiles mod={mod} /> : null}
               <ExtraPanels keys={mod.key === 'business' ? ['revenue', 'lentInventory'] : mod.key === 'projects' ? ['overdueTasks', 'weekTasks', 'projectDeadlines'] : mod.key === 'meeting' ? ['meetingToday', 'meetingNext', 'recentCalls'] : []} />
             </>
           )

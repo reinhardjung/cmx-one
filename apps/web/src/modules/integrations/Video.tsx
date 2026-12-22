@@ -4,7 +4,7 @@
  * Ereignisse mit Vorschaubild. Kein Live-Video oder Clip-Streaming durch CMX. Nur Administration, Zugriffe protokolliert.
  */
 import { frigateCameraPath, frigateEventPath, frigateLink, VIDEO_EVENT_LABELS, type VideoCamera, type VideoConfig, type VideoEvent } from '@cmx/contracts';
-import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, useFormat } from '@cmx/core';
+import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, SwitchField, notify, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -112,6 +112,15 @@ export function VideoPage() {
   const today = new Date().toDateString();
   const todayCount = (all.value ?? []).filter((e) => new Date(e.startedAt).toDateString() === today).length;
   const last = list.filter((c) => c.lastDetectionAt).sort((a, b) => b.lastDetectionAt!.localeCompare(a.lastDetectionAt!))[0];
+  const setPublic = async (c: VideoCamera, on: boolean) => {
+    try {
+      await api.video.setPublic(c.id, on);
+      notify.success(on ? 'Freigegeben' : 'Freigabe entfernt', on ? `${c.label} darf auf öffentlichen Displays stehen.` : `${c.label} erscheint nur noch intern.`);
+      cams.reload();
+    } catch (e) {
+      notify.error('Nicht geändert', errorMessage(e));
+    }
+  };
   // alte Adresse „Aufnahmen“ (#/nvr-recordings) springt zur Liste
   useEffect(() => {
     if (window.location.hash.startsWith('#/nvr-recordings')) document.getElementById('aufnahmen')?.scrollIntoView();
@@ -140,7 +149,7 @@ export function VideoPage() {
             <p className="mb-3 text-xs text-[var(--muted)]">Standbilder werden alle {REFRESH_MS / 1000} Sekunden erneuert. Ein Klick öffnet die Kamera in Frigate.</p>
             <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] mb-6">
               {list.map((c) => (
-                <article key={c.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-tile">
+                <article key={c.id} className="cmx-dash-tile overflow-hidden min-w-0" data-tile="indigo" data-testid="video-tile">
                   {cfg?.frigateUrl ? (
                     <a href={frigateLink(cfg.frigateUrl, frigateCameraPath(c.name))} target="_blank" rel="noopener noreferrer" aria-label={`${c.label} in Frigate öffnen`}>
                       <Still camera={c} />
@@ -162,6 +171,9 @@ export function VideoPage() {
                       Erkennung <span data-testid="camera-detect">{c.detect ? 'an' : 'aus'}</span>
                       {c.lastDetectionAt ? ` · zuletzt ${c.lastDetectionLabel} · ${fmt.dateTime(c.lastDetectionAt)}` : ''}
                     </p>
+                    <div data-testid="camera-public">
+                      <SwitchField label="Darf öffentlich gezeigt werden" checked={!!c.isPublic} onChange={(on) => void setPublic(c, on)} />
+                    </div>
                   </div>
                 </article>
               ))}
@@ -186,7 +198,7 @@ export function VideoPage() {
             ) : (
               <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
                 {(events.value ?? []).map((e: VideoEvent) => (
-                  <article key={e.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-event">
+                  <article key={e.id} className="cmx-dash-tile overflow-hidden min-w-0" data-tile="violet" data-testid="video-event">
                     {e.thumbnail ? (
                       <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
                     ) : (

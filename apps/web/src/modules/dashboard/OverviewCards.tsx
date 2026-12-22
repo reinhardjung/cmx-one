@@ -1,8 +1,10 @@
 import { contactListName, favoriteLinkIssue, receiptTotals, type Contact, type FavoriteLink, type Receipt, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
-import { X, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { DashGrid } from '../../app/dashboard-config';
+import { useTileStyle } from '../../app/tile-grid';
 import { href, navigate } from '../../app/router';
 import { contactEvents } from '../contacts/ContactDashboard';
 import { listAll } from '../projects/boards';
@@ -12,11 +14,6 @@ import type { TileKey } from './tiles';
 /** Einträge je Kachelgrösse – höchstens 6 in jeder Listen-Kachel (einheitlich, 15.12.2026). */
 export const LIMIT: Record<TileSize, number> = { small: 3, medium: 6, large: 6 };
 const SIZE_LABEL: Record<TileSize, string> = { small: 'klein', medium: 'mittel', large: 'gross' };
-/**
- * Breite je Kachelgrösse im gemeinsamen Raster (6 Spalten ab md, 12 ab xl):
- * klein = ein Viertel, mittel = ein Drittel, gross = ganze Breite. Auf dem Handy immer ganze Breite.
- */
-const SPAN: Record<TileSize, string> = { small: 'md:col-span-2 xl:col-span-3', medium: 'md:col-span-3 xl:col-span-4', large: 'md:col-span-6 xl:col-span-12' };
 
 /** Nächste Termine: offene Aufgaben mit Fälligkeit ab heute, Meilensteine hervorgehoben. */
 export function upcomingTasks(tasks: Task[], today: string): Task[] {
@@ -71,7 +68,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
   const events = data ? contactEvents(data.contacts, today) : [];
 
   return (
-    <div className="grid gap-4 mt-4 grid-cols-1 md:grid-cols-6 xl:grid-cols-12 grid-flow-row-dense" data-testid="overview-cards">
+    <DashGrid sized className="mt-4" testId="overview-cards">
       {(lead ?? [])
         .filter((l) => visible.has(l.key))
         .map((l) => (
@@ -142,7 +139,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           (ov?.unpaid ?? []).map((r) => <Row key={r.id} onOpen={() => navigate(href(`receipts/${r.id}`, 'business'))} title={r.number || r.subject} detail={[cname(r.contactId), r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''].filter(Boolean).join(' · ')} right={formatMoney(receiptTotals(r).open, r.currency)} danger={r.paymentStatus === 'overdue'} />),
         ),
       )}
-    </div>
+    </DashGrid>
   );
 }
 
@@ -155,28 +152,30 @@ export interface LeadCard {
   render: (size: TileSize) => ReactNode;
 }
 
-function Card({ tileKey, title, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon?: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
-  // Originalstil (Dashboard-Panel): Titel ohne Symbol, × oben rechts; Grössenwahl der Altversion (Portal) bleibt erhalten
+function Card({ tileKey, title, icon, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon?: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
+  // × oben rechts; Grössenwahl der Altversion (Portal) bleibt erhalten
+  const id = `portal:${tileKey}`;
+  const style = useTileStyle(id, undefined);
   return (
-    <section className={`cmx-card relative p-5 min-w-0 ${SPAN[size]}`} data-testid={`tile-${tileKey}`} data-size={size} aria-label={title}>
-      <header className="flex items-start gap-2 mb-3 pr-8">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-[-0.02em] truncate">{title}</h2>
-          {hint ? <p className="mt-1 text-xs text-[var(--muted)]">{hint}</p> : null}
-        </div>
-        <select className="text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">
-          {(Object.keys(SIZE_LABEL) as TileSize[]).map((s) => (
-            <option key={s} value={s}>
-              {SIZE_LABEL[s]}
-            </option>
-          ))}
-        </select>
-      </header>
-      <button type="button" onClick={onRemove} aria-label={`Kachel ${title} ausblenden`} title="Kachel ausblenden" className="absolute top-1.5 right-1.5 size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)]">
-        <X size={14} aria-hidden />
-      </button>
-      {children}
-    </section>
+    <div className="min-w-0" style={style} data-dashboard-tile={id} data-testid={`tile-${tileKey}`} data-size={size}>
+      <TileCard
+        title={title}
+        icon={icon}
+        hint={hint}
+        onRemove={onRemove}
+        extra={
+          <select className="text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">
+            {(Object.keys(SIZE_LABEL) as TileSize[]).map((s) => (
+              <option key={s} value={s}>
+                {SIZE_LABEL[s]}
+              </option>
+            ))}
+          </select>
+        }
+      >
+        {children}
+      </TileCard>
+    </div>
   );
 }
 

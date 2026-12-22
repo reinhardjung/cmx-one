@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
-import { ActionMenu, ConfirmDialog, type MenuAction, type Tone, toneClass } from './feedback';
+import { ActionMenu, ConfirmDialog, type MenuAction } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -332,73 +332,6 @@ export function FormGrid({ cols = 3, children, className }: { cols?: 1 | 2 | 3 |
     6: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6',
   };
   return <div className={cx('grid gap-x-3 gap-y-3', map[cols], className)}>{children}</div>;
-}
-
-/**
- * Kennzahlkachel – einheitlich mit den Dashboard-Kacheln (Entscheid 14.12.2026): Titel oben, grosse Zahl, kurze Angabe.
- * `icon` bleibt aus Kompatibilität erhalten, wird aber nicht mehr gezeigt (die Dashboard-Kacheln haben kein Symbol).
- */
-export function StatTile({
-  value,
-  label,
-  hint,
-  onRemove,
-  onPress,
-  testId,
-  tone,
-}: {
-  value: ReactNode;
-  label: string;
-  hint?: ReactNode;
-  icon?: LucideIcon;
-  onRemove?: () => void;
-  onPress?: () => void;
-  testId?: string;
-  /** Zustandsfarbe der ganzen Kachel wie die Zustands-Tags (Regel 92); ohne = neutral */
-  tone?: Tone;
-}) {
-  const colored = !!tone && tone !== 'neutral';
-  const body = (
-    <>
-      <strong className="text-sm font-semibold pr-6">{label}</strong>
-      <b className="text-[32px] leading-[1.1] tabular-nums">{value}</b>
-      {hint ? <small className={cx('text-xs', colored ? 'opacity-80' : 'text-[var(--muted)]')}>{hint}</small> : null}
-    </>
-  );
-  const cls = cx('cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left', colored && cx(toneClass[tone], 'border-transparent'));
-  return (
-    <div className="relative min-w-0" data-testid={testId} data-tone={colored ? tone : undefined}>
-      {onPress ? (
-        <button type="button" onClick={onPress} className={cx(cls, colored ? 'hover:border-[var(--accent)]' : 'hover:border-[var(--accent)] hover:bg-[var(--default)]')} aria-label={`${label} öffnen`}>
-          {body}
-        </button>
-      ) : (
-        <div className={cls}>{body}</div>
-      )}
-      {onRemove ? (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Kachel ${label} ausblenden`}
-          title="Kachel ausblenden"
-          className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
-        >
-          ×
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/** Reihe von Kennzahlkacheln über einer Liste – gleiche Kacheln und gleiches Raster wie die Dashboards. */
-export function StatRow({ items, className, testId }: { items: { label: string; value: ReactNode; hint?: ReactNode; testId?: string }[]; className?: string; testId?: string }) {
-  return (
-    <section className={cx('grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] min-w-0', className)} aria-label="Kennzahlen" data-testid={testId}>
-      {items.map((m) => (
-        <StatTile key={m.label} label={m.label} value={m.value} hint={m.hint} testId={m.testId} />
-      ))}
-    </section>
-  );
 }
 
 export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {

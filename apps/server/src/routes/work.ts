@@ -2,7 +2,7 @@
  * G26 Zeiterfassung: Timer (Serverzeit) und Übernahme offener verrechenbarer Zeit in einen Beleg.
  * Eigene Pfade unter /time-tracking, damit sie nicht mit /time-entries/:id kollidieren.
  */
-import { ApiError, clipLight, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, runningMinutes, timeBillingIssues, timePositions, type Receipt, type ReceiptInput, type TimeEntry } from '@cmx/contracts';
+import { ApiError, billsServices, clipLight, DEFAULT_VAT_PERCENT, runningMinutes, timeBillingIssues, timePositions, type Receipt, type TimeEntry } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -12,7 +12,7 @@ import type { Actor, EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { receipts, syncTimeSums, timeEntries } from '../entities';
 import type { Router } from '../http/http';
-import { loadSettings } from './system';
+import { draftInvoice } from './services';
 
 const TE = timeEntries as unknown as EntityDef<never, never>;
 const validId = (id: unknown) => {
@@ -104,64 +104,18 @@ export function registerWorkRoutes(r: Router, { db }: AppDeps): void {
       if (body.receiptId) {
         target = await getRecord<Receipt>(tx, receipts as never, validId(body.receiptId), actor);
         if (target.deletedAt) throw new ApiError('not_found', 'Beleg liegt im Papierkorb.');
-        if (target.status !== 'draft' || target.area !== 'sales') throw new ApiError('validation', 'Zeit kann nur in einen Verkaufsbeleg im Entwurf übernommen werden.');
+        if (target.status !== 'draft' || !billsServices(target)) throw new ApiError('validation', 'Zeit kann nur in eine Rechnung oder Quittung im Entwurf übernommen werden.');
       }
       const issues = timeBillingIssues(entries, target?.contactId ?? null);
       if (issues.length) throw new ApiError('validation', issues.join(' '));
       const names = new Map((await tx.query('SELECT id::text, display_name FROM app_user')).rows.map((u) => [u.id as string, u.display_name as string]));
       const positions = timePositions(entries, { newId: randomUUID, userName: (id) => (id ? (names.get(id) ?? '') : ''), vatPercent: DEFAULT_VAT_PERCENT });
-      let saved: Receipt;
-      if (target) {
-        const data = { ...(target as unknown as Record<string, unknown>), positions: [...target.positions, ...positions] };
-        saved = await saveRecordTx(tx, receipts, { id: target.id, expectedVersion: target.version, data: data as unknown as ReceiptInput }, actor);
-      } else {
-        const projects = new Set(entries.map((x) => x.effectiveProjectId ?? null));
-        const projectId = projects.size === 1 ? [...projects][0]! : null;
-        const projectName = projectId ? ((await tx.query('SELECT name FROM project WHERE id = $1', [projectId])).rows[0]?.name as string | undefined) : undefined;
-        const settings = await loadSettings(tx);
-        const currency = moduleDefaultCurrency(settings, 'receipts');
-        const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
-        const today = (await tx.query(`SELECT (now() AT TIME ZONE 'Europe/Zurich')::date::text AS d`)).rows[0].d as string;
-        const input: ReceiptInput = {
-          area: 'sales',
-          type: 'invoice',
-          origin: 'created',
-          originalFileId: null,
-          vatIncluded: false,
-          manualAmount: null,
-          subject: projectName ? `Arbeitszeit ${projectName}` : 'Arbeitszeit',
-          number: '',
-          introText: '',
-          projectId,
-          contactId: entries[0]!.contactId ?? null,
-          billingAddressId: null,
-          postalAddress: '',
-          positions,
-          receiptDate: today,
-          dueDate: null,
-          validUntil: null,
-          servicePeriod: '',
-          serviceFrom: entries.map((x) => x.date).sort()[0] ?? null,
-          serviceTo: entries.map((x) => x.date).sort().at(-1) ?? null,
-          currency,
-          bankAccountId: bank,
-          qrStandard: 'auto',
-          paidOn: null,
-          paymentStatus: 'not_recorded',
-          paymentMethod: '',
-          paymentReason: '',
-          paymentTerms: '',
-          status: 'draft',
-          partialPayments: [],
-          fileIds: [],
-          notes: [],
-          responsibleUserId: actor.user.id,
-        };
-        saved = await saveRecordTx(tx, receipts, { data: input }, actor);
-      }
-      await tx.query('UPDATE time_entry SET receipt_id = $1, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = ANY($3::uuid[])', [saved.id, actor.user.id, ids]);
-      for (const x of entries) await audit(tx, actor, 'timeEntry', x.id, 'update', `In Beleg ${saved.number} übernommen`);
-      return saved;
+      // Das Speichern des Belegs verbucht die Zeit (service-claims.ts)
+      if (target) return saveRecordTx(tx, receipts, { id: target.id, expectedVersion: target.version, data: { ...target, positions: [...target.positions, ...positions] } }, actor);
+      const projects = new Set(entries.map((x) => x.effectiveProjectId ?? null));
+      const projectId = projects.size === 1 ? [...projects][0]! : null;
+      const projectName = projectId ? ((await tx.query('SELECT name FROM project WHERE id = $1', [projectId])).rows[0]?.name as string | undefined) : undefined;
+      return draftInvoice(tx, actor, { subject: projectName ? `Arbeitszeit ${projectName}` : 'Arbeitszeit', projectId, contactId: entries[0]!.contactId ?? null, positions, dates: entries.map((x) => x.date) });
     });
   });
 }
