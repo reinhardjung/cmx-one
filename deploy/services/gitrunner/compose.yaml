@@ -18,8 +18,9 @@ services:
       DOCKER_HOST: tcp://gitrunner-dind:2375
     volumes:
       - gitrunner_data:/data
-      - ./services/gitrunner/config.yaml:/data/config.yaml:ro
-    command: ["/bin/sh", "-c", "test -s /data/.runner && exec forgejo-runner daemon --config /data/config.yaml || { echo 'Runner nicht registriert: services/git/setup.sh ausführen'; sleep 300; }"]
+      # Konfiguration ausserhalb von /data: /data gehört dem Runner (chown), ein Einhängepunkt darin ist schreibgeschützt
+      - ./services/gitrunner/config.yaml:/etc/cmx-runner/config.yaml:ro
+    command: ["/bin/sh", "-c", "test -s /data/.runner && exec forgejo-runner daemon --config /etc/cmx-runner/config.yaml || { echo 'Runner nicht registriert: sudo deploy/cmx.sh up oder services/gitrunner/setup.sh'; sleep 300; }"]
     networks: [runner]
 volumes:
   gitrunner_data:
