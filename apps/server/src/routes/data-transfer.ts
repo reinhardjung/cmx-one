@@ -7,6 +7,7 @@ import { withTx, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Router } from '../http/http';
+import { upgradeEntries } from '../data-upgrade';
 import { objectPath } from './files';
 
 /**
@@ -209,6 +210,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       filesWritten++;
     }
     const result = await withTx(db, async (tx) => {
+      entries = await upgradeEntries(tx, entries, mode);
       if (mode === 'replace') await clearAll(tx);
       const tables = await dataTables(tx);
       let pending = tables.filter((t) => get(`data/${t}.json`));
