@@ -1,0 +1,12 @@
+# Digitale Visitenkarten (Regel 116, Reiny 22.12.2026): karte.<Domain>/<Adresse> zeigt die Karte eines Benutzers, ohne
+# Anmeldung und auch bei aktiver NetBird-Sperre. Caddy leitet von dieser Adresse nur die Karte, ihr Foto, das Logo und
+# die Kontaktdatei lesend an die App weiter (/api/v1/card/…); CMX One selbst ist hier nicht erreichbar.
+services:
+  web:
+    environment:
+      CMX_KARTE_HOST: ${CMX_KARTE_HOST:-karte.invalid}
+    volumes:
+      - ./services/karte/site.caddy:/etc/caddy/sites/10-karte.caddy:ro
+  app:
+    environment:
+      CMX_CARD_ORIGIN: https://${CMX_KARTE_HOST:-karte.invalid}

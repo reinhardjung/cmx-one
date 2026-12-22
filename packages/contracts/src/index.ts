@@ -18,6 +18,7 @@ export * from './alerts';
 export * from './alert-rules';
 export * from './monitor';
 export * from './display-feeds';
+export * from './business-card';
 export * from './display-tiles';
 export * from './display-tile-data';
 export * from './display-ready';

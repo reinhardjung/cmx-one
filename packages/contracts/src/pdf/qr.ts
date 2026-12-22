@@ -1,14 +1,24 @@
 /**
  * QR-Code-Erzeuger (ISO/IEC 18004) ohne Fremdbibliothek – Byte-Modus (UTF-8), Fehlerkorrektur M
- * (vorgeschrieben für Swiss QR-Rechnung und EPC-QR). Aufbau nach dem bekannten Referenzverfahren:
+ * (vorgeschrieben für Swiss QR-Rechnung und EPC-QR) oder H (30 %, für Codes mit Bild in der Mitte). Aufbau nach dem bekannten Referenzverfahren:
  * Datenbits → Reed-Solomon je Block → Verschachtelung → Funktionsmuster → Maske mit geringster Strafe.
  * Ergebnis: quadratische Matrix (true = dunkel), ohne Ruhezone.
  */
 
-// Fehlerkorrektur M: EC-Codewörter je Block und Anzahl Blöcke für Version 1–40 (Index 0 unbenutzt)
-const ECC_PER_BLOCK_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
-const NUM_BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
-const FORMAT_BITS_M = 0; // L=1, M=0, Q=3, H=2
+export type QrLevel = 'M' | 'H';
+// EC-Codewörter je Block und Anzahl Blöcke für Version 1–40 (Index 0 unbenutzt); format: L=1, M=0, Q=3, H=2
+const LEVELS: Record<QrLevel, { ecc: number[]; blocks: number[]; format: number }> = {
+  M: {
+    ecc: [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+    blocks: [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
+    format: 0,
+  },
+  H: {
+    ecc: [-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+    blocks: [-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81],
+    format: 2,
+  },
+};
 
 function rawDataModules(ver: number): number {
   let r = (16 * ver + 128) * ver + 64;
@@ -19,7 +29,7 @@ function rawDataModules(ver: number): number {
   }
   return r;
 }
-const dataCodewords = (ver: number) => Math.floor(rawDataModules(ver) / 8) - ECC_PER_BLOCK_M[ver]! * NUM_BLOCKS_M[ver]!;
+const dataCodewords = (ver: number, level: QrLevel) => Math.floor(rawDataModules(ver) / 8) - LEVELS[level].ecc[ver]! * LEVELS[level].blocks[ver]!;
 
 /* ---------------------------------------------------------------- Reed-Solomon über GF(256), Polynom 0x11D */
 function gfMul(x: number, y: number): number {
@@ -57,16 +67,16 @@ function utf8(text: string): number[] {
   return Array.from(new TextEncoder().encode(text));
 }
 
-/** Kleinste Version (Fehlerkorrektur M, Byte-Modus) für die Daten. */
-function chooseVersion(len: number): number {
+/** Kleinste Version (Byte-Modus) für die Daten. */
+function chooseVersion(len: number, level: QrLevel): number {
   for (let v = 1; v <= 40; v++) {
     const bits = 4 + (v <= 9 ? 8 : 16) + len * 8;
-    if (bits <= dataCodewords(v) * 8) return v;
+    if (bits <= dataCodewords(v, level) * 8) return v;
   }
   throw new Error('Daten zu lang für einen QR-Code.');
 }
 
-function encodeData(bytes: number[], ver: number): number[] {
+function encodeData(bytes: number[], ver: number, level: QrLevel): number[] {
   const bits: number[] = [];
   const push = (val: number, n: number) => {
     for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1);
@@ -74,7 +84,7 @@ function encodeData(bytes: number[], ver: number): number[] {
   push(0b0100, 4);
   push(bytes.length, ver <= 9 ? 8 : 16);
   bytes.forEach((b) => push(b, 8));
-  const cap = dataCodewords(ver) * 8;
+  const cap = dataCodewords(ver, level) * 8;
   push(0, Math.min(4, cap - bits.length));
   push(0, (8 - (bits.length % 8)) % 8);
   for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) push(pad, 8);
@@ -83,9 +93,9 @@ function encodeData(bytes: number[], ver: number): number[] {
   return out;
 }
 
-function addEccAndInterleave(data: number[], ver: number): number[] {
-  const numBlocks = NUM_BLOCKS_M[ver]!;
-  const eccLen = ECC_PER_BLOCK_M[ver]!;
+function addEccAndInterleave(data: number[], ver: number, level: QrLevel): number[] {
+  const numBlocks = LEVELS[level].blocks[ver]!;
+  const eccLen = LEVELS[level].ecc[ver]!;
   const raw = Math.floor(rawDataModules(ver) / 8);
   const numShort = numBlocks - (raw % numBlocks);
   const shortLen = Math.floor(raw / numBlocks);
@@ -117,9 +127,9 @@ function alignmentPositions(ver: number, size: number): number[] {
 }
 
 /** Matrix [y][x], true = dunkel. */
-export function qrMatrix(text: string): boolean[][] {
+export function qrMatrix(text: string, level: QrLevel = 'M'): boolean[][] {
   const bytes = utf8(text);
-  const ver = chooseVersion(bytes.length);
+  const ver = chooseVersion(bytes.length, level);
   const size = ver * 4 + 17;
   const m: boolean[][] = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
   const fn: boolean[][] = Array.from({ length: size }, () => new Array<boolean>(size).fill(false));
@@ -156,7 +166,7 @@ export function qrMatrix(text: string): boolean[][] {
   );
   // Format- und Versionsbereiche reservieren (endgültig nach Maskenwahl)
   const drawFormat = (mask: number) => {
-    const data = (FORMAT_BITS_M << 3) | mask;
+    const data = (LEVELS[level].format << 3) | mask;
     let rem = data;
     for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
     const bits = ((data << 10) | rem) ^ 0x5412;
@@ -185,7 +195,7 @@ export function qrMatrix(text: string): boolean[][] {
   }
 
   // Datenmodule im Zickzack
-  const codewords = addEccAndInterleave(encodeData(bytes, ver), ver);
+  const codewords = addEccAndInterleave(encodeData(bytes, ver, level), ver, level);
   let i = 0;
   for (let right = size - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5;
