@@ -134,6 +134,21 @@ meet_dirs() {
   [[ " ${CMX_SERVICES:-} " == *" meet "* ]] || return 0
   mkdir -p meet-rec
   if [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]]; then chown 1000:1000 meet-rec; chmod 700 meet-rec; fi
+  meet_ports
+}
+# MiroTalk-Medienports 40000-40100 (services/meet/compose.yaml) aus dem Bereich nehmen, aus dem Linux zufällige Ports für
+# ausgehende Verbindungen vergibt (32768-60999). Sonst kann ein solcher Port gerade belegt sein und MiroTalk startet
+# nicht (Update 1.0.44 auf blumio, 22.12.2026: Port 40050 belegt → automatisch zurück). Bleibt über Neustarts.
+MEET_PORTS="40000-40100"
+meet_ports() {
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 && -d /etc/sysctl.d ]] || return 0
+  local conf=/etc/sysctl.d/90-cmx-meet.conf cur
+  cur="$(cat /proc/sys/net/ipv4/ip_local_reserved_ports 2>/dev/null || true)"
+  [[ ",$cur," == *",$MEET_PORTS,"* ]] && [[ -f "$conf" ]] && return 0
+  # schon reservierte Ports anderer Programme behalten
+  if [[ -n "$cur" && ",$cur," != *",$MEET_PORTS,"* ]]; then cur="$cur,$MEET_PORTS"; elif [[ -z "$cur" ]]; then cur="$MEET_PORTS"; fi
+  printf 'net.ipv4.ip_local_reserved_ports = %s\n' "$cur" > "$conf"
+  sysctl -q -p "$conf" >/dev/null 2>&1 || echo "WARNUNG: Ports $MEET_PORTS für MiroTalk nicht reserviert." >&2
 }
 # ScreenTinker entfernen (Entscheid Reiny 20.12.2026: Bildschirme laufen direkt in CMX unter /display). Ohne Sicherung:
 # Container, Datenvolume, Pocket-ID-Client cmx-display, Geheimnisse und .env-Einträge. Läuft bei up/update und tut
