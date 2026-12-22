@@ -31,6 +31,7 @@ import { RawResponse, type Router } from '../http/http';
 import { notifyAdmins } from '../mail/ticket-inbound';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import { sendSms, smsConfigured } from './sms';
+import { holdAlarm } from '../hostsec/reboot';
 import { storePatchHosts } from '../monitoring/overview';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest();
@@ -258,7 +259,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
       const items = Array.isArray(body) ? body : [body];
       if (Array.isArray(body) && (source !== 'crowdsec' || body.length > 100)) throw new ApiError('validation', 'Ein Alarmstapel ist nur für CrowdSec (höchstens 100) zulässig.');
       const results = [];
-      for (const item of items) results.push(await intake(source as AlarmSource, item, req.keys));
+      for (const item of items) results.push((await holdAlarm(db, source as AlarmSource, item)) ? { schema: 1, accepted: true, held: true } : await intake(source as AlarmSource, item, req.keys));
       return Array.isArray(body) ? { schema: 1, accepted: true, items: results } : results[0];
     },
     { public: true, noCsrf: true },

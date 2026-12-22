@@ -1,4 +1,4 @@
-import type { ShopSettings, ShopSettingsInput } from './shop';
+import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { NetscanDocResult } from './netscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -11,6 +11,7 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
 import type { SlaLevelTimes, SlaTime } from './sla';
+import type { SlaCalendar } from './sla-calendar';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
@@ -165,6 +166,8 @@ export interface CmxApi {
     /** Kundenbericht am Kontakt: aktiv (Lauf am 25.) und Abschnitte; Ändern nur Administration */
     reportSettings(contactId: Id): Promise<ContactReportSettings>;
     setReportSettings(contactId: Id, input: { enabled: boolean; sections: ContactReportSection[] }): Promise<ContactReportSettings>;
+    /** Test: Bericht (letzter 25. bis heute) sofort an die Standard-E-Mail senden; zählt nicht als Monatsbericht (22.12.2026) */
+    sendReport(contactId: Id): Promise<{ fileId: Id; name: string; sentTo: string }>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {
@@ -285,6 +288,11 @@ export interface CmxApi {
     list(): Promise<SlaLevelTimes[]>;
     save(levelId: Id, times: SlaTime[]): Promise<SlaLevelTimes>;
   };
+  /** Bürozeiten der SLA-Uhr (22.12.2026) */
+  slaCalendar: {
+    get(): Promise<SlaCalendar>;
+    save(c: SlaCalendar): Promise<SlaCalendar>;
+  };
   bankAccounts: ResourceService<BankAccount, BankAccountInput>;
   transactions: ResourceService<PaymentTransaction, PaymentTransactionInput> & {
     imports(): Promise<CamtImport[]>;
@@ -331,6 +339,14 @@ export interface CmxApi {
     settings(): Promise<ShopSettings>;
     saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
   };
+  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Jetzt online bezahlen“ je Rechnung */
+  payrexx: {
+    settings(): Promise<PayrexxSettings>;
+    /** '' entfernt den Schlüssel */
+    saveSecret(input: { secret: string; version: number }): Promise<PayrexxSettings>;
+    check(): Promise<{ ok: true; instance: string }>;
+    link(receiptId: string): Promise<PayrexxLinkInfo>;
+  };
   /** 8.5 Alarmierung: Systemalarme als Tickets, Alarmempfänger (nur Administration) */
   alarms: {
     settings(): Promise<AlarmSettings>;
@@ -359,7 +375,7 @@ export interface CmxApi {
     savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
     previewPolicy(instanceId: Id): Promise<HostIntent>;
     applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
-    /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026) */
+    /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026); Hosting-Server: Neustart (22.12.2026) */
     actions(serverId: Id): Promise<HostActions>;
     runAction(serverId: Id, action: HostActionKind): Promise<HostActionRun>;
   };

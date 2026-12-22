@@ -13,6 +13,7 @@ import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { OWN_SERVER_NOTE } from '../platform/install-owner';
 import { enqueueServerJob } from './jobs';
+import { hostingRebootReady } from './reboot';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LOG_BYTES = 60_000;
@@ -59,7 +60,7 @@ export function parseRunState(text: string): { state: string; exit: number | nul
   return { state: kv.get('state') ?? '', exit: Number.isInteger(exit) ? exit : null };
 }
 
-const RUN_SELECT = "SELECT a.*, coalesce(u.display_name, CASE WHEN a.actor_id IS NULL THEN 'System' ELSE '' END) AS actor_name FROM host_action a LEFT JOIN app_user u ON u.id = a.actor_id";
+export const RUN_SELECT = "SELECT a.*, coalesce(u.display_name, CASE WHEN a.actor_id IS NULL THEN 'System' ELSE '' END) AS actor_name FROM host_action a LEFT JOIN app_user u ON u.id = a.actor_id";
 const runDto = (r: Record<string, unknown>): HostActionRun => ({
   id: r.id as string,
   action: r.action as HostActionKind,
@@ -71,10 +72,11 @@ const runDto = (r: Record<string, unknown>): HostActionRun => ({
   output: r.output as string,
 });
 
-export async function hostActions(db: Db, config: Pick<ServerConfig, 'hostsecDir'>, serverId: string): Promise<HostActions> {
+export async function hostActions(db: Db, config: Pick<ServerConfig, 'hostsecDir' | 'termix'>, serverId: string): Promise<HostActions> {
   const own = (await ownServerId(db)) === serverId;
   const runs = (await db.query(`${RUN_SELECT} WHERE a.server_id = $1 ORDER BY a.created_at DESC LIMIT 10`, [serverId])).rows.map(runDto);
-  if (!own) return { available: false, reason: null, runs };
+  // vorbereiteter Hosting-Server: nur der Neustart, über den CMX-Zugang (22.12.2026)
+  if (!own) return (await hostingRebootReady(db, config, serverId)) ? { available: true, reason: null, kinds: ['reboot'], runs } : { available: false, reason: null, runs };
   if (!(await hostsecReady(config))) return { available: false, reason: 'Der Reparatur-Dienst ist auf diesem Server noch nicht eingerichtet. Er kommt mit dem nächsten Update von CMX One.', runs };
   return { available: true, reason: null, runs };
 }
@@ -84,7 +86,7 @@ export async function requestHostAction(db: Db, config: Pick<ServerConfig, 'host
   const dir = config.hostsecDir!;
   const id = randomUUID();
   await withTx(db, async (tx) => {
-    const open = (await tx.query("SELECT id FROM host_action WHERE state IN ('queued','running') FOR UPDATE")).rows[0];
+    const open = (await tx.query("SELECT id FROM host_action WHERE state IN ('queued','running') AND job_id IS NULL FOR UPDATE")).rows[0];
     if (open) throw Object.assign(new Error('busy'), { code: 'busy' });
     await tx.query('INSERT INTO host_action (id, server_id, action, actor_id) VALUES ($1, $2, $3, $4)', [id, serverId, action, actorId]);
     const inbox = join(dir, 'inbox');
@@ -107,11 +109,14 @@ export async function addServerNote(q: Queryable, serverId: string, text: string
 }
 
 const RESULT_TEXT: Record<string, string> = { succeeded: 'erledigt', failed: 'fehlgeschlagen', unknown_result: 'Ergebnis unklar' };
+/** Notiztext eines fertigen Auftrags */
+export const actionNote = (action: HostActionKind, state: string, actorName: string, output: string) =>
+  `${HOST_ACTIONS[action].label}: ${RESULT_TEXT[state]}${actorName ? ` (ausgelöst von ${actorName})` : ''}${output.trim() ? `\n\n${output.trim()}` : ''}`;
 
 /** Zustand der offenen Aufträge aus dem Ordner des Dienstes übernehmen; fertige als Notiz ablegen */
 export async function hostActionTick(db: Db, config: Pick<ServerConfig, 'hostsecDir'>): Promise<number> {
   if (!config.hostsecDir) return 0;
-  const open = (await db.query(`${RUN_SELECT} WHERE a.state IN ('queued','running') ORDER BY a.created_at`)).rows;
+  const open = (await db.query(`${RUN_SELECT} WHERE a.state IN ('queued','running') AND a.job_id IS NULL ORDER BY a.created_at`)).rows;
   let done = 0;
   for (const row of open) {
     if (!ID_RE.test(row.id)) continue;
@@ -137,9 +142,7 @@ export async function hostActionTick(db: Db, config: Pick<ServerConfig, 'hostsec
       );
       if (!upd.rowCount || next === 'running') return;
       done++;
-      const label = HOST_ACTIONS[row.action as HostActionKind].label;
-      const who = row.actor_name ? ` (ausgelöst von ${row.actor_name})` : '';
-      await addServerNote(tx, row.server_id, `${label}: ${RESULT_TEXT[next]}${who}${output.trim() ? `\n\n${output.trim()}` : ''}`);
+      await addServerNote(tx, row.server_id, actionNote(row.action as HostActionKind, next, row.actor_name as string, output));
       // nach einer Reparatur den Sicherheitsstatus neu lesen (nicht nach Neustart: der Server ist gerade weg)
       if (row.action !== 'reboot' && row.action !== 'doctor') {
         const s = (await tx.query('SELECT access_verified_at FROM server WHERE id = $1', [row.server_id])).rows[0];

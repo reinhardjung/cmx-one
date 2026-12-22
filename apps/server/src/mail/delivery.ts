@@ -1,6 +1,7 @@
 import {
   ApiError,
   DELIVERY_STATE_TEXT,
+  EVERY5MIN_MAX_RUNS,
   localToUtc,
   mailSettingsIssues,
   MAX_DELIVERY_ATTEMPTS,
@@ -25,6 +26,8 @@ import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { readJson, type Router } from '../http/http';
+import type { AgreementSendOpts } from '../agreement-send';
+import { createRecurringInvoice } from './recurring-invoice';
 import { sendMail, SmtpError, type MailMessage, type SmtpConfig } from './smtp';
 
 /**
@@ -105,6 +108,8 @@ async function ruleOf(q: Queryable, userId: string, receiptId: string): Promise<
     receiptVersion: x.receipt_version,
     version: x.version,
     frequency: x.frequency,
+    mode: x.mode,
+    runs: x.runs,
     startDate: x.start_date,
     endDate: x.end_date,
     sendTime: String(x.send_time).slice(0, 5),
@@ -265,6 +270,7 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
     const receiptId = req.params.id!;
     const issues = ruleIssues(input);
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+    if (input.frequency === 'every5min' && actor.user.role !== 'admin') throw new ApiError('validation', '„Alle 5 Minuten“ ist ein Test nur für die Administration.', [{ field: 'frequency', message: 'Nur für die Administration.' }]);
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT id, version FROM receipt_delivery_rule WHERE user_id = $1 AND receipt_id = $2 FOR UPDATE', [actor.user.id, receiptId])).rows[0];
       if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Versandplan wurde inzwischen geändert. Bitte neu laden.');
@@ -276,30 +282,35 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
         return (await ruleOf(tx, actor.user.id, receiptId))!;
       }
       await checkReceipt(tx, receiptId, input.receiptVersion);
+      const mode = input.mode ?? 'resend';
+      if (mode === 'invoice') {
+        const t = (await tx.query('SELECT area, type FROM receipt WHERE id = $1', [receiptId])).rows[0];
+        if (t?.area !== 'sales' || t?.type !== 'invoice') throw new ApiError('validation', 'Neue Rechnungen je Termin gehen nur aus einer Rechnung (Verkauf).', [{ field: 'mode', message: 'Nur bei Rechnungen.' }]);
+      }
       const settings = await requireSettings(tx, actor.user.id);
       const pdf = decodePdf(input.pdf.content);
       const atts = decodeAttachments(input.attachments);
       const next = nextOccurrence(input, new Date());
       if (!next) throw new ApiError('validation', 'Im gewählten Zeitraum liegt kein künftiger Versandtermin.', [{ field: 'endDate', message: 'Kein künftiger Termin.' }]);
       const id = cur?.id ?? randomUUID();
-      const vals = [id, actor.user.id, receiptId, input.receiptVersion, input.frequency, input.startDate, input.endDate, input.sendTime, input.timezone, input.to, input.subject, input.body, settings.version, input.pdf.name, pdf, sha(pdf), next];
+      const vals = [id, actor.user.id, receiptId, input.receiptVersion, input.frequency, input.startDate, input.endDate, input.sendTime, input.timezone, input.to, input.subject, input.body, settings.version, input.pdf.name, pdf, sha(pdf), next, mode];
       if (cur) {
         await tx.query(
           `UPDATE receipt_delivery_rule SET receipt_version = $4, frequency = $5, start_date = $6, end_date = $7, send_time = $8, timezone = $9, recipient = $10, subject = $11, body = $12,
-             settings_version = $13, pdf_name = $14, pdf_bytes = $15, pdf_sha256 = $16, next_at = $17, state = 'active', last_error = '', confirmed_at = now(), version = version + 1, updated_at = now()
+             settings_version = $13, pdf_name = $14, pdf_bytes = $15, pdf_sha256 = $16, next_at = $17, mode = $18, runs = 0, state = 'active', last_error = '', confirmed_at = now(), version = version + 1, updated_at = now()
            WHERE id = $1 AND user_id = $2 AND receipt_id = $3`,
           vals,
         );
         await tx.query('DELETE FROM receipt_delivery_attachment WHERE rule_id = $1', [id]);
       } else {
         await tx.query(
-          `INSERT INTO receipt_delivery_rule (id, user_id, receipt_id, receipt_version, frequency, start_date, end_date, send_time, timezone, recipient, subject, body, settings_version, pdf_name, pdf_bytes, pdf_sha256, next_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+          `INSERT INTO receipt_delivery_rule (id, user_id, receipt_id, receipt_version, frequency, start_date, end_date, send_time, timezone, recipient, subject, body, settings_version, pdf_name, pdf_bytes, pdf_sha256, next_at, mode)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
           vals,
         );
       }
       await insertAttachments(tx, 'rule_id', id, atts);
-      await audit(tx, actor, 'receipt', receiptId, cur ? 'update' : 'create', `Wiederkehrender Versand (${input.frequency}) an ${input.to} bestätigt`);
+      await audit(tx, actor, 'receipt', receiptId, cur ? 'update' : 'create', `Wiederkehrender Versand (${input.frequency}${mode === 'invoice' ? ', jedes Mal neue Rechnung' : ''}) an ${input.to} bestätigt`);
       return (await ruleOf(tx, actor.user.id, receiptId))!;
     });
   });
@@ -315,7 +326,7 @@ async function notify(q: Queryable, userId: string, receiptId: string, title: st
 }
 
 /** Fällige Versandpläne → je höchstens ein Auftrag; verpasste Termine werden übersprungen. */
-async function scheduleRules(db: Db, now: Date): Promise<number> {
+async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDir?: string; config?: AgreementSendOpts['config'] }): Promise<number> {
   let created = 0;
   for (;;) {
     const done = await withTx(db, async (tx) => {
@@ -332,14 +343,32 @@ async function scheduleRules(db: Db, now: Date): Promise<number> {
       }
       const due = new Date(x.next_at);
       const id = randomUUID();
+      const next = nextOccurrence({ frequency: x.frequency, startDate: x.start_date, endDate: x.end_date, sendTime: String(x.send_time).slice(0, 5), timezone: x.timezone }, new Date(Math.max(now.getTime(), due.getTime())));
+      // Neue Rechnung je Termin (Vorlage = dieser Beleg); sonst das bestätigte PDF
+      let target = { receiptId: x.receipt_id as string, version: x.receipt_version as number, subject: x.subject as string, pdfName: x.pdf_name as string, pdf: x.pdf_bytes as Buffer, sha: x.pdf_sha256 as string };
+      if (x.mode === 'invoice') {
+        const inv = opts.storageDir === undefined ? 'Rechnungserstellung im Versand nicht verfügbar' : await createRecurringInvoice(tx, x, due, next, { storageDir: opts.storageDir, keys: opts.keys, config: opts.config });
+        if (typeof inv === 'string') {
+          await tx.query("UPDATE receipt_delivery_rule SET state = 'blocked', last_error = $2, updated_at = now() WHERE id = $1", [x.id, inv]);
+          await notify(tx, x.user_id, x.receipt_id, 'Wiederkehrende Rechnung angehalten', `${x.subject}: ${inv}. Bitte prüfen und den Versandplan erneut bestätigen.`);
+          return false;
+        }
+        const r = inv.receipt;
+        const bytes = Buffer.from(inv.pdf.bytes);
+        target = { receiptId: r.id, version: r.version, subject: `${r.number} ${r.subject}`.trim(), pdfName: inv.pdf.fileName, pdf: bytes, sha: sha(bytes) };
+      }
       await tx.query(
         `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, rule_id, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())`,
-        [id, x.user_id, x.receipt_id, x.receipt_version, `rule:${x.id}:${due.toISOString()}`, x.pdf_sha256, x.id, x.settings_version, x.recipient, x.subject, x.body, x.pdf_name, x.pdf_bytes, x.pdf_sha256, `<${randomUUID()}@${set.from_address.split('@')[1]}>`, due],
+        [id, x.user_id, target.receiptId, target.version, `rule:${x.id}:${due.toISOString()}`, target.sha, x.id, x.settings_version, x.recipient, target.subject, x.body, target.pdfName, target.pdf, target.sha, `<${randomUUID()}@${set.from_address.split('@')[1]}>`, due],
       );
       await tx.query('INSERT INTO receipt_delivery_attachment (delivery_id, position, name, mime, bytes, sha256) SELECT $1, position, name, mime, bytes, sha256 FROM receipt_delivery_attachment WHERE rule_id = $2', [id, x.id]);
-      const next = nextOccurrence({ frequency: x.frequency, startDate: x.start_date, endDate: x.end_date, sendTime: String(x.send_time).slice(0, 5), timezone: x.timezone }, new Date(Math.max(now.getTime(), due.getTime())));
-      await tx.query(`UPDATE receipt_delivery_rule SET last_at = $2, next_at = $3, state = ${next ? "'active'" : "'finished'"}, updated_at = now() WHERE id = $1`, [x.id, due, next]);
+      // Testlauf „alle 5 Minuten“: endet nach EVERY5MIN_MAX_RUNS Versänden
+      const runs = Number(x.runs) + 1;
+      const capped = x.frequency === 'every5min' && runs >= EVERY5MIN_MAX_RUNS;
+      const keep = next && !capped;
+      await tx.query(`UPDATE receipt_delivery_rule SET last_at = $2, next_at = $3, runs = $4, state = ${keep ? "'active'" : "'finished'"}, updated_at = now() WHERE id = $1`, [x.id, due, keep ? next : null, runs]);
+      if (capped) await notify(tx, x.user_id, x.receipt_id, 'Testlauf beendet', `${x.subject}: „Alle 5 Minuten“ endet nach ${EVERY5MIN_MAX_RUNS} Versänden.`);
       created++;
       return false;
     });
@@ -356,11 +385,11 @@ export interface TickResult {
 }
 
 /** Ein begrenzter Worker-Lauf (Scheduler + Versand). Sicher bei mehreren Prozessen (Lease + SKIP LOCKED). */
-export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date; transport?: Transport; limit?: number } = {}): Promise<TickResult> {
+export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date; transport?: Transport; limit?: number; storageDir?: string; config?: AgreementSendOpts['config'] } = {}): Promise<TickResult> {
   const now = opts.now ?? new Date();
   const transport = opts.transport ?? sendMail;
   const res: TickResult = { scheduled: 0, accepted: 0, failed: 0, retried: 0, unknown: 0 };
-  res.scheduled = await scheduleRules(db, now);
+  res.scheduled = await scheduleRules(db, now, { keys, storageDir: opts.storageDir, config: opts.config });
 
   // abgelaufene Leases: vor der Übergabe zurück in die Warteschlange, während der Übergabe → unklar (nie automatisch neu)
   await db.query("UPDATE receipt_delivery SET state = 'pending', lease_token = NULL, lease_until = NULL, updated_at = now() WHERE state = 'leased' AND lease_until < $1", [now]);
@@ -447,13 +476,13 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
 }
 
 /** Hintergrund-Worker im Serverprozess (alle 15 s, Ende über die zurückgegebene Funktion). */
-export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => void, everyMs = Number(process.env.CMX_MAIL_TICK_MS) || 15_000): () => void {
+export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => void, opts: { storageDir?: string; config?: AgreementSendOpts['config'] } = {}, everyMs = Number(process.env.CMX_MAIL_TICK_MS) || 15_000): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      const r = await runDeliveryTick(db, keys);
+      const r = await runDeliveryTick(db, keys, opts);
       if (r.accepted || r.failed || r.unknown || r.scheduled) log(`[mail] geplant ${r.scheduled}, übergeben ${r.accepted}, fehlgeschlagen ${r.failed}, unklar ${r.unknown}, erneut ${r.retried}`);
     } catch (e) {
       log(`[mail] Worker-Fehler: ${(e as Error).message}`);

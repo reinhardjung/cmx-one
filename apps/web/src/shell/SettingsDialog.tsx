@@ -7,6 +7,7 @@ import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
+import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
 import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
@@ -14,6 +15,7 @@ import { SignalSettingsPanel } from './Signals';
 import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { ShopSettingsPanel } from '../modules/articles/ShopSettings';
+import { PayrexxSettingsPanel } from '../modules/receipts/Payrexx';
 import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextArea, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
@@ -200,6 +202,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <div className="space-y-5">
             <ModuleCurrencyEditor module="receipts" manage={manage} />
             <ReceiptPrintEditor manage={manage} />
+            <PayrexxSettingsPanel manage={manage} />
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
           </div>
@@ -217,7 +220,10 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'shop' ? (
           manage ? <ShopSettingsPanel /> : <ForbiddenState what="die Einstellungen des Online-Shops" />
         ) : active === 'tickets' ? (
-          manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />
+          <div className="space-y-6">
+            <SlaCalendarPanel manage={manage} />
+            {manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />}
+          </div>
         ) : active === 'articles' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="articles" manage={manage} />

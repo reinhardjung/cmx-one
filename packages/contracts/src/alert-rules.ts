@@ -262,11 +262,13 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'E-Mail und SMS gehen je Vorfall und Zustand höchstens einmal an die Alarmempfänger aus Einstellungen → SMS und Alarmierung.',
   'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
+  'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptime Kuma, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
   'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },
   { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },
   { date: '2026-12-20', text: 'Wazuh 5: CMX holt die Meldungen jede Minute selbst ab (keine Integration mehr). Stufen heissen jetzt kritisch/hoch/mittel/niedrig/Info statt Zahlen; W1 = kritisch, W3 = hoch. Neue Benutzer aus dem Inventar, getrennte Agenten über die Wazuh-API.' },
   { date: '2026-12-17', text: 'Eigene Prüfung von CMX (S1, S2): stündlicher Sicherheitsstatus der Server, Ticket wenn ein Schutz fehlt oder nicht läuft; Firewall aus und Caddy aus sind dringend (auch SMS).' },

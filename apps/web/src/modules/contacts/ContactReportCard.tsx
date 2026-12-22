@@ -1,5 +1,5 @@
 import { CONTACT_REPORT_SECTION_TEXT, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
-import { Checkbox, FileText, notify, SectionCard } from '@cmx/core';
+import { Button, Checkbox, FileText, notify, SectionCard } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -13,6 +13,7 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
   const admin = session.user.role === 'admin';
   const { value, setValue, status } = useLoad<ContactReportSettings | null>(() => (admin ? api.contacts.reportSettings(contactId) : Promise.resolve(null)), [api, contactId, admin]);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   if (!admin || status !== 'ready' || !value) return null;
   const save = async (enabled: boolean, sections: ContactReportSection[]) => {
     setBusy(true);
@@ -22,6 +23,17 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
       notify.error('Kundenbericht nicht geändert', errorMessage(e));
     } finally {
       setBusy(false);
+    }
+  };
+  const sendNow = async () => {
+    setSending(true);
+    try {
+      const r = await api.contacts.sendReport(contactId);
+      notify.success('Kundenbericht gesendet', `An ${r.sentTo}; liegt auch in Dateien → Kundenberichte. Der Bericht am 25. kommt trotzdem.`);
+    } catch (e) {
+      notify.error('Kundenbericht nicht gesendet', errorMessage(e));
+    } finally {
+      setSending(false);
     }
   };
   const toggle = (x: ContactReportSection, v: boolean) => void save(value.enabled, CONTACT_REPORT_SECTIONS.filter((s) => (s === x ? v : value.sections.includes(s))));
@@ -42,6 +54,12 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
               {value.email ? `Geht an ${value.email}, liegt auch in Dateien → Kundenberichte.` : 'Ohne E-Mail-Adresse nur in Dateien → Kundenberichte.'}
             </p>
           </>
+        ) : null}
+        {/* Test (22.12.2026): jederzeit sofort an die eingetragene Adresse, vom letzten 25. bis heute */}
+        {value.email ? (
+          <Button size="sm" className="mt-3" onPress={() => void sendNow()} isPending={sending} isDisabled={ro || busy || sending} data-testid="contact-report-send">
+            Jetzt senden
+          </Button>
         ) : null}
       </div>
     </SectionCard>

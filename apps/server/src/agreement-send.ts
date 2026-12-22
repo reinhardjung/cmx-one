@@ -5,6 +5,8 @@
  * der zuständigen Person) und setzt die Rechnung auf „versendet“. Geht das nicht, bleibt sie ein Entwurf und der
  * Grund kommt in die Mitteilung.
  */
+import { payrexxLinkFor } from './routes/payrexx';
+import type { ServerConfig } from './config';
 import {
   buildReceiptPdf,
   contactChannels,
@@ -31,6 +33,8 @@ import { loadSettings } from './routes/system';
 export interface AgreementSendOpts {
   storageDir: string;
   keys: KeyRing | null;
+  /** für den Payrexx-Link „Jetzt online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
+  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi'>;
 }
 
 const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
@@ -51,7 +55,7 @@ async function pdfContacts(tx: Tx, r: Receipt, actor: Actor): Promise<Contact[]>
   return [...list, ...(orgIds.length ? await loadRecords<Contact>(tx, contacts as never, orgIds, actor) : [])];
 }
 
-async function receiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts): Promise<{ bytes: Uint8Array; fileName: string } | { error: string }> {
+export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts): Promise<{ bytes: Uint8Array; fileName: string } | { error: string }> {
   const settings = await loadSettings(tx);
   const all = await pdfContacts(tx, r, actor);
   const issuer = letterheadContact(r, all);
@@ -65,7 +69,8 @@ async function receiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendO
   const artIds = [...new Set(r.positions.map((p) => p.articleId).filter((x): x is string => !!x))];
   const arts = artIds.length ? await loadRecords<Article>(tx, articles as never, artIds, actor) : [];
   const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo });
+  const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
   const bytes = renderReceiptPdf(out.data);
   try {
@@ -97,7 +102,7 @@ export async function agreementSendTarget(tx: Tx, contactId: string, actor: Acto
  */
 export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts, target: SendTarget, requestId: string, origin = 'Rechnungslauf Vertrag'): Promise<string | null> {
   const problem = !r.bankAccountId ? 'Keine Bankverbindung für den Zahlteil' : null;
-  const pdf = problem ? { error: problem } : await receiptPdf(tx, r, actor, opts);
+  const pdf = problem ? { error: problem } : await serverReceiptPdf(tx, r, actor, opts);
   if ('error' in pdf) {
     await tx.query("UPDATE receipt SET status = 'draft', version = version + 1, updated_at = now() WHERE id = $1", [r.id]);
     return pdf.error;

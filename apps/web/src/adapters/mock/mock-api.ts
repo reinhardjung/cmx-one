@@ -290,6 +290,8 @@ import {
   knowledgeIssues,
   SLA_DEFAULT_TIMES,
   slaTimesIssues,
+  slaCalendarIssues,
+  SLA_DEFAULT_CALENDAR,
   agreementIssues,
   agreementState,
   agreementPeriodAmount,
@@ -745,7 +747,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return r;
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
-  const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/shop/payrexx`, version: 1 } });
+  const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -1171,7 +1173,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
-    decorate: (r, st) => withAssigned(st, r),
+    decorate: (r, st) => ({ ...withAssigned(st, r), recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
     coll: 'receipts',
     module: 'receipts',
@@ -2048,6 +2050,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
         return { ...s, sections: [...s.sections], email };
       },
+      async sendReport() {
+        await gate('contacts.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
+      },
       async setReportSettings(id, input) {
         await gate('contacts.write', 'write');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
@@ -2183,6 +2190,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.state.slaTimes = [...all, next];
         db.persist();
         return structuredClone(next);
+      },
+    },
+    slaCalendar: {
+      get: async () => (await gate('tickets.read', 'read'), structuredClone(db.state.slaCalendar ?? SLA_DEFAULT_CALENDAR)),
+      async save(c) {
+        await gate('settings.manage', 'write');
+        const issues = slaCalendarIssues(c);
+        if (issues.length) throw new ApiError('validation', issues[0]!);
+        db.state.slaCalendar = { days: [...new Set(c.days)].sort(), start: c.start, end: c.end, holidays: [...new Set(c.holidays)] };
+        db.persist();
+        return structuredClone(db.state.slaCalendar);
       },
     },
     bankAccounts,
@@ -2455,6 +2473,31 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     /* Online-Shop (simuliert): nur Einstellungen, Schaufenster braucht den Server */
+    /* Payrexx (simuliert): Schlüssel nur als „hinterlegt“; Prüfung und Zahlungslink brauchen den Server */
+    payrexx: {
+      async settings() {
+        await gate('settings.manage', 'read');
+        const st = shopState().settings;
+        return { instance: db.state.settings.receiptPrint?.payrexxInstance ?? '', configured: st.payrexxConfigured, webhookUrl: st.payrexxWebhookUrl, version: st.version };
+      },
+      async saveSecret(input) {
+        await gate('settings.manage', 'write');
+        const st = shopState();
+        if (input.secret.length > 200 || /[\s\u0000-\u001f]/.test(input.secret.trim())) throw new ApiError('validation', 'Payrexx-API-Schlüssel ungültig.', [{ field: 'secret', message: 'API-Schlüssel ungültig.' }]);
+        if (st.settings.version !== input.version) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        st.settings = { ...st.settings, payrexxConfigured: input.secret.trim() !== '', version: st.settings.version + 1 };
+        audit('settings', user().id, 'update', input.secret.trim() ? 'Payrexx-API-Schlüssel gesetzt' : 'Payrexx-API-Schlüssel entfernt');
+        db.persist();
+        return this.settings();
+      },
+      async check() {
+        await gate('settings.manage', 'write');
+        throw new ApiError('unavailable', 'Die Verbindung zu Payrexx lässt sich nur mit dem Server prüfen.');
+      },
+      async link() {
+        return { api: false, url: null };
+      },
+    },
     shop: {
       async settings() {
         await gate('settings.manage', 'read');
@@ -3386,6 +3429,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('receipts.write', 'write');
         const issues = ruleIssues({ ...input, to: input.to.trim() });
         if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        if (input.frequency === 'every5min' && user().role !== 'admin') throw new ApiError('validation', '„Alle 5 Minuten“ ist ein Test nur für die Administration.', [{ field: 'frequency', message: 'Nur für die Administration.' }]);
         const list = db.state.deliveryRules ?? [];
         const cur = list.find((x) => x.userId === user().id && x.receiptId === receiptId);
         if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Versandplan wurde inzwischen geändert. Bitte neu laden.');
@@ -3398,12 +3442,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return publicRule(cur);
         }
         deliveryTarget(receiptId, input.receiptVersion);
+        const mode = input.mode ?? 'resend';
+        if (mode === 'invoice') {
+          const t = db.state.collections.receipts.find((x) => x.id === receiptId);
+          if (t?.area !== 'sales' || t?.type !== 'invoice') throw new ApiError('validation', 'Neue Rechnungen je Termin gehen nur aus einer Rechnung (Verkauf).', [{ field: 'mode', message: 'Nur bei Rechnungen.' }]);
+        }
         requireMail();
         const next = nextOccurrence(input, new Date());
         if (!next) throw new ApiError('validation', 'Im gewählten Zeitraum liegt kein künftiger Versandtermin.', [{ field: 'endDate', message: 'Kein künftiger Termin.' }]);
         const pdfSha = [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', base64ToBytes(input.pdf.content) as BufferSource))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const rule = {
-          id: cur?.id ?? uuid(), userId: user().id, receiptId, receiptVersion: input.receiptVersion, version: (cur?.version ?? 0) + 1, frequency: input.frequency, startDate: input.startDate, endDate: input.endDate, sendTime: input.sendTime, timezone: input.timezone,
+          id: cur?.id ?? uuid(), userId: user().id, receiptId, receiptVersion: input.receiptVersion, version: (cur?.version ?? 0) + 1, frequency: input.frequency, mode, runs: 0, startDate: input.startDate, endDate: input.endDate, sendTime: input.sendTime, timezone: input.timezone,
           to: input.to.trim(), subject: input.subject, body: input.body, nextAt: next.toISOString(), lastAt: cur?.lastAt ?? null, state: 'active' as const, lastError: '', pdfSha256: pdfSha, attachments: input.attachments.map((a) => a.name),
         };
         db.transaction(() => {

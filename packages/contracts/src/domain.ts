@@ -424,6 +424,10 @@ export interface Receipt extends RecordMeta {
   fileIds: Id[];
   notes: Note[];
   responsibleUserId: Id | null;
+  /** Wiederkehrender Versand „Jedes Mal neue Rechnung“ (22.12.2026): Ursprungsbeleg dieser automatisch erstellten Rechnung (nur lesend) */
+  templateReceiptId?: Id | null;
+  /** berechnet: dieser Beleg ist Vorlage eines aktiven Plans „Jedes Mal neue Rechnung“ */
+  recurringTemplate?: boolean;
 }
 export type ReceiptInput = Omit<Receipt, keyof RecordMeta>;
 

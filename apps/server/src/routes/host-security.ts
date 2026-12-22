@@ -29,6 +29,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { hostActions, ownServerId, requestHostAction } from '../hostsec/actions';
+import { requestHostingReboot } from '../hostsec/reboot';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -155,7 +156,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
   r.get('/api/v1/servers/:id/jobs', async (req) => {
     requirePerm(actorOf(req), 'servers.read');
     const s = await serverRow(db, req.params.id!);
-    return (await db.query(`${JOB_SELECT} WHERE j.server_id = $1 AND NOT (j.action IN ('security_status','containers') AND j.state = 'succeeded') ORDER BY j.created_at DESC LIMIT 20`, [s.id])).rows.map(jobDto);
+    return (await db.query(`${JOB_SELECT} WHERE j.server_id = $1 AND NOT (j.action IN ('security_status','containers') AND j.state = 'succeeded') AND j.action <> 'reboot' ORDER BY j.created_at DESC LIMIT 20`, [s.id])).rows.map(jobDto);
   });
 
   r.get('/api/v1/server-jobs/:id', async (req) => {
@@ -174,7 +175,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     return jobDto((await db.query(`${JOB_SELECT} WHERE j.id = $1`, [req.params.id])).rows[0]);
   });
 
-  /* ------------------------------------------------------------ Reparaturen auf dem eigenen Server (17.12.2026) */
+  /* ------------------------------------------------------------ Reparaturen auf dem eigenen Server (17.12.2026), Neustart von Hosting-Servern (22.12.2026) */
   r.get('/api/v1/servers/:id/host-actions', async (req) => {
     requirePerm(actorOf(req), 'servers.read');
     const s = await serverRow(db, req.params.id!);
@@ -189,15 +190,15 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     const action = isRecord(b) ? b.action : null;
     if (!isHostAction(action)) throw new ApiError('validation', 'Unbekannte Aktion.');
     const st = await hostActions(db, config, s.id);
-    if (!st.available) throw new ApiError('validation', st.reason ?? 'Reparaturen sind nur auf dem eigenen CMX-Server möglich.');
+    if (!st.available || (st.kinds && !st.kinds.includes(action))) throw new ApiError('validation', st.reason ?? 'Reparaturen sind nur auf dem eigenen CMX-Server möglich.');
     let id: string;
     try {
-      id = await requestHostAction(db, config, s.id, action, actor.user.id);
+      id = st.kinds ? await requestHostingReboot(db, s.id, actor.user.id) : await requestHostAction(db, config, s.id, action, actor.user.id);
     } catch (e) {
       if ((e as { code?: string }).code === 'busy' || (e as { code?: string }).code === '23505') throw new ApiError('conflict', 'Es läuft bereits eine Aktion auf dem Server. Bitte warten, bis sie fertig ist.');
       throw e;
     }
-    await audit(db, actor, 'server', s.id, 'update', `${HOST_ACTIONS[action].label} auf dem eigenen Server ausgelöst`);
+    await audit(db, actor, 'server', s.id, 'update', `${HOST_ACTIONS[action].label}${st.kinds ? '' : ' auf dem eigenen Server'} ausgelöst`);
     return (await hostActions(db, config, s.id)).runs.find((x) => x.id === id)!;
   });
 

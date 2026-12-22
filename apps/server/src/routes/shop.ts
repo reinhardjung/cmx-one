@@ -30,7 +30,6 @@ import {
   type Receipt,
   type ReceiptInput,
   type ReceiptPosition,
-  type Role,
   type ShopArticle,
   type ShopCartItem,
   type ShopCustomer,
@@ -51,16 +50,16 @@ import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { agreementSendTarget, queueAgreementInvoice } from '../agreement-send';
 import { recipient, zurichToday } from '../agreements';
-import { decField, encField, KeyRing } from '../auth/keys';
-import { permissionsFor } from '../auth/session';
+import { encField, KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { loadRecords, saveRecordTx } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord } from '../engine/values';
-import { contacts, receipts, syncReceiptPayments } from '../entities';
+import { contacts, receipts } from '../entities';
 import { RawResponse, type Req, type Router } from '../http/http';
 import { sendMail } from '../mail/smtp';
-import { createGateway, getGateway, PayrexxError, type PayrexxConfig } from '../shop/payrexx';
+import { createGateway, PayrexxError } from '../shop/payrexx';
+import { bookGateway, payrexxConfigOf, payrexxHooks, systemActor, userActor } from './payrexx';
 import { alarmHooks, smtpOf } from './alarms';
 import { objectPath } from './files';
 import { loadSettings } from './system';
@@ -71,8 +70,15 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REQUEST_RE = /^[A-Za-z0-9-]{8,80}$/;
 
-/** Testersatz für den Payrexx-Abruf */
-export const shopHooks: { payrexxFetch?: typeof fetch } = {};
+/** Testersatz für den Payrexx-Abruf (gemeinsam mit den Rechnungen, routes/payrexx.ts) */
+export const shopHooks = {
+  get payrexxFetch(): typeof fetch | undefined {
+    return payrexxHooks.fetch;
+  },
+  set payrexxFetch(f: typeof fetch | undefined) {
+    payrexxHooks.fetch = f;
+  },
+};
 
 /* ------------------------------------------------------------------------------- Bremse je IP */
 const hits = new Map<string, number[]>();
@@ -97,26 +103,6 @@ interface SettingsRow {
 const settingsRow = async (q: Queryable): Promise<SettingsRow> => (await q.query('SELECT * FROM shop_settings WHERE id = 1')).rows[0] as SettingsRow;
 
 export const shopUrl = (config: AppDeps['config']) => config.shopOrigin ?? `${config.publicOrigin}/shop`;
-
-async function userActor(q: Queryable, id: string | null): Promise<Actor | null> {
-  if (!id) return null;
-  const u = (await q.query('SELECT id::text, display_name, email, role, active FROM app_user WHERE id = $1', [id])).rows[0];
-  if (!u?.active) return null;
-  return { user: { id: u.id, displayName: u.display_name, email: u.email, role: u.role as Role, permissions: await permissionsFor(q, u.id, u.role as Role) }, ip: null };
-}
-/** Lesen im Namen von CMX (erste Administration) – nur für Daten, die das Schaufenster ohnehin zeigt */
-async function systemActor(q: Queryable): Promise<Actor> {
-  const id = (await q.query(`SELECT id::text FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1`)).rows[0]?.id as string | undefined;
-  const a = await userActor(q, id ?? null);
-  if (!a) throw new ApiError('unavailable', 'Der Shop ist noch nicht eingerichtet.');
-  return a;
-}
-
-function payrexxConfig(config: AppDeps['config'], keys: KeyRing, s: SettingsRow, instance: string): PayrexxConfig | null {
-  if (!s.payrexx_secret || !instance || !keys.available) return null;
-  const secret = decField(keys.sharedKey(), 'shop_settings', 'payrexx_secret', '1', s.payrexx_secret);
-  return secret ? { api: config.payrexxApi ?? 'https://api.payrexx.com/v1.0', instance, secret, fetch: shopHooks.payrexxFetch } : null;
-}
 
 async function requireOpen(q: Queryable): Promise<SettingsRow> {
   const s = await settingsRow(q);
@@ -352,34 +338,13 @@ export async function refreshPayrexx(db: Db, config: AppDeps['config'], keys: Ke
   const o = (await db.query('SELECT id::text, receipt_id::text AS receipt, payrexx_gateway_id AS gw, payrexx_status FROM shop_order WHERE id = $1', [orderId])).rows[0];
   if (!o?.gw) return false;
   if (o.payrexx_status === 'confirmed') return true;
-  const s = await settingsRow(db);
-  const cfg = payrexxConfig(config, keys, s, (await loadSettings(db)).receiptPrint.payrexxInstance);
+  const cfg = await payrexxConfigOf(db, config, keys);
   if (!cfg) return false;
-  const g = await getGateway(cfg, Number(o.gw));
-  if (g.status === o.payrexx_status) return false;
-  return withTx(db, async (tx) => {
-    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`shop_order:${orderId}`]);
-    await tx.query('UPDATE shop_order SET payrexx_status = $2 WHERE id = $1', [orderId, g.status.slice(0, 40)]);
-    if (g.status !== 'confirmed') return false;
-    const ref = `payrexx:${g.id}`;
-    if ((await tx.query("SELECT 1 FROM payment_transaction WHERE bank_account_id IS NULL AND external_ref = $1", [ref])).rowCount) return true;
-    const actor = (await userActor(tx, s.sender_user_id)) ?? (await systemActor(tx));
-    const [r] = await loadRecords<Receipt>(tx, receipts as never, [o.receipt], actor);
-    if (!r) return false;
-    const amount = round2(g.amount / 100);
-    if (g.currency && g.currency.toUpperCase() !== r.currency.toUpperCase()) throw new ApiError('validation', 'Payrexx meldet eine andere Währung.');
-    const today = await zurichToday(tx);
-    const txId = randomUUID();
-    await tx.query(
-      `INSERT INTO payment_transaction (id, bank_account_id, booking_date, amount, currency, counterparty, reference, receipt_id, external_ref, created_by, updated_by, value_date, purpose)
-       VALUES ($1, NULL, $2, $3, $4, 'Payrexx', $5, $6, $7, $8, $8, $2, $9)`,
-      [txId, today, amount, r.currency, `Payrexx ${g.id}`, r.id, ref, actor.user.id, `${r.number} Online-Shop`.slice(0, 500)],
-    );
-    await tx.query('INSERT INTO payment_allocation (id, transaction_id, receipt_id, amount, position) VALUES ($1, $2, $3, $4, 0)', [randomUUID(), txId, r.id, amount]);
-    await audit(tx, actor, 'receipt', r.id, 'update', `${r.number}: Zahlung über Payrexx (${amount.toFixed(2)} ${r.currency}) eingegangen`);
-    await syncReceiptPayments(tx, [r.id], actor);
-    return true;
-  });
+  const s = await settingsRow(db);
+  const actor = await userActor(db, s.sender_user_id);
+  const res = await bookGateway(db, cfg, o.receipt, Number(o.gw), { actor, label: 'Online-Shop' });
+  if (res.status !== o.payrexx_status) await db.query('UPDATE shop_order SET payrexx_status = $2 WHERE id = $1', [orderId, res.status.slice(0, 40)]);
+  return res.booked;
 }
 
 /* ------------------------------------------------------------------------------- Bestellung */
@@ -425,7 +390,7 @@ function orderInput(b: unknown): ShopOrderInput {
 export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDeps): void {
   const log = logIn ?? ((m: string) => console.error(m));
   const keys = new KeyRing(config.instanceKey);
-  const sendOpts = { storageDir: config.storageDir, keys };
+  const sendOpts = { storageDir: config.storageDir, keys, config };
   const currencyOf = async (q: Queryable) => moduleDefaultCurrency(await loadSettings(q), 'receipts');
   const ip = (req: Req) => req.ip ?? '-';
 
@@ -437,7 +402,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       const own = (await db.query(`SELECT company_name, display_name, logo_file_id, photo_file_id FROM contact WHERE is_own_company AND kind = 'organization' AND deleted_at IS NULL LIMIT 1`)).rows[0];
       const c = s.enabled ? await sessionCustomer(db, req) : null;
       const payments: ShopPayment[] = ['invoice'];
-      if (payrexxConfig(config, keys, s, settings.receiptPrint.payrexxInstance)) payments.push('payrexx');
+      if (await payrexxConfigOf(db, config, keys).catch(() => null)) payments.push('payrexx');
       return {
         enabled: s.enabled,
         name: (own?.company_name || own?.display_name || 'Online-Shop') as string,
@@ -651,7 +616,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       throttle(`order:${customer.id}`, 30);
       const input = orderInput(await req.body());
       const settings = await loadSettings(db);
-      const pcfg = payrexxConfig(config, keys, s, settings.receiptPrint.payrexxInstance);
+      const pcfg = await payrexxConfigOf(db, config, keys);
       if (input.payment === 'payrexx' && !pcfg) throw new ApiError('validation', 'Online bezahlen ist gerade nicht möglich. Bitte „Rechnung“ wählen.');
       const actor = await userActor(db, s.sender_user_id);
       if (!actor || !actor.user.permissions.includes('receipts.write')) throw new ApiError('unavailable', 'Der Shop nimmt gerade keine Bestellungen an (Absender fehlt). Bitte später erneut.');
@@ -742,41 +707,14 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           });
           payUrl = gw.link || null;
           await db.query('UPDATE shop_order SET payrexx_gateway_id = $2, payrexx_link = $3, payrexx_status = $4 WHERE id = $1', [created.orderId, gw.id, payUrl, gw.status.slice(0, 40)]);
+          // auch für den Link „Jetzt online bezahlen“ auf der Rechnung: gleicher Betrag → dieselbe Zahlungsseite
+          if (payUrl) await db.query('INSERT INTO payrexx_gateway (id, receipt_id, amount_cents, currency, link, status) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING', [gw.id, created.receipt.id, Math.round((created.total ?? 0) * 100), currency, payUrl, gw.status.slice(0, 40)]);
         } catch (e) {
           log(`[shop] Payrexx-Zahlungsseite nicht angelegt: ${e instanceof PayrexxError ? e.message : (e as Error).message}`);
         }
       }
       const [o] = await orderSummary(db, customer.id, 'AND o.id = $2', [created.orderId]);
       return { orderId: created.orderId, number: o?.number ?? '', total: o?.total ?? 0, currency: o?.currency ?? currency, payment: input.payment, payUrl, sent: created.sent };
-    },
-    { public: true, noCsrf: true },
-  );
-
-  /* ----------------------------------------------------------------------------- Payrexx-Rückmeldung */
-  // Payrexx ruft diese Adresse nach jeder Zahlung auf. Der Inhalt wird nicht geglaubt: nur die Bestellnummer
-  // (referenceId) zählt, der Zustand kommt immer aus einer Nachfrage bei Payrexx.
-  r.post(
-    '/api/v1/shop/payrexx',
-    async (req) => {
-      throttle(`payrexx:${ip(req)}`, 300);
-      const ct = String(req.raw.headers['content-type'] ?? '');
-      let ref = '';
-      if (ct.startsWith('application/json')) {
-        const b = await req.body();
-        const t = isRecord(b) && isRecord(b.transaction) ? b.transaction : null;
-        ref = t && typeof t.referenceId === 'string' ? t.referenceId : '';
-      } else {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const c of req.raw) {
-          size += (c as Buffer).length;
-          if (size > 256_000) break;
-          chunks.push(c as Buffer);
-        }
-        ref = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('transaction[referenceId]') ?? '';
-      }
-      if (UUID.test(ref)) await refreshPayrexx(db, config, keys, ref).catch((e) => log(`[shop] Payrexx-Rückmeldung: ${(e as Error).message}`));
-      return { ok: true };
     },
     { public: true, noCsrf: true },
   );
@@ -791,7 +729,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       paymentDays: s.payment_days,
       payrexxConfigured: !!s.payrexx_secret,
       payrexxInstance: (await loadSettings(q)).receiptPrint.payrexxInstance,
-      payrexxWebhookUrl: `${shopUrl(config).replace(/\/shop$/, '')}/api/v1/shop/payrexx`,
+      payrexxWebhookUrl: `${config.publicOrigin}/api/v1/payrexx/webhook`,
       version: s.version,
     };
   };

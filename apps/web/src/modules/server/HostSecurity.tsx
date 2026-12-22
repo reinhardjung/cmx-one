@@ -7,6 +7,7 @@ import {
   COMPONENT_STATE_TEXT,
   HOST_ACTION_STATE_TEXT,
   HOST_ACTIONS,
+  HOSTING_REBOOT_CONFIRM,
   type HostActionKind,
   type HostActionRun,
   GEO_MODE_TEXT,
@@ -115,8 +116,8 @@ function JobList({ jobs, onCancel }: { jobs: ServerJob[]; onCancel?: (j: ServerJ
 
 const RUN_TONE: Record<HostActionRun['state'], Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning' };
 
-/** Rückfrage vor einer Reparatur auf dem eigenen Server (Wirkung in einem Satz) */
-function ActionConfirm({ action, busy, onClose, onConfirm }: { action: HostActionKind | null; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+/** Rückfrage vor einer Reparatur (Wirkung in einem Satz); `hosting` = Hosting-Server statt eigener CMX-Server */
+function ActionConfirm({ action, hosting, busy, onClose, onConfirm }: { action: HostActionKind | null; hosting: boolean; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   return (
     <Dialog
       open={!!action}
@@ -134,7 +135,7 @@ function ActionConfirm({ action, busy, onClose, onConfirm }: { action: HostActio
         </>
       }
     >
-      {action ? <p className="text-sm">{HOST_ACTIONS[action].confirm} Das Ergebnis kommt als Notiz an den Server.</p> : null}
+      {action ? <p className="text-sm">{hosting && action === 'reboot' ? HOSTING_REBOOT_CONFIRM : HOST_ACTIONS[action].confirm} Das Ergebnis kommt als Notiz an den Server.</p> : null}
     </Dialog>
   );
 }
@@ -166,7 +167,7 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
     if (wasRunning && !runningRepair) onChanged?.();
     setWasRunning(runningRepair);
   }, [runningRepair]); // eslint-disable-line react-hooks/exhaustive-deps
-  const canRepair = admin && !!repairs.value?.available;
+  const canRepair = (k: HostActionKind) => admin && !!repairs.value?.available && (!repairs.value.kinds || repairs.value.kinds.includes(k));
   const runAction = async () => {
     if (!confirm) return;
     const a = confirm;
@@ -248,8 +249,8 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
                   <li key={i.key} className="flex items-start gap-2" data-testid={`host-issue-${i.key}`}>
                     <AlertTriangle size={14} className={`mt-0.5 shrink-0 ${i.tone === 'danger' ? 'text-[var(--danger)]' : 'text-[var(--warning)]'}`} aria-hidden />
                     <span className="flex-1">{i.text}</span>
-                    {/* Reparatur per Knopf (nur eigener CMX-Server mit Reparatur-Dienst, 17.12.2026) */}
-                    {i.fix && canRepair ? (
+                    {/* Reparatur per Knopf: eigener CMX-Server mit Reparatur-Dienst (17.12.2026), Hosting-Server nur Neustart (22.12.2026) */}
+                    {i.fix && canRepair(i.fix) ? (
                       <Button size="sm" variant="ghost" className="-my-1" isDisabled={dirty || busy || runningRepair} onPress={() => setConfirm(i.fix!)} data-testid={`host-fix-${i.fix}`}>
                         {HOST_ACTIONS[i.fix].label}
                       </Button>
@@ -294,11 +295,11 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
             ) : null}
           </>
         )}
-        {repairs.value && (repairs.value.available || repairs.value.reason || repairs.value.runs.length) ? (
+        {repairs.value && (canRepair('doctor') || repairs.value.reason || repairs.value.runs.length) ? (
           <div className="border-t border-[var(--border)] pt-3" data-testid="host-repairs">
             <div className="mb-2 flex items-center gap-2">
               <span className="font-semibold">Reparaturen</span>
-              {canRepair ? (
+              {canRepair('doctor') ? (
                 <Button size="sm" variant="ghost" isDisabled={dirty || busy || runningRepair} onPress={() => setConfirm('doctor')} data-testid="host-fix-doctor">
                   {HOST_ACTIONS.doctor.label}
                 </Button>
@@ -317,12 +318,12 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
                   </li>
                 ))}
               </ul>
-            ) : canRepair ? (
+            ) : canRepair('doctor') ? (
               <p className="text-[var(--muted)]">Noch keine Reparaturen. Ergebnisse stehen als Notiz am Server.</p>
             ) : null}
           </div>
         ) : null}
-        <ActionConfirm action={confirm} busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void runAction()} />
+        <ActionConfirm action={confirm} hosting={!!repairs.value?.kinds} busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void runAction()} />
         <div className="border-t border-[var(--border)] pt-3">
           <div className="mb-2 flex items-center gap-2">
             <span className="font-semibold">Host-Reparatur</span>

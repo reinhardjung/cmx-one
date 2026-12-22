@@ -188,12 +188,14 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       report: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report`, {}),
       reportSettings: (id) => call('GET', `/contacts/${encodeURIComponent(id)}/report-settings`),
       setReportSettings: (id, input) => call('PUT', `/contacts/${encodeURIComponent(id)}/report-settings`, input),
+      sendReport: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report/send`, {}),
     },
     articles: resource('articles'),
     receipts: resource('receipts'),
     agreements: { ...resource('agreements'), invoiceNow: (id) => call('POST', `/agreement-billing/${encodeURIComponent(id)}/invoice`), invoices: (id) => call('GET', `/agreement-billing/${encodeURIComponent(id)}/invoices`) },
     knowledge: { ...resource('knowledge'), info: () => call('GET', '/knowledge-info') },
     slaTimes: { list: () => call('GET', '/sla-times'), save: (id, times) => call('PUT', `/sla-times/${encodeURIComponent(id)}`, { times }) },
+    slaCalendar: { get: () => call('GET', '/sla-calendar'), save: (c) => call('PUT', '/sla-calendar', c) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
     inventory: resource('inventory'),
@@ -239,6 +241,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     shop: {
       settings: () => call('GET', '/shop-settings'),
       saveSettings: (input) => call('PUT', '/shop-settings', input),
+    },
+    payrexx: {
+      settings: () => call('GET', '/payrexx-settings'),
+      saveSecret: (input) => call('PUT', '/payrexx-settings', input),
+      check: () => call('POST', '/payrexx-settings/check'),
+      link: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/payrexx-link`),
     },
     alarms: {
       settings: () => call('GET', '/alarms/settings'),

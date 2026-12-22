@@ -72,8 +72,8 @@ Ablauf und Robustheit von `services/setup.sh`:
 | RustDesk | `remote.` | folgt | – |
 | Forgejo 15 LTS (`git`) | `git.` | Pocket ID direkt (OIDC-Client `cmx-git`, ohne PKCE): `cmx_admin` = Forgejo-Admin, Kunden in Gruppe `cmx_git` (Konto entsteht beim ersten Anmelden); Notfall `cmx-admin` (`secrets/forgejo_admin_password`, im Tresor) | – (Kunden-Repos; Website-Repos von CMX in `cmx-websites`, Vorlage `cmx/astro-starter`, Registry; Tokens in `secrets/forgejo_*`; täglich gesichert) |
 | Forgejo-Runner (`gitrunner`) | – | Standard, wo Forgejo läuft (Neuinstallation und Update richten ihn ein, `services/gitrunner/setup.sh`; abschalten mit `CMX_NO_RUNNER=1`); nur für die Organisation `cmx-websites` registriert | Docker in Docker, Builds nie mit Host-Socket; Kunden-Repos bekommen keine Builds |
-| Online-Shop (`shop`) | `shop.` | Shop-Kunden mit eigener Registrierung (E-Mail-Bestätigung); kein eigener Container, das Schaufenster kommt aus dem CMX-Frontend, nur `/api/v1/shop/*` geht an die App | – (Freischaltung in CMX unter Einstellungen → Online-Shop; Payrexx-Webhook dort angezeigt) |
-| Hilfeseite (`help`) | `help.` | öffentlich, ohne Anmeldung; zeigt die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“); kein eigener Container, nur lesende `/api/v1/help/*` gehen an die App | – |
+| Online-Shop (`shop`) | `shop.` | Standard (Neuinstallation und Update richten ihn ein; abschalten mit `CMX_NO_SHOP=1`); Shop-Kunden mit eigener Registrierung (E-Mail-Bestätigung); kein eigener Container, das Schaufenster kommt aus dem CMX-Frontend, nur `/api/v1/shop/*` geht an die App | – (Freischaltung in CMX unter Einstellungen → Online-Shop; Payrexx-Webhook dort angezeigt) |
+| Hilfeseite (`help`) | `help.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_HELP=1`); öffentlich, ohne Anmeldung; zeigt die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“); kein eigener Container, nur lesende `/api/v1/help/*` gehen an die App | – |
 
 Alarmregeln: CMX fragt Wazuh 5 jede Minute ab (`cmx-wazuh-alarms.timer`, Wazuh 5 hat keine Integrationen), PatchMon stündlich
 (`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.
@@ -364,12 +364,18 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   Der CMX-Caddy (Abbild `web`) enthält Coraza mit OWASP CRS (vorerst nur erkennen, nichts sperren; Anfrage-Inhalte werden
   nicht gelesen) und MaxMind-Geolocation; im TLS-Betrieb schreibt er sein Zugriffsprotokoll nach `/var/log/cmx-caddy`
   (für CrowdSec).
+- **Nachholen bei `up` und Update** (22.12.2026): Fehlt CrowdSec, weil der Server vor dem 17.12.2026 eingerichtet
+  wurde, installiert `cmx.sh` es genau so nach. Nicht angetastet werden ein angehaltenes, ein selbst eingerichtetes und ein
+  bewusst entferntes CrowdSec (`deploy/hostsec/crowdsec` merkt sich die Einrichtung). Ganz abschalten: `CMX_NO_CROWDSEC=1`
+  in `deploy/.env`. Ein Fehler hält das Update nicht auf; der nächste Lauf versucht es erneut.
 - **Reparatur-Dienst** (`host-security/cmx-hostsec.sh`, wie der Update-Dienst): CMX One legt nur einen Auftrag in
   `deploy/hostsec/inbox/request` ab; `cmx-hostsec.path` startet das Skript als root, es kennt nur feste Aktionen
   (CrowdSec installieren/starten, Firewall einschalten, Wazuh-Agent starten, Fehlendes einrichten, Neustart, Doctor) und
   schreibt Zustand und Ausgabe nach `deploy/hostsec/runs/`. Das Ergebnis legt CMX als Notiz am Server ab. Alle 15 Minuten
   hält `cmx-hostsec-status.timer` den Stand des CMX-Caddy (Container) fest. Der Dienst richtet sich bei `up` und nach
   jedem `update` selbst ein (Release-Betrieb, Linux mit systemd); von Hand: `sudo bash host-security/cmx-hostsec.sh install-service`.
+- **Neustart eines Hosting-Servers** (22.12.2026): läuft nicht über den Reparatur-Dienst, sondern über den CMX-Zugang
+  (Termix-Plugin ab 3.4.0, Aktion `reboot`). Während apt/dpkg läuft, lehnt der Server ab.
 - **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
   Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.

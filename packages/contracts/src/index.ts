@@ -60,3 +60,4 @@ export * from './shop';
 export * from './contact-report';
 export * from './knowledge';
 export * from './sla';
+export * from './sla-calendar';

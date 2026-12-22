@@ -156,4 +156,39 @@ describe('Kundenbericht pro Kontakt', () => {
     expect((await m.req('GET', `/api/v1/contacts/${id}/report-settings`)).status).toBe(403);
     expect((await m.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: false, sections: [] })).status).toBe(403);
   });
+
+  it('Jetzt senden (Test): sofort an die eingetragene Adresse, ohne den Monatslauf als erledigt zu vermerken', async () => {
+    const s = await startServer();
+    const id = await customer(s.db, 'test@reiny.example');
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    // ohne SMTP-Konto: klare Meldung
+    const noSmtp = await c.req('POST', `/api/v1/contacts/${id}/report/send`, {});
+    expect(noSmtp.status).toBe(503);
+    expect(await noSmtp.text()).toContain('SMTP');
+    const sent: { to: string; subject: string; attachments: { name: string }[] }[] = [];
+    alarmHooks.transport = async (_cfg, msg) => void sent.push(msg as never);
+    await api.mail.saveSettings({ smtpHost: 'smtp.example.invalid', smtpPort: 587, smtpTls: 'starttls', fromAddress: 'admin@example.invalid', fromName: 'CMX Admin', smtpUser: 'admin', password: 'Smtp-Geheim-1', timezone: 'Europe/Zurich', expectedVersion: 0 });
+    await api.alarms.saveSettings({ email: 'alarm@example.invalid', phone: '', expectedVersion: 0 });
+    const r = await (await c.req('POST', `/api/v1/contacts/${id}/report/send`, {})).json();
+    expect(r).toMatchObject({ sentTo: 'test@reiny.example', name: expect.stringMatching(/^Kundenbericht Bäckerei Test AG /) });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'test@reiny.example' });
+    expect(sent[0]!.attachments[0]!.name).toBe(r.name);
+    // kein Monatsbericht vermerkt: der Lauf am 25. bleibt fällig
+    expect((await s.db.query('SELECT count(*)::int AS n FROM contact_report WHERE contact_id = $1', [id])).rows[0].n).toBe(0);
+    const [y, m, d] = today().split('-').map(Number) as [number, number, number];
+    const base = d >= 25 ? new Date(Date.UTC(y, m, 25, 8)) : new Date(Date.UTC(y, m - 1, 25, 8));
+    for (let i = 0; i < 100 && (await contactReportTick(s.db, s.config, base)) > 0; i++);
+    expect((await s.db.query('SELECT sent_to FROM contact_report WHERE contact_id = $1', [id])).rows[0].sent_to).toBe('test@reiny.example');
+    // ohne E-Mail-Adresse: Hinweis
+    const none = await customer(s.db, null);
+    const e = await c.req('POST', `/api/v1/contacts/${none}/report/send`, {});
+    expect(e.status).toBe(422);
+    // nur Administration
+    const m2 = new Client(s.url);
+    await m2.login('member');
+    expect((await m2.req('POST', `/api/v1/contacts/${id}/report/send`, {})).status).toBe(403);
+  });
 });
