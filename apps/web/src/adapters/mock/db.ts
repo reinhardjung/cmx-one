@@ -225,7 +225,7 @@ export function initialState(): DbState {
       credentials: [
         {
           id: seed.sid(30, 1), version: 1, createdAt: seed.SEED_AT, updatedAt: seed.SEED_AT, createdBy: seed.USER_ADMIN, updatedBy: seed.USER_ADMIN, deletedAt: null, archived: false,
-          title: 'Administrator-Zugang', serverId: seed.servers[0]!.id, instanceId: null, username: 'admin', address: 'ssh://node-1.example.invalid', port: 22, notes: 'Synthetischer Testeintrag',
+          title: 'Administrator-Zugang', serverId: seed.servers[0]!.id, instanceId: null, username: 'admin', address: 'ssh://node-1.example.invalid', port: 22, notes: 'Synthetischer Testeintrag', contactId: null, responsibleUserId: null,
           ownerUserId: seed.USER_ADMIN, sharedWithUserIds: [], hasPassword: true, canEdit: true,
         },
       ],

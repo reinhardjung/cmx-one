@@ -1864,7 +1864,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'sshKeys',
     module: 'sshkeys',
     title: (k) => k.name,
-    href: () => `#/keys?module=server`,
+    href: (k) => `#/keys/${k.id}?module=server`,
     searchKeys: ['name', 'fingerprint'],
     validate: (k) => {
       const r = parsePublicSshKey(k.publicKey);
@@ -1872,7 +1872,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     prepare: (k) => {
       const r = parsePublicSshKey(k.publicKey);
-      return 'error' in r ? {} : { keyType: r.keyType };
+      return { contactId: k.contactId ?? null, responsibleUserId: k.responsibleUserId ?? null, ...('error' in r ? {} : { keyType: r.keyType }) };
     },
   });
   const bankAccounts = resource<BankAccount, BankAccountInput>({
@@ -1938,7 +1938,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'credentials',
     module: 'credentials',
     title: (c) => c.title,
-    href: (c) => `#/credentials?module=server&id=${c.id}`,
+    href: (c) => `#/credentials/${c.id}?module=server`,
     searchKeys: ['title'],
     text: (c, k, st) => (k === 'target' ? norm(st.collections.servers.find((x) => x.id === c.serverId)?.name ?? st.collections.instances.find((x) => x.id === c.instanceId)?.name) : norm((c as unknown as AnyRecord)[k])),
     validate: (c) => {
@@ -1947,7 +1947,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (c.port != null && (c.port < 1 || c.port > 65535)) e.push({ field: 'port', message: 'Port 1–65535.' });
       return e;
     },
-    prepare: (_c, existing) => (existing ? {} : { ownerUserId: user().id, canEdit: true }) as Partial<Credential>,
+    prepare: (c, existing) => ({ contactId: c.contactId ?? null, responsibleUserId: c.responsibleUserId ?? null, ...(existing ? {} : { ownerUserId: user().id, canEdit: true }) }) as Partial<Credential>,
     after: (rec, st) => {
       const r = rec as unknown as Record<string, unknown>;
       if (typeof r.password === 'string') {

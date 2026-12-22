@@ -776,6 +776,9 @@ export interface Credential extends RecordMeta {
   address: string;
   port: number | null;
   notes: string;
+  /** Kontakt und Verantwortliche: reine Zuordnung, gibt keinen Zugriff auf den Eintrag oder das Passwort (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
   ownerUserId: Id;
   /** Gezielte Freigaben (nur Lesen) – nur der Besitzer ändert sie */
   sharedWithUserIds: Id[];
@@ -793,9 +796,11 @@ export interface CredentialInput {
   address: string;
   port: number | null;
   notes: string;
+  contactId?: Id | null;
+  responsibleUserId?: Id | null;
   sharedWithUserIds: Id[];
-  /** Neues Passwort; null = unverändert, '' = entfernen */
-  password: string | null;
+  /** Neues Passwort; null oder weggelassen = unverändert, '' = entfernen */
+  password?: string | null;
 }
 
 /* =========================================================================================
@@ -1026,8 +1031,11 @@ export interface SshPublicKey extends RecordMeta {
   fingerprint: string;
   fileName: string;
   publicKey: string;
+  /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
+  contactId: Id | null;
+  responsibleUserId: Id | null;
 }
-export type SshPublicKeyInput = Omit<SshPublicKey, keyof RecordMeta | 'fingerprint' | 'keyType'>;
+export type SshPublicKeyInput = Omit<SshPublicKey, keyof RecordMeta | 'fingerprint' | 'keyType' | 'contactId' | 'responsibleUserId'> & Partial<Pick<SshPublicKey, 'contactId' | 'responsibleUserId'>>;
 
 /* =========================================================================================
  * Einstellungen, Dashboard, Zusatzfelder (R14, R15)

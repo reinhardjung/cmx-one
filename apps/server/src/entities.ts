@@ -1392,11 +1392,11 @@ export const sshKeys: EntityDef<SshPublicKey, SshPublicKeyInput> = {
   entity: 'sshkey',
   module: 'sshkeys',
   table: 'ssh_public_key',
-  cols: [text('name', 'name'), { f: 'keyType', c: 'key_type', t: 'text', readOnly: true }, { f: 'fingerprint', c: 'fingerprint', t: 'text', readOnly: true }, text('fileName', 'file_name'), text('publicKey', 'public_key')],
+  cols: [text('name', 'name'), { f: 'keyType', c: 'key_type', t: 'text', readOnly: true }, { f: 'fingerprint', c: 'fingerprint', t: 'text', readOnly: true }, text('fileName', 'file_name'), text('publicKey', 'public_key'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
   searchKeys: ['name', 'fingerprint'],
   titleExpr: 't.name',
   title: (k) => k.name,
-  href: () => '#/keys?module=server',
+  href: (id) => `#/keys/${id}?module=server`,
   validate: (k) => {
     const r = parsePublicSshKey(k.publicKey);
     if ('error' in r) return [{ field: 'publicKey', message: r.error }];
@@ -1404,10 +1404,10 @@ export const sshKeys: EntityDef<SshPublicKey, SshPublicKeyInput> = {
     if (bin.length < 32) return [{ field: 'publicKey', message: 'Kein gültiger öffentlicher OpenSSH-Schlüssel.' }];
     return required(!!k.name.trim(), 'name', 'Name ist erforderlich.');
   },
-  prepare: (k, _e, { actor }) => {
+  prepare: (k, existing, { actor }) => {
     const r = parsePublicSshKey(k.publicKey) as { keyType: string; body: string };
     const fp = `SHA256:${createHash('sha256').update(Buffer.from(r.body, 'base64')).digest('base64').replace(/=+$/, '')}`;
-    return { key_type: r.keyType, fingerprint: fp, public_key: k.publicKey.trim(), owner_user_id: actor.user.id };
+    return { key_type: r.keyType, fingerprint: fp, public_key: k.publicKey.trim(), ...(existing ? {} : { owner_user_id: actor.user.id }) };
   },
 };
 
@@ -1430,6 +1430,8 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
     ref('serverId', 'server_id'),
     ref('instanceId', 'instance_id'),
     int('port', 'port'),
+    ref('contactId', 'contact_id'),
+    ref('responsibleUserId', 'responsible_user_id'),
     { f: 'ownerUserId', c: 'owner_user_id', t: 'uuid', readOnly: true },
     { f: '_username', c: 'username_enc', t: 'bytes', readOnly: true },
     { f: '_password', c: 'password_enc', t: 'bytes', readOnly: true },
@@ -1444,7 +1446,7 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   searchKeys: ['title'],
   titleExpr: 't.title',
   title: (c) => c.title,
-  href: (id) => `#/credentials?module=server&id=${id}`,
+  href: (id) => `#/credentials/${id}?module=server`,
   /** Lesen: Besitzer, Freigabe, Admins. Ändern: nur Besitzer. */
   rowAccess: (actor, mode) =>
     mode === 'write' ? 't.owner_user_id = $UID' : actor.user.role === 'admin' ? null : '(t.owner_user_id = $UID OR EXISTS (SELECT 1 FROM credential_share cs WHERE cs.credential_id = t.id AND cs.user_id = $UID))',

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { boot, waitList } from './helpers';
+import { randomBytes } from 'node:crypto';
+import { boot, selectOption, waitList } from './helpers';
 
 /** Phase 5 / O10, O14: Tresor (Notizen) und Zugangsdaten (Passwort nur auf Abruf) – gegen Mock und echtes Backend. */
 test('Tresor: Notiz ohne Passphrase anlegen und wieder öffnen', async ({ page }) => {
@@ -22,12 +23,21 @@ test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) 
   await boot(page, 'credentials?module=server');
   await waitList(page);
   await page.getByTestId('page-add').click();
-  const dlg = page.getByTestId('credential-dialog');
+  // eigene Seite statt Fenster (Regel 107)
+  await expect(page).toHaveURL(/#\/credentials\/new\?module=server$/);
+  const ed = page.getByTestId('credential-editor');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Zugangsdaten', 'Notiz', 'Kontakt', 'Zuständig', 'Freigeben für (nur lesen)']);
   await page.getByTestId('credential-title').fill('Datenbank-Admin');
   await page.getByTestId('credential-username').fill('dbadmin');
   await page.getByTestId('credential-password').fill('E2E-Pw-123');
-  await page.getByTestId('credential-save').click();
-  await expect(dlg).toBeHidden();
+  await selectOption(page, 'field-contact', 'Atelier Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page).toHaveURL(/#\/credentials\/[0-9a-f-]{36}\?module=server$/);
+  await expect(ed.getByTestId('credential-password')).toHaveValue('');
+  await page.reload();
+  await expect(ed.getByTestId('contact-open')).toBeVisible();
+  await page.getByTestId('editor-back').click();
   const row = page.getByRole('row', { name: /Datenbank-Admin/ });
   await expect(row).toContainText('dbadmin');
   await expect(row).not.toContainText('E2E-Pw-123');
@@ -35,6 +45,45 @@ test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) 
   await expect(page.getByTestId('credential-password-view')).toHaveValue('••••••••••••');
   await page.getByTestId('credential-reveal').click();
   await expect(page.getByTestId('credential-password-view')).toHaveValue('E2E-Pw-123');
+  // anderes Feld ändern: Passwort bleibt, die Anzeige ist nach dem Speichern wieder verdeckt
+  await page.getByTestId('credential-username').fill('dbadmin2');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('credential-password-view')).toHaveValue('••••••••••••');
+  await page.getByTestId('credential-reveal').click();
+  await expect(page.getByTestId('credential-password-view')).toHaveValue('E2E-Pw-123');
+  // frühere Links öffnen dieselbe Seite
+  const id = /credentials\/([0-9a-f-]{36})/.exec(page.url())![1];
+  await page.goto(`/#/credentials?module=server&id=${id}`);
+  await expect(page).toHaveURL(new RegExp(`#/credentials/${id}\\?module=server$`));
+  await expect(page.getByTestId('credential-title')).toHaveValue('Datenbank-Admin');
+});
+
+test('SSH-Keys: hochladen, auf eigener Seite bearbeiten, privater Schlüssel abgewiesen', async ({ page }) => {
+  await boot(page, 'keys?module=server');
+  await waitList(page);
+  const body = Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), randomBytes(32)]).toString('base64');
+  await page.getByTestId('sshkey-input').setInputFiles({ name: 'laptop.pub', mimeType: 'text/plain', buffer: Buffer.from(`ssh-ed25519 ${body} laptop@example.invalid\n`) });
+  const row = page.getByRole('row', { name: /laptop@example.invalid/ });
+  await expect(row).toBeVisible();
+  await page.getByTestId('sshkey-input').setInputFiles({ name: 'id_ed25519', mimeType: 'text/plain', buffer: Buffer.from('-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----') });
+  await expect(page.getByTestId('sshkey-error')).toContainText('id_ed25519');
+  await row.getByText('laptop@example.invalid').click();
+  await expect(page).toHaveURL(/#\/keys\/[0-9a-f-]{36}\?module=server$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const ed = page.getByTestId('sshkey-editor');
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['SSH-Key', 'Kontakt', 'Zuständig']);
+  await expect(ed.getByTestId('sshkey-public')).toContainText(body);
+  await expect(ed.getByTestId('sshkey-fingerprint')).toHaveValue(/^SHA256:/);
+  await ed.getByTestId('sshkey-name').fill('Laptop Büro');
+  await selectOption(page, 'field-contact', 'Atelier Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(ed.getByTestId('sshkey-name')).toHaveValue('Laptop Büro');
+  await expect(ed.getByTestId('contact-open')).toBeVisible();
+  // Anzeigefenster bleibt im Zeilenmenü
+  await page.getByTestId('editor-back').click();
+  await expect(page.getByRole('row', { name: /Laptop Büro/ })).toBeVisible();
 });
 
 test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz, sperren, falsche/richtige Passphrase', async ({ page }) => {
