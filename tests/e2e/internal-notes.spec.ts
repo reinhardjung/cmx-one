@@ -13,11 +13,12 @@ const LISTS: [module: string, area: string][] = [
   ['knowledge', 'tickets'],
   ['appointments', 'start'],
   ['inventory', 'inventory'],
-  ['devices', 'inventory'],
-  ['handovers', 'inventory'],
+  ['inventory-sets', 'inventory'],
+  ['inventory-handovers', 'inventory'],
   ['servers', 'server'],
   ['instances', 'server'],
   ['meetings', 'meeting'],
+  ['displays', 'inventory'],
 ];
 
 for (const [module, area] of LISTS) {
