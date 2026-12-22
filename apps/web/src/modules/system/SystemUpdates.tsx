@@ -204,10 +204,11 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
   );
 }
 
-/** Liste aller Dienste: CMX One zuerst; Klick auf die Zeile öffnet die Versionen des Dienstes */
+/** Liste aller Dienste: CMX One zuerst, danach alphabetisch nach Name; Klick auf die Zeile öffnet die Versionen des Dienstes */
 function ServiceList({ v }: { v: SystemUpdateOverview }) {
   const open = (key: string) => navigate(href(`system-updates/${key}`, 'system'));
   const latestNewer = !!v.latest && older(v.installed, v.latest);
+  const services = [...v.services].sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
   return (
     <div className="cmx-card overflow-hidden">
       <table className="cmx-table" aria-label="Dienste" data-testid="updates-services">
@@ -228,7 +229,7 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
             <td>{v.latest ?? '–'}</td>
             <td>{latestNewer ? <StatusChip tone="accent">Update verfügbar</StatusChip> : <StatusChip tone="success">Aktuell</StatusChip>}</td>
           </tr>
-          {v.services.map((s) => (
+          {services.map((s) => (
             <tr key={s.key} className="cursor-pointer" onClick={() => open(s.key)} data-testid="updates-service" data-key={s.key}>
               <td className="cmx-primary-cell">{s.label}</td>
               <td>
