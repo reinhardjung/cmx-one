@@ -1,9 +1,10 @@
 import { parsePublicSshKey, type SshPublicKey, type SshPublicKeyInput } from '@cmx/contracts';
-import { Copy, EditorHeader, ErrorState, ForbiddenState, FormGrid, IconButton, KeyRound, LoadingState, notify, SectionCard, TextField, Users } from '@cmx/core';
+import { EditorHeader, ErrorState, ForbiddenState, FormGrid, KeyRound, LoadingState, notify, SectionCard, TextField, Users } from '@cmx/core';
 import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { CopyField } from '../shared/CopyField';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
@@ -105,10 +106,7 @@ export function SshKeyEditor({ id }: { id: string }) {
               <TextField label="Fingerprint" value={rec.fingerprint} onChange={() => undefined} readOnly data-testid="sshkey-fingerprint" />
             </FormGrid>
             <p className="cmx-label mt-3">Öffentlicher Schlüssel</p>
-            <div className="flex items-start gap-2">
-              <code className="block flex-1 min-w-0 break-all text-xs bg-[var(--default)] rounded-lg p-3" data-testid="sshkey-public">{rec.publicKey}</code>
-              <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(rec.publicKey)} />
-            </div>
+            <CopyField value={rec.publicKey} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
           </SectionCard>
         </div>
         <EditorAside>

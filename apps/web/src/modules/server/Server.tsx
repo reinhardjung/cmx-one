@@ -46,6 +46,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { AiCard } from '../shared/AiCard';
+import { CopyField } from '../shared/CopyField';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
@@ -749,9 +750,8 @@ export function SshKeysPage() {
         {keysOverview.view}
         {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
         <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={open} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
-        <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg">
-          <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
-          <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />
+        <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg" evenPadding>
+          <CopyField value={view?.publicKey ?? ''} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
         </Dialog>
       </div>
     </FileDropArea>
