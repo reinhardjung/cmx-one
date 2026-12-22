@@ -1652,6 +1652,7 @@ test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, �
   await expect(item).toContainText('Eingangsbestätigung');
   await item.getByTestId('inbox-test').click();
   await expect(page.getByText(/Verbindung (in Ordnung|fehlgeschlagen)/).first()).toBeVisible();
+  await expect(page.locator('[data-slot="toast"]')).toHaveCount(0, { timeout: 20_000 }); // Meldungen verdecken sonst „Schliessen“ (22.12.2026)
   await page.getByRole('button', { name: 'Schliessen' }).last().click();
 
   // Kontakt mit E-Mail wählen → öffentliche Antwort kann per E-Mail an ihn gehen (neue Konversation)
