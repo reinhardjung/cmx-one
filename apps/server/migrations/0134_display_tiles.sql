@@ -1,4 +1,4 @@
--- Eigene Kacheln und Vorlagen für die Displays (Reiny 22.12.2026, Regel 111). Quelle, Messwert, Typ und Zeitraum prüft
+-- Eigene Kacheln und Vorlagen für die Displays (Reiny 22.12.2026, Regel 113). Quelle, Messwert, Typ und Zeitraum prüft
 -- die Anwendung gegen den Katalog in packages/contracts/src/display-tiles.ts.
 CREATE TABLE display_tile (
   id          uuid PRIMARY KEY,
@@ -34,7 +34,7 @@ CREATE TABLE display_template (
   id          uuid PRIMARY KEY,
   name        text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 80),
   usage       text NOT NULL DEFAULT 'public' CHECK (usage IN ('public','internal')),
-  design      text NOT NULL DEFAULT 'dark' CHECK (design IN ('dark','light','color')),
+  design      text NOT NULL DEFAULT 'dark' CHECK (design IN ('dark','light')),
   format      text NOT NULL DEFAULT 'landscape' CHECK (format IN ('landscape','portrait')),
   version     int NOT NULL DEFAULT 1,
   created_at  timestamptz NOT NULL DEFAULT now(),

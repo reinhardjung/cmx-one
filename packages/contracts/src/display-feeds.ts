@@ -71,7 +71,7 @@ export const DISPLAY_SCREENS = [
   { key: 'wetter' as DisplayScreenKey, title: 'Wetter', group: 'Weitere' as const },
   { key: 'it-wechsel' as DisplayScreenKey, title: 'IT-Lage im Wechsel', group: 'Weitere' as const },
 ];
-/** „vorlagen“ = eigene Vorlagen (Regel 111), eine oder mehrere im Wechsel */
+/** „vorlagen“ = eigene Vorlagen (Regel 113), eine oder mehrere im Wechsel */
 export type DisplayScreenKey = DisplayFeedKey | 'wetter' | 'it-wechsel' | 'vorlagen';
 export const OWN_TEMPLATES_SCREEN = 'vorlagen';
 export const isDisplayScreen = (k: unknown): k is DisplayScreenKey => typeof k === 'string' && (k === OWN_TEMPLATES_SCREEN || DISPLAY_SCREENS.some((s) => s.key === k));

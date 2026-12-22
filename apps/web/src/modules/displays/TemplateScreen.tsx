@@ -1,5 +1,5 @@
 /**
- * Bildschirm mit eigenen Kacheln (Regel 111): feste Zeichenfläche (quer 1920 × 1080, hoch 1080 × 1920), als Ganzes auf
+ * Bildschirm mit eigenen Kacheln (Regel 113): feste Zeichenfläche (quer 1920 × 1080, hoch 1080 × 1920), als Ganzes auf
  * den Platz skaliert. Vorschau in CMX und Display zeigen dadurch genau dasselbe.
  */
 import { templateGrid, type TemplateDesign, type TemplateFormat, type TileView } from '@cmx/contracts';

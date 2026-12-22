@@ -830,7 +830,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const old = before?.find((x) => x.id === n.id);
       return { ...n, authorUserId: old ? (old.authorUserId ?? null) : user().id, createdAt: old ? (old.createdAt ?? null) : now() };
     });
-  /** Eigene Kacheln und Vorlagen (Regel 111) */
+  /** Eigene Kacheln und Vorlagen (Regel 113) */
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */

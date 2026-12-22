@@ -1,5 +1,5 @@
 /**
- * Datensätze der Kacheln (Regel 111): je Datenquelle genau die Felder, aus denen `tileData` rechnet. Nur lesend; was der
+ * Datensätze der Kacheln (Regel 113): je Datenquelle genau die Felder, aus denen `tileData` rechnet. Nur lesend; was der
  * Bildschirm erhält, bestimmt erst `tileView`. Private Adressbücher zählen nirgends mit.
  */
 import {

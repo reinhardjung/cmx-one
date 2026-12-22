@@ -1,5 +1,5 @@
 /**
- * Werte der Kacheln (Regel 111) als reine Funktionen: Server und Testdaten liefern nur die Datensätze (`TileFacts`),
+ * Werte der Kacheln (Regel 113) als reine Funktionen: Server und Testdaten liefern nur die Datensätze (`TileFacts`),
  * gerechnet wird überall gleich. Beträge, offene Rechnungen und Verträge nutzen dieselben Regeln wie Belege, Dashboards
  * und Verträge, damit Bildschirm und CMX nie verschiedene Zahlen zeigen.
  */

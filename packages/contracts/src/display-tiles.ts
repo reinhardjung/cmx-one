@@ -1,5 +1,5 @@
 /**
- * Eigene Kacheln und Vorlagen für die Displays (Reiny 22.12.2026, Regel 111). Eine Kachel entsteht in vier Schritten:
+ * Eigene Kacheln und Vorlagen für die Displays (Reiny 22.12.2026, Regel 113). Eine Kachel entsteht in vier Schritten:
  * Datenquelle, welche genau (ein, mehrere oder alle Datensätze), was anzeigen (Messwert der Quelle), Typ. Eine Vorlage
  * ordnet Kacheln auf einem Raster an, ein Display zeigt eine oder mehrere Vorlagen im Wechsel.
  *
@@ -528,11 +528,10 @@ export function publicBlock(t: Blockable, publicCameras: ReadonlySet<string> = n
 /* ------------------------------------------------------------------------------- Vorlagen */
 export type TemplateFormat = 'landscape' | 'portrait';
 export type TemplateUsage = 'public' | 'internal';
-export type TemplateDesign = 'dark' | 'light' | 'color';
+export type TemplateDesign = 'dark' | 'light';
 export const TEMPLATE_DESIGNS: readonly { key: TemplateDesign; label: string }[] = [
   { key: 'dark', label: 'Dunkel' },
   { key: 'light', label: 'Hell' },
-  { key: 'color', label: 'Bunt' },
 ];
 /** Raster: quer 12 × 6, hoch 6 × 12 */
 export const templateGrid = (f: TemplateFormat) => (f === 'portrait' ? { cols: 6, rows: 12 } : { cols: 12, rows: 6 });
@@ -583,6 +582,24 @@ export function freePlace(others: Box[], f: TemplateFormat, type: TileType): Box
   }
   return null;
 }
+/**
+ * Kachel verschieben oder in der Grösse ändern; null = dort ist kein Platz. Liegt beim Verschieben genau eine andere
+ * Kachel im Weg und passt sie auf den bisherigen Platz, tauschen die beiden.
+ */
+export function movePlace(tiles: TemplatePlace[], tileId: string, box: Box, f: TemplateFormat): TemplatePlace[] | null {
+  const cur = tiles.find((t) => t.tileId === tileId);
+  if (!cur) return null;
+  const others = tiles.filter((t) => t.tileId !== tileId);
+  const put = (moved: TemplatePlace[]) => tiles.map((t) => moved.find((m) => m.tileId === t.tileId) ?? t);
+  if (canPlace(box, others, f)) return put([{ tileId, ...box }]);
+  const hit = others.filter((o) => overlaps(o, box));
+  if (hit.length !== 1 || !fitsGrid(box, f) || box.w !== cur.w || box.h !== cur.h) return null;
+  const swap = { ...hit[0]!, x: cur.x, y: cur.y };
+  const rest = others.filter((o) => o !== hit[0]);
+  // die andere Kachel übernimmt den bisherigen Platz, diese den ihren
+  const mine = { ...cur, x: hit[0]!.x, y: hit[0]!.y };
+  return canPlace(swap, [...rest, mine], f) && canPlace(mine, rest, f) ? put([mine, swap]) : null;
+}
 /** Kacheln beim Wechsel des Formats neu anordnen: Reihenfolge bleibt, Breite wird begrenzt; was nicht passt, wird kleiner */
 export function rearrange(tiles: TemplatePlace[], f: TemplateFormat, typeOf: (tileId: string) => TileType): TemplatePlace[] {
   const g = templateGrid(f);
@@ -606,7 +623,7 @@ export function displayTemplateIssues(v: unknown, tileOf: (id: string) => (Block
   if (typeof o.name !== 'string' || !o.name.trim()) out.push({ field: 'name', message: 'Name ist erforderlich.' });
   else if (o.name.trim().length > TILE_LIMITS.name) out.push({ field: 'name', message: `Höchstens ${TILE_LIMITS.name} Zeichen.` });
   if (o.usage !== 'public' && o.usage !== 'internal') out.push({ field: 'usage', message: 'Öffentlich oder Intern.' });
-  if (!TEMPLATE_DESIGNS.some((d) => d.key === o.design)) out.push({ field: 'design', message: 'Dunkel, Hell oder Bunt.' });
+  if (!TEMPLATE_DESIGNS.some((d) => d.key === o.design)) out.push({ field: 'design', message: 'Dunkel oder Hell.' });
   if (o.format !== 'landscape' && o.format !== 'portrait') return [...out, { field: 'format', message: 'Quer oder Hoch.' }];
   if (!Array.isArray(o.tiles) || o.tiles.length > TEMPLATE_TILES_MAX || o.tiles.some((t) => !t || !UUID.test(String(t.tileId)) || ![t.x, t.y, t.w, t.h].every(Number.isInteger)))
     return [...out, { field: 'tiles', message: `Ungültige Kacheln (höchstens ${TEMPLATE_TILES_MAX}).` }];

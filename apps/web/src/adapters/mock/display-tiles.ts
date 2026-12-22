@@ -1,5 +1,5 @@
 /**
- * Eigene Kacheln und Vorlagen der Displays (Regel 111) in der Frontend Edition: gerechnet wird mit denselben Funktionen
+ * Eigene Kacheln und Vorlagen der Displays (Regel 113) in der Frontend Edition: gerechnet wird mit denselben Funktionen
  * wie im Server (`tileView`), nur die Datensätze kommen aus den Testdaten; Überwachung und Verlauf sind simuliert.
  */
 import {

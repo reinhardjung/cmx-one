@@ -31,6 +31,8 @@ import { MailPage, WebmailLogin } from './modules/mail/Mail';
 import { NewsletterPage } from './modules/newsletter/Newsletter';
 import { VideoPage } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
+import { TemplatesPage } from './modules/displays/Templates';
+import { TilesPage } from './modules/displays/Tiles';
 import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
 import { AppointmentEditor } from './modules/projects/Appointments';
 import { TimePage } from './modules/projects/TimeTracking';
@@ -116,6 +118,8 @@ const ROUTES: Record<string, RouteDef> = {
   'nvr-cameras': { render: () => <VideoPage /> },
   'nvr-recordings': { render: () => <VideoPage /> },
   displays: { render: () => <DisplaysPage /> },
+  'display-templates': { render: () => <TemplatesPage /> },
+  'display-tiles': { render: () => <TilesPage /> },
   // nur Administration (Entscheid 15.12.2026)
   monitoring: { perm: 'servers', adminOnly: true, render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
   ...(ADAPTER_KIND === 'mock' ? { catalog: { render: () => <Catalog /> } } : {}),

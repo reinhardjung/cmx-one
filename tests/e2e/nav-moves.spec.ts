@@ -41,14 +41,15 @@ test('Alarme bleiben gefüllt, wenn der Bereich Monitor ausgeblendet ist', async
   await expect(page.getByTestId('monitor-fact').first()).toBeVisible();
 });
 
-test('Displays unter Kontakte, Bereich Display entfällt; Tresor, Zugangsdaten und Newsletter in Office statt Business', async ({ page }) => {
+test('Bereich Display mit Displays, Vorlagen und Kacheln; Tresor, Zugangsdaten und Newsletter in Office statt Business', async ({ page }) => {
   mockOnly();
   await boot(page, 'displays?module=display');
-  await expect(page.getByTestId('rail-display')).toHaveCount(0);
+  await expect(page.getByTestId('rail-display')).toBeVisible();
   await expect(page.getByTestId('nav-displays')).toHaveAttribute('aria-current', 'page');
-  const nav = page.locator('nav[aria-label$=" Navigation"]');
-  const labels = await nav.getByRole('link').allInnerTexts();
-  expect(labels[labels.indexOf('Kontakte') + 1]).toBe('Displays');
+  await expect(page.getByRole('navigation', { name: 'Display Navigation' }).getByRole('link')).toHaveText(['Displays', 'Vorlagen', 'Kacheln']);
+  // Lesezeichen aus der kurzen Zeit unter Inventar
+  await page.goto('/#/displays?module=inventory');
+  await expect(page.getByRole('navigation', { name: 'Display Navigation' })).toBeVisible();
   await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toBeVisible();
 
   await page.goto('/#/dashboard?module=business');

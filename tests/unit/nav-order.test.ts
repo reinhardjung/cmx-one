@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISPLAYS_MODULE, moduleOfRoute, MODULES } from '../../apps/web/src/app/nav';
+import { moduleOfRoute, MODULES } from '../../apps/web/src/app/nav';
 
 /** Reihenfolge der Menüpunkte je Bereich (DESIGN-DECISIONS.md Nr. 101) */
 describe('Menü-Reihenfolge', () => {
@@ -12,9 +12,9 @@ describe('Menü-Reihenfolge', () => {
     }
   });
 
-  it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme bzw. Displays)', () => {
+  it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme)', () => {
     for (const m of MODULES) {
-      const items = m.items.filter((i) => i.key !== 'mon-alarms' && i.key !== 'displays');
+      const items = m.items.filter((i) => i.key !== 'mon-alarms');
       const at = items.findIndex((i) => i.key === 'contacts');
       if (at < 0) continue;
       expect(at, m.label).toBe(m.key === 'start' || m.key === 'business' ? 1 : items.length - 1);
@@ -30,11 +30,11 @@ describe('Menü-Reihenfolge', () => {
     expect(moduleOfRoute('monitoring/wazuh', 'monitoring').key).toBe('monitoring');
   });
 
-  it('Displays stehen direkt unter Kontakte, der Bereich Display entfällt', () => {
-    const l = labels(DISPLAYS_MODULE);
-    expect(l[l.indexOf('Kontakte') + 1]).toBe('Displays');
-    expect(MODULES.some((m) => m.key === 'display')).toBe(false);
-    for (const old of ['display', null, 'start']) expect(moduleOfRoute('displays/123', old).key).toBe(DISPLAYS_MODULE);
+  it('Bereich Display: Displays, Vorlagen, Kacheln, nur für die Administration; alte Links führen dorthin', () => {
+    expect(labels('display')).toEqual(['Displays', 'Vorlagen', 'Kacheln']);
+    expect(MODULES.find((m) => m.key === 'display')!.adminOnly).toBe(true);
+    expect(MODULES.filter((m) => m.items.some((i) => i.key === 'displays'))).toHaveLength(1);
+    for (const old of ['inventory', null, 'start']) expect(moduleOfRoute('displays/123', old).key).toBe('display');
   });
 
   it('Business ohne Tresor, Zugangsdaten und Newsletter; alte Links öffnen Office, Server behält Zugangsdaten', () => {

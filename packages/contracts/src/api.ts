@@ -749,7 +749,7 @@ export interface CmxApi {
     /** abmelden: das Gerät zeigt danach wieder einen Code */
     remove(id: Id): Promise<void>;
   };
-  /** Eigene Kacheln der Displays (Regel 111) – nur Administration */
+  /** Eigene Kacheln der Displays (Regel 113) – nur Administration */
   displayTiles: {
     /** Datenquellen, zu denen CMX hier wirklich Werte hat, mit ihren wählbaren Datensätzen */
     sources(): Promise<AvailableTileSource[]>;
@@ -769,7 +769,7 @@ export interface CmxApi {
     list(): Promise<DashboardTile[]>;
     views(ids: Id[]): Promise<{ id: Id; view: TileView }[]>;
   };
-  /** Eigene Vorlagen: Kacheln auf einem Raster (Regel 111) */
+  /** Eigene Vorlagen: Kacheln auf einem Raster (Regel 113) */
   displayTemplates: {
     list(): Promise<DisplayTemplate[]>;
     get(id: Id): Promise<DisplayTemplate>;

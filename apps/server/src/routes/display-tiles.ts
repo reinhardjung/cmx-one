@@ -1,5 +1,5 @@
 /**
- * Eigene Kacheln und Vorlagen der Displays (Regel 111) – nur Administration, Änderungen protokolliert. Die Sperre bei
+ * Eigene Kacheln und Vorlagen der Displays (Regel 113) – nur Administration, Änderungen protokolliert. Die Sperre bei
  * „Öffentlich“ gilt doppelt: Speichern lehnt gesperrte Kacheln ab, und beim Anzeigen rechnet der Server sie nie aus.
  */
 import {

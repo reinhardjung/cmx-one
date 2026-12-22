@@ -4,7 +4,7 @@
  * Ereignisse mit Vorschaubild. Kein Live-Video oder Clip-Streaming durch CMX. Nur Administration, Zugriffe protokolliert.
  */
 import { frigateCameraPath, frigateEventPath, frigateLink, VIDEO_EVENT_LABELS, type VideoCamera, type VideoConfig, type VideoEvent } from '@cmx/contracts';
-import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, useFormat } from '@cmx/core';
+import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, SwitchField, notify, useFormat } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -112,6 +112,15 @@ export function VideoPage() {
   const today = new Date().toDateString();
   const todayCount = (all.value ?? []).filter((e) => new Date(e.startedAt).toDateString() === today).length;
   const last = list.filter((c) => c.lastDetectionAt).sort((a, b) => b.lastDetectionAt!.localeCompare(a.lastDetectionAt!))[0];
+  const setPublic = async (c: VideoCamera, on: boolean) => {
+    try {
+      await api.video.setPublic(c.id, on);
+      notify.success(on ? 'Freigegeben' : 'Freigabe entfernt', on ? `${c.label} darf auf öffentlichen Displays stehen.` : `${c.label} erscheint nur noch intern.`);
+      cams.reload();
+    } catch (e) {
+      notify.error('Nicht geändert', errorMessage(e));
+    }
+  };
   // alte Adresse „Aufnahmen“ (#/nvr-recordings) springt zur Liste
   useEffect(() => {
     if (window.location.hash.startsWith('#/nvr-recordings')) document.getElementById('aufnahmen')?.scrollIntoView();
@@ -162,6 +171,9 @@ export function VideoPage() {
                       Erkennung <span data-testid="camera-detect">{c.detect ? 'an' : 'aus'}</span>
                       {c.lastDetectionAt ? ` · zuletzt ${c.lastDetectionLabel} · ${fmt.dateTime(c.lastDetectionAt)}` : ''}
                     </p>
+                    <div data-testid="camera-public">
+                      <SwitchField label="Darf öffentlich gezeigt werden" checked={!!c.isPublic} onChange={(on) => void setPublic(c, on)} />
+                    </div>
                   </div>
                 </article>
               ))}

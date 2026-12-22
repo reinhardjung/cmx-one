@@ -1,10 +1,12 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Plus, X } from './icons';
 import { cx, newId } from './util';
 
 export interface CreatableOption {
   id: string;
   label: string;
+  /** Zwischenüberschrift in der Liste; gleiche Gruppen stehen hintereinander */
+  group?: string;
 }
 
 export interface PendingValue {
@@ -250,9 +252,18 @@ export function CreatableSelect({
           {entries.length === 0 ? (
             <li className="px-3 py-2 text-sm text-[var(--muted)]">{canCreate ? 'Wert eingeben, um ihn anzulegen' : 'Keine Treffer'}</li>
           ) : (
-            entries.map((en, i) => (
+            entries.map((en, i) => {
+              const group = en.kind === 'opt' ? en.opt.group : undefined;
+              const before = entries[i - 1];
+              const head = group && (before?.kind !== 'opt' || before.opt.group !== group) ? group : null;
+              return (
+              <Fragment key={en.kind === 'opt' ? en.opt.id : '__create'}>
+              {head ? (
+                <li role="presentation" className="px-3 pt-2 pb-1 text-xs font-medium text-[var(--muted)]">
+                  {head}
+                </li>
+              ) : null}
               <li
-                key={en.kind === 'opt' ? en.opt.id : '__create'}
                 id={`${id}-opt-${i}`}
                 role="option"
                 aria-selected={en.kind === 'opt' && selectedIds.includes(en.opt.id)}
@@ -282,7 +293,9 @@ export function CreatableSelect({
                   </>
                 )}
               </li>
-            ))
+              </Fragment>
+              );
+            })
           )}
         </ul>
       ) : null}
@@ -315,7 +328,7 @@ export function SearchSelect<V extends string>({
   label?: ReactNode;
   value: V | null;
   onChange: (v: V | null) => void;
-  options: { value: V; label: string }[];
+  options: { value: V; label: string; group?: string }[];
   placeholder?: string;
   displayLabel?: (label: string) => string;
   className?: string;
@@ -326,7 +339,7 @@ export function SearchSelect<V extends string>({
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
-  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label })), [options]);
+  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group })), [options]);
   return (
     <CreatableSelect
       label={label}
