@@ -32,6 +32,15 @@ describe('Anmeldung über OIDC (Code-Flow + PKCE)', () => {
     expect(c.jar.has('cmx_oidc')).toBe(false);
   });
 
+  it('Sitzung endet mit der von Pocket ID: gerechnet ab auth_time, nicht ab dem Besuch von CMX One', async () => {
+    const { srv, idp } = await setup({ extra: { sessionHours: 8 } });
+    const signedIn = Math.floor(Date.now() / 1000) - 3 * 3600;
+    idp.nextClaims = { auth_time: signedIn };
+    await login(srv, idp);
+    const row = (await srv.db.query("SELECT expires_at FROM user_session WHERE kind = 'oidc'")).rows[0];
+    expect(new Date(row.expires_at).getTime()).toBe((signedIn + 8 * 3600) * 1000);
+  });
+
   it('Tokens bleiben auf dem Server: ID-Token nur verschlüsselt, Access-/Refresh-Token verworfen', async () => {
     const { srv, idp } = await setup();
     await login(srv, idp);
