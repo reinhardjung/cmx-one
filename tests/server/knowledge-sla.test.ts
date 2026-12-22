@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AgreementInput, KnowledgeEntryInput, TicketInput } from '@cmx/contracts';
+import type { AgreementInput, AgreementPosition, KnowledgeEntryInput, TicketInput } from '@cmx/contracts';
 import { runSlaTick } from '../../apps/server/src/sla';
 import { Client, startServer } from './helpers';
 
@@ -34,16 +35,15 @@ const ticket = (over: Partial<TicketInput> = {}): TicketInput => ({
   ...over,
 });
 
+/** Position eines Vertrags */
+const pos = (over: Partial<AgreementPosition> = {}): AgreementPosition => ({ id: randomUUID(), title: 'Concierge', articleId: ARTICLE, quantity: 1, monthlyPrice: 99, vatPercent: null, ...over });
 const agreement = (over: Partial<AgreementInput> = {}): AgreementInput => ({
   title: 'Concierge',
   contactId: CONTACT,
-  articleId: ARTICLE,
-  quantity: 1,
-  monthlyPrice: 99,
+  positions: [pos()],
   interval: 'month',
   freeMonths: 0,
   discountPercent: 0,
-  vatPercent: null,
   startDate: '2026-01-01',
   noticeMonths: 0,
   cancelledOn: null,
@@ -104,6 +104,19 @@ describe('SLAs', () => {
     expect((await api.tickets.get(t.id)).sla?.response.state).toBe('met');
     // ohne Kontakt kein SLA
     expect((await api.tickets.save({ data: ticket({ contactId: null }) })).sla ?? null).toBeNull();
+  });
+
+  it('Vertrag mit mehreren Artikeln: der strengste Service-Level gilt', async () => {
+    const { s, api } = await setup();
+    await withSla(api);
+    const premium = await api.lookups.create('ticket.slaLevel', 'Premium');
+    const std = (await api.slaTimes.list()).find((x) => x.levelId === premium.id)!;
+    await api.slaTimes.save(premium.id, std.times.map((t) => (t.priority === 'high' ? { ...t, responseMinutes: 30, resolveMinutes: 90 } : t)));
+    const other = '00000000-0004-4000-8000-000000000003';
+    await s.db.query('UPDATE article SET sla_level_id = $2 WHERE id = $1', [other, premium.id]);
+    await s.db.query("DELETE FROM agreement WHERE title = 'Concierge'");
+    await api.agreements.save({ data: agreement({ positions: [pos(), pos({ articleId: other })] }) });
+    expect((await api.tickets.save({ data: ticket() })).sla).toMatchObject({ level: 'Premium', response: { limitMinutes: 30 }, resolve: { limitMinutes: 90 } });
   });
 
   it('Signal „neues Ticket“ liefert die neuen Tickets mit Zeitpunkt (Zeitstempel kommen als Text aus der Datenbank)', async () => {

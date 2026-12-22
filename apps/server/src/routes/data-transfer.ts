@@ -8,6 +8,7 @@ import { advanceSequences } from '../db/sequences';
 import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Router } from '../http/http';
+import { upgradeEntries } from '../data-upgrade';
 import { objectPath } from './files';
 
 /**
@@ -334,6 +335,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       await allowLong(tx);
       // Aufgeschobene Regeln sofort prüfen – sonst bricht erst das COMMIT ab, ohne Angabe der Tabelle
       await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
+      entries = await upgradeEntries(tx, entries, mode);
       const rule = mode === 'merge' ? await mergeRules(tx) : () => ({ where: '', conflict: '' });
       const cleared = mode === 'replace' ? await clearAll(tx) : null;
       const tables = await dataTables(tx);

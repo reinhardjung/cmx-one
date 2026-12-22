@@ -702,10 +702,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           }
           if (ex) {
             if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
-            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor);
+            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor, { takeover: true });
             res.updated++;
           } else {
-            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined, createValues: await importedValues(def, rec) });
+            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
             res.created++;
           }
         } catch (e) {

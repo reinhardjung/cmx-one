@@ -50,6 +50,8 @@ describe('PDF-Erzeuger', () => {
   });
   it('Textbreite und Umbruch', () => {
     expect(textWidth('0000', 10)).toBeCloseTo(22.24, 2);
+    // Mittelpunkt im Positionstext der Verträge („Hosting · 1.4.2027–30.4.2027“): 278/1000 em statt Ersatzzeichen „?“
+    expect(textWidth('·', 10)).toBeCloseTo(2.78, 2);
     expect(textWidth('Ä', 10, 'bold')).toBeCloseTo(textWidth('A', 10, 'bold'), 5);
     const lines = wrapText('Ein sehr langer Satz der umgebrochen werden muss', 60, 10);
     expect(lines.length).toBeGreaterThan(1);

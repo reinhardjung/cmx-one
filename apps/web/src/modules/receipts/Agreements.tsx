@@ -1,5 +1,6 @@
 /**
- * Verträge und Abos (20.12.2026, Reiny): je Kunde ein Vertrag über einen Abo-Artikel (Attika, Concierge, Chalet …).
+ * Verträge und Abos (20.12.2026, Reiny): je Kunde ein Vertrag über einen oder mehrere Abo-Artikel (Attika,
+ * Concierge, Chalet …), je Periode eine Rechnung mit allen Positionen (22.12.2026).
  * Zahlung monatlich oder jährlich im Voraus, jährlich mit Jahresrabatt (Standard: 1 Monat geschenkt = 12 für 11).
  * Kündigung monatlich auf Ende Monat, jährlich mit Frist (Standard 3 Monate) auf Ende des Vertragsjahres.
  * Der Rechnungslauf legt fällige Rechnungen als Entwurf in den Belegen an; verschickt wird erst nach Durchsicht.
@@ -14,6 +15,7 @@ import {
   earliestEnd,
   firstBilledDate,
   emptyAgreement,
+  emptyAgreementPosition,
   nextNoticeDeadline,
   type Agreement,
   type AgreementInput,
@@ -28,7 +30,9 @@ import {
   ForbiddenState,
   FormGrid,
   IconButton,
+  ListOrdered,
   LoadingState,
+  newId,
   notify,
   NumberField,
   PageHeader,
@@ -52,11 +56,12 @@ import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { ArticleField, ContactField, DateWithToday, UserField, useContactOptions } from '../shared/fields';
+import { ContactField, DateWithToday, UserField, useContactOptions } from '../shared/fields';
 import { EditorActions } from '../shared/EditorActions';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { useRegisterNew } from '../inventory/inventoryCommon';
+import { AgreementPositions } from './AgreementPositions';
 
 const STATE_TONE: Record<AgreementState, Tone> = { active: 'success', cancelled: 'warning', ended: 'neutral' };
 const INTERVAL_OPTIONS = (Object.keys(AGREEMENT_INTERVAL_TEXT) as AgreementInterval[]).map((k) => ({ value: k, label: k === 'month' ? 'Monatlich' : 'Jährlich (im Voraus)' }));
@@ -110,7 +115,7 @@ export function AgreementEditor({ id }: { id: string }) {
   const { api } = useApp();
   const can = useCan();
   const fmt = useFormat();
-  const ed = useEditor<Agreement, AgreementInput & { number?: string }>(api.agreements as never, id, () => emptyAgreement(todayIso()));
+  const ed = useEditor<Agreement, AgreementInput & { number?: string }>(api.agreements as never, id, () => emptyAgreement(todayIso(), newId()));
   const [invoices, setInvoices] = useState<AgreementInvoice[]>([]);
   const [busy, setBusy] = useState(false);
   const rid = ed.record?.id;
@@ -191,23 +196,6 @@ export function AgreementEditor({ id }: { id: string }) {
               <TextField label="Bezeichnung" required value={d.title} onChange={(v) => ed.update({ title: v })} error={ed.fieldErrors.title} placeholder="z. B. Attika" disabled={ro} data-testid="agreement-title" />
               <ContactField label="Kunde" value={d.contactId} onChange={(v) => ed.update({ contactId: v })} disabled={ro} testId="agreement-contact" />
               <TextField label="Nr." value={ed.record?.number ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" />
-              <ArticleField
-                label="Artikel (Abo)"
-                value={d.articleId}
-                disabled={ro}
-                testId="agreement-article"
-                onChange={(v, a) => {
-                  const variant = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
-                  const price = variant?.salesPrice ?? null;
-                  ed.update({
-                    articleId: v,
-                    ...(a && !d.title.trim() ? { title: a.title } : {}),
-                    ...(price != null ? { monthlyPrice: a?.billingUnit === 'year' ? Math.round((price / 12) * 100) / 100 : price } : {}),
-                  });
-                }}
-              />
-              <NumberField label="Menge" value={d.quantity} onChange={(v) => ed.update({ quantity: v ?? 0 })} error={ed.fieldErrors.quantity} disabled={ro} data-testid="agreement-quantity" />
-              <NumberField label="Preis pro Monat" value={d.monthlyPrice} onChange={(v) => ed.update({ monthlyPrice: v ?? 0 })} error={ed.fieldErrors.monthlyPrice} hint="ohne MWST, je Einheit" disabled={ro} data-testid="agreement-price" />
               <SelectField label="Zahlung" value={d.interval} onChange={setInterval} options={INTERVAL_OPTIONS} allowEmpty={false} isDisabled={ro} data-testid="agreement-interval" />
               {d.interval === 'year' ? (
                 <>
@@ -233,8 +221,27 @@ export function AgreementEditor({ id }: { id: string }) {
                 </>
               ) : null}
               <TextField label={d.interval === 'year' ? 'Betrag pro Jahr' : 'Betrag pro Monat'} value={formatMoney(amount)} onChange={() => undefined} readOnly hint="ohne MWST" data-testid="agreement-amount" />
-              <NumberField label="MWST %" value={d.vatPercent} onChange={(v) => ed.update({ vatPercent: v })} error={ed.fieldErrors.vatPercent} hint="leer = Satz des Artikels" disabled={ro} />
             </FormGrid>
+          </SectionCard>
+
+          <SectionCard title="Positionen" icon={ListOrdered} onAdd={ro ? undefined : () => ed.update({ positions: [...d.positions, emptyAgreementPosition(newId())] })} addLabel="Artikel hinzufügen">
+            <AgreementPositions
+              agreement={d}
+              ro={ro}
+              errors={ed.fieldErrors}
+              onChange={(positions) => ed.update({ positions })}
+              onArticle={(p, articleId, a) => {
+                const variant = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
+                const price = variant?.salesPrice ?? null;
+                const next = {
+                  ...p,
+                  articleId,
+                  ...(a ? { title: a.title } : {}),
+                  ...(price != null ? { monthlyPrice: a?.billingUnit === 'year' ? Math.round((price / 12) * 100) / 100 : price } : {}),
+                };
+                ed.update({ positions: d.positions.map((x) => (x.id === p.id ? next : x)), ...(a && !d.title.trim() ? { title: a.title } : {}) });
+              }}
+            />
           </SectionCard>
 
           <SectionCard title="Laufzeit und Kündigung" icon={CalendarClock}>

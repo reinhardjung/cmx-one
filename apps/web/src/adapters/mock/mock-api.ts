@@ -295,14 +295,14 @@ import {
   agreementIssues,
   agreementState,
   agreementPeriodAmount,
-  agreementPositionText,
+  agreementReceiptPositions,
+  agreementArticleIssues,
   AGREEMENT_STATE_TEXT,
   AGREEMENT_INTERVAL_TEXT,
   formatAgreementNumber,
   periodOf,
   nextPeriodStart,
   agreementDueDate,
-  agreementDiscount,
   siteBackupState,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
@@ -1258,11 +1258,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'receipts',
     title: (a) => `${a.number} ${a.title}`,
     href: (a) => `#/agreements/${a.id}?module=business`,
-    searchKeys: ['number', 'title', 'contact'],
+    searchKeys: ['number', 'title', 'contact', 'article'],
     decorate: (a) => ({ ...a, state: agreementState(a, todayIso()), periodAmount: agreementPeriodAmount(a) }),
     text: (a, k, st) =>
-      k === 'contact' ? norm(contactName(st, a.contactId)) : k === 'article' ? norm(st.collections.articles.find((x) => x.id === a.articleId)?.title ?? '') : k === 'state' ? norm(`${AGREEMENT_STATE_TEXT[agreementState(a, todayIso())]} ${agreementState(a, todayIso())}`) : k === 'interval' ? norm(`${AGREEMENT_INTERVAL_TEXT[a.interval]} ${a.interval}`) : k === 'periodAmount' ? String(agreementPeriodAmount(a)).padStart(14, '0') : norm((a as unknown as AnyRecord)[k]),
-    validate: (a) => agreementIssues(a),
+      k === 'contact' ? norm(contactName(st, a.contactId)) : k === 'article' ? norm(a.positions.map((p) => `${p.title} ${st.collections.articles.find((x) => x.id === p.articleId)?.title ?? ''}`).join(', ')) : k === 'state' ? norm(`${AGREEMENT_STATE_TEXT[agreementState(a, todayIso())]} ${agreementState(a, todayIso())}`) : k === 'interval' ? norm(`${AGREEMENT_INTERVAL_TEXT[a.interval]} ${a.interval}`) : k === 'periodAmount' ? String(agreementPeriodAmount(a)).padStart(14, '0') : norm((a as unknown as AnyRecord)[k]),
+    validate: (a, existing, st) => [...agreementIssues(a), ...agreementArticleIssues(a.positions, existing?.positions ?? [], (id) => st.collections.articles.find((x) => x.id === id)?.billing)],
     prepare: (_a, existing, st) => {
       if (existing) return {};
       st.counters.agreements = (st.counters.agreements ?? st.collections.agreements.length) + 1;
@@ -1289,14 +1289,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   async function invoiceAgreementPeriod(a: Agreement, period: { from: string; to: string }): Promise<Receipt> {
     const st = db.state;
     const currency = moduleDefaultCurrency(st.settings, 'receipts');
-    const months = a.interval === 'year' ? 12 - a.freeMonths : 1;
-    const art = st.collections.articles.find((x) => x.id === a.articleId);
     const saved = await receipts.save({
       data: {
         area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
         subject: `${a.title} ${a.number}`, number: '', introText: '', projectId: null, contactId: a.contactId,
         billingAddressId: null, postalAddress: '',
-        positions: [{ id: uuid(), kind: 'article', title: agreementPositionText(a, period), articleId: a.articleId, variantId: null, serverId: null, quantity: a.quantity, unitPrice: Math.round(a.monthlyPrice * months * 100) / 100, discountPercent: agreementDiscount(a) || null, vatPercent: a.vatPercent ?? art?.vatPercent ?? DEFAULT_VAT_PERCENT, note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}` }],
+        positions: agreementReceiptPositions(a, period, (id) => st.collections.articles.find((x) => x.id === id)?.vatPercent ?? null, uuid),
         receiptDate: todayIso(), dueDate: agreementDueDate(period.from, todayIso(), a.paymentDays), validUntil: null, servicePeriod: '',
         serviceFrom: period.from, serviceTo: period.to, currency,
         bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,

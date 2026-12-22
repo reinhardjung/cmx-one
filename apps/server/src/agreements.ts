@@ -2,7 +2,7 @@
  * Verträge und Abos (20.12.2026): Rechnungslauf und Erinnerung an die Kündigungsfrist.
  *
  * - Rechnungslauf (stündlich, Worker im Serverprozess): fällige Perioden aller aktiven Verträge mit „Automatisch
- *   verrechnen“ werden am 20. des Vormonats als Rechnung angelegt, fällig am Periodenbeginn (je Periode genau einmal,
+ *   verrechnen“ werden am 20. des Vormonats als Rechnung angelegt, fällig am Periodenbeginn (je Periode genau eine Rechnung mit allen Artikeln,
  *   agreement_invoice), das Datum der nächsten Rechnung rückt vor. Mit „Automatisch versenden“ geht die Rechnung gleich
  *   per E-Mail raus (agreement-send.ts); sonst bleibt sie Entwurf und die zuständige Person bekommt eine Mitteilung.
  * - „Jetzt verrechnen“ im Vertrag: die nächste Periode sofort, auch wenn sie noch nicht fällig ist.
@@ -10,15 +10,13 @@
  */
 import {
   addDays,
-  agreementPositionText,
   ApiError,
-  DEFAULT_VAT_PERCENT,
   duePeriods,
   moduleDefaultCurrency,
   nextNoticeDeadline,
   nextPeriodStart,
   agreementDueDate,
-  agreementDiscount,
+  agreementReceiptPositions,
   periodOf,
   pickBillingAddress,
   recipientBlock,
@@ -71,9 +69,7 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
   const settings = await loadSettings(tx);
   const currency = moduleDefaultCurrency(settings, 'receipts');
   const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
-  const art = a.articleId ? (await tx.query('SELECT title, vat_percent FROM article WHERE id = $1', [a.articleId])).rows[0] : null;
-  const vat = a.vatPercent ?? (art?.vat_percent != null ? Number(art.vat_percent) : DEFAULT_VAT_PERCENT);
-  const months = a.interval === 'year' ? 12 - a.freeMonths : 1;
+  const vat = new Map((await tx.query('SELECT id::text, vat_percent FROM article WHERE id = ANY($1::uuid[]) AND vat_percent IS NOT NULL', [a.positions.map((p) => p.articleId).filter(Boolean)])).rows.map((x) => [x.id as string, Number(x.vat_percent)]));
   const input: ReceiptInput = {
     area: 'sales',
     type: 'invoice',
@@ -88,21 +84,7 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
     contactId: a.contactId,
     billingAddressId: rcpt.addressId,
     postalAddress: rcpt.postal,
-    positions: [
-      {
-        id: randomUUID(),
-        kind: 'article',
-        title: agreementPositionText(a, period).slice(0, 300),
-        articleId: a.articleId,
-        variantId: null,
-        serverId: null,
-        quantity: a.quantity,
-        unitPrice: Math.round(a.monthlyPrice * months * 100) / 100,
-        discountPercent: agreementDiscount(a) || null,
-        vatPercent: vat,
-        note: `Vertrag ${a.number}${a.interval === 'year' ? ` · ${months} von 12 Monaten verrechnet` : ''}`,
-      },
-    ],
+    positions: agreementReceiptPositions(a, period, (id) => vat.get(id) ?? null, randomUUID),
     receiptDate: today,
     dueDate: agreementDueDate(period.from, today, a.paymentDays),
     validUntil: null,
