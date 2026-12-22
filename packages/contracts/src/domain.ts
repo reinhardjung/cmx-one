@@ -1159,8 +1159,10 @@ export interface ExternalServiceStatus {
   url: string | null;
   /** installierte Version (aus den laufenden Abbildern), null = unbekannt */
   version?: string | null;
-  /** neueste veröffentlichte Version des Dienstes, null = unbekannt */
+  /** neueste fertige Version des Dienstes (ohne Beta, Alpha, RC), null = unbekannt */
   latestVersion?: string | null;
+  /** neuere Vorabversion mit Zusatz, z. B. „7.0.0-beta.3“; reine Zusatzinfo, kein Update (22.12.2026) */
+  latestPreview?: string | null;
   /** false = läuft, aber die Anbindung an CMX One ist noch nicht eingerichtet */
   configured?: boolean;
 }
