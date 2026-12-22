@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mergeTranscript, scanRecordings, transcriptTick } from '../../apps/server/src/meetings/transcript';
 import { startFakeOllama, type FakeOllama } from './fake-ollama';
 import { Client, startServer } from './helpers';
@@ -50,7 +50,7 @@ describe('Meeting-Transkript', () => {
     cleanup.push(() => rm(dir, { recursive: true, force: true }));
     const whisper = await fakeWhisper({
       'Reiny.ogg': { text: 'x', segments: [{ start: 0.5, end: 2, text: ' Grüezi mitenand.' }, { start: 3, end: 4, text: '[BLANK_AUDIO]' }, { start: 30, end: 33, text: ' Beschlossen: wir nehmen Variante B.' }] },
-      'Ricco.ogg': { text: 'x', segments: [{ start: 12, end: 15, text: ' Ich schicke die Offerte bis Freitag.' }] },
+      'Ricco.ogg': { text: 'x', segments: [{ start: 12, end: 14, text: ' Ich schicke die Off' }, { start: 14, end: 15, text: 'erte bis Freitag' }, { start: 15, end: 15, text: '.' }] },
     });
     const ollama: FakeOllama = await startFakeOllama();
     cleanup.push(() => ollama.close());
@@ -72,7 +72,11 @@ describe('Meeting-Transkript', () => {
     expect(await scanRecordings(srv.db, srv.config)).toBe(2);
     expect(await scanRecordings(srv.db, srv.config)).toBe(0);
     expect((await readdir(dir)).sort()).toEqual([`ServerRec_${m.room}_2026-12-19_1`, 'ServerRec_laeuft_1']);
+    // Whisper nie über fetch: Node bricht dort nach 5 Minuten ohne Antwort ab, lange Aufnahmen brauchen länger
+    const viaFetch = vi.spyOn(globalThis, 'fetch');
     expect(await transcriptTick(srv.db, srv.config)).toBe(true);
+    expect(viaFetch.mock.calls.filter(([u]) => String(u).startsWith(whisper.url))).toEqual([]);
+    viaFetch.mockRestore();
     expect(await transcriptTick(srv.db, srv.config)).toBe(false);
 
     expect(whisper.seen.sort()).toEqual(['/v1/audio/transcriptions Reiny.ogg verbose_json', '/v1/audio/transcriptions Ricco.ogg verbose_json']);
