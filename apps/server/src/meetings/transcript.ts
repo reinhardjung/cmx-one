@@ -8,6 +8,8 @@
  */
 import { MEETING_NOTE_MAX } from '@cmx/contracts';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { AiError, ollamaCheck, ollamaMeetingSummary, SUMMARY_INPUT_MAX } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -35,9 +37,6 @@ export interface Segment {
   end: number;
   text: string;
 }
-
-/** nur Tests: Whisper-Aufruf ersetzen */
-export const transcriptHooks: { fetch?: typeof fetch } = {};
 
 const exists = async (p: string) => {
   try {
@@ -94,6 +93,36 @@ export async function scanRecordings(db: Db, cfg: Cfg): Promise<number> {
   return n;
 }
 
+/**
+ * POST ohne das feste Zeitlimit von fetch: Node bricht dort nach 5 Minuten ohne Antwort ab. Whisper antwortet aber erst,
+ * wenn die ganze Spur abgeschrieben ist (blumio 22.12.2026: 98 s für 36 s Ton). Es gilt nur WHISPER_TIMEOUT_MS.
+ */
+async function postForm(url: string, form: FormData): Promise<{ status: number; body: string }> {
+  const enc = new Response(form);
+  const data = Buffer.from(await enc.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const req = (url.startsWith('https:') ? httpsRequest : httpRequest)(
+      url,
+      { method: 'POST', headers: { 'content-type': enc.headers.get('content-type')!, 'content-length': data.length }, signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS), agent: false },
+      (res) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size > MAX_RESPONSE) res.destroy(new Error('Antwort von Whisper zu gross.'));
+          else parts.push(c);
+        });
+        res.on('error', reject);
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') }));
+      },
+    );
+    // Verbindung während der stundenlangen Abschrift offen halten (Docker/Firewall)
+    req.on('socket', (s) => s.setKeepAlive(true, 60_000));
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+
 /** Eine Tonspur mit dem lokalen Whisper abschreiben (OpenAI-kompatibel, verbose_json mit Zeitmarken) */
 export async function whisperTranscribe(url: string, file: string): Promise<Segment[]> {
   const st = await lstat(file);
@@ -102,18 +131,18 @@ export async function whisperTranscribe(url: string, file: string): Promise<Segm
   form.set('file', new Blob([await readFile(file)]), file.split('/').pop()!);
   form.set('response_format', 'verbose_json');
   form.set('temperature', '0');
-  let res: Response;
+  let res: { status: number; body: string };
   try {
-    res = await (transcriptHooks.fetch ?? fetch)(`${url}/v1/audio/transcriptions`, { method: 'POST', body: form, redirect: 'manual', signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS) });
+    res = await postForm(`${url}/v1/audio/transcriptions`, form);
   } catch (e) {
-    throw new Error((e as Error).name === 'TimeoutError' ? 'Whisper hat nicht rechtzeitig geantwortet.' : 'Der Whisper-Dienst ist nicht erreichbar.');
+    const err = e as Error & { cause?: Error };
+    if (err.message === 'Antwort von Whisper zu gross.') throw err;
+    throw new Error(err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'Whisper hat nicht rechtzeitig geantwortet.' : 'Der Whisper-Dienst ist nicht erreichbar.');
   }
-  const body = await res.text();
   if (res.status !== 200) throw new Error(`Whisper antwortet mit Status ${res.status}.`);
-  if (body.length > MAX_RESPONSE) throw new Error('Antwort von Whisper zu gross.');
   let j: { text?: unknown; segments?: { start?: unknown; end?: unknown; text?: unknown }[] };
   try {
-    j = JSON.parse(body) as typeof j;
+    j = JSON.parse(res.body) as typeof j;
   } catch {
     throw new Error('Whisper lieferte keine gültige Antwort.');
   }
