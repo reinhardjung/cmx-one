@@ -65,7 +65,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Beszel | `beszel.` | Schranke, Admin per vertrautem Kopf; Spalte „System“ breit (CSS über Caddy) | Agent (Socket), Name `<Basisdomain> · ONE` |
 | PatchMon | `patch.` | Pocket ID direkt (OIDC, `cmx_admin` = Super-Admin), `/login` leitet sofort weiter (`/login?local=1` = Formular) | Agent per Auto-Enrollment, Host-Gruppe `<Basisdomain>` |
 | Wazuh 5.0 | `secure.` | Schranke, danach automatisch als `admin` (Basic-Kopf aus `secrets/wazuh5/web.env`) | Agent 5.0 (Paket, gehalten), Agent-Gruppe `<Basisdomain>`; Anmeldung nur mit Token (`wazuh-manager-authd --create-enrollment-token`), Port 1517 (1514 nur für alte 4.x-Agenten) |
-| MiroTalk SFU | `meet.` | Einladungslink aus CMX; Deutsch, Startseite nur Raum-Formular im CMX-Look; Verlassen beendet die Konferenz in CMX | – (Medien 40000–40100 UDP/TCP) |
+| MiroTalk SFU | `meet.` | Einladungslink aus CMX, Räume eröffnen nur CMX-Benutzer (Regel 98); Deutsch, Startseite im CMX-Look mit Verweis auf CMX; Verlassen beendet die Konferenz in CMX | – (Medien 40000–40100 UDP/TCP) |
 | Frigate | `video.` | Schranke | – (Kameras in der Oberfläche) |
 | Stalwart 0.13 | `mail.` | eigenes Konto (`secrets/stalwart_admin_password`) | – (Zertifikat von Caddy, Ports 25/465/587/993/4190); Basisdomain mit DKIM und erstes Postfach `<Admin>@<Basisdomain>` (+ postmaster@, abuse@) automatisch, DNS-Vorgaben in `secrets/mail-dns-<Domain>.txt` |
 | FleetDM 4.89 | `fleet.` | Schranke über `/cmx-sso` (Sitzung des Administrators, täglich erneuert: `cmx-fleet-token.timer`); Formular `/login?local=1`. CMX liest die Geräte pro Kunde mit dem API-Benutzer `cmx-reader` (observer, Token in `secrets/fleet_api_token`, angelegt von `services/fleet/reader.sh` bei Einrichtung, `cmx.sh up` und Update) | fleetd (Paket aus `fleetctl package`) |
@@ -154,6 +154,12 @@ CMX bettet den Raum ein (`/join?room=…`) und erlaubt Kamera, Mikrofon und Bild
 UDP/TCP-Ports `SFU_MIN_PORT`–`SFU_MAX_PORT` (Medien laufen nicht über den Proxy). Einladungen gehen über den
 persönlichen E-Mail-Versand der Benutzer (Einstellungen → Belege). Ohne `CMX_MEET_URL` lassen sich Konferenzen
 planen und Tätigkeiten erfassen; Raum und Einladungen sind dann deaktiviert.
+
+**Nur CMX eröffnet Meetings (22.12.2026, Regel 98):** MiroTalk läuft mit Host-Schutz. Das Gastgeber-Konto und den
+API-Schlüssel erzeugt `cmx.sh` einmal in `secrets/meet-host.env`; CMX holt damit je Beitritt ein Token (12 Stunden) für
+den Besitzer des Meetings. Gäste warten auf der Seite „Warten auf den Gastgeber“, bis er da ist, und treten dann von
+selbst bei. Nach einem neuen MiroTalk-Digest prüft `node scripts/check-meet-protection.mjs` (Docker, auch in der CI) den
+Schutz am echten Abbild. Eine fremde MiroTalk-Instanz ohne `CMX_MEET_API_URL` funktioniert wie bisher.
 
 **Transkript (19.12.2026):** In der Besprechung startet der Gastgeber mit „Aufnahme“ eine Aufnahme auf dem eigenen
 Server (alle sehen den Hinweis; nur Ton, eine Datei je Person in `deploy/meet-rec`). Nach dem Ende ordnet CMX die

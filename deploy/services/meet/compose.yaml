@@ -1,4 +1,5 @@
-# MiroTalk SFU: Videokonferenzen unter meet.<Domain>. Öffentlich (Gäste treten per Link bei, CMX erzeugt die Räume).
+# MiroTalk SFU: Videokonferenzen unter meet.<Domain>. Öffentlich erreichbar, aber Räume eröffnet nur CMX (Regel 98):
+# Gäste treten per Link bei, sobald der Gastgeber da ist. Prüfung am echten MiroTalk: scripts/check-meet-protection.mjs
 # WebRTC-Medien laufen direkt über die Ports 40000-40100 (UDP/TCP) mit der öffentlichen IP des Servers.
 services:
   mirotalk:
@@ -8,11 +9,17 @@ services:
     image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:910e60a548764b6a380cc7437c748871baef0613a4237533ef6a08cc6888fbc2}
     restart: unless-stopped
     init: true
-    env_file: secrets/meet.env
+    env_file: [secrets/meet.env, secrets/meet-host.env]
     environment:
       ENVIRONMENT: production
       SERVER_HOST_URL: https://${CMX_MEET_HOST:-meet.invalid}
       TRUST_PROXY: "true"
+      # Nur wer das Token von CMX hat, eröffnet einen Raum und ist Gastgeber (Konto in secrets/meet-host.env, cmx.sh).
+      # Wer zuerst da ist, wird nicht mehr Gastgeber.
+      HOST_PROTECTED: "true"
+      PRESENTER_JOIN_FIRST: "false"
+      API_ALLOW_TOKEN: "true"
+      WHO_ARE_YOU_TITLE: CMX Meet
       SFU_ANNOUNCED_IP: ${CMX_PUBLIC_IP:-127.0.0.1}
       SFU_MIN_PORT: "40000"
       SFU_MAX_PORT: "40100"
@@ -72,6 +79,8 @@ services:
       CMX_MEET_HOST: ${CMX_MEET_HOST:-meet.invalid}
       # Ziel nach dem Verlassen einer Besprechung (Gäste): Hauptseite der Firma
       CMX_BASE_DOMAIN: ${CMX_BASE_DOMAIN:-invalid}
+      # Startseite von Meet: Verweis auf die Meetings in CMX One
+      CMX_PUBLIC_ORIGIN: ${CMX_PUBLIC_ORIGIN:-https://invalid}
     volumes:
       - ./services/meet/site.caddy:/etc/caddy/sites/10-meet.caddy:ro
       - ./services/meet/landing.html:/etc/caddy/meet/landing.html:ro
@@ -103,7 +112,10 @@ services:
       - whisper_models:/models
     networks: [internal]
   app:
+    env_file: [secrets/meet-host.env]
     environment:
+      # Token für den Beitritt der CMX-Benutzer (Gastgeber) holt CMX intern
+      CMX_MEET_API_URL: http://mirotalk:3010
       CMX_MEET_REC_DIR: /data/meet-rec
       CMX_WHISPER_URL: http://whisper:8080
     volumes:

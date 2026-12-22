@@ -12,13 +12,12 @@
   :root {
     --bg: oklch(0.965 0.012 245); --card: oklch(1 0 0); --border: oklch(0.91 0.014 245); --text: oklch(0.21 0.03 260);
     --muted: oklch(0.52 0.03 255); --accent: oklch(0.62 0.2 255); --accent-hover: oklch(0.56 0.2 255);
-    --field: oklch(1 0 0); --field-border: oklch(0.9 0.015 245); --soft: oklch(0.955 0.01 245);
     --shadow: 0 18px 50px -20px oklch(0.45 0.12 255 / .35);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: oklch(0.19 0.02 260); --card: oklch(0.24 0.025 260); --border: oklch(0.32 0.03 260); --text: oklch(0.95 0.01 250);
-      --muted: oklch(0.7 0.03 255); --field: oklch(0.2 0.02 260); --field-border: oklch(0.34 0.03 260); --soft: oklch(0.28 0.025 260);
+      --muted: oklch(0.7 0.03 255);
       --shadow: 0 18px 50px -20px oklch(0 0 0 / .6);
     }
   }
@@ -34,71 +33,23 @@
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); padding: 40px 44px; }
   h1 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.3; font-weight: 650; }
   p.sub { margin: 0 0 24px; color: var(--muted); font-size: .95rem; }
-  form { display: flex; gap: 10px; }
-  .field { flex: 1 1 auto; min-width: 0; display: flex; }
-  input {
-    flex: 1 1 auto; min-width: 0; height: 52px; padding: 0 16px; font: inherit; font-size: 1rem;
-    background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: 10px 0 0 10px; outline: none;
+  a.btn {
+    display: flex; align-items: center; justify-content: center; height: 52px; padding: 0 22px;
+    font: inherit; font-weight: 600; font-size: .95rem; border-radius: 10px; text-decoration: none; white-space: nowrap;
   }
-  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px oklch(0.62 0.2 255 / .18); }
-  button, a.btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 22px;
-    font: inherit; font-weight: 600; font-size: .95rem; border-radius: 10px; cursor: pointer; text-decoration: none; white-space: nowrap;
-  }
-  .shuffle { width: 52px; padding: 0; border: 1px solid var(--field-border); border-left: 0; border-radius: 0 10px 10px 0; background: var(--soft); color: var(--text); }
-  .shuffle:hover { color: var(--accent); }
-  .primary { border: 0; background: var(--accent); color: oklch(0.99 0 0); }
+  .primary { background: var(--accent); color: oklch(0.99 0 0); }
   .primary:hover { background: var(--accent-hover); }
-  a.btn.secondary { margin-top: 12px; width: 100%; border: 1px solid var(--field-border); background: var(--soft); color: var(--text); }
-  a.btn.secondary:hover { border-color: var(--accent); }
-  .last { margin-top: 20px; font-size: .9rem; color: var(--muted); display: none; gap: 8px; flex-wrap: wrap; }
-  .last a { color: var(--accent); word-break: break-all; text-decoration: none; }
-  .last a:hover { text-decoration: underline; }
-  @media (max-width: 560px) { .card { padding: 28px 22px; } form { flex-direction: column; } .primary { width: 100%; } }
+  @media (max-width: 560px) { .card { padding: 28px 22px; } }
 </style>
 </head>
 <body>
 <main>
   <img class="logo" src="/cmx/cmx-logo.png" alt="CMX One">
   <div class="card">
-    <h1>Videokonferenz starten</h1>
-    <p class="sub">Raumname wählen, Link teilen, Besprechung starten.</p>
-    <form id="join" autocomplete="off">
-      <div class="field">
-        <input id="room" name="room" aria-label="Raumname" placeholder="Raumname" required maxlength="64">
-        <button class="shuffle" type="button" id="shuffle" title="Zufälligen Namen erzeugen" aria-label="Zufälligen Namen erzeugen">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg>
-        </button>
-      </div>
-      <button class="primary" type="submit">Raum betreten</button>
-    </form>
-    <a class="btn secondary" href="/customizeRoom">Raum anpassen</a>
-    <div class="last" id="last"><span>Letzter Raum:</span><a id="lastRoom"></a></div>
+    <h1>Videokonferenz</h1>
+    <p class="sub">Als Gast öffnest du den Link aus deiner Einladung. Eigene Meetings startest du in CMX One.</p>
+    <a class="btn primary" href="/meetings">Meetings in CMX One öffnen</a>
   </div>
 </main>
-<script>
-  // Gleiche Ziele wie die MiroTalk-Startseite: /join/?room=<Name>, letzter Raum aus localStorage.lastRoom
-  const room = document.getElementById('room');
-  const words = ['Adler', 'Biber', 'Dachs', 'Falke', 'Fuchs', 'Hirsch', 'Igel', 'Luchs', 'Otter', 'Rabe', 'Steinbock', 'Wal'];
-  const moods = ['Ruhig', 'Klar', 'Hell', 'Flink', 'Frisch', 'Mutig', 'Weise', 'Froh'];
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  const gen = () => { room.value = `${Math.floor(10000 + Math.random() * 90000)}${pick(moods)}${pick(words)}`; };
-  gen();
-  document.getElementById('shuffle').addEventListener('click', gen);
-  document.getElementById('join').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = room.value.trim().replace(/\s+/g, '-');
-    if (name) window.location.href = '/join/?room=' + encodeURIComponent(name);
-  });
-  try {
-    const last = window.localStorage.lastRoom;
-    if (last) {
-      const a = document.getElementById('lastRoom');
-      a.textContent = last;
-      a.href = '/join/?room=' + encodeURIComponent(last);
-      document.getElementById('last').style.display = 'flex';
-    }
-  } catch (_) { /* ohne Speicher kein letzter Raum */ }
-</script>
 </body>
 </html>
