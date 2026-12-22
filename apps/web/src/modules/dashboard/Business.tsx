@@ -76,7 +76,7 @@ export function BusinessTiles({ mod }: { mod: string }) {
       tx: can('payments.read') ? await listAll(api.transactions, {}) : [],
       contacts: can('contacts.read') ? await listAll(api.contacts, {}) : [],
       agreements: await listAll(api.agreements, {}),
-      budget: await listAll(api.budgetItems, {}),
+      budget: can('budget.read') ? await listAll(api.budgetItems, {}) : [],
     }),
     [api],
   );

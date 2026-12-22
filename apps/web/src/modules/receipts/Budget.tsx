@@ -50,7 +50,7 @@ export function BudgetPage() {
         hideHeader
         listKey="budget"
         pageKey="budget"
-        perm="receipts"
+        perm="budget"
         entity="budget"
         service={api.budgetItems}
         columns={columns}
@@ -70,7 +70,7 @@ export function BudgetEditor({ id }: { id: string }) {
   const can = useCan();
   const contacts = useContactOptions();
   const ed = useEditor<BudgetItem, BudgetItemInput>(api.budgetItems, id, () => emptyBudgetItem(todayIso()));
-  const ro = !can('receipts.write');
+  const ro = !can('budget.write');
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Budgetposten" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -87,7 +87,7 @@ export function BudgetEditor({ id }: { id: string }) {
             record={ed.record}
             noun="Budgetposten"
             readOnly={ro}
-            canDelete={can('receipts.delete')}
+            canDelete={can('budget.delete')}
             dirty={ed.dirty}
             onDuplicate={(x) => api.budgetItems.duplicate(x)}
             onArchive={(x, a) => api.budgetItems.setArchived(x, a)}

@@ -1365,7 +1365,7 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
 export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
   resource: 'budgetItems',
   entity: 'budget',
-  module: 'receipts',
+  module: 'budget',
   table: 'budget_item',
   cols: [
     text('title', 'title'),
