@@ -37,6 +37,7 @@ import { registerMonitorRoutes } from './routes/monitor';
 import { registerRemoteSupportRoutes } from './routes/remote-support';
 import { registerIntegrationRoutes } from './routes/integrations';
 import { registerDisplayDeviceRoutes } from './routes/display-devices';
+import { registerDisplayTileRoutes } from './routes/display-tiles';
 import { refreshPayrexx, registerShopRoutes } from './routes/shop';
 import { registerPayrexxRoutes } from './routes/payrexx';
 import { registerFleetRoutes } from './routes/fleet';
@@ -112,6 +113,7 @@ export function createApp(deps: AppDeps) {
   registerRemoteSupportRoutes(router, deps);
   registerIntegrationRoutes(router, deps);
   registerDisplayDeviceRoutes(router, deps);
+  registerDisplayTileRoutes(router, deps);
   registerShopRoutes(router, { ...deps, log });
   registerPayrexxRoutes(router, { ...deps, log }, (orderId) => refreshPayrexx(deps.db, deps.config, new KeyRing(deps.config.instanceKey), orderId));
   registerFleetRoutes(router, deps);

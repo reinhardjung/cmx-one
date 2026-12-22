@@ -8,6 +8,8 @@ import type { IsoDateTime } from './common';
 import type { Note } from './domain';
 import type { Weather } from './dashboard-info';
 import type { MonitorHealth, MonitorSourceKey } from './monitor';
+import { DEVICE_TEMPLATES_MAX, TEMPLATE_SECONDS, type DeviceTemplate, type TemplateDesign, type TemplateFormat, type TemplatePlace } from './display-tiles';
+import type { TileView } from './display-tile-data';
 
 export const DISPLAY_FEEDS = [
   { key: 'it-lage', title: 'IT-Lage', kind: 'overview' },
@@ -69,9 +71,11 @@ export const DISPLAY_SCREENS = [
   { key: 'wetter' as DisplayScreenKey, title: 'Wetter', group: 'Weitere' as const },
   { key: 'it-wechsel' as DisplayScreenKey, title: 'IT-Lage im Wechsel', group: 'Weitere' as const },
 ];
-export type DisplayScreenKey = DisplayFeedKey | 'wetter' | 'it-wechsel';
-export const isDisplayScreen = (k: unknown): k is DisplayScreenKey => typeof k === 'string' && DISPLAY_SCREENS.some((s) => s.key === k);
-export const displayScreenTitle = (k: string) => DISPLAY_SCREENS.find((s) => s.key === k)?.title ?? k;
+/** „vorlagen“ = eigene Vorlagen (Regel 111), eine oder mehrere im Wechsel */
+export type DisplayScreenKey = DisplayFeedKey | 'wetter' | 'it-wechsel' | 'vorlagen';
+export const OWN_TEMPLATES_SCREEN = 'vorlagen';
+export const isDisplayScreen = (k: unknown): k is DisplayScreenKey => typeof k === 'string' && (k === OWN_TEMPLATES_SCREEN || DISPLAY_SCREENS.some((s) => s.key === k));
+export const displayScreenTitle = (k: string) => (k === OWN_TEMPLATES_SCREEN ? 'Eigene Vorlagen' : (DISPLAY_SCREENS.find((s) => s.key === k)?.title ?? k));
 /** „IT-Lage im Wechsel“: Reihenfolge und Dauer je Seite */
 export const DISPLAY_ROTATION: readonly DisplayFeedKey[] = ['it-lage', 'sicherheit', 'patches', 'erreichbarkeit', 'server', 'sicherungen', 'vorfaelle'];
 export const DISPLAY_ROTATION_SECONDS = 20;
@@ -97,6 +101,8 @@ export interface DisplayDevice {
   id: string;
   name: string;
   screen: DisplayScreenKey;
+  /** eigene Vorlagen in der Reihenfolge des Wechsels; nur bei screen = „vorlagen“ */
+  templates: (DeviceTemplate & { name: string })[];
   options: DisplayOptions;
   contactId: string | null;
   responsibleUserId: string | null;
@@ -113,6 +119,7 @@ export interface DisplayDeviceInput {
   notes?: Note[];
   name: string;
   screen: DisplayScreenKey;
+  templates?: DeviceTemplate[];
   options: DisplayOptions;
   /** Kontakt und Verantwortliche: freiwillig (Reiny 22.12.2026) */
   contactId?: string | null;
@@ -131,6 +138,13 @@ export interface DisplayPairStart {
   secret: string;
   expiresAt: IsoDateTime;
 }
+/** Eigene Vorlage, wie sie der Bildschirm erhält: Raster und fertig gerechnete Kacheln, ohne interne Namen */
+export interface TemplateView {
+  design: TemplateDesign;
+  format: TemplateFormat;
+  seconds: number;
+  tiles: (Omit<TemplatePlace, 'tileId'> & { view: TileView })[];
+}
 /** Was die Anzeige-Seite vom Server bekommt */
 export type DisplayView =
   | { state: 'pairing'; code: string; expiresAt: IsoDateTime }
@@ -143,6 +157,8 @@ export type DisplayView =
       /** ein Feed, bei „IT-Lage im Wechsel“ mehrere */
       feeds: DisplayFeed[];
       weather: Weather | null;
+      /** eigene Vorlagen, sonst leer */
+      templates: TemplateView[];
       /** ändert sich bei „Neu laden“ → Seite lädt neu */
       reloadToken: string;
       serverTime: IsoDateTime;
@@ -155,6 +171,13 @@ export function displayDeviceIssues(v: unknown): { field: string; message: strin
   if (!name) out.push({ field: 'name', message: 'Name ist erforderlich.' });
   else if (name.length > 80) out.push({ field: 'name', message: 'Name höchstens 80 Zeichen.' });
   if (!isDisplayScreen(o.screen)) out.push({ field: 'screen', message: 'Bitte einen Bildschirm wählen.' });
+  if (o.screen === OWN_TEMPLATES_SCREEN) {
+    const t = o.templates;
+    if (!Array.isArray(t) || !t.length) out.push({ field: 'templates', message: 'Bitte eine Vorlage wählen.' });
+    else if (t.length > DEVICE_TEMPLATES_MAX) out.push({ field: 'templates', message: `Höchstens ${DEVICE_TEMPLATES_MAX} Vorlagen im Wechsel.` });
+    else if (t.some((x) => !x || !UUID_RE.test(String(x.templateId)))) out.push({ field: 'templates', message: 'Ungültige Vorlage.' });
+    else if (t.some((x) => !Number.isInteger(x.seconds) || x.seconds < TEMPLATE_SECONDS.min || x.seconds > TEMPLATE_SECONDS.max)) out.push({ field: 'templates', message: `Dauer zwischen ${TEMPLATE_SECONDS.min} und ${TEMPLATE_SECONDS.max} Sekunden.` });
+  }
   if (o.contactId != null && !UUID_RE.test(String(o.contactId))) out.push({ field: 'contactId', message: 'Ungültiger Kontakt.' });
   if (o.responsibleUserId != null && !UUID_RE.test(String(o.responsibleUserId))) out.push({ field: 'responsibleUserId', message: 'Ungültige Person.' });
   const op = (o.options ?? {}) as Partial<DisplayOptions>;
