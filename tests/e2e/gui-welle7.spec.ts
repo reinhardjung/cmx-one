@@ -109,6 +109,15 @@ test('Display: Bildschirm mit Code anmelden, Tickets nach Gruppe, neu laden und 
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Bildschirm angemeldet').first()).toBeVisible();
   await expect(page).toHaveURL(/#\/displays\/[0-9a-f-]{36}/);
+  // rechte Spalte (22.12.2026): Kontakt, Zuständig, Status; beides freiwillig
+  const ed = page.getByTestId('display-editor');
+  await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Bildschirm', 'Tickets', 'Kontakt', 'Zuständig', 'Status']);
+  await expect(ed.getByTestId('contact-open')).toHaveCount(0);
+  await selectOption(page, 'field-contact', 'Atelier Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(ed.getByTestId('contact-open')).toBeVisible();
   await page.getByTestId('display-reload').click();
   await expect(page.getByText('spätestens nach 2 Minuten').first()).toBeVisible();
   await page.getByTestId('display-trash').click();

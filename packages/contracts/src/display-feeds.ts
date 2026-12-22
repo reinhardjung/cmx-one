@@ -95,6 +95,8 @@ export interface DisplayDevice {
   name: string;
   screen: DisplayScreenKey;
   options: DisplayOptions;
+  contactId: string | null;
+  responsibleUserId: string | null;
   online: boolean;
   lastSeenAt: IsoDateTime | null;
   /** Browser des Geräts, wie gemeldet (gekürzt) */
@@ -107,6 +109,9 @@ export interface DisplayDeviceInput {
   name: string;
   screen: DisplayScreenKey;
   options: DisplayOptions;
+  /** Kontakt und Verantwortliche: freiwillig (Reiny 22.12.2026) */
+  contactId?: string | null;
+  responsibleUserId?: string | null;
 }
 /** Anmelden eines neuen Geräts: Code vom Bildschirm + Angaben */
 export interface DisplayClaimInput extends DisplayDeviceInput {
@@ -145,6 +150,8 @@ export function displayDeviceIssues(v: unknown): { field: string; message: strin
   if (!name) out.push({ field: 'name', message: 'Name ist erforderlich.' });
   else if (name.length > 80) out.push({ field: 'name', message: 'Name höchstens 80 Zeichen.' });
   if (!isDisplayScreen(o.screen)) out.push({ field: 'screen', message: 'Bitte einen Bildschirm wählen.' });
+  if (o.contactId != null && !UUID_RE.test(String(o.contactId))) out.push({ field: 'contactId', message: 'Ungültiger Kontakt.' });
+  if (o.responsibleUserId != null && !UUID_RE.test(String(o.responsibleUserId))) out.push({ field: 'responsibleUserId', message: 'Ungültige Person.' });
   const op = (o.options ?? {}) as Partial<DisplayOptions>;
   const str = (k: keyof DisplayOptions, max: number) => {
     const x = op[k];

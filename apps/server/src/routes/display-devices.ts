@@ -63,6 +63,8 @@ function toDevice(r: Record<string, unknown>): DisplayDevice {
     name: r.name as string,
     screen: r.screen as DisplayScreenKey,
     options: optionsOf(r),
+    contactId: (r.contact_id as string) ?? null,
+    responsibleUserId: (r.responsible_user_id as string) ?? null,
     online: !!seen && Date.now() - Date.parse(seen) < DISPLAY_OFFLINE_MINUTES * 60_000,
     lastSeenAt: seen,
     userAgent: (r.user_agent as string) ?? '',
@@ -75,7 +77,7 @@ function validInput(b: unknown): DisplayDeviceInput {
   const issues = displayDeviceIssues(b);
   if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
   const o = b as DisplayDeviceInput;
-  return { name: o.name.trim(), screen: o.screen, options: normalizeDisplayOptions(o.options) };
+  return { name: o.name.trim(), screen: o.screen, options: normalizeDisplayOptions(o.options), contactId: o.contactId ?? null, responsibleUserId: o.responsibleUserId ?? null };
 }
 async function loadDevice(q: Queryable, id: string): Promise<Record<string, unknown>> {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
@@ -193,8 +195,8 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
       const id = randomUUID();
       const o = input.options;
       await q.query(
-        'INSERT INTO display_device (id, name, screen, greeting, line, wifi_ssid, wifi_password, wifi_show_password, secret_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-        [id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, p.secret_hash, actor.user.id],
+        'INSERT INTO display_device (id, name, screen, greeting, line, wifi_ssid, wifi_password, wifi_show_password, secret_hash, created_by, contact_id, responsible_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
+        [id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, p.secret_hash, actor.user.id, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, id, o.ticketGroups);
       const row = await loadDevice(q, id);
@@ -213,8 +215,8 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
       if (typeof b?.version === 'number' && b.version !== Number(cur.version)) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
       const o = input.options;
       await q.query(
-        'UPDATE display_device SET name = $2, screen = $3, greeting = $4, line = $5, wifi_ssid = $6, wifi_password = $7, wifi_show_password = $8, updated_at = now(), version = version + 1 WHERE id = $1',
-        [cur.id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword],
+        'UPDATE display_device SET name = $2, screen = $3, greeting = $4, line = $5, wifi_ssid = $6, wifi_password = $7, wifi_show_password = $8, contact_id = $9, responsible_user_id = $10, updated_at = now(), version = version + 1 WHERE id = $1',
+        [cur.id, input.name, input.screen, o.greeting, o.line, o.wifiSsid, o.wifiPassword, o.wifiShowPassword, input.contactId, input.responsibleUserId],
       );
       await setGroups(q, cur.id as string, o.ticketGroups);
       const row = await loadDevice(q, cur.id as string);
