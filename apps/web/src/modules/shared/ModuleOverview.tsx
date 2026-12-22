@@ -1,7 +1,7 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
 import { Clock, Database, type LucideIcon, StatTile, type Tone, useFormat, X } from '@cmx/core';
 import { useEffect, type ReactNode } from 'react';
-import { DashboardScope, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
+import { DashboardScope, DashGrid, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
 import { cx } from '@cmx/core';
 import { DashboardMenu } from './DashboardMenu';
@@ -30,6 +30,9 @@ export interface StatValue {
   tone?: 'danger';
   testId?: string;
 }
+
+/** „Einträge“ steht nicht sichtbar unter der Zahl (Reiny 22.12.2026), nur für Vorleseprogramme */
+export const EntryUnit = ({ n }: { n: number }) => <span className="sr-only"> {n === 1 ? 'Eintrag' : 'Einträge'}</span>;
 
 /** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
 export const statTile = (key: string, label: string, stat: () => StatValue | null): OverviewTileDef => ({ key, label, icon: Database, stat });
@@ -95,13 +98,13 @@ export interface KpiItem {
 export function KpiTiles({ scope, label, items, testId }: { scope: string; label: string; items: KpiItem[]; testId?: string }) {
   return (
     <DashboardScope id={scope} label={label} kind="dashboard">
-      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(210px,1fr))] mb-4" data-testid={testId}>
+      <DashGrid className="mb-4" testId={testId}>
         {items.map((i) => (
           <DashTile key={i.key} id={i.key} label={i.label}>
             <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} tone={i.tone} />
           </DashTile>
         ))}
-      </div>
+      </DashGrid>
     </DashboardScope>
   );
 }
@@ -121,7 +124,7 @@ export function OverviewCard({ title, hint, testId, children }: { title: string;
 
 /**
  * Übersicht über den Listen – einheitlich mit den Dashboards (Entscheid 14.12.2026): jede Kachel ist eine eigene
- * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster.
+ * Karte wie die Dashboard-Karten (Titel, Beschreibung, × oben rechts), nebeneinander im Raster ohne Lücken (Regel 110).
  */
 export function OverviewStrip({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   // meldet sich beim Seitenkopf an: Schloss zum Verschieben der Kacheln (Entscheid 14.12.2026)
@@ -131,19 +134,18 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
     return () => addStrip(-1);
   }, [addStrip]);
   return (
-    <section className="mb-5 grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] min-w-0" aria-label={label} data-testid={testId}>
+    <DashGrid className="mb-5" label={label} testId={testId}>
       {children}
-    </section>
+    </DashGrid>
   );
 }
 /** Kachel der Übersicht; mit `tileKey` per Drag & Drop verschiebbar, solange das Schloss offen ist. */
-export function StripColumn({ title, hint, testId, onHide, tileKey, third: _third, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; /** drei Listen-Kacheln auf einer Zeile (statt zwei) */ third?: boolean; children: ReactNode }) {
+export function StripColumn({ title, hint, testId, onHide, tileKey, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   const scope = useOverviewScope();
-  const drag = useTileDrag(`${scope}:${tileKey ?? title}`);
+  const drag = useTileDrag(`${scope}:${tileKey ?? title}`, 'list');
   const movable = !!tileKey;
   return (
-    // Listen-Kacheln über zwei Spalten, Kennzahlen (StatColumn) je eine – auf breiten Bildschirmen drei Listen nebeneinander (15.12.2026)
-    <div className={cx('relative min-w-0 sm:col-span-2', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
+    <div className={cx('relative min-w-0', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
       <section className={cx('cmx-card p-5 min-w-0 h-full', movable && drag.edit && 'pointer-events-none select-none')} aria-label={title}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
@@ -222,7 +224,7 @@ export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>;
       icon: Database,
       stat: () => {
         const { value } = useLoad(() => o.service.list({ page: 1, pageSize: 1, filters: o.filters }), [o.service, JSON.stringify(o.filters ?? {}), o.reloadKey]);
-        return value ? { value: value.total, hint: 'Einträge', testId: 'overview-count-value' } : null;
+        return value ? { value: <>{value.total}<EntryUnit n={value.total} /></>, testId: 'overview-count-value' } : null;
       },
     },
     { key: 'recent', label: 'Zuletzt geändert', icon: Clock, render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },

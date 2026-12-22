@@ -52,11 +52,11 @@ export function Metric({ id, label, value, detail, onPress, footer, testId }: { 
     <DashTile id={`metric-${id}`} label={label} hideLabel={`Kachel ${label} ausblenden`}>
       {/* gleiche Kachel wie die Modul-Dashboards (ModuleDashboard): Titel, grosse Zahl, kurze Angabe */}
       {onPress ? (
-        <button type="button" className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={testId ?? `tile-${id}`}>
+        <button type="button" className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--default)]" onClick={onPress} data-testid={testId ?? `tile-${id}`}>
           {body}
         </button>
       ) : (
-        <div className="cmx-card w-full h-full min-h-[145px] p-5 flex flex-col gap-2.5" data-testid={testId ?? `tile-${id}`}>
+        <div className="cmx-card w-full h-full min-h-[112px] p-5 flex flex-col gap-2.5" data-testid={testId ?? `tile-${id}`}>
           {body}
         </div>
       )}
@@ -67,7 +67,7 @@ export function Metric({ id, label, value, detail, onPress, footer, testId }: { 
 /** Karte mit Titel und Beschreibung (Original: Panel) */
 export function Panel({ id, title, description, onTitlePress, children, className = '', testId }: { id: string; title: string; description?: string; onTitlePress?: () => void; children: ReactNode; className?: string; testId?: string }) {
   return (
-    <DashTile id={`panel-${id}`} label={title} className={className}>
+    <DashTile id={`panel-${id}`} label={title} className={className} kind="list">
       <section className="cmx-card p-5 min-w-0 h-full" aria-label={title} data-testid={testId ?? `panel-${id}`}>
         <header className="mb-[18px] pr-8">
           <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{onTitlePress ? <NameLink onPress={onTitlePress}>{title}</NameLink> : title}</h2>

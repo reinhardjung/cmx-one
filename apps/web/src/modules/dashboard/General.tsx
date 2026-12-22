@@ -17,7 +17,7 @@ import {
 } from '@cmx/core';
 import { type ReactNode } from 'react';
 import { useUserName } from '../../app/context';
-import { DashTile } from '../../app/dashboard-config';
+import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
 import { TONE_CLS, DOT, Badge, NameLink, Metric, Panel, EmptyBox, Resource } from './DashboardParts';
 import { type StartData } from './startData';
@@ -93,7 +93,7 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
   const seg: Record<string, string> = { accent: 'bg-[var(--accent)] text-white', neutral: 'bg-[var(--border)] text-[var(--muted)]', success: 'bg-[var(--success)] text-white' };
   return (
     <>
-      <div className="grid gap-4 grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 mb-5" data-testid="dashboard-tiles">
+      <DashGrid minStat={150} className="mb-5" testId="dashboard-tiles">
         <Metric id="servers" label="Server" value={servers.length} detail={`${active(servers)} aktiv · ${servers.length - active(servers)} mit anderem Status`} icon={ServerIcon} onPress={() => go('servers', 'server')} />
         <Metric id="instances" label="Instanzen" value={instances.length} detail={`${active(instances)} aktiv · ${instances.length - active(instances)} mit anderem Status`} icon={Layers} onPress={() => go('instances', 'server')} />
         <Metric id="projects" label="Projekte" value={projects.length} detail={`${done} abgeschlossen · ${projects.length - done} offen`} icon={FolderKanban} onPress={() => go('projects', 'projects')} />
@@ -102,8 +102,8 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
         <Metric id="articles" label="Artikel" value={d.articles.length} detail="Artikel im Bestand" icon={Package} onPress={() => go('articles', 'business')} />
         <Metric id="files" label="Dateien" value={d.files.length} detail="Dateien in Deinen Ablagen" icon={Files} onPress={() => go('files', 'business')} />
         <Metric id="tickets" label="Tickets" value={d.tickets.length} detail="Erfasste Support-Anfragen" icon={TicketIcon} onPress={() => go('tickets', 'tickets')} />
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2 mb-5" data-testid="overview-cards-original">
+      </DashGrid>
+      <DashGrid gap={20} className="mb-5" testId="overview-cards-original">
         <Panel id="status" title="Serverstatus" description="So steht Deine Infrastruktur da." onTitlePress={() => go('servers', 'server')} testId="tile-serverStatus">
           <StatusChart servers={servers} />
         </Panel>
@@ -205,7 +205,7 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
             ))}
           </div>
         </Panel>
-      </div>
+      </DashGrid>
       {open.length ? (
         <Panel id="ongoing-projects" title="Laufende Projekte" description="Fortschritt und nächste Schritte." onTitlePress={() => go('projects', 'projects')} className="mb-5">
           <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]">
