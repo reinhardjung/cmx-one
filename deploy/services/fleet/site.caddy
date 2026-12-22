@@ -11,18 +11,22 @@
 	handle @oauth {
 		reverse_proxy gate:4180
 	}
+	# route: feste Reihenfolge. Ohne route setzt Caddy „header“ VOR „forward_auth“ – die Umleitung an nicht Angemeldete
+	# enthielt dann das Cookie des Administrators (Sicherheitslücke bis 1.0.45, 22.12.2026).
 	handle /cmx-sso {
-		forward_auth gate:4180 {
-			uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_devices
-			@unauth status 401
-			handle_response @unauth {
-				redir * /oauth2/start?rd={scheme}://{host}/cmx-sso 302
+		route {
+			forward_auth gate:4180 {
+				uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_devices
+				@unauth status 401
+				handle_response @unauth {
+					redir * /oauth2/start?rd={scheme}://{host}/cmx-sso 302
+				}
 			}
+			header Cache-Control no-store
+			header Set-Cookie "__Host-token={file./run/cmx/fleet_ui_token}; Path=/; Secure; SameSite=Lax; Max-Age=432000"
+			header Content-Type "text/html; charset=utf-8"
+			respond `<!doctype html><script>try{localStorage.setItem("FLEET::auth_token","{file./run/cmx/fleet_ui_token}")}catch(e){}location.replace("/dashboard")</script>` 200
 		}
-		header Cache-Control no-store
-		header Set-Cookie "__Host-token={file./run/cmx/fleet_ui_token}; Path=/; Secure; SameSite=Lax; Max-Age=432000"
-		header Content-Type "text/html; charset=utf-8"
-		respond `<!doctype html><script>try{localStorage.setItem("FLEET::auth_token","{file./run/cmx/fleet_ui_token}")}catch(e){}location.replace("/dashboard")</script>` 200
 	}
 	handle {
 		route {
