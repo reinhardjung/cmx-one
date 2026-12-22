@@ -18,7 +18,7 @@ const syncForm = (b: AddressBook): AddressBookSyncInput => ({ enabled: b.sync?.e
 const asRecord = (b: AddressBook) => ({ ...b, syncForm: syncForm(b) }) as unknown as BookRecord;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Adressbuch mit Stalwart-Abgleich auf eigener Seite (Regel 110), geöffnet aus Einstellungen → Adressbücher. */
+/** Adressbuch mit Stalwart-Abgleich auf eigener Seite (Regel 111), geöffnet aus Einstellungen → Adressbücher. */
 export function AddressBookEditor({ id }: { id: string }) {
   const { api, lookups, session } = useApp();
   const can = useCan();

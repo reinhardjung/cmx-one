@@ -16,7 +16,7 @@ interface NoteDraft {
 }
 
 /**
- * Tresor-Notiz auf eigener Seite (Regel 110). Zugriff wie bisher: Lesen Besitzer und Administration (protokolliert),
+ * Tresor-Notiz auf eigener Seite (Regel 111). Zugriff wie bisher: Lesen Besitzer und Administration (protokolliert),
  * ändern nur der Besitzer. Ende-zu-Ende-Notizen werden nur im Browser ver- und entschlüsselt; Klartext verlässt ihn nie.
  */
 export function VaultNoteEditor({ id }: { id: string }) {

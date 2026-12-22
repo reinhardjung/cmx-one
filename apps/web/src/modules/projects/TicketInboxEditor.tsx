@@ -34,7 +34,7 @@ const EMPTY: InboxDraft = {
 
 const asRecord = (b: TicketInbox) => ({ ...b, senders: b.allowedSenders.join('\n') }) as unknown as InboxRecord;
 
-/** Ticket-E-Mail-Eingang auf eigener Seite (Regel 110), geöffnet aus Einstellungen → Tickets. Nur Administration. */
+/** Ticket-E-Mail-Eingang auf eigener Seite (Regel 111), geöffnet aus Einstellungen → Tickets. Nur Administration. */
 export function TicketInboxEditor({ id }: { id: string }) {
   const { api, lookups } = useApp();
   const mod = useRoute().params.get('module') ?? 'start';

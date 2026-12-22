@@ -197,7 +197,7 @@ export function AddressBookFilter({ value, onChange }: { value: string; onChange
 }
 
 /* ------------------------------------------------------------------------------- Einstellungen → Adressbücher */
-/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 110). */
+/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 111). */
 export function AddressBooksPanel({ onLeave }: { onLeave: () => void }) {
   const { api } = useApp();
   const can = useCan();

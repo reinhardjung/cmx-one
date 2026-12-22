@@ -2,7 +2,7 @@ import { sid } from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
 import { loginAs, setupOidc } from './oidc-helpers';
 
-/** Regel 110: Kontakt und Zuständige an Snippets und Transaktionen sind reine Zuordnungen. */
+/** Regel 111: Kontakt und Zuständige an Snippets und Transaktionen sind reine Zuordnungen. */
 describe('Snippets und Transaktionen: Kontakt und Zuständige', () => {
   it('speichern, leeren und unbekannte Bezüge abweisen', async () => {
     const { srv, idp } = await setupOidc();

@@ -21,7 +21,7 @@ import { originParam } from '../shared/backTo';
  */
 
 /* ------------------------------------------------------------------------------- Einstellungen → Tickets */
-/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 110). */
+/** `onLeave` schliesst die Einstellungen, bevor die Editor-Seite öffnet (Regel 111). */
 export function TicketInboxesPanel({ onLeave }: { onLeave: () => void }) {
   const { api } = useApp();
   const fmt = useFormat();

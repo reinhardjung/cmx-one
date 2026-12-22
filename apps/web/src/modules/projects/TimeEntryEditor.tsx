@@ -51,7 +51,7 @@ function useWriteLevel(x: TimeEntry | null) {
   return (value ?? 3) >= (!x || x.userId === session.user.id ? 2 : 3);
 }
 
-/** Arbeitszeit auf eigener Seite (Regel 110); neu mit vorgewähltem Bezug über `task`, `ticket` oder `project` in der Adresse. */
+/** Arbeitszeit auf eigener Seite (Regel 111); neu mit vorgewähltem Bezug über `task`, `ticket` oder `project` in der Adresse. */
 export function TimeEntryEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();

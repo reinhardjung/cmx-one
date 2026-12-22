@@ -8,7 +8,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 
-/** Transaktion auf eigener Seite (Regel 110). Kontakt und Zuständig sind Zuordnungen; den Zahlungsstand der Belege bestimmen nur die Belegzuordnungen. */
+/** Transaktion auf eigener Seite (Regel 111). Kontakt und Zuständig sind Zuordnungen; den Zahlungsstand der Belege bestimmen nur die Belegzuordnungen. */
 export function TransactionEditor({ id }: { id: string }) {
   const { api, settings, session } = useApp();
   const can = useCan();

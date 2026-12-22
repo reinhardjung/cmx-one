@@ -103,7 +103,7 @@ const ROUTES: Record<string, RouteDef> = {
   snippets: { perm: 'snippets', render: (id) => (id ? <SnippetEditor id={id} key={id} /> : <SnippetsList />) },
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
-  // aus den Einstellungen geöffnet (Regel 110)
+  // aus den Einstellungen geöffnet (Regel 111)
   'address-books': { perm: 'contacts', render: (id) => <AddressBookEditor id={id ?? 'new'} key={id} /> },
   'ticket-inboxes': { perm: 'tickets', adminOnly: true, render: (id) => <TicketInboxEditor id={id ?? 'new'} key={id} /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },

@@ -176,7 +176,7 @@ test('G36 „+“ im Bearbeitungsformular: neuer Datensatz, Rückfrage bei unges
   await expect(page).toHaveURL(/#\/contacts\/new/);
 });
 
-test('G36 „+“ im Snippet-Editor (eigene Seite, Regel 110): neuer Eintrag, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
+test('G36 „+“ im Snippet-Editor (eigene Seite, Regel 111): neuer Eintrag, Rückfrage bei ungespeicherten Änderungen', async ({ page }) => {
   await boot(page, 'snippets?module=server');
   await waitList(page);
   await page.getByRole('link', { name: 'Speicherplatz prüfen' }).click();

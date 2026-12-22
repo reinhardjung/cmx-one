@@ -14,7 +14,7 @@ export const SNIPPET_SCOPES: { value: SnippetScope; label: string }[] = [
   { value: 'instance', label: 'Instanz' },
 ];
 
-/** Snippet auf eigener Seite (Regel 110) */
+/** Snippet auf eigener Seite (Regel 111) */
 export function SnippetEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();
