@@ -5,12 +5,12 @@
  * - /api/v1/help/…: öffentliche Hilfeseite help.<Domain> ohne Anmeldung – nur lesend und nur Einträge mit „Für Kunden
  *   sichtbar“ (nicht archiviert, nicht im Papierkorb) samt ihren Bildern und Dateien.
  */
-import { ApiError, helpExcerpt, knowledgeMatches, sanitizeRichText, type HelpEntry, type HelpEntrySummary, type HelpInfo, type SlaLevelTimes } from '@cmx/contracts';
+import { ApiError, helpExcerpt, knowledgeMatches, sanitizeRichText, type HelpEntry, type HelpEntrySummary, type HelpInfo, type SlaCalendar, type SlaLevelTimes } from '@cmx/contracts';
 import { actorOf, type AppDeps } from '../app';
 import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
-import { listSlaTimes, saveSlaTimes } from '../sla';
+import { listSlaTimes, loadSlaCalendar, saveSlaCalendar, saveSlaTimes } from '../sla';
 import { serveObject } from './files';
 
 export const helpUrl = (config: AppDeps['config']) => config.helpOrigin ?? `${config.publicOrigin}/help`;
@@ -43,6 +43,15 @@ export function registerKnowledgeRoutes(r: Router, { db, config }: AppDeps): voi
     const b = await req.body();
     if (!isRecord(b)) throw new ApiError('validation', 'Ungültige Zeiten.');
     return saveSlaTimes(db, id.toLowerCase(), b.times);
+  });
+  // Bürozeiten der SLA-Uhr (22.12.2026): Einstellungen → Tickets
+  r.get('/api/v1/sla-calendar', async (req): Promise<SlaCalendar> => {
+    actorOf(req);
+    return loadSlaCalendar(db);
+  });
+  r.put('/api/v1/sla-calendar', async (req): Promise<SlaCalendar> => {
+    requirePerm(actorOf(req), 'settings.manage');
+    return saveSlaCalendar(db, await req.body());
   });
 
   /* ------------------------------------------------------------ Hilfeseite (öffentlich) */

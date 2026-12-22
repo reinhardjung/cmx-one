@@ -7,6 +7,7 @@ import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
+import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
 import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
@@ -217,7 +218,10 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'shop' ? (
           manage ? <ShopSettingsPanel /> : <ForbiddenState what="die Einstellungen des Online-Shops" />
         ) : active === 'tickets' ? (
-          manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />
+          <div className="space-y-6">
+            <SlaCalendarPanel manage={manage} />
+            {manage ? <TicketInboxesPanel /> : <ForbiddenState what="die Verwaltung der E-Mail-Eingänge" />}
+          </div>
         ) : active === 'articles' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="articles" manage={manage} />

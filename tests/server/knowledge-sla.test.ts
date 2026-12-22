@@ -11,7 +11,10 @@ async function setup(role: 'admin' | 'member' = 'admin') {
   const s = await startServer();
   const c = new Client(s.url);
   await c.login(role);
-  return { s, c, api: c.api() };
+  const api = c.api();
+  // feste Ergebnisse unabhängig vom Testzeitpunkt: Uhr rund um die Uhr (Bürozeiten prüft ein eigener Test)
+  if (role === 'admin') await api.slaCalendar.save({ days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '24:00', holidays: [] });
+  return { s, c, api };
 }
 
 const ticket = (over: Partial<TicketInput> = {}): TicketInput => ({
@@ -179,5 +182,23 @@ describe('Wissen und Hilfeseite', () => {
     expect((await anon.fetch(`${s.url}/api/v1/knowledge`)).status).toBe(401);
     const info = (await (await anon.fetch(`${s.url}/api/v1/help/info`)).json()) as { title: string };
     expect(typeof info.title).toBe('string');
+  });
+});
+
+describe('SLA-Bürozeiten (22.12.2026)', () => {
+  it('Vorgabe Mo–Fr 8–17 mit Feiertagen, Speichern nur mit Einstellungsrecht, ungültige Zeiten abgelehnt', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login('admin');
+    const api = c.api();
+    const cal = await api.slaCalendar.get();
+    expect(cal).toEqual({ days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00', holidays: expect.arrayContaining(['neujahr', 'bundesfeiertag', 'weihnachten']) });
+    await expect(api.slaCalendar.save({ ...cal, start: '18:00' })).rejects.toThrow(/nach dem Beginn/);
+    await expect(api.slaCalendar.save({ ...cal, days: [] })).rejects.toThrow(/Arbeitstag/);
+    expect(await api.slaCalendar.save({ ...cal, days: [5, 1, 1], end: '18:00' })).toEqual({ ...cal, days: [1, 5], end: '18:00' });
+    expect((await api.slaCalendar.get()).end).toBe('18:00');
+    const m = new Client(s.url);
+    await m.login('member');
+    await expect(m.api().slaCalendar.save(cal)).rejects.toThrow();
   });
 });

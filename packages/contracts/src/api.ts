@@ -11,6 +11,7 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
 import type { SlaLevelTimes, SlaTime } from './sla';
+import type { SlaCalendar } from './sla-calendar';
 import type { CalendarSync, CalendarSyncInput } from './calendar-sync';
 import type { BackupBrowse, BackupExtract } from './backup';
 import type { NewsletterContact, NewsletterContactInput, NewsletterOverview } from './newsletter';
@@ -284,6 +285,11 @@ export interface CmxApi {
   slaTimes: {
     list(): Promise<SlaLevelTimes[]>;
     save(levelId: Id, times: SlaTime[]): Promise<SlaLevelTimes>;
+  };
+  /** Bürozeiten der SLA-Uhr (22.12.2026) */
+  slaCalendar: {
+    get(): Promise<SlaCalendar>;
+    save(c: SlaCalendar): Promise<SlaCalendar>;
   };
   bankAccounts: ResourceService<BankAccount, BankAccountInput>;
   transactions: ResourceService<PaymentTransaction, PaymentTransactionInput> & {
