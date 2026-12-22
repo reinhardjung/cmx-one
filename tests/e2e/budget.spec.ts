@@ -39,3 +39,54 @@ test('Mitglieder sehen weder das Budget noch seine Kacheln', async ({ page }) =>
   await expect(page.locator('main')).not.toContainText('Miete Büro');
   await expect(page.getByRole('table')).toHaveCount(0);
 });
+
+test('Bankbuchung dem Budget zuordnen: Vorschlag, automatische Wiederholung, Ist und fehlende Abbuchung (Regel 115)', async ({ page }) => {
+  const { camt053 } = await import('../../packages/fixtures/src/camt');
+  const debit = (date: string, amount: number, party: string, ref: string) => ({ amount, credit: false, date, ref: 'Dauerauftrag', party, acctSvcrRef: ref });
+  await boot(page, 'payments?module=business');
+  await page.getByRole('button', { name: 'Importhistorie / CAMT importieren' }).click();
+  const xml = camt053('CH9300762011623852957', [debit('2026-10-01', 2400, 'Immo Muster AG', 'E-1'), debit('2026-11-02', 2350, 'Immo Muster AG', 'E-2'), debit('2026-11-20', 45, 'Papeterie Beispiel', 'E-3')]);
+  await page.getByTestId('camt-dialog').locator('input[type=file]').setInputFiles({ name: 'auszug.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await page.getByTestId('camt-confirm').click();
+  await expect(page.getByText('CAMT importiert')).toBeVisible();
+
+  await page.goto('/#/payments?module=business&tab=transactions');
+  const rows = page.getByRole('row', { name: /Immo Muster AG/ });
+  await expect(rows.filter({ hasText: 'Vorschlag: Miete Büro' })).toHaveCount(1);
+  await rows.filter({ hasText: 'Vorschlag: Miete Büro' }).getByText('01.10.2026').first().click();
+  await expect(page.getByTestId('budget-booking-suggestion')).toContainText('Miete Büro');
+  await page.getByRole('button', { name: 'Übernehmen' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).first().click();
+  await expect(page.getByText('1 weitere Buchung automatisch zugeordnet')).toBeVisible();
+  await page.getByTestId('budget-booking-row').getByRole('link', { name: 'Miete Büro' }).click();
+
+  const list = page.getByTestId('budget-bookings');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem').first()).toContainText('Automatisch');
+  await list.getByRole('link').first().click();
+  await expect(page.getByTestId('budget-booking-auto')).toContainText('01.10.2026');
+
+  await page.goto('/#/dashboard?module=business');
+  const table = page.getByTestId('budget-table');
+  await expect(table.getByRole('row', { name: /Miete Büro/ })).toContainText("2'350");
+  await expect(table.getByTestId('budget-open-debits')).toContainText('1 Abbuchung ohne Zuordnung, noch nicht im Ist: 45');
+
+  // Zuordnung entfernen: der Kontoauszug reicht über den 1. November hinaus, also fehlt die Abbuchung
+  await page.goBack();
+  await page.getByLabel('Budgetposten entfernen').click();
+  await page.getByRole('button', { name: 'Speichern' }).first().click();
+  await expect(page.getByTestId('budget-booking-row')).toHaveCount(0);
+  await page.goto('/#/dashboard?module=business');
+  await expect(table.getByRole('row', { name: /Miete Büro/ })).toContainText('Abbuchung fehlt');
+  await expect(table.getByRole('row', { name: /Miete Büro/ })).toContainText('fällig am 01.11.2026');
+});
+
+test('Mitglieder sehen in Zahlungen nichts vom Budget', async ({ page }) => {
+  await boot(page, 'payments/new?module=business', { role: 'member' });
+  await expect(page.getByTestId('transaction-editor')).toBeVisible();
+  await expect(page.getByTestId('allocations')).toBeVisible();
+  await expect(page.getByTestId('budget-booking')).toHaveCount(0);
+  await page.goto('/#/payments?module=business&tab=transactions');
+  await expect(page.getByRole('columnheader', { name: 'Zuordnungsstatus' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Budget' })).toHaveCount(0);
+});

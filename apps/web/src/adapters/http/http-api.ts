@@ -193,6 +193,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     articles: resource('articles'),
     receipts: resource('receipts'),
     budgetItems: resource('budgetItems'),
+    budgetBookings: { list: () => call('GET', '/budget-bookings'), save: (id, input) => call('PUT', `/budget-bookings/${encodeURIComponent(id)}`, input) },
     agreements: { ...resource('agreements'), invoiceNow: (id) => call('POST', `/agreement-billing/${encodeURIComponent(id)}/invoice`), invoices: (id) => call('GET', `/agreement-billing/${encodeURIComponent(id)}/invoices`) },
     knowledge: { ...resource('knowledge'), info: () => call('GET', '/knowledge-info') },
     slaTimes: { list: () => call('GET', '/sla-times'), save: (id, times) => call('PUT', `/sla-times/${encodeURIComponent(id)}`, { times }) },

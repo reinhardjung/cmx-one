@@ -2,7 +2,7 @@
  * Business-Dashboard (Regel 112): Kennzahlen mit Vergleich zum Vorjahr und Diagramme. Die Berechnungen liegen in
  * @cmx/contracts (business-dashboard.ts). Umsatz, Ausgaben und Gewinn ohne MWST, nur in der Standardwährung.
  */
-import { businessCharts, businessFigures, businessHints, changePercent, contactListName, expectedFlows, invoicesByAge, largestOpen, newCustomers, openQuotes, receiptTotals, type Agreement, type BudgetItem, type Contact, type PaymentTransaction, type Receipt } from '@cmx/contracts';
+import { businessCharts, businessFigures, businessHints, changePercent, contactListName, expectedFlows, invoicesByAge, largestOpen, newCustomers, openQuotes, receiptTotals, type Agreement, type BudgetBankTransaction, type BudgetItem, type Contact, type PaymentTransaction, type Receipt } from '@cmx/contracts';
 import { AlertTriangle, BarChart3, BarList, Bell, CalendarDays, Check, ColumnChart, DonutChart, Download, FileText, formatMoney, List, PieChart, Scale, StatTile, TileBadge, TileCard, todayIso, TrendBadge, TrendingUp, UserPlus, Wallet, X, type LucideIcon, type TileColor } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -23,6 +23,7 @@ interface Data {
   contacts: Contact[];
   agreements: Agreement[];
   budget: BudgetItem[];
+  bank: BudgetBankTransaction[];
 }
 
 /** Grosse Beträge in Tausend, damit die Achse lesbar bleibt */
@@ -77,6 +78,7 @@ export function BusinessTiles({ mod }: { mod: string }) {
       contacts: can('contacts.read') ? await listAll(api.contacts, {}) : [],
       agreements: await listAll(api.agreements, {}),
       budget: can('budget.read') ? await listAll(api.budgetItems, {}) : [],
+      bank: can('budget.read') && can('payments.read') ? await api.budgetBookings.list() : [],
     }),
     [api],
   );
@@ -148,7 +150,7 @@ export function BusinessTiles({ mod }: { mod: string }) {
         {tile('kpi-quotes', 'Offene Offerten', 'stat', <StatTile testId="kpi-quotes" label="Offene Offerten" icon={FileText} color="teal" sub={quotes ? formatMoney(quotes.open.filter((r) => r.currency === cur).reduce((s, r) => s + receiptTotals(r).gross, 0), cur) : ' '} value={quotes ? quotes.open.length : '…'} badge={quotes?.soon.length ? <TileBadge state="warn">{quotes.soon.length === 1 ? '1 läuft bald ab' : `${quotes.soon.length} laufen bald ab`}</TileBadge> : null} hint={quotes && !quotes.soon.length ? 'keine läuft bald ab' : null} onPress={toReceipts} />)}
         {can('contacts.read') ? tile('kpi-customers', 'Neue Kunden', 'stat', <StatTile testId="kpi-customers" label="Neue Kunden" icon={UserPlus} color="pink" sub={`${month} bis heute`} value={custom ? custom.month : '…'} badge={custom && custom.month !== custom.before ? <TrendBadge delta={custom.month - custom.before} /> : null} hint={custom ? (custom.month === custom.before ? 'gleich viele wie im Vormonat' : custom.month > custom.before ? 'mehr als im Vormonat' : 'weniger als im Vormonat') : null} spark={custom?.trail} onPress={() => navigate(href('contacts', 'business'))} />) : null}
       </DashGrid>
-      {v ? <BudgetTiles mod={mod} items={v.budget} receipts={v.receipts} agreements={v.agreements} today={today} currency={cur} month={month} /> : null}
+      {v ? <BudgetTiles mod={mod} items={v.budget} bank={v.bank} receipts={v.receipts} agreements={v.agreements} today={today} currency={cur} month={month} /> : null}
       <DashGrid className="mb-4" testId="business-charts">
         {chart('chart-cash', 'Einnahmen und Ausgaben', BarChart3, 'green', `${year}, ${yearScale?.unit ?? cur}, ohne MWST`, () => (
           <ColumnChart

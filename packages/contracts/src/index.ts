@@ -66,5 +66,6 @@ export * from './contact-report';
 export * from './knowledge';
 export * from './business-dashboard';
 export * from './budget';
+export * from './budget-bank';
 export * from './sla';
 export * from './sla-calendar';

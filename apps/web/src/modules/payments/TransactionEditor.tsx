@@ -7,6 +7,8 @@ import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
+import { useUnsavedGuard } from '../../app/hooks';
+import { BudgetBookingCard, useBudgetBooking } from './BudgetBooking';
 
 /** Transaktion auf eigener Seite (Regel 111). Kontakt und Zuständig sind Zuordnungen; den Zahlungsstand der Belege bestimmen nur die Belegzuordnungen. */
 export function TransactionEditor({ id }: { id: string }) {
@@ -36,6 +38,18 @@ export function TransactionEditor({ id }: { id: string }) {
     contactId: null,
     responsibleUserId: session.user.id,
   }));
+  const budget = useBudgetBooking(ed.record?.id ?? null);
+  const save = async () => {
+    const both = ed.isNew || ed.dirty;
+    const s = both ? await ed.save() : ed.record;
+    if (!s || !(await budget.save(s.id))) return null;
+    if (!both) notify.success('Gespeichert');
+    return s;
+  };
+  // zweimal, damit „Speichern und verlassen“ immer beides speichert, egal was zuerst geändert wurde
+  useUnsavedGuard(budget.dirty, save);
+  useUnsavedGuard(budget.dirty && ed.dirty, save);
+  const dirty = ed.dirty || budget.dirty;
   const back = () => navigate(href('payments', 'business', { tab: 'transactions' }));
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diese Transaktion" />;
@@ -56,7 +70,7 @@ export function TransactionEditor({ id }: { id: string }) {
             noun="Transaktion"
             readOnly={ro}
             canDelete={can('payments.delete')}
-            dirty={ed.dirty}
+            dirty={dirty}
             onDuplicate={(rid) => api.transactions.duplicate(rid)}
             onArchive={(rid, a) => api.transactions.setArchived(rid, a)}
             onRemove={(rid, v) => api.transactions.remove(rid, v)}
@@ -65,18 +79,18 @@ export function TransactionEditor({ id }: { id: string }) {
             testIdPrefix="transaction"
           />
         }
-        dirty={ed.dirty}
+        dirty={dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
+        onCancel={() => (dirty ? (ed.reset(), budget.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={
           ro
             ? undefined
             : async () => {
-                const s = await ed.save();
+                const s = await save();
                 if (s && ed.isNew) navigate(href(`payments/${s.id}`, 'business'), { replace: true });
               }
         }
-        saving={ed.saving}
+        saving={ed.saving || budget.saving}
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
@@ -94,6 +108,7 @@ export function TransactionEditor({ id }: { id: string }) {
             <Allocations value={d} receipts={receipts} disabled={ro} onChange={(allocations) => set({ allocations, receiptId: allocations[0]?.receiptId ?? null })} />
             {ed.fieldErrors.allocations ? <p className="mt-2 text-sm text-[var(--danger)]">{ed.fieldErrors.allocations}</p> : null}
           </SectionCard>
+          <BudgetBookingCard budget={budget} amount={d.amount} currency={d.currency} receipts={receipts} />
           {d.amount < 0 || d.reversalOfId ? (
             <SectionCard title="Rückbuchung" icon={Undo2}>
               <SelectField

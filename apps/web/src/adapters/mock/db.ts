@@ -74,6 +74,8 @@ export interface DbState {
   /** E-Mail-Versand (Mock): Einstellungen je Benutzer ohne Passwort, Versandaufträge ohne PDF-Inhalt (Übergabe simuliert) */
   mail?: Record<string, Omit<import('@cmx/contracts').MailSettings, 'configured'>>;
   deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string })[];
+  /** Bankbuchungen im Budget (Regel 115), je Zahlung */
+  budgetBookings?: Record<string, import('@cmx/contracts').BudgetBooking>;
   deliveryRules?: (import('@cmx/contracts').DeliveryRule & { userId: string })[];
   /** E-Mail-Eingänge (Mock): ohne Passwort; Abruf und Versand simuliert */
   ticketMail?: {

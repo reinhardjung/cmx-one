@@ -672,7 +672,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   entity: 'transaction',
   module: 'payments',
   table: 'payment_transaction',
-  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), { f: 'counterpartyIban', c: 'counterparty_iban', t: 'text', readOnly: true }, text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
   children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
   listExpr: {
     state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
@@ -1463,6 +1463,7 @@ export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
     date('startDate', 'start_date', false),
     date('endDate', 'end_date'),
     oneOf('source', 'source', ['contacts', 'rest', 'none']),
+    num('bankVatPercent', 'bank_vat_percent'),
     ref('responsibleUserId', 'responsible_user_id'),
   ],
   children: [noteChild('budget')],

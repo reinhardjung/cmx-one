@@ -269,7 +269,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
   knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },
   agreements: { title: 'Verträge', subtitle: 'Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf.' },
-  budget: { title: 'Budget', subtitle: 'Geplante Ausgaben und Einnahmen – das Ist kommt aus Deinen Belegen.' },
+  budget: { title: 'Budget', subtitle: 'Geplante Ausgaben und Einnahmen – das Ist kommt aus Deinen Belegen und Bankbuchungen.' },
   payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
   inventory: { title: 'Geräte', subtitle: 'Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett.' },
   'inventory-sets': { title: 'Sets', subtitle: 'Gebündelte Geräte, die zusammen ausgegeben werden.' },

@@ -1,6 +1,6 @@
 /** Budget im Business-Dashboard (Regel 114): Plan, Ist und Forecast des laufenden Monats und die Budgetposten dazu */
-import { BUDGET_INTERVAL_TEXT, budgetMonth, type Agreement, type BudgetFigures, type BudgetItem, type BudgetState, type Receipt } from '@cmx/contracts';
-import { BarList, Clock, Download, Scale, Target, TileBadge, TileCard, TrendingUp, type LucideIcon, type TileColor, type TileState } from '@cmx/core';
+import { BUDGET_INTERVAL_TEXT, budgetBankView, budgetMonth, type Agreement, type BudgetBankTransaction, type BudgetFigures, type BudgetItem, type BudgetState, type Receipt } from '@cmx/contracts';
+import { BarList, Clock, Download, Scale, Target, TileBadge, TileCard, TrendingUp, useFormat, type LucideIcon, type TileColor, type TileState } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
@@ -14,6 +14,7 @@ const STATE: Record<BudgetState, { state: TileState; text: string; icon?: Lucide
   near: { state: 'warn', text: 'Knapp darüber' },
   over: { state: 'crit', text: 'Über Budget' },
   open: { state: 'neutral', text: 'Noch offen', icon: Clock },
+  missing: { state: 'crit', text: 'Abbuchung fehlt' },
 };
 
 function ForecastBadge({ f, moreIsGood }: { f: BudgetFigures; moreIsGood: boolean }) {
@@ -23,9 +24,13 @@ function ForecastBadge({ f, moreIsGood }: { f: BudgetFigures; moreIsGood: boolea
   return <TileBadge state={good ? 'ok' : 'warn'}>{good ? `Forecast ${diff > 0 ? 'über' : 'unter'} Plan` : `Forecast ${whole(Math.abs(diff))} ${diff > 0 ? 'über' : 'unter'} Plan`}</TileBadge>;
 }
 
-export function BudgetTiles({ mod, items, receipts, agreements, today, currency, month }: { mod: string; items: BudgetItem[]; receipts: Receipt[]; agreements: Agreement[]; today: string; currency: string; month: string }) {
+export function BudgetTiles({ mod, items, bank, receipts, agreements, today, currency, month }: { mod: string; items: BudgetItem[]; bank: BudgetBankTransaction[]; receipts: Receipt[]; agreements: Agreement[]; today: string; currency: string; month: string }) {
+  const fmt = useFormat();
   if (!items.some((b) => !b.archived && !b.deletedAt)) return null;
-  const b = budgetMonth(items, receipts, agreements, today, currency);
+  const view = budgetBankView(bank, items, receipts, today, currency);
+  const b = budgetMonth(items, receipts, agreements, today, currency, view);
+  const openDebits = view.open.filter((t) => t.bookingDate.slice(0, 7) === today.slice(0, 7) && t.bookingDate <= today);
+  const missingIncome = b.rows.filter((r) => r.item.kind === 'income' && r.missing.length);
   const rows = b.rows.filter((r) => r.item.kind === 'expense');
   // eine gemeinsame Skala, damit die drei Kacheln vergleichbar sind
   const max = Math.max(1, ...[b.income, b.expense, b.profit].flatMap((f) => [f.plan, f.actual, f.forecast]));
@@ -55,7 +60,7 @@ export function BudgetTiles({ mod, items, receipts, agreements, today, currency,
   );
   const hint = `${month}, in ${currency}`;
   // die Kennzahlen darüber zählen nur Belege; der Unterschied soll nicht wie ein Fehler aussehen
-  const extra = rows.some((r) => r.item.source === 'none' && r.actual) ? ', auch ohne Beleg' : '';
+  const extra = rows.some((r) => r.item.source === 'none' && r.actual && !r.bank) ? ', auch ohne Beleg' : '';
   const num = 'py-2.5 px-2 text-right tabular-nums whitespace-nowrap';
   return (
     <>
@@ -100,6 +105,7 @@ export function BudgetTiles({ mod, items, receipts, agreements, today, currency,
                             <button type="button" className="text-left hover:underline" onClick={() => navigate(href(`budget/${r.item.id}`, 'business'))}>
                               {r.item.title}
                             </button>
+                            {r.missing.length ? <span className="block text-xs font-normal text-[var(--t-dim)]">fällig am {r.missing.map((d) => fmt.date(d)).join(' und ')}</span> : null}
                             {/* auf dem Handy steht der Status unter der Bezeichnung */}
                             <span className="mt-1 block sm:hidden">{badge}</span>
                           </td>
@@ -119,6 +125,16 @@ export function BudgetTiles({ mod, items, receipts, agreements, today, currency,
               <EmptyBox>Diesen Monat ist keine geplante Ausgabe fällig.</EmptyBox>
             )}
             {Math.round(b.unplanned) ? <p className="mt-3 px-2 text-xs text-[var(--t-dim)]">Dazu Ausgaben ohne Budgetposten: {whole(b.unplanned)}</p> : null}
+            {missingIncome.map((r) => (
+              <p key={r.item.id} className="mt-3 px-2 text-xs text-[var(--t-dim)]" data-testid="budget-missing-income">
+                Zahlungseingang fehlt: {r.item.title}, fällig am {r.missing.map((d) => fmt.date(d)).join(' und ')}
+              </p>
+            ))}
+            {openDebits.length ? (
+              <button type="button" className="mt-3 px-2 text-xs text-left text-[var(--t-dim)] hover:underline" onClick={() => navigate(href('payments', 'business', { tab: 'transactions' }))} data-testid="budget-open-debits">
+                {openDebits.length === 1 ? '1 Abbuchung' : `${openDebits.length} Abbuchungen`} ohne Zuordnung, noch nicht im Ist: {whole(-openDebits.reduce((s, t) => s + t.amount, 0))}
+              </button>
+            ) : null}
           </>,
         )}
       </DashGrid>
