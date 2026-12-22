@@ -41,41 +41,55 @@ const readQr = (page: Page, png: Buffer, n: number) =>
     [png.toString('base64'), n] as const,
   );
 
-test('Visitenkarte: vorausgefüllt und aus, bearbeiten, speichern, QR-Code und iPhone-Bild laden', async ({ page }) => {
-  await boot(page, 'business-card?module=meeting');
-  await expect(page.getByTestId('nav-business-card')).toHaveAttribute('aria-current', 'page');
+/** Klick auf das eigene Bild unten links öffnet den eigenen Kontakt */
+const openOwn = async (page: Page) => {
+  await page.getByTestId('user-avatar').click();
+  await expect(page.getByTestId('field-lastName')).toBeVisible();
+};
+const tile = (page: Page) => page.getByTestId('business-card');
+const enable = (page: Page) => page.getByTestId('card-enabled').getByText('Öffentlich, ohne Anmeldung').click();
+
+test('Visitenkarte am eigenen Kontakt: einschalten, Sichtbares wählen, Adresse ändern, QR-Code und iPhone-Bild laden', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await openOwn(page);
+  await expect(page.getByTestId('contact-side').getByRole('heading', { level: 2 }).filter({ hasText: /^(Dateien|Visitenkarte)/ }).last()).toHaveText('Visitenkarte');
   await expect(page.getByTestId('card-enabled').getByRole('switch')).not.toBeChecked();
-  await expect(page.getByTestId('card-company')).not.toHaveValue('');
-  // nichts geändert: kein Entwurf; laden geht erst mit gespeicherter Adresse
-  await expect(page.getByTestId('card-qr-download')).toBeDisabled();
+  // noch nie gespeichert: weder Link noch QR-Code
+  await expect(page.getByTestId('card-url')).toHaveCount(0);
+  await expect(page.getByTestId('card-qr-download')).toHaveCount(0);
 
-  await page.getByTestId('card-photo-input').setInputFiles({ name: 'lina.png', mimeType: 'image/png', buffer: await portrait(page) });
-  await page.getByTestId('card-firstName').fill('Lina');
-  await page.getByTestId('card-lastName').fill('Muster');
-  await page.getByTestId('card-jobTitle').fill('Beratung');
-  await page.getByTestId('card-mobile').fill('+41 79 555 01 99');
-  await page.getByTestId('card-slug').fill('Lina Muster');
-  await expect(page.getByTestId('card-slug')).toHaveValue('lina-muster');
+  // Angaben stehen nur im Kontakt; nach dem Speichern zeigt sie die Karte
+  await page.getByTestId('contact-photo-input').setInputFiles({ name: 'toni.png', mimeType: 'image/png', buffer: await portrait(page) });
+  await expect(page.getByTestId('contact-photo-preview')).toBeVisible();
+  await page.getByTestId('field-lastName').fill('Fischer-Muster');
+  await page.getByRole('button', { name: 'Speichern' }).click();
   const preview = page.frameLocator('[data-testid="card-preview"]');
-  await expect(preview.getByRole('heading', { name: 'Lina Muster' })).toBeVisible();
-  await expect(preview.getByText('+41 79 555 01 99')).toBeVisible();
-  await page.getByTestId('card-eye-mobile').click();
-  await expect(preview.getByText('+41 79 555 01 99')).toHaveCount(0);
+  await expect(preview.getByRole('heading', { name: 'Toni Fischer-Muster' })).toBeVisible();
+  await expect(preview.getByRole('img', { name: 'Foto von Toni Fischer-Muster' })).toBeVisible();
 
-  // Fehler steht am Feld
-  await page.getByLabel('Link hinzufügen', { exact: true }).click();
-  await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByTestId('card-link').getByRole('alert')).toHaveText('Das ist keine gültige Adresse.');
-  await page.getByTestId('card-link').getByRole('textbox').last().fill('linkedin.com/in/lina-muster');
-  await page.getByTestId('card-enabled').getByText('Öffentlich, ohne Anmeldung').click();
-  await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await enable(page);
   await expect(page.getByTestId('card-open')).toBeVisible();
+  await tile(page).getByRole('tab', { name: 'Sichtbar' }).click();
+  const company = page.getByTestId('card-items').getByRole('checkbox', { name: /^Firma/ });
+  await expect(company).toBeChecked();
+  await page.getByTestId('card-items').getByText('Firma', { exact: false }).first().click();
+  await expect(company).not.toBeChecked();
+  await tile(page).getByRole('tab', { name: 'Karte' }).click();
+  await expect(preview.locator('.firm')).toHaveCount(0);
+
+  // neue Adresse erst nach Rückfrage; Enter speichert hier nicht den Kontakt
+  await tile(page).getByRole('tab', { name: 'QR-Code' }).click();
+  const first = await page.getByTestId('card-url').innerText();
+  await page.getByTestId('card-slug').fill('Toni Muster');
+  await expect(page.getByTestId('card-slug')).toHaveValue('toni-muster');
+  await page.getByTestId('card-slug').press('Enter');
+  await expect(page.getByTestId('card-url')).toHaveText(first);
+  await page.getByRole('button', { name: 'Adresse ändern' }).click();
+  await expect(page.getByTestId('card-url')).toHaveText(/\/toni-muster$/);
 
   const url = await page.getByTestId('card-url').innerText();
-  expect(url).toMatch(/\/lina-muster$/);
   const [qr] = await Promise.all([page.waitForEvent('download'), page.getByTestId('card-qr-download').click()]);
-  expect(qr.suggestedFilename()).toBe('Visitenkarte Lina Muster QR-Code.png');
+  expect(qr.suggestedFilename()).toBe('Visitenkarte Toni Fischer-Muster QR-Code.png');
   const want = qrMatrix(url, 'H');
   const got = await readQr(page, await bytes(qr), want.length);
   expect(got.width).toBeGreaterThan(1000);
@@ -91,43 +105,46 @@ test('Visitenkarte: vorausgefüllt und aus, bearbeiten, speichern, QR-Code und i
   const b = await bytes(phone);
   expect([b.readUInt32BE(16), b.readUInt32BE(20)]).toEqual([1290, 2796]);
 
-  // neue Adresse: Hinweis, und bis zum Speichern kein QR-Code zum Laden
-  await page.getByTestId('card-renew').click();
-  await expect(page.getByTestId('card-moved')).toBeVisible();
-  await expect(page.getByTestId('card-qr-download')).toBeDisabled();
-  await page.getByRole('button', { name: 'Abbrechen' }).click();
-  await expect(page.getByTestId('card-slug')).toHaveValue('lina-muster');
-
   if (!BACKEND) return;
   // öffentliche Seite ohne Anmeldung auf dem Handy
   const guest = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
   const g = await guest.newPage();
   const origin = new URL(page.url()).origin;
-  expect((await g.goto(`${origin}/api/v1/card/lina-muster`))!.status()).toBe(200);
-  await expect(g.getByRole('heading', { name: 'Lina Muster' })).toBeVisible();
-  await expect(g.getByText('+41 79 555 01 99')).toHaveCount(0);
-  expect(await g.getByRole('img', { name: 'Foto von Lina Muster' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(480);
+  expect((await g.goto(`${origin}/api/v1/card/toni-muster`))!.status()).toBe(200);
+  await expect(g.getByRole('heading', { name: 'Toni Fischer-Muster' })).toBeVisible();
+  await expect(g.locator('.firm')).toHaveCount(0);
+  expect(await g.getByRole('img', { name: 'Foto von Toni Fischer-Muster' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(480);
   const href = await g.getByRole('link', { name: 'Kontakt speichern' }).evaluate((a: HTMLAnchorElement) => a.href);
   const vcf = await guest.request.get(href);
   expect(vcf.headers()['content-type']).toContain('text/vcard');
-  expect(await vcf.text()).toContain('FN:Lina Muster');
+  expect(await vcf.text()).toContain('FN:Toni Fischer-Muster');
   await guest.close();
 });
 
-test('Karten im Team: nur Administration sieht und schaltet aus', async ({ page }) => {
+test('Nur beim Kontakt eines Benutzers: Kunden und Organisationen haben keine Visitenkarte', async ({ page }) => {
   mockOnly();
-  await boot(page, 'business-card?module=meeting');
-  const team = page.getByTestId('card-team');
-  await team.getByLabel(/ausschalten$/).click();
-  await page.getByRole('dialog').getByRole('button').last().click();
-  await expect(team).toHaveCount(0);
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000006?module=start');
+  await expect(tile(page)).toBeVisible();
+  for (const n of ['1', '2', '3']) {
+    await page.goto(`/#/contacts/00000000-0003-4000-8000-00000000000${n}?module=start`);
+    await expect(page.getByTestId('contact-side')).toBeVisible();
+    await expect(page.getByTestId('field-displayName')).not.toHaveValue(/Fischer/);
+    await expect(tile(page)).toHaveCount(0);
+  }
 });
 
-test('Ohne Administrationsrecht: eigene Karte ja, Karten im Team nein', async ({ page }) => {
+test('Ohne eigenen Kontakt öffnet das eigene Bild einen neuen, vorausgefüllten', async ({ page }) => {
   mockOnly();
-  await boot(page, 'business-card?module=meeting', { role: 'member' });
-  await expect(page.getByTestId('card-enabled')).toBeVisible();
-  await expect(page.getByTestId('card-team')).toHaveCount(0);
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000006?module=start');
+  await expect(tile(page)).toBeVisible();
+  await page.getByTestId('contact-side').waitFor();
+  await page.getByText('Das bin ich').click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(tile(page)).toHaveCount(0);
+  await openOwn(page);
+  await expect(page).toHaveURL(/contacts\/new\?.*me=1/);
+  await expect(page.getByRole('checkbox', { name: 'Das bin ich' })).toBeChecked();
+  await expect(page.getByTestId('field-firstName')).toHaveValue('Testbenutzer');
 });
 
 test('Auf dem Handy öffnet „QR-Code laden“ das Teilen-Menü für die Fotos', async ({ browser, baseURL }) => {
@@ -138,8 +155,8 @@ test('Auf dem Handy öffnet „QR-Code laden“ das Teilen-Menü für die Fotos'
     navigator.canShare = () => true;
     navigator.share = async (d) => void ((window as unknown as { shared: string[] }).shared = (d!.files ?? []).map((f) => `${f.type} ${f.name}`));
   });
-  await boot(page, 'business-card?module=meeting');
-  await page.getByRole('button', { name: 'Speichern' }).click();
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000006?module=start');
+  await enable(page);
   await page.getByTestId('card-phone-image').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual([expect.stringMatching(/^image\/png Visitenkarte .* iPhone\.png$/)]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

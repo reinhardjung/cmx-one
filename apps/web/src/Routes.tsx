@@ -28,7 +28,6 @@ import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
 import { TrashPage } from './modules/misc/Trash';
 import { Payments } from './modules/payments/Payments';
 import { MailPage, WebmailLogin } from './modules/mail/Mail';
-import { BusinessCardPage } from './modules/misc/BusinessCard';
 import { NewsletterPage } from './modules/newsletter/Newsletter';
 import { VideoPage } from './modules/integrations/Video';
 import { DisplaysPage } from './modules/integrations/Display';
@@ -127,8 +126,6 @@ const ROUTES: Record<string, RouteDef> = {
   video: { render: () => <VideoPage /> },
   // Newsletter (Listmonk, 16.12.2026): Business, nur Administration
   newsletter: { adminOnly: true, render: () => <NewsletterPage /> },
-  // Digitale Visitenkarte (Regel 116): jede Person nur die eigene
-  'business-card': { render: () => <BusinessCardPage /> },
   'nvr-live': { render: () => <VideoPage /> },
   'nvr-cameras': { render: () => <VideoPage /> },
   'nvr-recordings': { render: () => <VideoPage /> },

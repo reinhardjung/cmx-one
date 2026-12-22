@@ -47,7 +47,6 @@ import {
   Ticket,
   Users,
   Video,
-  IdCard,
   type LucideIcon,
 } from '@cmx/core';
 
@@ -184,7 +183,7 @@ export const MODULES: ModuleDef[] = [
     heading: 'Office',
     icon: Mail,
     group: 1,
-    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, calendar, projects, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }, { key: 'business-card', label: 'Visitenkarte', icon: IdCard, path: 'business-card' }, contacts],
+    items: [dash, { key: 'mail', label: 'Mail', icon: Mail, path: 'mail', external: webmailUrl /* 17.12.2026: öffnet das Webmail wie früher das Symbol in der Fusszeile; ohne Domain das Mail-Dashboard */ }, { key: 'meetings', label: 'Meetings', icon: Video, path: 'meetings', perm: 'contacts' }, calendar, projects, files, vault, credentials, { key: 'newsletter', label: 'Newsletter', icon: Newspaper, path: 'newsletter', adminOnly: true }, contacts],
   },
   {
     key: 'server',
@@ -251,7 +250,7 @@ const MODULE_ALIASES: Record<string, string> = { support: 'tickets', files: 'bus
 export const moduleByKey = (k: string | null | undefined): ModuleDef => MODULES.find((m) => m.key === (k && MODULE_ALIASES[k] ? MODULE_ALIASES[k] : k)) ?? MODULES[0]!;
 
 /** Bereich verschobener Seiten: alte Links und Lesezeichen mit dem früheren `module=…` öffnen den heutigen Bereich (22.12.2026) */
-const PAGE_HOME: Record<string, string> = { 'monitoring/alarms': 'tickets', displays: 'display', 'display-templates': 'display', 'display-tiles': 'display', vault: 'meeting', credentials: 'meeting', newsletter: 'meeting', 'business-card': 'meeting' };
+const PAGE_HOME: Record<string, string> = { 'monitoring/alarms': 'tickets', displays: 'display', 'display-templates': 'display', 'display-tiles': 'display', vault: 'meeting', credentials: 'meeting', newsletter: 'meeting' };
 /** Bereich einer Adresse: der genannte Bereich, solange die Seite dort steht, sonst der heutige Bereich der Seite */
 export function moduleOfRoute(path: string, module: string | null | undefined): ModuleDef {
   const mod = moduleByKey(module);
@@ -304,7 +303,6 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   credentials: { title: 'Zugangsdaten', subtitle: 'Zugangsdaten für Server und Instanzen – verschlüsselt gespeichert, sichtbar für Besitzer, Administration und gezielt Freigegebene. Jeder Passwortabruf wird protokolliert.' },
   backup: { title: 'Backup', subtitle: 'Kopia · Verschlüsselte Sicherungen auf Deinem S3-Speicher.' },
   newsletter: { title: 'Newsletter', subtitle: 'Listmonk · Listen, Einwilligungen und Kampagnen.' },
-  'business-card': { title: 'Visitenkarte', subtitle: 'Deine digitale Karte mit Link und QR-Code.' },
   video: { title: 'Video', subtitle: 'Frigate · Kameras, Live-Standbilder und Aufnahmen. Wiedergabe und Einrichtung in Frigate.' },
   monitoring: { title: 'Monitor', subtitle: 'Alle eingebundenen Dienste auf einen Blick.' },
   displays: { title: 'Displays', subtitle: 'Bildschirme im Büro: Gerät mit Code anmelden, Vorlage wählen.' },

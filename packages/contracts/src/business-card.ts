@@ -1,25 +1,36 @@
 /**
  * Digitale Visitenkarte je Benutzer (22.12.2026, Reiny, Regel 116). Öffentlich unter karte.<Domain>/<Adresse>, ohne
- * Anmeldung und ohne JavaScript: Der Server liefert eine fertige HTML-Seite, dieselbe Funktion zeichnet die Vorschau
- * im Editor. Angaben kommen aus dem „Das bin ich“-Kontakt, dem Benutzerkonto und der eigenen Firma; wer eine Angabe
- * überschreibt, behält den eigenen Text. Der QR-Code enthält nur den Link und bleibt bei jeder Änderung der Daten gültig.
+ * Anmeldung und ohne JavaScript: Der Server liefert eine fertige HTML-Seite, dieselbe Funktion zeichnet die Vorschau in
+ * der Kachel „Visitenkarte“ am eigenen Kontakt („Das bin ich“). Gepflegt wird nur der Kontakt; die Karte merkt sich
+ * bloss, was davon sichtbar ist. Der QR-Code enthält nur den Link und bleibt bei jeder Änderung der Daten gültig.
  */
 import type { FieldError, Id } from './common';
 import { countryName } from './countries';
 import { foldLine } from './vcard';
 
-export const CARD_TEXT_FIELDS = ['firstName', 'lastName', 'jobTitle', 'company', 'phone', 'mobile', 'email', 'website', 'street', 'postalCode', 'city', 'countryCode'] as const;
-export type CardTextField = (typeof CARD_TEXT_FIELDS)[number];
-export type CardValues = Record<CardTextField, string>;
-/** Was sich ausblenden lässt; der Name steht immer auf der Karte */
-export const CARD_PARTS = ['photo', 'logo', 'jobTitle', 'company', 'phone', 'mobile', 'email', 'website', 'address'] as const;
-export type CardPart = (typeof CARD_PARTS)[number];
-
-export const CARD_LINK_KINDS = { linkedin: 'LinkedIn', xing: 'XING', instagram: 'Instagram', facebook: 'Facebook', x: 'X', youtube: 'YouTube', tiktok: 'TikTok', github: 'GitHub', mastodon: 'Mastodon', whatsapp: 'WhatsApp', threema: 'Threema', other: 'Link' } as const;
-export type CardLinkKind = keyof typeof CARD_LINK_KINDS;
-export interface CardLink {
-  kind: CardLinkKind;
-  url: string;
+export type CardRowKind = 'mobile' | 'phone' | 'email' | 'website';
+/** Eine Angabe, die sich auf der Karte zeigen lässt; key: feste Namen oder die ID des Kanals im Kontakt */
+export interface CardItem {
+  key: string;
+  kind: 'photo' | 'logo' | 'jobTitle' | 'company' | 'address' | 'link' | CardRowKind;
+  label: string;
+  text: string;
+  /** Website, soziale Netze, Messenger */
+  url?: string;
+  address?: CardAddress;
+  /** Vorschlag für neue Karten; Privates ist aus */
+  preset: boolean;
+}
+export interface CardAddress {
+  street: string;
+  postalCode: string;
+  city: string;
+  countryCode: string;
+}
+export interface CardData {
+  firstName: string;
+  lastName: string;
+  items: CardItem[];
 }
 /** Bild in der Mitte des QR-Codes */
 export type CardCenter = 'photo' | 'logo' | 'none';
@@ -27,41 +38,30 @@ export type CardCenter = 'photo' | 'logo' | 'none';
 export interface BusinessCardInput {
   enabled: boolean;
   slug: string;
-  values: CardValues;
-  hidden: CardPart[];
-  links: CardLink[];
+  /** Schlüssel der sichtbaren Angaben. Neues im Kontakt ist nicht dabei und wird nie von selbst öffentlich. */
+  shown: string[];
   /** Farbe der Firma, #rrggbb */
   color: string;
   center: CardCenter;
-  /** quadratisches JPEG als Base64 (im Browser zugeschnitten, ohne Metadaten) */
+  /** Kontaktbild als quadratisches JPEG in Base64 (im Browser zugeschnitten, ohne Metadaten) */
   photo: string | null;
 }
-export interface BusinessCard extends BusinessCardInput {
-  /** false: noch nie gespeichert (Vorschlag aus den vorhandenen Angaben) */
+export interface BusinessCard extends Omit<BusinessCardInput, 'photo'> {
+  /** false: noch nie gespeichert (Vorschlag) */
   saved: boolean;
-  /** Angaben aus Kontakt, Benutzerkonto und Firma */
-  defaults: CardValues;
+  data: CardData;
   /** Adresse der Karten ohne den eigenen Teil, z. B. https://karte.example.ch/ */
   baseUrl: string;
-  contactPhotoFileId: Id | null;
+  photoFileId: Id | null;
   logoFileId: Id | null;
+  /** false: Kontaktbild seit dem letzten Speichern der Karte geändert */
+  photoCurrent: boolean;
   version: number;
-}
-/** Öffentliche Karte eines anderen Benutzers (nur Administration) */
-export interface TeamCard {
-  userId: Id;
-  name: string;
-  url: string;
 }
 
 export const CARD_COLOR = '#1f5fbf';
 export const CARD_PHOTO_PX = 480;
 export const CARD_PHOTO_MAX_BYTES = 300 * 1024;
-export const CARD_MAX_LINKS = 12;
-const MAX: Partial<Record<CardTextField, number>> = { postalCode: 20, countryCode: 2, phone: 40, mobile: 40 };
-const LABEL: Record<CardTextField, string> = { firstName: 'Vorname', lastName: 'Nachname', jobTitle: 'Funktion', company: 'Firma', phone: 'Telefon', mobile: 'Mobile', email: 'E-Mail', website: 'Website', street: 'Strasse und Nummer', postalCode: 'PLZ', city: 'Ort', countryCode: 'Land' };
-
-export const emptyCardValues = (): CardValues => Object.fromEntries(CARD_TEXT_FIELDS.map((f) => [f, ''])) as CardValues;
 
 /** Zufällige Adresse: 12 Zeichen aus 31 (rund 59 Bit), ohne verwechselbare Zeichen */
 export function randomCardSlug(): string {
@@ -71,6 +71,7 @@ export function randomCardSlug(): string {
   return out;
 }
 export const CARD_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+export const CARD_SLUG_HINT = '3 bis 40 Zeichen: Kleinbuchstaben, Ziffern und Bindestrich.';
 
 /** http(s)-Adresse aus der Eingabe („linkedin.com/in/…“ genügt) oder null */
 export function cardUrl(raw: string): string | null {
@@ -83,76 +84,134 @@ export function cardUrl(raw: string): string | null {
     return null;
   }
 }
-/** Link eines Netzwerks; bei WhatsApp genügt die Nummer, bei Threema die ID */
-export function cardLinkUrl(l: CardLink): string | null {
-  const s = l.url.trim();
-  if (l.kind === 'whatsapp' && /^\+?[\d\s()/.-]{7,25}$/.test(s)) return `https://wa.me/${s.replace(/\(0\)/g, '').replace(/\D/g, '').replace(/^00/, '')}`;
-  if (l.kind === 'threema' && /^[A-Z0-9*]{8}$/i.test(s)) return `https://threema.id/${s.toUpperCase()}`;
+/** Messenger: bei WhatsApp genügt die Nummer, bei Threema die ID, bei Telegram der Name; sonst nur eine Adresse */
+export function cardMessengerUrl(service: string, value: string): string | null {
+  const s = value.trim();
+  const k = service.trim().toLowerCase();
+  if (k === 'whatsapp' && /^\+?[\d\s()/.-]{7,25}$/.test(s)) return `https://wa.me/${s.replace(/\(0\)/g, '').replace(/\D/g, '').replace(/^00/, '')}`;
+  if (k === 'threema' && /^[A-Z0-9*]{8}$/i.test(s)) return `https://threema.id/${s.toUpperCase()}`;
+  if (k === 'telegram' && /^@?\w{4,32}$/.test(s)) return `https://t.me/${s.replace('@', '')}`;
   return cardUrl(s);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Prüfung für Server, Mock und Oberfläche; Angaben, die ausgeblendet sind, müssen trotzdem gültig sein */
+/** Prüfung für Server, Mock und Oberfläche */
 export function businessCardIssues(b: unknown): FieldError[] {
-  if (!isObj(b) || !isObj(b.values)) return [{ field: 'values', message: 'Ungültige Angaben.' }];
+  if (!isObj(b)) return [{ field: 'card', message: 'Ungültige Angaben.' }];
   const e: FieldError[] = [];
   const add = (field: string, message: string) => void e.push({ field, message });
-  const v = b.values;
-  for (const f of CARD_TEXT_FIELDS) {
-    const x = v[f];
-    if (typeof x !== 'string' || /[\u0000-\u001f\u007f]/.test(x)) add(f, `${LABEL[f]} ist ungültig.`);
-    else if (x.trim().length > (MAX[f] ?? 200)) add(f, `${LABEL[f]} ist zu lang.`);
-  }
-  if (e.length) return e;
-  const s = v as CardValues;
-  if (!s.firstName.trim() && !s.lastName.trim()) add('lastName', 'Name fehlt.');
-  if (s.email.trim() && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s.email.trim())) add('email', 'Das ist keine gültige E-Mail-Adresse.');
-  for (const f of ['phone', 'mobile'] as const) if (s[f].trim() && !/^\+?[\d\s()/.'-]{3,40}$/.test(s[f].trim())) add(f, 'Das ist keine gültige Nummer.');
-  if (s.website.trim() && !cardUrl(s.website)) add('website', 'Das ist keine gültige Adresse.');
-  if (s.countryCode.trim() && !/^[A-Z]{2}$/.test(s.countryCode.trim())) add('countryCode', 'Land ist ungültig.');
   if (typeof b.enabled !== 'boolean') add('enabled', 'Ungültiger Wert.');
-  if (typeof b.slug !== 'string' || !CARD_SLUG_RE.test(b.slug)) add('slug', '3 bis 40 Zeichen: Kleinbuchstaben, Ziffern und Bindestrich.');
+  if (typeof b.slug !== 'string' || !CARD_SLUG_RE.test(b.slug)) add('slug', CARD_SLUG_HINT);
+  if (!Array.isArray(b.shown) || b.shown.length > 200 || b.shown.some((k) => typeof k !== 'string' || !/^[A-Za-z0-9-]{1,40}$/.test(k))) add('shown', 'Ungültige Auswahl.');
   if (typeof b.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(b.color)) add('color', 'Farbe als #rrggbb angeben.');
   if (!['photo', 'logo', 'none'].includes(b.center as string)) add('center', 'Ungültige Auswahl.');
-  if (!Array.isArray(b.hidden) || b.hidden.some((h) => !(CARD_PARTS as readonly unknown[]).includes(h))) add('hidden', 'Ungültige Auswahl.');
-  if (!Array.isArray(b.links) || b.links.length > CARD_MAX_LINKS) add('links', `Höchstens ${CARD_MAX_LINKS} Links.`);
-  else
-    b.links.forEach((l: unknown, i) => {
-      if (!isObj(l) || typeof l.url !== 'string' || typeof l.kind !== 'string' || !Object.hasOwn(CARD_LINK_KINDS, l.kind) || l.url.length > 500 || !cardLinkUrl(l as unknown as CardLink)) add(`links.${i}.url`, 'Das ist keine gültige Adresse.');
-    });
   if (b.photo !== null && (typeof b.photo !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.photo) || b.photo.length > (CARD_PHOTO_MAX_BYTES * 4) / 3 + 4)) add('photo', 'Das Bild ist ungültig oder zu gross.');
   return e;
 }
 
+/* ------------------------------------------------------------------------------------------ Angaben aus dem Kontakt */
+interface Channel {
+  id: string;
+  type: string;
+  value: string;
+  label?: string;
+}
+type SourceAddress = CardAddress & { kind: string; isDefault: boolean; houseNumber: string; poBox: string; label: string };
+/** Eigener Kontakt und Firma, soweit für die Karte gebraucht (Aufbau wie Contact) */
+export interface CardSource {
+  displayName: string;
+  firstName: string;
+  lastName: string;
+  companyName: string;
+  website: string;
+  channels?: Channel[];
+  persons: { isDefault: boolean; firstName: string; lastName: string; jobTitle: string; role: string; channels: Channel[] }[];
+  addresses: SourceAddress[];
+}
+const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+const ROW_LABEL: Record<CardRowKind, string> = { mobile: 'Mobil', phone: 'Telefon', email: 'E-Mail', website: 'Website' };
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+/** Alles, was die Karte zeigen kann. Private Adressen kommen nie vor, private Kanäle nur auf ausdrückliche Wahl. */
+export function cardData(account: { email: string }, self: CardSource, firm: CardSource | null, has: { photo: boolean; logo: boolean }): CardData {
+  const p = self.persons.find((x) => x.isDefault) ?? self.persons[0];
+  const items: CardItem[] = [];
+  const firmName = clean(firm?.companyName || firm?.displayName || '');
+  if (has.photo) items.push({ key: 'photo', kind: 'photo', label: 'Foto', text: '', preset: true });
+  if (has.logo) items.push({ key: 'logo', kind: 'logo', label: 'Logo', text: firmName, preset: true });
+  const job = clean(p?.jobTitle ?? '');
+  const role = clean(p?.role ?? '');
+  if (job || role) items.push({ key: 'jobTitle', kind: 'jobTitle', label: job ? 'Berufsbezeichnung' : 'Funktion', text: job || role, preset: true });
+  if (firmName) items.push({ key: 'company', kind: 'company', label: 'Firma', text: firmName, preset: true });
+
+  const row = (key: string, kind: CardRowKind, value: string, label: string, preset: boolean) => {
+    const text = clean(value);
+    const url = kind === 'website' ? cardUrl(text) : undefined;
+    if (!text || url === null || (kind === 'email' && !EMAIL.test(text)) || ((kind === 'phone' || kind === 'mobile') && telNumber(text).length < 3)) return;
+    items.push({ key, kind, label: ROW_LABEL[kind] + (label && label !== 'Geschäftlich' ? ` (${label})` : ''), text: url ? url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : text, ...(url ? { url } : {}), preset });
+  };
+  const channels = [...(p?.channels ?? []), ...(self.channels ?? [])];
+  const priv = (c: Channel) => (c.label ?? '').trim().toLowerCase() === 'privat';
+  for (const kind of ['mobile', 'phone', 'email', 'website'] as const) {
+    const own = channels.filter((c) => c.type === kind);
+    for (const c of own) row(c.id, kind, c.value, clean(c.label ?? ''), !priv(c));
+    if (own.some((c) => c.value.trim())) continue;
+    // nichts im Kontakt: Nummer und Website der Firma, E-Mail des Benutzerkontos
+    if (kind === 'phone') row('company-phone', kind, firm?.channels?.find((c) => c.type === 'phone' && !priv(c))?.value ?? '', 'Firma', true);
+    if (kind === 'website') row('company-website', kind, firm?.website || firm?.channels?.find((c) => c.type === 'website')?.value || '', '', true);
+    if (kind === 'email') row('account-email', kind, account.email, '', true);
+  }
+  const address = [self, firm].flatMap((s) => {
+    const a = (s?.addresses ?? []).filter((x) => x.kind !== 'private' && x.label.trim().toLowerCase() !== 'privat' && (x.street.trim() || x.poBox.trim() || x.city.trim()));
+    return a.find((x) => x.kind === 'business') ?? a.find((x) => x.isDefault) ?? a[0] ?? [];
+  })[0];
+  if (address) {
+    const a: CardAddress = { street: [address.street, address.houseNumber].map(clean).filter(Boolean).join(' ') || clean(address.poBox), postalCode: clean(address.postalCode), city: clean(address.city), countryCode: address.countryCode };
+    items.push({ key: 'address', kind: 'address', label: 'Adresse', text: [a.street, cityLine(a)].filter(Boolean).join(', '), address: a, preset: true });
+  }
+  for (const c of channels) {
+    const url = c.type === 'social' ? cardUrl(c.value) : c.type === 'messenger' ? cardMessengerUrl(c.label ?? '', c.value) : null;
+    if (url) items.push({ key: c.id, kind: 'link', label: clean(c.label ?? '') || new URL(url).hostname.replace(/^www\./, ''), text: clean(c.value).replace(/^https?:\/\/(www\.)?/, ''), url, preset: c.type === 'social' });
+  }
+  const names = [self, p].map((x) => [clean(x?.firstName ?? ''), clean(x?.lastName ?? '')]).find((n) => n[0] || n[1]) ?? [clean(self.displayName), ''];
+  return { firstName: names[0]!, lastName: names[1]!, items };
+}
+/** Vorschlag für die erste Karte: ausgeschaltet, alles Geschäftliche gewählt */
+export const newBusinessCard = (data: CardData, slug = randomCardSlug()): Omit<BusinessCardInput, 'photo'> => ({ enabled: false, slug, shown: data.items.filter((i) => i.preset).map((i) => i.key), color: CARD_COLOR, center: 'photo' });
+
 /* ------------------------------------------------------------------------------------------ Öffentliche Ansicht */
-/** Nur, was sichtbar ist: Ausgeblendetes ist leer */
+/** Nur, was sichtbar ist */
 export interface CardView {
-  values: CardValues;
+  firstName: string;
+  lastName: string;
+  jobTitle: string;
+  company: string;
+  rows: { kind: CardRowKind; label: string; text: string; url?: string }[];
+  address: CardAddress | null;
   links: { label: string; url: string }[];
   color: string;
   photo: boolean;
   logo: boolean;
 }
-export function cardView(c: Pick<BusinessCardInput, 'values' | 'hidden' | 'links' | 'color'>, has: { photo: boolean; logo: boolean }): CardView {
-  const off = new Set(c.hidden);
-  const values = emptyCardValues();
-  for (const f of CARD_TEXT_FIELDS) {
-    const part: CardPart | null = f === 'firstName' || f === 'lastName' ? null : f === 'street' || f === 'postalCode' || f === 'city' || f === 'countryCode' ? 'address' : f;
-    values[f] = part && off.has(part) ? '' : c.values[f].trim();
-  }
+export function cardView(data: CardData, c: { shown: string[]; color: string }): CardView {
+  const on = new Set(c.shown);
+  const items = data.items.filter((i) => on.has(i.key));
+  const text = (kind: CardItem['kind']) => items.find((i) => i.kind === kind)?.text ?? '';
   return {
-    values,
-    links: c.links.flatMap((l) => {
-      const url = cardLinkUrl(l);
-      return url ? [{ label: l.kind === 'other' ? new URL(url).hostname.replace(/^www\./, '') : CARD_LINK_KINDS[l.kind], url }] : [];
-    }),
+    firstName: data.firstName,
+    lastName: data.lastName,
+    jobTitle: text('jobTitle'),
+    company: text('company'),
+    rows: items.flatMap((i) => (i.kind === 'mobile' || i.kind === 'phone' || i.kind === 'email' || i.kind === 'website' ? [{ kind: i.kind, label: i.label, text: i.text, ...(i.url ? { url: i.url } : {}) }] : [])),
+    address: items.find((i) => i.kind === 'address')?.address ?? null,
+    links: items.flatMap((i) => (i.kind === 'link' && i.url ? [{ label: i.label, url: i.url }] : [])),
     color: c.color,
-    photo: has.photo && !off.has('photo'),
-    logo: has.logo && !off.has('logo'),
+    photo: items.some((i) => i.kind === 'photo'),
+    logo: items.some((i) => i.kind === 'logo'),
   };
 }
-export const cardName = (v: CardValues) => [v.firstName, v.lastName].filter(Boolean).join(' ');
+export const cardName = (v: { firstName: string; lastName: string }) => [v.firstName, v.lastName].filter(Boolean).join(' ');
 /** Für tel:-Links und vCard: „+41 (0)44 …“ → +4144… */
 export const telNumber = (s: string) => s.replace(/\(0\)/g, '').replace(/(?!^\+)\D/g, '');
 /** Schwarz oder Weiss, je nachdem was auf der Farbe besser lesbar ist (WCAG-Leuchtdichte) */
@@ -163,8 +222,10 @@ export function inkOn(hex: string): '#ffffff' | '#111111' {
   }) as [number, number, number];
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? '#111111' : '#ffffff';
 }
-const cityLine = (v: CardValues) => [v.postalCode, v.city].filter(Boolean).join(' ');
-const countryLine = (v: CardValues) => (v.countryCode && v.countryCode !== 'CH' && (v.street || cityLine(v)) ? countryName(v.countryCode) : '');
+function cityLine(a: CardAddress): string {
+  return [a.postalCode, a.city].filter(Boolean).join(' ');
+}
+const countryLine = (a: CardAddress) => (a.countryCode && a.countryCode !== 'CH' ? countryName(a.countryCode) : '');
 
 /* ------------------------------------------------------------------------------------------ vCard */
 const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
@@ -173,16 +234,18 @@ const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').rep
  * bei 4.0 fehlt auf Android oft das Bild. Netzwerke als beschriftete URL (item1.X-ABLabel).
  */
 export function cardVCard(view: CardView, o: { uid: string; photo?: string | null; rev?: string }): string {
-  const v = view.values;
+  const v = view;
   const lines = ['BEGIN:VCARD', 'VERSION:3.0', `UID:${esc(o.uid)}`, `N:${esc(v.lastName)};${esc(v.firstName)};;;`, `FN:${esc(cardName(v))}`];
   if (v.company) lines.push(`ORG:${esc(v.company)}`);
   if (v.jobTitle) lines.push(`TITLE:${esc(v.jobTitle)}`);
-  if (v.mobile) lines.push(`TEL;TYPE=CELL,VOICE:${telNumber(v.mobile)}`);
-  if (v.phone) lines.push(`TEL;TYPE=WORK,VOICE:${telNumber(v.phone)}`);
-  if (v.email) lines.push(`EMAIL;TYPE=INTERNET,WORK:${esc(v.email)}`);
-  const site = v.website && cardUrl(v.website);
-  if (site) lines.push(`URL;TYPE=WORK:${site}`);
-  if (v.street || cityLine(v)) lines.push(`ADR;TYPE=WORK:;;${esc(v.street)};${esc(v.city)};;${esc(v.postalCode)};${v.countryCode ? esc(countryName(v.countryCode)) : ''}`);
+  for (const r of v.rows) {
+    const where = /\(Privat\)$/i.test(r.label) ? 'HOME' : 'WORK';
+    if (r.kind === 'mobile') lines.push(`TEL;TYPE=CELL,VOICE:${telNumber(r.text)}`);
+    else if (r.kind === 'phone') lines.push(`TEL;TYPE=${where},VOICE:${telNumber(r.text)}`);
+    else if (r.kind === 'email') lines.push(`EMAIL;TYPE=INTERNET,${where}:${esc(r.text)}`);
+    else lines.push(`URL;TYPE=${where}:${r.url}`);
+  }
+  if (v.address) lines.push(`ADR;TYPE=WORK:;;${esc(v.address.street)};${esc(v.address.city)};;${esc(v.address.postalCode)};${v.address.countryCode ? esc(countryName(v.address.countryCode)) : ''}`);
   view.links.forEach((l, i) => lines.push(`item${i + 1}.URL:${l.url}`, `item${i + 1}.X-ABLabel:${esc(l.label)}`));
   if (view.photo && o.photo) lines.push(`PHOTO;ENCODING=b;TYPE=JPEG:${o.photo}`);
   if (o.rev) lines.push(`REV:${o.rev}`);
@@ -236,17 +299,13 @@ const page = (title: string, body: string, o: { theme?: 'light' | 'dark'; brand?
 
 /** Fertige Seite. src: Adressen von Foto, Logo und vCard (öffentlich relativ, in der Vorschau data:-URLs) */
 export function cardPageHtml(view: CardView, src: { photo: string; logo: string; vcf: string; theme?: 'light' | 'dark' }): string {
-  const v = view.values;
-  const site = v.website ? cardUrl(v.website) : null;
-  const row = (icon: keyof typeof ICON, label: string, text: string, href: string) => `<li><a href="${html(href)}"${/^https?:/.test(href) ? ' rel="noopener noreferrer"' : ''}><span class="ic">${svg(icon)}</span><span><small>${label}</small><span>${text}</span></span></a></li>`;
-  const place = [v.street, cityLine(v), countryLine(v)].filter(Boolean);
-  const rows = [
-    v.mobile && row('mobile', 'Mobile', html(v.mobile), `tel:${telNumber(v.mobile)}`),
-    v.phone && row('phone', 'Telefon', html(v.phone), `tel:${telNumber(v.phone)}`),
-    v.email && row('mail', 'E-Mail', html(v.email), `mailto:${encodeURIComponent(v.email).replace(/%40/g, '@')}`),
-    site && row('web', 'Website', html(site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')), site),
-    place.length && row('pin', 'Adresse', place.map(html).join('<br>'), `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.join(', '))}`),
-  ].filter(Boolean);
+  const v = view;
+  const row = (icon: keyof typeof ICON, label: string, text: string, href: string) => `<li><a href="${html(href)}"${/^https?:/.test(href) ? ' rel="noopener noreferrer"' : ''}><span class="ic">${svg(icon)}</span><span><small>${html(label)}</small><span>${text}</span></span></a></li>`;
+  const place = v.address ? [v.address.street, cityLine(v.address), countryLine(v.address)].filter(Boolean) : [];
+  const rows = v.rows.map((r) =>
+    r.kind === 'email' ? row('mail', r.label, html(r.text), `mailto:${encodeURIComponent(r.text).replace(/%40/g, '@')}`) : r.kind === 'website' ? row('web', r.label, html(r.text), r.url!) : row(r.kind, r.label, html(r.text), `tel:${telNumber(r.text)}`),
+  );
+  if (place.length) rows.push(row('pin', 'Adresse', place.map(html).join('<br>'), `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.join(', '))}`));
   const name = cardName(v);
   return page(
     [name, v.company].filter(Boolean).join(' · '),
@@ -255,58 +314,3 @@ export function cardPageHtml(view: CardView, src: { photo: string; logo: string;
   );
 }
 export const cardGoneHtml = () => page('Visitenkarte', '<div class="gone"><h1>Diese Visitenkarte gibt es nicht</h1><p class="job">Der Link ist nicht mehr gültig oder die Karte ist ausgeschaltet.</p></div>');
-
-/* ------------------------------------------------------------------------------------------ Vorgaben */
-type Channel = { type: string; value: string; isDefault: boolean; label?: string };
-/** Eigener Kontakt („Das bin ich“) und eigene Firma, soweit für die Karte gebraucht (Aufbau wie Contact) */
-export interface CardSource {
-  firstName: string;
-  lastName: string;
-  channels: Channel[];
-  persons: { isDefault: boolean; firstName: string; lastName: string; jobTitle: string; channels: Channel[] }[];
-}
-export interface CardCompanySource {
-  companyName: string;
-  displayName: string;
-  website: string;
-  channels: Channel[];
-  addresses: { kind: string; isDefault: boolean; street: string; houseNumber: string; poBox: string; postalCode: string; city: string; countryCode: string }[];
-}
-/** Vorgaben der Karte. Kanäle mit Art „Privat“ und private Adressen werden nie übernommen. */
-export function cardDefaults(u: { displayName: string; email: string }, self: CardSource | null, own: CardCompanySource | null): CardValues {
-  const pick = (cs: Channel[], type: string) => {
-    const xs = cs.filter((c) => c.type === type && c.value.trim() && (c.label ?? '').trim().toLowerCase() !== 'privat');
-    return (xs.find((c) => c.isDefault) ?? xs[0])?.value.trim() ?? '';
-  };
-  const p = self?.persons.find((x) => x.isDefault) ?? self?.persons[0];
-  const mine = [...(p?.channels ?? []), ...(self?.channels ?? [])];
-  const words = u.displayName.trim().split(/\s+/);
-  let firstName = self?.firstName.trim() || p?.firstName.trim() || '';
-  let lastName = self?.lastName.trim() || p?.lastName.trim() || '';
-  if (!firstName && !lastName) {
-    lastName = words.length > 1 ? words.pop()! : '';
-    firstName = words.join(' ');
-  }
-  const a = own?.addresses.filter((x) => x.kind !== 'private' && (x.street.trim() || x.poBox.trim() || x.city.trim())) ?? [];
-  const adr = a.find((x) => x.kind === 'business') ?? a.find((x) => x.isDefault) ?? a[0];
-  return {
-    firstName,
-    lastName,
-    jobTitle: p?.jobTitle.trim() ?? '',
-    company: own?.companyName.trim() || own?.displayName.trim() || '',
-    phone: pick(mine, 'phone') || pick(own?.channels ?? [], 'phone'),
-    mobile: pick(mine, 'mobile'),
-    email: pick(mine, 'email') || u.email.trim(),
-    website: own?.website.trim() || pick(own?.channels ?? [], 'website'),
-    street: adr ? [adr.street, adr.houseNumber].map((x) => x.trim()).filter(Boolean).join(' ') || adr.poBox.trim() : '',
-    postalCode: adr?.postalCode.trim() ?? '',
-    city: adr?.city.trim() ?? '',
-    countryCode: adr?.countryCode.trim() ?? '',
-  };
-}
-/**
- * Was gespeichert wird: null = folgt der Vorgabe (ändert die Firma die Adresse, stimmt die Karte von selbst). Ein leeres
- * Feld bleibt leer, auch wenn später eine Vorgabe dazukommt: Nichts wird ohne Zutun der Person öffentlich.
- */
-export const storedCardValue = (value: string, preset: string): string | null => (value.trim() && value.trim() === preset ? null : value.trim());
-export const newBusinessCard = (defaults: CardValues): BusinessCardInput => ({ enabled: false, slug: randomCardSlug(), values: { ...defaults }, hidden: [], links: [], color: CARD_COLOR, center: 'photo', photo: null });
