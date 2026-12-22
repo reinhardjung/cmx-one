@@ -38,7 +38,7 @@ describe('Menü-Reihenfolge', () => {
   });
 
   it('Business ohne Tresor, Zugangsdaten und Newsletter; alte Links öffnen Office, Server behält Zugangsdaten', () => {
-    expect(labels('business')).toEqual(['Dashboard', 'Kontakte', 'Artikel', 'Belege', 'Verträge', 'Zahlungen', 'Projekte', 'Server', 'Instanzen', 'Dateien']);
+    expect(labels('business')).toEqual(['Dashboard', 'Kontakte', 'Artikel', 'Belege', 'Verträge', 'Zahlungen', 'Budget', 'Projekte', 'Server', 'Instanzen', 'Dateien']);
     for (const p of ['vault', 'credentials', 'newsletter']) expect(moduleOfRoute(p, 'business').key, p).toBe('meeting');
     expect(moduleOfRoute('vault', 'files').key).toBe('meeting');
     expect(moduleOfRoute('credentials', 'server').key).toBe('server');

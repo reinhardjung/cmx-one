@@ -14,10 +14,10 @@ const daysBetween = (a: IsoDate, b: IsoDate) => Math.round((Date.parse(`${b}T12:
 export const changePercent = (now: number, before: number): number | null => (before > 0 ? ((now - before) / before) * 100 : null);
 
 /** Einnahmen (Verkauf) bzw. Ausgaben (Einkauf) ohne MWST nach Belegdatum; Gutschriften zählen negativ */
-function booked(receipts: Receipt[], area: 'sales' | 'purchase', currency: string): { date: IsoDate; amount: number }[] {
+export function bookings(receipts: Receipt[], area: 'sales' | 'purchase', currency: string): { date: IsoDate; amount: number; contactId: string | null }[] {
   return live(receipts)
     .filter((r) => r.area === area && r.status !== 'cancelled' && r.currency === currency && (r.type === 'invoice' || r.type === 'credit_note' || (area === 'purchase' && r.type === 'receipt')))
-    .map((r) => ({ date: r.receiptDate.slice(0, 10), amount: (r.type === 'credit_note' ? -1 : 1) * receiptTotals(r).net }));
+    .map((r) => ({ date: r.receiptDate.slice(0, 10), amount: (r.type === 'credit_note' ? -1 : 1) * receiptTotals(r).net, contactId: r.contactId }));
 }
 
 export interface MoneyYear {
@@ -44,7 +44,7 @@ export interface BusinessCharts {
 export function businessCharts(receipts: Receipt[], today: IsoDate, currency: string): BusinessCharts {
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7)) - 1;
-  const rows = { income: booked(receipts, 'sales', currency), expenses: booked(receipts, 'purchase', currency) };
+  const rows = { income: bookings(receipts, 'sales', currency), expenses: bookings(receipts, 'purchase', currency) };
   const sum = (xs: { date: IsoDate; amount: number }[], from: IsoDate, to: IsoDate) => round2(xs.reduce((s, x) => (x.date >= from && x.date <= to ? s + x.amount : s), 0));
   const months = (n: number, at: (i: number) => string): MoneyYear => {
     const keys = Array.from({ length: n }, (_, i) => at(i));

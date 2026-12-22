@@ -123,7 +123,7 @@ function TabbedDashboard({ mod, tabs, general }: { mod: ModuleDef; tabs: StartTa
 
 /** feste Farbe je Bereich, in allen Modulen gleich */
 const AREA_COLOR: Record<string, TileColor> = {
-  contacts: 'blue', articles: 'teal', receipts: 'violet', agreements: 'pink', payments: 'green', projects: 'orange', servers: 'indigo', instances: 'teal', files: 'blue',
+  contacts: 'blue', articles: 'teal', receipts: 'violet', agreements: 'pink', payments: 'green', budget: 'violet', projects: 'orange', servers: 'indigo', instances: 'teal', files: 'blue',
   tasks: 'violet', calendar: 'teal', time: 'green', tickets: 'pink', credentials: 'orange', keys: 'violet', snippets: 'pink', inventory: 'teal', knowledge: 'green',
 };
 
@@ -137,6 +137,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     articles: ['articles', api.articles],
     receipts: ['receipts', api.receipts],
     payments: ['payments', api.transactions],
+    budget: ['receipts', api.budgetItems],
     inventory: ['inventory', api.inventory],
     files: ['files', api.files],
     projects: ['projects', api.projects],

@@ -35,7 +35,7 @@ import {
   UserCheck,
   ScanLine,
   Receipt,
-  ScrollText,
+  ScrollText, Target,
   BookOpen,
   Server,
   ServerCog,
@@ -109,6 +109,7 @@ const contacts: NavItem = { key: 'contacts', label: 'Kontakte', icon: Users, pat
 const articles: NavItem = { key: 'articles', label: 'Artikel', icon: Package, path: 'articles', perm: 'articles' };
 const receipts: NavItem = { key: 'receipts', label: 'Belege', icon: Receipt, path: 'receipts', perm: 'receipts' };
 const agreements: NavItem = { key: 'agreements', label: 'Verträge', icon: ScrollText, path: 'agreements', perm: 'receipts' };
+const budget: NavItem = { key: 'budget', label: 'Budget', icon: Target, path: 'budget', perm: 'receipts' };
 const payments: NavItem = { key: 'payments', label: 'Zahlungen', icon: CreditCard, path: 'payments', perm: 'payments' };
 const inventory: NavItem = { key: 'inventory', label: 'Geräte', icon: Laptop, path: 'inventory', perm: 'inventory' };
 const files: NavItem = { key: 'files', label: 'Dateien', icon: Files, path: 'files', perm: 'files' };
@@ -124,7 +125,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'start', label: 'Start', heading: 'CMX One', icon: Compass, group: 1, items: [dash, contacts, articles, receipts, files, projects, servers, instances] },
   // KI-Assistent (14.12.2026): Qwen als Hauptclient, direkt nach Start
   { key: 'assistant', label: 'KI', heading: 'KI-Assistent', icon: Sparkles, group: 1, items: [{ key: 'assistant', label: 'Assistent', icon: Sparkles, path: 'assistant' }] },
-  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, agreements, payments, projects, servers, instances, files] },
+  { key: 'business', label: 'Business', heading: 'Business', icon: Briefcase, group: 1, items: [dash, contacts, articles, receipts, agreements, payments, budget, projects, servers, instances, files] },
   {
     key: 'projects',
     label: 'Projekte',
@@ -268,6 +269,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
   knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },
   agreements: { title: 'Verträge', subtitle: 'Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf.' },
+  budget: { title: 'Budget', subtitle: 'Geplante Ausgaben und Einnahmen – das Ist kommt aus Deinen Belegen.' },
   payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
   inventory: { title: 'Geräte', subtitle: 'Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett.' },
   'inventory-sets': { title: 'Sets', subtitle: 'Gebündelte Geräte, die zusammen ausgegeben werden.' },

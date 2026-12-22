@@ -323,6 +323,11 @@ import {
   agreementArticleIssues,
   AGREEMENT_STATE_TEXT,
   AGREEMENT_INTERVAL_TEXT,
+  type BudgetItem,
+  type BudgetItemInput,
+  budgetIssues,
+  BUDGET_INTERVAL_TEXT,
+  BUDGET_KIND_TEXT,
   formatAgreementNumber,
   periodOf,
   nextPeriodStart,
@@ -853,7 +858,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems']);
   const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
@@ -1325,6 +1330,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       st.counters.agreements = (st.counters.agreements ?? st.collections.agreements.length) + 1;
       return { number: formatAgreementNumber(st.counters.agreements, new Date(now()).getFullYear()) } as Partial<Agreement>;
     },
+  });
+  // Budgetposten (22.12.2026, Regel 114)
+  const budgetItems = resource<BudgetItem, BudgetItemInput>({
+    entity: 'budget',
+    coll: 'budgetItems',
+    module: 'receipts',
+    title: (b) => b.title,
+    href: (b) => `#/budget/${b.id}?module=business`,
+    searchKeys: ['title', 'category', 'contact'],
+    text: (b, k, st) =>
+      k === 'contact' ? norm(b.contactIds.map((id) => contactName(st, id)).join(', ')) : k === 'kind' ? norm(`${BUDGET_KIND_TEXT[b.kind]} ${b.kind}`) : k === 'interval' ? norm(`${BUDGET_INTERVAL_TEXT[b.interval]} ${b.interval}`) : k === 'amount' ? b.amount.toFixed(2).padStart(14, '0') : norm((b as unknown as AnyRecord)[k]),
+    validate: (b, existing, st) => budgetIssues(b, st.collections.budgetItems.filter((x) => !x.archived && !x.deletedAt && x.id !== existing?.id)),
+    prepare: (b) => ({ title: b.title.trim(), category: b.category.trim(), contactIds: b.source === 'contacts' ? b.contactIds : [] }) as Partial<BudgetItem>,
   });
   // Wissen (20.12.2026): Textbausteine und Anleitungen
   const knowledge = resource<KnowledgeEntry, KnowledgeEntryInput>({
@@ -2412,6 +2430,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     articles,
     receipts,
     agreements,
+    budgetItems,
     knowledge: { ...knowledge, info: async () => (await gate('tickets.read', 'read'), { helpUrl: `${window.location.origin}/help` }) },
     slaTimes: {
       list: async () => structuredClone(slaTimesOf()),

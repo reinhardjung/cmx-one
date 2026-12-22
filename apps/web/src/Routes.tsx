@@ -46,6 +46,7 @@ import { SupportOverview, TicketsList } from './modules/projects/Tickets';
 import { RemoteSupportPage } from './modules/projects/RemoteSupport';
 import { ReceiptEditor, ReceiptsList } from './modules/receipts/Receipts';
 import { AgreementEditor, AgreementsPage } from './modules/receipts/Agreements';
+import { BudgetEditor, BudgetPage } from './modules/receipts/Budget';
 import { KnowledgeEditor, KnowledgeList } from './modules/projects/Knowledge';
 import { SnippetEditor } from './modules/server/SnippetEditor';
 import { TransactionEditor } from './modules/payments/TransactionEditor';
@@ -66,6 +67,8 @@ const ROUTES: Record<string, RouteDef> = {
   receipts: { perm: 'receipts', render: (id) => (id ? <ReceiptEditor id={id} key={id} /> : <ReceiptsList />) },
   // Verträge und Abos (20.12.2026)
   agreements: { perm: 'receipts', render: (id) => (id ? <AgreementEditor id={id} key={id} /> : <AgreementsPage />) },
+  // Budgetposten (22.12.2026, Regel 114)
+  budget: { perm: 'receipts', render: (id) => (id ? <BudgetEditor id={id} key={id} /> : <BudgetPage />) },
   // Wissen (20.12.2026)
   knowledge: { perm: 'tickets', render: (id) => (id ? <KnowledgeEditor id={id} key={id} /> : <KnowledgeList />) },
   payments: { perm: 'payments', render: (id) => (id ? <TransactionEditor id={id} key={id} /> : <Payments />) },

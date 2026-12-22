@@ -90,7 +90,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { syncServiceClaims } from './service-claims';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
@@ -156,7 +156,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'meeting' | 'display' | 'display_tile' | 'display_template';
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -1448,6 +1448,54 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
   },
 };
 
+/* ================================================================== Budgetposten (22.12.2026, Regel 114) */
+export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
+  resource: 'budgetItems',
+  entity: 'budget',
+  module: 'receipts',
+  table: 'budget_item',
+  cols: [
+    text('title', 'title'),
+    oneOf('kind', 'kind', ['expense', 'income']),
+    text('category', 'category'),
+    oneOf('interval', 'interval', ['month', 'quarter', 'year']),
+    num('amount', 'amount', false),
+    date('startDate', 'start_date', false),
+    date('endDate', 'end_date'),
+    oneOf('source', 'source', ['contacts', 'rest', 'none']),
+    ref('responsibleUserId', 'responsible_user_id'),
+  ],
+  children: [noteChild('budget')],
+  sets: [{ f: 'contactIds', table: 'budget_item_contact', fk: 'budget_item_id', vc: 'contact_id', t: 'uuid', position: 'position' }],
+  listExpr: {
+    kind: labelExpr('t.kind', BUDGET_KIND_TEXT),
+    interval: labelExpr('t.interval', BUDGET_INTERVAL_TEXT),
+    amount: `lpad(t.amount::text, 14, '0')`,
+    contact: `(SELECT string_agg(${contactNameOf('x.contact_id')}, ', ' ORDER BY x.position) FROM budget_item_contact x WHERE x.budget_item_id = t.id)`,
+  },
+  searchKeys: ['title', 'category', 'contact'],
+  titleExpr: 't.title',
+  title: (b) => b.title,
+  href: (id) => `#/budget/${id}?module=business`,
+  normalize(b) {
+    if (typeof b.title === 'string') b.title = b.title.trim();
+    if (typeof b.category === 'string') b.category = b.category.trim();
+    if (b.source !== 'contacts') b.contactIds = [];
+  },
+  async validate(b, _existing, { tx, recordId, takeover }) {
+    if (takeover) return budgetIssues(b, []);
+    // zwei gleichzeitige Eingaben dürfen denselben Kontakt nicht doppelt zählen
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext('budget_item'))`);
+    const others = await tx.query(
+      `SELECT t.title, t.kind, t.source, t.start_date AS "startDate", t.end_date AS "endDate",
+              ARRAY(SELECT x.contact_id::text FROM budget_item_contact x WHERE x.budget_item_id = t.id) AS "contactIds"
+         FROM budget_item t WHERE t.deleted_at IS NULL AND NOT t.archived AND t.id <> $1 ORDER BY t.created_at`,
+      [recordId],
+    );
+    return budgetIssues({ ...b, contactIds: b.contactIds.map((x) => x.toLowerCase()) }, others.rows as never);
+  },
+};
+
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
 const health = ['active', 'warning', 'error', 'unknown'] as const;
 export const servers: EntityDef<Server, ServerInput> = {
@@ -1652,6 +1700,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

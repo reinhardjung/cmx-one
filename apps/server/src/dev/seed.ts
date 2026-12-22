@@ -81,6 +81,7 @@ export async function seedDatabase(db: Db, opts: { env?: string } = {}): Promise
       await put(tx, E.agreements as never, actor, a);
       await tx.query('UPDATE agreement SET number = $2 WHERE id = $1', [a.id, a.number]);
     }
+    for (const b of fx.budgetItems) await put(tx, E.budgetItems as never, actor, b);
     for (const t of fx.transactions) await put(tx, E.transactions as never, actor, t);
     for (const t of fx.tasks) await put(tx, E.tasks as never, actor, t);
     for (const t of fx.tickets) await put(tx, E.tickets as never, actor, t);
