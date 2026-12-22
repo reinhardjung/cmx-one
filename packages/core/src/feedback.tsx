@@ -25,6 +25,8 @@ export interface DialogProps {
   addLabel?: string;
   /** ungespeicherte Änderungen → Rückfrage vor „+“ */
   dirty?: boolean;
+  /** kurzer Inhalt ohne Knopfleiste: unten und rechts gleich viel Abstand wie links (kein Platz für den Scrollbalken) */
+  evenPadding?: boolean;
 }
 
 /**
@@ -52,7 +54,7 @@ function enterToSave(e: KeyboardEvent<HTMLElement>) {
   setTimeout(() => btn.click(), 0);
 }
 
-export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId, onAdd, addLabel, dirty }: DialogProps) {
+export function Dialog({ open, onClose, title, children, footer, size = 'md', description, dismissable = true, testId, onAdd, addLabel, dirty, evenPadding }: DialogProps) {
   const [ask, setAsk] = useState(false);
   return (
     <>
@@ -69,7 +71,7 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', de
             {description ? <p className="text-sm text-[var(--muted)] mt-1">{description}</p> : null}
           </Modal.Header>
           {/* Rechts Platz für den (eingeblendeten) Scrollbalken, damit er Felder und Knöpfe nicht überdeckt */}
-          <Modal.Body className="py-2 pr-4 [scrollbar-gutter:stable]">{children}</Modal.Body>
+          <Modal.Body className={evenPadding ? 'pt-2 -mb-[3px]' : 'py-2 pr-4 [scrollbar-gutter:stable]'}>{children}</Modal.Body>
           {footer ? <Modal.Footer className="flex flex-wrap justify-end gap-2" data-dialog-footer>{footer}</Modal.Footer> : null}
           </div>
         </Modal.Dialog>
