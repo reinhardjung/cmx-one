@@ -104,10 +104,12 @@ export function EditorHeader({
     const h = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || !saveRef.current) return;
       const el = e.target as HTMLElement | null;
-      if (!el || el.isContentEditable || el.closest('[role="dialog"],[role="listbox"],[role="menu"],[data-no-enter-save]')) return;
+      // Einfacher Editor (Regel 102) wie ein Textbereich; andere Rich-Text-Editoren behalten ihre Enter-Taste
+      const light = !!el?.isContentEditable && !!el.closest('[data-shift-enter-save]');
+      if (!el || (el.isContentEditable && !light) || el.closest('[role="dialog"],[role="listbox"],[role="menu"],[data-no-enter-save]')) return;
       const role = el.getAttribute('role');
       if (role === 'combobox' || el.getAttribute('aria-expanded') === 'true') return;
-      if (el instanceof HTMLTextAreaElement) {
+      if (light || el instanceof HTMLTextAreaElement) {
         if (!e.shiftKey) return;
       } else if (el instanceof HTMLInputElement) {
         if (e.shiftKey || ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'color', 'range'].includes(el.type)) return;

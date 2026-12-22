@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, parsePublicSshKey, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SnippetInput, type SnippetScope, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -44,7 +44,9 @@ import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstance
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { AiCard } from '../shared/AiCard';
+import { CopyField } from '../shared/CopyField';
 import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
@@ -52,6 +54,7 @@ import { WebsiteFormsCard } from './WebsiteForms';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
+import { useSshKeyUpload } from './SshKeyEditor';
 
 export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
   active: { label: 'Aktiv', tone: 'success' },
@@ -127,37 +130,54 @@ export function ServersList() {
       defaultSort={{ field: 'name', direction: 'asc' }}
       onOpen={(s) => navigate(href(`servers/${s.id}`, mod))}
       onNew={() => navigate(href('servers/new', mod))}
-      above={<MonitoringNote />}
+      overview={(defaults) => [...defaults, usageTile]}
     />
   );
 }
 
-/** Herkunft der Auslastung in der Liste: Beszel (Stand, Fehler) bzw. Testdaten */
-function MonitoringNote() {
+/** Inhalt der Kachel „Auslastung“ (Regel 103): Herkunft der Messwerte in der Liste – Beszel (Zuordnung, Stand, Fehler) bzw. Testdaten */
+export function usageStat(st: MonitoringStatus, dateTime: (iso: string) => string): StatValue {
+  const testId = 'servers-kpi-usage';
+  const b = st.beszel;
+  if (!b.configured) {
+    return {
+      value: '–',
+      hint: st.simulated ? <SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge> : 'Beszel ist noch nicht angebunden – Auslastung ohne Messwerte.',
+      testId,
+    };
+  }
+  const at = b.lastOkAt ? dateTime(b.lastOkAt) : '';
+  if (b.errorCode) {
+    return {
+      value: 'Fehler',
+      hint: (
+        <>
+          <span className="block text-[var(--danger)]">Beszel: {MONITORING_ERROR_TEXT[b.errorCode] ?? b.errorCode}</span>
+          {at ? <span className="block">Letzte Werte <span className="whitespace-nowrap">{at}</span></span> : null}
+        </>
+      ),
+      tone: 'danger',
+      testId,
+    };
+  }
+  return {
+    value: `${b.matched} von ${b.total}`,
+    hint: (
+      <>
+        <span className="block">Systemen zugeordnet · Beszel</span>
+        {at ? <span className="block whitespace-nowrap">Stand {at}</span> : null}
+      </>
+    ),
+    testId,
+  };
+}
+const usageTile: OverviewTileDef = statTile('usage', 'Auslastung', () => {
   const { api } = useApp();
   const fmt = useFormat();
-  const [st, setSt] = useState<MonitoringStatus | null>(null);
-  useEffect(() => {
-    api.monitoring.status().then(setSt, () => setSt(null));
-  }, [api]);
-  if (!st) return null;
-  const b = st.beszel;
-  return (
-    <p className="-mt-3 mb-3 text-xs text-[var(--muted)]" data-testid="monitoring-note">
-      {b.configured ? (
-        b.errorCode ? (
-          <span className="text-[var(--danger)]">Beszel: {MONITORING_ERROR_TEXT[b.errorCode] ?? b.errorCode}{b.lastOkAt ? ` · letzte Werte ${fmt.dateTime(b.lastOkAt)}` : ''}</span>
-        ) : (
-          `Auslastung aus Beszel · ${b.matched} von ${b.total} Systemen zugeordnet${b.lastOkAt ? ` · Stand ${fmt.dateTime(b.lastOkAt)}` : ''}`
-        )
-      ) : st.simulated ? (
-        <SimulatedBadge>Auslastung aus simulierter Überwachung (Beszel-Anbindung folgt)</SimulatedBadge>
-      ) : (
-        'Beszel ist noch nicht angebunden – Auslastung ohne Messwerte.'
-      )}
-    </p>
-  );
-}
+  const { value, status, error } = useLoad(() => api.monitoring.status(), [api]);
+  if (value) return usageStat(value, fmt.dateTime);
+  return status === 'loading' ? null : { value: '–', hint: error };
+});
 
 /** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
 function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
@@ -187,7 +207,7 @@ export function ServerEditor({ id }: { id: string }) {
   useEffect(() => {
     api.sshKeys.list({ page: 1, pageSize: 200 }).then((r) => setKeys(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
+  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
   const ro = !can('servers.write');
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
@@ -251,17 +271,16 @@ export function ServerEditor({ id }: { id: string }) {
               <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>
-            <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
           </SectionCard>
           {/* G32: Monitoring nur lesend (Beszel) */}
           {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
           {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerSiteBackupsCard serverId={ed.record.id} mod={mod} /> : null}
           {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
-          {/* Notizen wie bei Kontakten (17.12.2026); Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab */}
-          <NotesCard notes={d.noteEntries ?? []} onChange={(noteEntries) => set({ noteEntries })} pending={ed.pending} setPending={ed.setPending} disabled={ro} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
+          {/* Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab (17.12.2026) */}
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
@@ -283,7 +302,7 @@ export function ServerEditor({ id }: { id: string }) {
           {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
           {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );
@@ -353,7 +372,7 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: '', responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: [], responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
   const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
   const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
@@ -515,7 +534,6 @@ export function InstanceEditor({ id }: { id: string }) {
                   <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
                   <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
                 </FormGrid>
-                <TextArea label="Notizen" className="mt-3" rows={4} value={d.notes} onChange={(v) => set({ notes: v })} disabled={ro} />
               </SectionCard>
               {ed.isNew && d.application === WEBSITE_APPLICATION ? (
                 <SectionCard title="Website" icon={Globe}>
@@ -528,8 +546,9 @@ export function InstanceEditor({ id }: { id: string }) {
               {isSite ? null : hostingCard}
               {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
               {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
+              <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Instanz „${d.name}“`} contactId={d.contactId} serverId={d.serverId} />
             </div>
-            <div className="space-y-4">
+            <EditorAside>
               <SectionCard title="Zuständig" icon={Users}>
                 <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
               </SectionCard>
@@ -541,7 +560,7 @@ export function InstanceEditor({ id }: { id: string }) {
               {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
               {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
               {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
-            </div>
+            </EditorAside>
           </div>
         );
         return isSite ? (
@@ -705,33 +724,16 @@ export function SshKeysPage() {
   const can = useCan();
   const [k, setK] = useState(0);
   const [view, setView] = useState<SshPublicKey | null>(null);
-  const [err, setErr] = useState('');
+  const { upload, err } = useSshKeyUpload(() => setK((x) => x + 1));
+  const open = (s: SshPublicKey) => navigate(href(`keys/${s.id}`, 'server'));
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'keyType', label: 'Typ', width: 140, render: (s) => s.keyType },
     { key: 'fingerprint', label: 'Fingerprint', width: 300, render: (s) => <code className="text-xs">{s.fingerprint}</code> },
     { key: 'fileName', label: 'Dateiname', width: 180, render: (s) => s.fileName },
   ];
-  const upload = async (files: File[]) => {
-    setErr('');
-    for (const f of files) {
-      const text = await f.text();
-      const parsed = parsePublicSshKey(text);
-      if ('error' in parsed) {
-        setErr(`${f.name}: ${parsed.error}`);
-        continue;
-      }
-      try {
-        await api.sshKeys.save({ data: { name: parsed.comment || f.name.replace(/\.pub$/, ''), fileName: f.name, publicKey: text.trim() } });
-        notify.success('Schlüssel hinzugefügt', f.name);
-        setK((x) => x + 1);
-      } catch (e) {
-        setErr(errorMessage(e));
-      }
-    }
-  };
   // G32: Schlüssel nicht doppelt – die Liste darunter zeigt sie; Übersicht nur mit dem Bestand
-  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: setView }).filter((t) => t.key === 'count'));
+  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: open }).filter((t) => t.key === 'count'));
   // Entscheid 14.12.2026: keine eigene Ablagefläche – die ganze Seite nimmt .pub-Dateien per Drag & Drop an, „+“ öffnet die Auswahl.
   // „Verbundene Dienste“ gehört nicht hierher (Zustand der Dienste steht im Monitoring).
   const pickRef = useRef<HTMLInputElement>(null);
@@ -763,10 +765,9 @@ export function SshKeysPage() {
         />
         {keysOverview.view}
         {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={setView} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
-        <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg">
-          <code className="block break-all text-xs bg-[var(--default)] rounded-lg p-3">{view?.publicKey}</code>
-          <IconButton icon={Copy} label="Kopieren" onPress={() => void navigator.clipboard?.writeText(view?.publicKey ?? '')} />
+        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={open} reloadKey={k} hideToolbar extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+        <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg" evenPadding>
+          <CopyField value={view?.publicKey ?? ''} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
         </Dialog>
       </div>
     </FileDropArea>

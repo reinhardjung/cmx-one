@@ -25,6 +25,10 @@ export interface Col {
   createOnly?: boolean;
   /** Fremdschlüssel auf Nachschlagewert dieses Typs (Typprüfung serverseitig). */
   lookup?: LookupType;
+  /** Text aus dem einfachen Editor (Regel 102): HTML wird beim Speichern bereinigt, Suche und Filter sehen nur den Text. */
+  light?: boolean;
+  /** Höchstlänge eines Textes, wenn sie von MAX_TEXT abweicht (Transkripte in Meetings) */
+  max?: number;
   /** Erlaubte Werte (feste Systemwerte). */
   oneOf?: readonly string[];
 }
@@ -41,6 +45,8 @@ export interface ChildDef {
   /** Feste Spaltenwerte (polymorphe Besitzer, z. B. owner_type = 'contact') */
   fixed?: Record<string, string>;
   children?: ChildDef[];
+  /** Fehlt die Liste beim Ändern, bleibt sie unverändert (sonst gälte „fehlt“ als „alles entfernt“) */
+  keepIfMissing?: boolean;
   /** Spalte created_by beim Einfügen mit aktuellem Benutzer füllen */
   stampCreatedBy?: string;
 }
@@ -70,6 +76,8 @@ export interface HookCtx {
   actor: Actor;
   /** ID des Datensatzes (beim Anlegen bereits vergeben, z. B. für AAD-Bindung von Chiffretexten) */
   recordId: string;
+  /** Bestehender Stand wird übernommen (Duplikat, Import, Seed): Auswahlregeln für neue Eingaben gelten nicht */
+  takeover: boolean;
 }
 
 export type Row = Record<string, unknown>;

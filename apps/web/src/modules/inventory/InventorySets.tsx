@@ -1,4 +1,4 @@
-import { type InventoryDevice, type InventoryDeviceInput, type InventoryItem } from '@cmx/contracts';
+import { lightPreview, type InventoryDevice, type InventoryDeviceInput, type InventoryItem } from '@cmx/contracts';
 import {
   ArrowLeftRight,
   Button,
@@ -17,7 +17,6 @@ import {
   Printer,
   SectionCard,
   StatusChip,
-  TextArea,
   TextField,
   type ColumnDef,
   type Tone,
@@ -30,8 +29,11 @@ import { listAll } from '../projects/boards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl, type InventoryLabel } from './InventoryLabels';
 import { PART_STATUS, useRegisterNew, setLabel, useHolder, handoverHref } from './inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
+import { LightTextField } from '../shared/RichTextField';
 
 /* ================================================================== Sets */
 
@@ -62,7 +64,7 @@ export function InventorySetsPage() {
     { key: 'components', label: 'Geräte', width: 100, filter: 'none', sortable: false, render: (d) => d.componentIds.length },
     { key: 'state', label: 'Status', width: 140, filter: 'none', sortable: false, render: (d) => { const s = setState(parts(d)); return <StatusChip tone={s.tone}>{s.label}</StatusChip>; } },
     { key: 'holder', label: 'Bei', width: 200, filter: 'none', sortable: false, render: (d) => [...new Set(parts(d).map(holder).filter(Boolean))].join(', ') },
-    { key: 'description', label: 'Beschreibung', width: 260, render: (d) => d.description },
+    { key: 'description', label: 'Beschreibung', width: 260, render: (d) => lightPreview(d.description) },
   ];
   return (
     <div>
@@ -174,7 +176,7 @@ export function InventorySetEditor({ id }: { id: string }) {
               <TextField label="Name" required value={d.name} onChange={(v) => ed.update({ name: v })} error={ed.fieldErrors.name} placeholder="z. B. Arbeitsplatz Müller" disabled={ro} data-testid="set-name" />
               <TextField label="Set-Nr." value={ed.record?.setNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={3} value={d.description} onChange={(v) => ed.update({ description: v })} disabled={ro} />
+            <LightTextField label="Beschreibung" className="mt-3" rows={3} value={d.description} onChange={(v) => ed.update({ description: v })} disabled={ro} />
           </SectionCard>
           <SectionCard title={`Geräte im Set (${d.componentIds.length})`} icon={Package}>
             <TextField aria-label="Geräte suchen" value={q} onChange={setQ} placeholder="Nummer, Name, Seriennummer" data-testid="set-search" />
@@ -199,8 +201,9 @@ export function InventorySetEditor({ id }: { id: string }) {
               })}
             </ul>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Set „${d.name}“`} />
         </div>
-        <div className="space-y-4 min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</div>
+        <EditorAside className="min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</EditorAside>
       </div>
     </div>
   );

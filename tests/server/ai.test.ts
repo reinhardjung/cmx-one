@@ -51,9 +51,9 @@ describe('KI-Auswertung (Ollama)', () => {
       srv.config.ai = { url: ollama.url, model: ollama.model, digest: ollama.digest, token: '' };
       expect(await ben.api.ai.config()).toEqual({ configured: true, model: 'qwen2.5:1.5b', simulated: false });
 
-      // Ticket einschätzen: Quellen = Ticket + Kommentare; Kommentar mit Zugangsdaten wird nicht vorgelegt
-      await ben.api.comments.add('ticket', sid(14, 1), 'Kunde meldet Warnung im Browser seit heute Morgen.', 'internal');
-      await ben.api.comments.add('ticket', sid(14, 1), 'Zugang Staging: Passwort: Sehr-Geheim-42', 'internal');
+      // Ticket einschätzen: Quellen = Ticket, interne Notizen und Verlauf; Notiz mit Zugangsdaten wird nicht vorgelegt
+      const t1 = await ben.api.tickets.get(sid(14, 1));
+      await ben.api.tickets.save({ id: t1.id, expectedVersion: t1.version, data: { ...t1, notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-22', time: '', text: 'Kunde meldet Warnung im Browser seit heute Morgen.' }, { id: crypto.randomUUID(), subjectId: null, date: '2026-12-21', time: '', text: 'Zugang Staging: Passwort: Sehr-Geheim-42' }] } });
       const twin = await ben.api.tickets.save({ data: { subject: 'Zertifikat der Staging-Instanz läuft ab', description: 'TLS-Zertifikat erneuern, läuft in wenigen Tagen ab.', status: 'open', statusId: null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 0 } });
       ollama.answer = () => JSON.stringify({ summary: 'Zertifikat der Staging-Instanz erneuern.', category: 'security', priority: 'high', possible_cause: 'Automatische Erneuerung nicht aktiv.', recommendation: 'Erneuerung prüfen und Ablaufdatum überwachen.', source_ids: ['s1', 's2'] });
       const started = await ben.api.ai.start('ticket', sid(14, 1));
@@ -64,7 +64,7 @@ describe('KI-Auswertung (Ollama)', () => {
       expect(a.interpretation).toEqual({ summary: 'Zertifikat der Staging-Instanz erneuern.', category: 'security', priority: 'high', possibleCause: 'Automatische Erneuerung nicht aktiv.', recommendation: 'Erneuerung prüfen und Ablaufdatum überwachen.' });
       expect(a.facts.map((f) => [f.ref, f.kind, f.cited])).toEqual([
         ['s1', 'Ticket', true],
-        ['s2', 'Kommentar (intern)', true],
+        ['s2', 'Interne Notiz', true],
       ]);
       expect(a.similar.map((s) => s.id)).toContain(twin.id);
       expect(a.model).toBe('qwen2.5:1.5b');

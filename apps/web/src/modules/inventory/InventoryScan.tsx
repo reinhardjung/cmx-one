@@ -1,4 +1,4 @@
-import { inventoryCodeFromScan, type HandoverKind, type InventoryDevice, type InventoryHandoverInput, type InventoryItem, type InventoryPartStatus } from '@cmx/contracts';
+import { isLightHtml, joinLight, lightEmpty, inventoryCodeFromScan, type HandoverKind, type InventoryDevice, type InventoryHandoverInput, type InventoryItem, type InventoryPartStatus } from '@cmx/contracts';
 import {
   ArrowLeftRight,
   Button,
@@ -13,7 +13,6 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   todayIso,
   Trash2,
@@ -27,6 +26,8 @@ import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { handoverHref, itemLabel, SCAN_BASKET_KEY, PART_STATUS, PART_STATUS_OPTIONS, setLabel, useHolder } from './inventoryCommon';
 import { LabelSheet, type InventoryLabel } from './InventoryLabels';
+import { newNoteEntry } from '../shared/NotesCard';
+import { LightTextField } from '../shared/RichTextField';
 
 /**
  * Scanner (17.12.2026): QR-Etiketten mit der Handykamera, einem USB-/Bluetooth-Scanner oder von Hand erfassen.
@@ -298,11 +299,13 @@ function StatusDialog({ open, items, onClose, onDone }: { open: boolean; items: 
                 try {
                   const cur = await api.inventory.get(it.id);
                   const { id, version, inventoryNumber: _n, ...rest } = cur;
-                  const stamp = `${todayIso()}: ${PART_STATUS[status].label}${note.trim() ? ` – ${note.trim()}` : ''}`;
+                  const head = `Status: ${PART_STATUS[status].label}`;
+                  // formatierte Notiz beginnt auf eigener Zeile, reiner Text wie bisher dahinter
+                  const stamp = lightEmpty(note) ? head : isLightHtml(note) ? joinLight([head, note]) : `${head} – ${note.trim()}`;
                   await api.inventory.save({
                     id,
                     expectedVersion: version,
-                    data: { ...rest, partStatus: status, ...(clears ? { contactId: null, assignedToUserId: null } : {}), notes: rest.notes.trim() ? `${rest.notes}\n${stamp}` : stamp } as never,
+                    data: { ...rest, partStatus: status, ...(clears ? { contactId: null, assignedToUserId: null } : {}), notes: [{ ...newNoteEntry(), text: stamp }, ...(rest.notes ?? [])] } as never,
                   });
                   ok++;
                 } catch (e) {
@@ -321,7 +324,7 @@ function StatusDialog({ open, items, onClose, onDone }: { open: boolean; items: 
       }
     >
       <SelectField label="Neuer Status" value={status} onChange={(v) => v && setStatus(v)} allowEmpty={false} options={PART_STATUS_OPTIONS} data-testid="scan-status-select" />
-      <TextArea label="Notiz (wird beim Gerät mit Datum festgehalten)" className="mt-3" rows={2} value={note} onChange={setNote} placeholder="z. B. Festplatte sicher gelöscht mit …" />
+      <LightTextField label="Notiz (wird beim Gerät mit Datum festgehalten)" className="mt-3" rows={2} value={note} onChange={setNote} placeholder="z. B. Festplatte sicher gelöscht mit …" />
       {clears ? <p className="mt-2 text-xs text-[var(--muted)]">Kunde und Mitarbeiter werden bei diesem Status geleert.</p> : null}
     </Dialog>
   );

@@ -15,7 +15,7 @@ test('Server-Editor: Notizen-Kachel wie Kontakte, Notiz speichern und als Ticket
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('notes-card').getByLabel('Notiztext')).toHaveValue('Doctor: 1 Punkt offen\n✗ CrowdSec läuft nicht');
+  await expect(page.getByTestId('notes-card').getByLabel('Notiztext')).toHaveText('Doctor: 1 Punkt offen\n✗ CrowdSec läuft nicht', { useInnerText: true });
   // Als Ticket erstellen: neues Ticket mit Betreff, Text und verknüpftem Server
   await page.getByTestId('notes-card').getByTestId('note-to-ticket').click();
   await expect(page).toHaveURL(/#\/tickets\/new/);

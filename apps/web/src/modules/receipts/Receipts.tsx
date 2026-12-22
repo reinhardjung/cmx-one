@@ -59,8 +59,6 @@ import { DateField,
   RadioGroup,
   SectionCard,
   SelectField,
-  StickyNote,
-  SubCard,
   TextArea,
   TextField,
   todayIso,
@@ -76,14 +74,15 @@ import { DateField,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { NoteTicketButton } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCreateLookup, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
+import { NotesCard } from '../shared/NotesCard';
+import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
+import { EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
@@ -91,6 +90,7 @@ import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptPositions } from './ReceiptPositions';
 import { BillTimeDialog } from '../projects/TimeTracking';
+import { LightTextField } from '../shared/RichTextField';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -292,7 +292,6 @@ const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kin
 
 export function ReceiptEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
-  const createLookup = useCreateLookup();
   const lookupLabels = (t: LookupType) =>
     lookups
       .filter((l) => l.type === t && l.active)
@@ -552,7 +551,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
               <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
+            <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.introText} onChange={(v) => set({ introText: v })} error={ed.fieldErrors.introText} disabled={ro} data-testid="field-intro" />
             <FormGrid cols={2} className="mt-3">
               {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
               <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
@@ -627,26 +626,10 @@ export function ReceiptEditor({ id }: { id: string }) {
               }}
             />
           </SectionCard>
-          <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [{ id: newId(), subjectId: null, date: todayIso(), time: '', text: '' }, ...d.notes] })} addLabel="Interne Notizen hinzufügen">
-            <div className="space-y-3">
-              {d.notes.map((n, ni) => {
-                const up = (patch: Partial<(typeof d.notes)[number]>) => set({ notes: d.notes.map((y) => (y.id === n.id ? { ...y, ...patch } : y)) });
-                return (
-                  <SubCard key={n.id} title="Notiz" trailing={<NoteTicketButton note={n} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && l.active).map((l) => ({ value: l.id, label: l.label }))} error={ed.fieldErrors[`notes.${ni}.subjectId`]} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={ed.fieldErrors[`notes.${ni}.date`]} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={ed.fieldErrors[`notes.${ni}.time`]} disabled={ro} />
-                    </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={3} value={n.text} onChange={(x) => up({ text: x })} error={ed.fieldErrors[`notes.${ni}.text`]} disabled={ro} />
-                  </SubCard>
-                );
-              })}
-            </div>
-          </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />
         </div>
 
-        <div className="space-y-4">
+        <EditorAside>
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
@@ -787,7 +770,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 isDisabled={ro}
                 data-testid="field-paymentReason"
               />
-              <TextArea label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
+              <LightTextField label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
               {!ro && lookupLabels('receipt.paymentTerms').length ? (
                 <SelectField searchable
                   aria-label="Vorlage für Zahlungsbedingungen übernehmen"
@@ -848,7 +831,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               );
             })()}
           </SectionCard>
-        </div>
+        </EditorAside>
       </div>
       {billOpen && ed.record ? <BillTimeDialog receiptId={ed.record.id} contactId={ed.record.contactId} onClose={() => setBillOpen(false)} onDone={() => (setBillOpen(false), ed.reload())} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}

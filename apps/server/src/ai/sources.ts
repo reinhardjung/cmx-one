@@ -4,6 +4,7 @@
  * Quellen mit Zugangsdaten-Mustern werden in aiFitFacts ausgelassen.
  */
 import {
+  lightToPlain,
   AI_SIMILAR_MIN,
   aiHealthOf,
   CONTACT_STATUS,
@@ -17,6 +18,7 @@ import {
   type AiSource,
   type AiTask,
   type Contact,
+  type Note,
   type Server,
   type Ticket,
 } from '@cmx/contracts';
@@ -92,7 +94,7 @@ async function contactSources(q: Queryable, c: Contact, actor: Actor): Promise<A
     out.push({
       kind: 'Tätigkeiten',
       title: `Letzte ${acts.length} Tätigkeit(en)`,
-      detail: acts.map((a) => `- ${line(a.date, a.durationHours != null && `${a.durationHours} h`, a.service, a.product, a.billable && (a.billed ? 'verrechnet' : 'verrechenbar'))}${a.info.trim() ? `: ${short(a.info.trim().replace(/\s+/g, ' '), 180)}` : ''}`).join('\n'),
+      detail: acts.map((a) => `- ${line(a.date, a.durationHours != null && `${a.durationHours} h`, a.service, a.product, a.billable && (a.billed ? 'verrechnet' : 'verrechenbar'))}${a.info.trim() ? `: ${short(lightToPlain(a.info).trim().replace(/\s+/g, ' '), 180)}` : ''}`).join('\n'),
       at: acts[0] ? `${acts[0].date}T00:00:00.000Z` : null,
     });
   const notes = [...c.notes].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, 5);
@@ -100,7 +102,7 @@ async function contactSources(q: Queryable, c: Contact, actor: Actor): Promise<A
     out.push({
       kind: 'Notizen',
       title: `Letzte ${notes.length} Notiz(en)`,
-      detail: notes.map((n) => `- ${n.date}: ${short(n.text.trim().replace(/\s+/g, ' '), 220)}`).join('\n'),
+      detail: notes.map((n) => `- ${n.date}: ${short(lightToPlain(n.text).trim().replace(/\s+/g, ' '), 220)}`).join('\n'),
       at: notes[0] ? `${notes[0].date}T00:00:00.000Z` : null,
     });
   if (may(actor, 'receipts.read')) {
@@ -130,6 +132,12 @@ async function contactSources(q: Queryable, c: Contact, actor: Actor): Promise<A
   return { sources: out, similar: [] };
 }
 
+/** Neueste interne Notizen als Zeilen (die Auswertung bleibt intern, Leserecht am Datensatz ist geprüft) */
+const notesLines = (notes: Note[] | undefined, max = 5): string => {
+  const xs = [...(notes ?? [])].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, max);
+  return xs.length ? `Interne Notizen:\n${xs.map((n) => `- ${n.date}: ${short(lightToPlain(n.text).trim().replace(/\s+/g, ' '), 600)}`).join('\n')}` : '';
+};
+
 async function ticketSources(q: Queryable, t: Ticket, actor: Actor): Promise<AiSourceSet> {
   const lk = await labels(q, [t.statusId]);
   const customer = await contactName(q, t.contactId);
@@ -137,10 +145,12 @@ async function ticketSources(q: Queryable, t: Ticket, actor: Actor): Promise<AiS
     {
       kind: 'Ticket',
       title: `${t.number ? `${t.number} ` : ''}${t.subject}`,
-      detail: [line(`Status ${(t.statusId && lk.get(t.statusId)) || TICKET_STATUS_TEXT[t.status]}`, `Priorität ${PRIORITY_TEXT[t.priority]}`, customer && `Kunde ${customer}`, t.timeSpentMinutes ? `${t.timeSpentMinutes} min erfasst` : ''), t.description.trim()].filter(Boolean).join('\n'),
+      detail: [line(`Status ${(t.statusId && lk.get(t.statusId)) || TICKET_STATUS_TEXT[t.status]}`, `Priorität ${PRIORITY_TEXT[t.priority]}`, customer && `Kunde ${customer}`, t.timeSpentMinutes ? `${t.timeSpentMinutes} min erfasst` : ''), lightToPlain(t.description).trim()].filter(Boolean).join('\n'),
       at: t.createdAt,
     },
   ];
+  // höchstens drei jüngste interne Notizen, je eine Quelle: steht irgendwo ein Passwort, entfällt nur diese Notiz
+  for (const n of (t.notes ?? []).slice(0, 3).reverse()) out.push({ kind: 'Interne Notiz', title: `Interne Notiz vom ${n.date}`, detail: lightToPlain(n.text).trim(), at: n.createdAt ?? null });
   // höchstens drei jüngste Kommentare (Leserecht am Ticket ist bereits geprüft)
   const cm = await q.query(
     `SELECT c.text, c.visibility, c.created_at, coalesce(u.display_name, c.external_email::text, 'Unbekannt') AS author
@@ -148,12 +158,12 @@ async function ticketSources(q: Queryable, t: Ticket, actor: Actor): Promise<AiS
       WHERE c.entity = 'ticket' AND c.entity_id = $1 AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 3`,
     [t.id],
   );
-  for (const c of cm.rows.reverse()) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.author}`, detail: c.text, at: iso(c.created_at) });
+  for (const c of cm.rows.reverse()) out.push({ kind: c.visibility === 'public' ? 'Kommentar (öffentlich)' : 'Kommentar (intern)', title: `Kommentar von ${c.author}`, detail: lightToPlain(c.text), at: iso(c.created_at) });
   // ähnliche berechtigte Tickets (Textähnlichkeit, keine bestätigte gleiche Ursache)
-  const text = `${t.subject} ${t.description}`;
+  const text = `${t.subject} ${lightToPlain(t.description)}`;
   const cand = await visibleTickets(q, actor, 't.id <> $1', [t.id], 200);
   const similar = cand
-    .map((x) => ({ id: x.id as string, title: `${x.number ? `${x.number} ` : ''}${x.subject}`, similarity: Math.round(textSimilarity(text, `${x.subject} ${x.description}`) * 1000) / 1000 }))
+    .map((x) => ({ id: x.id as string, title: `${x.number ? `${x.number} ` : ''}${x.subject}`, similarity: Math.round(textSimilarity(text, `${x.subject} ${lightToPlain(x.description)}`) * 1000) / 1000 }))
     .filter((x) => x.similarity >= AI_SIMILAR_MIN)
     .sort((a, b) => b.similarity - a.similarity || a.id.localeCompare(b.id))
     .slice(0, 5);
@@ -173,7 +183,7 @@ async function serverSources(q: Queryable, s: Server, actor: Actor): Promise<AiS
           const h = aiHealthOf({ ram: s.ramUsagePercent ?? null, disk: s.diskUsagePercent ?? null });
           return h ? `Bewertung der Messwerte: ${h === 'ok' ? 'unauffällig (alle unter 70 %)' : h === 'warning' ? 'Warnung (ab 70 %)' : 'kritisch (ab 90 %)'}` : '';
         })(),
-        s.notes.trim() ? `Notizen: ${s.notes.trim()}` : '',
+        notesLines(s.notes),
       ]
         .filter(Boolean)
         .join('\n'),

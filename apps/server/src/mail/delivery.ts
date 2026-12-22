@@ -1,4 +1,5 @@
 import {
+  cleanLight,
   ApiError,
   DELIVERY_STATE_TEXT,
   EVERY5MIN_MAX_RUNS,
@@ -232,7 +233,7 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
       await tx.query(
         `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($15, now()))`,
-        [id, actor.user.id, cmd.receiptId, cmd.receiptVersion, cmd.requestId, fingerprint, settings.version, cmd.to, cmd.subject, cmd.body, cmd.pdf.name, pdf, sha(pdf), `<${randomUUID()}@${domain}>`, at],
+        [id, actor.user.id, cmd.receiptId, cmd.receiptVersion, cmd.requestId, fingerprint, settings.version, cmd.to, cmd.subject, cleanLight(cmd.body), cmd.pdf.name, pdf, sha(pdf), `<${randomUUID()}@${domain}>`, at],
       );
       await insertAttachments(tx, 'delivery_id', id, atts);
       await audit(tx, actor, 'receipt', cmd.receiptId, 'export', `Versand ${at ? `eingeplant (${at.toISOString()})` : 'beauftragt'} an ${cmd.to}: ${cmd.subject}`);
@@ -293,7 +294,7 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
       const next = nextOccurrence(input, new Date());
       if (!next) throw new ApiError('validation', 'Im gewählten Zeitraum liegt kein künftiger Versandtermin.', [{ field: 'endDate', message: 'Kein künftiger Termin.' }]);
       const id = cur?.id ?? randomUUID();
-      const vals = [id, actor.user.id, receiptId, input.receiptVersion, input.frequency, input.startDate, input.endDate, input.sendTime, input.timezone, input.to, input.subject, input.body, settings.version, input.pdf.name, pdf, sha(pdf), next, mode];
+      const vals = [id, actor.user.id, receiptId, input.receiptVersion, input.frequency, input.startDate, input.endDate, input.sendTime, input.timezone, input.to, input.subject, cleanLight(input.body), settings.version, input.pdf.name, pdf, sha(pdf), next, mode];
       if (cur) {
         await tx.query(
           `UPDATE receipt_delivery_rule SET receipt_version = $4, frequency = $5, start_date = $6, end_date = $7, send_time = $8, timezone = $9, recipient = $10, subject = $11, body = $12,
@@ -455,6 +456,7 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
           to: d.recipient,
           subject: d.subject,
           text: d.body,
+          light: true,
           messageId: d.message_id,
           attachments: [{ name: d.pdf_name, mime: 'application/pdf', content: d.pdf_bytes }, ...atts.map((a) => ({ name: a.name, mime: a.mime, content: a.bytes }))],
         },

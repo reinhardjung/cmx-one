@@ -1,4 +1,4 @@
-import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip, type ExportScope, type FileRecord, type RecordMeta, type ResourceService } from '@cmx/contracts';
+import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip, type ExportScope, type FileRecord, type ListQuery, type ListResult, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { Button, FileDrop, notify, RadioGroup, StatusChip } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
@@ -28,15 +28,25 @@ function referencedFileIds(rec: Record<string, unknown>): string[] {
 
 const safeName = (n: string) => n.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'datei';
 
+/** Alle Seiten einer Liste: Der Server liefert höchstens 1000 Datensätze je Anfrage, auch wenn mehr verlangt sind */
+export async function listAll<T extends { id: string }>(svc: { list(q: ListQuery): Promise<ListResult<T>> }, query: Partial<ListQuery>): Promise<T[]> {
+  const out = new Map<string, T>();
+  for (let page = 1; ; page++) {
+    const r = await svc.list({ ...query, page, pageSize: 1000 });
+    for (const x of r.items) out.set(x.id, x);
+    if (!r.items.length || page * 1000 >= r.total) return [...out.values()];
+  }
+}
+
 export function useBackupExport() {
   const { api } = useApp();
   return async function exportBackup(resource: string, entity: string, svc: ResourceService<RecordMeta, unknown>, scope: ExportScope | undefined): Promise<{ fileName: string; count: number; missingFiles: number }> {
     // Umfang G34: markierte → gefiltert → alle (inkl. Archiv)
     const query = scope && 'query' in scope ? scope.query : { includeArchived: true };
-    let records = (await svc.list({ page: 1, pageSize: 100_000, ...query })).items as unknown as Record<string, unknown>[];
+    let records = (await listAll(svc, query)) as unknown as Record<string, unknown>[];
     if (scope && 'ids' in scope) {
       const want = new Set(scope.ids);
-      const all = (await svc.list({ page: 1, pageSize: 100_000, includeArchived: true })).items as unknown as Record<string, unknown>[];
+      const all = (await listAll(svc, { includeArchived: true })) as unknown as Record<string, unknown>[];
       records = all.filter((r) => want.has(String(r.id)));
     }
     records = JSON.parse(JSON.stringify(records)) as Record<string, unknown>[];
@@ -46,7 +56,7 @@ export function useBackupExport() {
     const fileIds = new Set(records.flatMap(referencedFileIds));
     let fileRecs: FileRecord[] = [];
     try {
-      const allFiles = (await api.files.list({ page: 1, pageSize: 100_000, includeArchived: true })).items;
+      const allFiles = await listAll(api.files, { includeArchived: true });
       fileRecs = allFiles.filter((f) => fileIds.has(f.id) || f.links.some((l) => l.startsWith(`${entity}:`) && ids.has(l.slice(entity.length + 1))));
     } catch {
       fileRecs = []; // ohne Leserecht auf Dateien: nur Datensätze sichern
@@ -124,7 +134,9 @@ export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose
       const records = tablesToRecords(resource, (n) => text(`${n}.csv`));
       const fileRecs = text('files.csv') ? tablesToRecords('files', (n) => text(`${n}.csv`)) : [];
       const fileData = (id: string) => entries.find((e) => e.name.startsWith(`files/${id}/`))?.data ?? null;
-      const existing = await api.portability.existing(resource, records.map((r) => String(r.id)));
+      const ids = records.map((r) => String(r.id));
+      const existing: Prepared['existing'] = [];
+      for (let i = 0; i < ids.length; i += 5000) existing.push(...(await api.portability.existing(resource, ids.slice(i, i + 5000)))); // Server: höchstens 10 000 je Anfrage
       setPrep({ fileName: file.name, records: records as never, files: fileRecs.map((m) => ({ meta: m as never, data: fileData(String((m as { id: unknown }).id)) })), existing });
     } catch (e) {
       setErr(errorMessage(e));

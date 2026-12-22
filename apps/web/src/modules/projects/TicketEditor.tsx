@@ -1,4 +1,4 @@
-import { formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
+import { isLightHtml, lightToPlain, formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
 import {
   DateField,
   Clock,
@@ -12,7 +12,6 @@ import {
   LoadingState,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   useFormat,
   Activity,
@@ -27,14 +26,17 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactField, LookupField, ProjectField, UserField } from '../shared/fields';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
-import { CommentsCard, type TimelineEvent } from '../shared/Comments';
+import { NotesCard } from '../shared/NotesCard';
+import { TicketTimeline, type TimelineEvent } from './TicketTimeline';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { GrantsCard } from './GrantsCard';
 import { useTicketMail } from './TicketMail';
 import { useTicketPlaceholders } from './Knowledge';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
+import { LightTextField } from '../shared/RichTextField';
 
 const formatMinutes = formatWorkMinutes;
 
@@ -44,10 +46,13 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
-  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: route.params.get('subject') ?? '', description: route.params.get('text') ?? '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }));
+  const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: route.params.get('subject') ?? '', description: route.params.get('text') ?? '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('ticket', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
+
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
+  // Freigabe „Kommentieren“: nur eigene interne Notizen (Regel 106)
+  const notesOnly = ro && can('tickets.write') && rankOf(ed.record?.myAccess) === 2;
   const ticketMail = useTicketMail(ed.record?.id, !ro, ed.record?.version);
-  // G28: Statuswechsel im gemeinsamen Verlauf (mit Antworten und internen Notizen)
+  // G28: Statuswechsel im gemeinsamen Verlauf (mit den Antworten)
   const userName = useUserName();
   const [timing, setTiming] = useState<TicketTiming | null>(null);
   const recId = ed.record?.id;
@@ -65,9 +70,8 @@ export function TicketEditor({ id }: { id: string }) {
   // Wissen (20.12.2026): Platzhalter für „Textbaustein einfügen“
   const placeholders = useTicketPlaceholders(ed.record ? { number: ed.record.number, subject: ed.record.subject, contactId: ed.record.contactId } : null);
   const back = () => navigate(href('tickets', mod));
-  // „Per E-Mail antworten“: Verlauf auf öffentliche Antwort stellen und ins Kommentarfeld springen (Empfänger darunter)
+  // „Per E-Mail antworten“: ins Antwortfeld des Verlaufs springen (Empfänger darunter)
   const replyByMail = () => {
-    document.querySelector<HTMLElement>('[data-testid="ticket-editor"] [data-testid="comment-visibility-public"]')?.click();
     const box = document.querySelector<HTMLElement>('[data-testid="ticket-editor"] [data-testid="comment-text"]');
     box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     box?.focus({ preventScroll: true });
@@ -104,7 +108,7 @@ export function TicketEditor({ id }: { id: string }) {
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
-        onSave={ro ? undefined : async () => {
+        onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`tickets/${s.id}`, mod), { replace: true });
         }}
@@ -115,17 +119,19 @@ export function TicketEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (ObjectForm, Ticket): Betreff, Beschreibung, Kontaktangaben; Status und Priorität rechts (17.12.2026) */}
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
-          <TextArea label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <LightTextField label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
           {(() => {
-            const links = [...new Set(d.description.match(/https?:\/\/[^\s<>"]+/g) ?? [])].slice(0, 5);
+            const plain = lightToPlain(d.description, { links: false });
+            const hrefs = isLightHtml(d.description) ? [...d.description.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, '&')) : [];
+            const links = [...new Set([...(plain.match(/https?:\/\/[^\s<>"]+/g) ?? []), ...hrefs])].slice(0, 5);
             // ältere System-Tickets ohne Link: Vorfall über die Zeile „Quelle: …“ in CMX öffnen (15.12.2026)
-            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(d.description)?.[1];
-            if (src && /^Vorfall: /m.test(d.description) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
+            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(plain)?.[1];
+            if (src && /^Vorfall: /m.test(plain) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
             const labelOf = (u: string) => {
-              const before = d.description.slice(0, Math.max(0, d.description.indexOf(u)));
+              const before = plain.slice(0, Math.max(0, plain.indexOf(u)));
               if (/Ereignis öffnen:\s*$/.test(before)) return 'Ereignis öffnen';
-              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && d.description.indexOf(u) < 0)) return 'Vorfall in CMX';
+              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && plain.indexOf(u) < 0)) return 'Vorfall in CMX';
               return u.replace(/^https?:\/\//, '').slice(0, 60);
             };
             return links.length ? (
@@ -149,9 +155,10 @@ export function TicketEditor({ id }: { id: string }) {
             <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
         </SectionCard>
-        {ed.record ? <CommentsCard entity="ticket" entityId={ed.record.id} perm="tickets" canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} /> : null}
+        {ed.record ? <TicketTimeline ticketId={ed.record.id} canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} /> : null}
+        <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Ticket „${d.subject}“`} contactId={d.contactId} serverId={d.serverId} />
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -174,7 +181,7 @@ export function TicketEditor({ id }: { id: string }) {
           {ed.record ? <TimeEntriesCard target={{ ticketId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} /> : null}
           {timing ? <TicketTimingCard t={timing} /> : null}
           {ed.record ? <AiCard task="ticket" targetId={ed.record.id} module={mod} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

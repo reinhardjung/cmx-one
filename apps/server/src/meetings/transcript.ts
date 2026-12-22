@@ -6,7 +6,7 @@
  * mit lokaler KI (Ollama) oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach werden die Tonspuren gelöscht.
  * Aufnahmen ohne passendes Meeting (Raum nicht aus CMX) werden ohne Abschrift gelöscht.
  */
-import { MEETING_NOTE_MAX } from '@cmx/contracts';
+import { clipLight, lightFromPlain, MEETING_NOTE_MAX } from '@cmx/contracts';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { AiError, ollamaCheck, ollamaMeetingSummary, SUMMARY_INPUT_MAX } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
 import type { ServerConfig } from '../config';
-import type { Db } from '../db/pool';
+import { withTx, type Db } from '../db/pool';
+import { addSystemNote } from '../engine/repo';
 import { chunkWav, levels, openWav, pack, regions, toRecording, type ChunkSegment } from './speech';
 
 const FOLDER_RE = /^ServerRec_[A-Za-z0-9_.-]{1,200}$/;
@@ -268,12 +269,13 @@ export async function transcriptTick(db: Db, cfg: Cfg, log: (m: string) => void 
     }
     const when = row.started_at ? ` vom ${fmtDate(new Date(row.started_at))}` : '';
     const block = [summary, `Transkript der Aufnahme${when} (Whisper, lokal)\n${transcript}`].filter(Boolean).join('\n\n');
-    const upd = await db.query(
-      `UPDATE video_meeting SET note = left(CASE WHEN btrim(note) = '' THEN $2 ELSE note || E'\\n\\n' || $2 END, $3), version = version + 1, updated_at = now()
-       WHERE id = $1 AND deleted_at IS NULL`,
-      [row.meeting_id, block, MEETING_NOTE_MAX],
-    );
-    if (!upd.rowCount) throw new Error('Meeting nicht mehr vorhanden.');
+    await withTx(db, async (tx) => {
+      const m = (await tx.query('SELECT 1 FROM video_meeting WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [row.meeting_id])).rows[0];
+      if (!m) throw new Error('Meeting nicht mehr vorhanden.');
+      // eigene Notiz zuoberst in der Kachel „Interne Notizen“ (Regel 106); ohne Verfasser = vom System
+      await addSystemNote(tx, 'meeting', row.meeting_id as string, clipLight(lightFromPlain(block), MEETING_NOTE_MAX));
+      await tx.query('UPDATE video_meeting SET version = version + 1, updated_at = now() WHERE id = $1', [row.meeting_id]);
+    });
     await db.query("UPDATE meeting_recording SET state = 'done', error = NULL, finished_at = now() WHERE folder = $1", [row.folder]);
     // Ton nach der Abschrift löschen (das Transkript steht in der Notiz)
     await rm(dir, { recursive: true, force: true }).catch((e) => log(`[transkript] ${row.folder}: Ton nicht gelöscht (${(e as Error).message})`));

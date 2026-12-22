@@ -24,7 +24,7 @@ describe('7.3 CMX-Zugang (Termix)', () => {
     const c = new Client(s.url);
     await c.login();
     const api = c.api();
-    const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
+    const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
     const a = await api.serverAccess.get(server.id);
     expect(a).toMatchObject({ configured: true, publicKey: PUB, sshUser: 'deploy', fingerprint: null, verifiedAt: null });
     expect(a.installCommand).toContain(`'${PUB}'`);

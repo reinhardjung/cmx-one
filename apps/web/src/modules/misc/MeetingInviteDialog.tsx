@@ -1,9 +1,10 @@
-import { contactChannels, contactListName, smsNumber, zurichLocalToIso, type Contact } from '@cmx/contracts';
-import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextArea, TextField, todayIso, Video } from '@cmx/core';
+import { lightEmpty, lightToPlain, contactChannels, contactListName, smsNumber, zurichLocalToIso, type Contact } from '@cmx/contracts';
+import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextField, todayIso, Video } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { LightTextField } from '../shared/RichTextField';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** nächste Viertelstunde, Format HH:mm */
@@ -63,8 +64,8 @@ export function MeetingInviteDialog({ contact, onClose, returnTo }: { contact: C
     setBusy(true);
     try {
       const plannedAt = when === 'later' ? zurichLocalToIso(date, time) : null;
-      const m = await api.meetings.save(null, { title: `Meeting mit ${name}`, plannedAt, contactIds: [contact.id], note: '' });
-      const intro = message.trim() || `Guten Tag ${name}, hier ist der Link zu unserem Meeting ${whenText}:`;
+      const m = await api.meetings.save(null, { title: `Meeting mit ${name}`, plannedAt, contactIds: [contact.id], notes: [] });
+      const intro = (!lightEmpty(message) && message.trim()) || `Guten Tag ${name}, hier ist der Link zu unserem Meeting ${whenText}:`;
       const problems: string[] = [];
       if (mailTo.length) await api.meetings.invite(m.id, { recipients: mailTo.map((email) => ({ email, name })), message: intro }).catch((e) => problems.push(`E-Mail: ${errorMessage(e)}`));
       if (phoneVia === 'whatsapp' && smsTo.length) {
@@ -73,7 +74,7 @@ export function MeetingInviteDialog({ contact, onClose, returnTo }: { contact: C
       } else
       for (const n of smsTo)
         await api.sms
-          .send({ idempotencyKey: `meeting-${m.id}-${n}`, recipient: n, contactId: contact.id, message: `${intro}\n${m.inviteUrl || '(Link folgt)'}` })
+          .send({ idempotencyKey: `meeting-${m.id}-${n}`, recipient: n, contactId: contact.id, message: `${lightToPlain(intro)}\n${m.inviteUrl || '(Link folgt)'}` })
           .catch((e) => problems.push(`SMS ${n}: ${errorMessage(e)}`));
       if (when === 'later') {
         // Termin im Kalender: Klick darauf öffnet den Termin mit „Meeting öffnen“ (teilnehmen)
@@ -180,7 +181,7 @@ export function MeetingInviteDialog({ contact, onClose, returnTo }: { contact: C
             <p className="text-sm text-[var(--muted)]">Beim Kontakt ist keine Telefonnummer hinterlegt.</p>
           )}
         </div>
-        <TextArea label="Nachricht (optional)" rows={2} value={message} onChange={setMessage} placeholder={`Guten Tag ${name}, hier ist der Link zu unserem Meeting ${whenText}:`} />
+        <LightTextField label="Nachricht (optional)" rows={2} value={message} onChange={setMessage} placeholder={`Guten Tag ${name}, hier ist der Link zu unserem Meeting ${whenText}:`} />
       </div>
     </Dialog>
   );

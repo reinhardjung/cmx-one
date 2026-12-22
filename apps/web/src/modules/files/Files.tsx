@@ -1,5 +1,6 @@
+import { lightToPlain } from '@cmx/contracts';
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, TextArea, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon } from '@cmx/core';
+import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon } from '@cmx/core';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -11,6 +12,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { FileContentActions, FileProcessingStatus, FileRevisions, VideoPlayer } from './FileContent';
 import { WebDavAccessDialog } from './WebDavAccess';
 import { DRAG_FILES, FolderPath, folderPath, FolderTree, useFolders } from './FolderBar';
+import { LightTextField } from '../shared/RichTextField';
 
 export const FILE_AREAS: Record<string, FileArea | null> = {
   files: null,
@@ -78,7 +80,7 @@ const SEARCH_CONTENT_KEY = 'cmx:files-search-content';
 const foundInContentOnly = (f: FileRecord, q: string) => {
   const t = q.trim().toLocaleLowerCase('de-CH');
   if (!t) return false;
-  return ![f.name, f.correspondent ?? '', f.description ?? ''].some((x) => x.toLocaleLowerCase('de-CH').includes(t));
+  return ![f.name, f.correspondent ?? '', lightToPlain(f.description)].some((x) => x.toLocaleLowerCase('de-CH').includes(t));
 };
 /** Filterwert für den Server: „nur“-Typen haben Vorrang; sonst alle ausser den ausgeschlossenen; leer = alle */
 function kindFilterOf(state: Partial<Record<Kind, KindMode>>): string {
@@ -603,7 +605,7 @@ function FilePanel({ file, onClose, onChanged }: { file: FileRecord; onClose: ()
             <TextField label="Korrespondent" value={correspondent} onChange={setCorrespondent} disabled={ro} maxLength={255} data-testid="file-correspondent" />
             <DateField label="Dokumentdatum" value={docDate} onChange={setDocDate} disabled={ro} data-testid="file-document-date" />
           </div>
-          <TextArea label="Beschreibung" value={description} onChange={setDescription} disabled={ro} maxLength={10000} data-testid="file-description" />
+          <LightTextField label="Beschreibung" value={description} onChange={setDescription} disabled={ro} data-testid="file-description" />
         </div>
         <dl className="text-sm grid grid-cols-[120px_1fr] gap-y-1">
           <dt className="text-[var(--muted)]">Grösse</dt>

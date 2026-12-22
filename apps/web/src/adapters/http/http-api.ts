@@ -428,9 +428,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     notifications: { list: () => call('GET', '/me/notifications'), markRead: (id) => call('POST', `/me/notifications/${id}/read`), tickets: (since) => call('GET', `/me/ticket-signals?since=${encodeURIComponent(since)}`), sla: (since) => call('GET', `/me/sla-signals?since=${encodeURIComponent(since)}`) },
     comments: {
       list: (entity, id) => call('GET', `/comments?entity=${entity}&id=${encodeURIComponent(id)}`),
-      add: (entity, entityId, text, visibility) => call('POST', '/comments', { entity, entityId, text, visibility }),
+      add: (entity, entityId, text) => call('POST', '/comments', { entity, entityId, text, visibility: 'public' }),
       edit: (id, text) => call('PATCH', `/comments/${id}`, { text }),
       remove: async (id) => void (await call('DELETE', `/comments/${id}`)),
+    },
+    notes: {
+      save: (entity, id, notes, opts) =>
+        call('PUT', `/notes/${entity}/${encodeURIComponent(id)}`, { notes, pendingLookups: opts?.pendingLookups ?? [] }, opts?.expectedVersion !== undefined ? { 'If-Match': String(opts.expectedVersion) } : {}),
     },
     search: (q, entity) => call('GET', `/search?q=${encodeURIComponent(q)}${entity ? `&entity=${encodeURIComponent(entity)}` : ''}`),
     audit: (entity, id) => call('GET', `/audit?${new URLSearchParams({ ...(entity ? { entity } : {}), ...(id ? { id } : {}) })}`),
@@ -520,7 +524,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       save: (id, input, expectedVersion) =>
         id ? call('PUT', `/meetings/${encodeURIComponent(id)}`, input, expectedVersion !== undefined ? { 'If-Match': String(expectedVersion) } : {}) : call('POST', '/meetings', input),
       start: (id) => call('POST', `/meetings/${encodeURIComponent(id)}/start`, {}),
-      end: (id, note, expectedVersion) => call('POST', `/meetings/${encodeURIComponent(id)}/end`, { note, expectedVersion }),
+      end: (id, notes, expectedVersion) => call('POST', `/meetings/${encodeURIComponent(id)}/end`, { notes, expectedVersion }),
       invite: (id, input) => call('POST', `/meetings/${encodeURIComponent(id)}/invite`, input),
       joinUrl: (id) => call('GET', `/meetings/${encodeURIComponent(id)}/join`),
       bill: (id, receiptId) => call('POST', `/meetings/${encodeURIComponent(id)}/bill`, { receiptId }),

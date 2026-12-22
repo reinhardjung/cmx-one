@@ -55,8 +55,8 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
-  const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: '', responsibleUserId: null, installPath: '/srv/shop' } });
+  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'deploy' } });
+  const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: [], responsibleUserId: null, installPath: '/srv/shop' } });
   await api.serverAccess.verify(server.id);
   await api.serverAccess.verify(server.id, fp(fake.serverKey.hex));
   return { s, c, api, server, inst, f: fake };

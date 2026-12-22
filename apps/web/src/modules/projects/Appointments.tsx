@@ -1,4 +1,4 @@
-import { appointmentEnd, appointmentStart, eventToIcs, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
+import { lightToPlain, appointmentEnd, appointmentStart, eventToIcs, REMINDER_OPTIONS, zurichLocalToIso, type Appointment, type AppointmentInput } from '@cmx/contracts';
 import {
   Button,
   CalendarDays,
@@ -13,7 +13,6 @@ import {
   notify,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   todayIso,
   Users,
@@ -27,7 +26,10 @@ import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { AppointmentSyncConflict, AppointmentSyncState } from './CalendarSync';
+import { NotesCard } from '../shared/NotesCard';
+import { LightTextField } from '../shared/RichTextField';
 
 /** G25: Termin als eigene Seite (wie Aufgaben): Titel, Beginn/Ende, ganztägig, Ort, Teilnehmende, Verknüpfung, Videolink, Erinnerung. */
 
@@ -108,7 +110,7 @@ export function AppointmentEditor({ id }: { id: string }) {
   const downloadIcs = () => {
     const r = ed.record;
     if (!r) return;
-    const ics = eventToIcs({ title: r.title, description: r.description, location: r.location, allDay: r.allDay, startDate: r.startDate, startTime: r.startTime, endDate: r.endDate, endTime: r.endTime }, `${r.id}@cmx-one`, r.updatedAt);
+    const ics = eventToIcs({ title: r.title, description: lightToPlain(r.description), location: r.location, allDay: r.allDay, startDate: r.startDate, startTime: r.startTime, endDate: r.endDate, endTime: r.endTime }, `${r.id}@cmx-one`, r.updatedAt);
     downloadText(`${(r.title.trim() || 'Termin').replace(/[\\/:*?"<>|]+/g, '-')}.ics`, ics, 'text/calendar;charset=utf-8');
   };
 
@@ -116,7 +118,7 @@ export function AppointmentEditor({ id }: { id: string }) {
     if (!ed.record) return;
     setMeetingBusy(true);
     try {
-      const m = await api.meetings.save(null, { title: d.title || 'Meeting', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, note: '' });
+      const m = await api.meetings.save(null, { title: d.title || 'Meeting', plannedAt: zurichLocalToIso(d.startDate, d.allDay ? '09:00' : d.startTime), contactIds: d.contactIds, notes: [] });
       const saved = await api.appointments.save({ id: ed.record.id, expectedVersion: ed.record.version, data: { ...d, meetingId: m.id } });
       ed.reload();
       notify.success('Meeting erzeugt', saved.title);
@@ -188,7 +190,7 @@ export function AppointmentEditor({ id }: { id: string }) {
                 data-testid="appt-reminder"
               />
             </FormGrid>
-            <TextArea label="Beschreibung" className="mt-3" rows={4} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+            <LightTextField label="Beschreibung" className="mt-3" rows={4} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             {d.reminderMinutes !== null ? <p className="mt-2 text-xs text-[var(--muted)]">Die Erinnerung erscheint bei den teilnehmenden Benutzern unter den Benachrichtigungen.</p> : null}
           </SectionCard>
           <SectionCard title="Teilnehmende" icon={Users}>
@@ -197,8 +199,9 @@ export function AppointmentEditor({ id }: { id: string }) {
               <PeoplePicker label="Kontakte" values={d.contactIds} options={contacts} onChange={(contactIds) => set({ contactIds })} disabled={ro} testId="appt-contacts" />
             </div>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Termin „${d.title}“`} contactId={d.contactId} />
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           <SectionCard title="Projekt" icon={FolderKanban}>
             <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
@@ -229,7 +232,7 @@ export function AppointmentEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.record?.sync ? <AppointmentSyncState sync={ed.record.sync} /> : null}
           {ed.record ? <p className="text-xs text-[var(--muted)] px-1">Angelegt von {userName(ed.record.createdBy) || '–'}</p> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

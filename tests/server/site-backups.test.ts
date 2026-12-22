@@ -52,10 +52,10 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'kunde.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
+  const server = await api.servers.save({ data: { name: 'kunde.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
   await s.db.query('UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1', [server.id, fp(fake.serverKey.hex)]);
   await s.db.query("INSERT INTO server_hosting (server_id, state, ready_at) VALUES ($1, 'ready', now())", [server.id]);
-  const inst = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+  const inst = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
   return { s, c, server, inst, f: fake };
 }
 
@@ -130,7 +130,7 @@ describe('Website-Sicherungen der Hosting-Server', () => {
   it('Server ohne Hosting: leer; unbekannter Server: 404', async () => {
     const { c, s } = await setup();
     await s.db.query('DELETE FROM server_hosting');
-    const other = await c.api().servers.save({ data: { name: 'andere', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'root' } });
+    const other = await c.api().servers.save({ data: { name: 'andere', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'root' } });
     expect(await json(await c.req('GET', `/api/v1/servers/${other.id}/site-backups`))).toEqual({ serverId: other.id, checkedAt: null, error: null, cron: null, sites: [] });
     expect((await c.req('GET', '/api/v1/servers/00000000-0000-4000-8000-000000000000/site-backups')).status).toBe(404);
     expect(await siteBackupTick(s.db, s.config, () => undefined)).toBe(0);

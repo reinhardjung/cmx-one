@@ -436,13 +436,12 @@ const server = (n: number, name: string, status: Server['status'], ram: number, 
   diskUsagePercent: disk,
   contactId,
   sshKeyIds: [sid(9, 1)],
-  notes: '',
+  notes: [],
   responsibleUserId: USER_ADMIN,
   sshPort: 22,
   sshUser: 'cmx',
   provider: n === 6 ? 'Eigenes Rechenzentrum' : 'Hetzner',
   tags: n === 5 ? ['staging'] : ['produktiv'],
-  noteEntries: [],
 });
 export const servers: Server[] = [
   server(6, 'Archiv', 'active', 19, 63, ORG.eigener),
@@ -462,7 +461,7 @@ const inst = (n: number, name: string, status: Instance['status'], serverN: numb
   application: app,
   appVersion: '5.16',
   contactId: null,
-  notes: '',
+  notes: [],
   responsibleUserId: USER_ADMIN,
   installPath: `/srv/projekt-${n}`,
   url: `https://projekt-${n}.example.invalid`,
@@ -494,6 +493,8 @@ export const sshKeys: SshPublicKey[] = [
     fingerprint: 'SHA256:Fixture',
     fileName: 'id_ed25519.pub',
     publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixture test@example.invalid',
+    contactId: null,
+    responsibleUserId: null,
   },
 ];
 
@@ -693,7 +694,7 @@ const inv = (n: number, name: string, cat: string, manu: string, model: string, 
   assignedToUserId: null,
   responsibleUserId: USER_ADMIN,
   tags: [],
-  notes: '',
+  notes: [],
   diskCount: null,
   sizeGb: null,
   osId: null,
@@ -709,6 +710,8 @@ export const inventory: InventoryItem[] = [
   inv(4, 'Access Point', 'Netzwerk', 'Ubiquiti', 'U6 Lite', 'SN-AP-0004', 'defective', null, { ipAddress: '192.0.2.40' }),
 ];
 export const devices: InventoryDevice[] = [{ ...meta(DEVICE_1), setNumber: 'DV-26-0001', name: 'Arbeitsplatz Toni', description: 'Notebook mit Monitor', componentIds: [sid(15, 1), sid(15, 2)] }];
+// Kachel „Interne Notizen“ (Regel 106): leer, wie der Server sie liefert
+for (const x of [...projects, ...tasks, ...tickets, ...devices]) x.notes = [];
 export const handovers: InventoryHandover[] = [
   {
     ...meta(sid(17, 1)),
@@ -732,13 +735,10 @@ export const agreements: Agreement[] = [
     number: 'VT-26-0001',
     title: 'Managed Hosting',
     contactId: sid(3, 1),
-    articleId: sid(4, 1),
-    quantity: 1,
-    monthlyPrice: 49,
+    positions: [{ id: sid(61, 1), title: 'Managed Hosting', articleId: sid(4, 1), quantity: 1, monthlyPrice: 49, vatPercent: null }],
     interval: 'year',
     freeMonths: 1,
     discountPercent: 0,
-    vatPercent: null,
     startDate: '2026-01-01',
     noticeMonths: 3,
     cancelledOn: null,
@@ -747,7 +747,7 @@ export const agreements: Agreement[] = [
     autoInvoice: true,
     autoSend: false,
     paymentDays: 30,
-    note: '',
+    notes: [],
     responsibleUserId: USER_ADMIN,
   },
 ];

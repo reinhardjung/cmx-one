@@ -1,6 +1,6 @@
 /**
  * SLAs für Tickets (Reiny 20.12.2026). Der Service-Level hängt am Abo-Artikel; ein Ticket übernimmt Stufe und Zeiten
- * aus dem laufenden Vertrag (Abo) seines Kontakts bzw. dessen Organisation – bei mehreren die strengste Stufe. Die
+ * aus dem laufenden Vertrag (Abo) seines Kontakts bzw. dessen Organisation – bei mehreren Verträgen oder Artikeln die strengste Stufe. Die
  * Übernahme geschieht beim Speichern (Kontakt oder Priorität geändert) und im Minutentakt für Tickets, die ohne
  * Editor entstehen (E-Mail-Eingang, Systemalarme). Die Uhr läuft rund um die Uhr; „Wartet“ und „Geschlossen“ halten
  * sie an. Bei 75 % und bei Überschreitung bekommt die verantwortliche Person (sonst die Administration) genau eine
@@ -20,7 +20,8 @@ async function levelsFor(q: Queryable, contactId: string, priority: Priority) {
     await q.query(
       `SELECT a.sla_level_id::text AS "levelId", st.response_minutes AS "responseMinutes", st.resolve_minutes AS "resolveMinutes"
          FROM agreement ag
-         JOIN article a ON a.id = ag.article_id AND a.sla_level_id IS NOT NULL
+         JOIN agreement_position ap ON ap.agreement_id = ag.id
+         JOIN article a ON a.id = ap.article_id AND a.sla_level_id IS NOT NULL
          JOIN lookup_value l ON l.id = a.sla_level_id AND l.active
          JOIN ticket_sla_time st ON st.level_id = a.sla_level_id AND st.priority = $2
         WHERE ag.deleted_at IS NULL AND NOT ag.archived

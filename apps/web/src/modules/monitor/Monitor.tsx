@@ -19,7 +19,7 @@ const REFRESH_MS = 60_000;
 const T: Record<MonitorHealth, string> = { ok: 'success', warning: 'warning', critical: 'danger', unknown: 'neutral', off: 'neutral' };
 const STROKE: Record<string, string> = { success: 'var(--success)', warning: 'var(--warning)', danger: 'var(--danger)', neutral: 'var(--muted)' };
 const BADGE: Record<MonitorHealth, string> = { ok: 'OK', warning: 'Beobachten', critical: 'Handeln', unknown: 'Keine Daten', off: 'Nicht eingerichtet' };
-const detailHref = (key: MonitorSourceKey) => href(`monitoring/${key}`, 'monitoring');
+const detailHref = (key: MonitorSourceKey) => href(`monitoring/${key}`, key === 'alarms' ? 'tickets' : 'monitoring');
 
 /** Laden mit stiller Aktualisierung (die letzte Anzeige bleibt stehen, kein Flackern) */
 function usePolled<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -108,14 +108,14 @@ function AttentionRow({ t }: { t: MonitorTile }) {
   );
 }
 
-const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle }: { title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string; onTitle?: () => void }) => (
+const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle, rootId = 'monitoring' }: { rootId?: string; title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string; onTitle?: () => void }) => (
   <PageHeader
     title={title}
     onTitle={onTitle}
     subtitle={subtitle}
     onAdd={onAdd}
     addLabel={addLabel}
-    iconSlot={<DashboardSettingsButton rootId="monitoring" />}
+    iconSlot={<DashboardSettingsButton rootId={rootId} />}
     badge={simulated ? <SimulatedBadge>Testdaten</SimulatedBadge> : undefined}
     actions={
       <>
@@ -374,6 +374,8 @@ export function MonitorDetailPage({ source }: { source: string }) {
   const d = usePolled<MonitorDetail>(() => api.monitor.detail(source as MonitorSourceKey), [api, source]);
   const v = d.value;
   const tile = v?.tile;
+  // Alarme stehen im Bereich Tickets (22.12.2026); die Kennungen der Kacheln bleiben, damit persönliche Einstellungen gelten
+  const inTickets = source === 'alarms';
   // Index bleibt der Platz in `tables` (ein-/ausgeblendete Karten behalten ihre Kennung)
   const indexed = (v?.tables ?? []).map((t, i) => ({ t, i }));
   const beside = v?.facts.length ? indexed.filter((x) => x.t.besideFacts) : [];
@@ -383,7 +385,8 @@ export function MonitorDetailPage({ source }: { source: string }) {
     <div data-testid="page-monitoring-detail">
       <Header
         title={tile?.name ?? 'Monitor'}
-        onTitle={() => navigate(href('monitoring', 'monitoring'))}
+        rootId={inTickets ? 'tickets' : 'monitoring'}
+        onTitle={() => navigate(inTickets ? href('support', 'tickets') : href('monitoring', 'monitoring'))}
         subtitle={tile ? `${tile.label} · ${tile.headline}${tile.note ? ` · ${tile.note}` : ''}` : 'Wird geladen …'}
         onAdd={source === 'meet' ? () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) : tile?.externalUrl && ADD_TARGET[source as MonitorSourceKey] ? () => window.open(`${tile.externalUrl!.replace(/\/$/, '')}${ADD_TARGET[source as MonitorSourceKey]!.path}`, '_blank', 'noopener,noreferrer') : undefined}
         addLabel={source === 'meet' ? 'Meeting jetzt starten' : ADD_TARGET[source as MonitorSourceKey]?.label}
@@ -395,7 +398,7 @@ export function MonitorDetailPage({ source }: { source: string }) {
           ) : null
         }
       />
-      <DashboardScope id={`monitoring:${source}`} label={tile?.name ?? source}>
+      <DashboardScope id={`monitoring:${source}`} parentId={inTickets ? 'tickets:monitoring' : undefined} label={tile?.name ?? source}>
         {d.error?.forbidden ? (
           <ForbiddenState what="den Monitor" />
         ) : !v && d.error ? (

@@ -1,5 +1,6 @@
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
+import { listAll } from '../../apps/web/src/modules/shared/DataBackup';
 import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip } from '@cmx/contracts';
 
 /** G37: Export → Import muss verlustfrei sein (Datensicherung). */
@@ -27,5 +28,16 @@ describe('Datensicherung als ZIP mit Tabellen', () => {
     const zip = await writeZip([{ name: 'a.txt', data: new TextEncoder().encode('x'.repeat(500)) }]);
     zip[60] ^= 0xff;
     await expect(readZip(zip)).rejects.toThrow();
+  });
+  it('ZIP: mehr als 65 535 Einträge gehen nicht verloren (ZIP64)', async () => {
+    const zip = await writeZip(Array.from({ length: 70_000 }, (_, i) => ({ name: `f/${i}`, data: new Uint8Array([i & 255]) })));
+    const back = await readZip(zip);
+    expect(back.length).toBe(70_000);
+    expect(back.at(-1)).toEqual({ name: 'f/69999', data: new Uint8Array([69_999 & 255]) });
+  });
+  it('Export je Liste holt alle Seiten (Server liefert höchstens 1000 je Anfrage)', async () => {
+    const all = Array.from({ length: 2345 }, (_, i) => ({ id: String(i) }));
+    const svc = { list: async (q: { page: number; pageSize: number }) => ({ items: all.slice((q.page - 1) * Math.min(1000, q.pageSize), q.page * Math.min(1000, q.pageSize)), total: all.length, page: q.page, pageSize: Math.min(1000, q.pageSize) }) };
+    expect(await listAll(svc, { includeArchived: true })).toEqual(all);
   });
 });

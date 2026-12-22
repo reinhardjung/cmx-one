@@ -1,4 +1,5 @@
 import {
+  cleanLight,
   ApiError,
   DEFAULT_ADDRESS_BOOK_ID,
   can,
@@ -43,10 +44,11 @@ import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadModuleCountries } from '../engine/countries';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
+import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx, searchKeysOf } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
+import { advanceSequences } from '../db/sequences';
 import { purgeRecord } from '../trash';
 import { meetingTrash } from './meetings';
 import { footerServiceList, visibleFor } from '../platform/footer-services';
@@ -293,7 +295,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const [k, key] of [['exemptNote', 'receipt_exempt_note'], ['terms', 'receipt_terms']] as const) {
           if (rp[k] === undefined) continue;
           if (typeof rp[k] !== 'string' || (rp[k] as string).length > 20000) throw new ApiError('validation', 'Ungültiger Text in der Druckvorlage.', [{ field: `receiptPrint.${k}`, message: 'Text zu lang (max. 20 000 Zeichen).' }]);
-          await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [rp[k], key]);
+          await tx.query('UPDATE system_setting SET value = $1 WHERE key = $2', [cleanLight(rp[k] as string), key]);
         }
         // 3.6 Payrexx: Instanzname oder https://<instanz>.payrexx.com (normalisiert), Terminal-ID als Text
         if (rp.payrexxInstance !== undefined) {
@@ -311,7 +313,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           for (const [type, t] of Object.entries(rp.types)) {
             if (!RECEIPT_TYPE_ORDER.includes(type as ReceiptType) || !isRecord(t) || !LETTER_PROFILES.some((p) => p.value === t.profile) || typeof t.footer !== 'string' || t.footer.length > 4000)
               throw new ApiError('validation', 'Ungültige Druckvorlage.', [{ field: `receiptPrint.types.${type}`, message: 'Belegart, Briefprofil oder Fusstext ungültig (Fusstext max. 4000 Zeichen).' }]);
-            await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, t.footer]);
+            await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, cleanLight(t.footer)]);
           }
         }
       }
@@ -484,7 +486,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       const def = byEntity.get(name)!;
       if (!can(actor.user, `${def.module}.read` as never)) continue;
       const exprs = listExpressions(def as never);
-      const cond = def.searchKeys.map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
+      const cond = searchKeysOf(def as never).map((k) => `coalesce(${exprs[k]}, '') ILIKE $1 ESCAPE '\\'`).join(' OR ');
       const params: unknown[] = [like, 30 - hits.length];
       const acc = accessSql(def as never, actor, 'read', params);
       const res = await db.query(`SELECT t.id, ${def.titleExpr} AS title FROM ${q(def.table)} t WHERE t.deleted_at IS NULL AND (${cond})${acc ? ` AND ${acc}` : ''} ORDER BY ${def.titleExpr} COLLATE cmx_sort LIMIT $2`, params);
@@ -652,6 +654,15 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return (v as string[]).map((x) => x.toLowerCase());
   };
 
+  /** Vom Server vergebene Nummer und Archivstand der Sicherung übernehmen – die Nummer nur, solange sie frei ist */
+  const importedValues = async (def: ReturnType<typeof portDef>, rec: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = typeof rec.archived === 'boolean' ? { archived: rec.archived } : {};
+    const col = def.cols.find((c) => c.readOnly && ['number', 'inventoryNumber', 'setNumber'].includes(c.f));
+    const no = col ? rec[col.f] : null;
+    if (col && typeof no === 'string' && /^[A-Z]{1,5}-[0-9A-Z-]{1,30}$/.test(no) && !(await db.query(`SELECT 1 FROM ${q(def.table)} WHERE ${q(col.c)} = $1`, [no])).rowCount) out[col.c] = no;
+    return out;
+  };
+
   r.post('/api/v1/portability/:res/existing', async (req) => {
     const actor = actorOf(req);
     const def = portDef(req.params.res!);
@@ -692,10 +703,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           }
           if (ex) {
             if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
-            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor);
+            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor, { takeover: true });
             res.updated++;
           } else {
-            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined });
+            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
             res.created++;
           }
         } catch (e) {
@@ -706,6 +717,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       pending = failed.map((f) => f.rec);
       if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
     }
+    if (res.created) await advanceSequences(db, [def.table]);
     await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);
     return res;
   });

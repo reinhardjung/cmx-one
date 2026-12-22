@@ -12,7 +12,7 @@ import {
   type CommunicationChannel,
   type ContactStatus,
   type ContactPerson,
-  type Note, customerNumberFor } from '@cmx/contracts';
+  customerNumberFor } from '@cmx/contracts';
 import { DateField,
   Building2,
   Button,
@@ -31,14 +31,11 @@ import { DateField,
   Mail,
   MapPin,
   newId,
-  NotebookPen,
   notify,
   NumberField,
   SectionCard,
   SelectField,
-  StickyNote,
   SubCard,
-  TextArea,
   TextField,
   todayIso,
   nowTime,
@@ -64,7 +61,7 @@ import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { NoteTicketButton } from '../shared/NotesCard';
+import { NotesCard } from '../shared/NotesCard';
 import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { saveBlob } from '../files/FileContent';
@@ -79,6 +76,7 @@ import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
+import { EditorAside } from '../shared/EditorAside';
 import { SmsDialog } from './Sms';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner, useAddressBooks } from './AddressBooks';
 import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
@@ -86,6 +84,7 @@ import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
 import { downloadContactVCard } from './vcardExport';
+import { LightTextField } from '../shared/RichTextField';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
@@ -126,7 +125,6 @@ const moveItem = <T,>(list: T[], from: number, to: number): T[] => {
   next.splice(to, 0, x!);
   return next;
 };
-const newNote = (): Note => ({ id: newId(), subjectId: null, date: todayIso(), time: nowTime(), text: '' });
 
 const CHANNEL_TYPES: { value: ChannelType; label: string }[] = [
   { value: 'email', label: 'E-Mail' },
@@ -617,7 +615,7 @@ export function ContactEditor({ id }: { id: string }) {
         </SectionCard>
         </div>
 
-        <div className="space-y-4 xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
+        <EditorAside className="xl:col-start-3 xl:row-start-1 xl:row-span-2" data-testid="contact-side">
           {/* rechte Spalte einheitlich (15.12.2026): zuerst Zuständig, darunter Dateien */}
           <SectionCard title="Zuständig" icon={Users}>
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
@@ -696,7 +694,7 @@ export function ContactEditor({ id }: { id: string }) {
           </SectionCard>
           <CustomFieldsCard module="contacts" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />
           {ed.record ? <AiCard task="contact" targetId={ed.record.id} /> : null}
-        </div>
+        </EditorAside>
 
         <div className="space-y-4 xl:col-start-1 xl:col-span-2 xl:row-start-2" data-testid="contact-main">
           {ed.record ? <MailHistoryCard addresses={contactChannels(d).filter((c) => c.type === 'email').map((c) => c.value)} /> : null}
@@ -728,7 +726,7 @@ export function ContactEditor({ id }: { id: string }) {
                       <NumberField label="Dauer (h)" value={a.durationHours} onChange={(v) => up({ durationHours: v })} disabled={ro} />
                     </div>
                     <div className="grid gap-3 md:grid-cols-[1fr_200px] mt-3">
-                      <TextArea label="Info" rows={4} value={a.info} onChange={(v) => up({ info: v })} disabled={ro} data-testid="activity-info" />
+                      <LightTextField label="Info" rows={4} value={a.info} onChange={(v) => up({ info: v })} disabled={ro} data-testid="activity-info" />
                       <div className="space-y-3">
                         <DateWithToday label="Datum" value={a.date} onChange={(v) => up({ date: v ?? todayIso() })} disabled={ro} />
                         <TimeWithNow label="Uhrzeit" value={a.time} onChange={(v) => up({ time: v })} disabled={ro} />
@@ -743,24 +741,7 @@ export function ContactEditor({ id }: { id: string }) {
               })}
             </div>
           </SectionCard>
-          <SectionCard title="Notizen" icon={StickyNote} warm onAdd={ro ? undefined : () => set({ notes: [newNote(), ...d.notes] })} addLabel="Notiz hinzufügen">
-            {d.notes.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Notizen.</p> : null}
-            <div className="space-y-3">
-              {d.notes.map((n) => {
-                const up = (patch: Partial<Note>) => set({ notes: d.notes.map((x) => (x.id === n.id ? { ...x, ...patch } : x)) });
-                return (
-                  <SubCard key={n.id} title="Notiz" icon={NotebookPen} trailing={<NoteTicketButton note={n} origin={`Kontakt „${title}“`} contactId={ed.record?.id ?? null} />} onRemove={ro ? undefined : () => set({ notes: d.notes.filter((x) => x.id !== n.id) })}>
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-                      <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} disabled={ro} />
-                      <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} disabled={ro} />
-                    </div>
-                    <TextArea label="Notiztext" className="mt-3" rows={4} value={n.text} onChange={(v) => up({ text: v })} disabled={ro} />
-                  </SubCard>
-                );
-              })}
-            </div>
-          </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Kontakt „${title}“`} contactId={ed.record?.id ?? null} />
         </div>
       </div>
       <p className="mt-4 text-xs text-[var(--muted)]" data-testid="record-meta">

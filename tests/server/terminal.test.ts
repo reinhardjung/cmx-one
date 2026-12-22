@@ -27,7 +27,7 @@ async function setup() {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 2222, sshUser: 'deploy' } });
+  const server = await api.servers.save({ data: { name: 'Web 1', status: 'active', hostname: 'web1.example.ch', ipAddress: '', os: 'Debian', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 2222, sshUser: 'deploy' } });
   return { s, c, api, server, fake };
 }
 
@@ -145,7 +145,7 @@ describe('7.1 Terminal (Termix)', () => {
   it('Instanz: läuft im Installationspfad mit Instanzvariablen', async () => {
     const { api, server, fake: f } = await setup();
     const dir = await realpath(await mkdtemp(join(tmpdir(), 'cmx-inst-')));
-    const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: '', responsibleUserId: null, installPath: dir } });
+    const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: [], responsibleUserId: null, installPath: dir } });
     const sn = await api.snippets.save({ data: { name: 'Pfad', scope: 'instance', targetId: inst.id, content: 'test "$(pwd -P)" = "$CMX_INSTANCE_PATH" && test -n "$CMX_INSTANCE_ID" || exit 9' } });
     expect((await api.terminal.snippets('instance', inst.id)).map((s) => s.name)).toContain('Pfad');
     const r = await api.terminal.execute('instance', inst.id, sn.id, sha(sn.content));

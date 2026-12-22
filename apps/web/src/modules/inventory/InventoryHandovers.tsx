@@ -1,4 +1,5 @@
 import {
+  isLightHtml,
   companyNameWithLegalForm,
   contactListName,
   formatPostalAddress,
@@ -32,7 +33,6 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   todayIso,
   useFormat,
@@ -47,7 +47,10 @@ import { ContactField, useContactOptions, UserField } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
+import { NotesCard } from '../shared/NotesCard';
+import { LightText, LightTextField } from '../shared/RichTextField';
 
 /* ================================================================== Übergaben */
 
@@ -207,7 +210,7 @@ export function HandoverEditor({ id }: { id: string }) {
               <DateField label="Tatsächlicher Termin" value={d.actualDate ?? ''} onChange={(v) => set({ actualDate: v || null })} disabled={ro} />
             </FormGrid>
             <TextField label="Zubehör" className="mt-3" value={d.accessories} onChange={(v) => set({ accessories: v })} disabled={ro} />
-            <TextArea label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} />
+            <LightTextField label="Bemerkung" className="mt-3" rows={2} value={d.note} onChange={(v) => set({ note: v })} disabled={ro} />
             <p className="mt-2 text-xs text-[var(--muted)]">Mit dem tatsächlichen Termin wird der Status gesetzt: Ausgabe → verliehen, Verkauf → verkauft, Rückgabe → Lager. Gestohlen, verloren, defekt, in Reparatur und entsorgt bleiben.</p>
           </SectionCard>
           <SectionCard title={`Geräte (${d.itemIds.length})`} icon={Package}>
@@ -223,21 +226,25 @@ export function HandoverEditor({ id }: { id: string }) {
               ))}
             </ul>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={HANDOVER_KIND_TEXT[d.kind]} contactId={d.contactId} />
         </div>
-        <div className="space-y-4 min-w-0">
-          <SectionCard title="Zuordnung" icon={MapPin}>
-            <div className="space-y-3">
-              <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
-              {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
-              <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
-            </div>
-          </SectionCard>
+        <EditorAside className="min-w-0">
+          {/* Zuständige Person und Kunde in einer Karte: Platz von „Zuständig“ (Regel 104) */}
+          <AsideCard slot="responsible">
+            <SectionCard title="Zuordnung" icon={MapPin}>
+              <div className="space-y-3">
+                <UserField label="Ausführende Person" value={d.performedByUserId} onChange={(v) => set({ performedByUserId: v })} disabled={ro} />
+                <ContactField label={d.kind === 'return' ? 'Rückgabe durch (Kunde)' : 'Kunde'} value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="handover-contact" />
+                {d.kind === 'issue' ? <UserField label="Mitarbeiter" value={d.userId ?? null} onChange={(v) => set({ userId: v })} disabled={ro} /> : null}
+              </div>
+            </SectionCard>
+          </AsideCard>
           {ed.record ? (
             <SectionCard title="Übergabeprotokoll" icon={FileText} actions={<Button size="sm" icon={Printer} onPress={() => setPdf(ed.record)} data-testid="handover-protocol">Drucken</Button>}>
               <p className="text-sm text-[var(--muted)]">Protokoll als PDF zum Unterschreiben bei der Übergabe.</p>
             </SectionCard>
           ) : null}
-        </div>
+        </EditorAside>
       </div>
       <HandoverPdf
         handover={pdf}
@@ -337,7 +344,7 @@ export function HandoverPdf({ handover: h, onClose }: { handover: InventoryHando
           </tbody>
         </table>
         {h.accessories ? <p className="mt-3">Zubehör: {h.accessories}</p> : null}
-        {h.note ? <p className="mt-1">Bemerkung: {h.note}</p> : null}
+        {isLightHtml(h.note) ? <div className="mt-1">Bemerkung:<LightText value={h.note} /></div> : h.note ? <p className="mt-1">Bemerkung: {h.note}</p> : null}
         <div className="mt-16 grid grid-cols-2 gap-10">
           <div className="border-t border-black pt-1">Ort, Datum, Unterschrift Übergabe</div>
           <div className="border-t border-black pt-1">Ort, Datum, Unterschrift Empfang</div>

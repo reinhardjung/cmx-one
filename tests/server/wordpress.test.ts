@@ -119,11 +119,11 @@ async function setup(extra: Record<string, unknown> = {}) {
   const c = new Client(s.url);
   await c.login();
   const api = c.api();
-  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: '', responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
+  const server = await api.servers.save({ data: { name: 'test.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.10', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: 'cloudmeister' } });
   await s.db.query('UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1', [server.id, fp(fake.serverKey.hex)]);
   await s.db.query("INSERT INTO server_hosting (server_id, state, ready_at) VALUES ($1, 'ready', now())", [server.id]);
   const contact = await api.contacts.save({ data: { kind: 'organization', displayName: 'Kunde AG', companyName: 'Kunde AG' } as never }).catch(() => null);
-  const inst = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: contact?.id ?? null, notes: '', responsibleUserId: null, installPath: '' } });
+  const inst = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.kunde.ch', application: 'WordPress', appVersion: '', contactId: contact?.id ?? null, notes: [], responsibleUserId: null, installPath: '' } });
   return { s, c, api, server, inst, f: fake, contactId: contact?.id ?? null };
 }
 const json = async (r: Response) => {
@@ -264,7 +264,7 @@ describe('WordPress-Wartung', () => {
 
   it('nur Administration ändert; Leserechte sehen den Zustand; Astro-Instanz abgelehnt', async () => {
     const { s, inst, server, api } = await setup();
-    const astro = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'shop.ch', application: 'Astro', appVersion: '', contactId: null, notes: '', responsibleUserId: null, installPath: '' } });
+    const astro = await api.instances.save({ data: { name: 'Shop', status: 'unknown', serverId: server.id, domain: 'shop.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
     const ro = new Client(s.url);
     await ro.login('readonly');
     expect((await ro.req('GET', `/api/v1/instances/${inst.id}/wordpress`)).status).toBe(200);

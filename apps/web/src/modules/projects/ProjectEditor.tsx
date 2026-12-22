@@ -17,7 +17,6 @@ import {
   NumberField,
   SectionCard,
   SelectField,
-  TextArea,
   TextField,
   todayIso,
   Activity,
@@ -30,13 +29,15 @@ import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, LookupField, ParticipantsField, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
-import { CommentsCard } from '../shared/Comments';
+import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
 import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, useWorkflow, StatusBadge } from './status';
+import { LightTextField } from '../shared/RichTextField';
 
 export function ProjectEditor({ id }: { id: string }) {
   const { api, session } = useApp();
@@ -45,8 +46,11 @@ export function ProjectEditor({ id }: { id: string }) {
   const mod = route.params.get('module') ?? 'projects';
   const wf = useWorkflow('project.status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
-  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }));
+  const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [] }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('project', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
+
   const ro = !can('projects.write') || rankOf(ed.record?.myAccess) < 3;
+  // Freigabe „Kommentieren“: nur eigene interne Notizen (Regel 106)
+  const notesOnly = ro && can('projects.write') && rankOf(ed.record?.myAccess) === 2;
   const back = () => navigate(href('projects', mod));
   if (ed.status === 'loading') return <LoadingState />;
   if (ed.status === 'forbidden') return <ForbiddenState what="dieses Projekt" />;
@@ -82,7 +86,7 @@ export function ProjectEditor({ id }: { id: string }) {
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? ed.reset() : back())}
-        onSave={ro ? undefined : async () => {
+        onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`projects/${s.id}`, mod), { replace: true });
         }}
@@ -93,7 +97,7 @@ export function ProjectEditor({ id }: { id: string }) {
         {/* Original CMX One 1.17.39 (ObjectForm): Titel, Beschreibung, darunter Status, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
         <SectionCard title="Projekt" icon={FolderKanban}>
           <TextField label="Titel" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
-          <TextArea label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
+          <LightTextField label="Beschreibung" className="mt-3" rows={5} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
           <FormGrid cols={4} className="mt-3">
             <DateField label="Startdatum" value={d.startDate ?? ''} onChange={(v) => set({ startDate: v || null })} disabled={ro} />
             <DateField due label="Fällig" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} />
@@ -110,9 +114,9 @@ export function ProjectEditor({ id }: { id: string }) {
             <TimeEntriesCard target={{ projectId: ed.record.id }} canWrite={can('tasks.write') && rankOf(ed.record.myAccess) >= 2} />
           </div>
         ) : null}
-        {ed.record ? <CommentsCard entity="project" entityId={ed.record.id} perm="projects" canComment={rankOf(ed.record.myAccess) >= 2} /> : null}
+        <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Projekt „${d.name}“`} contactId={d.contactId} />
         </div>
-        <div className="space-y-4">
+        <EditorAside>
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
@@ -131,7 +135,7 @@ export function ProjectEditor({ id }: { id: string }) {
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `project:${ed.record.id}` : undefined} disabled={ro} />
           <ContactCard value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} />
           {ed.record ? <GrantsCard entity="project" id={ed.record.id} myAccess={ed.record.myAccess} /> : null}
-        </div>
+        </EditorAside>
       </div>
     </div>
   );

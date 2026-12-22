@@ -215,11 +215,16 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
           )
         ).rows.map((x) => x.id as string),
       );
+      const renamed: [string, string][] = [];
       const fresh = (v: unknown): unknown => {
         if (Array.isArray(v)) return v.map(fresh);
         if (!isRecord(v)) return v;
         const o: Record<string, unknown> = {};
-        for (const [k, x] of Object.entries(v)) o[k] = k === 'id' && typeof x === 'string' && owned.has(x.toLowerCase()) ? randomUUID() : fresh(x);
+        for (const [k, x] of Object.entries(v)) {
+          const old = k === 'id' && typeof x === 'string' && owned.has(x.toLowerCase());
+          o[k] = old ? randomUUID() : fresh(x);
+          if (old) renamed.push([(x as string).toLowerCase(), o[k] as string]);
+        }
         return o;
       };
       for (const k of ['persons', 'addresses', 'activities', 'relations', 'notes']) if (Array.isArray(data[k])) data[k] = fresh(data[k]);
@@ -227,6 +232,8 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       if (Array.isArray(data.relations)) data.relations = (data.relations as Record<string, unknown>[]).filter((x) => String(x.relatedContactId).toLowerCase() !== removeId);
       if (data.organizationId === removeId) data.organizationId = null;
       await saveRecordTx(tx, contacts as never, { id: keepId, expectedVersion: body.expectedVersion, data, pendingLookups: pl as PendingLookup[] } as never, actor, { requireVersion: true });
+      // Übernommene Notizen behalten Verfasser und Zeitpunkt
+      await tx.query('UPDATE note n SET created_by = o.created_by, created_at = o.created_at FROM unnest($1::uuid[], $2::uuid[]) AS m(a, b) JOIN note o ON o.id = m.a WHERE n.id = m.b', [renamed.map((x) => x[0]), renamed.map((x) => x[1])]);
       // Alle Fremdschlüssel auf contact(id) ohne Kaskade (= Verweise anderer Datensätze) von B auf A umhängen
       const fks = (
         await tx.query(

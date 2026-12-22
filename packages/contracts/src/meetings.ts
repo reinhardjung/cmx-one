@@ -3,6 +3,8 @@
  * Die Konferenzadresse gehört der Installation (CMX_MEET_URL), nie Kontakt- oder Benutzerdaten.
  */
 import type { FieldError, Id, IsoDateTime } from './common';
+import type { Note } from './domain';
+import { joinLight, lightToPlain } from './light-text';
 
 export type MeetingState = 'planned' | 'running' | 'ended';
 export const MEETING_STATE_TEXT: Record<MeetingState, string> = { planned: 'Geplant', running: 'Läuft', ended: 'Beendet' };
@@ -29,7 +31,8 @@ export interface Meeting {
   startedAt: IsoDateTime | null;
   endedAt: IsoDateTime | null;
   durationMinutes: number | null;
-  note: string;
+  /** Kachel „Interne Notizen“ (Regel 106); das Transkript einer Aufnahme kommt als eigene Notiz dazu */
+  notes: Note[];
   /** beteiligte Kontakte; beim Beenden erhält jeder die Tätigkeit „Videokonferenz“ */
   contactIds: Id[];
   /** Raumkennung (zufällig, nicht erratbar) */
@@ -52,7 +55,8 @@ export interface MeetingInput {
   title: string;
   plannedAt: IsoDateTime | null;
   contactIds: Id[];
-  note: string;
+  /** fehlt = unverändert */
+  notes?: Note[];
   /** abrechenbarer Artikel (optional) */
   articleId?: Id | null;
   /** Nur beim Anlegen (16.12.2026): Raum dieses eigenen Meetings übernehmen – Neustart mit gleichem Gästelink */
@@ -125,7 +129,9 @@ export function meetingInputIssues(m: MeetingInput): FieldError[] {
   if (m.plannedAt !== null && Number.isNaN(new Date(m.plannedAt).getTime())) errs.push({ field: 'plannedAt', message: 'Ungültiger Zeitpunkt.' });
   if (!Array.isArray(m.contactIds) || m.contactIds.length > MEETING_CONTACTS_MAX) errs.push({ field: 'contactIds', message: `Höchstens ${MEETING_CONTACTS_MAX} Kontakte.` });
   else if (new Set(m.contactIds).size !== m.contactIds.length) errs.push({ field: 'contactIds', message: 'Ein Kontakt ist doppelt aufgeführt.' });
-  if ((m.note ?? '').length > MEETING_NOTE_MAX) errs.push({ field: 'note', message: 'Notiz ist zu lang.' });
+  (m.notes ?? []).forEach((n, i) => {
+    if ((n.text ?? '').length > MEETING_NOTE_MAX) errs.push({ field: `notes.${i}.text`, message: 'Notiz ist zu lang.' });
+  });
   return errs;
 }
 
@@ -137,11 +143,11 @@ export function meetingInviteIssues(i: MeetingInviteInput): FieldError[] {
     i.recipients.forEach((r, n) => {
       if (!emailRe.test((r.email ?? '').trim()) || r.email.length > 254) errs.push({ field: `recipients.${n}`, message: `Ungültige E-Mail-Adresse „${r.email}“.` });
     });
-  if ((i.message ?? '').length > 2000) errs.push({ field: 'message', message: 'Nachricht ist zu lang.' });
+  if (lightToPlain(i.message).length > 2000 || (i.message ?? '').length > 20000) errs.push({ field: 'message', message: 'Nachricht ist zu lang.' });
   return errs;
 }
 
-/** Text der Einladung (Klartext, ohne HTML). `when` bereits formatiert oder ''. */
+/** Text der Einladung (Klartext; formatiert nur, wenn die Nachricht es ist). `when` bereits formatiert oder ''. */
 export function meetingInviteText(o: { title: string; when: string; url: string; message: string; sender: string; name: string }): { subject: string; body: string } {
   const greeting = o.name.trim() ? `Guten Tag ${o.name.trim()}` : 'Guten Tag';
   const lines = [
@@ -157,5 +163,5 @@ export function meetingInviteText(o: { title: string; when: string; url: string;
     'Freundliche Grüsse',
     o.sender,
   ];
-  return { subject: `Einladung: ${o.title}`, body: lines.join('\n') };
+  return { subject: `Einladung: ${o.title}`, body: joinLight(lines) };
 }

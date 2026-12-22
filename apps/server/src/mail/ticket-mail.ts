@@ -390,6 +390,7 @@ export async function runTicketMailOutTick(db: Db, keys: KeyRing, opts: { now?: 
           to: d.recipient,
           subject: d.subject,
           text: d.body,
+          light: true,
           messageId: `<${d.message_id}>`,
           inReplyTo: d.in_reply_to,
           references: d.refs ? String(d.refs).split(' ').filter(Boolean) : [],
