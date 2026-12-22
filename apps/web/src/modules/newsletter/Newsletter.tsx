@@ -3,7 +3,7 @@
  * und Karte „Newsletter“ am Kontakt (Listen zuordnen). Einwilligung, Abmeldung und Versand bleiben in Listmonk.
  */
 import { NEWSLETTER_SUBSCRIPTION_TEXT, type NewsletterContact, type NewsletterSubscriptionStatus } from '@cmx/contracts';
-import { Checkbox, ErrorState, ForbiddenState, LoadingState, Newspaper, PageHeader, SectionCard, SimulatedBadge, StatusChip, notify, useFormat } from '@cmx/core';
+import { Checkbox, ErrorState, ForbiddenState, List, LoadingState, TileCard, Newspaper, PageHeader, SectionCard, SimulatedBadge, StatusChip, notify, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -48,8 +48,7 @@ export function NewsletterPage() {
             ]}
           />
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="cmx-card p-5" aria-label="Listen" data-testid="newsletter-lists">
-              <h2 className="text-[15px] font-semibold mb-3">Listen</h2>
+            <TileCard title="Listen" icon={List} testId="newsletter-lists">
               {o.lists.length ? (
                 <ul className="divide-y divide-[var(--separator)] text-sm">
                   {o.lists.map((l) => (
@@ -63,9 +62,8 @@ export function NewsletterPage() {
               ) : (
                 <p className="text-sm text-[var(--muted)]">Noch keine Listen. Listen legst Du in Listmonk an.</p>
               )}
-            </section>
-            <section className="cmx-card p-5" aria-label="Kampagnen" data-testid="newsletter-campaigns">
-              <h2 className="text-[15px] font-semibold mb-3">Letzte Kampagnen</h2>
+            </TileCard>
+            <TileCard title="Letzte Kampagnen" testId="newsletter-campaigns">
               {o.campaigns.length ? (
                 <ul className="divide-y divide-[var(--separator)] text-sm">
                   {o.campaigns.map((c) => (
@@ -84,7 +82,7 @@ export function NewsletterPage() {
               ) : (
                 <p className="text-sm text-[var(--muted)]">Noch keine Kampagnen.</p>
               )}
-            </section>
+            </TileCard>
           </div>
         </>
       ) : null}

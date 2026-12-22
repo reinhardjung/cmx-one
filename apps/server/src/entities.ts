@@ -1077,6 +1077,9 @@ export const tickets: EntityDef<Ticket, TicketInput> = {
   decorate: async (recs, { tx, actor }) => {
     await decorateAccess('ticket', recs, tx, actor);
     await decorateTicketSla(tx, recs);
+    const closed = (await tx.query("SELECT ticket_id::text AS id, max(at) AS at FROM ticket_status_history WHERE ticket_id = ANY($1::uuid[]) AND status = 'closed' GROUP BY ticket_id", [recs.map((r) => r.id)])).rows;
+    // ohne Verlauf (übernommene Altdaten): letzte Änderung
+    for (const r of recs) r.closedAt = r.status !== 'closed' ? null : (closed.find((c) => c.id === r.id)?.at.toISOString() ?? r.updatedAt);
   },
   // Altversion: jeder Statuswechsel wird für Durchlauf-/Wartezeit festgehalten
   async after(rec, _input, _existing, { tx, actor }) {

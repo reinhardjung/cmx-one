@@ -1,6 +1,6 @@
 import { contactListName, positionTotal, type Article, type Contact, type Receipt } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
-import { formatMoney, Package, TrendingUp, Users } from '@cmx/core';
+import { formatMoney, Package, TrendingUp, Users, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -120,9 +120,9 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
   );
 }
 
-function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

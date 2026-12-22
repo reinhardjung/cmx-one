@@ -4,7 +4,7 @@
  * blendet alles darunter aus. Speicherung: Rail-Module in `hiddenModules` (Navigation + Dashboard), alles übrige in
  * `hiddenTiles` (hierarchische Schlüssel).
  */
-import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Unlock, X } from '@cmx/core';
+import { Button, cx, Dialog, LayoutDashboard, Lock, notify, tileCloseClass, Unlock, X } from '@cmx/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
 import { MODULES } from './nav';
@@ -286,7 +286,7 @@ export function useTileDrag(full: string, kind: TileKind = 'stat') {
       onDragStart: (e: DragEvent<HTMLElement>) => {
         if (!edit) return;
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('application/x-cmx-tile', full);
+        e.dataTransfer.setData('application/x-cmx-dash-tile', full);
         dragging = full;
       },
       onDragEnd: () => {
@@ -340,7 +340,7 @@ export function DashTile({ id, label, children, className = '', transient = fals
         aria-label={hideLabel ?? `Kachel ${label} ausblenden`}
         title="Kachel ausblenden"
         onClick={() => void cfg.setVisible([full], false)}
-        className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)] disabled:opacity-45"
+        className={tileCloseClass}
       >
         <X size={14} aria-hidden />
       </button>

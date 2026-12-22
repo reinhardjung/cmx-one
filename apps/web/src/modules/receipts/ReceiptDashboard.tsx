@@ -1,7 +1,7 @@
 import { contactListName, dueInvoices, openInvoices, receiptTotals, type Contact, type Receipt } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
-import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet } from '@cmx/core';
+import { Button, Clock, ConfirmDialog, formatMoney, notify, Receipt as ReceiptIcon, todayIso, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -173,9 +173,9 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
   );
 }
 
-function Tile({ title, hint, testId, onHide, tileKey, children }: { title: string; icon?: unknown; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

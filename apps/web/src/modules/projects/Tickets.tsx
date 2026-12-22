@@ -1,11 +1,13 @@
-import { lightPreview, type Priority, type Ticket, type SlaClockState, formatWorkMinutes, slaAtRisk, slaBreached, slaClockText, slaMainClock } from '@cmx/contracts';
-import { Inbox, Clock, ErrorState, Headset, LoadingState, DueDate, PageHeader, SelectField, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
+import { lightPreview, TICKET_STATUS_TEXT, ticketsPerDay, type Priority, type Ticket, type SlaClockState, formatWorkMinutes, slaAtRisk, slaBreached, slaClockText, slaMainClock } from '@cmx/contracts';
+import { BarChart3, BarList, ColumnChart, DonutChart, Inbox, List as ListIcon, PieChart, TileBadge, todayIso, TrendBadge, Clock, ErrorState, Headset, LoadingState, DueDate, PageHeader, SelectField, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
+import { StateRow } from '../dashboard/Business';
+import { EmptyBox } from '../dashboard/DashboardParts';
 import { useContactOptions } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ticketOverview } from './ProjectOverview';
@@ -115,6 +117,24 @@ export function SupportOverview() {
   const all = (value?.items ?? []).filter((t) => !group || t.groupId === group);
   const open = all.filter((t) => t.status !== 'closed');
   const recent = [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const today = todayIso();
+  const days = ticketsPerDay(all, today);
+  const [doneBefore, doneToday] = [days.closed.at(-2)!, days.closed.at(-1)!];
+  const fresh = open.filter((t) => t.status === 'open');
+  const breached = open.filter((t) => slaBreached(t.sla));
+  const atRisk = open.filter((t) => slaAtRisk(t.sla)).length;
+  const due = open
+    .flatMap((t) => {
+      const clock = t.sla ? slaMainClock(t.sla).c : null;
+      return clock?.dueAt ? [{ t, clock }] : [];
+    })
+    .sort((a, b) => a.clock.dueAt!.localeCompare(b.clock.dueAt!));
+  const groups = [...ticketGroups.map((g) => ({ key: g.id, name: g.label })), { key: '', name: 'Ohne Gruppe' }]
+    .map((g) => ({ ...g, value: open.filter((t) => (g.key ? t.groupId === g.key : !ticketGroups.some((x) => x.id === t.groupId))).length }))
+    .filter((g) => g.value)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6)
+    .map((g) => ({ ...g, text: g.value }));
   const list = (items: Ticket[], right: (t: Ticket) => ReactNode) => (
     <ul className="space-y-2">
       {items.length === 0 ? <li className="text-sm text-[var(--muted)]">Keine Einträge.</li> : null}
@@ -132,13 +152,53 @@ export function SupportOverview() {
   // Wie CMX One: die Bereiche des Support-Dashboards sind Kacheln, einzeln ein-/ausblendbar über das Symbol links vom Modulnamen
   const overview = useModuleOverview('support', [
     // je Zahl eine eigene kleine Kachel wie auf den Dashboards (Entscheid 15.12.2026)
-    statTile('m-total', 'Tickets gesamt', () => ({ value: all.length })),
-    statTile('m-open', 'Offene Tickets', () => ({ value: open.length })),
-    statTile('m-closed', 'Abgeschlossen', () => ({ value: all.length - open.length })),
-    statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) })),
-    // SLAs (20.12.2026): offene Tickets mit Frist ab 75 % bzw. überschritten
-    statTile('m-sla-risk', 'SLA gefährdet', () => ({ value: open.filter((t) => slaAtRisk(t.sla)).length })),
-    statTile('m-sla-breached', 'SLA verletzt', () => ({ value: open.filter((t) => slaBreached(t.sla)).length })),
+    statTile('m-open', 'Offene Tickets', () => ({ value: open.length, hint: `von ${all.length} insgesamt`, spark: days.opened }), 'blue'),
+    statTile('m-new', 'Neu', () => ({ value: fresh.length, badge: fresh.length ? <TileBadge state="warn">Ansehen</TileBadge> : <TileBadge state="ok">Nichts Neues</TileBadge>, hint: 'noch nicht in Arbeit' }), 'violet'),
+    // SLAs (20.12.2026): überschritten bzw. ab 75 % der Frist
+    statTile('m-sla-breached', 'Über der Frist', () => ({ value: breached.length, badge: breached.length ? <TileBadge state="crit">Handeln</TileBadge> : <TileBadge state="ok">In Ordnung</TileBadge>, hint: atRisk ? `${atRisk} gefährdet` : 'nach Service-Level' }), 'pink'),
+    statTile('m-closed', 'Heute erledigt', () => ({ value: doneToday, badge: doneToday !== doneBefore ? <TrendBadge delta={doneToday - doneBefore} /> : undefined, hint: doneToday === doneBefore ? 'gleich viele wie gestern' : doneToday > doneBefore ? 'mehr als gestern' : 'weniger als gestern', spark: days.closed }), 'green'),
+    statTile('m-time', 'Erfasste Arbeitszeit', () => ({ value: formatWorkMinutes(all.reduce((s, t) => s + t.timeSpentMinutes, 0)) }), 'teal'),
+    {
+      key: 'per-day',
+      label: 'Tickets je Tag',
+      icon: BarChart3,
+      color: 'blue',
+      hint: 'letzte 14 Tage',
+      render: () => <ColumnChart label="Tickets je Tag" labels={days.days.map((d) => `${Number(d.slice(8))}.`)} titles={days.days.map((d) => fmt.date(d))} series={[{ name: 'Neu', color: 'out', values: days.opened }, { name: 'Erledigt', color: 'in', values: days.closed }]} />,
+    },
+    {
+      key: 'by-status',
+      label: 'Nach Status',
+      icon: PieChart,
+      color: 'violet',
+      hint: 'offene Tickets',
+      render: () => (open.length ? <DonutChart label="Offene Tickets nach Status" center={open.length} sub="offen" parts={(['open', 'in_progress', 'waiting'] as const).map((st, i) => ({ name: TICKET_STATUS_TEXT[st], value: open.filter((t) => t.status === st).length, color: (['s3', 's1', 's2'] as const)[i]! }))} /> : <EmptyBox>Keine offenen Tickets.</EmptyBox>),
+    },
+    {
+      key: 'deadlines',
+      label: 'Nächste Fristen',
+      icon: Clock,
+      color: 'pink',
+      hint: 'nach Service-Level',
+      render: () =>
+        due.length ? (
+          <ul>
+            {due.slice(0, 6).map(({ t, clock }) => (
+              <StateRow key={t.id} state={clock.state === 'breached' ? 'crit' : clock.state === 'warning' ? 'warn' : 'ok'} title={t.subject} detail={t.number ?? undefined} right={slaClockText(clock)} onOpen={() => navigate(href(`tickets/${t.id}`, 'tickets'))} />
+            ))}
+          </ul>
+        ) : (
+          <EmptyBox>Keine offenen Tickets mit Frist.</EmptyBox>
+        ),
+    },
+    {
+      key: 'by-group',
+      label: 'Nach Gruppe',
+      icon: ListIcon,
+      color: 'teal',
+      hint: 'offene Tickets',
+      render: () => (groups.length ? <BarList items={groups} /> : <EmptyBox>Keine offenen Tickets.</EmptyBox>),
+    },
     { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => list(open, (t) => <span className="text-xs">{fmt.date(t.updatedAt)}</span>) },
     { key: 'recent', label: 'Zuletzt aktualisiert', icon: Clock, render: () => list(recent, (t) => <StatusBadge type="project.ticketStatus" r={t} />) },
   ]);

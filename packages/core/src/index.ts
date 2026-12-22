@@ -6,6 +6,8 @@ export { installEscClear } from './esc-clear';
 export * from './controls';
 export * from './creatable-select';
 export * from './layout';
+export * from './tiles';
+export * from './charts';
 export * from './feedback';
 export * from './data-table';
 export * from './file-drop';

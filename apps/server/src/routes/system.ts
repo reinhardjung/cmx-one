@@ -365,7 +365,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (!isRecord(b)) throw new ApiError('validation', 'Präferenzen erwartet.');
     return withTx(db, async (tx) => {
       if (b.theme !== undefined) {
-        if (!['light', 'dark', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
+        if (!['light', 'dark', 'vivid', 'system'].includes(String(b.theme))) throw new ApiError('validation', 'Ungültiges Farbschema.');
         await tx.query('INSERT INTO user_preference (user_id, theme) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme', [uid, b.theme]);
       }
       // Kacheln: hierarchische Schlüssel des Dashboard-Baums (Original CMX One: ~280 feste Einträge plus Datensatz-Karten)

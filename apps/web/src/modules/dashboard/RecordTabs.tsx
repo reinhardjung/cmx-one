@@ -30,12 +30,12 @@ import { type StartData } from './startData';
 
 /* ------------------------------------------------------------------------------- Kontakte, Artikel, Dateien, Tickets */
 function ContactDetails({ c }: { c: Contact | null; fallback?: string }) {
-  if (!c) return <span className="text-[10px] text-[var(--muted)]">Keine Kontaktdaten hinterlegt</span>;
+  if (!c) return <span className="text-xs text-[var(--muted)]">Keine Kontaktdaten hinterlegt</span>;
   const ch = contactChannels(c);
   const email = ch.find((x) => x.type === 'email')?.value;
   const phone = ch.find((x) => x.type === 'phone' || x.type === 'mobile')?.value;
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--muted)] min-w-0">
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--muted)] min-w-0">
       {email ? (
         <a className="inline-flex items-center gap-1 hover:text-[var(--accent)] truncate" href={`mailto:${email}`} onClick={(e) => (e.preventDefault(), openMailCompose(email))}>
           <Mail size={12} aria-hidden />
@@ -72,7 +72,7 @@ export function ContactsTab({ d }: { d: StartData }) {
       .join('');
     return (
       <article key={c.id} className="flex gap-3 py-3 border-b border-[var(--border)] last:border-0 min-w-0" data-testid="dash-contact-row">
-        <span className="size-8 shrink-0 rounded-lg grid place-items-center text-[11px] font-semibold text-[var(--accent)] bg-[var(--cmx-icon-tile)]" aria-hidden>
+        <span className="size-8 shrink-0 rounded-lg grid place-items-center text-xs font-semibold text-[var(--accent)] bg-[var(--cmx-icon-tile)]" aria-hidden>
           {initials || <Users size={16} />}
         </span>
         <div className="min-w-0 flex flex-col gap-1.5">
@@ -98,7 +98,7 @@ export function ContactsTab({ d }: { d: StartData }) {
             birthdays.slice(0, 6).map((e) =>
               row(
                 contacts.find((c) => c.id === e.contactId)!,
-                <span className="text-[10px] text-[var(--accent)]">
+                <span className="text-xs text-[var(--accent)]">
                   {fmt.date(e.date)} · <span className="text-[var(--muted)]">{days(e.date) === 0 ? 'Heute' : days(e.date) === 1 ? 'Morgen' : `in ${days(e.date)} Tagen`} · {e.years} Jahre</span>
                 </span>,
               ),
@@ -117,7 +117,7 @@ export function ContactsTab({ d }: { d: StartData }) {
                 c,
                 <span className="flex flex-wrap gap-1">
                   {c.categoryIds.map((id) => (
-                    <span key={id} className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                    <span key={id} className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-xs text-[var(--muted)]">
                       {label(id)}
                     </span>
                   ))}
@@ -151,13 +151,13 @@ const Dl = ({ items }: { items: [string, ReactNode, boolean?][] }) => (
   <dl className="mt-3 grid gap-2">
     {items.map(([k, v, big]) => (
       <div key={k}>
-        <dt className="text-[10px] text-[var(--muted)]">{k}</dt>
+        <dt className="text-xs text-[var(--muted)]">{k}</dt>
         <dd className={big ? 'text-[15px] font-semibold' : 'text-xs'}>{v}</dd>
       </div>
     ))}
   </dl>
 );
-const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">{children}</span>;
+const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-md bg-[var(--background)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{children}</span>;
 
 export function ArticlesTab({ d }: { d: StartData }) {
   const label = useLookupLabel();
@@ -263,9 +263,9 @@ export function TicketsTab({ d }: { d: StartData }) {
                   <h3 className="text-[13px] font-semibold break-words">
                     <NameLink onPress={() => navigate(href(`tickets/${t.id}`, 'tickets'))}>{t.subject}</NameLink>
                   </h3>
-                  {t.description ? <p className="mt-2 text-[11px] text-[var(--muted)] line-clamp-3">{lightPreview(t.description)}</p> : null}
+                  {t.description ? <p className="mt-2 text-xs text-[var(--muted)] line-clamp-3">{lightPreview(t.description)}</p> : null}
                   <div className="mt-3 pt-3 border-t border-[var(--border)] grid gap-1">
-                    <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
                       <Users size={13} aria-hidden />
                       Kontakt
                     </span>
@@ -279,7 +279,7 @@ export function TicketsTab({ d }: { d: StartData }) {
                     <ContactDetails c={c} />
                   </div>
                   {t.fileIds.length ? (
-                    <span className="mt-2 inline-flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
+                    <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
                       <Paperclip size={13} aria-hidden />
                       {t.fileIds.length} {t.fileIds.length === 1 ? 'Anhang' : 'Anhänge'}
                     </span>

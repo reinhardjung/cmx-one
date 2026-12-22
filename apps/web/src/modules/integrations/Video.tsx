@@ -140,7 +140,7 @@ export function VideoPage() {
             <p className="mb-3 text-xs text-[var(--muted)]">Standbilder werden alle {REFRESH_MS / 1000} Sekunden erneuert. Ein Klick öffnet die Kamera in Frigate.</p>
             <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] mb-6">
               {list.map((c) => (
-                <article key={c.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-tile">
+                <article key={c.id} className="cmx-dash-tile overflow-hidden min-w-0" data-tile="indigo" data-testid="video-tile">
                   {cfg?.frigateUrl ? (
                     <a href={frigateLink(cfg.frigateUrl, frigateCameraPath(c.name))} target="_blank" rel="noopener noreferrer" aria-label={`${c.label} in Frigate öffnen`}>
                       <Still camera={c} />
@@ -186,7 +186,7 @@ export function VideoPage() {
             ) : (
               <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
                 {(events.value ?? []).map((e: VideoEvent) => (
-                  <article key={e.id} className="cmx-card overflow-hidden min-w-0" data-testid="video-event">
+                  <article key={e.id} className="cmx-dash-tile overflow-hidden min-w-0" data-tile="violet" data-testid="video-event">
                     {e.thumbnail ? (
                       <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
                     ) : (

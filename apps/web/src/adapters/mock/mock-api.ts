@@ -1679,6 +1679,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       dueDate: t.dueDate ?? null,
       number: existing ? (existing.number ?? null) : `T-${String(Math.max(0, ...st.collections.tickets.map((x) => Number(x.number?.slice(2) ?? 0))) + 1).padStart(6, '0')}`,
     }),
+    decorate: (t, st) => ({ ...t, closedAt: t.status === 'closed' ? (ticketHistory(st, t).filter((h) => h.status === 'closed').at(-1)?.at ?? t.updatedAt) : null }),
     // Altversion: Statuswechsel festhalten (Durchlauf-/Wartezeit)
     after: (t, st, existing) => {
       // Verlauf aus dem Stand vor der Änderung anlegen, sonst ginge der erste Wechsel verloren

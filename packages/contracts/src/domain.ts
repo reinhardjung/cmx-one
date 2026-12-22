@@ -936,8 +936,10 @@ export interface Ticket extends RecordMeta {
   dueDate: IsoDate | null;
   /** SLA (20.12.2026, nur lesend): Service-Level aus dem Abo des Kontakts, null = ohne SLA */
   sla?: import('./sla').TicketSla | null;
+  /** Zeitpunkt des letzten Abschlusses aus dem Statusverlauf (nur lesend); null = offen */
+  closedAt?: IsoDateTime | null;
 }
-export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla'>, 'dueDate'>;
+export type TicketInput = OptionalKeys<Omit<Ticket, keyof RecordMeta | 'sla' | 'closedAt'>, 'dueDate'>;
 
 /** Statuswechsel eines Tickets (Altversion: Historie stabil geordnet). */
 export interface TicketStatusChange {
@@ -1106,7 +1108,8 @@ export interface SystemSettings {
   rustdeskApiServer?: string;
 }
 
-export type ThemePreference = 'light' | 'dark' | 'system';
+/** `vivid` = «Bunt» */
+export type ThemePreference = 'light' | 'dark' | 'vivid' | 'system';
 
 export interface UserPreferences {
   theme: ThemePreference;

@@ -95,10 +95,19 @@ export const START_TAB_TILES: Record<StartTab, [string, string][]> = {
 /** G09: zusätzliche Kacheln der Modul-Dashboards (nach den Bereichskarten) */
 export const MODULE_EXTRA_TILES: Record<string, [string, string][]> = {
   business: [
+    ['kpi-income', 'Umsatz'],
+    ['kpi-expenses', 'Ausgaben'],
+    ['kpi-profit', 'Gewinn'],
     ['fin-open', 'Offene Rechnungen'],
-    ['fin-overdue', 'Überfällige Rechnungen'],
-    ['fin-unassigned', 'Nicht zugeordnete Zahlungen'],
-    ['revenue', 'Umsatz'],
+    ['kpi-quotes', 'Offene Offerten'],
+    ['kpi-customers', 'Neue Kunden'],
+    ['chart-cash', 'Einnahmen und Ausgaben'],
+    ['chart-years', 'Umsatz gegen Vorjahr'],
+    ['chart-age', 'Offene Rechnungen nach Alter'],
+    ['chart-expected', 'Erwartete Ein- und Ausgänge'],
+    ['biz-hints', 'Hinweise'],
+    ['biz-largest', 'Grösste offene Posten'],
+    ['revenue', 'Fakturiert und eingegangen'],
     ['lentInventory', 'Verliehenes Inventar'],
   ],
   projects: [
@@ -112,6 +121,13 @@ export const MODULE_EXTRA_TILES: Record<string, [string, string][]> = {
     ['recentCalls', 'Letzte Gespräche'],
   ],
   server: [
+    ['kpi-servers', 'Server'],
+    ['kpi-instances', 'Instanzen'],
+    ['kpi-updates', 'Updates'],
+    ['kpi-backup', 'Letzte Sicherung'],
+    ['chart-disk', 'Festplatte je Server'],
+    ['chart-incidents', 'Vorfälle je Tag'],
+    ['server-services', 'Dienste'],
     ['monitoring', 'Überwachungswarnungen'],
     ['lastBackup', 'Letzte Sicherung'],
   ],
@@ -153,6 +169,10 @@ export const LIST_TILES: Record<string, [string, string][]> = {
     ['recent', 'Zuletzt geändert'],
   ],
   support: [
+    ['per-day', 'Tickets je Tag'],
+    ['by-status', 'Nach Status'],
+    ['deadlines', 'Nächste Fristen'],
+    ['by-group', 'Nach Gruppe'],
     ['open', 'Offene Tickets'],
     ['recent', 'Zuletzt aktualisiert'],
   ],

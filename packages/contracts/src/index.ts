@@ -60,5 +60,6 @@ export * from './netscan';
 export * from './shop';
 export * from './contact-report';
 export * from './knowledge';
+export * from './business-dashboard';
 export * from './sla';
 export * from './sla-calendar';

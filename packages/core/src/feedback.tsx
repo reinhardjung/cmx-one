@@ -158,6 +158,10 @@ export interface MenuAction {
   key: string;
   label: string;
   icon?: LucideIcon;
+  /** eigenes Element statt des Symbols, z. B. Farbfeld */
+  leading?: ReactNode;
+  /** Auswahl: gewählter Eintrag trägt ein Häkchen */
+  selected?: boolean;
   danger?: boolean;
   isDisabled?: boolean;
   onAction: () => void;
@@ -179,9 +183,15 @@ export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, trigg
         >
           {actions.map((a) => (
             <Dropdown.Item key={a.key} id={a.key} textValue={a.label} variant={a.danger ? 'danger' : undefined}>
-              <span className={cx('flex items-center gap-2', a.danger && 'text-[var(--danger)]')}>
-                {a.icon ? <a.icon size={16} aria-hidden /> : null}
+              <span className={cx('flex items-center gap-2 w-full', a.danger && 'text-[var(--danger)]')}>
+                {a.leading ?? (a.icon ? <a.icon size={16} aria-hidden /> : null)}
                 {a.label}
+                {a.selected ? (
+                  <span className="ml-auto pl-3 inline-flex text-[var(--accent)]">
+                    <Check size={15} aria-hidden />
+                    <span className="sr-only">gewählt</span>
+                  </span>
+                ) : null}
               </span>
             </Dropdown.Item>
           ))}

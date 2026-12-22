@@ -1,5 +1,5 @@
 import type { ListQuery, ListResult, RecordMeta } from '@cmx/contracts';
-import { Clock, Database, type LucideIcon, StatTile, type Tone, useFormat, X } from '@cmx/core';
+import { Clock, Database, type LucideIcon, StatTile, TileCard, type TileColor, type Tone, useFormat } from '@cmx/core';
 import { useEffect, type ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
@@ -15,6 +15,8 @@ export interface OverviewTileDef {
   label: string;
   icon: LucideIcon;
   hint?: string;
+  /** Themenfarbe; ohne Angabe nach der Bezeichnung (tileLook) */
+  color?: TileColor;
   /** Karte mit Titel und Inhalt (Listen wie „Zuletzt geändert“) */
   render?: () => ReactNode;
   /**
@@ -27,7 +29,10 @@ export interface OverviewTileDef {
 export interface StatValue {
   value: ReactNode;
   hint?: ReactNode;
-  tone?: 'danger';
+  /** Zustand als Schild mit Symbol und Wort (Regel 112) */
+  tone?: Tone;
+  badge?: ReactNode;
+  spark?: number[];
   testId?: string;
 }
 
@@ -35,7 +40,7 @@ export interface StatValue {
 export const EntryUnit = ({ n }: { n: number }) => <span className="sr-only"> {n === 1 ? 'Eintrag' : 'Einträge'}</span>;
 
 /** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
-export const statTile = (key: string, label: string, stat: () => StatValue | null): OverviewTileDef => ({ key, label, icon: Database, stat });
+export const statTile = (key: string, label: string, stat: () => StatValue | null, color?: TileColor): OverviewTileDef => ({ key, label, icon: Database, stat, color });
 
 /**
  * Mehrere Kennzahl-Kacheln teilen sich dieselbe Abfrage: solange sie läuft, nur einmal an den Server.
@@ -67,12 +72,12 @@ function StatColumn({ def, onHide }: { def: OverviewTileDef; onHide: () => void 
       <div className={cx('h-full', drag.edit && 'pointer-events-none select-none')}>
         <StatTile
           label={def.label}
-          value={
-            <span className={v?.tone === 'danger' ? 'text-[var(--danger)]' : undefined} data-testid={v?.testId}>
-              {v ? v.value : '…'}
-            </span>
-          }
+          value={<span data-testid={v?.testId}>{v ? v.value : '…'}</span>}
           hint={v?.hint ?? def.hint}
+          tone={v?.tone}
+          badge={v?.badge}
+          spark={v?.spark}
+          color={def.color}
           onRemove={onHide}
         />
       </div>
@@ -88,7 +93,7 @@ export interface KpiItem {
   hint?: ReactNode;
   testId?: string;
   onPress?: () => void;
-  /** Zustandsfarbe der Kachel wie die Zustands-Tags (Regel 92) */
+  /** Zustand als Schild mit Symbol und Wort (Regel 112) */
   tone?: Tone;
 }
 /**
@@ -109,16 +114,12 @@ export function KpiTiles({ scope, label, items, testId }: { scope: string; label
   );
 }
 
-/** Karte wie die Dashboard-Karten (Panel): Titel, Beschreibung, Inhalt – ohne eigenes Symbol (einheitlich, 14.12.2026) */
-export function OverviewCard({ title, hint, testId, children }: { title: string; icon?: LucideIcon; hint?: string; testId?: string; children: ReactNode }) {
+/** Karte wie die Dashboard-Karten (Panel): Symbol, Titel, Beschreibung, Inhalt */
+export function OverviewCard({ title, icon, hint, testId, children }: { title: string; icon?: LucideIcon; hint?: string; testId?: string; children: ReactNode }) {
   return (
-    <section className="cmx-card p-5 min-w-0" aria-label={title} data-testid={testId}>
-      <header className="mb-[18px] pr-8">
-        <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
-        {hint ? <p className="mt-[7px] text-xs text-[var(--muted)] leading-normal">{hint}</p> : null}
-      </header>
+    <TileCard title={title} icon={icon} hint={hint} testId={testId}>
       {children}
-    </section>
+    </TileCard>
   );
 }
 
@@ -140,30 +141,15 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
   );
 }
 /** Kachel der Übersicht; mit `tileKey` per Drag & Drop verschiebbar, solange das Schloss offen ist. */
-export function StripColumn({ title, hint, testId, onHide, tileKey, children }: { title: string; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+export function StripColumn({ title, hint, testId, onHide, tileKey, icon, color, children }: { title: string; icon?: LucideIcon; color?: TileColor; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   const scope = useOverviewScope();
   const drag = useTileDrag(`${scope}:${tileKey ?? title}`, 'list');
   const movable = !!tileKey;
   return (
     <div className={cx('relative min-w-0', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
-      <section className={cx('cmx-card p-5 min-w-0 h-full', movable && drag.edit && 'pointer-events-none select-none')} aria-label={title}>
-        <header className="mb-[18px] pr-8">
-          <h2 className="text-[15px] font-semibold tracking-[-0.02em]">{title}</h2>
-          {hint ? <p className="mt-[7px] text-xs text-[var(--muted)] leading-normal">{hint}</p> : null}
-        </header>
+      <TileCard title={title} hint={hint} icon={icon} color={color} onRemove={onHide} className={movable && drag.edit ? 'pointer-events-none select-none' : undefined}>
         {children}
-      </section>
-      {onHide ? (
-        <button
-          type="button"
-          aria-label={`Kachel ${title} ausblenden`}
-          title="Kachel ausblenden"
-          onClick={onHide}
-          className="absolute top-1.5 right-1.5 z-[2] size-7 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--default)]"
-        >
-          <X size={14} aria-hidden />
-        </button>
-      ) : null}
+      </TileCard>
     </div>
   );
 }
@@ -181,7 +167,7 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
           t.stat ? (
             <StatColumn key={t.key} def={t} onHide={() => d.hide(t.key)} />
           ) : (
-            <StripColumn key={t.key} tileKey={t.key} title={t.label} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
+            <StripColumn key={t.key} tileKey={t.key} title={t.label} icon={t.icon === Database ? undefined : t.icon} color={t.color} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
               {t.render?.()}
             </StripColumn>
           ),
