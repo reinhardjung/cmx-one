@@ -9,6 +9,8 @@ services:
     image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:910e60a548764b6a380cc7437c748871baef0613a4237533ef6a08cc6888fbc2}
     restart: unless-stopped
     init: true
+    # wie im Abbild (node app/src/Server.js), dazu: nur der Gastgeber nimmt auf
+    command: ["node", "/cmx/start.js"]
     env_file: [secrets/meet.env, secrets/meet-host.env]
     environment:
       ENVIRONMENT: production
@@ -67,8 +69,10 @@ services:
       RECORDING_SERVER_SIDE_MIXED: "false"
       RECORDING_SERVER_SIDE_KEEP_RAW_TRACKS: "false"
       RECORDING_SERVER_SIDE_FORMAT: ogg
-      HOST_ONLY_RECORDING: "true"
+      # Nur der Gastgeber: erzwingt start.js auf dem Server. „false“ blendet nur MiroTalks eigenen Schalter dafür aus.
+      HOST_ONLY_RECORDING: "false"
     volumes:
+      - ./services/meet/start.js:/cmx/start.js:ro
       - ./meet-rec:/src/app/rec
     ports:
       - "40000-40100:40000-40100/udp"

@@ -162,7 +162,9 @@ selbst bei. Nach einem neuen MiroTalk-Digest prüft `node scripts/check-meet-pro
 Schutz am echten Abbild. Eine fremde MiroTalk-Instanz ohne `CMX_MEET_API_URL` funktioniert wie bisher.
 
 **Transkript (19.12.2026):** In der Besprechung startet der Gastgeber mit „Aufnahme“ eine Aufnahme auf dem eigenen
-Server (alle sehen den Hinweis; nur Ton, eine Datei je Person in `deploy/meet-rec`). Nach dem Ende ordnet CMX die
+Server (alle sehen den Hinweis; nur Ton, eine Datei je Person in `deploy/meet-rec`). Gäste können sie weder
+starten noch stoppen: Das erzwingt `services/meet/start.js` auf dem Server (MiroTalk selbst überlässt es dem Browser des
+Gastgebers). Nach dem Ende ordnet CMX die
 Aufnahme über den Raum dem Meeting zu, lässt jede Spur vom lokalen Whisper (`whisper`, whisper.cpp, nur CPU) abschreiben
 und hängt das Transkript mit Namen und Zeitmarken an die Notiz des Meetings an. Ist die lokale KI (Ollama) eingerichtet,
 steht oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach löscht CMX den Ton. Aufnahmen aus Räumen, die nicht
