@@ -370,6 +370,8 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   schreibt Zustand und Ausgabe nach `deploy/hostsec/runs/`. Das Ergebnis legt CMX als Notiz am Server ab. Alle 15 Minuten
   hält `cmx-hostsec-status.timer` den Stand des CMX-Caddy (Container) fest. Der Dienst richtet sich bei `up` und nach
   jedem `update` selbst ein (Release-Betrieb, Linux mit systemd); von Hand: `sudo bash host-security/cmx-hostsec.sh install-service`.
+- **Neustart eines Hosting-Servers** (22.12.2026): läuft nicht über den Reparatur-Dienst, sondern über den CMX-Zugang
+  (Termix-Plugin ab 3.4.0, Aktion `reboot`). Während apt/dpkg läuft, lehnt der Server ab.
 - **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
   Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.

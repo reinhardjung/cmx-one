@@ -359,7 +359,7 @@ export interface CmxApi {
     savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
     previewPolicy(instanceId: Id): Promise<HostIntent>;
     applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
-    /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026) */
+    /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026); Hosting-Server: Neustart (22.12.2026) */
     actions(serverId: Id): Promise<HostActions>;
     runAction(serverId: Id, action: HostActionKind): Promise<HostActionRun>;
   };

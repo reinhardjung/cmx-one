@@ -47,7 +47,7 @@ export async function currentHost(db: Db, instanceId: string, domain: string): P
 /** Client beim Reparatur-Dienst anfordern und auf das Ergebnis warten */
 async function requestClient(db: Db, config: Pick<ServerConfig, 'hostsecDir'>, domain: string): Promise<void> {
   const dir = config.hostsecDir!;
-  const open = (await db.query("SELECT 1 FROM host_action WHERE state IN ('queued','running')")).rowCount;
+  const open = (await db.query("SELECT 1 FROM host_action WHERE state IN ('queued','running') AND job_id IS NULL")).rowCount;
   if (open) throw new ApiError('conflict', 'Der Reparatur-Dienst des Servers ist gerade beschäftigt. Bitte in einer Minute erneut versuchen.');
   const id = randomUUID();
   const tmp = join(dir, 'inbox', `.request-${id}`);

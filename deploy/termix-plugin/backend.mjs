@@ -322,11 +322,11 @@ export function createHostAccess(ctx, binding, router) {
         if (p.window_end && Date.now() / 1000 > p.window_end) throw failure(409, 'window_expired');
         const host = await ownHost(p.host_id, config);
         const key = 'host:' + p.host_id;
-        const changing = p.action === 'container_start' || p.action === 'waf_apply';
+        const changing = ['container_start', 'waf_apply', 'reboot'].includes(p.action);
         if (changing && busy.has(key)) throw failure(409, 'host_busy');
         if (changing) busy.add(key);
         try {
-          const { out } = await run(host, hostScript(p), p.fingerprint, p.action === 'security_status' ? 90_000 : 180_000);
+          const { out } = await run(host, hostScript(p), p.fingerprint, p.action === 'reboot_check' ? 20_000 : p.action === 'security_status' ? 90_000 : 180_000);
           await ctx.audit.record({ action: 'cmx_host_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code, domain: p.domain ?? null, container: p.container_id ?? null }), success: out.code === 0 });
           return { exit_code: out.code, timed_out: !!out.timedOut, stdout: String(out.stdout), stderr: String(out.stderr).slice(-16384) };
         } finally {
@@ -342,7 +342,7 @@ export function createHostAccess(ctx, binding, router) {
 // Layout auf dem Zielserver: /etc/caddy/cmx/<domain>.caddy (von CMX erzeugt, in der Site per „import“ eingebunden),
 // GeoIP-Datenbank /etc/caddy/cmx/geoip/country.mmdb, Coraza-Protokoll /var/log/caddy/cmx-coraza-<domain>.log.
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const HOST_ACTIONS = ['security_status', 'containers', 'container_start', 'waf_apply', 'app_version'];
+const HOST_ACTIONS = ['security_status', 'containers', 'container_start', 'waf_apply', 'app_version', 'reboot', 'reboot_check'];
 /** Installationspfad einer Instanz (nur lesen): absolut, ohne „..“ und Sonderzeichen */
 const INSTALL_PATH = /^\/(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\/-]{1,255}$/;
 
@@ -454,6 +454,19 @@ export function hostScript(p) {
         sec('end'),
       ].join('\n');
     }
+    // Hosting-Server neu starten (Reiny 22.12.2026): in einer Minute, wie am CMX-Server. Nicht während apt/dpkg läuft
+    // (z. B. PatchMon spielt gerade Updates ein). Die Boot-Kennung belegt danach den Neustart (reboot_check).
+    case 'reboot':
+      return [
+        'set -u',
+        'sudo -n true 2>/dev/null || { echo "Neustart braucht sudo ohne Rückfrage" >&2; exit 149; }',
+        'for l in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; do i=$(stat -c %i "$l" 2>/dev/null) || continue; grep -q ":$i " /proc/locks && { echo "Auf dem Server werden gerade Updates installiert" >&2; exit 148; }; done',
+        'b=$(cat /proc/sys/kernel/random/boot_id) || exit 150',
+        'sudo -n shutdown -r +1 "CMX One: Neustart, ausgelöst in CMX One" 2>&1 || exit 150',
+        "printf 'CMX_REBOOT:%s\\n' \"$b\"",
+      ].join('\n');
+    case 'reboot_check':
+      return "printf 'CMX_BOOT:%s\\n' \"$(cat /proc/sys/kernel/random/boot_id)\"";
     case 'containers':
       return [
         'set -u',
