@@ -180,7 +180,14 @@ async function whisperRequest(url: string, audio: Buffer, name: string): Promise
     return { start, end: Number(s.end) || start, text: str(s.text), words: words.every((w) => Number.isFinite(w.start) && w.start >= 0) ? words : [] };
   });
   if (!segs.some((s) => cleanText(s.text)) && cleanText(str(j.text))) return [{ start: 0, end: 0, text: str(j.text) }];
-  return segs;
+  // Whisper trennt lange Sätze auch mitten im Wort („gest|ern“): Ohne Leerzeichen am Anfang gehört es zum vorherigen
+  const out: typeof segs = [];
+  for (const s of segs) {
+    const last = out.at(-1);
+    if (last && /^\S/.test(s.text)) out[out.length - 1] = { start: last.start, end: s.end, text: last.text + s.text, words: last.words.length && s.words.length ? [...last.words, ...s.words] : [] };
+    else out.push(s);
+  }
+  return out;
 }
 
 const stamp = (sec: number) => {
