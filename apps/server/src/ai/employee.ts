@@ -372,7 +372,7 @@ async function runStep(db: Db, cfg: AiServerConfig, prepId: string, signal: Abor
       return false;
     }
     try {
-      const text = parseReply(await ollamaForm(cfg, replyMessages(facts, know), REPLY_SCHEMA, deadline, signal), facts, know, await greetingName(db, t.contactId));
+      const text = parseReply(await ollamaForm(cfg, replyMessages(facts, know), REPLY_SCHEMA, deadline, signal), facts, know, may(actor!, 'contacts.read') ? await greetingName(db, t.contactId) : '');
       await update(`${finish}, reply = $4`, [text]);
     } catch (e) {
       if (!(e instanceof EmployeeTextError)) throw e;

@@ -1,67 +1,82 @@
 /**
- * Digitale Visitenkarte (22.12.2026, Reiny, Regel 116).
- * - /api/v1/business-card: eigene Karte lesen und speichern (jede angemeldete Person, nur die eigene)
- * - /api/v1/business-cards: öffentliche Karten der anderen, abschalten (nur Administration)
+ * Digitale Visitenkarte (22.12.2026, Reiny, Regel 116), Kachel am eigenen Kontakt („Das bin ich“).
+ * - /api/v1/contacts/<ID>/business-card: lesen und speichern, nur die Person selbst und die Administration
  * - /api/v1/card/<Adresse>[/foto|/logo|/kontakt.vcf]: öffentlich ohne Anmeldung, nur lesend. karte.<Domain> gibt genau
- *   diese vier Wege weiter (deploy/services/karte). Nur eingeschaltete Karten aktiver Benutzer, sonst 404.
+ *   diese vier Wege weiter (deploy/services/karte). Nur eingeschaltete Karten aktiver Benutzer, solange ihr eigener
+ *   Kontakt besteht, sonst 404. Name, Nummern usw. kommen immer frisch aus dem Kontakt; öffentlich ist nur, was in
+ *   shown steht.
  */
 import {
-  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, CARD_TEXT_FIELDS, cardDefaults, cardGoneHtml, cardName, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard, storedCardValue,
-  type BusinessCard, type BusinessCardInput, type CardCenter, type CardCompanySource, type CardLink, type CardPart, type CardSource, type CardTextField, type CardValues, type TeamCard,
+  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, cardData, cardGoneHtml, cardName, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard,
+  type BusinessCard, type BusinessCardInput, type CardCenter, type CardData, type CardSource,
 } from '@cmx/contracts';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
+import { requirePerm } from '../engine/repo';
+import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, type Req, type Router } from '../http/http';
 import { objectPath } from './files';
 
-const COLUMN: Record<CardTextField, string> = { firstName: 'first_name', lastName: 'last_name', jobTitle: 'job_title', company: 'company', phone: 'phone', mobile: 'mobile', email: 'email', website: 'website', street: 'street', postalCode: 'postal_code', city: 'city', countryCode: 'country_code' };
-type Row = Record<string, unknown> & { user_id: string; slug: string; enabled: boolean; hidden: CardPart[]; color: string; center: CardCenter; photo: Buffer | null; version: number; updated_at: Date };
+type Row = { user_id: string; contact_id: string; slug: string; enabled: boolean; shown: string[]; color: string; center: CardCenter; photo: Buffer | null; photo_file_id: string | null; version: number; updated_at: Date };
+type Logo = { storage_key: string; mime_type: string };
 
 export const cardBaseUrl = (config: AppDeps['config']) => (config.cardOrigin ? `${config.cardOrigin}/` : `${config.publicOrigin}/api/v1/card/`);
 
-/** Vorgaben und Bilder aus „Das bin ich“, Benutzerkonto und eigener Firma */
-async function sources(q: Queryable, userId: string) {
-  const u = (await q.query('SELECT display_name, coalesce(mail_address, email::text) AS email FROM app_user WHERE id = $1', [userId])).rows[0];
-  if (!u) throw new ApiError('not_found', 'Benutzer nicht gefunden.');
-  const channels = async (table: string, fk: string, id: string) => (await q.query(`SELECT type, value, is_default AS "isDefault", label FROM ${table} WHERE ${fk} = $1 ORDER BY position`, [id])).rows;
-  const c = (await q.query('SELECT c.id, c.first_name, c.last_name, c.photo_file_id FROM user_self_contact s JOIN contact c ON c.id = s.contact_id AND c.deleted_at IS NULL WHERE s.user_id = $1', [userId])).rows[0];
-  let self: CardSource | null = null;
-  if (c) {
-    const p = (await q.query('SELECT id, first_name, last_name, job_title FROM contact_person WHERE contact_id = $1 ORDER BY is_default DESC, position LIMIT 1', [c.id])).rows[0];
-    self = {
-      firstName: c.first_name,
-      lastName: c.last_name,
-      channels: await channels('contact_channel', 'contact_id', c.id),
-      persons: p ? [{ isDefault: true, firstName: p.first_name, lastName: p.last_name, jobTitle: p.job_title, channels: await channels('communication_channel', 'contact_person_id', p.id) }] : [],
-    };
-  }
-  const o = (await q.query(`SELECT id, company_name, display_name, website, coalesce(logo_file_id, photo_file_id) AS logo FROM contact WHERE is_own_company AND kind = 'organization' AND deleted_at IS NULL LIMIT 1`)).rows[0];
-  const own: CardCompanySource | null = o
-    ? {
-        companyName: o.company_name,
-        displayName: o.display_name,
-        website: o.website,
-        channels: await channels('contact_channel', 'contact_id', o.id),
-        addresses: (await q.query('SELECT kind, is_default AS "isDefault", street, house_number AS "houseNumber", po_box AS "poBox", postal_code AS "postalCode", city, country_code AS "countryCode" FROM address WHERE contact_id = $1 ORDER BY position', [o.id])).rows,
-      }
-    : null;
-  return { defaults: cardDefaults({ displayName: u.display_name, email: u.email }, self, own), contactPhotoFileId: (c?.photo_file_id as string | null) ?? null, logoFileId: (o?.logo as string | null) ?? null };
+async function source(q: Queryable, id: string): Promise<CardSource & { photo: string | null; logo: string | null; organizationId: string | null }> {
+  const channels = async (table: string, fk: string, key: string) => (await q.query(`SELECT id::text, type, value, label FROM ${table} WHERE ${fk} = $1 ORDER BY position`, [key])).rows;
+  const c = (await q.query('SELECT display_name, first_name, last_name, company_name, website, organization_id, photo_file_id, logo_file_id FROM contact WHERE id = $1', [id])).rows[0];
+  const persons = (await q.query('SELECT id, is_default, first_name, last_name, job_title, role FROM contact_person WHERE contact_id = $1 ORDER BY is_default DESC, position LIMIT 1', [id])).rows;
+  return {
+    displayName: c.display_name,
+    firstName: c.first_name,
+    lastName: c.last_name,
+    companyName: c.company_name,
+    website: c.website,
+    organizationId: c.organization_id,
+    photo: c.photo_file_id,
+    logo: c.logo_file_id ?? c.photo_file_id,
+    channels: await channels('contact_channel', 'contact_id', id),
+    persons: await Promise.all(persons.map(async (p) => ({ isDefault: p.is_default, firstName: p.first_name, lastName: p.last_name, jobTitle: p.job_title, role: p.role, channels: await channels('communication_channel', 'contact_person_id', p.id) }))),
+    addresses: (await q.query('SELECT kind, label, is_default AS "isDefault", street, house_number AS "houseNumber", po_box AS "poBox", postal_code AS "postalCode", city, country_code AS "countryCode" FROM address WHERE contact_id = $1 ORDER BY position', [id])).rows,
+  };
 }
 
-const linksOf = async (q: Queryable, userId: string) => (await q.query('SELECT kind, url FROM business_card_link WHERE user_id = $1 ORDER BY position', [userId])).rows as CardLink[];
-const valuesOf = (r: Row, defaults: CardValues) => Object.fromEntries(CARD_TEXT_FIELDS.map((f) => [f, (r[COLUMN[f]] as string | null) ?? defaults[f]])) as CardValues;
+/** Angaben aus dem eigenen Kontakt und der Firma: Organisation des Kontakts, sonst die eigene Firma */
+async function dataOf(q: Queryable, userId: string, contactId: string): Promise<{ data: CardData; photoFileId: string | null; logoFileId: string | null; logo: Logo | null }> {
+  const u = (await q.query('SELECT coalesce(mail_address, email::text) AS email FROM app_user WHERE id = $1', [userId])).rows[0];
+  const self = await source(q, contactId);
+  const f = (
+    await q.query(
+      `SELECT id FROM contact WHERE deleted_at IS NULL AND (id = $1 OR (is_own_company AND kind = 'organization')) ORDER BY (id = $1) DESC NULLS LAST LIMIT 1`,
+      [self.organizationId],
+    )
+  ).rows[0];
+  const firm = f ? await source(q, f.id) : null;
+  const logo = firm?.logo ? (((await q.query("SELECT storage_key, mime_type FROM file WHERE id = $1 AND deleted_at IS NULL AND mime_type IN ('image/png','image/jpeg','image/webp','image/gif','image/avif')", [firm.logo])).rows[0] as Logo | undefined) ?? null) : null;
+  return { data: cardData({ email: u?.email ?? '' }, self, firm, { photo: !!self.photo, logo: !!logo }), photoFileId: self.photo, logoFileId: logo ? firm!.logo : null, logo };
+}
 
-async function ownCard(q: Queryable, config: AppDeps['config'], userId: string): Promise<BusinessCard> {
-  const s = await sources(q, userId);
+/** Benutzer, dem der Kontakt gehört, wenn die Person ihn sehen und seine Karte bedienen darf */
+async function ownerOf(q: Queryable, actor: Actor, contactId: string): Promise<string | null> {
+  requirePerm(actor, 'contacts.read');
+  if (!UUID_RE.test(contactId)) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+  const admin = actor.user.role === 'admin';
+  const c = (await q.query('SELECT s.user_id FROM contact c LEFT JOIN user_self_contact s ON s.contact_id = c.id WHERE c.id = $1 AND c.deleted_at IS NULL AND book_visible(c.address_book_id, $2::uuid, $3)', [contactId, actor.user.id, admin])).rows[0];
+  if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+  return c.user_id && (admin || c.user_id === actor.user.id) ? c.user_id : null;
+}
+
+async function cardOf(q: Queryable, config: AppDeps['config'], userId: string, contactId: string): Promise<BusinessCard> {
+  const { data, photoFileId, logoFileId } = await dataOf(q, userId, contactId);
   const r = (await q.query('SELECT * FROM business_card WHERE user_id = $1', [userId])).rows[0] as Row | undefined;
-  const input: BusinessCardInput = r
-    ? { enabled: r.enabled, slug: r.slug, values: valuesOf(r, s.defaults), hidden: r.hidden, links: await linksOf(q, userId), color: r.color, center: r.center, photo: r.photo?.toString('base64') ?? null }
-    : newBusinessCard(s.defaults);
-  return { ...input, ...s, saved: !!r, baseUrl: cardBaseUrl(config), version: r?.version ?? 0 };
+  // anderer Kontakt als beim letzten Speichern: neuer Vorschlag, ausgeschaltet, unter derselben Adresse
+  const saved = r?.contact_id === contactId;
+  const { enabled, slug, shown, color, center } = r && saved ? r : newBusinessCard(data, r?.slug);
+  return { enabled, slug, shown, color, center, saved, data, baseUrl: cardBaseUrl(config), photoFileId, logoFileId, photoCurrent: !saved || r!.photo_file_id === photoFileId, version: r?.version ?? 0 };
 }
 
 /* ------------------------------------------------------------------------------- Bremse gegen Erraten */
@@ -71,54 +86,37 @@ const recent = (ip: string) => (misses.get(ip) ?? []).filter((t) => Date.now() -
 export const resetCardThrottle = () => misses.clear();
 
 export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): void {
-  r.get('/api/v1/business-card', async (req) => ownCard(db, config, actorOf(req).user.id));
+  r.get('/api/v1/contacts/:id/business-card', async (req) => {
+    const id = req.params.id!;
+    const owner = await ownerOf(db, actorOf(req), id);
+    return { card: owner ? await cardOf(db, config, owner, id) : null };
+  });
 
-  r.put('/api/v1/business-card', async (req) => {
+  r.put('/api/v1/contacts/:id/business-card', async (req) => {
     const actor = actorOf(req);
+    const id = req.params.id!;
     const b = (await req.body()) as BusinessCardInput & { version?: number };
     const issues = businessCardIssues(b);
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
     const photo = b.photo ? Buffer.from(b.photo, 'base64') : null;
     if (photo && (photo.length > CARD_PHOTO_MAX_BYTES || photo[0] !== 0xff || photo[1] !== 0xd8 || photo[2] !== 0xff)) throw new ApiError('validation', 'Das Bild ist ungültig oder zu gross.', [{ field: 'photo', message: 'Das Bild ist ungültig oder zu gross.' }]);
-    const me = actor.user.id;
     return withTx(db, async (tx) => {
-      const { defaults } = await sources(tx, me);
-      const old = (await tx.query('SELECT enabled, slug, version FROM business_card WHERE user_id = $1 FOR UPDATE', [me])).rows[0] as Pick<Row, 'enabled' | 'slug' | 'version'> | undefined;
+      const owner = await ownerOf(tx, actor, id);
+      if (!owner) throw new ApiError('forbidden', 'Die Visitenkarte gehört einer anderen Person.');
+      const old = (await tx.query('SELECT enabled, slug, version, contact_id FROM business_card WHERE user_id = $1 FOR UPDATE', [owner])).rows[0] as Pick<Row, 'enabled' | 'slug' | 'version' | 'contact_id'> | undefined;
       if ((old?.version ?? 0) !== b.version) throw new ApiError('conflict', 'Die Visitenkarte wurde inzwischen geändert. Bitte neu laden.');
-      if ((await tx.query('SELECT 1 FROM business_card WHERE slug = $1 AND user_id <> $2', [b.slug, me])).rowCount) throw new ApiError('validation', 'Diese Adresse ist schon vergeben.', [{ field: 'slug', message: 'Diese Adresse ist schon vergeben.' }]);
-      const cols = ['enabled', 'slug', 'hidden', 'color', 'center', 'photo', ...CARD_TEXT_FIELDS.map((f) => COLUMN[f])];
-      const vals = [b.enabled, b.slug, [...new Set(b.hidden)], b.color.toLowerCase(), b.center, photo, ...CARD_TEXT_FIELDS.map((f) => storedCardValue(b.values[f], defaults[f]))];
+      if ((await tx.query('SELECT 1 FROM business_card WHERE slug = $1 AND user_id <> $2', [b.slug, owner])).rowCount) throw new ApiError('validation', 'Diese Adresse ist schon vergeben.', [{ field: 'slug', message: 'Diese Adresse ist schon vergeben.' }]);
+      const { photoFileId } = await dataOf(tx, owner, id);
+      const cols = ['contact_id', 'enabled', 'slug', 'shown', 'color', 'center', 'photo', 'photo_file_id'];
       await tx.query(
         `INSERT INTO business_card (user_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')})
          ON CONFLICT (user_id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, version = business_card.version + 1, updated_at = now()`,
-        [me, ...vals],
+        [owner, id, b.enabled, b.slug, [...new Set(b.shown)], b.color.toLowerCase(), b.center, photo, photo ? photoFileId : null],
       );
-      await tx.query('DELETE FROM business_card_link WHERE user_id = $1', [me]);
-      for (const [i, l] of b.links.entries()) await tx.query('INSERT INTO business_card_link (user_id, position, kind, url) VALUES ($1, $2, $3, $4)', [me, i, l.kind, l.url.trim()]);
-      const what = [(old?.enabled ?? false) !== b.enabled ? (b.enabled ? 'öffentlich eingeschaltet' : 'ausgeschaltet') : '', old && old.slug !== b.slug ? 'neuer Link, der bisherige gilt nicht mehr' : ''].filter(Boolean);
-      await audit(tx, actor, 'business_card', me, old ? 'update' : 'create', `Visitenkarte ${what.join(', ') || (old ? 'geändert' : 'angelegt')}`);
-      return ownCard(tx, config, me);
-    });
-  });
-
-  const admin = (req: Req) => {
-    const a = actorOf(req);
-    if (a.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
-    return a;
-  };
-  r.get('/api/v1/business-cards', async (req): Promise<TeamCard[]> => {
-    const a = admin(req);
-    const rows = (await db.query('SELECT b.user_id, u.display_name, b.slug FROM business_card b JOIN app_user u ON u.id = b.user_id AND u.active WHERE b.enabled AND b.user_id <> $1 ORDER BY u.display_name', [a.user.id])).rows;
-    return rows.map((x) => ({ userId: x.user_id, name: x.display_name, url: cardBaseUrl(config) + x.slug }));
-  });
-  r.post('/api/v1/business-cards/:id/disable', async (req) => {
-    const a = admin(req);
-    const id = req.params.id!;
-    if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Visitenkarte nicht gefunden.');
-    await withTx(db, async (tx) => {
-      const u = (await tx.query('UPDATE business_card b SET enabled = false, version = version + 1, updated_at = now() FROM app_user u WHERE u.id = b.user_id AND b.user_id = $1 RETURNING u.display_name', [id])).rows[0];
-      if (!u) throw new ApiError('not_found', 'Visitenkarte nicht gefunden.');
-      await audit(tx, a, 'business_card', id, 'update', `Visitenkarte von ${u.display_name} durch die Administration ausgeschaltet`);
+      const was = !!old?.enabled && old.contact_id === id;
+      const what = [was !== b.enabled ? (b.enabled ? 'öffentlich eingeschaltet' : 'ausgeschaltet') : '', old && old.slug !== b.slug ? 'neuer Link, der bisherige gilt nicht mehr' : ''].filter(Boolean);
+      await audit(tx, actor, 'contact', id, 'update', `Visitenkarte ${what.join(', ') || 'geändert'}`);
+      return cardOf(tx, config, owner, id);
     });
   });
 
@@ -131,15 +129,26 @@ export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): 
     const list = recent(ip);
     if (list.length >= 60) return null;
     const slug = (req.params.slug ?? '').toLowerCase();
-    const row = CARD_SLUG_RE.test(slug) ? ((await db.query('SELECT b.* FROM business_card b JOIN app_user u ON u.id = b.user_id AND u.active WHERE b.slug = $1 AND b.enabled', [slug])).rows[0] as Row | undefined) : undefined;
+    const row = CARD_SLUG_RE.test(slug)
+      ? ((
+          await db.query(
+            `SELECT b.* FROM business_card b
+               JOIN app_user u ON u.id = b.user_id AND u.active
+               JOIN user_self_contact s ON s.user_id = b.user_id AND s.contact_id = b.contact_id
+               JOIN contact c ON c.id = b.contact_id AND c.deleted_at IS NULL
+              WHERE b.slug = $1 AND b.enabled`,
+            [slug],
+          )
+        ).rows[0] as Row | undefined)
+      : undefined;
     if (!row) {
       if (misses.size > 5000) misses.clear();
       misses.set(ip, [...list, Date.now()]);
       return null;
     }
-    const s = await sources(db, row.user_id);
-    const logo = s.logoFileId ? ((await db.query("SELECT storage_key, mime_type, size_bytes FROM file WHERE id = $1 AND deleted_at IS NULL AND mime_type IN ('image/png','image/jpeg','image/webp','image/gif','image/avif')", [s.logoFileId])).rows[0] ?? null) : null;
-    const view = cardView({ values: valuesOf(row, s.defaults), hidden: row.hidden, links: await linksOf(db, row.user_id), color: row.color }, { photo: !!row.photo, logo: !!logo });
+    const { data, logo } = await dataOf(db, row.user_id, row.contact_id);
+    const v = cardView(data, row);
+    const view = { ...v, photo: v.photo && !!row.photo };
     return { slug, row, view, logo };
   };
   const gone = () => new RawResponse(404, PAGE, cardGoneHtml());
@@ -155,16 +164,16 @@ export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): 
   }, { public: true });
   r.get('/api/v1/card/:slug/logo', async (req) => {
     const c = await find(req);
-    if (!c?.view.logo) return gone();
-    const path = objectPath(config.storageDir, c.logo.storage_key as string);
+    if (!c?.view.logo || !c.logo) return gone();
+    const path = objectPath(config.storageDir, c.logo.storage_key);
     const st = await stat(path).catch(() => null);
-    return st ? new RawResponse(200, { ...ROBOTS, 'Content-Type': c.logo.mime_type as string, 'Content-Length': String(st.size) }, createReadStream(path)) : gone();
+    return st ? new RawResponse(200, { ...ROBOTS, 'Content-Type': c.logo.mime_type, 'Content-Length': String(st.size) }, createReadStream(path)) : gone();
   }, { public: true });
   r.get('/api/v1/card/:slug/kontakt.vcf', async (req) => {
     const c = await find(req);
     if (!c) return gone();
     const body = Buffer.from(cardVCard(c.view, { uid: `cmx-${c.row.user_id}`, photo: c.row.photo?.toString('base64'), rev: new Date(c.row.updated_at).toISOString().replace(/\.\d{3}/, '') }), 'utf8');
     // inline: das iPhone zeigt den Kontakt sofort zum Sichern an, Android lädt ihn und öffnet die Kontakte-App
-    return new RawResponse(200, { ...ROBOTS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Length': String(body.length), 'Content-Disposition': `inline; filename="kontakt.vcf"; filename*=UTF-8''${encodeURIComponent(cardName(c.view.values))}.vcf` }, body);
+    return new RawResponse(200, { ...ROBOTS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Length': String(body.length), 'Content-Disposition': `inline; filename="kontakt.vcf"; filename*=UTF-8''${encodeURIComponent(cardName(c.view))}.vcf` }, body);
   }, { public: true });
 }

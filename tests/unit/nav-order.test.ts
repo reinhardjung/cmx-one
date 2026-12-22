@@ -12,6 +12,12 @@ describe('Menü-Reihenfolge', () => {
     }
   });
 
+  it('KI: Dashboard und Assistent (Regel 117)', () => {
+    expect(labels('assistant')).toEqual(['Dashboard', 'Assistent']);
+    expect(moduleOfRoute('ki', null).key).toBe('assistant');
+    expect(moduleOfRoute('assistant', null).key).toBe('assistant');
+  });
+
   it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme)', () => {
     for (const m of MODULES) {
       const items = m.items.filter((i) => i.key !== 'mon-alarms');
@@ -39,7 +45,7 @@ describe('Menü-Reihenfolge', () => {
 
   it('Business ohne Tresor, Zugangsdaten und Newsletter; alte Links öffnen Office, Server behält Zugangsdaten', () => {
     expect(labels('business')).toEqual(['Dashboard', 'Kontakte', 'Artikel', 'Belege', 'Verträge', 'Zahlungen', 'Budget', 'Projekte', 'Server', 'Instanzen', 'Dateien']);
-    for (const p of ['vault', 'credentials', 'newsletter', 'business-card']) expect(moduleOfRoute(p, 'business').key, p).toBe('meeting');
+    for (const p of ['vault', 'credentials', 'newsletter']) expect(moduleOfRoute(p, 'business').key, p).toBe('meeting');
     expect(moduleOfRoute('vault', 'files').key).toBe('meeting');
     expect(moduleOfRoute('credentials', 'server').key).toBe('server');
     expect(moduleOfRoute('files', 'business').key).toBe('business');
@@ -48,7 +54,7 @@ describe('Menü-Reihenfolge', () => {
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte']);
-    expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Visitenkarte', 'Kontakte']);
+    expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Kontakte']);
     expect(labels('shop')).toEqual(['Dashboard', 'Artikel', 'Server', 'Instanzen', 'Meetings', 'Kontakte']);
   });
 });

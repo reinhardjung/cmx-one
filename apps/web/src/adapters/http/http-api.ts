@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type AiAnalysis, type ApiErrorCode, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
+import { ApiError, type AiAnalysis, type ApiErrorCode, type BusinessCard, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -619,10 +619,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
     },
     businessCard: {
-      get: () => call('GET', '/business-card'),
-      save: (input, version) => call('PUT', '/business-card', { ...input, version }),
-      team: () => call('GET', '/business-cards'),
-      disable: async (userId) => void (await call('POST', `/business-cards/${encodeURIComponent(userId)}/disable`)),
+      get: async (contactId) => (await call<{ card: BusinessCard | null }>('GET', `/contacts/${encodeURIComponent(contactId)}/business-card`)).card,
+      save: (contactId, input, version) => call('PUT', `/contacts/${encodeURIComponent(contactId)}/business-card`, { ...input, version }),
     },
     displayTiles: {
       sources: () => call('GET', '/display-tiles/sources'),

@@ -145,7 +145,7 @@ has git && set_env CMX_GIT_HOST "git.$BASE"
 has shop && set_env CMX_SHOP_HOST "shop.$BASE"
 # Hilfeseite: help.<Domain> zeigt die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“)
 has help && set_env CMX_HELP_HOST "help.$BASE"
-# Visitenkarten: karte.<Domain>/<Adresse> zeigt die eingeschalteten Karten der Benutzer (Office → Visitenkarte)
+# Visitenkarten: karte.<Domain>/<Adresse> zeigt die eingeschalteten Karten der Benutzer (Kachel am eigenen Kontakt)
 has karte && set_env CMX_KARTE_HOST "karte.$BASE"
 # Formulare: forms.<Domain> nimmt die Einsendungen der Website-Formulare an (Instanz-Editor → Formulare)
 has forms && set_env CMX_FORMS_HOST "forms.$BASE"
