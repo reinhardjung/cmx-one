@@ -9,6 +9,7 @@
 #   run               (root, cmx-hostsec.service) Auftrag aus inbox/request ausführen
 #   status            (root, Timer alle 15 Minuten) Stand des CMX-Caddy (Container) nach hostsec/status schreiben
 #   install-security  (root, install.sh) CrowdSec mit Firewall-Sperre und Leserechte einrichten
+#   ensure-crowdsec   (root, cmx.sh up/update) CrowdSec nachinstallieren, wenn es auf diesem Server noch nie da war
 set -uo pipefail
 DEPLOY="$(cd "$(dirname "$0")/.." && pwd)"
 HS="$DEPLOY/hostsec"
@@ -58,6 +59,7 @@ crowdsec_bouncer_docker() {
 
 a_crowdsec_install() {
   export DEBIAN_FRONTEND=noninteractive
+  dirs; echo angefangen | put "$CS_STATE"
   if ! dpkg -s crowdsec >/dev/null 2>&1; then
     echo "Paketquelle von CrowdSec einrichten"
     curl -fsSL https://install.crowdsec.net | sh || return 1
@@ -71,7 +73,28 @@ a_crowdsec_install() {
   mkdir -p /etc/crowdsec/acquis.d /var/log/cmx-caddy
   printf 'filenames:\n  - /var/log/cmx-caddy/access.log\nlabels:\n  type: caddy\n' > /etc/crowdsec/acquis.d/cmx-caddy.yaml
   crowdsec_bouncer_docker
-  a_crowdsec_start
+  a_crowdsec_start || return 1
+  echo eingerichtet | put "$CS_STATE"
+}
+
+# Installationen von vor dem 17.12.2026 haben CrowdSec nie bekommen (blumio, 22.12.2026): up/Update holt es nach.
+# Nie gegen eine Entscheidung der Administration: CMX_NO_CROWDSEC=1, ein entferntes, ein angehaltenes und ein selbst
+# eingerichtetes CrowdSec bleiben, wie sie sind. CS_STATE hält fest, dass CMX es schon einmal eingerichtet hat.
+CS_STATE="$HS/crowdsec"
+pkg_state() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true; }
+ensure_crowdsec() {
+  [[ "${CMX_NO_CROWDSEC:-0}" != "1" ]] || return 0
+  command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 || return 0
+  local state cs; state="$(cat "$CS_STATE" 2>/dev/null || true)"; cs="$(pkg_state crowdsec)"
+  [[ "$state" != eingerichtet ]] || return 0
+  if [[ "$state" != angefangen ]]; then
+    # vorhanden (Installer oder von Hand): nur merken, damit ein späteres Entfernen gilt
+    if [[ "$cs" == *" installed" ]]; then dirs; echo eingerichtet | put "$CS_STATE"; return 0; fi
+    # entfernt, Konfiguration noch da: bewusst abgewählt
+    [[ -z "$cs" || "$cs" == *" not-installed" ]] || return 0
+  fi
+  echo "CrowdSec (Sperre für Angreifer, SSH und Web) fehlt und wird eingerichtet …"
+  a_crowdsec_install
 }
 
 a_crowdsec_start() {
@@ -224,8 +247,12 @@ UNIT
     a_crowdsec_install || echo "WARNUNG: CrowdSec konnte nicht eingerichtet werden – später in CMX One unter Server → Sicherheit „CrowdSec installieren“." >&2
     a_prepare || echo "WARNUNG: Leserechte für den Sicherheitsstatus nicht eingerichtet – später in CMX One „Fehlendes einrichten“." >&2
     ;;
+  ensure-crowdsec)
+    need_root
+    ensure_crowdsec || { echo "WARNUNG: CrowdSec konnte nicht eingerichtet werden – neuer Versuch beim nächsten Update oder in CMX One unter Server → Sicherheit „CrowdSec installieren“." >&2; exit 1; }
+    ;;
   *)
-    echo "Verwendung: $0 install-service | run | status | install-security" >&2
+    echo "Verwendung: $0 install-service | run | status | install-security | ensure-crowdsec" >&2
     exit 2
     ;;
 esac

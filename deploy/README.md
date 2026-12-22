@@ -364,6 +364,10 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   Der CMX-Caddy (Abbild `web`) enthält Coraza mit OWASP CRS (vorerst nur erkennen, nichts sperren; Anfrage-Inhalte werden
   nicht gelesen) und MaxMind-Geolocation; im TLS-Betrieb schreibt er sein Zugriffsprotokoll nach `/var/log/cmx-caddy`
   (für CrowdSec).
+- **Nachholen bei `up` und Update** (22.12.2026): Fehlt CrowdSec, weil der Server vor dem 17.12.2026 eingerichtet
+  wurde, installiert `cmx.sh` es genau so nach. Nicht angetastet werden ein angehaltenes, ein selbst eingerichtetes und ein
+  bewusst entferntes CrowdSec (`deploy/hostsec/crowdsec` merkt sich die Einrichtung). Ganz abschalten: `CMX_NO_CROWDSEC=1`
+  in `deploy/.env`. Ein Fehler hält das Update nicht auf; der nächste Lauf versucht es erneut.
 - **Reparatur-Dienst** (`host-security/cmx-hostsec.sh`, wie der Update-Dienst): CMX One legt nur einen Auftrag in
   `deploy/hostsec/inbox/request` ab; `cmx-hostsec.path` startet das Skript als root, es kennt nur feste Aktionen
   (CrowdSec installieren/starten, Firewall einschalten, Wazuh-Agent starten, Fehlendes einrichten, Neustart, Doctor) und
