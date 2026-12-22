@@ -85,7 +85,7 @@ export function calDavClient(keys: KeyRing, s: Pick<SyncRow, 'user_id' | 'url' |
 }
 
 /** Änderungen des Abgleichs laufen im Namen des Benutzers selbst (mit seinen Rechten); inaktive Benutzer: kein Abgleich. */
-async function userActor(q: Queryable, userId: string): Promise<Actor | null> {
+export async function userActor(q: Queryable, userId: string): Promise<Actor | null> {
   const u = (await q.query('SELECT id::text, display_name, email, role, active FROM app_user WHERE id = $1', [userId])).rows[0];
   if (!u?.active) return null;
   return { user: { id: u.id, displayName: u.display_name, email: u.email, role: u.role as Role, permissions: await permissionsFor(q, u.id, u.role as Role) }, ip: null };

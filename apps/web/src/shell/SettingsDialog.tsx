@@ -1,4 +1,5 @@
 import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
+import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
@@ -31,7 +32,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'wordpress' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -47,6 +48,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   mailbox: 'Postfach',
   signals: 'Töne und Hinweise',
   ai: 'KI-Zugang',
+  employee: 'KI-Mitarbeiter',
   wordpress: 'WordPress-Vorlage',
   backup: 'Sicherung',
 };
@@ -59,6 +61,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   meeting: ['calendar', 'mailbox', 'signals'],
   tickets: ['tickets', 'signals'],
   server: ['sms', 'ai', 'wordpress'],
+  assistant: ['employee'],
   system: ['backup'],
   shop: ['articles', 'shop'],
 };
@@ -186,6 +189,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <BackupSettingsPanel />
         ) : active === 'ai' ? (
           <ApiKeysPanel />
+        ) : active === 'employee' ? (
+          manage ? <EmployeeSettingsPanel /> : <ForbiddenState what="die Einstellungen des KI-Mitarbeiters" />
         ) : active === 'wordpress' ? (
           <WpTemplatePanel manage={manage} />
         ) : active === 'mailbox' ? (

@@ -8,6 +8,7 @@ import { ArticleEditor, ArticlesList } from './modules/articles/Articles';
 import { Catalog } from './modules/catalog/Catalog';
 import { ContactEditor } from './modules/contacts/ContactEditor';
 import { ContactsList } from './modules/contacts/ContactsList';
+import { KiDashboard } from './modules/employee/KiDashboard';
 import { AssistantPage } from './modules/assistant/Assistant';
 import { Dashboard } from './modules/dashboard/Dashboard';
 import { FilesPage, VaultPage } from './modules/files/Files';
@@ -115,7 +116,8 @@ const ROUTES: Record<string, RouteDef> = {
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
-  assistant: { render: () => <AssistantPage /> },
+  ki: { render: () => <KiDashboard /> },
+  assistant: { render: (id) => <AssistantPage id={id} /> },
   trash: { render: () => <TrashPage /> },
   // Mail-Dashboard (15.12.2026): Übersicht des eigenen Postfachs, Webmail auf Knopfdruck
   mail: { render: () => <MailPage /> },

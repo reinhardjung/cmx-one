@@ -112,6 +112,7 @@ import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, Website
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
+import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
 
 /**
@@ -253,6 +254,21 @@ export interface CmxApi {
     get(id: Id): Promise<AiAnalysis>;
     /** letzte eigene Auswertung zu diesem Datensatz */
     latest(task: AiTask, targetId: Id): Promise<AiAnalysis | null>;
+  };
+  /** KI-Mitarbeiter „Cemi“ (Regel 117): bereitet vor, ein Mensch gibt frei; alles nur für die angemeldete Person */
+  employee: {
+    info(): Promise<EmployeeInfo>;
+    /** Einstellungen und Stand (nur Administration) */
+    status(): Promise<EmployeeStatus>;
+    save(input: EmployeeSettings): Promise<EmployeeStatus>;
+    day(): Promise<DayOverview>;
+    /** Vorschlag zum Ticket; null, wenn nicht zuständig oder nichts vorbereitet */
+    ticket(ticketId: Id): Promise<TicketPrep | null>;
+    /** neu auswerten; läuft im Hintergrund (state 'queued'/'running'), Ergebnis über ticket() */
+    prepare(ticketId: Id): Promise<TicketPrep>;
+    /** festhalten, dass ein Vorschlag ins Formular übernommen wurde (ändert das Ticket nicht) */
+    used(ticketId: Id, part: TicketPrepPart): Promise<TicketPrep>;
+    dashboard(): Promise<EmployeeDashboard>;
   };
   /** KI-Assistent: Gespräche mit der lokalen Qwen-KI; Änderungen nur nach Freigabe (nur eigene Gespräche) */
   assistant: {
