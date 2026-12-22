@@ -9,6 +9,8 @@ on:
   pull_request:
     paths-ignore: ['docs/**']
   workflow_call:
+  # von der wöchentlichen Prüfung auf dem Branch dienst-updates gestartet (PRs eines Workflows starten keine Tests)
+  workflow_dispatch:
 
 concurrency:
   group: tests-${{ github.ref }}

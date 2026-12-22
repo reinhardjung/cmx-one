@@ -1,6 +1,7 @@
 """
 Versionen eines Abbilds aus seiner Registry lesen (Docker Hub, GHCR, Quay, …). Genutzt von update-services.py newest
-(Neuinstallation) und scripts/check-service-versions.py (wöchentliche Prüfung). Nur Standardbibliothek.
+(Neuinstallation, nur mit CMX_NEWEST=1), scripts/check-service-versions.py und
+scripts/bump-service-versions.py (wöchentliche Prüfung). Nur Standardbibliothek.
 """
 import json
 import re
@@ -70,6 +71,38 @@ def tags(repo):
         nxt = re.search(r'<([^>]+)>;\s*rel="next"', h.get('Link') or h.get('link') or '')
         url = urllib.parse.urljoin(f'https://{host}', nxt.group(1)) if nxt else None
     return out
+
+
+MANIFEST = ', '.join(['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
+                      'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'])
+
+
+def digest(repo, tag):
+    """Digest (sha256:…) von „repo:tag“ aus der Registry (wöchentliche Prüfung: Vorgaben mit festem Digest anheben)"""
+    host, path = registry(repo)
+    if host == 'docker.io':
+        host = 'registry-1.docker.io'
+    url, auth = f'https://{host}/v2/{path}/manifests/{tag}', {'Accept': MANIFEST}
+    for _ in range(2):
+        req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'cmx-one-version-check', **auth})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                d = r.headers.get('Docker-Content-Digest')
+                if not d:
+                    raise ValueError(f'{repo}:{tag} ohne Digest')
+                return d
+        except urllib.error.HTTPError as e:
+            ch = e.headers.get('www-authenticate', '') if e.code == 401 and 'Authorization' not in auth else ''
+            realm = re.search(r'realm="([^"]+)"', ch)
+            if not realm:
+                raise
+            q = {'scope': f'repository:{path}:pull'}
+            svc = re.search(r'service="([^"]+)"', ch)
+            if svc:
+                q['service'] = svc.group(1)
+            _, _, t = get(realm.group(1) + '?' + urllib.parse.urlencode(q))
+            auth['Authorization'] = f"Bearer {t.get('token') or t.get('access_token')}"
+    raise ValueError(f'{repo}:{tag} nicht lesbar')
 
 
 def parts(tag, prefix, n):

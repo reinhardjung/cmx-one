@@ -1,7 +1,8 @@
-# Neue Versionen der Zusatzdienste (Entscheid 17.12.2026): jeden Montag prüfen und im Issue
-# „Neue Versionen der Zusatzdienste“ festhalten (anlegen bzw. aktualisieren). Es wird nichts ausgerollt –
-# kleine Updates werden im Repo angehoben, getestet, zuerst auf dem Testserver geprüft und kommen mit dem
-# nächsten CMX-Release; neue Hauptversionen werden einzeln getestet.
+# Neue Versionen der Zusatzdienste (Entscheid 17.12.2026, ausgebaut 22.12.2026): jeden Montag
+# 1. alle neuen Versionen im Issue „Neue Versionen der Zusatzdienste“ festhalten (Hauptversionen einzeln testen),
+# 2. kleine Updates als getestete Vorgabe anheben (scripts/bump-service-versions.py), Starttest
+#    (scripts/service-smoke.py) und Pull Request vom Branch dienst-updates mit allen Tests (ci.yml).
+# Es wird nichts ausgerollt: Reiny gibt den PR frei, der Tag setzt Reiny, zuerst wird blumio aktualisiert.
 name: Dienst-Versionen
 
 on:
@@ -11,7 +12,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: service-versions
@@ -19,6 +19,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check-service-versions.py --out versions.md
@@ -35,3 +37,53 @@ jobs:
           else
             gh api "repos/$REPO/issues" -f title="$title" -F body=@versions.md --jq '"Issue #\(.number) angelegt"'
           fi
+
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # Branch dienst-updates
+      pull-requests: write   # PR anlegen bzw. Beschreibung erneuern
+      actions: write         # Tests (ci.yml) auf dem Branch starten
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: dienst-updates
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/bump-service-versions.py --json changes.json --md body.md
+      - name: Änderungen?
+        id: diff
+        run: echo "n=$(python3 -c 'import json; print(len(json.load(open("changes.json"))))')" >> "$GITHUB_OUTPUT"
+      - name: Starttest
+        id: smoke
+        if: steps.diff.outputs.n != '0'
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install -q --user --break-system-packages pyyaml
+          set +e
+          python3 scripts/service-smoke.py changes.json > smoke.md
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          printf '\n' >> body.md && cat smoke.md >> body.md
+      - name: Branch und Pull Request
+        if: steps.diff.outputs.n != '0'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$BRANCH"
+          git add deploy scripts
+          git commit -q -m "Zusatzdienste: kleine Updates ($(date -u +%d.%m.%Y))" -m "Automatisch von der wöchentlichen Prüfung (service-versions.yml)."
+          git push -f origin "$BRANCH"
+          title="Zusatzdienste: kleine Updates ($(date -u +%d.%m.%Y))"
+          if [ "${{ steps.smoke.outputs.rc }}" != "0" ]; then title="$title – Starttest fehlgeschlagen"; fi
+          owner="${REPO%%/*}"
+          n=$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$n" -f title="$title" -F body=@body.md >/dev/null
+            echo "PR #$n erneuert"
+          else
+            gh api "repos/$REPO/pulls" -f title="$title" -f head="$BRANCH" -f base=main -F body=@body.md --jq '"PR #\(.number) angelegt"'
+          fi
+          # PRs aus einem Workflow starten keine Tests von selbst
+          gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref="$BRANCH"
+      - name: Starttest fehlgeschlagen
+        if: steps.smoke.outputs.rc != '' && steps.smoke.outputs.rc != '0'
+        run: exit 1
