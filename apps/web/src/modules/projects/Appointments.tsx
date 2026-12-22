@@ -17,13 +17,14 @@ import {
   todayIso,
   Users,
   Video,
-  X, FolderKanban,
+  FolderKanban,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
+import { PeoplePicker } from '../shared/PeoplePicker';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
@@ -37,29 +38,6 @@ const plusHour = (time: string) => {
   const [h, m] = time.split(':').map(Number) as [number, number];
   return `${String(Math.min(23, h + 1)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
-
-/** Mehrfachauswahl als Chips mit „hinzufügen“-Auswahl */
-function PeoplePicker({ label, values, options, onChange, disabled, testId }: { label: string; values: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void; disabled?: boolean; testId: string }) {
-  const name = (id: string) => options.find((o) => o.value === id)?.label ?? 'Nicht verfügbar';
-  return (
-    <div data-testid={testId}>
-      <p className="text-sm font-medium mb-1.5">{label}</p>
-      {values.length ? (
-        <ul className="flex flex-wrap gap-1.5 mb-2">
-          {values.map((id) => (
-            <li key={id} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-secondary)] pl-2.5 pr-1 py-0.5 text-sm" data-testid={`${testId}-chip`}>
-              {name(id)}
-              {!disabled ? <IconButton icon={X} size="sm" label={`${name(id)} entfernen`} onPress={() => onChange(values.filter((x) => x !== id))} tooltip={false} /> : null}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-[var(--muted)] mb-2">Noch niemand.</p>
-      )}
-      {!disabled ? <SelectField aria-label={`${label} hinzufügen`} placeholder="Hinzufügen …" value={null} onChange={(v) => v && onChange([...values, v])} options={options.filter((o) => !values.includes(o.value))} data-testid={`${testId}-add`} /> : null}
-    </div>
-  );
-}
 
 export function AppointmentEditor({ id }: { id: string }) {
   const { api, session, users } = useApp();

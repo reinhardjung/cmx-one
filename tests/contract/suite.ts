@@ -587,7 +587,7 @@ export function contractSuite(make: () => Promise<Harness>) {
     const note = (text: string) => ({ id: crypto.randomUUID(), subjectId: null, date: '2026-12-22', time: '16:04', text });
     const all = [
       ['contacts', 'contact'], ['articles', 'article'], ['receipts', 'receipt'], ['projects', 'project'], ['tasks', 'task'], ['tickets', 'ticket'], ['appointments', 'appointment'],
-      ['inventory', 'inventory'], ['devices', 'device'], ['handovers', 'handover'], ['agreements', 'agreement'], ['servers', 'server'], ['instances', 'instance'],
+      ['inventory', 'inventory'], ['devices', 'device'], ['handovers', 'handover'], ['agreements', 'agreement'], ['budgetItems', 'budget'], ['servers', 'server'], ['instances', 'instance'],
     ] as const;
     it('Kachel in allen Datensätzen: speichern mit Verfasser, suchen, fehlend = unverändert, leeren', async () => {
       const me = (await api.auth.session())!.user.id;

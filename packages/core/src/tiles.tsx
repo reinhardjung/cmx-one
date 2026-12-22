@@ -8,7 +8,7 @@ import type { Tone } from './feedback';
 import {
   Activity, AlertTriangle, Archive, ArrowDown, ArrowUp, Bell, Building2, CalendarDays, Cctv, Check, ClipboardList, Clock, CreditCard, Database, Download, Files, FileText, FolderKanban, Globe, HardDrive, KeyRound,
   Laptop, Layers, LayoutGrid, Link, ListChecks, type LucideIcon, Mail, MemoryStick, MessagesSquare, Monitor, Newspaper, NotebookPen, Package, Phone, Plug, Receipt, Scale, ScrollText, Server, ShieldCheck, ShoppingCart, Sparkles, StickyNote,
-  Ticket, Timer, TrendingUp, Upload, Users, Video, Wallet, X, Code, HandCoins, Wifi, Tags, Terminal,
+  Ticket, Timer, TrendingUp, Upload, Users, Video, Wallet, X, Code, HandCoins, Wifi, Tags, Terminal, Target,
 } from './icons';
 import { cx } from './util';
 
@@ -37,6 +37,7 @@ const LOOKS: [RegExp, LucideIcon, TileColor][] = [
   [/sla|frist|überfällig/i, Clock, 'pink'],
   [/warnung|aufmerksam|handlungsbedarf|hinweis|alarm|vorf(a|ä)ll|fehlgeschlagen|kritisch|gemeldet/i, AlertTriangle, 'pink'],
   [/abgeschlossen|erledigt|abgelöst|bestätigt/i, Check, 'green'],
+  [/budget/i, Target, 'violet'],
   [/umsatz|einnahmen|verrechenbar/i, TrendingUp, 'green'],
   [/gewinn/i, Scale, 'blue'],
   [/ausgaben/i, Download, 'orange'],

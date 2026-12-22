@@ -39,6 +39,7 @@ export type Collections = {
   articles: typeof seed.articles;
   receipts: typeof seed.receipts;
   agreements: import('@cmx/contracts').Agreement[];
+  budgetItems: import('@cmx/contracts').BudgetItem[];
   knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
@@ -210,6 +211,7 @@ export function initialState(): DbState {
       articles: seed.articles,
       receipts: seed.receipts,
       agreements: seed.agreements,
+      budgetItems: seed.budgetItems,
       knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
@@ -316,6 +318,7 @@ export class MockDb {
     // G25/G26 Termine und Zeiteinträge (ältere Zustände)
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
+      st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
       for (const t of st.collections.tasks ?? []) delete (t as { timeEntries?: unknown }).timeEntries;
     }

@@ -28,7 +28,7 @@ import type {
   Appointment,
   TimeEntry,
 } from '@cmx/contracts';
-import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml, type Agreement } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, normalizeLookupLabel, plainTextToHtml, type Agreement, type BudgetItem } from '@cmx/contracts';
 
 const hex = (n: number, len: number) => n.toString(16).padStart(len, '0');
 /** Deterministische UUID-v4-förmige ID: Segment 2 kodiert den Entitätstyp. */
@@ -750,4 +750,15 @@ export const agreements: Agreement[] = [
     notes: [],
     responsibleUserId: USER_ADMIN,
   },
+];
+
+/** Budgetposten (22.12.2026, Regel 114): je einer ohne Beleg, mit Kontakt und für alle übrigen Einnahmen */
+const budget = (n: number, b: Partial<BudgetItem> & Pick<BudgetItem, 'title' | 'amount'>): BudgetItem => ({
+  ...meta(sid(62, n)), kind: 'expense', category: '', interval: 'month', startDate: '2026-01-01', endDate: null, source: 'none', contactIds: [], notes: [], responsibleUserId: USER_ADMIN, ...b,
+});
+export const budgetItems: BudgetItem[] = [
+  budget(1, { title: 'Miete Büro', category: 'Miete', amount: 2400 }),
+  budget(2, { title: 'Wareneinkauf', category: 'Einkauf', amount: 800, source: 'rest' }),
+  budget(3, { title: 'Versicherungen', category: 'Versicherung', amount: 1100, interval: 'quarter', startDate: '2026-02-28' }),
+  budget(4, { title: 'Dienstleistungen', category: 'Verkauf', kind: 'income', amount: 5000, source: 'rest' }),
 ];
