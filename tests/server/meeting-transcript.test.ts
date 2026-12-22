@@ -50,7 +50,7 @@ describe('Meeting-Transkript', () => {
     cleanup.push(() => rm(dir, { recursive: true, force: true }));
     const whisper = await fakeWhisper({
       'Reiny.ogg': { text: 'x', segments: [{ start: 0.5, end: 2, text: ' Grüezi mitenand.' }, { start: 3, end: 4, text: '[BLANK_AUDIO]' }, { start: 30, end: 33, text: ' Beschlossen: wir nehmen Variante B.' }] },
-      'Ricco.ogg': { text: 'x', segments: [{ start: 12, end: 15, text: ' Ich schicke die Offerte bis Freitag.' }] },
+      'Ricco.ogg': { text: 'x', segments: [{ start: 12, end: 14, text: ' Ich schicke die Off' }, { start: 14, end: 15, text: 'erte bis Freitag' }, { start: 15, end: 15, text: '.' }] },
     });
     const ollama: FakeOllama = await startFakeOllama();
     cleanup.push(() => ollama.close());
