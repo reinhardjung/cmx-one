@@ -472,40 +472,33 @@ function useLatestVersion(enabled: boolean): string | null {
 }
 
 /**
- * Versionsangabe im Footer: die Nummer führt zum Quellcode (AGPL § 13, neuer Tab). Nur Admins sehen die neueste Version
- * (Hover) und den Hinweis „… verfügbar“; ein Klick darauf legt ein Update-Ticket mit Link auf System → Updates an.
+ * Versionsangabe im Footer (Regel 118): sichtbar ist immer nur die installierte Version. Administration: Hover nennt die
+ * neueste Version, Klick öffnet System → Updates. Alle anderen: Klick führt zum Quellcode (AGPL § 13, neuer Tab).
  */
 function VersionInfo({ admin }: { admin: boolean }) {
   const latest = useLatestVersion(admin);
   const current = String(__CMX_VERSION__);
-  const update = !!latest && newer(current, latest);
-  const label = !latest ? `CMX One ${current} – Quellcode (AGPL)` : update ? `Neue Version ${latest} verfügbar (installiert: ${current})` : `Aktuell – neueste Version ist ${latest}`;
+  const label = !admin
+    ? `CMX One ${current} – Quellcode (AGPL)`
+    : !latest
+      ? `CMX One ${current}`
+      : newer(current, latest)
+        ? `Neue Version ${latest} verfügbar (installiert: ${current})`
+        : `Aktuell – neueste Version ist ${latest}`;
   return (
     <span className="ml-2 text-xs whitespace-nowrap text-[var(--muted)]" data-testid="app-version">
       <HoverHint label={label}>
-        {/* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */}
-        <a href="https://github.com/reinhardjung/cmx-one" target="_blank" rel="noopener noreferrer" className="hover:underline" data-testid="app-source">
-          Version {current}
-        </a>
+        {admin ? (
+          <a href={href('system-updates', 'system')} className="hover:underline" data-testid="app-updates">
+            Version {current}
+          </a>
+        ) : (
+          /* AGPL § 13: Nutzerinnen und Nutzer erreichen den Quellcode direkt aus der Anwendung */
+          <a href="https://github.com/reinhardjung/cmx-one" target="_blank" rel="noopener noreferrer" className="hover:underline" data-testid="app-source">
+            Version {current}
+          </a>
+        )}
       </HoverHint>
-      {update ? (
-        <button
-          type="button"
-          title={`Update-Ticket für ${latest} anlegen`}
-          className="text-[var(--accent)] font-medium hover:underline"
-          onClick={() =>
-            navigate(
-              href('tickets/new', 'tickets', {
-                subject: `Update auf CMX One ${latest}`,
-                text: `Bitte CMX One von ${current} auf ${latest} aktualisieren.\n\nUpdate in CMX One: ${window.location.origin}/${href('system-updates', 'system')}\n\nAuf dem Server: cd /opt/cmx-one/deploy && sudo ./cmx.sh update ${latest}`,
-              }),
-            )
-          }
-          data-testid="app-version-update"
-        >
-          {` · ${latest} verfügbar`}
-        </button>
-      ) : null}
     </span>
   );
 }
