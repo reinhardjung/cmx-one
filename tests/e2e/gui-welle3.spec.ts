@@ -25,12 +25,11 @@ test('G18: Belegnummer Typkürzel + JJMMTT + hhmmss beim Anlegen, Kürzel folgt 
 test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktionen als Symbole', async ({ page }) => {
   await boot(page, `receipts/${ENT02}?module=business`);
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  // Original CMX One: Aktionen als Symbole in der Kopfzeile; Fälligkeit „heute 10 14 30 Monatsende“; Projektzuordnung rechts
+  // Original CMX One: Aktionen als Symbole in der Kopfzeile; Fälligkeit „heute 10 14 30 Monatsende“
   await expect(page.getByTestId('receipt-pdf')).toHaveAttribute('aria-label', 'Beleg als PDF herunterladen');
   await expect(page.getByTestId('receipt-duplicate')).toBeVisible();
   await expect(page.getByTestId('receipt-archive')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Fälligkeit Schnellwahl' }).getByRole('button', { name: '10', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Projektzuordnung' })).toBeVisible();
   await expect(page.getByTestId('bank-iban')).toContainText('CH93 0076 2011 6238 5295 7');
 
   const list = page.getByTestId('positions');
@@ -48,6 +47,29 @@ test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktio
   await page.reload();
   await expect(page.getByTestId('positions').getByTestId('position-number').nth(1)).toHaveText('2 Server');
   await expect(page.getByTestId('positions').getByTestId('position-article').getByTestId('position-note')).toHaveText('Monatlich im Voraus');
+});
+
+test('Regel 108: Kopfkarte über die ganze Breite, rechts Zuständig, Projekt und Kontakt, Dateien – am Handy ohne seitliches Schieben', async ({ page }) => {
+  await boot(page, `receipts/${ENT02}?module=business`);
+  const head = page.getByTestId('receipt-head');
+  await expect(head.getByTestId('field-subject')).toHaveValue('Hosting Übersicht');
+  await expect(head.getByLabel('Belegnummer')).toBeVisible();
+  await expect(head.getByRole('radio', { name: 'Verkauf' })).toBeChecked();
+  await expect(page.getByText('Geschäftsvorgang mit einem Kunden')).toBeVisible();
+  const editor = page.getByTestId('receipt-editor');
+  const titles = await editor.locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')));
+  const from = titles.indexOf('Zuständig');
+  expect(titles[0]).toBe('Beschreibung');
+  expect(titles.slice(from, from + 4)).toEqual(['Zuständig', 'Projekt und Kontakt', 'Dateien', 'Gesamtsumme']);
+  expect(titles).not.toContain('Projektzuordnung');
+  const card = editor.locator('[data-section="Projekt und Kontakt"]');
+  await expect(card.getByTestId('field-receipt-contact')).toBeVisible();
+  await expect(card.getByTestId('field-postal')).not.toHaveValue('');
+  // Kopfkarte reicht bis zum rechten Rand der rechten Spalte
+  const [h, c] = [(await head.boundingBox())!, (await card.boundingBox())!];
+  expect(Math.abs(h.x + h.width - (c.x + c.width))).toBeLessThan(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => card.evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
 });
 
 test('Original/G19: Belegliste mit Original-Spalten und Überfällig-Markierung, Zahlungsübersicht mit Anzahl und Betrag', async ({ page }) => {
