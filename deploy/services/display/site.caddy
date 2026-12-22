@@ -1,6 +1,7 @@
 # Display: kurze Adresse für Bildschirme (Raspberry Pi, TV-Browser) → Anzeige-Seite von CMX One.
 # Die Anzeige selbst läuft unter <CMX_PUBLIC_ORIGIN>/display (gleiche Herkunft wie CMX, Anmeldung mit Code).
 {$CMX_DISPLAY_HOST} {
+	import cmx_zugriffe
 	header -Server
 	redir {$CMX_DISPLAY_TARGET} 302
 }

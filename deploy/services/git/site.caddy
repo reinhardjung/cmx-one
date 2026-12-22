@@ -4,6 +4,7 @@
 # mit ?local=1 (lokales Formular, z. B. Notfall-Administrator cmx-admin), bei einer Fehlermeldung auf der Seite oder
 # innert 30 s nach dem letzten Versuch (keine Schleife). Git, API und Pakete sind nicht betroffen (keine HTML-Seiten).
 {$CMX_GIT_HOST} {
+	import cmx_zugriffe
 	encode zstd gzip
 	header {
 		-Server

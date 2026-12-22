@@ -79,7 +79,9 @@ try {
   if (fn) sh('bash', ['-ec', `${fn}\nmeet_host_secrets`]);
   copyFileSync(join(ROOT, 'apps/web/public/favicon.svg'), join(dir, 'srv/favicon.svg'));
   writeFileSync(join(dir, 'Caddyfile'), 'import /etc/caddy/sites/*.caddy\n');
-  writeFileSync(join(dir, 'compose.yaml'), 'services:\n  app: { image: "caddy:2-alpine", networks: [internal] }\n  web:\n    image: caddy:2-alpine\n    volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "./srv:/srv:ro" ]\n    networks: [internal]\nnetworks: { internal: {} }\n');
+  // Zugriffsprotokoll wie in deploy/compose.yaml (site.caddy importiert cmx_zugriffe)
+  cpSync(join(ROOT, 'deploy/Caddyfile.zugriffe'), join(dir, 'Caddyfile.zugriffe'));
+  writeFileSync(join(dir, 'compose.yaml'), 'services:\n  app: { image: "caddy:2-alpine", networks: [internal] }\n  web:\n    image: caddy:2-alpine\n    volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "./srv:/srv:ro", "./Caddyfile.zugriffe:/etc/caddy/sites/00-zugriffe.caddy:ro" ]\n    networks: [internal]\nnetworks: { internal: {} }\n');
   writeFileSync(join(dir, 'check.yaml'), `services:\n  web:\n    environment: { CMX_MEET_HOST: ":80" }\n    ports: ["127.0.0.1:${WEB}:80"]\n  mirotalk:\n    ports: !override ["127.0.0.1:${API}:3010"]\n`);
   compose('up', '-d', '--quiet-pull', 'mirotalk', 'web');
   for (let i = 0; ; i++) {

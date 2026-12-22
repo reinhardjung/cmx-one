@@ -2,6 +2,7 @@
 # (Regel 98, HOST_PROTECTED in compose.yaml) – die Sperre macht MiroTalk selbst, Caddy hält Umwege zu.
 # Hell/Dunkel folgt der Einstellung des Geräts (prefers-color-scheme), wie CMX One mit „Wie System“.
 {$CMX_MEET_HOST} {
+	import cmx_zugriffe
 	encode zstd gzip
 	header -Server
 	# Raumnamen vergibt nur CMX (MEETING_ROOM_RE): cmx- und 32 Hex-Zeichen; Gruppenräume hängen _breakout_<Nr.> an

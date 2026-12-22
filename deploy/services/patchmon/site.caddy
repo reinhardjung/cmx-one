@@ -2,6 +2,7 @@
 # Caddy fügt in die HTML-Seite ein kleines Skript ein, das /login direkt zum Pocket-ID-Login weiterleitet
 # (Modul replace-response). Lokales Formular weiterhin über /login?local=1; nach einem Fehler (?error=) keine Weiterleitung.
 {$CMX_PATCHMON_HOST} {
+	import cmx_zugriffe
 	# NetBird-Sperre: nur aus dem NetBird-Netz, ausser den Wegen der Agenten (services/vpn/lock.sh)
 	import /etc/caddy/vpn/sperre*.caddy /api/v1/hosts/* /api/v1/auto-enrollment/*
 	encode zstd gzip

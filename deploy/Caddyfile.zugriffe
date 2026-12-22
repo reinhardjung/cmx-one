@@ -1,0 +1,39 @@
+# Zugriffsprotokoll der Zusatzdienste (22.12.2026, Reiny): wer hat wann welche Adresse aufgerufen. Eingebunden über
+# compose.yaml, jede Site eines Dienstes übernimmt es mit „import cmx_zugriffe“ (tests/unit/access-log-deploy.test.ts).
+# Datei: /var/log/cmx-caddy/dienste.log auf dem Host (compose.tls.yaml), sonst im Volume caddy_logs. Bewusst nicht
+# access.log: diese Datei wertet CrowdSec aus, und die Zugriffe auf die Dienste sollen keine neuen Sperren auslösen.
+#
+# Aufbewahrung (IP-Adressen sind Personendaten): 30 Tage, täglich neue Datei, damit die Frist auch bei wenig Verkehr
+# gilt. Grösse: höchstens 60 gepackte Dateien aus je 50 MiB. Beides hier ändern.
+#
+# Keine Geheimnisse: Köpfe (Cookie, Authorization, Referer, Location …) fehlen ganz, nur der User-Agent bleibt („ua“).
+# Alles nach dem Fragezeichen, lange Pfadteile (Schlüssel, Token, UUID) und kurze Codes bekannter Pfade werden zu ***.
+(cmx_zugriffe) {
+	# Agenten von Fleet fragen je Gerät alle paar Sekunden nach (mit Geräteschlüssel): würden das Protokoll füllen
+	@cmx_zugriffe_takt path /api/osquery/config /api/osquery/log /api/osquery/distributed/* /api/v1/osquery/config /api/v1/osquery/log /api/v1/osquery/distributed/* /api/fleet/orbit/ping /api/fleet/orbit/config
+	log_skip @cmx_zugriffe_takt
+	log_append ua {http.request.header.User-Agent}
+	log {
+		output file /var/log/caddy/dienste.log {
+			roll_size 50MiB
+			roll_at 00:00
+			roll_keep 60
+			roll_keep_for 30d
+		}
+		format filter {
+			wrap json {
+				time_format rfc3339
+			}
+			request>headers delete
+			request>tls delete
+			resp_headers delete
+			user_id delete
+			request>uri multi_regexp {
+				regexp "[?#].*" "?***"
+				# Pocket ID (Einmal-Anmeldung, Registrierung), MiroTalk (Raum), Uptime Kuma (Push)
+				regexp "(?i)^/+(lc|st|login/alternative/code|api/one-time-access-token|join|api/push)/[^?]+" "/$1/***"
+				regexp "/[^/?]{20,}" "/***"
+			}
+		}
+	}
+}

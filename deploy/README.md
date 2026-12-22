@@ -374,6 +374,25 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
   Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.
 
+### Zugriffsprotokoll der Zusatzdienste (22.12.2026)
+
+Der CMX-Caddy protokolliert jeden Aufruf der Zusatzdienste (Pocket ID, Termix, FleetDM, Beszel, Wazuh, Meet, Mail …) mit
+Zeit, IP-Adresse, Adresse, Methode, Antwort-Status und User-Agent, automatisch bei Neuinstallation und Update.
+
+- **Ort:** auf dem Host `/var/log/cmx-caddy/dienste.log` (nur root), ältere Tage als `dienste-<Zeit>-time.log.gz`; ohne
+  `CMX_TLS=1` im Docker-Volume `cmx-one_caddy_logs`. Es übersteht das Neuerstellen des Containers. CMX One selbst, Shop,
+  Formulare und Hilfe stehen wie bisher in `access.log` daneben (diese Datei wertet CrowdSec aus, `dienste.log` nicht).
+- **Aufbewahrung:** 30 Tage (IP-Adressen sind Personendaten), höchstens 60 gepackte Dateien aus je 50 MiB. Ändern in
+  `Caddyfile.zugriffe`.
+- **Nicht im Protokoll:** Cookies, Authorization und alle übrigen Köpfe; alles nach `?`, lange Pfadteile und Codes
+  stehen als `***`. Die laufenden Abfragen der Fleet-Agenten (osquery/orbit) sind ausgenommen.
+- **Neuer Dienst:** in jeder Site `import cmx_zugriffe` als erste Zeile.
+
+```sh
+# Wer hat den Admin-Einstieg von Fleet aufgerufen? (alle Tage)
+sudo sh -c 'zcat -f /var/log/cmx-caddy/dienste*' | grep '"uri":"/cmx-sso"'
+```
+
 ## NetBird (VPN, 20.12.2026, Regel 96)
 
 Eigener NetBird-Server unter `vpn.<Domain>` (Dienst `services/vpn`: `netbirdio/netbird-server` mit Management, Signal,
