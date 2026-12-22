@@ -94,14 +94,31 @@ export interface SendReceiptCommand {
   confirmed: boolean;
 }
 
-export type DeliveryFrequency = 'never' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+export type DeliveryFrequency = 'never' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'halfyearly' | 'yearly' | 'every5min';
 export const DELIVERY_FREQUENCY_TEXT: Record<DeliveryFrequency, string> = {
   never: 'Nie',
   daily: 'Täglich',
   weekly: 'Wöchentlich',
   monthly: 'Monatlich',
   quarterly: 'Vierteljährlich',
+  halfyearly: 'Halbjährlich',
   yearly: 'Jährlich',
+  every5min: 'Alle 5 Minuten (Test)',
+};
+/**
+ * „Alle 5 Minuten“ (Reiny 22.12.2026) ist ein Testlauf nur für die Administration: nach höchstens so vielen Versänden
+ * endet der Plan von selbst, damit ein vergessener Test keinen Kunden mit Belegen überschwemmt.
+ */
+export const EVERY5MIN_MAX_RUNS = 12;
+/**
+ * Was je Termin versendet wird (Reiny 22.12.2026): „resend“ = genau das bestätigte PDF erneut (keine neuen Belege);
+ * „invoice“ = der Beleg dient als Vorlage, jeder Termin erstellt eine neue Rechnung (eigene Nummer, Datum,
+ * Leistungszeitraum) und versendet sie.
+ */
+export type DeliveryRuleMode = 'resend' | 'invoice';
+export const DELIVERY_RULE_MODE_TEXT: Record<DeliveryRuleMode, string> = {
+  resend: 'Gleiches PDF erneut (keine neue Rechnung)',
+  invoice: 'Jedes Mal neue Rechnung (neue Nummer)',
 };
 export type DeliveryRuleState = 'active' | 'paused' | 'finished' | 'blocked';
 export const DELIVERY_RULE_STATE_TEXT: Record<DeliveryRuleState, string> = { active: 'Aktiv', paused: 'Gestoppt', finished: 'Beendet', blocked: 'Angehalten' };
@@ -112,6 +129,9 @@ export interface DeliveryRule {
   receiptVersion: number;
   version: number;
   frequency: DeliveryFrequency;
+  mode: DeliveryRuleMode;
+  /** Anzahl Versände seit dem letzten Bestätigen (Grenze bei „Alle 5 Minuten“) */
+  runs: number;
   startDate: string;
   endDate: string | null;
   /** HH:mm (24 Stunden) */
@@ -131,6 +151,8 @@ export interface DeliveryRule {
 export interface DeliveryRuleInput {
   receiptVersion: number;
   frequency: DeliveryFrequency;
+  /** fehlt = „resend“ */
+  mode?: DeliveryRuleMode;
   startDate: string;
   endDate: string | null;
   sendTime: string;
@@ -220,6 +242,7 @@ export function sendIssues(c: SendReceiptCommand): FieldError[] {
 export function ruleIssues(r: DeliveryRuleInput): FieldError[] {
   const e = r.frequency === 'never' ? [] : messageIssues(r);
   if (!(r.frequency in DELIVERY_FREQUENCY_TEXT)) e.push({ field: 'frequency', message: 'Versandrhythmus wählen.' });
+  if (r.mode !== undefined && !(r.mode in DELIVERY_RULE_MODE_TEXT)) e.push({ field: 'mode', message: 'Wählen, was versendet wird.' });
   if (r.frequency !== 'never') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.startDate ?? '')) e.push({ field: 'startDate', message: 'Beginn angeben.' });
     if (r.endDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(r.endDate) || r.endDate < r.startDate)) e.push({ field: 'endDate', message: 'Ende liegt vor dem Beginn.' });
@@ -266,7 +289,7 @@ export function todayIn(tz: string, now = new Date()): string {
   return ['year', 'month', 'day'].map((k) => p.find((x) => x.type === k)!.value).join('-');
 }
 
-const MONTHS: Partial<Record<DeliveryFrequency, number>> = { monthly: 1, quarterly: 3, yearly: 12 };
+const MONTHS: Partial<Record<DeliveryFrequency, number>> = { monthly: 1, quarterly: 3, halfyearly: 6, yearly: 12 };
 const DAYS: Partial<Record<DeliveryFrequency, number>> = { daily: 1, weekly: 7 };
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -290,6 +313,13 @@ function occurrenceDate(start: string, f: DeliveryFrequency, k: number): string 
  */
 export function nextOccurrence(r: Pick<DeliveryRule, 'frequency' | 'startDate' | 'endDate' | 'sendTime' | 'timezone'>, after: Date): Date | null {
   if (r.frequency === 'never') return null;
+  if (r.frequency === 'every5min') {
+    const start = localToUtc(r.startDate, r.sendTime, r.timezone);
+    if (!start) return null;
+    const step = 5 * 60_000;
+    const t = after.getTime() < start.getTime() ? start : new Date(start.getTime() + (Math.floor((after.getTime() - start.getTime()) / step) + 1) * step);
+    return r.endDate && todayIn(r.timezone, t) > r.endDate ? null : t;
+  }
   const [sy, sm, sd] = r.startDate.split('-').map(Number) as [number, number, number];
   // Schätzung (eher zu früh), dann vorwärts suchen
   const days = Math.max(0, Math.floor((after.getTime() - Date.UTC(sy, sm - 1, sd)) / 86400000) - 2);

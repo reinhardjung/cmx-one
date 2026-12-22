@@ -1567,6 +1567,9 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await page.getByTestId('delivery-rule-edit').click();
   const rd = page.getByTestId('rule-dialog');
   await rd.getByTestId('rule-to').fill('kunde@example.invalid');
+  // Rechnung: Vorgabe „Jedes Mal neue Rechnung“ (22.12.2026); hier das gleiche PDF erneut
+  await rd.getByLabel('Was wird versendet').click();
+  await page.getByRole('option', { name: 'Gleiches PDF erneut (keine neue Rechnung)' }).click();
   await rd.getByText('Dauerhaften erneuten Versand desselben PDFs').click();
   await rd.getByTestId('rule-save').click();
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('Monatlich · 09:00');
@@ -1574,6 +1577,20 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await expect(page.getByTestId('delivery-rule')).toContainText('Nächster Termin');
   await page.getByTestId('delivery-rule-stop').click();
   await expect(page.getByTestId('delivery-rule')).toContainText('Kein wiederkehrender Versand aktiviert.');
+
+  // Wiederkehrende Rechnung (Reiny 22.12.2026): jedes Mal neue Rechnung, halbjährlich; Vorlage in der Liste markiert
+  await page.getByTestId('delivery-rule-edit').click();
+  await expect(rd).toContainText('Wiederkehrende Rechnung');
+  await rd.getByTestId('rule-to').fill('kunde@example.invalid');
+  await rd.getByLabel('Versandrhythmus').click();
+  await expect(page.getByRole('option', { name: /Alle 5 Minuten \(Test\), endet nach 12/ })).toBeVisible();
+  await page.getByRole('option', { name: 'Halbjährlich' }).click();
+  await rd.getByText('Wiederkehrende Rechnungen an diesen Empfänger').click();
+  await rd.getByTestId('rule-save').click();
+  await expect(page.getByTestId('delivery-rule-summary')).toContainText('Halbjährlich · 09:00');
+  await expect(page.getByTestId('delivery-rule')).toContainText('Jedes Mal neue Rechnung (neue Nummer): Dieser Beleg ist die Vorlage.');
+  await page.evaluate(() => (location.hash = '#/receipts?module=business'));
+  await expect(page.getByRole('row', { name: /wiederkehrend/ })).toHaveCount(1);
 });
 
 test('Altversion 5.7: Ticket-E-Mail-Eingang (Eingang einrichten, Ticketnummer, öffentliche Antwort per E-Mail)', async ({ page }) => {
