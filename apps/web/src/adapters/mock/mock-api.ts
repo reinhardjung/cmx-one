@@ -340,6 +340,7 @@ import {
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
+import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
 import { MOCK_ADDRESSES, simulatedLocate, simulatedSearch, simulatedTile } from './geo-sim';
@@ -2338,6 +2339,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         users.map((u) => ({ ...u, contactId: u.id === USER_ADMIN ? db.state.collections.contacts.find((c) => c.isMe && !c.deletedAt)?.id ?? null : null }))
       ),
     },
+    businessCard: mockBusinessCard({ db, gate, user, audit, users }),
     contacts: {
       ...contactsBase,
       async netscan() {

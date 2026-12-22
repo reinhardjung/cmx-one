@@ -608,6 +608,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       reload: (id) => call('POST', `/display-devices/${encodeURIComponent(id)}/reload`),
       remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
     },
+    businessCard: {
+      get: () => call('GET', '/business-card'),
+      save: (input, version) => call('PUT', '/business-card', { ...input, version }),
+      team: () => call('GET', '/business-cards'),
+      disable: async (userId) => void (await call('POST', `/business-cards/${encodeURIComponent(userId)}/disable`)),
+    },
     displayTiles: {
       sources: () => call('GET', '/display-tiles/sources'),
       list: () => call('GET', '/display-tiles'),

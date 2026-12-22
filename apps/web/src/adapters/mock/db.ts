@@ -126,6 +126,9 @@ export interface DbState {
   displayTiles?: Omit<import('@cmx/contracts').DisplayTile, 'usedIn'>[];
   displayTemplates?: Omit<import('@cmx/contracts').DisplayTemplate, 'usedOn'>[];
   publicCameras?: string[];
+  /** Visitenkarten (Regel 116): die eigene, und die öffentlichen der anderen */
+  businessCard?: Omit<import('@cmx/contracts').BusinessCard, 'defaults' | 'contactPhotoFileId' | 'logoFileId'>;
+  teamCards?: import('@cmx/contracts').TeamCard[];
   /** 1.13 Videokonferenzen (Mock): Raum und E-Mail-Versand simuliert */
   meetings?: import('@cmx/contracts').Meeting[];
   /** 1.14 KI-Auswertungen (simuliert) */

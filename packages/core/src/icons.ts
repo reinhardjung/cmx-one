@@ -192,5 +192,8 @@ export {
   FileClock,
   UserPlus,
   PieChart,
+  // Visitenkarte (22.12.2026)
+  IdCard,
+  Smartphone,
   type LucideIcon,
 } from 'lucide-react';
