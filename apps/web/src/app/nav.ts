@@ -1,4 +1,4 @@
-import type { ModuleKey } from '@cmx/contracts';
+import { mainDomain, type ModuleKey } from '@cmx/contracts';
 import {
   Activity,
   Cctv,
@@ -75,8 +75,8 @@ export function webmailUrl(): string | null {
 }
 /** Startseite der Installation: https://<Basisdomain>/ (one.cloudmeister.one → https://cloudmeister.one/); lokal ohne Domain keine Angabe */
 export function homepageUrl(hostname: string = window.location.hostname): string | null {
-  const parts = hostname.split('.');
-  return parts.length >= 3 ? `https://${parts.slice(1).join('.')}/` : null;
+  const domain = mainDomain(hostname);
+  return domain ? `https://${domain}/` : null;
 }
 /** Name des Webmail-Tabs: jeder Klick auf „Mail“ landet im selben Tab (Entscheid 15.12.2026) */
 export const WEBMAIL_TAB = 'cmx-webmail';

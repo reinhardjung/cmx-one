@@ -7,6 +7,7 @@ import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerBusinessCardRoutes } from './routes/business-cards';
+import { registerSiteLogoRoutes } from './routes/site-logo';
 import { registerAddressBookRoutes } from './routes/address-books';
 import { registerCalendarSyncRoutes } from './routes/calendar-sync';
 import { registerAuthRoutes } from './routes/auth';
@@ -112,6 +113,7 @@ export function createApp(deps: AppDeps) {
   registerAgreementRoutes(router, deps);
   registerKnowledgeRoutes(router, deps);
   registerBusinessCardRoutes(router, deps);
+  registerSiteLogoRoutes(router, deps);
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
   registerApiKeyRoutes(router, deps);

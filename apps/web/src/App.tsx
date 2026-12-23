@@ -147,10 +147,10 @@ function SignIn({ api, onDone }: { api: CmxApi; onDone: () => void }) {
           <div className="flex justify-center mb-4">
             {homepage ? (
               <a href={homepage} aria-label="Zur Startseite" data-testid="sign-in-logo-link">
-                <CmxLogo size={64} />
+                <CmxLogo size={64} wide />
               </a>
             ) : (
-              <CmxLogo size={64} />
+              <CmxLogo size={64} wide />
             )}
           </div>
           <h1 className="text-2xl font-semibold">CMX One</h1>

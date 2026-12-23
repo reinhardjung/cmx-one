@@ -15,6 +15,7 @@ import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
 import { startAgreementWorker } from './agreements';
 import { startSlaWorker } from './sla';
+import { startSiteLogoWorker } from './site-logo';
 import { startEmployeeWorker } from './ai/employee';
 import { startTrashPurgeWorker } from './trash';
 import { startMonitoringWorker } from './monitoring/poller';
@@ -107,7 +108,10 @@ async function main(): Promise<void> {
   const stopHistory = config.env === 'test' ? () => undefined : startDisplayHistory(db, config, (m) => console.log(m));
   // Geräte pro Kunde: FleetDM alle 15 Minuten abgleichen (nur wenn angebunden)
   const stopFleet = config.env === 'test' ? () => undefined : startFleetWorker(db, config.monitoring, (m) => console.log(m));
+  // Logo der Hauptdomain für CMX One und Hilfeseite: beim Start, dann stündlich (Regel 120)
+  const stopLogo = config.env === 'test' ? () => undefined : startSiteLogoWorker(db, config.publicOrigin, (m) => console.log(m));
   const stop = () => {
+    stopLogo();
     stopFleet();
     stopDisplay();
     stopHistory();
