@@ -13,6 +13,15 @@ CREATE TABLE claude_settings (
 );
 INSERT INTO claude_settings (id) VALUES (1);
 
+-- Zustimmung zu den AGB (Ziffer „Website mit Claude erstellen“) beim Einschalten: wer, wann, welche Fassung. Nur anhängen.
+CREATE TABLE claude_terms_acceptance (
+  version text PRIMARY KEY,
+  user_id uuid REFERENCES app_user (id) ON DELETE SET NULL,
+  -- Name bleibt als Nachweis, auch wenn das Konto gelöscht wird
+  user_name text NOT NULL,
+  accepted_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Ein Lauf „Mit Claude generieren“. Beträge in Millionstel USD. Nicht gespeichert: Schlüssel, Denkblöcke, Gesprächsverlauf.
 CREATE TABLE site_generation (
   id uuid PRIMARY KEY,

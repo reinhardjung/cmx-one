@@ -785,7 +785,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
-  const claudeState = () => (db.state.claude ??= { enabled: false, apiKeyConfigured: false, model: 'claude-opus-5-6', runLimitUsd: 5, monthLimitUsd: 50, version: 0 });
+  const claudeState = () => (db.state.claude ??= { enabled: false, apiKeyConfigured: false, model: 'claude-opus-5-6', runLimitUsd: 5, monthLimitUsd: 50, termsAccepted: null, version: 0 });
   const claudeGate = async (kind: 'read' | 'write') => {
     await gate(null, kind);
     if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
@@ -2746,9 +2746,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await claudeGate('write');
         const st = claudeState();
         if (st.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
-        const errs = claudeSettingsIssues(input, st.apiKeyConfigured);
+        const errs = claudeSettingsIssues(input, st.apiKeyConfigured, !!st.termsAccepted);
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
-        db.state.claude = { enabled: input.enabled, apiKeyConfigured: input.clearApiKey ? false : !!input.apiKey || st.apiKeyConfigured, model: input.model, runLimitUsd: input.runLimitUsd, monthLimitUsd: input.monthLimitUsd, version: st.version + 1 };
+        db.state.claude = { enabled: input.enabled, apiKeyConfigured: input.clearApiKey ? false : !!input.apiKey || st.apiKeyConfigured, model: input.model, runLimitUsd: input.runLimitUsd, monthLimitUsd: input.monthLimitUsd, termsAccepted: st.termsAccepted ?? (input.acceptTerms ? { at: now(), by: user().displayName } : null), version: st.version + 1 };
         audit('settings', '00000000-0000-0000-0000-000000000004', 'update', 'Claude für Websites gespeichert');
         db.persist();
         return { ...claudeState(), monthUsedUsd: 0 };

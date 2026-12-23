@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { CLAUDE_TERMS } from '@cmx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { claudeErrorText, claudeHooks, type ClaudeClient } from '../../apps/server/src/websites/claude-client';
 import { Client, startServer } from './helpers';
@@ -17,9 +18,11 @@ describe('Einstellungen „Claude für Websites“', () => {
     const c = new Client(s.url);
     await c.login();
     const api = c.api();
-    expect(await api.claude.settings()).toEqual({ ...base, apiKeyConfigured: false, monthUsedUsd: 0, version: 0 });
+    expect(await api.claude.settings()).toEqual({ ...base, apiKeyConfigured: false, monthUsedUsd: 0, termsAccepted: null, version: 0 });
     for (const [x, field] of [
-      [{ enabled: true }, 'enabled'],
+      [{ enabled: true, acceptTerms: CLAUDE_TERMS.version }, 'enabled'],
+      [{ enabled: true, apiKey: KEY }, 'acceptTerms'],
+      [{ enabled: true, apiKey: KEY, acceptTerms: '2020-01-01' }, 'acceptTerms'],
       [{ apiKey: 'kein-schluessel' }, 'apiKey'],
       [{ model: 'gpt-5' }, 'model'],
       [{ runLimitUsd: 0 }, 'runLimitUsd'],
@@ -27,8 +30,12 @@ describe('Einstellungen „Claude für Websites“', () => {
     ] as const)
       await expect(api.claude.saveSettings({ ...base, ...x, expectedVersion: 0 })).rejects.toMatchObject({ code: 'validation', fieldErrors: [{ field }] });
     await expect(api.claude.check()).rejects.toMatchObject({ code: 'validation' });
-    const saved = await api.claude.saveSettings({ ...base, enabled: true, apiKey: KEY, expectedVersion: 0 });
-    expect(saved).toEqual({ ...base, enabled: true, apiKeyConfigured: true, monthUsedUsd: 0, version: 1 });
+    const saved = await api.claude.saveSettings({ ...base, enabled: true, apiKey: KEY, acceptTerms: CLAUDE_TERMS.version, expectedVersion: 0 });
+    // Zustimmung zu den AGB: wer, wann, welche Fassung; einmal je Fassung
+    const by = (await s.db.query('SELECT version, user_name FROM claude_terms_acceptance')).rows;
+    expect(by).toEqual([{ version: CLAUDE_TERMS.version, user_name: expect.stringMatching(/\S/) }]);
+    expect(saved).toEqual({ ...base, enabled: true, apiKeyConfigured: true, monthUsedUsd: 0, termsAccepted: { at: expect.any(String), by: by[0].user_name }, version: 1 });
+    expect((await s.db.query("SELECT count(*)::int AS n FROM audit_log WHERE summary LIKE 'AGB %zugestimmt'")).rows[0].n).toBe(1);
     await expect(api.claude.saveSettings({ ...base, expectedVersion: 0 })).rejects.toMatchObject({ code: 'conflict' });
     const raw = (await s.db.query('SELECT api_key FROM claude_settings')).rows[0].api_key as Buffer;
     expect(raw.toString('latin1')).not.toContain('sk-ant');
@@ -37,6 +44,10 @@ describe('Einstellungen „Claude für Websites“', () => {
     expect(await api.claude.saveSettings({ ...base, enabled: true, model: 'claude-sonnet-5-6', expectedVersion: 1 })).toMatchObject({ apiKeyConfigured: true, model: 'claude-sonnet-5-6' });
     await s.db.query("INSERT INTO site_generation (id, model, run_limit_micro, state, cost_micro, started_at) VALUES (gen_random_uuid(), 'x', 1, 'succeeded', 1234567, now()), (gen_random_uuid(), 'x', 1, 'failed', 99000000, now() - interval '40 days')");
     expect((await api.claude.settings()).monthUsedUsd).toBe(1.23);
+    // neue Fassung der AGB: aus, bis wieder zugestimmt wird
+    await s.db.query("UPDATE claude_terms_acceptance SET version = 'alt'");
+    expect(await api.claude.settings()).toMatchObject({ enabled: false, termsAccepted: null });
+    await s.db.query('UPDATE claude_terms_acceptance SET version = $1', [CLAUDE_TERMS.version]);
     // Schlüssel löschen schaltet die Funktion nur zusammen mit „aus“ ab
     await expect(api.claude.saveSettings({ ...base, enabled: true, clearApiKey: true, expectedVersion: 2 })).rejects.toMatchObject({ code: 'validation' });
     expect(await api.claude.saveSettings({ ...base, clearApiKey: true, expectedVersion: 2 })).toMatchObject({ apiKeyConfigured: false });

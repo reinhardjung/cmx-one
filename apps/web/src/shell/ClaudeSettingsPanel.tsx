@@ -1,12 +1,12 @@
-import { CLAUDE_MODELS, claudeModelLabel, isApiError, type ClaudeSettings } from '@cmx/contracts';
-import { Button, Checkbox, formatMoney, FormGrid, notify, NumberField, SelectField, Sparkles, TextField } from '@cmx/core';
+import { CLAUDE_MODELS, CLAUDE_TERMS, claudeModelLabel, isApiError, type ClaudeSettings } from '@cmx/contracts';
+import { Button, Checkbox, formatMoney, FormGrid, notify, NumberField, SelectField, Sparkles, TextField, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
 import { errorMessage } from '../app/hooks';
 
 const LINK = 'text-[var(--accent)] hover:underline';
-type Draft = Pick<ClaudeSettings, 'enabled' | 'model'> & { runLimitUsd: number | null; monthLimitUsd: number | null; apiKey: string; clearApiKey: boolean };
-const draftOf = (s: ClaudeSettings): Draft => ({ enabled: s.enabled, model: s.model, runLimitUsd: s.runLimitUsd, monthLimitUsd: s.monthLimitUsd, apiKey: '', clearApiKey: false });
+type Draft = Pick<ClaudeSettings, 'enabled' | 'model'> & { runLimitUsd: number | null; monthLimitUsd: number | null; apiKey: string; clearApiKey: boolean; acceptTerms: boolean };
+const draftOf = (s: ClaudeSettings): Draft => ({ enabled: s.enabled, model: s.model, runLimitUsd: s.runLimitUsd, monthLimitUsd: s.monthLimitUsd, apiKey: '', clearApiKey: false, acceptTerms: false });
 
 /**
  * Claude für Websites (Reiny 23.12.2026, nur Administration): eigener API-Schlüssel der Installation, Modell und
@@ -14,6 +14,7 @@ const draftOf = (s: ClaudeSettings): Draft => ({ enabled: s.enabled, model: s.mo
  */
 export function ClaudeSettingsPanel() {
   const { api } = useApp();
+  const fmt = useFormat();
   const [saved, setSaved] = useState<ClaudeSettings | null>(null);
   const [d, setD] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -41,6 +42,7 @@ export function ClaudeSettingsPanel() {
         monthLimitUsd: d.monthLimitUsd ?? 0,
         apiKey: d.apiKey.trim() || undefined,
         clearApiKey: d.clearApiKey || undefined,
+        acceptTerms: d.acceptTerms ? CLAUDE_TERMS.version : undefined,
         expectedVersion: saved.version,
       });
       setSaved(s);
@@ -85,6 +87,35 @@ export function ClaudeSettingsPanel() {
           {errors.enabled}
         </p>
       ) : null}
+      <div className="space-y-2 text-sm" data-testid="claude-terms">
+        {saved.termsAccepted ? (
+          <p>
+            Den{' '}
+            <a className={LINK} href={CLAUDE_TERMS.url} target="_blank" rel="noopener noreferrer">
+              AGB von CMX One
+            </a>{' '}
+            ({CLAUDE_TERMS.label}) hat {saved.termsAccepted.by} am {fmt.dateTime(saved.termsAccepted.at)} zugestimmt.
+          </p>
+        ) : (
+          <Checkbox label={`Ich stimme den AGB von CMX One zu (${CLAUDE_TERMS.label})`} checked={d.acceptTerms} onChange={(acceptTerms) => set({ acceptTerms })} data-testid="claude-terms-accept" />
+        )}
+        {errors.acceptTerms ? (
+          <p role="alert" className="text-[var(--danger)]">
+            {errors.acceptTerms}
+          </p>
+        ) : null}
+        <details>
+          <summary className="cursor-pointer text-[var(--accent)]">Wortlaut anzeigen</summary>
+          <div className="mt-2 space-y-2 text-[var(--muted)]">
+            {CLAUDE_TERMS.text.map((p) => (
+              <p key={p.title}>
+                {p.title ? <strong className="font-medium text-[var(--foreground)]">{p.title} </strong> : null}
+                {p.text}
+              </p>
+            ))}
+          </div>
+        </details>
+      </div>
       <FormGrid cols={2}>
         <TextField
           label="API-Schlüssel"
