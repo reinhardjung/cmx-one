@@ -74,7 +74,7 @@ function status(pluginVersion: string) {
 function vps(f: FakeTermix, st: { plugin: string; oidcEnv?: string }) {
   const commands: string[] = [];
   let polls = 0;
-  f.execHandler.fn = (cmd) => {
+  f.execHandler.fn = (cmd, stdin) => {
     commands.push(cmd);
     const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
     if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
@@ -87,8 +87,7 @@ function vps(f: FakeTermix, st: { plugin: string; oidcEnv?: string }) {
     if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
     if (cmd.includes('cmx-wp status')) return { stdout: JSON.stringify(status(st.plugin)) + '\n', code: 0 };
     if (cmd.includes('cmx-wp oidc')) {
-      const m = /printf %s '\\''([A-Za-z0-9+/=]+)'\\''/.exec(cmd) ?? /printf %s '([A-Za-z0-9+/=]+)'/.exec(cmd);
-      st.oidcEnv = m ? Buffer.from(m[1]!, 'base64').toString() : '';
+      st.oidcEnv = stdin ?? '';
       return { stdout: [line('plugin', 'ok', 'Aktiv'), JSON.stringify({ ok: true, created: 1 })].join('\n') + '\n', code: 0 };
     }
     return { stdout: '', stderr: 'unerwartet', code: 99 };

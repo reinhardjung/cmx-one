@@ -41,7 +41,7 @@ jobs:
           exit $ec
       - run: npm run check:contracts
       # Python für die Betriebsskripte (pocket-client.py, NetBird-Abgleich) in tests/unit/tool-groups-deploy.test.ts
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 openssl >/dev/null
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 openssl jq >/dev/null
       - run: npm test
 
   server-tests:

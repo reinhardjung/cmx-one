@@ -48,7 +48,7 @@ import { insertFile, objectPath } from './files';
 import { syncServer, vpnIpOf } from './terminal';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { removeFormMailbox } from '../websites/forms';
-import { wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive } from '../wordpress/setup';
+import { wpAdminResult, wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive, wpSetupForCreate } from '../wordpress/setup';
 
 const PLUGIN = '/plugin-api/cmx-one';
 const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
@@ -174,7 +174,7 @@ async function startRun(db: Db, actor: Actor, serverId: string, instanceId: stri
 }
 
 /** Losgelösten Auftrag auf dem Server abfragen, bis er fertig ist; Schritte laufend speichern */
-async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: string, runId: string, job: string): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string }> {
+async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: string, runId: string, job: string, onStep?: (s: HostingStep) => void): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string }> {
   let offset = 0;
   let rest = '';
   let text = '';
@@ -195,11 +195,17 @@ async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: st
     const lines = (rest + p.output).split('\n');
     rest = lines.pop() ?? '';
     const parsed = parseLines(lines.join('\n'));
-    for (const s of parsed.steps) await setStep(db, runId, s);
+    for (const s of parsed.steps) {
+      onStep?.(s);
+      await setStep(db, runId, s);
+    }
     if (parsed.result) result = parsed.result;
     if (p.state === 'done' || p.state === 'none') {
       const last = parseLines(rest);
-      for (const s of last.steps) await setStep(db, runId, s);
+      for (const s of last.steps) {
+        onStep?.(s);
+        await setStep(db, runId, s);
+      }
       return { code: p.state === 'done' ? p.exit_code : null, result: last.result ?? result, text };
     }
   }
@@ -474,24 +480,27 @@ type WpFollowUp = { config: ServerConfig; choice: WpSetupChoice } | null;
 async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null, appConfig: ServerConfig | null = null) {
   try {
     if (inst.server_id) await helpersStep(db, runId, (path, b, t) => plugin(cfg, path, { host_id: hostId, fingerprint, ...b }, t), inst.server_id);
-    const started = await job(cfg, hostId, fingerprint, body);
+    const onStep = (x: HostingStep) => setStep(db, runId, x);
+    // WordPress: Zugangsdaten und Angaben zuerst, der Server installiert damit, bevor die Website online geht (23.12.2026)
+    const wpCreate = wp && body.type === 'wordpress' && body.action === 'create' ? wp : null;
+    const setup = wpCreate ? await wpSetupForCreate(db, wpCreate.config, actor, inst, typeof body.stage === 'string' ? body.stage : null, wpCreate.choice, onStep) : null;
+    const started = await job(cfg, hostId, fingerprint, setup ? { ...body, setup } : body);
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
-    const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
+    const adminStates = new Set<string>();
+    const res = await follow(db, cfg, hostId, fingerprint, runId, started.job, (x) => void (x.step === 'admin' && adminStates.add(x.state)));
+    if (wpCreate) await wpAdminResult(db, actor, inst.id, adminStates);
     let ok = res.code === 0 && res.result?.ok === true;
     let error = ok ? null : typeof res.result?.error === 'string' ? res.result.error : 'Auftrag mit Fehler beendet.';
     if (ok && wp && body.type === 'wordpress' && (body.action === 'create' || (body.action === 'promote' && res.result?.first === true))) {
       // Instanzdaten zuerst nachziehen (Stage/Live), dann im selben Lauf fertig einrichten – Schritte erscheinen im Lauf
-      const onStage = body.action === 'create' && typeof body.stage === 'string' && res.result?.live === false;
       if (body.action === 'promote') await db.query('UPDATE instance_stage SET live_at = coalesce(live_at, now()) WHERE instance_id = $1', [inst.id]);
-      const onStep = (x: HostingStep) => setStep(db, runId, x);
       try {
-        if (body.action === 'create') await wpSetupAfterCreate(db, wp.config, actor, inst.id, wp.choice, onStage, onStep);
+        if (body.action === 'create') await wpSetupAfterCreate(db, wp.config, actor, inst.id, wp.choice, onStep);
         else await wpSetupAfterFirstLive(db, wp.config, actor, inst.id, onStep);
       } catch (e) {
         ok = false;
         error = `WordPress läuft, ist aber nicht fertig eingerichtet: ${e instanceof ApiError ? e.message : 'Fehler beim Einrichten.'}`;
         await setStep(db, runId, { step: 'setup', state: 'fail', msg: error }).catch(() => undefined);
-        if (body.action === 'create') await db.query("UPDATE instance SET url = $2, install_path = $3, updated_at = now() WHERE id = $1", [inst.id, `https://${onStage ? body.stage : inst.domain}`, `/srv/cmx/wordpress/${inst.domain}`]);
       }
     }
     await finishRun(db, runId, ok ? 'ok' : 'fail', error);

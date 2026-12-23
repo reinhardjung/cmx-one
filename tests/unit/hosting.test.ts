@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { hostingDomain, isIpv4, isIpv6, parsePublicKeys, prepareIssues, stageDomainFor } from '@cmx/contracts';
 import { parseDns, parseLines, parseState } from '../../apps/server/src/routes/hosting';
 // @ts-expect-error – Plugin-Modul ohne Typen
@@ -180,10 +181,52 @@ describe('WordPress fertig einrichten – Plugin-Auftrag wp_setup (20.12.2026)',
     expect(() => m.validateWp(structuredClone(ok))).not.toThrow();
     for (const bad of [{ PLUGINS: '../x' }, { DATE_FORMAT: 'd.m.Y; rm -rf /' }, { TIMEZONE: '$(id)' }, { UNBEKANNT: '1' }, { PUBLIC: 2 }, { SMTP_PASSWORD: "a'b" }, { SMTP_PASSWORD_B64: 'a b' }])
       expect(() => m.validateWp({ ...structuredClone(ok), setup: { ...ok.setup, ...bad } })).toThrow();
-    const script = m.wpScript(m.validateWp(structuredClone(ok)));
+    const p = m.validateWp(structuredClone(ok));
+    const script = m.wpScript(p);
     expect(script).toContain('CMX_JOB_STARTED');
-    expect(script).not.toContain('Geheim-Passwort_42');
+    // Werte nur über die Standardeingabe: weder im Klartext noch als Base64 im Befehl (sudo protokolliert ihn)
+    expect(m.wpStdin(p)).toContain('SMTP_PASSWORD=Geheim-Passwort_42\n');
+    for (const v of ['Geheim-Passwort_42', 'UGEkJHcwcmQhIw==', Buffer.from(m.wpStdin(p)).toString('base64').slice(0, 40)]) expect(script).not.toContain(v);
     syntax(script);
     expect(() => m.validateWpPoll({ ...base, job: 'wp_setup-blog_kunde_ch', offset: 0 })).not.toThrow();
+    const o = m.validateWp({ ...base, action: 'wp_oidc', domain: 'blog.kunde.ch', oidc: { client_id: 'wp-x', client_secret: 'Client-Geheimnis_1', issuer: 'https://id.test.ch', admins: ['a@b.ch'] } });
+    expect(m.wpStdin(o)).toContain('OIDC_CLIENT_SECRET=Client-Geheimnis_1\n');
+    expect(m.wpScript(o)).not.toContain('Client-Geheimnis_1');
+    syntax(m.wpScript(o));
+  });
+  it('Anlegen (create) nimmt die Einrichtung mit: vorab hinterlegter Administrator nur über die Standardeingabe, nur für WordPress', async () => {
+    // @ts-expect-error – Plugin-Modul ohne Typen
+    const m = await import('../../deploy/termix-plugin/backend.mjs');
+    const setup = { TITLE_B64: 'QmxvZw==', ADMIN_EMAIL: 'a@b.ch', ADMIN_USER: 'cmx-1a2b3c4d', ADMIN_PASSWORD: 'Vorab-Kennwort_0123456789', PUBLIC: '0' };
+    const ok = { ...base, action: 'create', type: 'wordpress', domain: 'blog.kunde.ch', stage: 'blog-kunde-ch.test.ch', setup };
+    const p = m.validateJob(structuredClone(ok));
+    const script = m.jobScript(p);
+    expect(m.jobStdin(p)).toContain('ADMIN_PASSWORD=Vorab-Kennwort_0123456789\n');
+    expect(script).toContain('--setup');
+    expect(script).not.toContain('Vorab-Kennwort');
+    expect(script).not.toContain(Buffer.from(m.jobStdin(p)).toString('base64').slice(0, 40));
+    syntax(script);
+    expect(m.jobStdin(m.validateJob({ ...base, action: 'create', type: 'astro', domain: 'kunde.ch' }))).toBeUndefined();
+    for (const bad of [{ type: 'astro' }, { action: 'promote' }, { setup: { ...setup, ADMIN_USER: 'admin' } }, { setup: { ...setup, ADMIN_PASSWORD: 'kurz' } }, { setup: { ...setup, X: '1' } }, { setup: 'x' }])
+      expect(() => m.validateJob({ ...structuredClone(ok), ...bad })).toThrow();
+  });
+  it('die Datei mit den Werten entsteht nur für root (0600) aus der Standardeingabe und ist nach dem Lauf weg', async () => {
+    // @ts-expect-error – Plugin-Modul ohne Typen
+    const m = await import('../../deploy/termix-plugin/backend.mjs');
+    const d = mkdtempSync(join(tmpdir(), 'cmx-job-'));
+    writeFileSync(join(d, 'cmx-instance'), `#!/bin/bash\nf="\${@: -1}"\nstat -c %a "$f" >${d}/mode\ncat "$f" >${d}/seen\n`, { mode: 0o755 });
+    const p = m.validateJob({ ...base, action: 'create', type: 'wordpress', domain: 'blog.kunde.ch', setup: { ADMIN_USER: 'cmx-1a2b3c4d' } });
+    const script = (m.jobScript(p) as string).replaceAll('/var/lib/cmx-jobs', join(d, 'jobs')).replaceAll('/srv/cmx/bin', d).replace(/^sudo -n /, '');
+    const r = spawnSync('bash', ['-c', script], { input: m.jobStdin(p), encoding: 'utf8' });
+    expect(r.stdout).toContain('CMX_JOB_STARTED');
+    for (let i = 0; i < 100 && !(existsSync(join(d, 'jobs/create-blog_kunde_ch.rc')) && readFileSync(join(d, 'jobs/create-blog_kunde_ch.rc'), 'utf8')); i++) await new Promise((x) => setTimeout(x, 50));
+    expect(readFileSync(join(d, 'seen'), 'utf8')).toBe('ADMIN_USER=cmx-1a2b3c4d\n');
+    expect(readFileSync(join(d, 'mode'), 'utf8').trim()).toBe('600');
+    expect(existsSync(join(d, 'jobs/create-blog_kunde_ch.in'))).toBe(false);
+  });
+  it('jedes Skript passt in einen Termix-Befehl (höchstens 64 KB)', async () => {
+    // @ts-expect-error – Plugin-Modul ohne Typen
+    const m = await import('../../deploy/termix-plugin/backend.mjs');
+    for (const file of m.HOSTING_FILES) expect(m.uploadScript({ file, content: readFileSync(`deploy/hosting/${file}`).toString('base64') }).length).toBeLessThan(64 * 1024);
   });
 });
