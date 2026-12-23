@@ -74,7 +74,11 @@ test('Bankbuchung dem Budget zuordnen: Vorschlag, automatische Wiederholung, Ist
   // Zuordnung entfernen: der Kontoauszug reicht über den 1. November hinaus, also fehlt die Abbuchung
   await page.goBack();
   await page.getByLabel('Budgetposten entfernen').click();
+  // Die Zeile ist schon vor dem Speichern weg. Erst die neue Meldung zeigt, dass gespeichert ist; wer vorher weitergeht, bekommt die Rückfrage.
+  const saved = page.getByText('Gespeichert', { exact: true });
+  await expect(saved).toHaveCount(0);
   await page.getByRole('button', { name: 'Speichern' }).first().click();
+  await expect(saved).toBeVisible();
   await expect(page.getByTestId('budget-booking-row')).toHaveCount(0);
   await page.goto('/#/dashboard?module=business');
   await expect(table.getByRole('row', { name: /Miete Büro/ })).toContainText('Abbuchung fehlt');
