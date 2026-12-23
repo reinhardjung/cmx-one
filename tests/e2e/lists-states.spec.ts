@@ -241,6 +241,19 @@ test('Kontaktliste: Telefon und E-Mail sind anklickbar (Anruf bzw. neue Mail, 17
   if (await tel.count()) await expect(tel).toHaveAttribute('href', /^tel:\+?\d/);
 });
 
+test('Zurück, während ein Datensatz noch lädt: keine Rückfrage zu ungespeicherten Änderungen (23.12.2026)', async ({ page }) => {
+  mockOnly(); // braucht eine feste Ladezeit
+  await boot(page, 'contacts?module=start', { latency: 1000 });
+  await page.getByTestId('row').first().waitFor();
+  await page.evaluate(() => { window.location.hash = '#/contacts/00000000-0003-4000-8000-000000000001?module=start'; });
+  await expect(page.getByTestId('state-loading')).toBeVisible();
+  await expect(page.getByTestId('row')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/contacts\?module=start$/);
+});
+
 test('Ungespeicherte Änderungen: „Speichern und verlassen“ speichert und wechselt die Seite (17.12.2026)', async ({ page }) => {
   await boot(page, 'contacts/00000000-0003-4000-8000-000000000001?module=start');
   await page.getByTestId('field-displayName').fill('Alex Sommer (geändert)');
