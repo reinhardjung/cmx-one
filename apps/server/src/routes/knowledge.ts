@@ -15,6 +15,12 @@ import { serveObject } from './files';
 
 export const helpUrl = (config: AppDeps['config']) => config.helpOrigin ?? `${config.publicOrigin}/help`;
 
+/** Name im Kopf der Hilfeseite: eigene Firma, sonst „Hilfe“ */
+export async function helpTitle(db: AppDeps['db']): Promise<string> {
+  const own = (await db.query(`SELECT company_name, display_name FROM contact WHERE is_own_company AND kind = 'organization' AND deleted_at IS NULL LIMIT 1`)).rows[0];
+  return (own?.company_name || own?.display_name || 'Hilfe') as string;
+}
+
 interface PublicRow {
   id: string;
   title: string;
@@ -69,12 +75,11 @@ export function registerKnowledgeRoutes(r: Router, { db, config }: AppDeps): voi
   r.get(
     '/api/v1/help/info',
     async (): Promise<HelpInfo> => {
-      const own = (await db.query(`SELECT company_name, display_name FROM contact WHERE is_own_company AND kind = 'organization' AND deleted_at IS NULL LIMIT 1`)).rows[0];
       const inbox = (await db.query(`SELECT address::text FROM ticket_inbox WHERE enabled ORDER BY (sender_policy = 'any') DESC, label LIMIT 1`)).rows[0];
       const rows = await publicRows();
       const cats = new Map<string, { id: string; label: string; count: number }>();
       for (const k of rows) if (k.category_id) cats.set(k.category_id, { id: k.category_id, label: k.category ?? '', count: (cats.get(k.category_id)?.count ?? 0) + 1 });
-      return { title: (own?.company_name || own?.display_name || 'Hilfe') as string, contactEmail: (inbox?.address as string | undefined) ?? null, categories: [...cats.values()] };
+      return { title: await helpTitle(db), contactEmail: (inbox?.address as string | undefined) ?? null, categories: [...cats.values()] };
     },
     { public: true },
   );

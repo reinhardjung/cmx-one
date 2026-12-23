@@ -71,7 +71,7 @@ EOF
 # Site-Inhalt um die Einbindung des Snippets ergänzen (direkt nach „import cmx_headers“)
 waf_import() { # domain content
   local line=$'\timport '"$WAF_DIR/$1.caddy"
-  if ! waf_ready || [[ "$2" == *"$line"* ]]; then printf '%s' "$2"; return; fi
+  if ! waf_ready || [[ "$2" == *"$line"* || "$2" != *$'\timport cmx_headers'* ]]; then printf '%s' "$2"; return; fi
   waf_default "$1"
   printf '%s' "${2/$'\timport cmx_headers'/$'\timport cmx_headers\n'"$line"}"
 }
@@ -278,6 +278,52 @@ wp_teardown() { # ordner slug
 # DB-Zugang einer Instanz als „name benutzer passwort“
 wp_db() { ( . "$1/.env"; printf '%s %s %s' "$WORDPRESS_DB_NAME" "$WORDPRESS_DB_USER" "$WORDPRESS_DB_PASSWORD" ); }
 
+# Domains einer schon live geschalteten Instanz nachführen (z. B. www.<domain> nach dem ersten Livegang ergänzt):
+# CMX gibt bei jedem „promote“ die aktuelle Domainliste mit; weicht sie von .names ab, DNS prüfen und Caddy-Site neu.
+# Die laufende Site bleibt dabei unangetastet: Neue Namen holen ihr Zertifikat (Staging, dann echt) in einer eigenen,
+# vorläufigen Site und kommen erst danach zur Live-Site. Mit publish_site müssten alle Namen durch Staging; Caddy behält
+# aber das gültige echte Zertifikat der Live-Domain, die Prüfung schlüge fehl und die Live-Site würde entfernt.
+live_names() { # typ domain names body
+  local dir="$CMX/$1/$2" main="$CMX/proxy/sites/$2.caddy" tmp="$CMX/proxy/sites/$2.neu.caddy" old new n kind fresh=""
+  old=$(tr ' ' '\n' <"$dir/.names" 2>/dev/null | grep -v '^$' | sort -u | tr '\n' ' ')
+  new=$(printf '%s\n' $3 | sort -u | tr '\n' ' ')
+  [ "$old" = "$new" ] && return 0
+  emit dns running "DNS der Domains beim zuständigen Nameserver prüfen"
+  dns_gate "$3"
+  emit proxy running "Caddy-Site für ${3// /, }"
+  rm -f "$tmp"
+  if [ ! -f "$main" ] || ! has_cert "$2" prod; then
+    # Live-Domain läuft (noch) nicht mit echtem Zertifikat: wie beim ersten Livegang einrichten
+    publish_site "$2" "$3" "$4" "$1"
+    printf '%s\n' $3 >"$dir/.names"
+    return 0
+  fi
+  for n in $3; do [[ " $old" == *" $n "* ]] || has_cert "$n" prod || fresh+="${fresh:+ }$n"; done
+  if [ -n "$fresh" ]; then
+    emit settle running "Warte ${CMX_DNS_SETTLE:-60} s, bis auch die Resolver von Let's Encrypt den neuen Stand haben"
+    sleep "${CMX_DNS_SETTLE:-60}"
+    emit settle ok "Wartezeit vorbei"
+    for kind in staging prod; do
+      cert_phase "$2.neu" "$fresh" "$kind" $'\trespond 404' || {
+        rm -f "$tmp"; caddy_reload
+        emit cert fail "Zertifikat für ${fresh// /, } nicht ausgestellt"
+        fail "Let's Encrypt konnte ${fresh// /, } nicht validieren. $2 läuft unverändert weiter."
+      }
+    done
+  fi
+  cp -p "$main" "$main.vorher"
+  rm -f "$tmp"
+  cert_phase "$2" "$3" prod "$4" || {
+    mv -f "$main.vorher" "$main"; caddy_reload
+    emit cert fail "Zertifikat nicht ausgestellt"
+    fail "Domains von $2 nicht geändert, die Website läuft unverändert weiter."
+  }
+  rm -f "$main.vorher"
+  printf '%s\n' $3 >"$dir/.names"
+  emit cert ok "Zertifikat von Let's Encrypt"
+  emit proxy ok "HTTPS für ${3// /, }"
+}
+
 cmd=${1:-}; shift || true
 case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
@@ -423,6 +469,7 @@ promote)
       : >"$dir/.live"
       ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"first\":true"
     fi
+    live_names wordpress "$domain" "$names" "$(wp_body "$domain" "$s")"
     # danach (Entscheid Reiny 20.12.2026): nur Dateien – WordPress, Themes, Plugins, Sprachen. Datenbank und Uploads
     # von Live bleiben unangetastet (Kommentare, Bestellungen, Formulare gehen nie verloren).
     emit backup running "Sicherung von Live"
@@ -455,6 +502,7 @@ promote)
     emit switch ok "Live: ${rel#releases/}"
     ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\",\"first\":true"
   fi
+  live_names astro "$domain" "$names" "$(astro_body "$domain" current)"
   emit switch ok "Live: ${rel#releases/}"
   ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\""
   ;;

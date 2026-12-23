@@ -208,6 +208,53 @@ async function follow(db: Db, cfg: TermixConfig, hostId: number, fingerprint: st
 type Job = { job: string | null; exit_code: number; stdout: string; stderr: string };
 const job = (cfg: TermixConfig, hostId: number, fingerprint: string, body: Record<string, unknown>, timeoutMs?: number) => plugin<Job>(cfg, '/hosting/job', { host_id: hostId, fingerprint, ...body }, timeoutMs);
 
+/*
+ * Hilfsbefehle (cmx-instance, cmx-backup, cmx-dns-check, cmx-wp) aktuell halten – Reiny 23.12.2026: nicht nach jedem
+ * CMX-Update „Erneut vorbereiten“. Vor jedem Auftrag an einen Hosting-Server prüft CMX, ob dort die Skripte dieser
+ * Version liegen (Merker je Server im Speicher, nach einem Neustart von CMX einmal neu), und spielt sie sonst nach.
+ * Klappt das nicht (z. B. altes Termix-Plugin), läuft der Auftrag mit den vorhandenen Skripten weiter.
+ */
+export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'] as const;
+const helpersOnServer = new Map<string, string>();
+export const helperSyncState = helpersOnServer;
+const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+function helperFiles() {
+  const files = HELPER_FILES.map((f) => [f, hostingFile(f)] as const);
+  const h = createHash('sha256');
+  for (const [f, c] of files) h.update(f).update('\0').update(c);
+  return { files, hash: h.digest('hex') };
+}
+export type HostingCall = <R>(path: string, body: Record<string, unknown>, timeoutMs: number) => Promise<R>;
+export async function ensureHostingHelpers(call: HostingCall, serverId: string): Promise<{ state: 'current' | 'updated' | 'failed'; count: number }> {
+  let cur: ReturnType<typeof helperFiles>;
+  try {
+    cur = helperFiles();
+  } catch {
+    return { state: 'failed', count: 0 };
+  }
+  if (helpersOnServer.get(serverId) === cur.hash) return { state: 'current', count: 0 };
+  try {
+    for (const [f, c] of cur.files) {
+      const r = await call<{ sha256: string }>('/hosting/upload', { file: f, content: c.toString('base64') }, 60_000);
+      if (r.sha256 !== sha256(c)) return { state: 'failed', count: 0 };
+    }
+    const r = await call<Job>('/hosting/job', { action: 'helpers' }, 60_000);
+    const m = /CMX_HELPERS_OK (\d+)/.exec(r.stdout ?? '');
+    if (r.exit_code !== 0 || !m) return { state: 'failed', count: 0 };
+    helpersOnServer.set(serverId, cur.hash);
+    const count = Number(m[1]);
+    return { state: count > 0 ? 'updated' : 'current', count };
+  } catch {
+    return { state: 'failed', count: 0 };
+  }
+}
+/** Schritt im Lauf: nur melden, wenn etwas nachgespielt wurde oder es nicht klappte */
+async function helpersStep(db: Db, runId: string, call: HostingCall, serverId: string) {
+  const r = await ensureHostingHelpers(call, serverId);
+  if (r.state === 'updated') await setStep(db, runId, { step: 'helpers', state: 'ok', msg: `Skripte auf dem Server aktualisiert (${r.count})` });
+  if (r.state === 'failed') await setStep(db, runId, { step: 'helpers', state: 'warn', msg: 'Skripte auf dem Server nicht aktualisiert, Auftrag läuft mit dem vorhandenen Stand.' });
+}
+
 /* -------------------------------------------------------------------------------------------- Server vorbereiten */
 interface ServerRow {
   id: string;
@@ -330,6 +377,12 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     await setStep(db, runId, { step: 'state_read', state: 'ok', msg: `Bereit: ${state.capabilities.join(', ')}` });
     await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER }).catch(() => undefined);
     await finishRun(db, runId, 'ok', null);
+    // der Bootstrap hat die Hilfsbefehle eben installiert
+    try {
+      helpersOnServer.set(server.id, helperFiles().hash);
+    } catch {
+      /* Skript fehlt: beim nächsten Auftrag neu versuchen */
+    }
     // Kachel „Sicherheit“ gleich mit dem neuen Stand (CrowdSec, WAF, GeoIP, Wazuh) füllen statt bis zur nächsten Stunde
     await enqueueServerJob(db, server.id, 'security_status', { actorId: actor.user.id }).catch(() => undefined);
   } catch (e) {
@@ -420,6 +473,7 @@ type WpFollowUp = { config: ServerConfig; choice: WpSetupChoice } | null;
 
 async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null, appConfig: ServerConfig | null = null) {
   try {
+    if (inst.server_id) await helpersStep(db, runId, (path, b, t) => plugin(cfg, path, { host_id: hostId, fingerprint, ...b }, t), inst.server_id);
     const started = await job(cfg, hostId, fingerprint, body);
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
     const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);

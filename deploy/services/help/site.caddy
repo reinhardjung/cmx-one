@@ -28,6 +28,16 @@
 		reverse_proxy app:8080
 	}
 
+	# Start und einzelne Anleitungen (/<ID>): Grundseite vom Server mit Titel, Beschreibung und Logo für die Linkvorschau
+	@seite {
+		method GET HEAD
+		path_regexp seite ^/([0-9a-fA-F-]{36})?$
+	}
+	handle @seite {
+		rewrite * /api/v1/help/page/{re.seite.1}
+		reverse_proxy app:8080
+	}
+
 	@blocked path /api/* /auth/* /mcp /dav /dav/*
 	handle @blocked {
 		respond 404
@@ -35,7 +45,7 @@
 
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
-	@shell not path /assets/* /api/*
+	@shell not path / /assets/* /api/*
 	header @shell Cache-Control "no-cache"
 
 	handle {

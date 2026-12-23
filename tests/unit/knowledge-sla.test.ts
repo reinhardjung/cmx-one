@@ -93,7 +93,7 @@ describe('Wissen', () => {
     expect(knowledgeMatches(e, 'outlook HINZUFÜGEN')).toBe(true);
     expect(knowledgeMatches(e, 'drucker')).toBe(false);
     expect(knowledgeIssues({ title: '' }).some((i) => i.field === 'title')).toBe(true);
-    expect(helpEntryUrl('https://help.example.ch/', 'k1')).toBe('https://help.example.ch/#/k1');
+    expect(helpEntryUrl('https://help.example.ch/', 'k1')).toBe('https://help.example.ch/k1');
   });
 });
 
