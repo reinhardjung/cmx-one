@@ -35,6 +35,11 @@ describe('cmx-instance promote – Domains nach dem Livegang', () => {
     expect(r.out).toContain('publish [kunde.ch] [kunde.ch www.kunde.ch] [astro]');
     expect(r.after).toBe('kunde.ch\nwww.kunde.ch\n');
   });
+  it('Domain entfernt → Caddy-Site nur noch mit den übrigen Namen', () => {
+    const r = run('kunde.ch', 'kunde.ch\nwww.kunde.ch\n');
+    expect(r.out).toContain('publish [kunde.ch] [kunde.ch] [astro]');
+    expect(r.after).toBe('kunde.ch\n');
+  });
   it('gleiche Domains (Reihenfolge egal) → nichts tun', () => {
     expect(run('www.kunde.ch kunde.ch', 'kunde.ch\nwww.kunde.ch\n').out).toBe('');
   });
