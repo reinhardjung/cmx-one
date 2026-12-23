@@ -278,6 +278,20 @@ wp_teardown() { # ordner slug
 # DB-Zugang einer Instanz als „name benutzer passwort“
 wp_db() { ( . "$1/.env"; printf '%s %s %s' "$WORDPRESS_DB_NAME" "$WORDPRESS_DB_USER" "$WORDPRESS_DB_PASSWORD" ); }
 
+# Domains einer schon live geschalteten Instanz nachführen (z. B. www.<domain> nach dem ersten Livegang ergänzt):
+# CMX gibt bei jedem „promote“ die aktuelle Domainliste mit; weicht sie von .names ab, DNS prüfen und Caddy-Site neu.
+live_names() { # typ domain names body
+  local f="$CMX/$1/$2/.names" old new
+  old=$(tr ' ' '\n' <"$f" 2>/dev/null | grep -v '^$' | sort -u | tr '\n' ' ')
+  new=$(printf '%s\n' $3 | sort -u | tr '\n' ' ')
+  [ "$old" = "$new" ] && return 0
+  emit dns running "DNS der Domains beim zuständigen Nameserver prüfen"
+  dns_gate "$3"
+  printf '%s\n' $3 >"$f"
+  emit proxy running "Caddy-Site für ${3// /, }"
+  publish_site "$2" "$3" "$4" "$1"
+}
+
 cmd=${1:-}; shift || true
 case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
@@ -423,6 +437,7 @@ promote)
       : >"$dir/.live"
       ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"first\":true"
     fi
+    live_names wordpress "$domain" "$names" "$(wp_body "$domain" "$s")"
     # danach (Entscheid Reiny 20.12.2026): nur Dateien – WordPress, Themes, Plugins, Sprachen. Datenbank und Uploads
     # von Live bleiben unangetastet (Kommentare, Bestellungen, Formulare gehen nie verloren).
     emit backup running "Sicherung von Live"
@@ -455,6 +470,7 @@ promote)
     emit switch ok "Live: ${rel#releases/}"
     ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\",\"first\":true"
   fi
+  live_names astro "$domain" "$names" "$(astro_body "$domain" current)"
   emit switch ok "Live: ${rel#releases/}"
   ok "\"domain\":\"$domain\",\"release\":\"${rel#releases/}\""
   ;;
