@@ -8,8 +8,8 @@ import type { BetaMessage, MessageCreateParamsNonStreaming } from '@anthropic-ai
 export interface ClaudeClient {
   /** IDs der Modelle, die der Schlüssel verwenden darf (Models API, ohne Textgenerierung) */
   models(): Promise<string[]>;
-  /** eine Antwort, gestreamt empfangen und vollständig zurückgegeben */
-  message(params: MessageCreateParamsNonStreaming, signal: AbortSignal): Promise<BetaMessage>;
+  /** eine Antwort, gestreamt empfangen und vollständig zurückgegeben; onEvent: sobald Daten eintreffen */
+  message(params: MessageCreateParamsNonStreaming, signal: AbortSignal, onEvent: () => void): Promise<BetaMessage>;
 }
 
 /** Testersatz: Tests rufen nie die echte API auf */
@@ -25,7 +25,7 @@ export function claudeClient(apiKey: string): ClaudeClient {
       for await (const m of c.models.list({ limit: 100 })) ids.push(m.id);
       return ids;
     },
-    message: (params, signal) => c.beta.messages.stream(params, { signal }).finalMessage(),
+    message: (params, signal, onEvent) => c.beta.messages.stream(params, { signal }).on('streamEvent', onEvent).finalMessage(),
   };
 }
 

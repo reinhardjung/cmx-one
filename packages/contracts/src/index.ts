@@ -15,6 +15,7 @@ export * from './file-formats';
 export * from './document-text';
 export * from './sms';
 export * from './claude';
+export * from './site-generation';
 export * from './alerts';
 export * from './alert-rules';
 export * from './monitor';

@@ -318,12 +318,15 @@ export function WebsiteCards({
   dirty,
   instance,
   onCreated,
+  reloadKey = 0,
   children,
 }: {
   instanceId: string;
   dirty: boolean;
   instance?: Instance;
   onCreated?: () => void;
+  /** ändert sich, wenn anderswo ausgeliefert wurde (Website generiert) */
+  reloadKey?: number;
   children: (parts: { main: ReactNode; side: ReactNode }) => ReactNode;
 }) {
   const { api } = useApp();
@@ -332,8 +335,8 @@ export function WebsiteCards({
   const [tick, setTick] = useState(0);
   const reload = () => setTick((n) => n + 1);
   // keine Website zur Instanz → null (Karte „Website anlegen“)
-  const site = useLoad(() => api.websites.get(instanceId).catch((e) => (isApiError(e) && e.code === 'not_found' ? null : Promise.reject(e))), [api, instanceId, tick]);
-  const deploys = useLoad(() => api.websites.deploys(instanceId), [api, instanceId, tick]);
+  const site = useLoad(() => api.websites.get(instanceId).catch((e) => (isApiError(e) && e.code === 'not_found' ? null : Promise.reject(e))), [api, instanceId, tick, reloadKey]);
+  const deploys = useLoad(() => api.websites.deploys(instanceId), [api, instanceId, tick, reloadKey]);
   // mit Temp-Domain (20.12.2026) geht jede Auslieferung auf Stage; Live ändert „Auf Live übernehmen“
   const hosting = useLoad(() => api.hosting.instance(instanceId).catch(() => null), [api, instanceId, tick]);
   const target = hosting.value?.stageDomain ? 'Stage' : 'Live';

@@ -4,3 +4,8 @@ declare module '*?inline' {
   const url: string;
   export default url;
 }
+/** Vite: Datei als Text einbetten (Anweisungen an Claude, CI-Dateien der Website-Vorlagen) */
+declare module '*?raw' {
+  const text: string;
+  export default text;
+}

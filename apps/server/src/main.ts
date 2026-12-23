@@ -4,6 +4,7 @@ import { startWordPressWorker } from './wordpress/worker';
 import { startContactReportWorker } from './reports/contact-report';
 import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
+import { closeGenerationsAtStart } from './websites/generate';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -87,6 +88,8 @@ async function main(): Promise<void> {
   const stopReports = config.env === 'test' || process.env.CMX_REPORT_WORKER === '0' ? () => undefined : startContactReportWorker(db, config, (m) => console.log(m));
   // Meeting-Transkript: Aufnahmen aus MiroTalk mit dem lokalen Whisper abschreiben (19.12.2026)
   const stopTranscript = config.env === 'test' || !config.meetRecDir || !config.whisperUrl ? () => undefined : startMeetingTranscriptWorker(db, config, (m) => console.log(m));
+  // Website mit Claude generieren: Läufe des vorigen Prozesses gelten als unterbrochen
+  await closeGenerationsAtStart(db);
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)
   const stopTermix = config.env === 'test' ? () => undefined : startTermixAutoSync(db, config.termix, (m) => console.log(m));

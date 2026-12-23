@@ -183,3 +183,27 @@ export async function commitsBetween(cfg: ForgejoConfig, owner: string, repo: st
   if (r.status !== 200) throw fail('Commits vergleichen', r.status, r.data);
   return (r.data?.commits ?? []).map((c) => ({ sha: c.sha, message: c.commit?.message ?? '' }));
 }
+
+/** Pausen beim Zusammenführen (Tests kürzer) */
+export const mergeHooks = { pauseMs: 1500 };
+/**
+ * `from` ohne Merge-Commit nach `into` übernehmen (nur Fast-Forward, nie Force-Push). Forgejo kann das nur über einen
+ * Pull Request; scheitert es, wird er wieder geschlossen und `into` bleibt unverändert.
+ */
+export async function fastForward(cfg: ForgejoConfig, owner: string, repo: string, x: { from: string; into: string; commit: string; title: string }): Promise<void> {
+  const base = repoPath(owner, repo);
+  const set = await call(cfg, 'PATCH', base, { has_pull_requests: true, allow_fast_forward_only_merge: true });
+  if (set.status !== 200) throw fail('Repo für die Übernahme einstellen', set.status, set.data);
+  const pr = await call<{ number?: number }>(cfg, 'POST', `${base}/pulls`, { head: x.from, base: x.into, title: x.title });
+  if (pr.status !== 201 || !pr.data?.number) throw fail('Übernahme vorbereiten', pr.status, pr.data);
+  let last: { status: number; data: unknown } = { status: 0, data: null };
+  // Forgejo prüft neue Pull Requests im Hintergrund; bis dahin antwortet es mit 405
+  for (let n = 0; n < 10; n++) {
+    last = await call(cfg, 'POST', `${base}/pulls/${pr.data.number}/merge`, { Do: 'fast-forward-only', head_commit_id: x.commit, delete_branch_after_merge: true });
+    if (last.status === 200) return;
+    if (last.status !== 405) break;
+    await new Promise((r) => setTimeout(r, mergeHooks.pauseMs));
+  }
+  await call(cfg, 'PATCH', `${base}/pulls/${pr.data.number}`, { state: 'closed' }).catch(() => undefined);
+  throw fail(`Übernahme nach ${x.into}`, last.status, last.data);
+}

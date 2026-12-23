@@ -55,6 +55,13 @@ const STEP_TEXT: Record<string, string> = {
   unpack: 'Auspacken',
   switch: 'Umschalten',
   rollback: 'Rollback',
+  gen_prepare: 'Vorbereiten',
+  gen_design: 'Claude gestaltet',
+  gen_check: 'Prüfen',
+  gen_save: 'Speichern im Repo',
+  gen_build: 'Bauen',
+  gen_deliver: 'Ausliefern',
+  gen_done: 'Fertig',
   error: 'Fehler',
   done: 'Abschluss',
 };
@@ -69,7 +76,7 @@ const LED_LABEL: Record<HostingStep['state'] | 'pending', string> = { pending: '
 
 /** Fortschritt eines Laufs: pro Schritt eine Zeile mit LED; läuft = Spinner */
 /** narrow: schmale rechte Spalte (Regel 90) – Meldung unter dem Schritt statt daneben */
-export function HostingSteps({ run, narrow = false }: { run: HostingRun; narrow?: boolean }) {
+export function HostingSteps({ run, narrow = false }: { run: { state: string; steps: HostingStep[] }; narrow?: boolean }) {
   const steps = run.steps.filter((s) => s.step !== 'done');
   return (
     <ul className="text-sm" data-testid="hosting-steps" aria-live="polite">
@@ -425,6 +432,9 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = 
   // WordPress-Vorlage (20.12.2026): Plugins und Grundeinstellungen getrennt wählbar, ohne Auswahl nackt
   const [wpTemplate, setWpTemplate] = useState({ plugins: false, settings: false });
   const cap = type.trim().toLowerCase();
+  // „Website erstellen“ prüft seine Voraussetzungen neu, sobald sich auf dem Server etwas geändert hat
+  const runKey = h?.run ? `${h.run.id} ${h.run.state}` : '';
+  useEffect(() => void window.dispatchEvent(new CustomEvent('cmx:site-changed')), [runKey]);
   if (!h || !['astro', 'wordpress'].includes(cap)) return null;
   const running = h.run?.state === 'running';
   const act = async (fn: () => Promise<InstanceHosting>, done: string) => {

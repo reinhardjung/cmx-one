@@ -31,6 +31,7 @@ import { registerSystemUpdateRoutes } from './routes/system-updates';
 import { registerGeoRoutes } from './routes/geo';
 import { registerServerAccessRoutes } from './routes/server-access';
 import { registerHostingRoutes } from './routes/hosting';
+import { registerSiteGenerationRoutes } from './routes/site-generation';
 import { registerWebsiteRoutes } from './routes/websites';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
@@ -101,6 +102,7 @@ export function createApp(deps: AppDeps) {
   registerServerAccessRoutes(router, deps);
   registerHostingRoutes(router, deps);
   registerWebsiteRoutes(router, deps);
+  registerSiteGenerationRoutes(router, { ...deps, log });
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);

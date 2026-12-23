@@ -25,6 +25,7 @@ import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTempla
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
+import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview } from './site-generation';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
@@ -358,6 +359,18 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+  };
+  /** Website mit Claude generieren: Beschreibung an der Instanz, Läufe (starten nur Administration) */
+  siteGeneration: {
+    brief(instanceId: Id): Promise<SiteBrief>;
+    saveBrief(instanceId: Id, input: SiteBriefInput): Promise<SiteBrief>;
+    uploadImage(instanceId: Id, file: File): Promise<SiteBriefImage>;
+    /** Adresse der Bildvorschau */
+    imageUrl(instanceId: Id, imageId: Id): string;
+    info(instanceId: Id): Promise<SiteGenerationInfo>;
+    preview(instanceId: Id): Promise<SiteGenerationPreview>;
+    start(instanceId: Id, changeRequest: string): Promise<SiteGenerationInfo>;
+    cancel(instanceId: Id): Promise<SiteGenerationInfo>;
   };
   /** Claude für Websites: eigener API-Schlüssel der Installation (nur Administration) */
   claude: {

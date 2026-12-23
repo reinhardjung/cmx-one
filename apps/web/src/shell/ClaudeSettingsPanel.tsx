@@ -48,6 +48,8 @@ export function ClaudeSettingsPanel() {
       setSaved(s);
       setD(draftOf(s));
       notify.success('Einstellungen für Claude gespeichert');
+      // offene Instanz: Voraussetzungen von „Mit Claude generieren“ neu prüfen
+      window.dispatchEvent(new CustomEvent('cmx:site-changed'));
     } catch (e) {
       setErrors(isApiError(e) ? Object.fromEntries(e.fieldErrors.map((f) => [f.field, f.message])) : {});
       notify.error('Nicht gespeichert', errorMessage(e));

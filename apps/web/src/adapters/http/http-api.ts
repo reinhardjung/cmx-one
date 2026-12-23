@@ -233,6 +233,16 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
+    siteGeneration: {
+      brief: (id) => call('GET', `/instances/${encodeURIComponent(id)}/site-brief`),
+      saveBrief: (id, input) => call('PUT', `/instances/${encodeURIComponent(id)}/site-brief`, input),
+      uploadImage: (id, file) => rawUpload(`${BASE}/instances/${encodeURIComponent(id)}/site-brief/images`, file),
+      imageUrl: (id, image) => `${BASE}/instances/${encodeURIComponent(id)}/site-brief/images/${encodeURIComponent(image)}`,
+      info: (id) => call('GET', `/instances/${encodeURIComponent(id)}/generation`),
+      preview: (id) => call('GET', `/instances/${encodeURIComponent(id)}/generation/preview`),
+      start: (id, changeRequest) => call('POST', `/instances/${encodeURIComponent(id)}/generation`, { changeRequest }),
+      cancel: (id) => call('POST', `/instances/${encodeURIComponent(id)}/generation/cancel`, {}),
+    },
     claude: {
       settings: () => call('GET', '/claude/settings'),
       saveSettings: (input) => call('PUT', '/claude/settings', input),
