@@ -176,3 +176,5 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Ohne Fund** bleibt es beim CMX-Logo bzw. beim bisherigen Kopf der Hilfeseite. Ist die Website später nicht erreichbar, bleibt das zuletzt gefundene Logo.
    - **Lesbarkeit:** Hebt sich ein Logo im hellen oder dunklen Design nicht ab, liegt eine ruhige Fläche dahinter. Neben einem breiten Schriftzug steht auf der Hilfeseite kein Firmenname.
    - **Adressen:** Jede Anleitung hat ihre eigene Adresse `help.<Domain>/<ID>`; frühere Links mit `#/` gelten weiter. Die Vorschau zeigt Titel, Anfang des Textes und Logo der Anleitung, bei nicht sichtbaren Einträgen nur die allgemeine Hilfeseite.
+
+121. **Menü auf dem Handy: erst Bereich, dann Modul** (23.12.2026, Reiny): Tippt man im aufgeklappten Menü auf einen Bereich, zeigt es nur dessen Module; Menü und offene Seite bleiben. Erst das Antippen eines Moduls öffnet die Seite und schliesst das Menü. Am Computer (feste Leisten links) öffnet der Bereich weiterhin direkt sein erstes Modul.

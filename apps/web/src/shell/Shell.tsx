@@ -229,7 +229,8 @@ function ClockBlock() {
   );
 }
 
-function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
+/** `onSelect` (Handy-Schublade, Regel 121): Tippen auf einen Bereich zeigt nur dessen Module, ohne die Seite zu wechseln */
+function Rail({ current, onPick, onSelect }: { current: ModuleDef; onPick: () => void; onSelect?: (m: ModuleDef) => void }) {
   const { prefs, session } = useApp();
   const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
@@ -246,8 +247,12 @@ function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
                 <a
                   key={m.key}
                   href={href(first.path, m.key)}
-                  onClick={onPick}
-                  aria-current={active ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (!onSelect) return onPick();
+                    e.preventDefault();
+                    onSelect(m);
+                  }}
+                  aria-current={active ? (onSelect ? 'true' : 'page') : undefined}
                   data-testid={`rail-${m.key}`}
                   className={cx(
                     'flex flex-col items-center gap-1 rounded-xl py-2 text-[10.5px] font-medium transition-colors',
@@ -512,6 +517,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const fullPath = route.segments.slice(0, 2).join('/') || 'dashboard';
   const mod = moduleOfRoute(fullPath, route.params.get('module'));
   const [drawer, setDrawer] = useState(false);
+  // In der Schublade angetippter Bereich; null = Bereich der offenen Seite
+  const [drawerPick, setDrawerPick] = useState<ModuleDef | null>(null);
+  const drawerMod = drawerPick ?? mod;
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
   useEffect(() => {
@@ -562,7 +570,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* Header */}
       <header className="col-span-full lg:col-span-1 flex items-center gap-2 md:gap-3 px-3 md:px-6 bg-[var(--cmx-chrome)] border-b border-[var(--border)] min-w-0">
         <div className="lg:hidden">
-          <IconButton icon={Menu} label="Navigation öffnen" onPress={() => setDrawer(true)} data-testid="open-drawer" />
+          <IconButton icon={Menu} label="Navigation öffnen" onPress={() => (setDrawerPick(null), setDrawer(true))} data-testid="open-drawer" />
         </div>
         <nav aria-label="Brotkrumen" className="hidden md:flex items-center gap-2 text-sm shrink-0">
           <a href={href('dashboard', mod.key)} className="text-[var(--muted)] hover:text-[var(--foreground)]">
@@ -622,10 +630,11 @@ export function Shell({ children }: { children: ReactNode }) {
               <IconButton icon={X} label="Navigation schliessen" onPress={closeDrawer} />
             </div>
             <div className="border-r border-[var(--border)] min-h-0">
-              <Rail current={mod} onPick={closeDrawer} />
+              <Rail current={drawerMod} onPick={closeDrawer} onSelect={setDrawerPick} />
             </div>
             <div className="min-h-0">
-              <ModuleNav mod={mod} activePath={fullPath} onPick={closeDrawer} />
+              {/* Markiert ist nur das Modul, das wirklich offen ist („dashboard“ gibt es in jedem Bereich) */}
+              <ModuleNav mod={drawerMod} activePath={drawerMod.key === mod.key ? fullPath : ''} onPick={closeDrawer} />
             </div>
           </div>
         </div>
