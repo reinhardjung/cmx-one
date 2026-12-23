@@ -586,8 +586,10 @@ export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
+  // WordPress gleich beim Anlegen einrichten, bevor die Website online geht (23.12.2026)
+  if (p.setup !== undefined && (p.action !== 'create' || p.type !== 'wordpress' || !setupOk(p.setup))) throw hbad();
   const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
   if (p.action === 'bootstrap') {
     if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
@@ -652,7 +654,7 @@ export function jobBody(p) {
       ].filter(Boolean).join('\n');
     }
     case 'create':
-      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}`;
+      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}${p.setup ? ` --setup ${JOB_DIR}/${jobId(p)}.in` : ''}`;
     case 'promote':
       return `${bin} promote ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
     case 'deploy': {
@@ -679,13 +681,30 @@ export function jobBody(p) {
   }
   throw hbad();
 }
+/**
+ * Geheimnisse (Kennwörter, Client-Secret) gehen nur über die Standardeingabe der SSH-Verbindung auf den Server und dort in
+ * eine Datei nur für root: Der Befehl selbst steht in der Prozessliste und im sudo-Protokoll (23.12.2026).
+ */
+const envText = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}\n`).join('');
+export const jobStdin = (p) => (p.setup ? envText(p.setup) : undefined);
+/** losgelöster Auftrag als root; mit input kommt <auftrag>.in aus der Standardeingabe und ist nach dem Lauf weg */
+function detached(id, body, input) {
+  const f = `${JOB_DIR}/${id}`;
+  // läuft derselbe Auftrag noch, nicht doppelt starten (Neustart nach Abbruch setzt fort)
+  const runner = [
+    `mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`,
+    `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`,
+    ...(input ? [`rm -f ${f}.in; (umask 077; cat > ${f}.in)`] : []),
+    `: > ${f}.log; printf '' > ${f}.rc`,
+    `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; rc=$?; ${input ? `rm -f ${f}.in; ` : ''}echo $rc > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`,
+    'echo CMX_JOB_STARTED',
+  ].join('\n');
+  return `sudo -n bash -c ${shQuote(runner)}`;
+}
 export function jobScript(p) {
   const body = jobBody(p);
   if (!LONG_ACTIONS.includes(p.action)) return `sudo -n bash -c ${shQuote(body)}`;
-  const f = `${JOB_DIR}/${jobId(p)}`;
-  // losgelöst als root; läuft derselbe Auftrag noch, nicht doppelt starten (Neustart nach Abbruch setzt fort)
-  const runner = [`mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`, `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`, `: > ${f}.log; printf '' > ${f}.rc`, `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; echo $? > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`, 'echo CMX_JOB_STARTED'].join('\n');
-  return `sudo -n bash -c ${shQuote(runner)}`;
+  return detached(jobId(p), body, !!p.setup);
 }
 export function validatePoll(p) {
   hostingBase(p, ['job', 'offset']);
@@ -724,10 +743,10 @@ export function createHosting(ctx, binding, router) {
     if (!host || host.userId !== config.user_id || !String(host.notes || '').startsWith('CMX One ' + config.installation + '/')) throw failure(404, 'host_missing');
     return host;
   }
-  async function exec(host, command, expected, timeoutMs) {
+  async function exec(host, command, expected, timeoutMs, stdin) {
     const guard = hostKeyGuard(expected);
     try {
-      return await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-hosting', prompt: { hostKeySocket: guard.ws } });
+      return await ctx.ssh.exec(host, command, { timeoutMs, maxOutputBytes: 1024 * 1024, purpose: 'cmx-hosting', prompt: { hostKeySocket: guard.ws }, ...(stdin === undefined ? {} : { stdin }) });
     } catch (error) {
       const observed = guard.observed();
       if (observed && observed !== expected) throw failure(409, expected ? 'host_key_changed' : 'host_key_unconfirmed', { observed });
@@ -785,7 +804,7 @@ export function createHosting(ctx, binding, router) {
       res,
       connector(req, async (config) => {
         const p = validateJob(req.body);
-        const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, LONG_ACTIONS.includes(p.action) ? 60_000 : 300_000);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, LONG_ACTIONS.includes(p.action) ? 60_000 : 300_000, jobStdin(p));
         await ctx.audit.record({ action: 'cmx_hosting_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain ?? null, exit_code: out.code }), success: out.code === 0 });
         const scrub = (t) => (p.token ? String(t).split(p.token).join('***') : String(t));
         return { job: LONG_ACTIONS.includes(p.action) ? jobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-8192) };
@@ -835,19 +854,20 @@ export function validateWp(p) {
   }
   if (p.action === 'wp_setup') {
     // fertig einrichten (20.12.2026): nur feste Schlüssel, jeder Wert einzeln geprüft (cmx-wp prüft nochmals)
-    const o = p.setup;
-    if (!o || typeof o !== 'object' || Array.isArray(o)) throw hbad();
-    for (const [k, v] of Object.entries(o)) {
-      const re = WP_SETUP[k];
-      if (!re || typeof v !== 'string' || !re.test(v)) throw hbad();
-    }
+    if (!setupOk(p.setup)) throw hbad();
   }
   return p;
+}
+function setupOk(o) {
+  return !!o && typeof o === 'object' && !Array.isArray(o) && Object.entries(o).every(([k, v]) => Object.hasOwn(WP_SETUP, k) && typeof v === 'string' && WP_SETUP[k].test(v));
 }
 const WP_SETUP = {
   TITLE_B64: /^[A-Za-z0-9+/=]{0,400}$/,
   SMTP_FROM_NAME_B64: /^[A-Za-z0-9+/=]{0,400}$/,
   ADMIN_EMAIL: EMAIL,
+  // vorab in den Zugangsdaten von CMX abgelegt (23.12.2026)
+  ADMIN_USER: /^(?!admin$)[a-z0-9][a-z0-9._-]{2,59}$/,
+  ADMIN_PASSWORD: /^[A-Za-z0-9._-]{16,200}$/,
   SMTP_FROM: EMAIL,
   PUBLIC: /^[01]$/,
   UPLOADS_YEARMONTH: /^[01]$/,
@@ -882,24 +902,22 @@ export function wpBody(p) {
       return `${install}\n${bin} update ${d} ${a.filter(Boolean).join(' ')}`;
     }
     case 'wp_oidc': {
-      // Client-Secret nur über eine Datei (0600), nie als Programmargument; cmx-wp löscht sie nach dem Lesen
-      const env = Buffer.from(`OIDC_CLIENT_ID=${p.oidc.client_id}\nOIDC_CLIENT_SECRET=${p.oidc.client_secret}\nOIDC_ISSUER=${p.oidc.issuer}\nADMIN_EMAILS=${p.oidc.admins.join(',')}\n`).toString('base64');
-      return [install, 'f=$(mktemp /var/tmp/cmx-oidc.XXXXXX)', `(umask 077; printf %s ${shQuote(env)} | base64 -d > "$f")`, `${bin} oidc ${d} "$f"; rc=$?`, 'rm -f "$f"; exit $rc'].join('\n');
+      // Client-Secret nur über Standardeingabe und Datei (0600); cmx-wp löscht sie nach dem Lesen
+      return [install, 'f=$(mktemp /var/tmp/cmx-oidc.XXXXXX)', '(umask 077; cat > "$f")', `${bin} oidc ${d} "$f"; rc=$?`, 'rm -f "$f"; exit $rc'].join('\n');
     }
-    case 'wp_setup': {
-      // SMTP-Passwort nur über eine Datei (0600), nie als Programmargument; cmx-wp löscht sie nach dem Lesen
-      const env = Buffer.from(Object.entries(p.setup).map(([k, v]) => `${k}=${v}\n`).join('')).toString('base64');
-      return [install, 'f=$(mktemp /var/tmp/cmx-setup.XXXXXX)', `(umask 077; printf %s ${shQuote(env)} | base64 -d > "$f")`, `${bin} setup ${d} "$f"; rc=$?`, 'rm -f "$f"; exit $rc'].join('\n');
-    }
+    case 'wp_setup':
+      return `${install}\n${bin} setup ${d} ${JOB_DIR}/${wpJobId(p)}.in`;
   }
   throw hbad();
 }
+export const wpStdin = (p) =>
+  p.action === 'wp_setup' ? envText(p.setup)
+  : p.action === 'wp_oidc' ? envText({ OIDC_CLIENT_ID: p.oidc.client_id, OIDC_CLIENT_SECRET: p.oidc.client_secret, OIDC_ISSUER: p.oidc.issuer, ADMIN_EMAILS: p.oidc.admins.join(',') })
+  : undefined;
 export function wpScript(p) {
   const body = wpBody(p);
   if (!WP_LONG.includes(p.action)) return `sudo -n bash -c ${shQuote(body)}`;
-  const f = `${JOB_DIR}/${wpJobId(p)}`;
-  const runner = [`mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`, `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`, `: > ${f}.log; printf '' > ${f}.rc`, `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; echo $? > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`, 'echo CMX_JOB_STARTED'].join('\n');
-  return `sudo -n bash -c ${shQuote(runner)}`;
+  return detached(wpJobId(p), body, p.action === 'wp_setup');
 }
 export function validateWpPoll(p) {
   hostingBase(p, ['job', 'offset']);
@@ -914,7 +932,7 @@ function createWordPress(ctx, router, { connector, respond, hostOf, exec, asAdmi
       connector(req, async (config) => {
         const p = validateWp(req.body);
         const long = WP_LONG.includes(p.action);
-        const out = await exec(asAdmin(await hostOf(p.host_id, config)), wpScript(p), p.fingerprint, long ? 60_000 : 300_000);
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), wpScript(p), p.fingerprint, long ? 60_000 : 300_000, wpStdin(p));
         await ctx.audit.record({ action: 'cmx_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain, exit_code: out.code }), success: out.code === 0 });
         const secret = p.oidc?.client_secret || p.setup?.SMTP_PASSWORD;
         const scrub = (t) => (secret ? String(t).split(secret).join('***') : String(t));

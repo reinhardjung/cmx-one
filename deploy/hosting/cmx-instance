@@ -3,7 +3,8 @@
 # Läuft AUF DEM VPS als root (sudo). Jeder Befehl ist idempotent und schreibt am Ende genau eine JSON-Zeile
 # {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-host-bootstrap.sh).
 #
-#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>]
+#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>] [--setup <datei>]
+#                                         (WordPress: <datei> wie „cmx-wp setup“; installiert, bevor die Site online geht)
 #   cmx-instance deploy astro <domain> <archiv.tar.zst|.tar.gz>    (mit Stage: geht auf Stage, Live bleibt)
 #   cmx-instance promote astro|wordpress <domain> [--aliases a.ch,b.ch]  (Stage auf Live; beim ersten Mal Live einrichten,
 #                                         WordPress danach nur Dateien – Datenbank und Uploads von Live bleiben)
@@ -277,9 +278,33 @@ YAML
   docker compose -f "$dir/compose.yaml" -p "cmx-wp-$s" up -d --quiet-pull >/dev/null || { emit container fail "Container startet nicht."; fail "Container startet nicht."; }
   emit container ok "Container cmx-wp-$s"
 }
+# WordPress nie uninstalliert ins Netz (Reiny 23.12.2026): Wer die Installationsseite zuerst aufruft, übernimmt die
+# Website. Darum installiert cmx-wp setup, solange der Container nur intern erreichbar ist, und publish_wp ist der einzige
+# Weg, eine WordPress-Site zu veröffentlichen. Jeder Fehler vorher heisst: keine Site.
+wp_installed() { docker exec -u 33 -w /var/www/html "cmx-wp-$1" wp core is-installed >/dev/null 2>&1; } # slug
+need_installed() { # slug name
+  wp_installed "$1" && return 0
+  emit install fail "WordPress auf $2 ist nicht installiert"
+  fail "WordPress auf $2 ist nicht installiert, die Website wird nicht veröffentlicht. Bitte „Auf Server anlegen“ erneut ausführen."
+}
+wp_install() { # domain stage|live datei – Schritte durchreichen, Fehler beendet den Auftrag
+  local f line res=""
+  [ -n "$3" ] || return 0
+  # cmx-wp löscht die Datei nach dem Lesen: je Aufruf eine eigene Kopie
+  f=$(umask 077; mktemp /var/tmp/cmx-setup.XXXXXX) && cat "$3" >"$f" || fail "Einstellungen für WordPress nicht lesbar."
+  while IFS= read -r line; do
+    case "$line" in '{"ok":'*) res=$line ;; '{"step":'*) printf '%s\n' "$line" ;; esac
+  done < <(CMX_LOCKED=$1 CMX_WP_TARGET=$2 "$CMX/bin/cmx-wp" setup "$1" "$f" 2>/dev/null)
+  rm -f "$f"
+  [ "$(jq -r '.ok // false' <<<"$res" 2>/dev/null)" = true ] || fail "$(jq -r '.error // empty' <<<"$res" 2>/dev/null | grep . || echo 'WordPress liess sich nicht einrichten.')"
+}
+publish_wp() { # domain names pfad slug [zustandsordner]
+  need_installed "$4" "$1"
+  publish_site "$1" "$2" "$(wp_body "$3" "$4")" wordpress ${5:+"$5"}
+}
 # Caddy-Inhalt einer WordPress-Site; Pfad relativ zu /srv/wordpress (Live: <domain>, Stage: <domain>/stage)
 wp_body() { # pfad slug
-  printf '\timport cmx_headers\n\troot * /srv/wordpress/%s/html\n\tencode zstd gzip\n\t@blocked path /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php\n\trespond @blocked 403\n\tphp_fastcgi cmx-wp-%s:9000 {\n\t\troot /var/www/html\n\t}' "$1" "$2"
+  printf '\timport cmx_headers\n\troot * /srv/wordpress/%s/html\n\tencode zstd gzip\n\t@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php\n\trespond @blocked 403\n\tphp_fastcgi cmx-wp-%s:9000 {\n\t\troot /var/www/html\n\t}' "$1" "$2"
 }
 # Container, Netz und DB einer WordPress-Instanz entfernen (Ordner bleibt beim Aufrufer)
 wp_teardown() { # ordner slug
@@ -346,17 +371,20 @@ case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
 create)
   type=${1:-}; domain=${2:-}; shift 2 2>/dev/null || true
-  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage=""
-  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
+  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage="" setup=""
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; --setup) setup=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
   [ -z "$stage" ] || valid_domain "$stage" || fail "Ungültige Temp-Domain."
   [ -z "$stage" ] || [ "$stage" != "$domain" ] || fail 'Temp-Domain muss sich von der Domain unterscheiden.'
   [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
+  [ -z "$setup" ] || { [ "$type" = wordpress ] && [ -f "$setup" ]; } || fail "Einstellungen für WordPress fehlen."
   valid_domain "$domain" || fail "Ungültige Domain."
   names="$domain"
   for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
   [[ "$php" =~ ^8\.[1-4]$ ]] || fail "PHP 8.1–8.4."
   existing=$(type_of "$domain"); [ -z "$existing" ] || [ "$existing" = "$type" ] || fail "$domain ist bereits eine $existing-Instanz."
   lock "$domain"
+  # von früher offen gebliebene, nicht installierte Instanzen sofort schliessen (auch diese)
+  [ "$type" = wordpress ] && CMX_LOCKED=$domain "$CMX/bin/cmx-wp" guard >/dev/null 2>&1
   # Bestehende Website übernehmen (Reiny 20.12.2026): nach einer Neuinstallation von CMX läuft die Website auf dem
   # Hosting-Server weiter. „Auf Server anlegen“ übernimmt sie dann: Releases, Stage/Live, Datenbank und Uploads bleiben.
   had=""
@@ -398,15 +426,17 @@ create)
     # Stage: eigene WordPress-Instanz unter der Temp-Domain (eigener Container, eigene DB)
     printf '%s\n' "$stage" >"$dir/.stage"
     wp_setup "$dir/stage" "$(slug "$stage")" "$php" ws
+    wp_install "$domain" stage "$setup"
     emit proxy running "Caddy-Site für die Temp-Domain $stage"
-    publish_site "$stage" "$stage" "$(wp_body "$domain/stage" "$(slug "$stage")")" wordpress "$dir"
+    publish_wp "$stage" "$stage" "$domain/stage" "$(slug "$stage")" "$dir"
     [ -e "$dir/.live" ] || ok "\"domain\":\"$domain\"$ex,\"type\":\"wordpress\",\"stage\":\"$stage\",\"live\":false,\"container\":\"cmx-wp-$(slug "$stage")\""
   fi
   wp_setup "$dir" "$s" "$php" wp
+  wp_install "$domain" live "$setup"
   # Caddy sieht /srv/cmx/wordpress read-only (statische Dateien), PHP läuft nur im Container der Instanz.
   printf '%s\n' $names >"$dir/.names"
   emit proxy running "Caddy-Site"
-  publish_site "$domain" "$names" "$(wp_body "$domain" "$s")" wordpress
+  publish_wp "$domain" "$names" "$domain" "$s"
   [ -n "$stage" ] && : >"$dir/.live"
   ok "\"domain\":\"$domain\"$ex,\"type\":\"wordpress\"${stage:+,\"stage\":\"$stage\"},\"live\":true,\"container\":\"cmx-wp-$s\""
   ;;
@@ -461,6 +491,7 @@ promote)
   if [ "$type" = wordpress ]; then
     dir="$CMX/wordpress/$domain"; s=$(slug "$domain"); ss=$(slug "$st")
     [ -s "$dir/stage/.env" ] || fail "Stage von $domain fehlt."
+    need_installed "$ss" "$st"
     if [ ! -e "$dir/.live" ]; then
       # erster Livegang: Live neu einrichten und alles von Stage übernehmen (Live hat noch keine eigenen Daten)
       emit dns running "DNS der Live-Domain beim zuständigen Nameserver prüfen"
@@ -480,10 +511,11 @@ promote)
       emit db ok "Datenbank übernommen, Adressen auf $domain"
       printf '%s\n' $names >"$dir/.names"
       emit proxy running "Caddy-Site für $domain"
-      publish_site "$domain" "$names" "$(wp_body "$domain" "$s")" wordpress
+      publish_wp "$domain" "$names" "$domain" "$s"
       : >"$dir/.live"
       ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"first\":true"
     fi
+    need_installed "$s" "$domain"
     live_names wordpress "$domain" "$names" "$(wp_body "$domain" "$s")"
     # danach (Entscheid Reiny 20.12.2026): nur Dateien – WordPress, Themes, Plugins, Sprachen. Datenbank und Uploads
     # von Live bleiben unangetastet (Kommentare, Bestellungen, Formulare gehen nie verloren).

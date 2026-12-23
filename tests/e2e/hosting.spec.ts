@@ -90,13 +90,15 @@ test('Instanzen: Server-Auswahl nur „Bereit“ mit passendem Typ, Anlegen mit 
   await card.getByTestId('instance-wp-settings').click();
   await card.getByTestId('instance-provision').click();
   await expect(card.getByTestId('hosting-step-dns')).toBeVisible();
-  await expect(card.getByTestId('hosting-step-proxy')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
-  await expect(card.getByTestId('hosting-step-db')).toHaveAttribute('data-state', 'ok');
-  // fertig eingerichtet im selben Lauf
+  await expect(card.getByTestId('hosting-step-db')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  // fertig eingerichtet, bevor die Website online geht (23.12.2026)
   await expect(card.getByTestId('hosting-step-install')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
-  await expect(card.getByTestId('hosting-step-settings')).toHaveAttribute('data-state', 'ok');
+  await expect(card.getByTestId('hosting-step-proxy')).toHaveCount(0);
+  await expect(card.getByTestId('hosting-step-admin')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  await expect(card.getByTestId('hosting-step-settings')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
   await expect(card.getByTestId('hosting-step-plugins')).toHaveCount(0);
   await expect(card.getByTestId('hosting-step-login')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
+  await expect(card.getByTestId('hosting-step-proxy')).toHaveAttribute('data-state', 'ok', { timeout: 20_000 });
   await expect(card.getByTestId('instance-wp-template')).toHaveCount(0);
   await card.getByTestId('instance-remove').click();
   const dlg = page.getByTestId('instance-remove-dialog');

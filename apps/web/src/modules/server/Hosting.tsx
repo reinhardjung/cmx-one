@@ -51,6 +51,8 @@ const STEP_TEXT: Record<string, string> = {
   files: 'Verzeichnisse',
   db: 'Datenbank',
   container: 'Container',
+  install: 'WordPress installieren',
+  admin: 'Administrator',
   proxy: 'Caddy-Site',
   unpack: 'Auspacken',
   switch: 'Umschalten',
