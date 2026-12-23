@@ -33,6 +33,8 @@ COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/migrations ./migrations
 # Hosting-Server: Skripte, die CMX beim Vorbereiten über das Termix-Plugin auf den VPS überträgt
 COPY --from=build /src/deploy/hosting ./hosting
+# Hilfeseite: Startdatei des Frontends, in die der Server Titel und Vorschaubild für weitergeleitete Links einsetzt
+COPY --from=build /src/apps/web/dist/index.html ./web/index.html
 COPY --from=build /src/package.json /tmp/root-package.json
 # Laufzeit braucht nur `pg`; Version aus dem Server-Paket übernehmen. Entwicklungs-Seed entfernen.
 COPY --from=build /src/apps/server/package.json /tmp/server-package.json

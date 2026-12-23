@@ -12,3 +12,8 @@
   height: 2.25rem;
   padding-inline: 0.5rem;
 }
+
+/* Logo der Hauptdomain (Regel 120): Fläche dahinter nur, wenn es sich sonst nicht vom Grund abhebt */
+.cmx-site-logo { object-fit: contain; border-radius: 6px; }
+html.dark .cmx-site-logo[data-tone='dark'] { background: #fff; padding: 4px; }
+html.light .cmx-site-logo[data-tone='light'] { background: #1c1c22; padding: 4px; }

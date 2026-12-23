@@ -15,7 +15,7 @@ const box = (w: number, h: number) => {
   return { widthMm: w * scale, heightMm: h * scale };
 };
 
-function jpegInfo(b: Buffer): { width: number; height: number; components: number } | null {
+export function jpegInfo(b: Buffer): { width: number; height: number; components: number } | null {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   let i = 2;
   while (i + 9 < b.length) {

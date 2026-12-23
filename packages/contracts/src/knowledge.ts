@@ -61,8 +61,10 @@ export function fillPlaceholders(text: string, values: Partial<Record<KnowledgeP
 /** Text eines Eintrags fürs Antwortfeld (Klartext, Platzhalter ausgefüllt) */
 export const knowledgeReplyText = (e: Pick<KnowledgeEntry, 'body'>, values: Partial<Record<KnowledgePlaceholder, string | null | undefined>>) => fillPlaceholders(richTextToPlain(e.body), values);
 
-/** Adresse einer Anleitung auf der Hilfeseite */
-export const helpEntryUrl = (helpUrl: string, id: Id) => `${helpUrl.replace(/\/$/, '')}/#/${id}`;
+/** Adresse einer Anleitung auf der Hilfeseite: echter Pfad, damit die Linkvorschau (WhatsApp, Teams, Mail) die Anleitung kennt */
+export const helpEntryUrl = (helpUrl: string, id: Id) => `${helpUrl.replace(/\/$/, '')}/${id}`;
+/** Titel der Hilfeseite im Browser und in der Linkvorschau */
+export const helpPageTitle = (title: string) => (title === 'Hilfe' ? title : `Hilfe · ${title}`);
 
 /** Suche: alle Wörter müssen in Titel, Stichwörtern oder Text vorkommen (ohne Gross-/Kleinschreibung) */
 export function knowledgeMatches(e: Pick<KnowledgeEntry, 'title' | 'keywords' | 'body'>, q: string): boolean {

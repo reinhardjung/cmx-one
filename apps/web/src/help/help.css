@@ -23,6 +23,12 @@
 .cmx-help .hd .wrap { display: flex; align-items: center; gap: 16px; height: 64px; }
 .cmx-help .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; min-width: 0; }
 .cmx-help .brand i { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); flex: none; }
+.cmx-help .brand .logo { height: 36px; width: auto; max-width: min(200px, 50vw); object-fit: contain; border-radius: 6px; flex: none; }
+.cmx-help .brand .logo[data-tone='light'] { background: #1c1c22; padding: 4px; }
+@media (prefers-color-scheme: dark) {
+  .cmx-help .brand .logo[data-tone='light'] { background: none; padding: 0; }
+  .cmx-help .brand .logo[data-tone='dark'] { background: #fff; padding: 4px; }
+}
 .cmx-help .brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmx-help .sp { flex: 1; }
 .cmx-help .btn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 500; }

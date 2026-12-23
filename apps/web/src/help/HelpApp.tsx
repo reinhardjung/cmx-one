@@ -3,8 +3,9 @@
  * ohne Anmeldung, nur lesend (lokal unter /help). Kunden suchen hier, bevor sie ein Ticket eröffnen; wer nichts findet,
  * schreibt an die Adresse des Ticket-Eingangs. Eigenes, schlichtes Design wie der Shop (nicht die CMX-Oberfläche).
  */
-import type { HelpEntry, HelpEntrySummary, HelpInfo } from '@cmx/contracts';
-import { useEffect, useMemo, useState } from 'react';
+import { helpPageTitle, type HelpEntry, type HelpEntrySummary, type HelpInfo } from '@cmx/contracts';
+import { useEffect, useMemo, useState, type AnchorHTMLAttributes } from 'react';
+import { logoTone } from '../shell/logo-tone';
 import './help.css';
 
 const API = '/api/v1/help';
@@ -16,18 +17,72 @@ async function get<T>(path: string): Promise<T> {
   return data as T;
 }
 
-function useHashPath(): string {
-  const read = () => window.location.hash.replace(/^#\/?/, '');
-  const [v, setV] = useState(read);
+/** Unter help.<Domain> liegt die Seite an der Wurzel, lokal unter /help. Jede Anleitung hat ihren eigenen Pfad. */
+const BASE = /^\/help(\/|$)/i.test(window.location.pathname) ? '/help' : '';
+const readPath = () => {
+  // frühere Links (#/<ID>) gelten weiter
+  const old = /^#\/([0-9a-f-]{36})$/i.exec(window.location.hash);
+  if (old) window.history.replaceState(null, '', `${BASE}/${old[1]}`);
+  return window.location.pathname.slice(BASE.length).replace(/^\/|\/$/g, '');
+};
+const NAV = 'cmx-help-nav';
+
+function usePath(): string {
+  const [v, setV] = useState(readPath);
   useEffect(() => {
-    const on = () => {
-      setV(read());
-      window.scrollTo({ top: 0 });
+    const on = () => setV(readPath());
+    for (const e of ['popstate', 'hashchange', NAV]) window.addEventListener(e, on);
+    return () => {
+      for (const e of ['popstate', 'hashchange', NAV]) window.removeEventListener(e, on);
     };
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
   }, []);
   return v;
+}
+
+/** Link innerhalb der Hilfeseite: echte Adresse (zum Weiterleiten), Klick ohne neues Laden */
+function Go({ to, ...rest }: { to: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'onClick'>) {
+  const href = `${BASE}/${to}`;
+  return (
+    <a
+      {...rest}
+      href={href}
+      onClick={(e) => {
+        if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        window.history.pushState(null, '', href);
+        window.dispatchEvent(new Event(NAV));
+        window.scrollTo({ top: 0 });
+      }}
+    />
+  );
+}
+
+/** Kopf links: Logo der Hauptdomain (Regel 120) und Name; ein breiter Schriftzug steht allein. Ohne Logo wie bisher. */
+function Brand({ title }: { title: string }) {
+  const [state, setState] = useState<'load' | 'none' | 'logo' | 'wide'>('load');
+  const [tone, setTone] = useState<'dark' | 'light' | null>(null);
+  return (
+    <Go className="brand" to="">
+      {state === 'none' ? (
+        <i />
+      ) : (
+        <img
+          className="logo"
+          src={`${API}/logo`}
+          alt={state === 'wide' ? title : ''}
+          data-tone={tone ?? undefined}
+          data-testid="help-logo"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            setTone(logoTone(img));
+            setState(img.naturalWidth > img.naturalHeight * 2.5 ? 'wide' : 'logo');
+          }}
+          onError={() => setState('none')}
+        />
+      )}
+      {state === 'wide' ? null : <span>{title}</span>}
+    </Go>
+  );
 }
 
 const Icon = ({ d }: { d: string }) => (
@@ -40,7 +95,7 @@ const BACK = 'M15 6l-6 6 6 6';
 const MAIL = 'M4 6h16v12H4zM4 7l8 6 8-6';
 
 export function HelpApp() {
-  const path = useHashPath();
+  const path = usePath();
   const [info, setInfo] = useState<HelpInfo | null>(null);
   const [entries, setEntries] = useState<HelpEntrySummary[] | null>(null);
   const [error, setError] = useState('');
@@ -49,17 +104,14 @@ export function HelpApp() {
     get<HelpEntrySummary[]>('/entries').then(setEntries, (e) => setError((e as Error).message));
   }, []);
   useEffect(() => {
-    document.title = info ? `Hilfe · ${info.title}` : 'Hilfe';
+    document.title = helpPageTitle(info?.title ?? 'Hilfe');
   }, [info]);
   const id = /^[0-9a-f-]{36}$/i.test(path) ? path : null;
   return (
     <div className="cmx-help">
       <header className="hd">
         <div className="wrap">
-          <a className="brand" href="#/">
-            <i />
-            <span>{info?.title ?? 'Hilfe'}</span>
-          </a>
+          <Brand title={info?.title ?? 'Hilfe'} />
           <span className="sp" />
           {info?.contactEmail ? (
             <a className="btn ghost" href={`mailto:${info.contactEmail}`}>
@@ -134,11 +186,11 @@ function Overview({ info, entries }: { info: HelpInfo | null; entries: HelpEntry
         <ul className="list" data-testid="help-list">
           {shown.map((e) => (
             <li key={e.id}>
-              <a href={`#/${e.id}`} className="item" data-testid="help-item">
+              <Go to={e.id} className="item" data-testid="help-item">
                 {e.category ? <span className="cat">{e.category}</span> : null}
                 <span className="title">{e.title}</span>
                 <span className="ex">{e.excerpt}</span>
-              </a>
+              </Go>
             </li>
           ))}
         </ul>
@@ -156,13 +208,13 @@ function Article({ id, info }: { id: string; info: HelpInfo | null }) {
     get<HelpEntry>(`/entries/${id}`).then(setE, (x) => setError((x as Error).message));
   }, [id]);
   useEffect(() => {
-    if (e) document.title = `${e.title} · Hilfe${info ? ` · ${info.title}` : ''}`;
+    if (e) document.title = `${e.title} · ${helpPageTitle(info?.title ?? 'Hilfe')}`;
   }, [e, info]);
   return (
     <article className="art" data-testid="help-article">
-      <a className="back" href="#/">
+      <Go className="back" to="">
         <Icon d={BACK} /> Alle Anleitungen
-      </a>
+      </Go>
       {error ? (
         <p className="msg err">{error}</p>
       ) : !e ? (
