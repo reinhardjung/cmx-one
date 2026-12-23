@@ -62,6 +62,7 @@ describe('KI-Auswertung – Regeln', () => {
       answer({ recommendation: 'Passwort: geheim123 setzen' }),
     ];
     for (const b of bad) expect(() => parseAiAnswer(b, ['s1', 's2'])).toThrow(/Antwort der KI ist ungültig/);
+    expect(() => parseAiAnswer(answer({ summary: 'Der Dienst läuft nicht, ein schnelles诊断结果' }), ['s1', 's2'])).toThrow(/Antwort der KI ist ungültig/);
   });
 
   it('Schweizer Rechtschreibung: „ß“ in der Antwort wird zu „ss“', () => {
