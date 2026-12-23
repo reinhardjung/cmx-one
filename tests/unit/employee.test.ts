@@ -127,6 +127,12 @@ describe('Prüfung der KI-Texte', () => {
       expect(() => parseSummary(bad, facts, true), bad).toThrow(EmployeeTextError);
   });
 
+  it('fremde Schrift und Steuerzeichen des Modells werden verworfen, übliche Zeichen nicht', () => {
+    for (const summary of ['Outlook geht nicht, ein schnelles诊断结果', 'Outlook geht nicht. <tool_call>', 'Outlook geht nicht。', 'Почта не работает'])
+      expect(() => parseSummary(JSON.stringify({ summary }), facts, false), summary).toThrow(EmployeeTextError);
+    expect(parseSummary(JSON.stringify({ summary: '«Zürich» – à jour, 😀 „Müller & Söhne“ … 20 % > 10 €' }), [fact('Ticket', 'x', '20 10')], false).summary).toContain('Müller');
+  });
+
   it('ß wird ss', () => expect(parseSummary(JSON.stringify({ summary: 'Große Störung' }), facts, false).summary).toBe('Grosse Störung'));
 
   it('Antwort: Anrede und Gruss setzt CMX, fremde Links und Zahlen werden verworfen', () => {

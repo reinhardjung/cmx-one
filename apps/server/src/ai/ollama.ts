@@ -80,10 +80,10 @@ export async function ollamaChat(cfg: AiServerConfig, messages: { role: string; 
 }
 
 /** KI-Mitarbeiter (Regel 117): Chat mit eigenem festem Antwortschema, ohne Werkzeuge; `signal` bricht ab, wenn ein Mensch die KI braucht. */
-export async function ollamaForm(cfg: AiServerConfig, messages: { role: string; content: string }[], format: Record<string, unknown>, deadline: number, signal?: AbortSignal): Promise<string> {
+export async function ollamaForm(cfg: AiServerConfig, messages: { role: string; content: string }[], format: Record<string, unknown>, maxTokens: number, deadline: number, signal?: AbortSignal): Promise<string> {
   // Qwen 3 schreibt sonst zuerst lange Überlegungen
   const think = /^qwen3(\.\d+)?:/.test(cfg.model) ? { think: false } : {};
-  const r = await call(cfg, '/api/chat', { model: cfg.model, messages, stream: false, format, ...think, options: { temperature: 0, num_ctx: 8192 }, keep_alive: '10m' }, deadline, MAX_REQUEST, signal);
+  const r = await call(cfg, '/api/chat', { model: cfg.model, messages, stream: false, format, ...think, options: { temperature: 0, num_ctx: 8192, num_predict: maxTokens }, keep_alive: '10m' }, deadline, MAX_REQUEST, signal);
   const msg = r.message as { content?: unknown } | undefined;
   if (r.model !== cfg.model || !msg || typeof msg.content !== 'string') throw new AiError('Der KI-Dienst lieferte keine gültige Antwort.');
   return msg.content;

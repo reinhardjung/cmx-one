@@ -65,6 +65,8 @@ describe('KI-Mitarbeiter', () => {
     // das Ticket selbst bleibt unverändert, nichts wurde geschrieben oder versendet
     expect(await ben.api.tickets.get(t.id)).toMatchObject({ version: t.version, priority: 'normal', contactId: null });
     expect((await srv.db.query("SELECT count(*)::int AS n FROM record_comment WHERE entity = 'ticket' AND entity_id = $1", [t.id])).rows[0].n).toBe(0);
+    // jede Antwort ist begrenzt (Wiederholungsschleife des Modells)
+    expect(ollama.requests.every((r) => (r.options as { num_predict?: number }).num_predict! > 0)).toBe(true);
     // die KI hat keine Werkzeuge
     expect(ollama.requests.every((r) => !('tools' in r))).toBe(true);
     // zweiter Lauf: nichts Neues

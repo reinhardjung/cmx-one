@@ -40,6 +40,9 @@ Tickets der gewählten Gruppen; seine Aufträge laufen nur, wenn gerade kein Men
 | unter 7B (`qwen2.5:1.5b`) | zusätzlich Einleitungssatz und Zusammenfassung |
 | ab 7B (`qwen2.5:7b`, ca. 8 GB RAM frei) | zusätzlich Priorität und Antwortentwurf |
 
+Gemessen auf einem Server mit 8 Kernen ohne Grafikkarte (`qwen2.5:7b`): 9 bis 23 Sekunden je Text. CMX verwirft Texte mit
+fremden Schriftzeichen oder Zahlen ohne Beleg und begrenzt die Länge jeder Antwort. Entwürfe vor dem Senden immer lesen.
+
 | Teil | Wo |
 |---|---|
 | Auswahl, Regeln, Prüfung der Texte | `packages/contracts/src/employee.ts` |
