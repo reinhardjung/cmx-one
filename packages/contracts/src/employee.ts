@@ -4,7 +4,7 @@
  * prüft sie. Er hat keine eigenen Rechte, sondern arbeitet immer für eine Person mit deren Rechten. Beim Vorbereiten hat
  * die KI keine Werkzeuge und darf nur feste Felder ausfüllen. Reine Funktionen – gemeinsam für Server, Mock und Oberfläche.
  */
-import { AI_LIMITS, AI_PRIORITIES, aiHasSecret, swissSpelling, type AiFact } from './ai';
+import { AI_LIMITS, AI_PRIORITIES, aiForeignText, aiHasSecret, swissSpelling, type AiFact } from './ai';
 import { nextNoticeDeadline, agreementState, type Agreement } from './agreements';
 import type { Id, IsoDate, IsoDateTime } from './common';
 import type { Priority, Receipt, Server, Ticket } from './domain';
@@ -297,6 +297,8 @@ export function matchKnowledge<T extends { id: Id; title: string; keywords: stri
 
 /* ------------------------------------------------------------------ Aufträge an die KI und Prüfung der Antworten */
 export const EMPLOYEE_LIMITS = { intro: 260, summary: 400, reason: 120, reply: 1800 } as const;
+/** so viele Token darf eine Antwort höchstens haben: ein Modell in einer Wiederholungsschleife hört sonst nicht auf */
+export const EMPLOYEE_TOKENS = { intro: 200, summary: 350, reply: 900 } as const;
 type Msg = { role: 'system' | 'user'; content: string };
 const RULES = [
   'Antworte ausschliesslich auf Deutsch in Schweizer Rechtschreibung: immer „ss“, nie „ß“.',
@@ -380,6 +382,7 @@ function checked(o: Record<string, unknown>, key: string, max: number, source: s
   const t = swissSpelling((o[key] as string).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/[ \u00a0]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim());
   if (!t || t.length > max) return bad('leer oder zu lang');
   if (aiHasSecret(t)) return bad('Zugangsdaten im Text');
+  if (aiForeignText(t)) return bad('nicht auf Deutsch');
   if (foreignNumbers(t, source).length) return bad('Zahl ohne Beleg');
   if (foreignLinks(t, linkSource).length) return bad('Link ohne Beleg');
   return t;
