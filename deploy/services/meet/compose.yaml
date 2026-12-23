@@ -5,8 +5,8 @@ services:
   mirotalk:
     # Feste Version: MiroTalk veröffentlicht nur „latest“, daher per Digest (amd64). Neuer Stand: Digest
     # aus hub.docker.com/r/mirotalk/sfu/tags übernehmen oder CMX_MEET_IMAGE in deploy/.env setzen.
-    # 22.12.2026: Stand vom 22.12. (seit 19.12.: Aufnahme auf dem Server je Person, für das Meeting-Transkript)
-    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:910e60a548764b6a380cc7437c748871baef0613a4237533ef6a08cc6888fbc2}
+    # 23.12.2026: Stand vom 23.12. (3.1.25; seit 19.12.: Aufnahme auf dem Server je Person, für das Meeting-Transkript)
+    image: ${CMX_MEET_IMAGE:-mirotalk/sfu@sha256:0052dfbb8b3a36e846116511debf730d5e1c6793272125573beb3c5a026c11f1}
     restart: unless-stopped
     init: true
     # wie im Abbild (node app/src/Server.js), dazu: nur der Gastgeber nimmt auf
