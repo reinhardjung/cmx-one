@@ -123,3 +123,71 @@ describe('Regeln für generierte Astro-Websites', () => {
     expect(importsOf("import a from 'a';\nexport { b } from \"b\";\nimport 'c'")).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('Regeln für generierte WordPress-Websites', () => {
+  const wp = (images?: Map<string, Buffer>) => new Workspace('wordpress', load('deploy/services/git/wordpress-starter'), images);
+  const P = 'content/pages/start.html';
+  const p = (html: string) => `<!-- wp:paragraph -->\n<p>${html}</p>\n<!-- /wp:paragraph -->`;
+
+  it('Vorlage selbst besteht die Regeln; fehlende Seiten, Bilder, Vorlagen und falsche Links werden gemeldet', () => {
+    const ws = wp();
+    for (const [f, x] of [...ws.files]) if (ws.writable(f)) expect(() => ws.write(f, x.text)).not.toThrow();
+    expect(ws.issues()).toEqual([]);
+    ws.write(P, p('<a href="/kontakt/">K</a>') + '\n<!-- wp:template-part {"slug":"seite"} /-->\n<!-- wp:image -->\n<figure class="wp-block-image"><img src="/wp-content/themes/cmx-website/assets/x.svg" alt=""/></figure>\n<!-- /wp:image -->');
+    ws.write('content/pages/alt.html', p('x'));
+    ws.write('content/website.json', '{"locale":"de_CH","home":"start","pages":[{"slug":"start","title":"S","description":"d"},{"slug":"neu","title":"N","description":"d"}]}');
+    ws.remove('theme/templates/404.html');
+    expect(ws.issues().sort()).toEqual(
+      [
+        'content/pages/alt.html: Seite fehlt in content/website.json. Eintragen oder Datei löschen.',
+        'content/pages/neu.html fehlt (steht in website.json).',
+        `${P}: /wp-content/themes/cmx-website/assets/x.svg gibt es nicht.`,
+        `${P}: Link auf /kontakt/ – diese Seite gibt es nicht.`,
+        `${P}: theme/parts/seite.html fehlt.`,
+        'theme/templates/404.html fehlt.',
+      ].sort(),
+    );
+  });
+
+  it.each(['theme/functions.php', 'theme/templates/x.php', 'theme/assets/x.js', 'theme/templates/a/b.html', 'theme/inc.css', 'content/pages/x.php', 'content/pages/Ä.html', 'cmx.yaml', 'README.md', '.forgejo/workflows/deploy.yml', 'theme/assets/x.png'])('%s ist gesperrt', (f) => {
+    expect(() => wp().write(f, 'x')).toThrow(SiteRuleError);
+  });
+
+  it.each([
+    ['PHP', p('<?php echo 1; ?>')],
+    ['Skript', p('<script>x</script>')],
+    ['Ereignis', p('<a href="/" onclick="x">x</a>')],
+    ['HTML-Block', '<!-- wp:html --><p>x</p><!-- /wp:html -->'],
+    ['HTML-Block mit Namensraum', '<!-- wp:core/html --><p>x</p><!-- /wp:core/html -->'],
+    ['Shortcode', '<!-- wp:shortcode -->[x]<!-- /wp:shortcode -->'],
+    ['Plugin-Block', '<!-- wp:foo/bar /-->'],
+    ['Einbettung', '<!-- wp:embed {"url":"https://x.ch"} /-->'],
+    ['Navigation mit ref', '<!-- wp:navigation {"ref":5} /-->'],
+    ['fremdes Bild', '<!-- wp:image --><figure class="wp-block-image"><img src="https://x.ch/a.png" alt=""/></figure><!-- /wp:image -->'],
+    ['fremdes Bild im Attribut', '<!-- wp:cover {"url":"https://x.ch/a.png"} --><div class="wp-block-cover"></div><!-- /wp:cover -->'],
+    ['fremder Hintergrund', '<!-- wp:group --><div style="background:url(//x.ch/a.png)"></div><!-- /wp:group -->'],
+    ['Bild ohne alt', '<!-- wp:image --><figure><img src="/wp-content/themes/cmx-website/assets/a.svg"/></figure><!-- /wp:image -->'],
+    ['Formular', p('<form action="/x"></form>')],
+    ['nicht geschlossen', '<!-- wp:group --><div></div>'],
+    ['falsch verschachtelt', '<!-- wp:group --><!-- wp:columns --><!-- /wp:group --><!-- /wp:columns -->'],
+    ['kaputte Attribute', '<!-- wp:heading {"level":1,} --><h1>x</h1><!-- /wp:heading -->'],
+    ['Text ausserhalb', `${p('x')}\nfrei`],
+  ])('Seite mit %s wird abgelehnt', (_n, html) => {
+    expect(() => wp().write(P, html)).toThrow(SiteRuleError);
+  });
+
+  it('Links nach aussen, tel: und mailto: sind erlaubt; Stile und theme.json ohne fremde Adressen', () => {
+    const ws = wp();
+    ws.write(P, p('<a href="https://www.sbb.ch/">SBB</a> <a href="tel:+41310000000">Telefon</a> <a href="mailto:a@b.ch">Mail</a>'));
+    expect(ws.issues()).toEqual([]);
+    const css = ws.files.get('theme/style.css')!.text!;
+    expect(() => ws.write('theme/style.css', `${css}\n@import "https://x.ch/a.css";`)).toThrow(SiteRuleError);
+    expect(() => ws.write('theme/style.css', `${css}\na{background:url(https://x.ch/a.png)}`)).toThrow(SiteRuleError);
+    const json = JSON.parse(ws.files.get('theme/theme.json')!.text!);
+    expect(() => ws.write('theme/theme.json', JSON.stringify({ ...json, version: 2 }))).toThrow(/version/);
+    json.settings.typography.fontFamilies[0].fontFace = [{ fontFamily: 'X', src: ['https://x.ch/a.woff2'] }];
+    expect(() => ws.write('theme/theme.json', JSON.stringify(json))).toThrow(/fremden/);
+    ws.write('theme/style.css', 'body{}');
+    expect(ws.issues()[0]).toContain('Theme Name');
+  });
+});

@@ -1,0 +1,26 @@
+/*
+Theme Name: CMX-Website
+Description: Block-Theme dieser Website, aus dem Repo in CMX One ausgeliefert.
+Author: CMX One
+Version: 1.0
+Requires at least: 6.6
+Requires PHP: 8.1
+Text Domain: cmx-website
+*/
+
+body {
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+:where(a, button, input, summary):focus-visible {
+	outline: 3px solid var(--wp--preset--color--akzent);
+	outline-offset: 3px;
+}
+:where(h1, h2, h3) {
+	text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		scroll-behavior: smooth;
+	}
+}

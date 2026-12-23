@@ -1,7 +1,8 @@
 /**
  * Dateien einer Website, an denen Claude arbeitet (im Arbeitsspeicher), und die Regeln, die CMX unabhängig von der
  * Anweisung an Claude durchsetzt: erlaubte Pfade, Endungen, Grössen, Importe, keine fremden Adressen.
- * Zusätzliche Hürde – der eigentliche Schutz ist der Bau-Job ohne Geheimnisse (astro-starter/.forgejo/workflows/deploy.yml).
+ * Zusätzliche Hürde – der eigentliche Schutz ist der Bau-Job ohne Geheimnisse (astro-starter/.forgejo/workflows/deploy.yml)
+ * und bei WordPress die Prüfung des Archivs in cmx-instance (kein PHP ausser der festen functions.php).
  */
 export type SiteKind = 'astro' | 'wordpress';
 export interface SiteFile {
@@ -27,13 +28,15 @@ interface Rules {
   files: string[];
   ext: RegExp;
 }
+const WP_EXT = /^(?:theme\/(?:templates|parts)\/[a-z0-9_-]+\.html|theme\/assets\/.+\.(?:css|svg)|content\/pages\/[a-z0-9-]+\.html)$/;
 const RULES: Record<SiteKind, Rules> = {
   astro: {
     dirs: ['src/pages/', 'src/components/', 'src/layouts/', 'src/content/', 'src/styles/', 'src/assets/', 'public/'],
     files: ['keystatic.config.ts'],
     ext: /\.(astro|css|json|md|mdoc|svg|txt|webmanifest|xml)$/,
   },
-  wordpress: { dirs: [], files: [], ext: /$^/ },
+  // kein PHP und kein JavaScript; functions.php gehört fest zur Vorlage
+  wordpress: { dirs: ['theme/templates/', 'theme/parts/', 'theme/assets/', 'content/pages/'], files: ['theme/style.css', 'theme/theme.json', 'content/website.json'], ext: WP_EXT },
 };
 
 /** Normalisierter Pfad oder Fehler: keine absoluten Pfade, kein „..“, keine Punktdateien, nur harmlose Zeichen */
@@ -112,6 +115,156 @@ export function resolvePath(from: string, rel: string): string | null {
     } else if (s && s !== '.') seg.push(s);
   }
   return seg.join('/');
+}
+
+/* ------------------------------------------------------------------ WordPress: Block-Theme und Seiten */
+/** Adresse der Theme-Dateien im Betrieb (Ordnername fest, siehe cmx-instance) */
+export const WP_THEME_URL = '/wp-content/themes/cmx-website/';
+const WP_BLOCK = /<!--\s+(\/)?wp:([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)\s+(\{[\s\S]*?\}\s+)?(\/)?-->/g;
+/** Blöcke, die Code, fremde Inhalte oder fehlende Bausteine einbinden */
+const WP_BLOCKED = new Set(['html', 'shortcode', 'embed', 'freeform', 'rss', 'legacy-widget', 'widget-group', 'block', 'pattern', 'missing', 'video', 'audio', 'file']);
+const WP_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+interface WpBlock {
+  name: string;
+  attrs: Record<string, unknown>;
+}
+/** Blöcke eines Dokuments; wirft bei falscher Verschachtelung oder Text ausserhalb von Blöcken */
+function wpBlocks(path: string, text: string): WpBlock[] {
+  const no = (why: string): never => {
+    throw new SiteRuleError(`${path}: ${why}`);
+  };
+  const out: WpBlock[] = [];
+  const open: string[] = [];
+  let last = 0;
+  const outside = (s: string) => {
+    if (!open.length && s.trim()) no(`Text ausserhalb von Blöcken: „${s.trim().slice(0, 60)}“. Alles gehört in Blockmarkup.`);
+  };
+  for (const m of text.matchAll(WP_BLOCK)) {
+    outside(text.slice(last, m.index));
+    last = m.index + m[0].length;
+    const name = m[2]!.replace(/^core\//, '');
+    if (m[1]) {
+      if (open.pop() !== name) no(`Block „${name}“ falsch geschlossen.`);
+      continue;
+    }
+    if (name.includes('/') || WP_BLOCKED.has(name)) no(`Block „${name}“ ist nicht erlaubt.`);
+    let attrs: Record<string, unknown> = {};
+    if (m[3])
+      try {
+        attrs = JSON.parse(m[3]) as Record<string, unknown>;
+      } catch {
+        no(`Block „${name}“: Attribute sind kein gültiges JSON.`);
+      }
+    out.push({ name, attrs });
+    if (!m[4]) open.push(name);
+  }
+  outside(text.slice(last));
+  if (open.length) no(`Block „${open.at(-1)}“ ist nicht geschlossen.`);
+  if (/<!--\s*\/?wp:/.test(text.replace(WP_BLOCK, ''))) no('ein Block-Kommentar ist fehlerhaft geschrieben.');
+  return out;
+}
+
+interface WpManifest {
+  locale: string;
+  home: string;
+  pages: { slug: string; title: string; description: string }[];
+}
+function wpManifest(text: string): WpManifest {
+  const no = (why: string): never => {
+    throw new SiteRuleError(`content/website.json: ${why}`);
+  };
+  let x: { locale?: unknown; home?: unknown; pages?: unknown };
+  try {
+    x = JSON.parse(text) as typeof x;
+  } catch {
+    return no('kein gültiges JSON.');
+  }
+  const line = (v: unknown, max: number) => typeof v === 'string' && v.length <= max && !/[\u0000-\u001f]/.test(v);
+  if (!x || typeof x !== 'object' || typeof x.locale !== 'string' || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(x.locale)) return no('locale fehlt, z. B. "de_CH".');
+  if (!Array.isArray(x.pages) || !x.pages.length || x.pages.length > 50) return no('pages braucht 1 bis 50 Seiten.');
+  const pages = x.pages as WpManifest['pages'];
+  for (const p of pages) {
+    if (!p || typeof p !== 'object' || typeof p.slug !== 'string' || !WP_SLUG.test(p.slug) || p.slug.length > 100) return no('slug nur aus Kleinbuchstaben ohne Umlaute, Ziffern und Bindestrichen.');
+    if (!line(p.title, 200) || !p.title.trim()) return no(`Seite „${p.slug}“: title mit höchstens 200 Zeichen.`);
+    if (!line(p.description, 400) || !p.description.trim()) return no(`Seite „${p.slug}“: description mit höchstens 400 Zeichen.`);
+  }
+  if (new Set(pages.map((p) => p.slug)).size !== pages.length) return no('ein slug kommt doppelt vor.');
+  if (!pages.some((p) => p.slug === x.home)) return no('home muss der slug einer Seite sein.');
+  return x as WpManifest;
+}
+
+function checkWordpressText(path: string, text: string) {
+  const no = (why: string) => {
+    throw new SiteRuleError(`${path}: ${why}`);
+  };
+  if (/<\?(?!xml\b)/.test(text)) no('PHP ist nicht erlaubt.');
+  if (/javascript:/i.test(text)) no('„javascript:“ ist nicht erlaubt.');
+  if (new RegExp(String.raw`url\(\s*\\?["']?${EXTERNAL}`, 'i').test(text) || /@import\b/i.test(text)) no('Schriften, Bilder und Stile nur aus dem eigenen Theme laden, ohne @import und fremde Adressen.');
+  if (path === 'content/website.json') return void wpManifest(text);
+  if (path.endsWith('.json')) {
+    let t: { version?: unknown; $schema?: unknown };
+    try {
+      t = JSON.parse(text) as typeof t;
+    } catch {
+      return no('kein gültiges JSON.');
+    }
+    if (t?.version !== 3) no('"version": 3 angeben.');
+    if (/"(?:https?:)?\\?\/\\?\//i.test(JSON.stringify({ ...t, $schema: undefined }))) no('keine fremden Adressen.');
+    return;
+  }
+  if (path.endsWith('.css')) {
+    if (/expression\s*\(|-moz-binding|<\/?style/i.test(text)) no('nur gewöhnliches CSS.');
+    return;
+  }
+  if (/<script|<foreignObject|\son\w+\s*=/i.test(text)) no('Skripte und Ereignis-Attribute sind nicht erlaubt.');
+  if (path.endsWith('.svg')) {
+    if (new RegExp(String.raw`\b(?:xlink:)?href\s*=\s*["']?${EXTERNAL}`, 'i').test(text)) no('keine fremden Adressen.');
+    return;
+  }
+  if (/<(?:style|svg|iframe|object|embed|base|form|input|button|textarea|select|link|meta|video|audio|source)\b/i.test(text)) no('style, svg, iframe, Formular- und Medien-Elemente gehen im Blockmarkup nicht. Stile in theme/style.css, SVG als Datei unter theme/assets/ mit dem Bild-Block.');
+  for (const m of text.matchAll(/<img\b[^>]*>/gi)) {
+    const src = /\bsrc\s*=\s*"([^"]*)"/i.exec(m[0])?.[1] ?? '';
+    if (!src.startsWith(WP_THEME_URL)) no(`Bilder nur aus dem Theme laden: ${WP_THEME_URL}assets/… (gefunden: „${src.slice(0, 80)}“).`);
+    if (!/\balt\s*=\s*"/i.test(m[0]) || /\bsrcset\s*=/i.test(m[0])) no('jedes <img> braucht alt und kein srcset.');
+  }
+  for (const b of wpBlocks(path, text)) {
+    for (const k of ['url', 'mediaUrl', 'src', 'poster']) {
+      const v = b.attrs[k];
+      if (['image', 'cover', 'media-text', 'gallery'].includes(b.name) && typeof v === 'string' && !v.startsWith(WP_THEME_URL)) no(`Block „${b.name}“: Bilder nur aus ${WP_THEME_URL}assets/….`);
+    }
+    if (b.attrs.ref !== undefined) no(`Block „${b.name}“: ref verweist auf Einträge, die es nicht gibt.`);
+  }
+}
+
+/** Zusammenhang der WordPress-Dateien: Seitenliste, Vorlagen, Bilder und interne Links */
+function wordpressIssues(files: Map<string, SiteFile>, images: Map<string, Buffer>, out: string[]) {
+  for (const p of ['theme/style.css', 'theme/theme.json', 'theme/functions.php', 'theme/templates/index.html', 'theme/templates/page.html', 'theme/templates/404.html', 'content/website.json']) if (!files.has(p)) out.push(`${p} fehlt.`);
+  if (!/^\s*\/\*[\s\S]*?Theme Name:\s*\S/.test(files.get('theme/style.css')?.text ?? '')) out.push('theme/style.css muss mit dem Kopfkommentar „Theme Name: …“ beginnen.');
+  let m: WpManifest;
+  try {
+    m = wpManifest(files.get('content/website.json')?.text ?? '');
+  } catch (e) {
+    return void out.push((e as Error).message);
+  }
+  const slugs = new Set(m.pages.map((p) => p.slug));
+  for (const s of slugs) if (!files.has(`content/pages/${s}.html`)) out.push(`content/pages/${s}.html fehlt (steht in website.json).`);
+  for (const [p, f] of files) {
+    const page = /^content\/pages\/(.+)\.html$/.exec(p)?.[1];
+    if (page && !slugs.has(page)) out.push(`${p}: Seite fehlt in content/website.json. Eintragen oder Datei löschen.`);
+    if (f.text === null || !/^(?:theme|content)\/.*\.(?:html|css)$/.test(p)) continue;
+    for (const x of f.text.matchAll(/\/wp-content\/themes\/cmx-website\/([A-Za-z0-9._/-]+)/g)) if (!files.has(`theme/${x[1]}`) && !images.has(`theme/${x[1]}`)) out.push(`${p}: ${x[0]} gibt es nicht.`);
+    if (!p.endsWith('.html')) continue;
+    try {
+      for (const b of wpBlocks(p, f.text)) if (b.name === 'template-part' && !files.has(`theme/parts/${String(b.attrs.slug)}.html`)) out.push(`${p}: theme/parts/${String(b.attrs.slug)}.html fehlt.`);
+    } catch (e) {
+      out.push((e as Error).message);
+    }
+    for (const x of f.text.matchAll(/(?:href="|"url":\s*")(\/[^"/#?]*)/g)) {
+      const s = x[1]!.slice(1);
+      if (s && s !== 'wp-content' && !slugs.has(s)) out.push(`${p}: Link auf /${s}/ – diese Seite gibt es nicht.`);
+    }
+  }
 }
 
 export class Workspace {
@@ -197,7 +350,7 @@ export class Workspace {
   }
 
   private checkText(path: string, text: string) {
-    checkAstroText(path, text);
+    (this.kind === 'astro' ? checkAstroText : checkWordpressText)(path, text);
   }
 
   /** Gesamtprüfung vor dem Speichern; leere Liste = in Ordnung */
@@ -210,7 +363,8 @@ export class Workspace {
       } catch (e) {
         out.push((e as Error).message);
       }
-    this.astroIssues(out);
+    if (this.kind === 'astro') this.astroIssues(out);
+    else wordpressIssues(this.files, this.images, out);
     return out.slice(0, 20);
   }
 

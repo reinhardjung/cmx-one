@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.2.2"
+BOOTSTRAP_VERSION="1.2.3"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -498,12 +498,18 @@ step mariadb "Gemeinsame MariaDB" s_mariadb
 
 s_wpimage() {
   local tag="cmx/wordpress:$WP_VERSION-php$PHP_VERSION"
-  if docker image inspect "$tag" >/dev/null 2>&1; then echo "Image $tag vorhanden"; return 0; fi
+  # Image mit deutschen Sprachdateien (23.12.2026); ein älteres ohne wird neu gebaut, laufende Container bleiben
+  if [ "$(docker image inspect -f '{{index .Config.Labels "cmx.sprachen"}}' "$tag" 2>/dev/null)" = 1 ]; then echo "Image $tag vorhanden"; return 0; fi
   mkdir -p "$CMX/images/wordpress"
   cat >"$CMX/images/wordpress/Dockerfile" <<EOF
 FROM wordpress:$WP_VERSION-php$PHP_VERSION-fpm
 RUN curl -fsSLo /usr/local/bin/wp https://github.com/wp-cli/wp-cli/releases/download/v$WP_CLI_VERSION/wp-cli-$WP_CLI_VERSION.phar \\
  && chmod +x /usr/local/bin/wp && wp --allow-root --version
+# Die Container der Instanzen haben kein Internet: Sprachdateien gehören ins Image. Fehlt eine, bleibt WordPress englisch.
+RUN v=\$(php -r 'include "/usr/src/wordpress/wp-includes/version.php"; echo \$wp_version;') && d=/usr/src/wordpress/wp-content/languages && mkdir -p \$d \\
+ && for l in de_CH de_DE; do curl -fsSLo /tmp/l.zip https://downloads.wordpress.org/translation/core/\$v/\$l.zip \\
+ && php -r '\$z = new ZipArchive; exit(\$z->open("/tmp/l.zip") === true && \$z->extractTo(\$argv[1]) ? 0 : 1);' \$d || echo "Sprachdateien \$l fehlen"; done; rm -f /tmp/l.zip; chown -R www-data:www-data \$d
+LABEL cmx.sprachen=1
 EOF
   docker build -q -t "$tag" "$CMX/images/wordpress" >/dev/null
   echo "Image $tag gebaut"

@@ -240,7 +240,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       imageUrl: (id, image) => `${BASE}/instances/${encodeURIComponent(id)}/site-brief/images/${encodeURIComponent(image)}`,
       info: (id) => call('GET', `/instances/${encodeURIComponent(id)}/generation`),
       preview: (id) => call('GET', `/instances/${encodeURIComponent(id)}/generation/preview`),
-      start: (id, changeRequest) => call('POST', `/instances/${encodeURIComponent(id)}/generation`, { changeRequest }),
+      start: (id, input) => call('POST', `/instances/${encodeURIComponent(id)}/generation`, input),
       cancel: (id) => call('POST', `/instances/${encodeURIComponent(id)}/generation/cancel`, {}),
     },
     claude: {
@@ -531,7 +531,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       instance: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting`),
       provision: (id, options) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/create`, options ?? {}),
       promote: (id) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/promote`, {}),
-      rollback: (id) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/rollback`, {}),
+      rollback: (id, input) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/rollback`, input ?? {}),
       dns: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting/dns`),
       remove: (id, confirm) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/remove`, { confirm }),
     },

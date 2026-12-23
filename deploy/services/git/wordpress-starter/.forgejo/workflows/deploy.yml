@@ -1,0 +1,115 @@
+# CMX One: bei jedem Push auf main oder cmx-entwurf Theme und Seiten prüfen, Archiv in die Forgejo-Registry laden und CMX melden.
+# CMX setzt je Repo: Geheimnisse CMX_HOOK_SECRET, CMX_PACKAGE_TOKEN; Variable CMX_HOOK_URL.
+# Zwei getrennte Jobs wie bei Astro: „bauen“ prüft und packt ohne Geheimnisse und führt nichts aus dem Repo aus;
+# „melden“ kennt die Geheimnisse, übernimmt aber nur das fertige Archiv.
+# CMX aktualisiert diese Datei selbst, solange sie unverändert ist (Website mit Claude generieren).
+name: cmx-deploy
+on:
+  push:
+    branches: [main, cmx-entwurf]
+  workflow_dispatch:
+jobs:
+  bauen:
+    runs-on: docker
+    container: node:22-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prüfen und packen
+        run: |
+          mkdir -p /tmp/ergebnis
+          command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }
+          cat >/tmp/pruefen.mjs <<'JS'
+          import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+          const fehler = [];
+          const dateien = [];
+          const erlaubt = /^(theme\/(style\.css|theme\.json|functions\.php|screenshot\.png|(templates|parts)\/[a-z0-9_-]+\.html|assets\/([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(css|svg|png|jpe?g|webp|avif|woff2|ico))|content\/website\.json|content\/pages\/[a-z0-9-]+\.html)$/;
+          const lesen = (ordner) => {
+            for (const n of readdirSync(ordner)) {
+              const p = `${ordner}/${n}`;
+              const s = lstatSync(p);
+              if (s.isDirectory()) lesen(p);
+              else if (!s.isFile() || !erlaubt.test(p)) fehler.push(`${p}: im Archiv nicht erlaubt.`);
+              else dateien.push(p);
+            }
+          };
+          const json = (p) => {
+            try {
+              return JSON.parse(readFileSync(p, 'utf8'));
+            } catch (e) {
+              fehler.push(`${p}: kein gültiges JSON (${e.message}).`);
+              return null;
+            }
+          };
+          for (const o of ['theme', 'content']) lesen(o);
+          for (const p of ['theme/style.css', 'theme/theme.json', 'theme/functions.php', 'theme/templates/index.html', 'content/website.json']) if (!dateien.includes(p)) fehler.push(`${p} fehlt.`);
+          json('theme/theme.json');
+          const seiten = json('content/website.json');
+          const namen = (seiten?.pages ?? []).map((s) => s.slug);
+          if (seiten && (!namen.length || !namen.includes(seiten.home))) fehler.push('content/website.json: pages und home prüfen.');
+          for (const n of namen) if (!dateien.includes(`content/pages/${n}.html`)) fehler.push(`content/pages/${n}.html fehlt.`);
+          for (const p of dateien.filter((d) => d.endsWith('.html'))) {
+            const offen = [];
+            for (const m of readFileSync(p, 'utf8').matchAll(/<!--\s+(\/)?wp:([a-z0-9/-]+)\s+(?:\{[\s\S]*?\}\s+)?(\/)?-->/g)) {
+              if (m[3]) continue;
+              if (!m[1]) offen.push(m[2]);
+              else if (offen.pop() !== m[2]) fehler.push(`${p}: Block „${m[2]}“ falsch geschlossen.`);
+            }
+            if (offen.length) fehler.push(`${p}: Block „${offen.at(-1)}“ nicht geschlossen.`);
+          }
+          console.log(fehler.length ? fehler.join('\n') : `${dateien.length} Dateien, ${namen.length} Seiten in Ordnung`);
+          process.exit(fehler.length ? 1 : 0);
+          JS
+          rc=0
+          node /tmp/pruefen.mjs >/tmp/ergebnis/build.log 2>&1 || rc=$?
+          cat /tmp/ergebnis/build.log
+          [ "$rc" -eq 0 ] || exit "$rc"
+          tar --zstd -cf /tmp/ergebnis/site.tar.zst theme content
+      - name: Archiv und Protokoll weitergeben
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: ergebnis
+          path: /tmp/ergebnis
+  melden:
+    needs: bauen
+    if: always()
+    runs-on: docker
+    container: node:22-bookworm
+    steps:
+      - uses: actions/download-artifact@v3
+        continue-on-error: true
+        with:
+          name: ergebnis
+          path: ergebnis
+      - name: Hochladen und CMX melden
+        env:
+          PKG_USER: cmx-admin
+          PKG_TOKEN: ${{ secrets.CMX_PACKAGE_TOKEN }}
+          HOOK_SECRET: ${{ secrets.CMX_HOOK_SECRET }}
+          HOOK_URL: ${{ vars.CMX_HOOK_URL }}
+          BAUEN: ${{ needs.bauen.result }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          PAKET: ${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.zst
+        run: |
+          mkdir -p ergebnis
+          touch ergebnis/build.log
+          result=failure
+          if [ "$BAUEN" = success ] && [ -f ergebnis/site.tar.zst ]; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --user "$PKG_USER:$PKG_TOKEN" --upload-file ergebnis/site.tar.zst "$PAKET") || code=000
+            # 409: dieser Commit liegt schon in der Registry (Lauf wiederholt oder Entwurf nach main übernommen)
+            case "$code" in
+              2*|409) result=success ;;
+              *) echo "Hochladen in die Forgejo-Registry fehlgeschlagen (HTTP $code)." >>ergebnis/build.log ;;
+            esac
+          fi
+          log=$(tail -c 8192 ergebnis/build.log | base64 -w0)
+          ts=$(date +%s)
+          logsum=$(printf '%s' "$log" | sha256sum | cut -d' ' -f1)
+          sig=$(printf '%s' "v2:$REPO:$COMMIT:$ts:$result:$BRANCH:$logsum" | openssl dgst -sha256 -hmac "$HOOK_SECRET" -hex | sed 's/^.* //')
+          curl -fsS --retry 3 -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"$REPO\",\"commit\":\"$COMMIT\",\"ts\":$ts,\"result\":\"$result\",\"branch\":\"$BRANCH\",\"log\":\"$log\",\"sig\":\"$sig\"}" "$HOOK_URL"
+          [ "$result" = success ]

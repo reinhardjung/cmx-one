@@ -25,7 +25,7 @@ import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTempla
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
 import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
-import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview } from './site-generation';
+import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview, SiteGenerationStart } from './site-generation';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
@@ -197,7 +197,8 @@ export interface CmxApi {
     instance(instanceId: Id): Promise<InstanceHosting>;
     /** Instanz auf dem Server anlegen (cmx-instance create), Fortschritt über instance() */
     provision(instanceId: Id, options?: { aliases?: string[]; php?: string; wpTemplate?: WpSetupChoice }): Promise<InstanceHosting>;
-    rollback(instanceId: Id): Promise<InstanceHosting>;
+    /** content (nur WordPress): auch die Inhalte der Seiten zurückholen */
+    rollback(instanceId: Id, input?: { content?: boolean }): Promise<InstanceHosting>;
     /** Stage auf Live übernehmen (Temp-Domain, 20.12.2026) */
     promote(instanceId: Id): Promise<InstanceHosting>;
     /** DNS aller Namen der Instanz beim zuständigen Nameserver prüfen (über SSH, ändert nichts) */
@@ -369,7 +370,7 @@ export interface CmxApi {
     imageUrl(instanceId: Id, imageId: Id): string;
     info(instanceId: Id): Promise<SiteGenerationInfo>;
     preview(instanceId: Id): Promise<SiteGenerationPreview>;
-    start(instanceId: Id, changeRequest: string): Promise<SiteGenerationInfo>;
+    start(instanceId: Id, input: SiteGenerationStart): Promise<SiteGenerationInfo>;
     cancel(instanceId: Id): Promise<SiteGenerationInfo>;
   };
   /** Claude für Websites: eigener API-Schlüssel der Installation (nur Administration) */

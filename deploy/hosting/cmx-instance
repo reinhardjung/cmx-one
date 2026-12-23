@@ -6,9 +6,12 @@
 #   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>] [--setup <datei>]
 #                                         (WordPress: <datei> wie „cmx-wp setup“; installiert, bevor die Site online geht)
 #   cmx-instance deploy astro <domain> <archiv.tar.zst|.tar.gz>    (mit Stage: geht auf Stage, Live bleibt)
+#   cmx-instance deploy wordpress <domain> <archiv> [--overwrite-pages]  (Theme und Seiten; in WP-Admin geänderte Seiten
+#                                         bleiben, ausser mit --overwrite-pages)
 #   cmx-instance promote astro|wordpress <domain> [--aliases a.ch,b.ch]  (Stage auf Live; beim ersten Mal Live einrichten,
 #                                         WordPress danach nur Dateien – Datenbank und Uploads von Live bleiben)
 #   cmx-instance rollback astro <domain>
+#   cmx-instance rollback wordpress <domain> [--content]  (vorheriges Theme; Seiten nur mit --content)
 #   cmx-instance status [<domain>]
 #   cmx-instance dns <domain> [--aliases a.ch,b.ch]      (DNS-Prüfung beim zuständigen Nameserver, ändert nichts)
 #   cmx-instance backup <domain>
@@ -320,6 +323,230 @@ wp_teardown() { # ordner slug
 # DB-Zugang einer Instanz als „name benutzer passwort“
 wp_db() { ( . "$1/.env"; printf '%s %s %s' "$WORDPRESS_DB_NAME" "$WORDPRESS_DB_USER" "$WORDPRESS_DB_PASSWORD" ); }
 
+# ------------------------------------------------------------------- WordPress: Theme und Seiten aus dem Repo
+# Archiv (Vorlage wordpress-starter): theme/ (Block-Theme) und content/ (Seiten als Blockmarkup). Je Ziel (Live, Stage)
+# liegen die Fassungen unter <ordner>/cmx/releases/<fassung>/{theme,content}, „current“ zeigt auf die aktive;
+# vorher.json hält den Stand der Seiten vor dem Einspielen. Der Ordner cmx/ ist nie über Caddy erreichbar.
+WP_THEME=cmx-website
+WP_FILES='^(theme/(style\.css|theme\.json|functions\.php|screenshot\.png|(templates|parts)/[a-z0-9_-]+\.html|assets/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(css|svg|png|jpe?g|webp|avif|woff2|ico))|content/website\.json|content/pages/[a-z0-9-]+\.html)$'
+WP_MANIFEST='def text(n): type == "string" and length <= n and (test("[\u0000-\u001f]") | not);
+  (.home | type == "string") and (.locale // "de_CH" | test("^[a-z]{2,3}(_[A-Z]{2})?$"))
+  and (.pages | type == "array" and length >= 1 and length <= 50) and ([.pages[].slug] | (unique | length) == length)
+  and (.home as $h | any(.pages[]; .slug == $h))
+  and all(.pages[]; (.slug | type == "string" and length <= 100 and test("^[a-z0-9]+(-[a-z0-9]+)*$")) and (.title | text(200) and length > 0) and (.description // "" | text(400)))'
+wp_do() { local ct="cmx-wp-$1"; shift; docker exec -u 33 -w /var/www/html "$ct" wp "$@"; } # slug argumente
+wp_package_ok() { # ordner – Fehlertext oder nichts; einziges PHP ist die feste functions.php der Vorlage
+  local bad p
+  bad=$(cd "$1" && find . -type f | sed 's|^\./||' | grep -vE "$WP_FILES" | head -3 | tr '\n' ' ')
+  [ -z "$bad" ] || { echo "Archiv enthält unerlaubte Dateien: $bad"; return; }
+  for p in theme/style.css theme/theme.json theme/functions.php theme/templates/index.html content/website.json; do [ -f "$1/$p" ] || { echo "$p fehlt im Archiv."; return; }; done
+  jq -e . "$1/theme/theme.json" >/dev/null 2>&1 || { echo "theme/theme.json ist kein gültiges JSON."; return; }
+  jq -e "$WP_MANIFEST" "$1/content/website.json" >/dev/null 2>&1 || { echo "content/website.json ist ungültig."; return; }
+  while read -r p; do [ -f "$1/content/pages/$p.html" ] || { echo "content/pages/$p.html fehlt."; return; }; done < <(jq -r '.pages[].slug' "$1/content/website.json")
+}
+# Seiten einspielen (import) oder zurückholen (restore). Läuft in WordPress selbst, alles in einer Transaktion.
+# Jede Seite trägt eine feste CMX-Kennung (_cmx_page) und eine Prüfsumme (_cmx_hash): In WP-Admin geänderte oder gelöschte
+# Seiten und fremde Seiten mit derselben Adresse bleiben, ausser bei ausdrücklichem Ersetzen (force).
+wp_pages() { # slug import|restore json-datei force(0|1) – Ergebnis als eine JSON-Zeile
+  {
+    printf '<?php $cmx_mode = "%s"; $cmx_force = %s; $cmx_in = json_decode(base64_decode("' "$2" "$([ "$4" = 1 ] && echo true || echo false)"
+    base64 -w0 "$3"
+    printf '"), true); ?>'
+    cat <<'CMXPHP'
+<?php
+global $wpdb;
+$say = function ($x) { echo "\nCMX_PAGES " . json_encode($x, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"; };
+$hash = function ($id) {
+  clean_post_cache($id);
+  $p = get_post($id);
+  return hash('sha256', implode("\x1f", [$p->post_title, $p->post_content, $p->post_excerpt, $p->post_name, $p->post_status, $p->post_parent]));
+};
+$snap = function ($id) {
+  $p = get_post($id);
+  return ['id' => $id, 'post_title' => $p->post_title, 'post_content' => $p->post_content, 'post_excerpt' => $p->post_excerpt, 'post_name' => $p->post_name, 'post_status' => $p->post_status, 'post_parent' => $p->post_parent,
+    'page' => get_post_meta($id, '_cmx_page', true), 'hash' => get_post_meta($id, '_cmx_hash', true), 'removed' => get_post_meta($id, '_cmx_removed', true)];
+};
+$check = function ($r) { if (is_wp_error($r)) throw new Exception($r->get_error_message()); if (!$r) throw new Exception('Seite nicht gespeichert.'); return $r; };
+$opts = ['show_on_front', 'page_on_front', 'cmx_home', 'permalink_structure', 'WPLANG', 'cmx_locale'];
+$setmeta = function ($id, $k, $v) { if ((string) $v === '') delete_post_meta($id, $k); else update_post_meta($id, $k, $v); };
+$wpdb->query('START TRANSACTION');
+try {
+  if ($cmx_mode === 'restore') {
+    kses_remove_filters();
+    foreach ($cmx_in['created'] as $id) if (get_post($id) && get_post_status($id) !== 'trash') $check(wp_trash_post($id));
+    foreach ($cmx_in['pages'] as $p) {
+      if (!get_post($p['id'])) continue;
+      $row = array_intersect_key($p, array_flip(['post_title', 'post_content', 'post_excerpt', 'post_name', 'post_status', 'post_parent']));
+      if ($wpdb->update($wpdb->posts, $row, ['ID' => $p['id']]) === false) throw new Exception('Seite nicht zurückgeholt.');
+      clean_post_cache($p['id']);
+      foreach (['page', 'hash', 'removed'] as $k) $setmeta($p['id'], "_cmx_$k", $p[$k]);
+      if ($p['post_status'] !== 'trash') foreach (['_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug'] as $k) delete_post_meta($p['id'], $k);
+    }
+    foreach ($cmx_in['options'] as $k => $v) if (in_array($k, $opts, true)) { if ($v === null) delete_option($k); else update_option($k, $v); }
+    $wpdb->query('COMMIT');
+    wp_cache_flush();
+    $say(['ok' => true, 'restored' => count($cmx_in['pages'])]);
+    return;
+  }
+  // Seiteninhalte nie als „darf alles“ speichern: WordPress entfernt Skripte und Ereignisse
+  kses_init_filters();
+  $prev = ['pages' => [], 'created' => [], 'options' => []];
+  foreach ($opts as $k) $prev['options'][$k] = get_option($k, null);
+  $mine = [];
+  foreach ($wpdb->get_results("SELECT m.post_id, m.meta_value FROM $wpdb->postmeta m JOIN $wpdb->posts p ON p.ID = m.post_id AND p.post_type = 'page' WHERE m.meta_key = '_cmx_page' ORDER BY m.post_id") as $r) $mine[$r->meta_value] = (int) $r->post_id;
+  if (!$mine) {
+    // erste Fassung: unveränderte Beispielinhalte der Installation weg
+    foreach ([1, 2, 3] as $id) {
+      $p = get_post($id);
+      if ($p && in_array($p->post_type, ['post', 'page'], true) && in_array($p->post_status, ['publish', 'draft'], true) && $p->post_modified_gmt === $p->post_date_gmt) { $prev['pages'][] = $snap($id); $check(wp_trash_post($id)); }
+    }
+    if ((string) get_option('WPLANG') === '' && in_array($cmx_in['locale'], get_available_languages(), true)) update_option('WPLANG', $cmx_in['locale']);
+  }
+  update_option('cmx_locale', $cmx_in['locale']);
+  $admin = get_users(['role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'fields' => 'ID']);
+  $n = ['created' => 0, 'updated' => 0, 'unchanged' => 0]; $kept = []; $home = 0; $seen = [];
+  foreach ($cmx_in['pages'] as $w) {
+    $slug = $w['slug']; $seen[$slug] = true;
+    $data = ['post_type' => 'page', 'post_title' => $w['title'], 'post_content' => $w['content'], 'post_excerpt' => $w['description'], 'post_name' => $slug, 'post_status' => 'publish', 'post_parent' => 0];
+    $id = $mine[$slug] ?? 0;
+    if (!$id) {
+      $other = get_page_by_path($slug, OBJECT, 'page');
+      if ($other) { if (!$cmx_force) { $kept[] = $slug; if ($slug === $cmx_in['home']) $home = $other->ID; continue; } $id = $other->ID; }
+    } elseif (!$cmx_force && $hash($id) !== get_post_meta($id, '_cmx_hash', true)) {
+      $kept[] = $slug;
+      if ($slug === $cmx_in['home'] && get_post_status($id) === 'publish') $home = $id;
+      continue;
+    }
+    if ($id) {
+      $prev['pages'][] = $snap($id);
+      if (get_post_status($id) === 'trash') $check(wp_untrash_post($id));
+      $before = $hash($id);
+      $check(wp_update_post(wp_slash($data + ['ID' => $id]), true));
+      $n[$hash($id) === $before ? 'unchanged' : 'updated']++;
+    } else {
+      $id = $check(wp_insert_post(wp_slash($data + ['post_author' => $admin ? (int) $admin[0] : 0, 'comment_status' => 'closed', 'ping_status' => 'closed']), true));
+      $prev['created'][] = $id; $n['created']++;
+    }
+    if (get_post($id)->post_name !== $slug) throw new Exception("Adresse /$slug/ ist belegt.");
+    update_post_meta($id, '_cmx_page', $slug); delete_post_meta($id, '_cmx_removed'); update_post_meta($id, '_cmx_hash', $hash($id));
+    if ($slug === $cmx_in['home']) $home = $id;
+  }
+  // Seiten, die es in der neuen Fassung nicht mehr gibt: in den Papierkorb, ausser sie wurden von Hand geändert
+  foreach ($mine as $slug => $id) {
+    if (isset($seen[$slug]) || get_post_status($id) === 'trash') continue;
+    if (!$cmx_force && $hash($id) !== get_post_meta($id, '_cmx_hash', true)) { $kept[] = (string) $slug; continue; }
+    $prev['pages'][] = $snap($id); $check(wp_trash_post($id)); update_post_meta($id, '_cmx_removed', 1); update_post_meta($id, '_cmx_hash', $hash($id)); $n['updated']++;
+  }
+  // Startseite nur setzen, solange niemand eine andere gewählt hat
+  if ($home && ($cmx_force || get_option('show_on_front') !== 'page' || (int) get_option('page_on_front') === (int) get_option('cmx_home'))) {
+    update_option('show_on_front', 'page'); update_option('page_on_front', $home); update_option('cmx_home', $home, false);
+  }
+  if ((string) get_option('permalink_structure') === '') { global $wp_rewrite; $wp_rewrite->set_permalink_structure('/%postname%/'); }
+  // im Website-Editor geänderte Vorlagen überdecken die Dateien des Themes
+  $own = 0;
+  foreach (get_posts(['post_type' => ['wp_template', 'wp_template_part', 'wp_global_styles'], 'post_status' => 'publish', 'numberposts' => -1, 'suppress_filters' => true, 'tax_query' => [['taxonomy' => 'wp_theme', 'field' => 'name', 'terms' => 'cmx-website']]]) as $t) {
+    if ($t->post_type === 'wp_global_styles' && !array_diff(array_keys((array) json_decode($t->post_content, true)), ['version', 'isGlobalStylesUserThemeJSON'])) continue;
+    if ($cmx_force) { $prev['pages'][] = $snap($t->ID); $check(wp_trash_post($t->ID)); } else $own++;
+  }
+  if ($wpdb->query('COMMIT') === false) throw new Exception('Seiten nicht gespeichert.');
+  wp_cache_flush(); flush_rewrite_rules(false);
+  $say(['ok' => true] + $n + ['kept' => $kept, 'templates' => $own, 'previous' => $prev]);
+} catch (Throwable $e) {
+  $wpdb->query('ROLLBACK'); wp_cache_flush();
+  $say(['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 300)]);
+}
+CMXPHP
+  } | docker exec -i -u 33 -w /var/www/html "cmx-wp-$1" wp eval-file - 2>/dev/null | sed -n 's/^CMX_PAGES //p' | tail -1
+}
+wp_json() { # paketordner – Seiten samt Inhalt für wp_pages
+  local s
+  while read -r s; do
+    jq -c --arg s "$s" --rawfile c "$1/content/pages/$s.html" '.pages[] | select(.slug == $s) | {slug, title, description: (.description // ""), content: $c}' "$1/content/website.json"
+  done < <(jq -r '.pages[].slug' "$1/content/website.json") | jq -cs --slurpfile m "$1/content/website.json" '{home: $m[0].home, locale: ($m[0].locale // "de_CH"), pages: .}'
+}
+# Theme-Ordner tauschen; die bisherige Fassung bleibt als .cmx-website.old, bis der Aufrufer fertig ist
+wp_theme_put() { # html-ordner theme-ordner
+  local t="$1/wp-content/themes"
+  rm -rf "$t/.$WP_THEME.new" "$t/.$WP_THEME.old"
+  cp -r "$2" "$t/.$WP_THEME.new" && chown -R 33:33 "$t/.$WP_THEME.new" && chmod -R u=rwX,go=rX "$t/.$WP_THEME.new" || { rm -rf "$t/.$WP_THEME.new"; return 1; }
+  if [ -d "$t/$WP_THEME" ]; then mv "$t/$WP_THEME" "$t/.$WP_THEME.old" || return 1; fi
+  mv "$t/.$WP_THEME.new" "$t/$WP_THEME"
+}
+wp_theme_undo() { # html-ordner slug vorher-aktives-theme
+  local t="$1/wp-content/themes"
+  if [ -d "$t/.$WP_THEME.old" ]; then rm -rf "${t:?}/$WP_THEME"; mv "$t/.$WP_THEME.old" "$t/$WP_THEME"; fi
+  if [ -n "$3" ] && [ "$3" != "$WP_THEME" ]; then wp_do "$2" theme activate "$3" >/dev/null 2>&1; rm -rf "${t:?}/$WP_THEME"; fi
+}
+wp_answers() { # slug host – WordPress startet und die Startseite kommt ohne Serverfehler (403 z. B. bei GeoBlocking)
+  local code
+  wp_do "$1" eval 'echo "CMX_OK";' 2>/dev/null | grep -q CMX_OK || return 1
+  code=$(curl -ks --noproxy '*' --max-time 60 -o /dev/null -w '%{http_code}' --resolve "$2:443:127.0.0.1" "https://$2/" 2>/dev/null)
+  [[ "$code" =~ ^[234][0-9][0-9]$ ]]
+}
+wp_say_pages() { # ergebnis
+  local kept own
+  kept=$(jq -r '.kept | map("/" + . + "/") | join(", ")' <<<"$1"); own=$(jq -r '.templates' <<<"$1")
+  if [ -n "$kept" ]; then emit content warn "$(jq -r '"\(.created) neu, \(.updated) geändert"' <<<"$1"). In WP-Admin geändert und deshalb nicht überschrieben: $kept"
+  else emit content ok "$(jq -r '"\(.created) neu, \(.updated) geändert, \(.unchanged) unverändert"' <<<"$1")"; fi
+  [ "$own" = 0 ] || emit templates warn "$own im Website-Editor geänderte Vorlagen bleiben und überdecken die neue Gestaltung"
+}
+# Eine Fassung aktivieren: Theme tauschen, aktivieren, Seiten einspielen, prüfen; bei Fehlern alles zurück.
+# mode: import (Seiten einspielen), keep (Seiten lassen) oder eine vorher.json (Seiten zurückholen)
+wp_activate() { # ordner slug host fassung mode force – setzt WP_PAGES
+  local dir=$1 s=$2 host=$3 rel=$4 mode=$5 force=$6 pkg="$1/cmx/releases/$4" before in err="" res='{}'
+  WP_PAGES='{"kept":[]}'
+  before=$(wp_do "$s" option get stylesheet 2>/dev/null) || fail "WordPress auf $host antwortet nicht."
+  emit theme running "Theme einspielen"
+  wp_theme_put "$dir/html" "$pkg/theme" || { wp_theme_undo "$dir/html" "$s" "$before"; emit theme fail "Theme nicht kopiert"; fail "Theme nicht kopiert."; }
+  [ "$before" = "$WP_THEME" ] || wp_do "$s" theme activate "$WP_THEME" >/dev/null 2>&1 || err="WordPress nimmt das Theme nicht an."
+  if [ -n "$err" ]; then wp_theme_undo "$dir/html" "$s" "$before"; emit theme fail "$err"; fail "$err Die Website ist unverändert."; fi
+  emit theme ok "Theme aktiv ($rel)"
+  if [ "$mode" != keep ]; then
+    emit content running "Seiten"
+    in=$(umask 077; mktemp) || fail "Kein temporärer Speicher."
+    if [ "$mode" = import ]; then wp_json "$pkg" >"$in"; res=$(wp_pages "$s" import "$in" "$force"); else res=$(wp_pages "$s" restore "$mode" 0); fi
+    rm -f "$in"
+    if [ "$(jq -r '.ok // false' <<<"$res" 2>/dev/null)" != true ]; then
+      err=$(jq -r '.error // empty' <<<"$res" 2>/dev/null); err="Seiten nicht eingespielt${err:+: $err}."
+      wp_theme_undo "$dir/html" "$s" "$before"; emit content fail "$err"; fail "$err Die Website ist unverändert."
+    fi
+    if [ "$mode" = import ]; then jq -c .previous <<<"$res" >"$pkg/vorher.json"; wp_say_pages "$res"; WP_PAGES=$(jq -c 'del(.previous, .ok)' <<<"$res"); else emit content ok "Seiten zurückgeholt"; fi
+  fi
+  emit check running "Website prüfen"
+  if ! wp_answers "$s" "$host"; then
+    # mit --content zurückgeholte Seiten bleiben; sie stehen auch in der Sicherung davor
+    [ "$mode" != import ] || wp_pages "$s" restore "$pkg/vorher.json" 0 >/dev/null
+    wp_theme_undo "$dir/html" "$s" "$before"
+    emit check fail "Die Website antwortet mit der neuen Fassung nicht"
+    fail "Die Website antwortet mit der neuen Fassung nicht, der vorherige Stand ist wieder aktiv."
+  fi
+  emit check ok "Website antwortet"
+  rm -rf "$dir/html/wp-content/themes/.$WP_THEME.old"
+  ln -sfn "releases/$rel" "$dir/cmx/current.new" && mv -Tf "$dir/cmx/current.new" "$dir/cmx/current"
+  ls -1 "$dir/cmx/releases" | sort | head -n -"$KEEP_RELEASES" | while read -r old; do [ "$old" = "$rel" ] || rm -rf "${dir:?}/cmx/releases/$old"; done
+}
+wp_current() { basename "$(readlink "$1/cmx/current" 2>/dev/null)" 2>/dev/null; } # ordner
+# Ziel einer Fassung: mit Temp-Domain immer Stage, sonst Live. Setzt W_DIR, W_SLUG, W_HOST, W_TARGET
+wp_target() { # domain stage|live
+  W_DIR="$CMX/wordpress/$1" W_HOST=$1 W_TARGET=live
+  if [ "$2" = stage ]; then W_HOST=$(stage_of wordpress "$1"); W_DIR+="/stage"; W_TARGET=stage; valid_domain "$W_HOST" || fail "Ungültige Temp-Domain."; fi
+  W_SLUG=$(slug "$W_HOST")
+  [ -s "$W_DIR/.env" ] || fail "WordPress für $W_HOST fehlt (zuerst create)."
+  need_installed "$W_SLUG" "$W_HOST"
+}
+wp_save() { # domain – Sicherung vor jeder Änderung; Stage neben Live sichert cmx-backup nicht, darum dort die Datenbank
+  local bk n u p f
+  emit backup running "Sicherung"
+  if [ "$W_TARGET" = live ] || [ ! -s "$CMX/wordpress/$1/.env" ]; then
+    bk=$("$CMX/bin/cmx-backup" "$1") || { emit backup fail "Sicherung fehlgeschlagen"; fail "Sicherung fehlgeschlagen, nichts geändert."; }
+  else
+    install -d -m 700 "$W_DIR/cmx"; f="$W_DIR/cmx/vorher.sql.gz"; read -r n u p <<<"$(wp_db "$W_DIR")"
+    (umask 077; MYSQL_PWD="$p" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$u" "$n" | gzip >"$f.new") && mv -f "$f.new" "$f" || { rm -f "$f.new"; emit backup fail "Sicherung fehlgeschlagen"; fail "Sicherung fehlgeschlagen, nichts geändert."; }
+    bk=$f
+  fi
+  emit backup ok "$bk"
+}
+
 # Domains einer schon live geschalteten Instanz nachführen (z. B. www.<domain> nach dem ersten Livegang ergänzt):
 # CMX gibt bei jedem „promote“ die aktuelle Domainliste mit; weicht sie von .names ab, DNS prüfen und Caddy-Site neu.
 # Die laufende Site bleibt dabei unangetastet: Neue Namen holen ihr Zertifikat (Staging, dann echt) in einer eigenen,
@@ -442,9 +669,33 @@ create)
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
 deploy)
-  [ "${1:-}" = astro ] || fail "Nur Astro wird ausgeliefert."
-  domain=${2:-}; archive=${3:-}
+  type=${1:-}; domain=${2:-}; archive=${3:-}
+  [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   valid_domain "$domain" || fail "Ungültige Domain."
+  if [ "$type" = wordpress ]; then
+    force=0
+    case "${4:-}" in '') ;; --overwrite-pages) force=1 ;; *) fail "Unbekannte Option $4" ;; esac
+    [ -d "$CMX/wordpress/$domain" ] || fail "WordPress-Instanz $domain fehlt (zuerst create)."
+    [ -f "$archive" ] || fail "Archiv fehlt."
+    lock "$domain"
+    check_archive "$archive"
+    if [ -n "$(stage_of wordpress "$domain")" ]; then wp_target "$domain" stage; else wp_target "$domain" live; fi
+    sum=$(sha256sum "$archive" | cut -c1-12); cur=$(wp_current "$W_DIR")
+    # gleiches Archiv schon aktiv: nur mit --overwrite-pages nochmals
+    case "$cur" in *-"$sum") [ $force -eq 1 ] || ok "\"domain\":\"$domain\",\"target\":\"$W_TARGET\",\"release\":\"$cur\",\"unchanged\":true" ;; esac
+    rel="$(date -u +%Y%m%d%H%M%S)-$sum"; base="$W_DIR/cmx/releases"
+    emit unpack running "Auspacken"
+    install -d -m 700 "$W_DIR/cmx"; install -d -m 755 "$base"; rm -rf "$base"/.tmp-*; install -d -m 755 "$base/.tmp-$rel"
+    tar "$(tar_opt "$archive")" -xf "$archive" -C "$base/.tmp-$rel" --no-same-owner --no-same-permissions || { rm -rf "$base/.tmp-$rel"; fail "Auspacken fehlgeschlagen."; }
+    bad=$(wp_package_ok "$base/.tmp-$rel")
+    [ -z "$bad" ] || { rm -rf "$base/.tmp-$rel"; emit unpack fail "$bad"; fail "$bad"; }
+    [ $force -eq 1 ] && : >"$base/.tmp-$rel/.force"
+    mv "$base/.tmp-$rel" "$base/$rel"
+    emit unpack ok "Fassung $rel"
+    wp_save "$domain"
+    wp_activate "$W_DIR" "$W_SLUG" "$W_HOST" "$rel" import "$force"
+    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"target\":\"$W_TARGET\",\"release\":\"$rel\",\"pages\":$WP_PAGES"
+  fi
   [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt (zuerst create)."
   [ -f "$archive" ] || fail "Archiv fehlt."
   lock "$domain"
@@ -502,6 +753,12 @@ promote)
       [ -f "$dir/html/wp-config.php" ] || fail "Live-WordPress startet nicht (wp-config.php fehlt)."
       emit copy running "Dateien von Stage kopieren"
       (cd "$dir/stage/html" && tar --exclude=./wp-config.php -cf - .) | (cd "$dir/html" && tar -xpf -) || fail "Dateien nicht kopiert."
+      # Fassungen von Theme und Seiten mitnehmen, damit spätere Übernahmen und die Rücknahme auf Live funktionieren
+      rel=$(wp_current "$dir/stage")
+      if [ -n "$rel" ]; then
+        rm -rf "$dir/cmx"; install -d -m 700 "$dir/cmx"; install -d -m 755 "$dir/cmx/releases"
+        cp -r "$dir/stage/cmx/releases/$rel" "$dir/cmx/releases/$rel" && rm -f "$dir/cmx/releases/$rel/vorher.json" && ln -sfn "releases/$rel" "$dir/cmx/current" || fail "Fassung nicht kopiert."
+      fi
       emit copy ok "Dateien kopiert"
       emit db running "Datenbank von Stage übernehmen"
       read -r sdb susr spw <<<"$(wp_db "$dir/stage")"; read -r ldb lusr lpw <<<"$(wp_db "$dir")"
@@ -522,6 +779,17 @@ promote)
     emit backup running "Sicherung von Live"
     bk=$("$CMX/bin/cmx-backup" "$domain") || { emit backup fail "Sicherung fehlgeschlagen"; fail "Sicherung fehlgeschlagen, nichts übernommen."; }
     emit backup ok "$bk"
+    # Theme und Seiten aus dem Repo: dieselbe Fassung wie auf Stage, von Hand geänderte Seiten auf Live bleiben
+    rel=$(wp_current "$dir/stage"); more=""
+    if [ -n "$rel" ] && [ "$rel" != "$(wp_current "$dir")" ]; then
+      install -d -m 700 "$dir/cmx"; install -d -m 755 "$dir/cmx/releases"
+      rm -rf "${dir:?}/cmx/releases/$rel"
+      cp -r "$dir/stage/cmx/releases/$rel" "$dir/cmx/releases/$rel" || fail "Fassung nicht kopiert."
+      rm -f "$dir/cmx/releases/$rel/vorher.json"
+      force=0; [ -e "$dir/cmx/releases/$rel/.force" ] && force=1
+      wp_activate "$dir" "$s" "$domain" "$rel" import "$force"
+      more=",\"release\":\"$rel\",\"pages\":$WP_PAGES"
+    fi
     emit copy running "Dateien von Stage übernehmen (ohne Datenbank und Uploads)"
     for p in wp-admin wp-includes wp-content/themes wp-content/plugins wp-content/mu-plugins wp-content/languages; do
       [ -d "$dir/stage/html/$p" ] || continue
@@ -533,7 +801,7 @@ promote)
     find "$dir/stage/html" -maxdepth 1 -type f -name '*.php' ! -name wp-config.php -exec cp -a {} "$dir/html/" \;
     emit copy ok "Dateien übernommen"
     docker exec -u 33 "cmx-wp-$s" wp core update-db --quiet >/dev/null 2>&1 || emit db warn "Datenbank-Update von WordPress nicht ausgeführt"
-    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"backup\":\"$(esc "$bk")\""
+    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"backup\":\"$(esc "$bk")\"$more"
   fi
   rel=$(readlink "$CMX/astro/$domain/stage")
   [ -n "$rel" ] || fail "Stage hat noch keinen Stand."
@@ -555,8 +823,22 @@ promote)
   ;;
 # ------------------------------------------------------------------------------------------------------ rollback
 rollback)
-  [ "${1:-}" = astro ] || fail "Rollback nur für Astro."
+  type=${1:-}; [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   domain=${2:-}; valid_domain "$domain" || fail "Ungültige Domain."
+  if [ "$type" = wordpress ]; then
+    mode=keep
+    case "${3:-}" in '') ;; --content) mode=content ;; *) fail "Unbekannte Option $3" ;; esac
+    [ -d "$CMX/wordpress/$domain" ] || fail "WordPress-Instanz $domain fehlt."
+    lock "$domain"
+    if [ -n "$(stage_of wordpress "$domain")" ] && [ ! -e "$CMX/wordpress/$domain/.live" ]; then wp_target "$domain" stage; else wp_target "$domain" live; fi
+    cur=$(wp_current "$W_DIR")
+    prev=$(ls -1 "$W_DIR/cmx/releases" 2>/dev/null | sort | awk -v c="$cur" '$0<c' | tail -1)
+    [ -n "$prev" ] || fail "Keine frühere Fassung vorhanden."
+    if [ $mode = content ]; then mode="$W_DIR/cmx/releases/$cur/vorher.json"; [ -s "$mode" ] || fail "Zu dieser Fassung gibt es keinen früheren Stand der Seiten."; fi
+    wp_save "$domain"
+    wp_activate "$W_DIR" "$W_SLUG" "$W_HOST" "$prev" "$mode" 0
+    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"target\":\"$W_TARGET\",\"release\":\"$prev\",\"previous\":\"$cur\""
+  fi
   [ -d "$CMX/astro/$domain" ] || fail "Astro-Instanz $domain fehlt."
   lock "$domain"
   cur=$(basename "$(readlink "$CMX/astro/$domain/current")")

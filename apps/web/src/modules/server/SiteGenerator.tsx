@@ -15,9 +15,10 @@ import {
   type SiteGeneration,
   type SiteGenerationBlocker,
   type SiteGenerationInfo,
+  type SiteGenerationStart,
   type SiteGenerationState,
 } from '@cmx/contracts';
-import { Button, Dialog, formatMoney, FormGrid, IconButton, Image as ImageIcon, notify, SectionCard, Sparkles, StatusChip, TextField, Trash2, useFormat, type Tone } from '@cmx/core';
+import { Button, Checkbox, Dialog, formatMoney, FormGrid, IconButton, Image as ImageIcon, notify, SectionCard, Sparkles, StatusChip, TextField, Trash2, useFormat, type Tone } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -134,10 +135,10 @@ export function SiteGeneratorCard({ brief, unsaved, readOnly, admin, onFinished 
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     (el?.matches('input,button') ? el : el?.querySelector<HTMLElement>('[contenteditable="true"],input,button'))?.focus({ preventScroll: true });
   };
-  const start = async (changeRequest: string) => {
+  const start = async (input: SiteGenerationStart) => {
     setBusy(true);
     try {
-      setInfo(await api.siteGeneration.start(id, changeRequest));
+      setInfo(await api.siteGeneration.start(id, input));
       setOpen(false);
       wasRunning.current = true;
       setTick((n) => n + 1);
@@ -209,7 +210,7 @@ export function SiteGeneratorCard({ brief, unsaved, readOnly, admin, onFinished 
         ) : null}
         {info && info.runs.length > 1 ? <GenerationHistory runs={info.runs.slice(1)} /> : null}
       </div>
-      {info ? <GenerateDialog open={open} onClose={() => setOpen(false)} instanceId={id} info={info} busy={busy} onStart={(t) => void start(t)} /> : null}
+      {info ? <GenerateDialog open={open} onClose={() => setOpen(false)} instanceId={id} info={info} busy={busy} onStart={(x) => void start(x)} /> : null}
     </SectionCard>
   );
 }
@@ -289,7 +290,7 @@ function BriefImages({ brief, readOnly }: { brief: SiteBriefEditor; readOnly: bo
 function GenerationResult({ run, stageDomain, onLive }: { run: SiteGeneration; stageDomain: string | null; onLive: () => void }) {
   return (
     <div className="space-y-3 border-t border-[var(--border)] pt-3 text-sm" data-testid="generation" data-state={run.state}>
-      {run.state !== 'succeeded' ? <HostingSteps run={run} /> : null}
+      {run.state !== 'succeeded' || run.steps.some((s) => s.state === 'warn') ? <HostingSteps run={run} /> : null}
       {run.error ? (
         <p role="alert" className={run.state === 'failed' ? 'text-[var(--danger)]' : 'text-[var(--muted)]'} data-testid="generation-error">
           {run.error}
@@ -355,15 +356,18 @@ function GenerationHistory({ runs }: { runs: SiteGeneration[] }) {
   );
 }
 
-function GenerateDialog({ open, onClose, instanceId, info, busy, onStart }: { open: boolean; onClose: () => void; instanceId: string; info: SiteGenerationInfo; busy: boolean; onStart: (changeRequest: string) => void }) {
+function GenerateDialog({ open, onClose, instanceId, info, busy, onStart }: { open: boolean; onClose: () => void; instanceId: string; info: SiteGenerationInfo; busy: boolean; onStart: (input: SiteGenerationStart) => void }) {
   const { api } = useApp();
   const [change, setChange] = useState('');
   const [manual, setManual] = useState(0);
+  const [overwrite, setOverwrite] = useState(false);
+  const wordpress = info.kind === 'wordpress';
   const again = info.runs.some((r) => r.versionNo);
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setChange('');
+    setOverwrite(false);
     setManual(0);
     api.siteGeneration.preview(instanceId).then(
       (p) => alive && setManual(p.manualCommits),
@@ -385,7 +389,7 @@ function GenerateDialog({ open, onClose, instanceId, info, busy, onStart }: { op
           <Button variant="ghost" onPress={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" icon={Sparkles} isPending={busy} onPress={() => onStart(change)} data-testid="generation-start">
+          <Button variant="primary" icon={Sparkles} isPending={busy} onPress={() => onStart(wordpress ? { changeRequest: change, overwritePages: overwrite } : { changeRequest: change })} data-testid="generation-start">
             Generieren
           </Button>
         </>
@@ -396,6 +400,7 @@ function GenerateDialog({ open, onClose, instanceId, info, busy, onStart }: { op
           {info.model} erstellt {again ? 'eine neue Version der' : 'die'} Website für höchstens {formatMoney(budget, 'USD')}. In diesem Monat sind {formatMoney(info.monthUsedUsd, 'USD')} von {formatMoney(info.monthLimitUsd, 'USD')} verbraucht.
         </p>
         <p>Die Website erscheint auf {info.stageDomain ?? 'der Temp-Domain'}. Live ändert sich nichts, bis du sie übernimmst.</p>
+        {wordpress ? <p>{again ? 'Das Theme und die Seiten' : 'Das Theme und die Startseite'} dort werden ersetzt. Seiten, die in WP-Admin geändert wurden, bleiben, wie sie sind.</p> : null}
         <p>Beschreibung, Bilder, die Dateien der Website und Fehlermeldungen beim Bauen gehen an Anthropic.</p>
         {manual ? (
           <p className="text-[var(--warning)]" data-testid="generation-manual">
@@ -403,6 +408,7 @@ function GenerateDialog({ open, onClose, instanceId, info, busy, onStart }: { op
           </p>
         ) : null}
         {again ? <LightTextField label="Was soll anders werden?" rows={4} value={change} onChange={setChange} data-testid="generation-change" /> : null}
+        {wordpress ? <Checkbox label="Auch Seiten ersetzen, die in WP-Admin geändert wurden" checked={overwrite} onChange={setOverwrite} data-testid="generation-overwrite" /> : null}
       </div>
     </Dialog>
   );

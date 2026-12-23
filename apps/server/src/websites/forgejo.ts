@@ -65,10 +65,10 @@ export async function getRepo(cfg: ForgejoConfig, owner: string, name: string): 
   return { htmlUrl: r.data.html_url, defaultBranch: r.data.default_branch || 'main' };
 }
 
-export async function generateRepo(cfg: ForgejoConfig, owner: string, name: string, description: string): Promise<RepoInfo> {
+export async function generateRepo(cfg: ForgejoConfig, owner: string, name: string, description: string, template = cfg.template): Promise<RepoInfo> {
   const existing = await getRepo(cfg, owner, name);
   if (existing) return existing;
-  const [tOwner, tRepo] = cfg.template.split('/') as [string, string];
+  const [tOwner, tRepo] = template.split('/') as [string, string];
   const r = await call<{ html_url: string; default_branch: string }>(cfg, 'POST', `/repos/${encodeURIComponent(tOwner)}/${encodeURIComponent(tRepo)}/generate`, {
     owner,
     name,
@@ -79,7 +79,7 @@ export async function generateRepo(cfg: ForgejoConfig, owner: string, name: stri
     labels: true,
     webhooks: false,
   });
-  if (r.status !== 201 || !r.data) throw fail(`Repo aus Vorlage ${cfg.template} anlegen`, r.status, r.data);
+  if (r.status !== 201 || !r.data) throw fail(`Repo aus Vorlage ${template} anlegen`, r.status, r.data);
   return { htmlUrl: r.data.html_url, defaultBranch: r.data.default_branch || 'main' };
 }
 

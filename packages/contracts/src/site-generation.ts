@@ -84,6 +84,7 @@ export interface SiteGenerationBlocker {
   where: 'server' | 'hosting' | 'settings' | 'repo' | 'brief' | null;
 }
 export interface SiteGenerationInfo {
+  kind: 'astro' | 'wordpress';
   blocker: SiteGenerationBlocker | null;
   model: string;
   runLimitUsd: number;
@@ -99,3 +100,9 @@ export interface SiteGenerationPreview {
   manualCommits: number;
 }
 export const CHANGE_REQUEST_MAX = 4000;
+export interface SiteGenerationStart {
+  /** „Was soll anders werden?“ */
+  changeRequest: string;
+  /** nur WordPress: auch Seiten ersetzen, die in WP-Admin geändert wurden */
+  overwritePages?: boolean;
+}

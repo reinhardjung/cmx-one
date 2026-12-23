@@ -13,11 +13,13 @@ import type { ForgejoConfig, ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
 import { claudeKey, claudeMonthMicro, claudeReady, claudeSettingsRow } from '../routes/claude';
+import { parseLines } from '../routes/hosting';
 import { enqueueDeploy } from '../routes/websites';
 import { claudeClient, claudeErrorText } from './claude-client';
 import { ClaudeConversation, GenerationError, type LoopHost, type Usage } from './claude-loop';
 import { branchHead, commitFiles, commitsBetween, deleteBranch, fastForward, ForgejoError, readBlob, repoTree, type FileChange } from './forgejo';
 import astroPrompt from './prompts/astro.md?raw';
+import wordpressPrompt from './prompts/wordpress.md?raw';
 import commonPrompt from './prompts/gemeinsam.md?raw';
 import { isTextPath, MAX_TEXT_BYTES, Workspace, type SiteFile, type SiteKind } from './site-rules';
 import { CI_CURRENT, CI_PATH, ciState } from './template-files';
@@ -28,7 +30,9 @@ const BUDGET_LOCK = 814_230_01;
 /** Testersatz: Abfrage-Pause, Laufzeit */
 export const generationHooks = { pollMs: 3000, runMs: RUN_MS };
 
-const PROMPTS: Record<SiteKind, string> = { astro: commonPrompt + astroPrompt, wordpress: commonPrompt };
+const PROMPTS: Record<SiteKind, string> = { astro: commonPrompt + astroPrompt, wordpress: commonPrompt + wordpressPrompt };
+/** Ablage der Bilder aus der Beschreibung */
+const IMAGE_DIR: Record<SiteKind, string> = { astro: 'src/assets/bilder', wordpress: 'theme/assets/bilder' };
 const active = new Map<string, AbortController>();
 const LOST = 'Unterbrochen (CMX neu gestartet). Die Website ist unverändert; bitte erneut starten.';
 
@@ -94,14 +98,15 @@ export async function manualCommits(db: Db, fg: ForgejoConfig, t: SiteTarget): P
 }
 
 /** Lauf starten; Voraussetzungen prüft die Route */
-export async function startGeneration(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, t: SiteTarget, changeRequest: string, log: (m: string) => void): Promise<string> {
+export async function startGeneration(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, t: SiteTarget, input: { changeRequest: string; overwritePages: boolean }, log: (m: string) => void): Promise<string> {
+  const { changeRequest, overwritePages } = input;
   const id = randomUUID();
   await closeLostGenerations(db);
   const s = await claudeSettingsRow(db);
   const apiKey = claudeKey(keys, s);
   try {
     await withTx(db, async (tx) => {
-      await tx.query('INSERT INTO site_generation (id, instance_id, actor_id, model, change_request, run_limit_micro) VALUES ($1, $2, $3, $4, $5, $6)', [id, t.instanceId, actor.user.id, s.model, changeRequest, s.run_limit_micro]);
+      await tx.query('INSERT INTO site_generation (id, instance_id, actor_id, model, change_request, run_limit_micro, overwrite_pages) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, t.instanceId, actor.user.id, s.model, changeRequest, s.run_limit_micro, overwritePages]);
       await audit(tx, actor, 'instance', t.instanceId, 'update', 'Website mit Claude generieren gestartet');
     });
   } catch (e) {
@@ -110,7 +115,7 @@ export async function startGeneration(db: Db, config: ServerConfig, keys: KeyRin
   }
   const ctl = new AbortController();
   active.set(id, ctl);
-  void run({ db, config, fg: config.forgejo!, actor, t, id, changeRequest, model: s.model, apiKey, runLimit: s.run_limit_micro, signal: ctl.signal, ctl, log }).finally(() => active.delete(id));
+  void run({ db, config, fg: config.forgejo!, actor, t, id, changeRequest, overwritePages, model: s.model, apiKey, runLimit: s.run_limit_micro, signal: ctl.signal, ctl, log }).finally(() => active.delete(id));
   return id;
 }
 
@@ -130,6 +135,8 @@ interface Ctx {
   t: SiteTarget;
   id: string;
   changeRequest: string;
+  /** WordPress: auch in WP-Admin geänderte Seiten ersetzen */
+  overwritePages: boolean;
   model: string;
   apiKey: string;
   runLimit: number;
@@ -251,7 +258,7 @@ async function run(x: Ctx): Promise<void> {
     const brief = (await db.query('SELECT * FROM site_brief WHERE instance_id = $1', [t.instanceId])).rows[0];
     if (!brief?.description?.trim()) throw new GenerationError('Die Beschreibung fehlt.');
     const pics = (await db.query('SELECT name, mime, alt, data FROM site_brief_image WHERE instance_id = $1 AND position IS NOT NULL ORDER BY position', [t.instanceId])).rows as { name: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; alt: string; data: Buffer }[];
-    const images = new Map(pics.map((p, n) => [`src/assets/bilder/${imageName(n, p.name, p.mime)}`, p.data]));
+    const images = new Map(pics.map((p, n) => [`${IMAGE_DIR[t.kind]}/${imageName(n, p.name, p.mime)}`, p.data]));
     const ws = new Workspace(t.kind, files, images);
     const first: BetaContentBlockParam[] = [];
     pics.forEach((p, n) => {
@@ -291,7 +298,7 @@ async function run(x: Ctx): Promise<void> {
       if ((await branchHead(fg, t.owner, t.repo, t.branch)) !== base) throw new GenerationError('Das Repo wurde während des Laufs geändert. Es wurde nichts überschrieben; bitte erneut starten.');
       await clearDraft(x);
       const no = Number((await db.query('SELECT coalesce(max(version_no), 0) + 1 AS n FROM site_generation WHERE instance_id = $1 AND id <> $2', [t.instanceId, x.id])).rows[0].n);
-      commit = await commitFiles(fg, t.owner, t.repo, { branch: t.branch, newBranch: DRAFT_BRANCH, message: `Website mit Claude generiert (Version ${no})`, files: changesOf(ws, state === 'outdated' ? CI_CURRENT[t.kind]! : null) });
+      commit = await commitFiles(fg, t.owner, t.repo, { branch: t.branch, newBranch: DRAFT_BRANCH, message: `Website mit Claude generiert (Version ${no})`, files: changesOf(ws, state === 'outdated' ? CI_CURRENT[t.kind] : null) });
       await db.query('UPDATE site_generation SET commit = $2 WHERE id = $1', [x.id, commit]);
       await ok(`Version ${no}, Commit ${commit.slice(0, 8)}`);
 
@@ -313,10 +320,11 @@ async function run(x: Ctx): Promise<void> {
 
     const deployId = await withTx(db, async (tx) => {
       await tx.query('UPDATE website_build SET branch = $3 WHERE instance_id = $1 AND commit = $2', [t.instanceId, commit, t.branch]);
-      return enqueueDeploy(tx, t.instanceId, commit, 'build', { actorId: x.actor.user.id });
+      return enqueueDeploy(tx, t.instanceId, commit, 'build', { actorId: x.actor.user.id, overwritePages: x.overwritePages });
     });
-    const where = await waitDeploy(x, deployId);
-    await ok(where);
+    const { where, kept } = await waitDeploy(x, deployId);
+    if (kept.length) await setStep(db, x.id, 'gen_deliver', 'warn', `${where}. In WP-Admin geändert und deshalb nicht überschrieben: ${kept.map((k) => `/${k}/`).join(', ')}`);
+    else await ok(where);
     await setStep(db, x.id, 'gen_done', 'ok', 'Fertig');
     await end(x, 'succeeded', null);
   } catch (e) {
@@ -366,12 +374,13 @@ async function waitBuild(x: Ctx, commit: string): Promise<{ result: 'success' | 
   }
 }
 
-async function waitDeploy(x: Ctx, deployId: string): Promise<string> {
+async function waitDeploy(x: Ctx, deployId: string): Promise<{ where: string; kept: string[] }> {
   for (;;) {
-    const d = (await x.db.query('SELECT state, error FROM website_deploy WHERE id = $1', [deployId])).rows[0];
+    const d = (await x.db.query('SELECT state, error, output FROM website_deploy WHERE id = $1', [deployId])).rows[0];
     if (d?.state === 'succeeded') {
       const st = (await x.db.query('SELECT stage_domain FROM instance_stage WHERE instance_id = $1', [x.t.instanceId])).rows[0];
-      return st ? `Auf ${st.stage_domain}` : 'Ausgeliefert';
+      const pages = parseLines(d.output ?? '').result?.pages as { kept?: unknown } | undefined;
+      return { where: st ? `Auf ${st.stage_domain}` : 'Ausgeliefert', kept: Array.isArray(pages?.kept) ? pages.kept.filter((k): k is string => typeof k === 'string') : [] };
     }
     if (!d || d.state === 'cancelled') throw new GenerationError('Durch eine neuere Auslieferung ersetzt.');
     if (d.state === 'failed' || d.state === 'unknown_result') throw new GenerationError(d.error ?? 'Auslieferung fehlgeschlagen.');

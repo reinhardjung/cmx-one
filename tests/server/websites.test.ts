@@ -17,7 +17,7 @@ import { Client, startServer, type TestServer } from './helpers';
  */
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
-const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
+const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', wordpressTemplate: 'cmx/wordpress-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
 const C1 = 'a'.repeat(40);
 const C2 = 'b'.repeat(40);
 deployHooks.pollMs = 5;

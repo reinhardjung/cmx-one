@@ -13,6 +13,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
 import { cancelGeneration, generationRuns, manualCommits, startGeneration, type SiteTarget } from '../websites/generate';
 import type { SiteKind } from '../websites/site-rules';
+import { ensureWordpressRepo } from './websites';
 import { claudeMonthMicro, claudeReady, claudeSettingsRow } from './claude';
 
 const usd = (micro: number) => Math.round(micro / 10_000) / 100;
@@ -34,7 +35,7 @@ async function siteInstance(q: Queryable, id: string): Promise<Inst> {
   const i = UUID_RE.test(id) ? (await q.query('SELECT id::text, server_id::text, application FROM instance WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0] : null;
   if (!i) throw new ApiError('not_found', 'Instanz nicht gefunden.');
   const kind = capabilityOf(i.application);
-  if (kind !== 'astro') throw new ApiError('validation', 'Nur für Instanzen vom Typ Astro.');
+  if (kind !== 'astro' && kind !== 'wordpress') throw new ApiError('validation', 'Nur für Instanzen vom Typ Astro oder WordPress.');
   return { id: i.id, server_id: i.server_id, kind };
 }
 
@@ -63,18 +64,21 @@ export function registerSiteGenerationRoutes(r: Router, { db, config, log = () =
     if (created?.kind !== 'create') return no('Die Website ist auf dem Server noch nicht angelegt („Auf Server anlegen“).', 'hosting');
     if (!(await db.query('SELECT 1 FROM instance_stage WHERE instance_id = $1', [i.id])).rowCount) return no('Diese Website hat keine Temp-Domain. Neue Fassungen kommen immer zuerst dorthin, darum geht es hier nicht.', 'hosting');
     const w = (await db.query('SELECT repo_owner, repo_name, repo_error, default_branch FROM website WHERE instance_id = $1', [i.id])).rows[0];
-    if (!config.forgejo || !w?.repo_owner || !w.repo_name || w.repo_error) return no('Das Repo der Website fehlt noch (Karte „Repository“).', 'repo');
+    // WordPress bekommt sein Repo erst beim ersten Lauf (ensureWordpressRepo)
+    if (!config.forgejo) return no('Forgejo ist nicht eingerichtet, dort liegen die Dateien der Website.', 'repo');
+    if (i.kind === 'astro' && (!w?.repo_owner || !w.repo_name || w.repo_error)) return no('Das Repo der Website fehlt noch (Karte „Repository“).', 'repo');
     if (!(await db.query("SELECT 1 FROM site_brief WHERE instance_id = $1 AND btrim(description) <> ''", [i.id])).rowCount) return no('Zuerst eine Beschreibung eintragen und speichern.', 'brief');
     const s = await claudeSettingsRow(db);
     if (!claudeReady(s)) return no('Claude ist noch nicht eingerichtet (Einstellungen → KI-Zugang).', 'settings');
     if ((await claudeMonthMicro(db)) >= s.month_limit_micro) return no('Die Höchstkosten für diesen Monat sind erreicht (Einstellungen → KI-Zugang).', 'settings');
-    return { blocker: null, target: { instanceId: i.id, kind: i.kind, owner: w.repo_owner, repo: w.repo_name, branch: w.default_branch } };
+    return { blocker: null, target: { instanceId: i.id, kind: i.kind, owner: w?.repo_owner ?? '', repo: w?.repo_name ?? '', branch: w?.default_branch ?? 'main' } };
   }
   async function info(i: Inst): Promise<SiteGenerationInfo> {
     const runs = await generationRuns(db, i.id);
     const s = await claudeSettingsRow(db);
     const c = await check(i);
     return {
+      kind: i.kind,
       blocker: runs.some((x) => x.state === 'running') ? { text: 'Es läuft gerade eine Generierung.', where: null } : c.blocker,
       model: claudeModelLabel(s.model),
       runLimitUsd: usd(s.run_limit_micro),
@@ -167,6 +171,7 @@ export function registerSiteGenerationRoutes(r: Router, { db, config, log = () =
     admin(actorOf(req));
     const c = await check(await siteInstance(db, req.params.id!));
     if (c.blocker) throw new ApiError('conflict', c.blocker.text);
+    if (!c.target.repo) return { manualCommits: 0 };
     return { manualCommits: await manualCommits(db, config.forgejo!, c.target).catch(() => 0) };
   });
 
@@ -179,7 +184,10 @@ export function registerSiteGenerationRoutes(r: Router, { db, config, log = () =
     if (change.length > CHANGE_REQUEST_MAX) throw new ApiError('validation', 'Höchstens 4000 Zeichen.', [{ field: 'changeRequest', message: 'Höchstens 4000 Zeichen.' }]);
     const c = await check(i);
     if (c.blocker) throw new ApiError('conflict', c.blocker.text);
-    await startGeneration(db, config, req.keys, actor, c.target, change, log);
+    // läuft schon einer, gar nicht erst am Repo arbeiten
+    if ((await generationRuns(db, i.id)).some((x) => x.state === 'running')) throw new ApiError('conflict', 'Für diese Website läuft schon eine Generierung.');
+    const target = i.kind === 'wordpress' ? { ...c.target, ...(await ensureWordpressRepo(db, req.keys, config, actor, i.id)) } : c.target;
+    await startGeneration(db, config, req.keys, actor, target, { changeRequest: change, overwritePages: i.kind === 'wordpress' && isRecord(b) && b.overwritePages === true }, log);
     return info(i);
   });
 

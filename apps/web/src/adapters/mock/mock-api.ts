@@ -602,7 +602,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     const kind = capabilityOf(i?.application ?? '');
     if (!i || !['astro', 'wordpress'].includes(kind)) throw new ApiError('not_found', 'Website nicht gefunden.');
     const g = ((db.state.siteGeneration ??= {})[instanceId] ??= { brief: { description: '', pages: '', style: '', language: BRIEF_LANGUAGE, contact: '', images: [], version: 0 }, runs: [] });
-    return { i, kind, g };
+    return { i, kind: kind as 'astro' | 'wordpress', g };
   };
   const mockImages = new Map<string, { url: string; meta: SiteBriefImage }>();
   const generationCost = () => Object.values(db.state.siteGeneration ?? {}).reduce((n, g) => n + g.runs.reduce((m, r) => m + r.costUsd, 0), 0);
@@ -642,7 +642,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       : !c.enabled || !c.apiKeyConfigured || !c.termsAccepted ? { text: 'Claude ist noch nicht eingerichtet (Einstellungen → KI-Zugang).', where: 'settings' }
       : generationCost() >= c.monthLimitUsd ? { text: 'Die Höchstkosten für diesen Monat sind erreicht (Einstellungen → KI-Zugang).', where: 'settings' }
       : null;
-    return { blocker, model: claudeModelLabel(c.model), runLimitUsd: c.runLimitUsd, monthLimitUsd: c.monthLimitUsd, monthUsedUsd: generationCost(), stageDomain: stage, runs: structuredClone(g.runs).map(({ pending: _, ...r }) => r) };
+    return { kind, blocker, model: claudeModelLabel(c.model), runLimitUsd: c.runLimitUsd, monthLimitUsd: c.monthLimitUsd, monthUsedUsd: generationCost(), stageDomain: stage, runs: structuredClone(g.runs).map(({ pending: _, ...r }) => r) };
   };
   const siteWork = () => {
     for (const [instanceId, w] of Object.entries(db.state.websites ?? {})) {
@@ -5203,7 +5203,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         siteGen(id);
         return { manualCommits: 0 };
       },
-      async start(id, changeRequest) {
+      async start(id, { changeRequest }) {
         await hsAdmin('instances.write');
         const x = generationInfo(id);
         if (x.blocker) throw new ApiError('validation', x.blocker.text);
@@ -5441,7 +5441,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const h = hostingState();
         const run = advanceRun(h.runs.filter((r) => r.instanceId === id).at(-1));
         const st = h.stages?.[id];
-        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null, stageDomain: st?.domain ?? null, liveAt: st?.liveAt ?? null };
+        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null, stageDomain: st?.domain ?? null, liveAt: st?.liveAt ?? null, rollback: capabilityOf(i.application) === 'astro' || (db.state.siteGeneration?.[id]?.runs ?? []).filter((x) => x.versionNo).length > 1 };
       },
       async provision(id, options) {
         await hsAdmin('instances.write');
@@ -5488,11 +5488,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return this.instance(id);
       },
-      async rollback(id) {
+      async rollback(id, input) {
         await hsAdmin('instances.write');
         const { i, h } = instanceTarget(id);
-        if (capabilityOf(i.application) !== 'astro') throw new ApiError('validation', 'Rollback nur für Astro-Instanzen.');
-        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }], pending: [], error: null, startedAt: now(), finishedAt: now() });
+        const pages = capabilityOf(i.application) === 'wordpress' && input?.content ? [{ step: 'content', state: 'ok' as const, msg: 'Seiten zurückgeholt' }] : [];
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }, ...pages], pending: [], error: null, startedAt: now(), finishedAt: now() });
         db.persist();
         return this.instance(id);
       },

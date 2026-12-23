@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -399,7 +399,7 @@ export function InstanceEditor({ id }: { id: string }) {
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
   // Website mit Claude generieren (Reiny 23.12.2026): Die Beschreibung wird mit der Instanz gespeichert
-  const generated = ed.record?.application === WEBSITE_APPLICATION;
+  const generated = !!ed.record && ['astro', 'wordpress'].includes(capabilityOf(ed.record.application));
   const brief = useSiteBrief(generated ? ed.record!.id : null);
   const [siteTick, setSiteTick] = useState(0);
   const dirty = ed.dirty || brief.dirty;
@@ -526,7 +526,7 @@ export function InstanceEditor({ id }: { id: string }) {
       />
       {(() => {
         const isSite = !!ed.record && ed.record.application === WEBSITE_APPLICATION;
-        const hostingCard = ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
+        const hostingCard = ed.record ? <InstanceHostingCard reloadKey={siteTick} instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
         const grid = (site: { main: ReactNode; side: ReactNode }) => (
           <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
             {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}

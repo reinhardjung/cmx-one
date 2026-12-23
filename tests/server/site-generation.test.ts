@@ -20,7 +20,7 @@ import { Client, startServer } from './helpers';
 const KEY = 'sk-ant-test-nicht-echt-0123456789';
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
-const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
+const FORGEJO: ForgejoConfig = { url: 'https://git.example.ch', token: 'T'.repeat(40), template: 'cmx/astro-starter', wordpressTemplate: 'cmx/wordpress-starter', deployToken: 'D'.repeat(40), packageToken: 'P'.repeat(40) };
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)]);
 deployHooks.pollMs = 5;
 generationHooks.pollMs = 10;
@@ -35,6 +35,7 @@ const starter = (dir: string) => {
   return out;
 };
 const ASTRO = starter('deploy/services/git/astro-starter');
+const WORDPRESS = starter('deploy/services/git/wordpress-starter');
 
 let stop: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -81,7 +82,7 @@ const apiError = (status: number, type: string) => Anthropic.APIError.generate(s
 async function setup(x: { build?: (n: number) => 'success' | 'failure' | 'none'; settings?: object; ready?: boolean } = {}) {
   const fake: FakeTermix = await startFakeTermix({ connector: CONNECTOR, installation: 'one.example.ch' });
   const termix: TermixConfig = { url: fake.url, publicUrl: 'https://term.example.ch', username: CONNECTOR.username, password: CONNECTOR.password, userId: CONNECTOR.userId, shareRoleId: 7, installation: 'one.example.ch', credentialId: 5, publicKey: PUB };
-  const fg = fakeForgejoGit(FORGEJO, { 'cmx/astro-starter': ASTRO });
+  const fg = fakeForgejoGit(FORGEJO, { 'cmx/astro-starter': ASTRO, 'cmx/wordpress-starter': WORDPRESS });
   const s = await startServer({ termix, forgejo: FORGEJO });
   const c = new Client(s.url);
   await c.login();
@@ -91,10 +92,11 @@ async function setup(x: { build?: (n: number) => 'success' | 'failure' | 'none';
   await api.serverAccess.verify(server.id, 'SHA256:' + createHash('sha256').update(Buffer.from(fake.serverKey.hex, 'hex')).digest('base64').replace(/=+$/, ''));
   const commands: string[] = [];
   let deployOk = true;
+  let result: object = {};
   fake.execHandler.fn = (cmd) => {
     commands.push(cmd);
     if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
-    if (cmd.includes('@@STATE')) return { stdout: `@@STATE done ${deployOk ? 0 : 1}\n${JSON.stringify(deployOk ? { ok: true } : { ok: false, error: 'Platte voll.' })}\n`, code: 0 };
+    if (cmd.includes('@@STATE')) return { stdout: `@@STATE done ${deployOk ? 0 : 1}\n${JSON.stringify(deployOk ? { ok: true, ...result } : { ok: false, error: 'Platte voll.' })}\n`, code: 0 };
     return { stdout: '', stderr: 'unerwartet', code: 99 };
   };
   let builds = 0;
@@ -140,7 +142,7 @@ async function setup(x: { build?: (n: number) => 'success' | 'failure' | 'none';
     }
     throw new Error('Lauf endet nicht');
   };
-  return { s, c, api, fg, server, make, place, claude, brief, done, commands, builds: () => builds, failDeploy: () => (deployOk = false) };
+  return { s, c, api, fg, server, make, place, claude, brief, done, commands, builds: () => builds, failDeploy: () => (deployOk = false), deployResult: (r: object) => (result = r) };
 }
 
 describe('Website mit Claude generieren (Astro)', () => {
@@ -155,8 +157,8 @@ describe('Website mit Claude generieren (Astro)', () => {
     const saved = await t.api.siteGeneration.saveBrief(w.id, { description: 'Blumenladen in Bern', pages: '', style: 'hell', language: 'Deutsch (Schweiz)', contact: '', images: [{ id: img.id, alt: 'Der Laden von vorne' }], expectedVersion: 0 });
     expect(saved).toMatchObject({ version: 1, images: [{ name: 'Laden vorne.png', alt: 'Der Laden von vorne', size: PNG.length }] });
     const seen = fakeClaude([() => answer([use('list_files', {}), use('read_file', { path: 'src/layouts/Base.astro' })]), site, () => finish(['Öffnungszeiten'])]);
-    await t.api.siteGeneration.start(w.id, '');
-    await expect(t.api.siteGeneration.start(w.id, '')).rejects.toMatchObject({ code: 'conflict' });
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
+    await expect(t.api.siteGeneration.start(w.id, { changeRequest: '' })).rejects.toMatchObject({ code: 'conflict' });
     const r = await t.done(w.id);
     expect(r.runs[0]).toMatchObject({ state: 'succeeded', versionNo: 1, error: null, summary: 'Eine helle Website.', placeholders: ['Telefonnummer', 'Öffnungszeiten'], servedModel: 'claude-opus-5-6' });
     expect(r.runs[0]!.steps.map((x) => [x.step, x.state])).toEqual(['gen_prepare', 'gen_design', 'gen_check', 'gen_save', 'gen_build', 'gen_deliver', 'gen_done'].map((x) => [x, 'ok']));
@@ -194,7 +196,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     w.repo.edit('src/content/start.json', '{"title":"Von Hand"}');
     expect(await t.api.siteGeneration.preview(w.id)).toEqual({ manualCommits: 1 });
     const seen2 = fakeClaude([() => answer([use('read_file', { path: 'src/content/start.json' }), use('write_file', { path: 'src/pages/index.astro', content: INDEX.replace('Blumen</h1>', 'Rosen</h1>') })]), () => finish()]);
-    await t.api.siteGeneration.start(w.id, 'Titel ändern');
+    await t.api.siteGeneration.start(w.id, { changeRequest: 'Titel ändern' });
     expect((await t.done(w.id)).runs.map((x) => [x.versionNo, x.changeRequest])).toEqual([[2, 'Titel ändern'], [1, '']]);
     expect(lastText(seen2[0]!)).toContain('Titel ändern');
     expect(lastText(seen2[1]!)).toContain('Von Hand');
@@ -226,7 +228,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     expect(await blocker()).toMatchObject({ where: 'brief' });
     await t.brief(w.id);
     expect(await blocker()).toMatchObject({ where: 'settings', text: expect.stringContaining('eingerichtet') });
-    await expect(t.api.siteGeneration.start(w.id, '')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(t.api.siteGeneration.start(w.id, { changeRequest: '' })).rejects.toMatchObject({ code: 'conflict' });
     await t.claude();
     await db.query("INSERT INTO site_generation (id, model, run_limit_micro, state, cost_micro) VALUES (gen_random_uuid(), 'x', 1, 'succeeded', 50000000)");
     expect(await blocker()).toMatchObject({ where: 'settings', text: expect.stringContaining('diesen Monat') });
@@ -234,7 +236,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     expect(await blocker()).toBeNull();
     const ro = new Client(t.s.url);
     await ro.login('readonly');
-    await expect(ro.api().siteGeneration.start(w.id, '')).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ro.api().siteGeneration.start(w.id, { changeRequest: '' })).rejects.toMatchObject({ code: 'forbidden' });
     await expect(ro.api().siteGeneration.cancel(w.id)).rejects.toMatchObject({ code: 'forbidden' });
     await expect(ro.api().siteGeneration.saveBrief(w.id, { description: 'x', pages: '', style: '', language: 'x', contact: '', images: [], expectedVersion: 1 })).rejects.toMatchObject({ code: 'forbidden' });
   });
@@ -264,7 +266,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     await t.brief(w.id);
     const fix = (c: string) => () => answer([use('write_file', { path: 'src/pages/index.astro', content: INDEX + c }), use('finish', { summary: 'Repariert.', placeholders: [] })]);
     let seen = fakeClaude([site, () => finish(), fix('<!-- 1 -->')]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]).toMatchObject({ state: 'succeeded', versionNo: 1, summary: 'Repariert.' });
     expect(lastText(seen[2]!)).toContain('Fehler 1');
     // das Schluss-Kennzeichen im Protokoll kann den Datenblock nicht verlassen
@@ -275,7 +277,7 @@ describe('Website mit Claude generieren (Astro)', () => {
 
     t.commands.length = 0;
     seen = fakeClaude([fix('a'), fix('b'), fix('c'), fix('d')]);
-    await t.api.siteGeneration.start(w.id, 'x');
+    await t.api.siteGeneration.start(w.id, { changeRequest: 'x' });
     const r = (await t.done(w.id)).runs[0]!;
     expect(r).toMatchObject({ state: 'failed', versionNo: null, error: expect.stringContaining('auch nach 2 Reparaturen') });
     expect(seen).toHaveLength(3);
@@ -290,19 +292,19 @@ describe('Website mit Claude generieren (Astro)', () => {
     await t.brief(w.id);
     let mine = '';
     fakeClaude([site, () => ((mine = w.repo.edit('README.md', 'von Hand')), finish())]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]).toMatchObject({ state: 'failed', error: expect.stringContaining('während des Laufs geändert') });
     expect(w.repo.branches.get('main')).toBe(mine);
     w.repo.branches.set(DRAFT_BRANCH, mine);
     w.repo.edit('README.md', 'Entwurf von Hand', DRAFT_BRANCH);
     fakeClaude([site, () => finish()]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]!.error).toContain('eigenen Änderungen');
     expect(w.repo.text('README.md', DRAFT_BRANCH)).toBe('Entwurf von Hand');
     w.repo.branches.delete(DRAFT_BRANCH);
     w.repo.edit(CI_PATH, 'name: eigene');
     const seen = fakeClaude([site]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]!.error).toContain('wurde angepasst');
     expect(seen).toHaveLength(0);
   });
@@ -318,7 +320,7 @@ describe('Website mit Claude generieren (Astro)', () => {
       site,
       () => finish(),
     ]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]!.state).toBe('succeeded');
     const first = JSON.stringify(seen[0]!.messages);
     expect(first.match(/<\/beschreibung>/g)).toHaveLength(1);
@@ -370,13 +372,13 @@ describe('Website mit Claude generieren (Astro)', () => {
     const head = w.repo.branches.get('main');
     const hang = (_p: unknown, signal: AbortSignal) => new Promise<never>((_r, no) => signal.addEventListener('abort', () => no(new Anthropic.APIUserAbortError())));
     fakeClaude([hang]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     await new Promise((r) => setTimeout(r, 80));
     await t.api.siteGeneration.cancel(w.id);
     expect((await t.done(w.id)).runs[0]).toMatchObject({ state: 'cancelled', error: expect.stringContaining('unverändert') });
     await expect(t.api.siteGeneration.cancel(w.id)).rejects.toMatchObject({ code: 'conflict' });
     generationHooks.runMs = 100;
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]).toMatchObject({ state: 'failed', error: expect.stringContaining('30 Minuten') });
     // Lauf eines beendeten Prozesses; die laufende Reservierung gilt als verbraucht
     await t.s.db.query("INSERT INTO site_generation (id, instance_id, model, run_limit_micro, reserved_micro) VALUES (gen_random_uuid(), $1, 'x', 1, 250000)", [w.id]);
@@ -393,7 +395,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     await t.brief(w.id);
     const run = async (script: Script) => {
       const seen = fakeClaude(script);
-      await t.api.siteGeneration.start(w.id, '');
+      await t.api.siteGeneration.start(w.id, { changeRequest: '' });
       return { seen, run: (await t.done(w.id)).runs[0]! };
     };
     expect((await run([() => answer([], { stop_reason: 'refusal' })])).run.error).toContain('abgelehnt');
@@ -439,7 +441,89 @@ describe('Website mit Claude generieren (Astro)', () => {
     await t.brief(w.id);
     t.failDeploy();
     fakeClaude([site, () => finish()]);
-    await t.api.siteGeneration.start(w.id, '');
+    await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     expect((await t.done(w.id)).runs[0]).toMatchObject({ state: 'failed', versionNo: 1, error: expect.stringMatching(/im Repo gespeichert, aber nicht ausgeliefert: Platte voll/) });
+  });
+});
+
+describe('Website mit Claude generieren (WordPress)', () => {
+  const START = '<!-- wp:heading {"level":1} -->\n<h1 class="wp-block-heading">Blumen in Bern</h1>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>[Bitte ergänzen: Telefonnummer]</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:image -->\n<figure class="wp-block-image"><img src="/wp-content/themes/cmx-website/assets/bilder/01-laden.png" alt="Der Laden"/></figure>\n<!-- /wp:image -->';
+  const page = (content = START) => answer([use('write_file', { path: 'content/pages/start.html', content })]);
+  const wp = async () => {
+    const t = await setup();
+    const i = await t.api.instances.save({ data: { name: 'Blumen', status: 'unknown', serverId: t.server.id, domain: 'blumen.example.ch', application: 'WordPress', appVersion: '6.8.3', contactId: null, notes: [], responsibleUserId: null, installPath: '', url: '', tags: [] } });
+    await t.place(i.id, 'blumen.example.ch');
+    await t.s.db.query("INSERT INTO server_capability (server_id, capability) VALUES ($1, 'wordpress')", [t.server.id]);
+    await t.claude();
+    return { t, id: i.id, repo: () => t.fg.repos.get('cmx-websites/blumen.example.ch')! };
+  };
+
+  it('Repo entsteht beim ersten Lauf, Theme und Seiten gehen auf die Temp-Domain, geänderte Seiten werden gemeldet, Ersetzen nur auf Wunsch', async () => {
+    const { t, id, repo } = await wp();
+    // noch kein Repo: kein Hindernis, die Beschreibung fehlt
+    expect(await t.api.siteGeneration.info(id)).toMatchObject({ kind: 'wordpress', blocker: { where: 'brief' } });
+    const img = await t.api.siteGeneration.uploadImage(id, new File([PNG], 'Laden.png', { type: 'image/png' }));
+    await t.api.siteGeneration.saveBrief(id, { description: 'Blumenladen', pages: '', style: '', language: 'Deutsch (Schweiz)', contact: '', images: [{ id: img.id, alt: '' }], expectedVersion: 0 });
+    expect(await t.api.siteGeneration.preview(id)).toEqual({ manualCommits: 0 });
+    const seen = fakeClaude([
+      () => answer([use('write_file', { path: 'theme/functions.php', content: '<?php' }), use('write_file', { path: 'theme/assets/x.js', content: 'x' }), use('write_file', { path: 'content/pages/start.html', content: '<!-- wp:html --><script>x</script><!-- /wp:html -->' })]),
+      () => page(),
+      () => finish(),
+    ]);
+    await t.api.siteGeneration.start(id, { changeRequest: '' });
+    const r = await t.done(id);
+    expect(r.runs[0]).toMatchObject({ state: 'succeeded', versionNo: 1, placeholders: ['Telefonnummer'] });
+    expect(JSON.stringify(seen[0]!.system)).toContain('Block-Theme');
+    expect((seen[1]!.messages.at(-1)!.content as { is_error?: boolean }[]).filter((x) => x.is_error)).toHaveLength(3);
+    expect(repo().text('content/pages/start.html')).toBe(START);
+    expect(repo().text('theme/functions.php')).toBe(WORDPRESS['theme/functions.php']);
+    expect(repo().commits.get(repo().branches.get('main')!)!.files.get('theme/assets/bilder/01-laden.png')!.data.equals(PNG)).toBe(true);
+    const cmd = t.commands.join('\n');
+    expect(cmd).toContain('/srv/cmx/bin/cmx-instance deploy wordpress');
+    expect(cmd).not.toMatch(/overwrite-pages|promote|deploy astro/);
+    // keine Astro-Website in Liste, Einstellungen und Formularen; WordPress-Version an der Instanz bleibt
+    expect(await t.api.websites.list()).toEqual([]);
+    await expect(t.api.websites.get(id)).rejects.toMatchObject({ code: 'not_found' });
+    expect((await t.api.instances.get(id)).appVersion).toBe('6.8.3');
+    expect((await t.api.hosting.instance(id)).rollback).toBe(false);
+
+    // zweite Version: eine Seite wurde in WP-Admin geändert
+    t.deployResult({ pages: { created: 0, updated: 1, unchanged: 0, kept: ['kontakt'], templates: 0 } });
+    fakeClaude([() => page(START.replace('Bern', 'Thun')), () => finish()]);
+    await t.api.siteGeneration.start(id, { changeRequest: 'Thun statt Bern' });
+    expect((await t.done(id)).runs[0]!.steps[5]).toEqual({ step: 'gen_deliver', state: 'warn', msg: 'Auf blumen-example-ch.web.example.ch. In WP-Admin geändert und deshalb nicht überschrieben: /kontakt/' });
+    expect((await t.api.hosting.instance(id)).rollback).toBe(true);
+    t.commands.length = 0;
+    fakeClaude([() => page(START.replace('Bern', 'Biel')), () => finish()]);
+    await t.api.siteGeneration.start(id, { changeRequest: 'Biel', overwritePages: true });
+    expect((await t.done(id)).runs[0]!.state).toBe('succeeded');
+    expect(t.commands.join('\n')).toContain('--overwrite-pages');
+
+    // Rücknahme: nur das Theme, Inhalte erst auf Wunsch
+    for (const [content, has] of [[false, false], [true, true]] as const) {
+      t.commands.length = 0;
+      await t.api.hosting.rollback(id, { content });
+      await expect.poll(async () => (await t.api.hosting.instance(id)).run?.state, { timeout: 8000 }).toBe('ok');
+      const c = t.commands.join('\n');
+      expect(c).toContain('cmx-instance rollback wordpress');
+      expect(c.includes('--content')).toBe(has);
+    }
+  });
+
+  it('Build der unveränderten Vorlage wird nicht ausgeliefert; ohne Forgejo-Vorlage klarer Fehler statt Lauf', async () => {
+    const { t, id } = await wp();
+    await t.api.siteGeneration.saveBrief(id, { description: 'Blumenladen', pages: '', style: '', language: 'Deutsch (Schweiz)', contact: '', images: [], expectedVersion: 0 });
+    const git = forgejoHooks.fetch!;
+    forgejoHooks.fetch = (async (u: string, i?: RequestInit) => (String(u).endsWith('/generate') ? new Response('{}', { status: 404 }) : git(u, i))) as typeof fetch;
+    await expect(t.api.siteGeneration.start(id, { changeRequest: '' })).rejects.toMatchObject({ code: 'unavailable' });
+    expect((await t.api.siteGeneration.info(id)).runs).toEqual([]);
+    forgejoHooks.fetch = git;
+    // Claude scheitert, danach meldet die CI den Build der Vorlage auf main
+    fakeClaude([() => answer([], { stop_reason: 'refusal' })]);
+    await t.api.siteGeneration.start(id, { changeRequest: '' });
+    expect((await t.done(id)).runs[0]!.state).toBe('failed');
+    t.fg.hooks.onCommit!('cmx-websites/blumen.example.ch', t.fg.repos.get('cmx-websites/blumen.example.ch')!.branches.get('main')!, 'main');
+    await expect.poll(async () => (await t.s.db.query('SELECT count(*)::int AS n FROM website_build')).rows[0].n).toBe(1);
+    expect((await t.s.db.query('SELECT count(*)::int AS n FROM website_deploy')).rows[0].n).toBe(0);
   });
 });

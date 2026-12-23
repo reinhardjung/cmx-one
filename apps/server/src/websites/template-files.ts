@@ -4,10 +4,11 @@
  */
 import { createHash } from 'node:crypto';
 import astroCi from '../../../../deploy/services/git/astro-starter/.forgejo/workflows/deploy.yml?raw';
+import wordpressCi from '../../../../deploy/services/git/wordpress-starter/.forgejo/workflows/deploy.yml?raw';
 import type { SiteKind } from './site-rules';
 
 export const CI_PATH = '.forgejo/workflows/deploy.yml';
-export const CI_CURRENT: Partial<Record<SiteKind, string>> = { astro: astroCi };
+export const CI_CURRENT: Record<SiteKind, string> = { astro: astroCi, wordpress: wordpressCi };
 /** frühere Fassungen der Vorlage; bei jeder Änderung der Datei die alte Prüfsumme hier ergänzen */
 export const CI_OLD: Record<SiteKind, string[]> = {
   astro: [
