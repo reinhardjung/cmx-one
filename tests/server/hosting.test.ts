@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import { objectPath } from '../../apps/server/src/routes/files';
@@ -33,7 +34,7 @@ const STATE = JSON.stringify({ bootstrap_version: '1.0.0', os: 'ubuntu 24.04', c
 /** Einstellungsdateien der Aufrufe „cmx-wp setup“ */
 const setups: string[] = [];
 /** simulierter VPS: antwortet auf die festen Abläufe des Plugins */
-function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCode?: number; state?: string; sudoVia?: (ip: string) => boolean } = {}) {
+function vps(f: FakeTermix, opts: { helpers?: boolean; sudo?: boolean; jobOutput?: string[]; jobCode?: number; state?: string; sudoVia?: (ip: string) => boolean } = {}) {
   const commands: string[] = [];
   let polls = 0;
   const output = opts.jobOutput ?? [line('os', 'running', 'Betriebssystem prüfen'), line('os', 'ok', 'Ubuntu 24.04'), line('docker', 'ok', 'Docker 27 mit Compose'), line('done', 'ok', 'Fertig')];
@@ -56,6 +57,7 @@ function vps(f: FakeTermix, opts: { sudo?: boolean; jobOutput?: string[]; jobCod
       if (polls === 1) return { stdout: '@@STATE running\n' + output.slice(0, half).join('\n') + '\n', code: 0 };
       return { stdout: `@@STATE done ${opts.jobCode ?? 0}\n` + output.slice(half).join('\n') + '\n', code: 0 };
     }
+    if (cmd.includes('CMX_HELPERS_OK')) return opts.helpers === false ? { stdout: '', stderr: 'unerwartet', code: 99 } : { stdout: 'CMX_HELPERS_OK 1\n', code: 0 };
     if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
     if (cmd.includes('CMX_SUDO_OK') && opts.sudoVia && !opts.sudoVia(f.hosts.at(-1)?.ip ?? '')) return { stdout: '', stderr: 'Zeitüberschreitung', code: 255 };
     if (cmd.includes('CMX_SUDO_OK')) return opts.sudo === false ? { stdout: '', stderr: 'sudo: a password is required', code: 1 } : { stdout: 'CMX_SUDO_OK\n', code: 0 };
@@ -254,6 +256,59 @@ describe('Hosting-Server vorbereiten', () => {
     expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ status: 'active', url: 'https://kunde.example.ch', installPath: '/srv/cmx/astro/kunde.example.ch' });
     // Entfernen: Domain zur Bestätigung
     await expect(api.hosting.remove(inst.id, 'falsch.example.ch')).rejects.toMatchObject({ code: 'validation' });
+  });
+});
+
+describe('Hilfsbefehle ohne „Erneut vorbereiten“ (Reiny 23.12.2026)', () => {
+  it('neue Skripte nach einem CMX-Update kommen vor dem nächsten Auftrag von selbst auf den Server, danach nicht nochmals; klappt es nicht, läuft der Auftrag trotzdem', async () => {
+    const { api, server, f } = await setup();
+    vps(f);
+    const input = { username: 'root', password: f.loginPassword.value, publicKeys: USER_KEY };
+    await api.hosting.prepare(server.id, input);
+    await api.hosting.prepare(server.id, { ...input, fingerprint: fp(f.serverKey.hex) });
+    await until(() => api.hosting.get(server.id), (x) => x.state === 'ready' && x.run?.state !== 'running');
+    const inst = await api.instances.save({ data: { name: 'Kunde', status: 'unknown', serverId: server.id, domain: 'kunde.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
+    const out = [line('dns', 'ok', 'DNS zeigt auf diesen Server'), JSON.stringify({ ok: true, domain: 'kunde.example.ch', type: 'astro' })];
+    const run = async () => {
+      await api.hosting.provision(inst.id);
+      return until(() => api.hosting.instance(inst.id), (x) => x.run?.state !== 'running');
+    };
+    const orig = hostingHooks.dir;
+    try {
+      // gleich nach dem Vorbereiten: nichts nachzuspielen
+      let cmds = vps(f, { jobOutput: out });
+      let h = await run();
+      expect(h.run!.steps.map((x) => x.step)).toEqual(['dns']);
+      expect(cmds.some((x) => x.includes('/tmp/cmx-hosting/cmx-instance.new'))).toBe(false);
+      // CMX-Update bringt ein neues cmx-instance
+      const dir = await mkdtemp(join(tmpdir(), 'cmx-hosting-'));
+      await cp(orig!, dir, { recursive: true });
+      await writeFile(join(dir, 'cmx-instance'), (await readFile(join(orig!, 'cmx-instance'), 'utf8')) + '\n# neue Version\n');
+      hostingHooks.dir = dir;
+      cmds = vps(f, { jobOutput: out });
+      h = await run();
+      expect(h.run).toMatchObject({ state: 'ok' });
+      expect(h.run!.steps.map((x) => [x.step, x.state])).toEqual([['helpers', 'ok'], ['dns', 'ok']]);
+      const iUp = cmds.findIndex((x) => x.includes('/tmp/cmx-hosting/cmx-instance.new'));
+      const iHelpers = cmds.findIndex((x) => x.includes('CMX_HELPERS_OK'));
+      const iJob = cmds.findIndex((x) => x.includes('CMX_JOB_STARTED') && x.includes('cmx-instance create'));
+      expect(iUp).toBeGreaterThan(-1);
+      expect(iHelpers).toBeGreaterThan(iUp);
+      expect(iJob).toBeGreaterThan(iHelpers);
+      // zweiter Auftrag: schon aktuell
+      cmds = vps(f, { jobOutput: out });
+      h = await run();
+      expect(h.run!.steps.map((x) => x.step)).toEqual(['dns']);
+      expect(cmds.some((x) => x.includes('CMX_HELPERS_OK'))).toBe(false);
+      // altes Termix-Plugin ohne „helpers“: Hinweis, Auftrag läuft mit dem vorhandenen Stand
+      await writeFile(join(dir, 'cmx-instance'), (await readFile(join(orig!, 'cmx-instance'), 'utf8')) + '\n# noch neuer\n');
+      cmds = vps(f, { jobOutput: out, helpers: false });
+      h = await run();
+      expect(h.run).toMatchObject({ state: 'ok' });
+      expect(h.run!.steps.map((x) => [x.step, x.state])).toEqual([['helpers', 'warn'], ['dns', 'ok']]);
+    } finally {
+      hostingHooks.dir = orig;
+    }
   });
 });
 

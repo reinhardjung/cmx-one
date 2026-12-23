@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
-import { parseLines } from '../routes/hosting';
+import { ensureHostingHelpers, parseLines } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { staticArtifactUrl } from './forgejo';
@@ -40,9 +40,11 @@ async function finish(q: Queryable, id: string, state: string, x: { exitCode?: n
 }
 
 /** Losgelösten Hosting-Auftrag „deploy“ starten und abfragen, bis er fertig ist (höchstens bis kurz vor Lease-Ende) */
-async function hostingDeploy(cfg: TermixConfig, hostId: number, fingerprint: string | null, body: Record<string, unknown>): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string; timedOut: boolean }> {
+async function hostingDeploy(cfg: TermixConfig, serverId: string, hostId: number, fingerprint: string | null, body: Record<string, unknown>): Promise<{ code: number | null; result: Record<string, unknown> | null; text: string; timedOut: boolean }> {
   const call = <R>(path: string, b: Record<string, unknown>, t: number) =>
     withTermix(cfg, (api) => api<R>('POST', `${PLUGIN}${path}`, { installation: cfg.installation, host_id: hostId, fingerprint, ...b }, t));
+  // Hilfsbefehle dieser CMX-Version auf dem Server (ohne „Erneut vorbereiten“); scheitert das, mit dem vorhandenen Stand weiter
+  await ensureHostingHelpers(call, serverId);
   const started = await call<{ job: string | null; exit_code: number }>('/hosting/job', body, 90_000);
   if (started.exit_code !== 0 || !started.job) return { code: started.exit_code, result: { ok: false, error: 'Auslieferung liess sich auf dem Server nicht starten.' }, text: '', timedOut: false };
   const deadline = Date.now() + (LEASE_SECONDS - 60) * 1000;
@@ -123,7 +125,7 @@ export async function websiteDeployTick(db: Db, config: ServerConfig, log: (m: s
   if (!ready) return fail('Der Server ist nicht als Hosting-Server für Astro vorbereitet (Server → Karte „Hosting“ → „Server vorbereiten“).');
   let h: Awaited<ReturnType<typeof hostingDeploy>>;
   try {
-    h = await hostingDeploy(cfg, await hostOf(), w.access_fingerprint ?? null, { action: 'deploy', domain: w.instance_domain, artifact: staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit), token: fg.deployToken });
+    h = await hostingDeploy(cfg, w.sid, await hostOf(), w.access_fingerprint ?? null, { action: 'deploy', domain: w.instance_domain, artifact: staticArtifactUrl(fg, w.repo_owner, w.repo_name, job.commit), token: fg.deployToken });
   } catch (e) {
     return failPlugin(e);
   }

@@ -537,6 +537,7 @@ const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
 export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
+export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
 const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.zst$/;
 
@@ -580,7 +581,7 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
@@ -625,6 +626,16 @@ export function jobBody(p) {
       return "printf 'CMX_SUDO_OK\\n'";
     case 'state':
       return 'cat /srv/cmx/state.json';
+    case 'helpers':
+      // Hilfsbefehle aus der aktuellen CMX-Version übernehmen (vor jedem Auftrag, ohne „Erneut vorbereiten“, 23.12.2026)
+      return [
+        'n=0',
+        `for f in ${HELPER_FILES.join(' ')}; do`,
+        `  [ -f ${UP_DIR}/$f ] || { echo "$f fehlt"; exit 3; }`,
+        `  cmp -s ${UP_DIR}/$f /srv/cmx/bin/$f 2>/dev/null || { install -m 750 ${UP_DIR}/$f /srv/cmx/bin/$f; n=$((n + 1)); }`,
+        'done',
+        'printf "CMX_HELPERS_OK %s\\n" "$n"',
+      ].join('\n');
     case 'harden':
       return `bash ${UP_DIR}/cmx-host-bootstrap.sh --harden`;
     case 'rollback':
