@@ -297,7 +297,7 @@
   .cmx-rich blockquote { border-left: 3px solid var(--border); padding-left: 0.75em; color: var(--muted); }
   .cmx-rich pre { background: var(--surface-secondary); border-radius: 0.5rem; padding: 0.5em 0.75em; white-space: pre-wrap; }
   .cmx-rich code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
-  .cmx-rich a { color: var(--accent); text-decoration: underline; }
+  .cmx-rich a { color: var(--accent); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
   .cmx-field.cmx-rich { padding: 0.625rem 0.75rem; min-height: 8rem; height: auto; cursor: text; }
   .cmx-rich[contenteditable='true'][data-empty]::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
   /* Einfacher Editor (Regel 102): Zeilen ohne Abstand wie im früheren Textfeld, Leerraum bleibt erhalten */

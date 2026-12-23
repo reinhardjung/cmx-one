@@ -139,3 +139,55 @@ test('Einfacher Editor: geschützte Leerzeichen des Browsers (Safari) werden nic
   await html.click();
   await expect(src).toHaveValue(/10(&nbsp;|\u00a0)000/);
 });
+
+/** Reiny 23.12.2026: Links stehen im Text, nicht darunter */
+test('Links: Adressen im Text sind im Feld anklickbar, der gespeicherte Text bleibt gleich', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  const text = 'Vorfall in CMX: https://example.com/#/a?b=1&c=2.\nQuelle: wazuh';
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(d, '', text);
+  await saveAndReload(page);
+  const link = d.locator('a');
+  await expect(link).toHaveText('https://example.com/#/a?b=1&c=2');
+  await expect(d).toHaveText(text, { useInnerText: true });
+  await expect(page.getByTestId('ticket-links')).toHaveCount(0);
+  await page.context().route('https://example.com/**', (r) => r.fulfill({ body: 'ok' }));
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+  await expect(tab).toHaveURL('https://example.com/#/a?b=1&c=2');
+  await tab.close();
+  // öffnen und verlassen ändert nichts am Ticket
+  await page.getByTestId('field-subject').click();
+  await page.getByTestId('editor-add').click();
+  await expect(page).toHaveURL(/tickets\/new/);
+  await expect(page.getByText('Ungespeicherte Änderungen verwerfen?')).toHaveCount(0);
+  await page.goBack();
+  await expect(link).toHaveCount(1);
+  // neu getippte Adresse wird beim Verlassen des Felds zum Link; gespeichert bleibt reiner Text
+  await d.click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' https://neu.example.com');
+  await page.getByTestId('field-subject').click();
+  await expect(link).toHaveCount(2);
+  await bar(page).getByTestId('rt-html').click();
+  await expect(page.getByTestId('ticket-editor').getByRole('textbox', { name: 'Beschreibung' })).not.toHaveValue(/<a/);
+});
+
+test('Links: eine Adresse im Text kann ein eigenes Ziel bekommen', async ({ page }) => {
+  await boot(page, T);
+  const d = field(page);
+  await d.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('https://alt.example.com');
+  await page.getByTestId('field-subject').click();
+  await expect(d.locator('a')).toHaveCount(1);
+  await d.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await bar(page).getByTestId('rt-link').click();
+  await page.getByTestId('rt-link-url').fill('https://neu.example.com/');
+  await page.getByTestId('rt-link-apply').click();
+  await saveAndReload(page);
+  await expect(d.locator('a')).toHaveAttribute('href', 'https://neu.example.com/');
+  await expect(d).toHaveText('https://alt.example.com');
+});

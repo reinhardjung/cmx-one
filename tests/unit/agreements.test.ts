@@ -105,7 +105,7 @@ describe('Verträge: Prüfung und Nummer', () => {
   it('verlangt Bezeichnung und Kunde', () => {
     const fields = agreementIssues(emptyAgreement('2027-01-01')).map((x) => x.field);
     expect(fields).toEqual(['title', 'contactId', 'positions.0.articleId']);
-    expect(emptyAgreement('2027-01-01')).toMatchObject({ freeMonths: 0, discountPercent: 10 });
+    expect(emptyAgreement('2027-01-01')).toMatchObject({ freeMonths: 1, discountPercent: 0 });
     expect(agreementIssues({ ...emptyAgreement('2027-01-01'), title: 'X', contactId: 'c', interval: 'year', freeMonths: 1, discountPercent: 10, positions: [pos()] }).map((x) => x.field)).toEqual(['discountPercent']);
   });
 

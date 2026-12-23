@@ -36,9 +36,9 @@ export interface Agreement extends RecordMeta {
   contactId: Id | null;
   positions: AgreementPosition[];
   interval: AgreementInterval;
-  /** Jahresrabatt: geschenkte Monate bei jährlicher Zahlung (0–6), z. B. Websites und Concierge 12 für 11 */
+  /** Jahresrabatt: geschenkte Monate bei jährlicher Zahlung (0–6), Vorgabe für alle Abos 1 = 12 für 11 (Reiny 23.12.2026) */
   freeMonths: number;
-  /** Jahresrabatt in % bei jährlicher Zahlung (0–50), Standard 10 % für alle anderen Dienste (Reiny 20.12.2026) */
+  /** Jahresrabatt in % bei jährlicher Zahlung (0–50), statt geschenkter Monate; Vorgabe 0 */
   discountPercent: number;
   startDate: IsoDate;
   /** Kündigungsfrist in Monaten vor Ende der Periode (monatlich üblich 0, jährlich 3) */
@@ -84,8 +84,8 @@ export const emptyAgreement = (today: IsoDate, positionId: Id = 'new'): Agreemen
   contactId: null,
   positions: [emptyAgreementPosition(positionId)],
   interval: 'month',
-  freeMonths: 0,
-  discountPercent: 10,
+  freeMonths: 1,
+  discountPercent: 0,
   startDate: today,
   noticeMonths: 0,
   cancelledOn: null,

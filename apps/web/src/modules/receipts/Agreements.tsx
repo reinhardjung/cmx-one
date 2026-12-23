@@ -205,7 +205,7 @@ export function AgreementEditor({ id }: { id: string }) {
                     value={d.freeMonths}
                     onChange={(v) => ed.update({ freeMonths: Math.max(0, Math.round(v ?? 0)) })}
                     error={ed.fieldErrors.freeMonths}
-                    hint={`${billedMonths(d)} von 12 Monaten verrechnet · Websites und Concierge: 1`}
+                    hint={`${billedMonths(d)} von 12 Monaten verrechnet`}
                     step={1}
                     disabled={ro}
                     data-testid="agreement-free-months"
@@ -215,7 +215,7 @@ export function AgreementEditor({ id }: { id: string }) {
                     value={d.discountPercent ?? 0}
                     onChange={(v) => ed.update({ discountPercent: Math.max(0, v ?? 0) })}
                     error={ed.fieldErrors.discountPercent}
-                    hint="alle anderen Dienste: 10 %"
+                    hint="statt geschenkter Monate"
                     disabled={ro}
                     data-testid="agreement-discount"
                   />

@@ -43,6 +43,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { localListService } from '../shared/localList';
 import { NotesCard } from '../shared/NotesCard';
+import { statTile, type OverviewTileDef } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
 type Row = DisplayDevice & RecordMeta;
@@ -98,6 +99,45 @@ function DisplaysList() {
     { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
     { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
   ];
+  // Übersicht (Reiny 23.12.2026): was läuft und was ausgefallen ist, statt „Bestand“ und „Zuletzt geändert“
+  const seen = value?.filter((x) => x.lastSeenAt);
+  const down = seen?.filter((x) => !x.online).sort((a, b) => b.lastSeenAt!.localeCompare(a.lastSeenAt!));
+  const never = (value?.length ?? 0) - (seen?.length ?? 0);
+  const tiles: OverviewTileDef[] = [
+    statTile('state', 'Online/Offline', () =>
+      seen && down
+        ? {
+            value: `${seen.length - down.length} / ${down.length}`,
+            hint: never ? `${never} noch nie gemeldet` : undefined,
+            testId: 'displays-state',
+          }
+        : null,
+    ),
+    {
+      key: 'down',
+      label: 'Ausgefallen',
+      icon: Monitor,
+      color: 'orange',
+      render: () =>
+        !down ? (
+          <p className="text-sm text-[var(--muted)] py-1">Wird geladen …</p>
+        ) : !down.length ? (
+          <p className="text-sm text-[var(--muted)] py-1">Kein Bildschirm ausgefallen.</p>
+        ) : (
+          <ul className="divide-y divide-[var(--separator)]">
+            {down.slice(0, 6).map((x) => (
+              <li key={x.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
+                <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`displays/${x.id}`, 'display'))}>
+                  {x.name}
+                </button>
+                <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">seit {fmt.dateTime(x.lastSeenAt!)}</span>
+              </li>
+            ))}
+            {down.length > 6 ? <li className="py-1.5 text-xs text-[var(--muted)]">und {down.length - 6} weitere</li> : null}
+          </ul>
+        ),
+    },
+  ];
   return (
     <ResourceListPage<Row>
       listKey="displays"
@@ -105,6 +145,7 @@ function DisplaysList() {
       perm="settings"
       entity="display"
       service={service}
+      overview={() => tiles}
       columns={columns}
       rowLabel={(d) => d.name}
       onOpen={(d) => navigate(href(`displays/${d.id}`, 'display'))}

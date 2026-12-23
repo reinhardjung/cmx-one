@@ -85,7 +85,7 @@ const LOOKS: [RegExp, LucideIcon, TileColor][] = [
   [/bildschirm|display|fernwartung/i, Monitor, 'violet'],
   [/inventar|gegenst/i, ClipboardList, 'teal'],
   [/\bki\b|assistent|modell/i, Sparkles, 'violet'],
-  [/verbindung|netz|erreichbar/i, Wifi, 'blue'],
+  [/verbindung|netz|erreichbar|^online/i, Wifi, 'blue'],
   [/aktiv|läuft|status/i, Activity, 'green'],
   [/archiv/i, Archive, 'indigo'],
   [/import|upload|exportiert/i, Upload, 'blue'],

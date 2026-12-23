@@ -118,6 +118,11 @@ test('Display: Bildschirm mit Code anmelden, Tickets nach Gruppe, neu laden und 
   await waitList(page);
   await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('Online');
   await expect(page.getByTestId('row').filter({ hasText: 'Serverraum' })).toContainText('Offline');
+  // Übersicht (23.12.2026): Zustand statt „Bestand“ und „Zuletzt geändert“
+  await expect(page.getByTestId('displays-state')).toHaveText('1 / 1');
+  await expect(page.getByTestId('overview-down').getByRole('listitem')).toHaveText([/^Serverraum\s*seit /]);
+  await expect(page.getByTestId('overview-count')).toHaveCount(0);
+  await expect(page.getByTestId('overview-recent')).toHaveCount(0);
   await page.getByTestId('page-add').click();
   await expect(page.getByTestId('display-editor')).toContainText('/display');
   await page.getByTestId('display-code').fill('999999');

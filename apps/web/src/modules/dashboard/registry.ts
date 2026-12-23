@@ -196,7 +196,10 @@ export const LIST_TILES: Record<string, [string, string][]> = {
   meetings: [],
   video: [],
   newsletter: [],
-  displays: [],
+  displays: [
+    ['state', 'Online/Offline'],
+    ['down', 'Ausgefallen'],
+  ],
   'display-templates': [],
   'display-tiles': [],
   backup: [],

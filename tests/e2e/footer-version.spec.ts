@@ -40,7 +40,7 @@ test('Ticket: Link auf System → Updates in der Beschreibung ist anklickbar', a
   await boot(page, 'dashboard', { role: 'admin' });
   const url = `${new URL(page.url()).origin}/#/system-updates?module=system`;
   await page.goto(`/#/tickets/new?module=tickets&subject=Update&text=${encodeURIComponent(`Update in CMX One: ${url}`)}`);
-  const link = page.getByTestId('ticket-links').getByRole('link');
+  const link = page.getByTestId('ticket-editor').getByRole('textbox', { name: 'Beschreibung' }).locator('a');
   await expect(link).toHaveAttribute('href', url);
   const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
   await expect(tab.getByTestId('page-system-updates')).toBeVisible();
