@@ -154,6 +154,12 @@ async function runOf(db: Db, where: 'server_id' | 'instance_id', id: string, kin
   return { id: r.id, kind: r.kind, target: r.target, state: r.state, steps, error: r.error, waitingDns: r.waiting_dns === true, startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at) };
 }
 
+/** Läuft auf dem Server gerade ein Auftrag? Nach einem Neustart verwaiste Läufe gelten als unterbrochen. */
+export async function hostingBusy(db: Db, serverId: string): Promise<boolean> {
+  if (!(await db.query("SELECT 1 FROM hosting_run WHERE server_id = $1 AND state = 'running'", [serverId])).rowCount) return false;
+  return (await runOf(db, 'server_id', serverId))?.state === 'running';
+}
+
 async function startRun(db: Db, actor: Actor, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
   const id = randomUUID();
   try {
@@ -760,11 +766,11 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     let ok = false;
     try {
       const u = new URL(artifact);
-      ok = u.protocol === 'https:' && u.origin === new URL(fg.url).origin && /\/api\/packages\/[^/]+\/generic\/[^/]+\/[^/]+\/[^/]+\.tar\.zst$/.test(u.pathname) && !u.search && !u.hash;
+      ok = u.protocol === 'https:' && u.origin === new URL(fg.url).origin && /\/api\/packages\/[^/]+\/generic\/[^/]+\/[^/]+\/[^/]+\.tar\.(zst|gz)$/.test(u.pathname) && !u.search && !u.hash;
     } catch {
       ok = false;
     }
-    if (!ok) throw new ApiError('validation', 'Artefakt aus der Forgejo-Registry (…/generic/<paket>/<version>/<datei>.tar.zst) angeben.', [{ field: 'artifact', message: 'Ungültiges Artefakt.' }]);
+    if (!ok) throw new ApiError('validation', 'Artefakt aus der Forgejo-Registry (…/generic/<paket>/<version>/<datei>.tar.zst oder .tar.gz) angeben.', [{ field: 'artifact', message: 'Ungültiges Artefakt.' }]);
     return startInstance(req, 'deploy', (i, type) => {
       if (type !== 'astro') throw new ApiError('validation', 'Ausliefern nur für Astro-Instanzen.');
       return { action: 'deploy', domain: i.domain, artifact, token: fg.packageToken };

@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildHookMessage } from '@cmx/contracts';
+import { buildHookMessage, buildHookMessageV2, DRAFT_BRANCH } from '@cmx/contracts';
 import { KeyRing } from '../../apps/server/src/auth/keys';
 import type { ForgejoConfig } from '../../apps/server/src/config';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
@@ -92,6 +92,16 @@ const hostingDeployOk = (cmd: string) => {
 const hook = async (s: TestServer, repo: string, commit: string, secret: string, ts = Math.floor(Date.now() / 1000)) => {
   const sig = createHmac('sha256', secret).update(buildHookMessage(repo, commit, ts)).digest('hex');
   const r = await fetch(`${s.url}/api/v1/websites/hooks/build`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo, commit, ts, sig }) });
+  return { status: r.status, body: await r.json() };
+};
+
+/** Neue Fassung der Build-Meldung; `forge` ändert den Körper nach dem Signieren */
+const hook2 = async (s: TestServer, repo: string, commit: string, secret: string, x: { result?: 'success' | 'failure'; branch?: string; log?: string; forge?: Record<string, unknown> } = {}) => {
+  const ts = Math.floor(Date.now() / 1000);
+  const { result = 'success', branch = 'main' } = x;
+  const log = Buffer.from(x.log ?? '').toString('base64');
+  const sig = createHmac('sha256', secret).update(buildHookMessageV2(repo, commit, ts, result, branch, createHash('sha256').update(log).digest('hex'))).digest('hex');
+  const r = await fetch(`${s.url}/api/v1/websites/hooks/build`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo, commit, ts, result, branch, log, sig, ...x.forge }) });
   return { status: r.status, body: await r.json() };
 };
 
@@ -221,6 +231,59 @@ describe('Modul „Websites“', () => {
     live = await api.websites.get(w.instanceId);
     expect(live).toMatchObject({ liveCommit: C1, lastDeploy: { state: 'succeeded', trigger: 'rollback' } });
     expect((await api.websites.deploys(w.instanceId)).map((x) => x.trigger)).toEqual(['rollback', 'build', 'build', 'build', 'build']);
+  });
+
+  it('Build-Meldung mit Ergebnis, Branch und Protokoll: Fehler sichtbar und nie ausgeliefert, Entwurf bleibt liegen, Fälschungen abgelehnt', async () => {
+    const { s, api, server, fg } = await setup();
+    const w = await api.websites.create({ name: 'Atelier', contactId: null, serverId: server.id, domain: 'atelier.example.ch' }, 'key-00000031');
+    const repo = 'cmx-websites/atelier.example.ch';
+    const secret = fg.secrets.get(`${repo}:CMX_HOOK_SECRET`)!;
+    for (const forge of [{ result: 'success' }, { branch: 'main2' }, { log: Buffer.from('anders').toString('base64') }, { result: undefined, branch: undefined, log: undefined }])
+      expect((await hook2(s, repo, C1, secret, { result: 'failure', log: 'x', forge })).status).toBe(401);
+    expect((await hook2(s, repo, C1, secret, { result: 'failure', log: 'a'.repeat(9000) })).status).toBe(401); // mehr als 8 KB schickt die CI nie
+    expect((await hook2(s, repo, C1, secret, { result: 'failure', log: `${'a'.repeat(8000)}\n\u001b[31mFehler\u001b[0m in index.astro` })).body).toEqual({ state: 'recorded' });
+    let site = await api.websites.get(w.instanceId);
+    expect(site.builds).toHaveLength(1);
+    expect(site.builds[0]).toMatchObject({ commit: C1, result: 'failure' });
+    expect(site.builds[0]!.log.length).toBeLessThanOrEqual(8192);
+    expect(site.builds[0]!.log).toMatch(/\nFehler in index\.astro$/);
+    await expect(api.websites.previewDeploy(w.instanceId, C1)).rejects.toMatchObject({ code: 'validation' });
+    expect(await api.websites.deploys(w.instanceId)).toEqual([]);
+    // Entwurf: aufgezeichnet, aber weder ausgeliefert noch in der Liste
+    expect((await hook2(s, repo, C2, secret, { branch: DRAFT_BRANCH })).body).toEqual({ state: 'recorded' });
+    expect((await api.websites.get(w.instanceId)).builds).toHaveLength(1);
+    // wiederholter Lauf gelingt
+    expect((await hook2(s, repo, C1, secret)).body).toMatchObject({ state: 'queued' });
+    expect((await hook2(s, repo, C1, secret, { result: 'failure' })).body).toEqual({ state: 'known' });
+    site = await api.websites.get(w.instanceId);
+    expect(site.builds[0]).toMatchObject({ commit: C1, result: 'success', log: '' });
+  });
+
+  it('Warteschlange: neuer Build wartet, während auf dem Server schon etwas läuft; nur der neueste Commit geht hinaus; .tar.gz älterer CI', async () => {
+    const { s, api, server, f, fg } = await setup();
+    const w = await api.websites.create({ name: 'Atelier', contactId: null, serverId: server.id, domain: 'atelier.example.ch' }, 'key-00000032');
+    const repo = 'cmx-websites/atelier.example.ch';
+    const secret = fg.secrets.get(`${repo}:CMX_HOOK_SECRET`)!;
+    await hostingReady(s, server.id);
+    const commands: string[] = [];
+    f.execHandler.fn = (cmd) => (commands.push(cmd), hostingDeployOk(cmd));
+    // läuft gerade eine Auslieferung derselben Website: beide neuen Builds warten, der ältere wird ersetzt
+    await s.db.query("INSERT INTO website_deploy (id, instance_id, commit, trigger, state, started_at, lease_until) VALUES (gen_random_uuid(), $1, $2, 'build', 'running', now(), now() + interval '5 minutes')", [w.instanceId, 'd'.repeat(40)]);
+    expect((await hook2(s, repo, C1, secret)).body).toMatchObject({ state: 'queued' });
+    expect((await hook2(s, repo, C2, secret)).body).toMatchObject({ state: 'queued' });
+    expect(await websiteDeployTick(s.db, s.config)).toBe(false);
+    await s.db.query("UPDATE website_deploy SET state = 'succeeded', finished_at = now() WHERE state = 'running'");
+    // Archiv einer älteren CI-Datei
+    const inner = forgejoHooks.fetch!;
+    forgejoHooks.fetch = (async (u: string, i?: RequestInit) => (String(u).endsWith(`/${C2}/files`) ? new Response(JSON.stringify([{ name: 'site.tar.gz' }]), { status: 200 }) : inner(u, i))) as typeof fetch;
+    expect(await websiteDeployTick(s.db, s.config)).toBe(true);
+    expect(commands.join('\n')).toContain(`${C2}/site.tar.gz`);
+    expect((await api.websites.deploys(w.instanceId)).map((d) => [d.commit, d.state])).toEqual([[C2, 'succeeded'], [C1, 'cancelled'], ['d'.repeat(40), 'succeeded']]);
+    // anderer Auftrag auf demselben Server (hier verwaist nach einem Neustart: gilt als unterbrochen und blockiert nicht)
+    await s.db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state) VALUES (gen_random_uuid(), $1, $2, 'backup', 'x', 'running')", [server.id, w.instanceId]);
+    await hook2(s, repo, 'e'.repeat(40), secret);
+    expect(await websiteDeployTick(s.db, s.config)).toBe(true);
+    expect((await s.db.query("SELECT state FROM hosting_run WHERE kind = 'backup'")).rows[0].state).toBe('interrupted');
   });
 
   it('KI-Zugang (MCP): Website anlegen, Vorschau, Auslieferung nur mit Recht „deploy“ und Intent-Hash', async () => {

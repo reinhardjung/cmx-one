@@ -4,7 +4,7 @@
 # {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-host-bootstrap.sh).
 #
 #   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>]
-#   cmx-instance deploy astro <domain> <archiv.tar.zst>    (mit Stage: geht auf Stage, Live bleibt)
+#   cmx-instance deploy astro <domain> <archiv.tar.zst|.tar.gz>    (mit Stage: geht auf Stage, Live bleibt)
 #   cmx-instance promote astro|wordpress <domain> [--aliases a.ch,b.ch]  (Stage auf Live; beim ersten Mal Live einrichten,
 #                                         WordPress danach nur Dateien – Datenbank und Uploads von Live bleiben)
 #   cmx-instance rollback astro <domain>
@@ -199,9 +199,26 @@ publish_site() { # domain names body type [zustandsordner]
   emit proxy ok "HTTPS für ${names// /, }"
 }
 
-# Caddy-Inhalt einer Astro-Site (live: current, Stage: stage)
+# Archive nimmt CMX als .tar.zst und .tar.gz (ältere CI-Dateien) an; dieselben Prüfungen für beide
+tar_opt() { case "$1" in *.gz) echo --gzip ;; *) echo --zstd ;; esac; }
+check_archive() { # archiv
+  local list bad=0; list=$(mktemp) || fail "Kein temporärer Speicher."
+  { tar "$(tar_opt "$1")" -tvf "$1" >"$list" && tar "$(tar_opt "$1")" -tf "$1" >"$list.namen"; } 2>/dev/null || { rm -f "$list" "$list.namen"; fail "Archiv nicht lesbar."; }
+  if grep -qE '^/|(^|/)\.\.(/|$)' "$list.namen" || grep -qE '^[lhbcp]' "$list"; then bad=1; fi
+  rm -f "$list" "$list.namen"
+  [ "$bad" -eq 0 ] || fail "Archiv enthält unerlaubte Pfade oder Links."
+}
+
+# Caddy-Inhalt einer Astro-Site (live: current, Stage: stage). Stage zeigt Entwürfe: nie in Suchmaschinen.
 astro_body() { # domain link
-  printf '\timport cmx_headers\n\troot * /srv/astro/%s/%s\n\tencode zstd gzip\n\ttry_files {path} {path}/ {path}.html\n\tfile_server\n\thandle_errors {\n\t\trewrite * /404.html\n\t\tfile_server\n\t}' "$1" "$2"
+  local robots=''; [ "$2" = stage ] && robots=$'\n\theader X-Robots-Tag "noindex, nofollow"'
+  printf '\timport cmx_headers%s\n\troot * /srv/astro/%s/%s\n\tencode zstd gzip\n\ttry_files {path} {path}/ {path}.html\n\tfile_server\n\thandle_errors {\n\t\trewrite * /404.html\n\t\tfile_server\n\t}' "$robots" "$1" "$2"
+}
+# Vor dem 23.12.2026 angelegte Stage-Sites um noindex ergänzen; scheitert das, bleibt die Site, wie sie ist
+stage_noindex() { # temp-domain
+  local f="$CMX/proxy/sites/$1.caddy"
+  [ -f "$f" ] && ! grep -q 'X-Robots-Tag' "$f" && grep -q $'^\timport cmx_headers$' "$f" || return 0
+  write_site "$1" "$(awk '{ print } !d && $0 == "\timport cmx_headers" { print "\theader X-Robots-Tag \"noindex, nofollow\""; d = 1 }' "$f")" || true
 }
 # Stage (Temp-Domain, Entscheid 20.12.2026): .stage enthält den Namen; Live ist erst nach dem ersten „promote“ da (.live)
 stage_of() { cat "$CMX/$1/$2/.stage" 2>/dev/null; }
@@ -402,9 +419,7 @@ deploy)
   [ -f "$archive" ] || fail "Archiv fehlt."
   lock "$domain"
   # absolute Pfade, „..“ und Links ablehnen
-  tar --zstd -tvf "$archive" >/tmp/cmx-list.$$ 2>/dev/null || fail "Archiv nicht lesbar."
-  if awk '{print $NF}' /tmp/cmx-list.$$ | grep -qE '^/|(^|/)\.\.(/|$)' || grep -qE '^[lhbcp]' /tmp/cmx-list.$$; then rm -f /tmp/cmx-list.$$; fail "Archiv enthält unerlaubte Pfade oder Links."; fi
-  rm -f /tmp/cmx-list.$$
+  check_archive "$archive"
   sum=$(sha256sum "$archive" | cut -c1-12)
   rel="$(date -u +%Y%m%d%H%M%S)-$sum"
   base="$CMX/astro/$domain/releases"
@@ -415,14 +430,14 @@ deploy)
   case "$cur" in *-"$sum") ok "\"domain\":\"$domain\",\"target\":\"$link\",\"release\":\"${cur#releases/}\",\"unchanged\":true" ;; esac
   emit unpack running "Auspacken"
   install -d -m 755 "$base/.tmp-$rel"
-  tar --zstd -xf "$archive" -C "$base/.tmp-$rel" --no-same-owner --no-same-permissions || { rm -rf "$base/.tmp-$rel"; fail "Auspacken fehlgeschlagen."; }
+  tar "$(tar_opt "$archive")" -xf "$archive" -C "$base/.tmp-$rel" --no-same-owner --no-same-permissions || { rm -rf "$base/.tmp-$rel"; fail "Auspacken fehlgeschlagen."; }
   [ -f "$base/.tmp-$rel/index.html" ] || { rm -rf "$base/.tmp-$rel"; fail "index.html fehlt im Archiv."; }
   chmod -R a+rX,go-w "$base/.tmp-$rel"
   mv "$base/.tmp-$rel" "$base/$rel"
   emit unpack ok "Release $rel"
   # Umschalten ohne Ausfall: Symlink atomar ersetzen
   ln -sfn "releases/$rel" "$CMX/astro/$domain/$link.new" && mv -Tf "$CMX/astro/$domain/$link.new" "$CMX/astro/$domain/$link"
-  if [ "$link" = stage ]; then emit switch ok "Auf Stage aktiv"; else emit switch ok "Aktiv"; fi
+  if [ "$link" = stage ]; then stage_noindex "$(stage_of astro "$domain")"; emit switch ok "Auf Stage aktiv"; else emit switch ok "Aktiv"; fi
   # alte Releases aufräumen; was Live oder Stage gerade zeigt, bleibt
   ls -1 "$base" | grep -v '^0-leer$' | grep -v '^\.' | sort | head -n -"$KEEP_RELEASES" | while read -r old; do
     [ "releases/$old" = "$(readlink "$CMX/astro/$domain/current")" ] || [ "releases/$old" = "$(readlink "$CMX/astro/$domain/stage" 2>/dev/null)" ] || rm -rf "${base:?}/$old"

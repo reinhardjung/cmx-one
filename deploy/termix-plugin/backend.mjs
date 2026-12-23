@@ -539,7 +539,7 @@ const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
-const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.zst$/;
+const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.(zst|gz)$/;
 
 const hbad = (reason = 'invalid_hosting') => Object.assign(new Error(reason), { status: 422, reason });
 function hostingBase(p, keys) {
@@ -655,16 +655,18 @@ export function jobBody(p) {
       return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}`;
     case 'promote':
       return `${bin} promote ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
-    case 'deploy':
+    case 'deploy': {
       // nur lesendes Paket-Token, nie als Programmargument (curl-Konfigurationsdatei)
+      const file = p.artifact.endsWith('.gz') ? 'site.tar.gz' : 'site.tar.zst';
       return [
         'a=$(mktemp -d /var/tmp/cmx-art.XXXXXX)',
         `(umask 077; printf 'header = "Authorization: token %s"\\n' ${shQuote(p.token)} > "$a/curl.cfg")`,
-        `curl -fsSL --proto =https --max-time 300 --config "$a/curl.cfg" -o "$a/site.tar.zst" ${shQuote(p.artifact)} || { echo '{"ok":false,"error":"Artefakt nicht geladen"}'; exit 152; }`,
+        `curl -fsSL --proto =https --max-time 300 --config "$a/curl.cfg" -o "$a/${file}" ${shQuote(p.artifact)} || { echo '{"ok":false,"error":"Artefakt nicht geladen"}'; exit 152; }`,
         'shred -u "$a/curl.cfg" 2>/dev/null || unlink "$a/curl.cfg"',
-        `${bin} deploy astro ${shQuote(p.domain)} "$a/site.tar.zst"; rc=$?`,
-        'unlink "$a/site.tar.zst"; rmdir "$a"; exit $rc',
+        `${bin} deploy astro ${shQuote(p.domain)} "$a/${file}"; rc=$?`,
+        `unlink "$a/${file}"; rmdir "$a"; exit $rc`,
       ].join('\n');
+    }
     case 'backup':
       return `${bin} backup ${shQuote(p.domain)}`;
     case 'backups': {

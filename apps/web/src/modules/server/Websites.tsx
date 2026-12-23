@@ -114,7 +114,7 @@ export function WebsitesHome() {
               { key: 'sites', label: 'Websites', value: all.length, hint: `${live.length} live`, testId: 'websites-kpi-sites' },
               { key: 'attention', label: 'Handlungsbedarf', value: attention.length, hint: 'Repo, Server oder Auslieferung', testId: 'websites-kpi-attention' },
               { key: 'failed', label: 'Auslieferung fehlgeschlagen', value: failed.length, hint: 'letzter Versuch', testId: 'websites-kpi-failed' },
-              { key: 'pending', label: 'Neuer Build bereit', value: all.filter((s) => s.builds[0] && s.builds[0].commit !== s.liveCommit).length, hint: 'noch nicht live', testId: 'websites-kpi-pending' },
+              { key: 'pending', label: 'Neuer Build bereit', value: all.filter((s) => s.builds[0]?.result === 'success' && s.builds[0].commit !== s.liveCommit).length, hint: 'noch nicht live', testId: 'websites-kpi-pending' },
             ]}
           />
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -414,14 +414,21 @@ export function WebsiteCards({
                 {w.builds.slice(0, 8).map((b, n) => {
                   const isLive = b.commit === w.liveCommit;
                   return (
-                    <li key={b.commit} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="website-build">
+                    <li key={b.commit} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="website-build" data-result={b.result}>
                       <div className="flex items-center gap-2">
                         <span className="font-mono">{shortCommit(b.commit)}</span>
                         <span className="text-xs text-[var(--muted)]">{fmt.dateTime(b.builtAt)}</span>
                         {n === 0 ? <StatusChip tone="accent">Neuester</StatusChip> : null}
                         {isLive ? <StatusChip tone="success">{target}</StatusChip> : null}
+                        {b.result === 'failure' ? <StatusChip tone="danger">Fehlgeschlagen</StatusChip> : null}
                       </div>
-                      {admin ? (
+                      {b.log ? (
+                        <details className="basis-full">
+                          <summary className="cursor-pointer text-xs text-[var(--muted)]">Protokoll</summary>
+                          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-[var(--default)] p-2 text-xs">{b.log}</pre>
+                        </details>
+                      ) : null}
+                      {admin && b.result === 'success' ? (
                         <Button
                           size="sm"
                           variant="ghost"

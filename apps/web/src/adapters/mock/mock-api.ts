@@ -580,8 +580,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         domains: inst.domain ? [inst.domain] : [],
         version: 1,
         builds: [
-          { commit: b2, builtAt: new Date(t + 86_400_000).toISOString() },
-          { commit: b1, builtAt: new Date(t).toISOString() },
+          { commit: b2, builtAt: new Date(t + 86_400_000).toISOString(), result: 'success', log: '' },
+          { commit: b1, builtAt: new Date(t).toISOString(), result: 'success', log: '' },
         ],
         deploys: inst.serverId
           ? [{ id: uuid(), instanceId, commit: b1, trigger: 'build', state: 'succeeded', label: `${DEPLOY_TRIGGER_TEXT.build} · ${b1.slice(0, 8)}`, exitCode: 0, output: `CMX_SITE_LIVE:${b1}`, error: null, actorName: 'CI (Forgejo)', createdAt: new Date(t + 60_000).toISOString(), startedAt: new Date(t + 61_000).toISOString(), finishedAt: new Date(t + 75_000).toISOString(), actorId: null, requestKey: null }]

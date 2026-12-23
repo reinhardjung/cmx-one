@@ -18,7 +18,7 @@ describe('Modul „Websites“ – Regeln', () => {
   });
 
   it('Handlungsbedarf', () => {
-    const w = { repoError: null, serverId: 's', liveCommit: C1, builds: [{ commit: C2, builtAt: '' }], lastDeploy: null } as unknown as Website;
+    const w = { repoError: null, serverId: 's', liveCommit: C1, builds: [{ commit: C2, builtAt: '', result: 'success', log: '' }], lastDeploy: null } as unknown as Website;
     expect(websiteIssues(w).map((i) => i.text)).toEqual(['Neuerer Build nicht live']);
     expect(websiteIssues({ ...w, serverId: null, liveCommit: null, repoError: 'x' }).map((i) => i.tone)).toEqual(['danger', 'warning', 'warning']);
   });
