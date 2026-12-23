@@ -233,6 +233,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
+    claude: {
+      settings: () => call('GET', '/claude/settings'),
+      saveSettings: (input) => call('PUT', '/claude/settings', input),
+      check: () => call('POST', '/claude/check'),
+    },
     sms: {
       settings: () => call('GET', '/sms/settings'),
       saveSettings: (input) => call('PUT', '/sms/settings', input),

@@ -108,6 +108,8 @@ export interface DbState {
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
   /** 8.5 SMS (simuliert, ohne Schlüssel und ohne Versand) */
+  /** Claude für Websites (simuliert): Schlüssel wird nie behalten */
+  claude?: Omit<import('@cmx/contracts').ClaudeSettings, 'monthUsedUsd'>;
   sms?: { settings: import('@cmx/contracts').SmsSettings; messages: (import('@cmx/contracts').SmsMessage & { key: string; userId: string })[] };
   /** 8.5 Alarmierung (simuliert: kein Alarmeingang, Testversand nur angezeigt) */
   shop?: { settings: import('@cmx/contracts').ShopSettings };

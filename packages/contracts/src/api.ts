@@ -24,6 +24,7 @@ import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './dis
 import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTemplateInput, DisplayTile, DisplayTileInput, TemplateUsage } from './display-tiles';
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
 import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmSettingsInput, AlarmSource } from './alerts';
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
@@ -357,6 +358,13 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+  };
+  /** Claude für Websites: eigener API-Schlüssel der Installation (nur Administration) */
+  claude: {
+    settings(): Promise<ClaudeSettings>;
+    saveSettings(input: ClaudeSettingsInput): Promise<ClaudeSettings>;
+    /** Schlüssel und Modell prüfen (Modell-Liste), ohne Text zu generieren */
+    check(): Promise<{ model: string }>;
   };
   /** 8.5 SMS über das SMSly-Konto der Installation (Einstellungen nur Administration) */
   sms: {

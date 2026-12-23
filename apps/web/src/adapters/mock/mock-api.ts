@@ -72,6 +72,7 @@ import {
   SMS_NUMBER_RE,
   smsSendIssues,
   smsSettingsIssues,
+  claudeSettingsIssues,
   htmlText,
   officeText,
   readZip,
@@ -784,6 +785,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
+  const claudeState = () => (db.state.claude ??= { enabled: false, apiKeyConfigured: false, model: 'claude-opus-5-6', runLimitUsd: 5, monthLimitUsd: 50, version: 0 });
+  const claudeGate = async (kind: 'read' | 'write') => {
+    await gate(null, kind);
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  };
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -2728,6 +2734,29 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('file', id, 'update', forceOcr ? 'Texterkennung erzwungen' : 'Erneut verarbeiten');
         db.persist();
         return mockProcessing(f);
+      },
+    },
+    /* Claude für Websites (simuliert): Anthropic wird nie angesprochen */
+    claude: {
+      async settings() {
+        await claudeGate('read');
+        return { ...claudeState(), monthUsedUsd: 0 };
+      },
+      async saveSettings(input) {
+        await claudeGate('write');
+        const st = claudeState();
+        if (st.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const errs = claudeSettingsIssues(input, st.apiKeyConfigured);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        db.state.claude = { enabled: input.enabled, apiKeyConfigured: input.clearApiKey ? false : !!input.apiKey || st.apiKeyConfigured, model: input.model, runLimitUsd: input.runLimitUsd, monthLimitUsd: input.monthLimitUsd, version: st.version + 1 };
+        audit('settings', '00000000-0000-0000-0000-000000000004', 'update', 'Claude für Websites gespeichert');
+        db.persist();
+        return { ...claudeState(), monthUsedUsd: 0 };
+      },
+      async check() {
+        await claudeGate('write');
+        if (!claudeState().apiKeyConfigured) throw new ApiError('validation', 'Zuerst einen API-Schlüssel speichern.');
+        return { model: claudeState().model };
       },
     },
     /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */
