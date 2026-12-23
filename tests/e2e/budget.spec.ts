@@ -75,6 +75,8 @@ test('Bankbuchung dem Budget zuordnen: Vorschlag, automatische Wiederholung, Ist
   await page.goBack();
   await page.getByLabel('Budgetposten entfernen').click();
   await page.getByRole('button', { name: 'Speichern' }).first().click();
+  // die Zeile verschwindet schon beim Entfernen; erst nach dem Speichern lässt sich die Seite ohne Rückfrage verlassen
+  await expect(page.getByTestId('transaction-archive')).toBeEnabled();
   await expect(page.getByTestId('budget-booking-row')).toHaveCount(0);
   await page.goto('/#/dashboard?module=business');
   await expect(table.getByRole('row', { name: /Miete Büro/ })).toContainText('Abbuchung fehlt');
