@@ -87,6 +87,24 @@ def run(args, check=True, capture=False, env_extra=None):
     return r
 
 
+def pull_image(img):
+    """Abbild laden, bei Verbindungsabbrüchen bis zu 5 Versuche (wie pull_image in cmx.sh); fehlt es ganz, sofort False"""
+    pause = int(os.environ.get('CMX_PULL_PAUSE', '5'))
+    err = ''
+    for i in range(1, 6):
+        r = run(['docker', 'pull', '--quiet', img], check=False, capture=True)
+        if r.returncode == 0:
+            return True
+        err = (r.stderr or '').strip()
+        if any(x in err for x in ('manifest unknown', 'not found', 'denied', 'unauthorized')):
+            break
+        if i < 5:
+            say(f'    Verbindung unterbrochen, neuer Versuch in {i * pause} s …')
+            time.sleep(i * pause)
+    say(f'    {err[-300:]}')
+    return False
+
+
 def compose(*args, capture=False, check=True):
     return run(['bash', os.path.join(HERE, 'cmx.sh'), 'compose', *args], capture=capture, check=check)
 
@@ -384,7 +402,7 @@ def prestart(entry, cfg, stop=False, old_tag=None):
             svc = step['service']
             env = next(i['env'] for i in entry['images'] if i['service'] == svc)
             say(f"    {entry['label']} {prev} → {tag}: Zwischenschritt mit {step['via']}")
-            if run(['docker', 'pull', '--quiet', step['via']], check=False, capture=True).returncode != 0:
+            if not pull_image(step['via']):
                 raise RuntimeError(f"Abbild {step['via']} nicht ladbar")
             if step.get('needs'):
                 compose('up', '-d', '--wait', *step['needs'])
@@ -469,7 +487,7 @@ def apply(key, tag):
     say(f"{entry['label']}: {st['tag'] or '?'} → {new_tag}")
     say('1/4 Abbilder laden …')
     for img in dict.fromkeys(want.values()):
-        if run(['docker', 'pull', '--quiet', img], check=False, capture=True).returncode != 0:
+        if not pull_image(img):
             say(f'    Abbild {img} nicht ladbar – abgebrochen, nichts verändert.')
             return 1
     say('2/4 Sicherung (Dienst kurz angehalten) …')
@@ -693,7 +711,7 @@ def prepare():
         old_tag = split_image(now[st['images'][0]['service']])[1]
         say(f"    {entry['label']}: {old_tag or '?'} → {st['tag']}")
         for img in dict.fromkeys(i['image'] for i in change):
-            if run(['docker', 'pull', '--quiet', img], check=False, capture=True).returncode != 0:
+            if not pull_image(img):
                 say(f'    Abbild {img} nicht ladbar.')
                 jsave(PREPARED, prepared)
                 return 1

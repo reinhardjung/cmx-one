@@ -26,7 +26,7 @@ services:
   # Webmail: Bulwark (Mail, Kalender, Kontakte, Dateien über JMAP). Anmeldung mit Postfach und Passwort.
   # Der Browser spricht JMAP direkt mit mail.<Domain> (CORS in Stalwart erlaubt, siehe stalwart.py).
   webmail:
-    image: ${CMX_WEBMAIL_IMAGE:-ghcr.io/bulwarkmail/webmail:1.24.0}
+    image: ${CMX_WEBMAIL_IMAGE:-ghcr.io/bulwarkmail/webmail:1.25.1}
     restart: unless-stopped
     depends_on: [stalwart]
     env_file:
