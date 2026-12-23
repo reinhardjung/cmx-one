@@ -9,6 +9,7 @@ import {
   ApiError,
   EMPLOYEE_DEFAULTS,
   EMPLOYEE_READY_TIMES,
+  EMPLOYEE_TOKENS,
   EmployeeTextError,
   INTRO_ITEMS,
   INTRO_SCHEMA,
@@ -225,7 +226,7 @@ async function writeIntro(db: Db, config: ServerConfig, userId: string, signal: 
   const deadline = Date.now() + employeeLimits.inferenceMs;
   try {
     await ollamaCheck(cfg, deadline);
-    await save(parseIntro(await ollamaForm(cfg, introMessages(items), INTRO_SCHEMA, deadline, signal), items), 1);
+    await save(parseIntro(await ollamaForm(cfg, introMessages(items), INTRO_SCHEMA, EMPLOYEE_TOKENS.intro, deadline, signal), items), 1);
   } catch (e) {
     if (signal.aborted) return;
     // verworfener Text: dieselbe Frage ergäbe dieselbe Antwort, darum heute kein neuer Versuch
@@ -355,7 +356,7 @@ async function runStep(db: Db, cfg: AiServerConfig, prepId: string, signal: Abor
         return false;
       }
       try {
-        const r = parseSummary(await ollamaForm(cfg, summaryMessages(facts, full), full ? SUMMARY_SCHEMA_FULL : SUMMARY_SCHEMA_BASIC, deadline, signal), facts, full);
+        const r = parseSummary(await ollamaForm(cfg, summaryMessages(facts, full), full ? SUMMARY_SCHEMA_FULL : SUMMARY_SCHEMA_BASIC, EMPLOYEE_TOKENS.summary, deadline, signal), facts, full);
         await update(`${next}, skipped = $4, summary = $5, priority = $6, priority_reason = $7`, [skipped, r.summary, r.priority?.value ?? null, r.priority?.reason ?? '']);
       } catch (e) {
         if (!(e instanceof EmployeeTextError)) throw e;
@@ -372,7 +373,7 @@ async function runStep(db: Db, cfg: AiServerConfig, prepId: string, signal: Abor
       return false;
     }
     try {
-      const text = parseReply(await ollamaForm(cfg, replyMessages(facts, know), REPLY_SCHEMA, deadline, signal), facts, know, may(actor!, 'contacts.read') ? await greetingName(db, t.contactId) : '');
+      const text = parseReply(await ollamaForm(cfg, replyMessages(facts, know), REPLY_SCHEMA, EMPLOYEE_TOKENS.reply, deadline, signal), facts, know, may(actor!, 'contacts.read') ? await greetingName(db, t.contactId) : '');
       await update(`${finish}, reply = $4`, [text]);
     } catch (e) {
       if (!(e instanceof EmployeeTextError)) throw e;

@@ -134,6 +134,12 @@ const clean = (s: string, max: number) =>
 /** Schweizer Rechtschreibung: Modelle schreiben trotz Anweisung oft „ß“ – in der Antwort fest durch „ss“ ersetzt. */
 export const swissSpelling = (s: string) => s.replace(/ß/g, 'ss').replace(/ẞ/g, 'SS');
 
+/**
+ * Kein deutscher Text: fremde Schriftzeichen oder Steuerzeichen des Modells. Qwen fällt vereinzelt mitten im Satz ins
+ * Chinesische und schreibt danach ein erfundenes Gespräch weiter (blumio, qwen2.5:7b, 23.12.2026).
+ */
+export const aiForeignText = (s: string) => /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]|<\/?tool_call>|<\|[a-z_]+\|>/u.test(s) || /[\u3000-\u303f\uff00-\uffef]/.test(s);
+
 export type AiSource = Omit<AiFact, 'ref' | 'cited'>;
 
 /** Quellen begrenzen (höchstens 6, Zeichenbudget) und solche mit Zugangsdaten auslassen. */
@@ -228,6 +234,7 @@ export function parseAiAnswer(raw: string, refs: string[]): { interpretation: Ai
     const t = clean(s, 10_000);
     if (!t || t.length > max) return bad(`${k} leer oder zu lang`);
     if (aiHasSecret(t)) return bad('Zugangsdaten im Text');
+    if (aiForeignText(t)) return bad('nicht auf Deutsch');
     return swissSpelling(t);
   };
   const summary = str('summary', AI_LIMITS.summary);
