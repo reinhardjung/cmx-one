@@ -6,7 +6,7 @@
  * schreibt, unverändert reiner Text, ohne Umwandlung der Datenbank. Erkennungsmerkmal: HTML beginnt immer mit einem
  * der Blockelemente aus `START`. Eine Zeile ist ein <p>, eine Leerzeile <p><br></p>.
  */
-import { sanitizeRichText } from './rich-text';
+import { safeLink, sanitizeRichText } from './rich-text';
 
 const START = /^<(?:p|ul|ol|blockquote|pre)>/;
 /** Dasselbe Merkmal als SQL-Muster (Suche in der Datenbank) */
@@ -166,6 +166,38 @@ export function lightToHtml(v: string | null | undefined): string {
   if (!v) return '';
   return isLightHtml(v) ? canonical(v) : linesToHtml(v);
 }
+
+/** Adresse im maskierten Text (endet vor &lt; &gt; &quot;) */
+const URL_IN_HTML = /https?:\/\/(?:(?!&(?:lt|gt|quot|nbsp|#34|#39);)[^\s<>"\u00a0])+/gi;
+/** Satzzeichen am Ende gehören nicht zur Adresse; eine schliessende Klammer nur, wenn sie in der Adresse geöffnet wird. */
+function trimUrl(raw: string): string {
+  let u = raw;
+  for (;;) {
+    const c = u.at(-1)!;
+    const unbalanced = (c === ')' && u.split(')').length > u.split('(').length) || (c === ']' && u.split(']').length > u.split('[').length);
+    if (!unbalanced && (!/[.,;:!?'*“”»]/.test(c) || u.endsWith('&amp;'))) return u;
+    u = u.slice(0, -1);
+  }
+}
+/**
+ * Adressen im Text anklickbar machen, dort wo sie stehen (Reiny 23.12.2026) – nur Anzeige, nie gespeichert: `data-auto`
+ * kennzeichnet diese Links, `unlinkUrls` nimmt sie vor dem Speichern wieder heraus. Bestehende Links und Code bleiben.
+ */
+export function linkUrls(html: string): string {
+  let skip = 0;
+  return html.replace(/<(\/?)([a-z]+)[^>]*>|[^<]+/g, (tok: string, close: string | undefined, tag: string | undefined) => {
+    if (tag) {
+      if (/^(?:a|pre|code)$/.test(tag)) skip += close ? -1 : 1;
+      return tok;
+    }
+    if (skip) return tok;
+    return tok.replace(URL_IN_HTML, (raw) => {
+      const u = trimUrl(raw);
+      return safeLink(decode(u)) ? `<a data-auto href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${raw.slice(u.length)}` : raw;
+    });
+  });
+}
+export const unlinkUrls = (html: string): string => html.replace(/<a\b[^>]*\sdata-auto\b[^>]*>([\s\S]*?)<\/a>/gi, '$1');
 
 /** Reiner Text als Wert (Mail, Formular, System): bleibt Text, auch wenn er zufällig wie HTML beginnt. */
 export const lightFromPlain = (text: string): string => (isLightHtml(text) ? linesToHtml(text) : text);

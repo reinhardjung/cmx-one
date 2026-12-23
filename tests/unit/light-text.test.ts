@@ -1,4 +1,4 @@
-import { cleanLight, clipLight, isLightHtml, joinLight, lightEmpty, lightFromHtml, lightFromPlain, lightLines, lightMailHtml, lightPreview, lightToHtml, lightToPlain } from '@cmx/contracts';
+import { cleanLight, clipLight, isLightHtml, joinLight, lightEmpty, lightFromHtml, lightFromPlain, lightLines, lightMailHtml, lightPreview, lightToHtml, lightToPlain, linkUrls, unlinkUrls } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
 /** Bild im Editor: Wert → HTML → Wert */
@@ -59,6 +59,16 @@ describe('Einfacher Editor: Werte (Regel 102)', () => {
     const long = `<p><strong>${'x'.repeat(50)}</strong></p>`;
     expect(clipLight(long, 20)).toBe('x'.repeat(20));
     expect(clipLight(long, 200)).toBe(long);
+  });
+  it('Adressen im Text werden in der Anzeige zu Links, der Wert bleibt reiner Text', () => {
+    const urls = (t: string) => [...linkUrls(lightToHtml(t)).matchAll(/<a data-auto href="([^"]*)"/g)].map((m) => m[1]);
+    const t = 'Ereignis öffnen: https://secure.blumio.ch\nVorfall: https://a.ch/#/x?module=m&y=1. (https://b.ch/w_(z)) <https://c.ch> "https://d.ch", ftp://e.ch https://u:p@f.ch';
+    expect(urls(t)).toEqual(['https://secure.blumio.ch', 'https://a.ch/#/x?module=m&amp;y=1', 'https://b.ch/w_(z)', 'https://c.ch', 'https://d.ch']);
+    expect(lightFromHtml(unlinkUrls(linkUrls(lightToHtml(t))))).toBe(t);
+    // eigene Links und Code bleiben, wie sie sind
+    const own = lightToHtml('<p><a href="https://x.ch">https://x.ch</a> <code>https://y.ch</code></p>');
+    expect(linkUrls(own)).toBe(own);
+    expect(unlinkUrls(own)).toBe(own);
   });
   it('E-Mail nur mit HTML-Teil, wenn formatiert', () => {
     expect(lightMailHtml('nur Text')).toBeNull();

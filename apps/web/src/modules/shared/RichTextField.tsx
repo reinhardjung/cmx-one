@@ -1,6 +1,6 @@
-import { isLightHtml, lightEmpty, lightFromHtml, lightToHtml, sanitizeRichText, safeLink } from '@cmx/contracts';
+import { isLightHtml, lightEmpty, lightFromHtml, lightToHtml, linkUrls, sanitizeRichText, safeLink, unlinkUrls } from '@cmx/contracts';
 import { Bold, Button, Code, FieldShell, IconButton, Italic, Link, List, ListOrdered, Quote, TextField, Unlink } from '@cmx/core';
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 /**
  * Einfacher Editor für alle mehrzeiligen Texte (Altversion „Rich-Text-Beschreibung“, Regel 102): Fett, Kursiv, Listen,
@@ -10,6 +10,9 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Rea
  * `RichTextField`: Artikelbeschreibung und Wissen, Wert ist immer HTML, Absätze mit Abstand, Feld wächst mit.
  * `LightTextField`: alle übrigen Felder, Wert ist reiner Text, solange nichts formatiert ist (contracts/light-text);
  * Enter = neue Zeile, Shift+Enter speichert (Regel 13), Höhe wie das frühere Textfeld (`rows`).
+ *
+ * Links stehen immer im Text und öffnen mit einem Klick in einem neuen Tab, auch beim Bearbeiten (Reiny 23.12.2026).
+ * Adressen in reinem Text werden dafür nur in der Anzeige zu Links (`linkUrls`), der Wert bleibt reiner Text.
  */
 interface Codec {
   toHtml: (value: string) => string;
@@ -42,7 +45,7 @@ export function LightTextField({ rows = 3, ...p }: EditorProps & { rows?: number
 
 /** Formatierten oder reinen Text anzeigen (z. B. Kommentare) – immer bereinigt */
 export function LightText({ value, className }: { value: string; className?: string }) {
-  return <div className={`cmx-rich cmx-light ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: lightToHtml(value) }} />;
+  return <div className={`cmx-rich cmx-light ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: linkUrls(lightToHtml(value)) }} />;
 }
 
 /** HTML-Ansicht: je Block eine Zeile */
@@ -58,18 +61,39 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
   const name = ariaLabel ?? (typeof label === 'string' ? label : undefined);
   const html = codec.toHtml(value);
   const norm = codec.fromHtml(html);
+  const shown = light ? linkUrls(html) : html;
   const visual = source === null;
 
   // Safari ersetzt beim Tippen und Einfügen Leerzeichen durch geschützte: zurückwandeln, ausser der Text enthält selbst welche
   const keepNbsp = !light || /\u00a0|&nbsp;/.test(value);
-  const read = useCallback((h: string) => codec.fromHtml(keepNbsp ? h : h.replace(/&nbsp;|\u00a0/g, ' ')), [codec, keepNbsp]);
+  const read = useCallback((raw: string) => {
+    const h = unlinkUrls(raw);
+    return codec.fromHtml(keepNbsp ? h : h.replace(/&nbsp;|\u00a0/g, ' '));
+  }, [codec, keepNbsp]);
 
   // Nur von aussen geänderte Werte übernehmen (sonst springt der Cursor beim Tippen)
   useEffect(() => {
     const el = ref.current;
-    if (visual && el && read(el.innerHTML) !== norm) el.innerHTML = html;
+    if (visual && el && read(el.innerHTML) !== norm) el.innerHTML = shown;
     if (!visual) setSource((s) => (s !== null && codec.fromHtml(s) !== norm ? sourceOf(html) : s));
-  }, [codec, html, norm, read, visual]);
+  }, [codec, html, norm, read, shown, visual]);
+  // Beim Tippen neu entstandene Adressen werden beim Verlassen des Felds zu Links (nicht vorher, sonst springt der Cursor)
+  const autoLinks = (root: ParentNode) => [...root.querySelectorAll('a[data-auto]')].map((a) => `${a.getAttribute('href')} ${a.textContent}`).join('\n');
+  const relink = () => {
+    const el = ref.current;
+    if (!el || !light) return;
+    const next = document.createElement('template');
+    next.innerHTML = linkUrls(codec.toHtml(read(el.innerHTML)));
+    if (autoLinks(el) !== autoLinks(next.content)) el.innerHTML = next.innerHTML;
+  };
+  // Im bearbeitbaren Feld folgt der Browser Links nicht selbst; mit markiertem Text wird nichts geöffnet
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    const a = (e.target as Element).closest('a[href]');
+    if (!a || !e.currentTarget.contains(a) || !window.getSelection()?.isCollapsed) return;
+    e.preventDefault();
+    const url = a.getAttribute('href')!;
+    if (safeLink(url)) window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   const emit = () => {
     const el = ref.current;
@@ -91,7 +115,7 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
-    const pasted = e.clipboardData.getData('text/html');
+    const pasted = unlinkUrls(e.clipboardData.getData('text/html'));
     // Ohne Formatierung (oder Tabelle) zählt der reine Text – mit genau seinen Zeilen
     const v = pasted && !(text && /<table/i.test(pasted)) ? lightFromHtml(pasted) : '';
     const out = !light ? sanitizeRichText(pasted || text) : isLightHtml(v) ? v : lightToHtml(text || v);
@@ -114,7 +138,12 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
       sel.addRange(saved.current);
     }
     if (sel && sel.isCollapsed) document.execCommand('insertHTML', false, sanitizeRichText(`<a href="${link.replace(/"/g, '&quot;')}">${link.replace(/</g, '&lt;')}</a>`));
-    else document.execCommand('createLink', false, link);
+    else {
+      // Eine markierte Adresse bekommt ein eigenes Ziel: ab jetzt ein gespeicherter Link
+      const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+      for (const a of ref.current?.querySelectorAll('a[data-auto]') ?? []) if (range?.intersectsNode(a)) a.removeAttribute('data-auto');
+      document.execCommand('createLink', false, link);
+    }
     setLink(null);
     emit();
   };
@@ -125,7 +154,7 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
       <FieldShell label={label} required={required} error={error} hint={hint} className={className}>
         {() =>
           light ? (
-            <div role="textbox" aria-multiline="true" aria-readonly="true" aria-disabled="true" aria-label={name} tabIndex={0} className="cmx-field cmx-rich cmx-light" style={height} data-testid={testId} dangerouslySetInnerHTML={{ __html: html }} />
+            <div role="textbox" aria-multiline="true" aria-readonly="true" aria-disabled="true" aria-label={name} tabIndex={0} className="cmx-field cmx-rich cmx-light" style={height} data-testid={testId} dangerouslySetInnerHTML={{ __html: shown }} />
           ) : (
             <div className="cmx-rich min-h-10 py-2" data-testid={testId} dangerouslySetInnerHTML={{ __html: html || '<p>—</p>' }} />
           )
@@ -185,8 +214,11 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
               onInput={emit}
               onBlur={() => {
                 emit();
+                // offene Link-Eingabe: die gemerkte Markierung muss gültig bleiben
+                if (link === null) relink();
                 onBlur?.();
               }}
+              onClick={onClick}
               onPaste={onPaste}
               data-testid={testId}
             />

@@ -1,4 +1,4 @@
-import { isLightHtml, lightToPlain, formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
+import { formatDuration, slaClockText, type SlaClock, type SlaClockState, type TicketSla, type Priority, type Ticket, type TicketInput, type TicketStatus, type TicketTiming, formatWorkMinutes } from '@cmx/contracts';
 import {
   DateField,
   Clock,
@@ -128,33 +128,6 @@ export function TicketEditor({ id }: { id: string }) {
         <SectionCard title="Ticket" icon={Headset}>
           <TextField label="Betreff" required value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <LightTextField label="Beschreibung" className="mt-3" rows={8} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
-          {/* Links aus der Beschreibung klickbar (z. B. „Ereignis öffnen“ bei Systemalarmen) */}
-          {(() => {
-            const plain = lightToPlain(d.description, { links: false });
-            const hrefs = isLightHtml(d.description) ? [...d.description.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]!.replace(/&amp;/g, '&')) : [];
-            const links = [...new Set([...(plain.match(/https?:\/\/[^\s<>"]+/g) ?? []), ...hrefs])].slice(0, 5);
-            // ältere System-Tickets ohne Link: Vorfall über die Zeile „Quelle: …“ in CMX öffnen (15.12.2026)
-            const src = /^Quelle: ([a-z-]{2,20})$/m.exec(plain)?.[1];
-            if (src && /^Vorfall: /m.test(plain) && !links.some((u) => u.includes('/#/monitoring/'))) links.push(`${window.location.origin}/#/monitoring/${src}?module=monitoring`);
-            const labelOf = (u: string) => {
-              const before = plain.slice(0, Math.max(0, plain.indexOf(u)));
-              if (/Ereignis öffnen:\s*$/.test(before)) return 'Ereignis öffnen';
-              if (/Vorfall in CMX:\s*$/.test(before) || (u.includes('/#/monitoring/') && plain.indexOf(u) < 0)) return 'Vorfall in CMX';
-              return u.replace(/^https?:\/\//, '').slice(0, 60);
-            };
-            return links.length ? (
-              <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="ticket-links">
-                {links.map((u) => (
-                  <li key={u} className="min-w-0">
-                    {/* immer neuer Tab (externe Apps und Vorfall in CMX) */}
-                    <a href={u} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline break-all">
-                      {labelOf(u)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : null;
-          })()}
           <FormGrid cols={4} className="mt-3">
             <ContactField value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
             <ProjectField value={d.projectId} onChange={(v, p) => set({ projectId: v, ...(!d.contactId && p?.contactId ? { contactId: p.contactId } : {}) })} disabled={ro} />
