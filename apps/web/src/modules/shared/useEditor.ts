@@ -70,7 +70,8 @@ export function useEditor<T extends RecordMeta, I>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, tick]);
 
-  const dirty = useMemo(() => JSON.stringify(draft) !== initial || pending.length > 0, [draft, initial, pending]);
+  // vor dem ersten Laden gibt es noch keinen Ausgangsstand, also auch nichts Ungespeichertes (sonst fragt „Zurück“ grundlos nach)
+  const dirty = useMemo(() => initial !== '' && (JSON.stringify(draft) !== initial || pending.length > 0), [draft, initial, pending]);
   // „Speichern und verlassen“: speichert über saveRef (save ist erst weiter unten definiert)
   const saveRef = useRef<() => Promise<unknown>>(async () => null);
   useUnsavedGuard(dirty, () => saveRef.current());
