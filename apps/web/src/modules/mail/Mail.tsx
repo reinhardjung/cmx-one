@@ -133,7 +133,12 @@ function TopSenders() {
   );
 }
 
-function VipTile({ v }: { v: VipStatus }) {
+function VipTile({ address }: { address: string }) {
+  const v = useMail().o?.vip.find((x) => x.address === address);
+  return v ? <VipContent v={v} /> : <Empty>Wird geladen …</Empty>;
+}
+
+function VipContent({ v }: { v: VipStatus }) {
   const fmt = useFormat();
   const { prefs, updatePrefs } = useApp();
   return (
@@ -207,13 +212,22 @@ function VipDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
+/**
+ * Liste einer Kachel. Liest das Postfach selbst: `render` der Kacheln läuft in MailPage, also oberhalb des Providers –
+ * `useMail()` direkt darin liess die Seite abstürzen (23.12.2026).
+ */
+function MailList({ pick, empty, sent }: { pick: (o: MailOverview) => MailSummary[]; empty: string; sent?: boolean }) {
+  const { o } = useMail();
+  return <MailRows items={o ? pick(o) : []} empty={empty} sent={sent} />;
+}
+
 const LISTS: OverviewTileDef[] = [
   { key: 'week', label: 'Eingang je Tag', hint: 'Letzte 7 Tage, heute hervorgehoben', icon: MailIcon, render: () => <WeekChart /> },
-  { key: 'recent', label: 'Neueste E-Mails', hint: 'Posteingang, neueste zuerst', icon: MailIcon, render: () => <MailRows items={useMail().o?.recent ?? []} empty="Der Posteingang ist leer." /> },
-  { key: 'unread-list', label: 'Ungelesen', hint: 'Neueste ungelesene zuerst', icon: MailIcon, render: () => <MailRows items={useMail().o?.unreadItems ?? []} empty="Alles gelesen." /> },
-  { key: 'unanswered-list', label: 'Wartet auf Antwort', hint: 'Gelesen, aber nicht beantwortet · 7 Tage, ohne automatische Absender', icon: MailIcon, render: () => <MailRows items={useMail().o?.unansweredItems ?? []} empty="Nichts offen." /> },
-  { key: 'flagged-list', label: 'Markiert', hint: 'E-Mails mit Fähnchen', icon: MailIcon, render: () => <MailRows items={useMail().o?.flaggedItems ?? []} empty="Keine markierten E-Mails." /> },
-  { key: 'sent-list', label: 'Zuletzt gesendet', hint: 'Letzte 7 Tage', icon: MailIcon, render: () => <MailRows sent items={useMail().o?.sentItems ?? []} empty="Nichts gesendet." /> },
+  { key: 'recent', label: 'Neueste E-Mails', hint: 'Posteingang, neueste zuerst', icon: MailIcon, render: () => <MailList pick={(o) => o.recent} empty="Der Posteingang ist leer." /> },
+  { key: 'unread-list', label: 'Ungelesen', hint: 'Neueste ungelesene zuerst', icon: MailIcon, render: () => <MailList pick={(o) => o.unreadItems} empty="Alles gelesen." /> },
+  { key: 'unanswered-list', label: 'Wartet auf Antwort', hint: 'Gelesen, aber nicht beantwortet · 7 Tage, ohne automatische Absender', icon: MailIcon, render: () => <MailList pick={(o) => o.unansweredItems} empty="Nichts offen." /> },
+  { key: 'flagged-list', label: 'Markiert', hint: 'E-Mails mit Fähnchen', icon: MailIcon, render: () => <MailList pick={(o) => o.flaggedItems} empty="Keine markierten E-Mails." /> },
+  { key: 'sent-list', label: 'Zuletzt gesendet', hint: 'Letzte 7 Tage', icon: MailIcon, render: () => <MailList sent pick={(o) => o.sentItems} empty="Nichts gesendet." /> },
   { key: 'senders', label: 'Häufigste Absender', hint: 'Letzte 7 Tage', icon: MailIcon, render: () => <TopSenders /> },
 ];
 
@@ -260,10 +274,7 @@ export function MailPage() {
     label: `VIP: ${v.label || v.address}`,
     hint: v.label ? v.address : undefined,
     icon: Star,
-    render: () => {
-      const s = useMail().o?.vip.find((x) => x.address === v.address);
-      return s ? <VipTile v={s} /> : <Empty>Wird geladen …</Empty>;
-    },
+    render: () => <VipTile address={v.address} />,
   }));
   const overview = useModuleOverview('mail', [...STATS, ...vipTiles, ...LISTS]);
   const copyPassword = async () => {
