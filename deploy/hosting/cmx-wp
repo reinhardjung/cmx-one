@@ -10,6 +10,10 @@
 #   cmx-wp scan <domain>                                      Malware-Prüfung (Prüfsummen, PHP in uploads, Muster, ClamAV)
 #   cmx-wp oidc <domain> <datei>                              Anmeldung über Pocket ID einrichten (Datei: KEY=Wert je Zeile)
 #   cmx-wp setup <domain> <datei>                             fertig einrichten: Installation, Sprache, Zeitzone, Mailversand
+#   cmx-wp guard                                              alle Instanzen: nicht installierte schliessen, Installationsseite sperren
+#
+# cmx-instance ruft setup auf, bevor die Website online geht: CMX_LOCKED=<domain> (Sperre hält schon der Aufrufer),
+# CMX_WP_TARGET=stage|live (statt der gerade laufenden Instanz).
 #
 # Ist die Instanz noch nicht live (nur Temp-Domain/Stage), wirkt jeder Befehl auf die Stage-Instanz unter der Temp-Domain.
 #
@@ -35,13 +39,64 @@ SLUG_RE='^[a-z0-9][a-z0-9._-]{0,99}$'
 valid_domain() { [[ "$1" =~ $DOMAIN_RE ]] && [ ${#1} -le 253 ]; }
 slug() { printf '%s' "$1" | tr '.-' '__'; }
 
+# Schutz vor Übernahme (Reiny 23.12.2026): Solange WordPress nicht installiert ist, kann jeder Besucher die Installation
+# abschliessen und die Website übernehmen. Geht alle WordPress-Instanzen des Servers durch: Ist eine nicht installiert,
+# antwortet Caddy dort nur noch mit 503; in Sites von früher wird die Installationsseite gesperrt. „Nicht installiert“ gilt
+# nur, wenn die Datenbank antwortet und keine WordPress-Tabellen hat – eine Störung schliesst nie eine laufende Website.
+GUARD_PATHS='/wp-admin/install.php* /wp-admin/setup-config.php*'
+wp_tables() ( # ordner – Anzahl der Options-Tabellen; Fehler = unbekannt
+  . "$1/.env" && MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb -N -B -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" \
+    -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE '%options'" 2>/dev/null
+)
+caddy_reload() {
+  docker exec cmx-caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || return 1
+  docker exec cmx-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1
+}
+guard_site() { # ordner site-datei
+  local f=$2 closed=0
+  [ -s "$1/.env" ] && grep -q 'php_fastcgi cmx-wp-' "$f" 2>/dev/null || return 0
+  if [ "$(wp_tables "$1")" = 0 ]; then
+    # Namen und Zertifikat (alles vor „import cmx_headers“) bleiben, der Zugang zu PHP nicht
+    awk '/^\timport cmx_headers$/ { exit } { print } END { print "\timport cmx_headers\n\trespond \"Diese Website wird eingerichtet.\" 503\n}" }' "$f" >"$f.new" || return 1
+    closed=1
+  elif ! grep -q '^[[:space:]]*@blocked path .*/wp-admin/install\.php\*' "$f"; then
+    sed "s#^\([[:space:]]*@blocked path \)#\1$GUARD_PATHS #" "$f" >"$f.new" || return 1
+  else
+    return 0
+  fi
+  cp -p "$f" "$f.bak" && mv -f "$f.new" "$f"
+  if caddy_reload; then rm -f "$f.bak"; else
+    # Caddy lehnt ab: alte Fassung zurück, eine offene Installationsseite aber lieber ganz vom Netz
+    if [ $closed -eq 1 ]; then rm -f "$f" "$f.bak"; else mv -f "$f.bak" "$f"; fi
+    caddy_reload
+  fi
+}
+guard_all() {
+  local dir d
+  for dir in "$CMX"/wordpress/*/; do
+    dir=${dir%/}; d=$(basename "$dir"); valid_domain "$d" || continue
+    (
+      # läuft auf der Instanz gerade ein Auftrag, prüft der nächste Durchgang
+      if [ "${CMX_LOCKED:-}" != "$d" ]; then exec 7>"$CMX/.instance-$d.lock"; flock -n 7 || exit 0; fi
+      guard_site "$dir" "$CMX/proxy/sites/$d.caddy"
+      st=$(head -n1 "$dir/.stage" 2>/dev/null)
+      if valid_domain "$st"; then guard_site "$dir/stage" "$CMX/proxy/sites/$st.caddy"; fi
+    )
+  done
+}
+
 cmd=${1:-}; shift || true
+if [ "$cmd" = guard ]; then guard_all; ok; fi
+# der Zustand wird regelmässig gelesen (alle 6 Stunden und nach jedem CMX-Update): dabei gleich alle Instanzen prüfen
+[ "$cmd" = status ] && guard_all
 domain=${1:-}; shift || true
 valid_domain "$domain" || fail "Ungültige Domain."
 DIR="$CMX/wordpress/$domain"
 # HOST: Adresse, unter der die Instanz gerade läuft (Temp-Domain, solange sie nicht live ist)
 HOST=$domain STAGE=0
-if [ -s "$DIR/.stage" ] && [ ! -e "$DIR/.live" ]; then
+target=${CMX_WP_TARGET:-}
+[ -n "$target" ] || { if [ -s "$DIR/.stage" ] && [ ! -e "$DIR/.live" ]; then target=stage; else target=live; fi; }
+if [ "$target" = stage ]; then
   HOST=$(head -n1 "$DIR/.stage"); valid_domain "$HOST" || fail "Ungültige Temp-Domain."
   DIR="$DIR/stage" STAGE=1
 fi
@@ -51,7 +106,7 @@ CT="cmx-wp-$S"
 IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CT" 2>/dev/null) || fail "Container $CT fehlt."
 TMP=$(mktemp -d /var/tmp/cmx-wp.XXXXXX); chmod 700 "$TMP"
 trap 'rm -rf "$TMP"' EXIT
-lock() { exec 8>"$CMX/.instance-$domain.lock"; flock -w 600 8 || fail "Instanz $domain ist gesperrt."; }
+lock() { [ "${CMX_LOCKED:-}" = "$domain" ] && return 0; exec 8>"$CMX/.instance-$domain.lock"; flock -w 600 8 || fail "Instanz $domain ist gesperrt."; }
 
 # WP-CLI im laufenden Container (ohne Internet) bzw. im Wartungs-Container (mit Internet und Datenbank)
 wpl() { docker exec -u 33 -w /var/www/html "$CT" wp "$@"; }
@@ -120,6 +175,9 @@ csv_ok() { local IFS=,; for x in $1; do [[ "$x" =~ $SLUG_RE ]] || return 1; done
 case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ status
 status)
+  if [ "$(wp_tables "$DIR")" = 0 ]; then
+    fail "WordPress ist nicht installiert; die Website ist deshalb geschlossen. „Auf Server anlegen“ richtet sie fertig ein."
+  fi
   core=$(wpl core version 2>/dev/null | tr -d '\r') || fail "WP-CLI im Container antwortet nicht."
   coreup=$(wpm core check-update --format=json 2>/dev/null | jq -r '[.[]? | select(.update_type != null) | .version] | first // ""' 2>/dev/null)
   plugins=$(wpm plugin list --format=json --fields=name,title,status,version,update_version,auto_update 2>/dev/null) || plugins=$(wpl plugin list --format=json --fields=name,title,status,version 2>/dev/null)
@@ -277,18 +335,19 @@ oidc)
     if ! wpl user get "$e" --field=ID >/dev/null 2>&1; then
       u=$(printf '%s' "${e%%@*}" | tr -cd 'A-Za-z0-9._-' | cut -c1-40)
       wpl user get "$u" --field=ID >/dev/null 2>&1 && u="$u-cmx"
-      wpl user create "$u" "$e" --role=administrator --user_pass="$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)" >/dev/null 2>&1 && n=$((n + 1))
+      # ohne --user_pass erzeugt WP-CLI selbst ein zufälliges Kennwort (nie als Programmargument)
+      wpl user create "$u" "$e" --role=administrator >/dev/null 2>&1 && n=$((n + 1))
     fi
   done
   emit users ok "$n Administrator(en) neu angelegt"
   ok "\"plugin\":\"$OIDC_PLUGIN\""
   ;;
 # ------------------------------------------------------------------------------------------------------ setup
-# Fertig einrichten (20.12.2026, Reiny): WordPress installieren (Administrator = erste CMX-Administration, zufälliges
-# Passwort, Anmeldung später über Pocket ID), optional Grundeinstellungen und Plugins der WordPress-Vorlage, Mailversand
+# Fertig einrichten (20.12.2026, Reiny): WordPress installieren (Benutzername und Kennwort des Administrators legt CMX vorab
+# in den Zugangsdaten ab, E-Mail = erste CMX-Administration, Anmeldung später über Pocket ID), optional Grundeinstellungen und Plugins der WordPress-Vorlage, Mailversand
 # über das eigene SMTP-Konto der Website. Idempotent: Einstellungen und Plugins nur bei der Erstinstallation.
 # Datei (KEY=Wert je Zeile, nur feste Schlüssel, jeder Wert einzeln geprüft):
-#   TITLE_B64, ADMIN_EMAIL, PUBLIC (0|1), LOCALE, TIMEZONE, START_OF_WEEK, UPLOADS_YEARMONTH, DATE_FORMAT, TIME_FORMAT,
+#   TITLE_B64, ADMIN_EMAIL, ADMIN_USER, ADMIN_PASSWORD, PUBLIC (0|1), LOCALE, TIMEZONE, START_OF_WEEK, UPLOADS_YEARMONTH, DATE_FORMAT, TIME_FORMAT,
 #   PLUGINS (a,b,c), SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD bzw. SMTP_PASSWORD_B64, SMTP_FROM, SMTP_FROM_NAME_B64
 setup)
   f=${1:-}; [ -f "$f" ] || fail "Datei mit den Einstellungen fehlt."
@@ -298,6 +357,8 @@ setup)
     case "$k" in
       TITLE_B64 | SMTP_FROM_NAME_B64) [[ "$v" =~ ^[A-Za-z0-9+/=]{0,400}$ ]] && V[$k]=$v ;;
       ADMIN_EMAIL | SMTP_FROM) [[ "$v" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] && V[$k]=$v ;;
+      ADMIN_USER) [[ "$v" =~ ^[a-z0-9][a-z0-9._-]{2,59}$ ]] && [ "$v" != admin ] && V[$k]=$v ;;
+      ADMIN_PASSWORD) [[ "$v" =~ ^[A-Za-z0-9._-]{16,200}$ ]] && V[$k]=$v ;;
       PUBLIC | UPLOADS_YEARMONTH) [[ "$v" =~ ^[01]$ ]] && V[$k]=$v ;;
       START_OF_WEEK) [[ "$v" =~ ^[0-6]$ ]] && V[$k]=$v ;;
       LOCALE) [[ "$v" =~ ^[a-z]{2,3}(_[A-Z]{2})?(_[a-z]+)?$ ]] && V[$k]=$v ;;
@@ -322,15 +383,26 @@ setup)
   if ! wpl core is-installed >/dev/null 2>&1; then
     e=${V[ADMIN_EMAIL]:-}; [ -n "$e" ] || { emit install fail "Keine E-Mail für den Administrator"; fail "E-Mail-Adresse für den WordPress-Administrator fehlt."; }
     title=$(b64 "${V[TITLE_B64]:-}"); [ -n "$title" ] || title=$HOST
-    u=$(printf '%s' "${e%%@*}" | tr -cd 'A-Za-z0-9._-' | cut -c1-40); [ -n "$u" ] || u=cmx-admin
-    out=$(wpl core install --url="https://$HOST" --title="$title" --admin_user="$u" --admin_email="$e" \
-      --admin_password="$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)" --skip-email 2>&1) \
-      || { emit install fail "Installation fehlgeschlagen"; fail "WordPress liess sich nicht installieren: $(printf '%s' "$out" | tail -c 300)"; }
+    u=${V[ADMIN_USER]:-}; pw=${V[ADMIN_PASSWORD]:-}
+    [ -n "$u" ] && [ -n "$pw" ] || { emit install fail "Benutzername oder Kennwort fehlt"; fail "Benutzername und Kennwort für den WordPress-Administrator fehlen."; }
+    # Kennwort nur über die Standardeingabe, nie als Programmargument
+    out=$(printf '%s\n' "$pw" | docker exec -i -u 33 -w /var/www/html "$CT" wp core install --url="https://$HOST" --title="$title" --admin_user="$u" \
+      --admin_email="$e" --skip-email --prompt=admin_password 2>&1) && wpl core is-installed >/dev/null 2>&1 \
+      || { out=${out//"$pw"/***}; emit install fail "Installation fehlgeschlagen"; fail "WordPress liess sich nicht installieren: $(printf '%s' "$out" | tail -c 300)"; }
     fresh=1
-    emit install ok "Installiert, Administrator $u ($e)"
+    emit install ok "Installiert"
+    emit admin ok "$u ($e), Kennwort in den Zugangsdaten"
   else
     emit install ok "Schon installiert"
+    # passt das hinterlegte Kennwort noch? (ändert nichts; CMX behält sonst keine falschen Zugangsdaten)
+    if [ -n "${V[ADMIN_USER]:-}" ] && [ -n "${V[ADMIN_PASSWORD]:-}" ]; then
+      if printf '%s\n%s\n' "${V[ADMIN_USER]}" "${V[ADMIN_PASSWORD]}" | docker exec -i -u 33 -w /var/www/html "$CT" \
+        wp eval '$u = get_user_by("login", trim(fgets(STDIN))); $p = trim(fgets(STDIN)); if ($u && wp_check_password($p, $u->user_pass, $u->ID)) echo "CMX_LOGIN_OK";' 2>/dev/null | grep -q CMX_LOGIN_OK
+      then emit admin ok "${V[ADMIN_USER]}, Kennwort in den Zugangsdaten"; else emit admin warn "Bestehende Administratoren bleiben unverändert"; fi
+    fi
   fi
+  # „Suchmaschinen aus“ gilt nur für die Temp-Domain, nie für eine schon laufende Live-Website
+  [ "${V[PUBLIC]:-}" = 0 ] && [ $STAGE -eq 0 ] && unset 'V[PUBLIC]'
   if [ -n "${V[PUBLIC]:-}" ]; then
     wpl option update blog_public "${V[PUBLIC]}" >/dev/null 2>&1
     emit visibility ok "$([ "${V[PUBLIC]}" = 1 ] && echo 'Suchmaschinen erlaubt' || echo 'Temp-Domain: Suchmaschinen ausgeschlossen')"
@@ -425,5 +497,5 @@ PHP
   fi
   ok "\"host\":\"$HOST\",\"installed\":$([ $fresh -eq 1 ] && echo true || echo false)"
   ;;
-*) fail "Befehl: status|update|restore|scan|oidc|setup" ;;
+*) fail "Befehl: status|update|restore|scan|oidc|setup|guard" ;;
 esac

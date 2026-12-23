@@ -1,19 +1,22 @@
 /**
  * WordPress fertig einrichten (20.12.2026, Reiny): „Instanz anlegen, Typ WordPress, Domain angeben“ – CMX macht den Rest.
  *
- * Nach dem Anlegen (zuerst unter der Temp-Domain) installiert cmx-wp setup WordPress (Administrator = erste
- * CMX-Administration mit zufälligem Passwort), wendet auf Wunsch die eine WordPress-Vorlage an (Plugins aus wordpress.org
+ * Beim Anlegen (zuerst unter der Temp-Domain) installiert cmx-wp setup WordPress, bevor die Website online geht
+ * (Benutzername und Kennwort liegen vorab in den Zugangsdaten, E-Mail = erste CMX-Administration), wendet auf Wunsch die eine WordPress-Vorlage an (Plugins aus wordpress.org
  * und Grundeinstellungen, beides getrennt wählbar; ohne Auswahl bleibt WordPress nackt), schliesst die Temp-Domain für
  * Suchmaschinen aus und richtet den Mailversand über ein eigenes Absender-Postfach in Stalwart ein. Danach die Anmeldung
  * über Pocket ID. Beim ersten Livegang: Suchmaschinen erlaubt, Mailweg und Pocket-ID-Client für die Live-Domain.
  * Passwörter erscheinen nie in Protokoll, Audit oder Fehlermeldung.
  */
 import { ApiError, DEFAULT_WP_TEMPLATE, WP_SLUG_RE, wpTemplateIssues, type WpPluginHit, type WpSetupChoice, type WpTemplate } from '@cmx/contracts';
+import { randomBytes, randomInt } from 'node:crypto';
 import { audit } from '../audit';
 import type { ServerConfig } from '../config';
-import type { Db, Queryable } from '../db/pool';
+import { withTx, type Db, type Queryable } from '../db/pool';
+import { saveRecordTx } from '../engine/repo';
 import type { Actor } from '../engine/types';
-import { KeyRing } from '../auth/keys';
+import { credentials } from '../entities';
+import { decField, encField, KeyRing } from '../auth/keys';
 import { loadMailProvision, removeSiteMailbox, siteMailboxLocal } from '../mail/provision';
 import { wordPressMailEnv } from '../websites/forms';
 import { wpLogin } from './login';
@@ -129,30 +132,97 @@ async function oidc(db: Db, config: ServerConfig, actor: Actor, instanceId: stri
   }
 }
 
-/** nach „Auf Server anlegen“: installieren, Vorlage, Mail, Pocket ID. Wirft nur, wenn WordPress selbst nicht läuft. */
-export async function wpSetupAfterCreate(db: Db, config: ServerConfig, actor: Actor, instanceId: string, choice: WpSetupChoice, onStage: boolean, onStep: StepSink): Promise<void> {
-  const t = await wpTarget(db, config, instanceId);
-  const name = String((await db.query('SELECT name FROM instance WHERE id = $1', [instanceId])).rows[0]?.name ?? '').trim() || t.domain;
+/* ------------------------------------------------------------------------------------------- Administrator */
+const ADMIN_USER_RE = /^(?!admin$)[a-z0-9][a-z0-9._-]{2,59}$/;
+const ADMIN_PASSWORD_RE = /^[A-Za-z0-9._-]{16,200}$/;
+const randomPassword = () => Array.from({ length: 32 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'[randomInt(57)]).join('');
+const loginAddress = (host: string) => `https://${host}/wp-login.php`;
+
+/**
+ * Benutzername und Kennwort des ersten Administrators VOR dem Anlegen in den Zugangsdaten der Instanz ablegen (Reiny
+ * 23.12.2026). Gibt es sie schon (früherer Versuch), werden sie wieder verwendet.
+ */
+async function ensureAdmin(db: Db, actor: Actor, instanceId: string, domain: string, host: string): Promise<{ username: string; password: string }> {
+  if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+  const keys = actor.keys;
+  return withTx(db, async (tx) => {
+    const c = (await tx.query('SELECT c.id, c.title, c.owner_user_id, c.username_enc, c.password_enc FROM wp_site s JOIN credential c ON c.id = s.admin_credential_id AND c.deleted_at IS NULL WHERE s.instance_id = $1', [instanceId])).rows[0];
+    if (c) {
+      const k = await keys.userKey(tx, c.owner_user_id);
+      const username = decField(k, 'credential', 'username', c.id, c.username_enc);
+      const password = decField(k, 'credential', 'password', c.id, c.password_enc);
+      if (ADMIN_USER_RE.test(username) && ADMIN_PASSWORD_RE.test(password)) {
+        await audit(tx, actor, 'credential', c.id, 'access', `Passwort von „${c.title}“ für „Auf Server anlegen“ verwendet`);
+        return { username, password };
+      }
+    }
+    const username = `cmx-${randomBytes(4).toString('hex')}`;
+    const password = randomPassword();
+    const saved = await saveRecordTx(tx, credentials, { data: { title: `WordPress ${domain}`, serverId: null, instanceId, username, address: loginAddress(host), port: null, notes: '', sharedWithUserIds: [], password } }, actor);
+    await tx.query(
+      `INSERT INTO wp_site (instance_id, admin_credential_id) VALUES ($1, $2)
+       ON CONFLICT (instance_id) DO UPDATE SET admin_credential_id = $2, admin_confirmed = false`,
+      [instanceId, saved.id],
+    );
+    return { username, password };
+  });
+}
+
+/** Rückmeldung des Servers: Läuft WordPress mit den hinterlegten Zugangsdaten? Sonst (Website übernommen) wieder löschen. */
+export async function wpAdminResult(db: Db, actor: Actor, instanceId: string, states: ReadonlySet<string>): Promise<void> {
+  if (states.has('ok')) {
+    await db.query('UPDATE wp_site SET admin_confirmed = true WHERE instance_id = $1', [instanceId]);
+  } else if (states.has('warn')) {
+    await withTx(db, async (tx) => {
+      // schon einmal bestätigt: Das Kennwort wurde später in WordPress geändert, der Eintrag gehört der Person
+      const c = (await tx.query('DELETE FROM credential WHERE id = (SELECT admin_credential_id FROM wp_site WHERE instance_id = $1 AND NOT admin_confirmed) RETURNING id, title', [instanceId])).rows[0];
+      if (c) await audit(tx, actor, 'credential', c.id, 'delete', `„${c.title}“ entfernt: Die bestehende Website behält ihre eigenen Zugangsdaten`);
+    });
+  }
+}
+
+/**
+ * Angaben für „cmx-instance create“ zusammenstellen, BEVOR auf dem Server etwas entsteht (Reiny 23.12.2026): Der Server
+ * installiert WordPress damit, solange es nur intern erreichbar ist, und veröffentlicht die Website erst danach. Früher lief
+ * die Installation als zweiter Auftrag nach dem Veröffentlichen; bis dahin hätte jeder Besucher die Website übernehmen können.
+ */
+export async function wpSetupForCreate(db: Db, config: ServerConfig, actor: Actor, inst: { id: string; domain: string }, stage: string | null, choice: WpSetupChoice, onStep: StepSink): Promise<Record<string, string>> {
+  const name = String((await db.query('SELECT name FROM instance WHERE id = $1', [inst.id])).rows[0]?.name ?? '').trim() || inst.domain;
   const email = await firstAdminEmail(db);
   if (!email) throw new ApiError('validation', 'Keine aktive Administration mit E-Mail-Adresse für den WordPress-Administrator.');
-  const setup: Record<string, string> = { TITLE_B64: b64(name), ADMIN_EMAIL: email };
-  if (onStage) setup.PUBLIC = '0';
+  const admin = await ensureAdmin(db, actor, inst.id, inst.domain, stage ?? inst.domain);
+  const setup: Record<string, string> = { TITLE_B64: b64(name), ADMIN_EMAIL: email, ADMIN_USER: admin.username, ADMIN_PASSWORD: admin.password };
+  if (stage) setup.PUBLIC = '0';
   const tpl = choice.plugins || choice.settings ? await loadWpTemplate(db) : null;
   if (tpl && choice.settings) {
     const s = tpl.settings;
     Object.assign(setup, { LOCALE: s.locale, TIMEZONE: s.timezone, START_OF_WEEK: String(s.startOfWeek), UPLOADS_YEARMONTH: s.uploadsByMonth ? '1' : '0', DATE_FORMAT: s.dateFormat, TIME_FORMAT: s.timeFormat });
   }
   if (tpl && choice.plugins && tpl.plugins.length) setup.PLUGINS = tpl.plugins.map((p) => p.slug).join(',');
-  Object.assign(setup, await mailAccess(db, config, instanceId, onStep));
-  await run(t, setup, onStep);
+  Object.assign(setup, await mailAccess(db, config, inst.id, onStep));
+  return setup;
+}
+
+/** nach erfolgreichem Anlegen (WordPress ist installiert und online): Anmeldung über Pocket ID */
+export async function wpSetupAfterCreate(db: Db, config: ServerConfig, actor: Actor, instanceId: string, choice: WpSetupChoice, onStep: StepSink): Promise<void> {
   await audit(db, actor, 'instance', instanceId, 'update', `WordPress eingerichtet${choice.plugins ? ', Plugins der Vorlage' : ''}${choice.settings ? ', Grundeinstellungen der Vorlage' : ''}`);
   await oidc(db, config, actor, instanceId, onStep);
+}
+
+/** Adresse in den Zugangsdaten auf die Live-Domain (nur, wenn dort noch die Temp-Domain steht) */
+async function adminAddressLive(db: Db, config: ServerConfig, instanceId: string, domain: string) {
+  const c = (await db.query('SELECT c.id, c.owner_user_id, c.address_enc, st.stage_domain FROM wp_site s JOIN credential c ON c.id = s.admin_credential_id JOIN instance_stage st ON st.instance_id = s.instance_id WHERE s.instance_id = $1', [instanceId])).rows[0];
+  if (!c) return;
+  const k = await new KeyRing(config.instanceKey ?? null).userKey(db, c.owner_user_id);
+  if (decField(k, 'credential', 'address', c.id, c.address_enc) !== loginAddress(c.stage_domain)) return;
+  await db.query('UPDATE credential SET address_enc = $2, version = version + 1, updated_at = now() WHERE id = $1', [c.id, encField(k, 'credential', 'address', c.id, loginAddress(domain))]);
 }
 
 /** nach dem ersten Livegang: Suchmaschinen erlauben, Mailweg für den Live-Container, Pocket-ID-Client für die Domain */
 export async function wpSetupAfterFirstLive(db: Db, config: ServerConfig, actor: Actor, instanceId: string, onStep: StepSink): Promise<void> {
   const t = await wpTarget(db, config, instanceId);
   await run(t, { PUBLIC: '1' }, onStep);
+  await adminAddressLive(db, config, instanceId, t.domain).catch(() => undefined);
   await oidc(db, config, actor, instanceId, onStep);
 }
 

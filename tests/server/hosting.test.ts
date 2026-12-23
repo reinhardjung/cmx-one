@@ -38,7 +38,7 @@ function vps(f: FakeTermix, opts: { helpers?: boolean; sudo?: boolean; jobOutput
   const commands: string[] = [];
   let polls = 0;
   const output = opts.jobOutput ?? [line('os', 'running', 'Betriebssystem prüfen'), line('os', 'ok', 'Ubuntu 24.04'), line('docker', 'ok', 'Docker 27 mit Compose'), line('done', 'ok', 'Fertig')];
-  f.execHandler.fn = (cmd) => {
+  f.execHandler.fn = (cmd, stdin) => {
     commands.push(cmd);
     if (cmd.includes('CMX_KEYS_OK')) return { stdout: 'CMX_KEYS_OK\n', code: 0 };
     const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
@@ -46,9 +46,7 @@ function vps(f: FakeTermix, opts: { helpers?: boolean; sudo?: boolean; jobOutput
     // WordPress fertig einrichten (cmx-wp setup, 20.12.2026)
     if (cmd.includes('@@STATE') && cmd.includes('wp_setup-')) return { stdout: '@@STATE done 0\n' + [line('install', 'ok', 'Installiert, Administrator admin'), JSON.stringify({ ok: true, host: 'x', installed: true })].join('\n') + '\n', code: 0 };
     if (cmd.includes('cmx-wp setup')) {
-      // lange Aufträge sind zweifach in Anführungszeichen gesetzt
-      const m = /printf %s [^A-Za-z0-9]*([A-Za-z0-9+/=]{8,})[^A-Za-z0-9+/=]+\| base64 -d > "\$f"/.exec(cmd);
-      setups.push(m ? Buffer.from(m[1]!, 'base64').toString() : '');
+      setups.push(stdin ?? '');
       return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
     }
     if (cmd.includes('@@STATE')) {
@@ -58,6 +56,7 @@ function vps(f: FakeTermix, opts: { helpers?: boolean; sudo?: boolean; jobOutput
       return { stdout: `@@STATE done ${opts.jobCode ?? 0}\n` + output.slice(half).join('\n') + '\n', code: 0 };
     }
     if (cmd.includes('CMX_HELPERS_OK')) return opts.helpers === false ? { stdout: '', stderr: 'unerwartet', code: 99 } : { stdout: 'CMX_HELPERS_OK 1\n', code: 0 };
+    if (cmd.includes('cmx-instance create') && stdin) setups.push(stdin);
     if (cmd.includes('CMX_JOB_STARTED')) return { stdout: 'CMX_JOB_STARTED\n', code: 0 };
     if (cmd.includes('CMX_SUDO_OK') && opts.sudoVia && !opts.sudoVia(f.hosts.at(-1)?.ip ?? '')) return { stdout: '', stderr: 'Zeitüberschreitung', code: 255 };
     if (cmd.includes('CMX_SUDO_OK')) return opts.sudo === false ? { stdout: '', stderr: 'sudo: a password is required', code: 1 } : { stdout: 'CMX_SUDO_OK\n', code: 0 };
@@ -350,7 +349,7 @@ describe('Temp-Domain (Stage) und Live', () => {
 
     // WordPress ebenso mit Temp-Domain; „Auf Live übernehmen“ beim ersten Mal mit Datenbank, danach nur Dateien
     const wp = await api.instances.save({ data: { name: 'Blog', status: 'unknown', serverId: server.id, domain: 'blog.shop.ch', application: 'WordPress', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
-    cmds = vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', stage: 'blog-shop-ch.test.example.ch', live: false })] });
+    cmds = vps(f, { jobOutput: [line('install', 'ok', 'Installiert'), line('admin', 'ok', 'cmx-1'), JSON.stringify({ ok: true, domain: 'blog.shop.ch', type: 'wordpress', stage: 'blog-shop-ch.test.example.ch', live: false })] });
     await api.hosting.provision(wp.id);
     h = await until(() => api.hosting.instance(wp.id), (x) => x.run?.state !== 'running');
     expect(h).toMatchObject({ stageDomain: 'blog-shop-ch.test.example.ch', liveAt: null, run: { kind: 'create', state: 'ok' } });

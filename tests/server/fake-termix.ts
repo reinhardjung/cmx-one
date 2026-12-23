@@ -58,7 +58,7 @@ export interface FakeTermix {
   /** Hosting: Kennwort der Erstanmeldung (nur einmaliger Aufruf mit authType „password“) und gesehene Kennwörter */
   loginPassword: { value: string; seen: string[] };
   /** 7.4: Antworten des „Servers“ steuern statt lokaler Shell (null = lokale Shell) */
-  execHandler: { fn: ((command: string) => { stdout: string; stderr?: string; code: number } | null) | null };
+  execHandler: { fn: ((command: string, stdin?: string) => { stdout: string; stderr?: string; code: number } | null) | null };
   /** SSH-Benutzer je ctx.ssh.exec-Aufruf (wie Termix ihn verbindet) */
   execUsers: string[];
   /** Anzahl Anmeldungen (Termix 26.12 begrenzt auf 10/min und Konto) */
@@ -117,7 +117,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
         return h ? { ...structuredClone(h), hostRef: 'ref-' + h.id } : null;
       },
       // wie Termix: gespeicherter Schlüssel wird verglichen; neuer Schlüssel → Rückfrage über hostKeySocket (sonst ohne Rückfrage angenommen)
-      exec: async (given: FakeHost | number, command: string, opts: { timeoutMs?: number; prompt?: { hostKeySocket?: { readyState?: number; OPEN?: number; on: (e: string, f: (d: Buffer) => void) => void; once: (e: string, f: () => void) => void; removeListener: (e: string, f: (d: Buffer) => void) => void; send: (s: string) => void } } }) => {
+      exec: async (given: FakeHost | number, command: string, opts: { timeoutMs?: number; stdin?: string; prompt?: { hostKeySocket?: { readyState?: number; OPEN?: number; on: (e: string, f: (d: Buffer) => void) => void; once: (e: string, f: () => void) => void; removeListener: (e: string, f: (d: Buffer) => void) => void; send: (s: string) => void } } }) => {
         // Termix 26.12: Id oder ausgegebener Host (hostRef) → gespeicherter Eintrag, nur Geheimnisse und authType übernommen
         let host: FakeHost;
         if (typeof given === 'number' || typeof given.hostRef === 'string') {
@@ -157,13 +157,14 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
           loginPassword.seen.push(pw);
           if (pw !== loginPassword.value) throw new Error('All configured authentication methods failed');
         } else if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
-        const handled = execHandler.fn?.(command);
+        const handled = execHandler.fn?.(command, opts.stdin);
         if (handled) return { stdout: handled.stdout, stderr: handled.stderr ?? '', code: handled.code, truncated: false, timedOut: false };
         return new Promise((resolve) => {
-          execFile('sh', ['-c', command], { env: { ...process.env, ...execEnv }, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          const child = execFile('sh', ['-c', command], { env: { ...process.env, ...execEnv }, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
             const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : null) : 0;
             resolve({ stdout, stderr, code, truncated: false, timedOut: !!(err as { killed?: boolean } | null)?.killed });
           });
+          if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
         });
       },
     },
