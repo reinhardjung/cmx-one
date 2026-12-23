@@ -286,7 +286,7 @@ zeigt die Produktion „noch nicht angebunden“, nie Testwerte.
 
 ## KI-Auswertung (Ollama + Qwen)
 
-Ausschliesslich selbst betrieben, keine externen KI-Dienste. Im Stack: `CMX_OLLAMA=1` in `deploy/.env`,
+Ausschliesslich selbst betrieben, keine externen KI-Dienste (Ausnahme: Websites mit Claude generieren, `docs/KI-ZUGANG.md`). Im Stack: `CMX_OLLAMA=1` in `deploy/.env`,
 `deploy/cmx.sh up`, dann `deploy/cmx.sh ai-model qwen2.5:1.5b` – lädt das Modell (einmalig, braucht Internet) und
 zeigt `CMX_AI_URL`, `CMX_AI_MODEL` und `CMX_AI_MODEL_DIGEST` an. Erst mit diesen Werten in `deploy/.env` und einem
 weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. Ändert sich das Modell

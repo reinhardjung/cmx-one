@@ -351,7 +351,7 @@ describe('Website mit Claude generieren (Astro)', () => {
         return answer([use('list_files', {})], { usage: { input_tokens: 0, output_tokens: p.max_tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, iterations: null } });
       },
     ]);
-    await Promise.all([t.api.siteGeneration.start(a.id, ''), t.api.siteGeneration.start(b.id, '')]);
+    await Promise.all([t.api.siteGeneration.start(a.id, { changeRequest: '' }), t.api.siteGeneration.start(b.id, { changeRequest: '' })]);
     const [ra, rb] = [await t.done(a.id), await t.done(b.id)];
     for (const r of [ra, rb]) {
       expect(r.runs[0]).toMatchObject({ state: 'failed', error: expect.stringContaining('Kostengrenze') });

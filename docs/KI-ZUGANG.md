@@ -52,6 +52,29 @@ fremden Schriftzeichen oder Zahlen ohne Beleg und begrenzt die Länge jeder Antw
 | Oberfläche | `apps/web/src/modules/employee/` |
 | Tests | `tests/unit/employee.test.ts`, `tests/server/employee.test.ts`, `tests/e2e/employee.spec.ts` |
 
+## Claude für Websites (23.12.2026, Regel 122)
+
+Die einzige Stelle, an der CMX One einen fremden KI-Dienst nutzt: „Mit Claude generieren“ in Astro- und
+WordPress-Instanzen. Grenzen und Datenschutz stehen in `SECURITY.md`. Der Assistent und Cemi bleiben lokal.
+
+1. In der [Claude Console](https://platform.claude.com/) einen eigenen Workspace mit eigenem Schlüssel anlegen und dort ein
+   Ausgabenlimit setzen. Abgerechnet wird über die Console, getrennt von einem Claude-Abo.
+2. Einstellungen → KI-Zugang → „Claude für Websites“: Schlüssel eintragen, Limits prüfen (Vorgabe 5 USD je Lauf, 50 USD je
+   Monat), den AGB zustimmen, einschalten, „Zugang prüfen“ (ruft nur die Modell-Liste ab).
+3. In der Instanz unter „Website erstellen“ die Beschreibung speichern und „Mit Claude generieren“ wählen.
+
+Modelle und Preise stehen fest in `packages/contracts/src/claude.ts` und müssen bei Preisänderungen dort angepasst werden.
+
+| Teil | Wo |
+|---|---|
+| Einstellungen, Verbrauch, Zustimmung | `apps/server/src/routes/claude.ts`, Migration 0143 |
+| Aufrufe an Claude, Fehlertexte | `apps/server/src/websites/claude-client.ts` |
+| Ablauf eines Laufs | `apps/server/src/websites/generate.ts`, Migrationen 0144 und 0145 |
+| Regeln für generierte Dateien | `apps/server/src/websites/site-rules.ts` |
+| Vorgaben an Claude | `apps/server/src/websites/prompts/` |
+| Oberfläche | `apps/web/src/modules/server/SiteGenerator.tsx`, `apps/web/src/shell/ClaudeSettingsPanel.tsx` |
+| Tests | `tests/unit/site-rules.test.ts`, `tests/server/site-generation.test.ts`, `tests/server/claude-settings.test.ts`, `tests/e2e/site-generation*.spec.ts` |
+
 **Externer Zugang (MCP) ist standardmässig aus.** Wer trotzdem ein fremdes MCP-Programm anbinden will, setzt
 `CMX_MCP_EXTERNAL=1`; ohne diesen Schalter antwortet `/mcp` mit 404.
 

@@ -55,9 +55,7 @@ else
   echo "– Forgejo: Pocket-ID-Anmeldung fehlt (services/setup.sh mit Dienst „git“ ausführen)"
 fi
 
-ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(./cmx.sh compose ps -q forgejo)" | awk '{print $1}')"
-python3 services/git/forgejo-setup.py --api "http://$ip:3000/api/v1" --token-file secrets/forgejo_token --admin "$ADMIN" --template astro-starter=services/git/astro-starter --template wordpress-starter=services/git/wordpress-starter
-ok "Forgejo: Vorlagen cmx/astro-starter und cmx/wordpress-starter aktuell"
+bash services/git/templates.sh
 
 # Runner (Dienst „gitrunner“, Standard seit 22.12.2026): eigenes Skript, läuft auch bei up/Update (cmx.sh runner_finish)
 if [[ " ${CMX_SERVICES:-} " == *" gitrunner "* ]]; then

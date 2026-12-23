@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error – Plugin-Modul ohne Typen
 import { jobScript, validateJob, validatePoll } from '../../deploy/termix-plugin/backend.mjs';
 
 const STARTER = 'deploy/services/git/wordpress-starter';

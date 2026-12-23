@@ -44,7 +44,7 @@ def notes(e):
     add('bulwark-admin', 'Webmail-Verwaltung (Bulwark)', (e.get('CMX_WEBMAIL_HOST') or '') + '/admin' if e.get('CMX_WEBMAIL_HOST') else '', ['Nur Einstellungen des Webmails, kein Postfach.'], secret('bulwark_admin_password'))
     add('uptime-kuma', 'Uptime Kuma (Notfallzugang)', e.get('CMX_UPTIME_HOST'), ['Benutzer: admin', 'Normalerweise über Pocket ID (Schranke).'], secret('kuma_admin_password'))
     add('beszel', 'Beszel (Notfallzugang)', e.get('CMX_BESZEL_HOST'), [f'Benutzer: {admin}', 'Normalerweise über Pocket ID (Schranke).'], secret('beszel_admin_password'))
-    add('forgejo', 'Forgejo (Git für Websites)', e.get('CMX_GIT_HOST'), ['Benutzer: cmx-admin', 'Repos der Kunden-Websites, Vorlage cmx/astro-starter.'], secret('forgejo_admin_password'))
+    add('forgejo', 'Forgejo (Git für Websites)', e.get('CMX_GIT_HOST'), ['Benutzer: cmx-admin', 'Repos der Kunden-Websites, Vorlagen cmx/astro-starter und cmx/wordpress-starter.'], secret('forgejo_admin_password'))
     add('patchmon', 'PatchMon (Dienstkonto für die API)', e.get('CMX_PATCHMON_HOST'), ['Benutzer: cmx-dienst', 'Anmeldung als Mensch über Pocket ID.'], secret('patchmon_service_password'))
     return out
 
