@@ -229,7 +229,8 @@ function ClockBlock() {
   );
 }
 
-function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
+/** onSelect (Mobile-Schublade, Regel 121): Tippen auf einen Bereich zeigt nur dessen Module, ohne die Seite zu wechseln */
+function Rail({ current, onPick, onSelect }: { current: ModuleDef; onPick?: () => void; onSelect?: (m: ModuleDef) => void }) {
   const { prefs, session } = useApp();
   const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
@@ -242,20 +243,23 @@ function Rail({ current, onPick }: { current: ModuleDef; onPick: () => void }) {
             {mods.map((m) => {
               const active = m.key === current.key;
               const first = m.items[0]!;
-              return (
-                <a
-                  key={m.key}
-                  href={href(first.path, m.key)}
-                  onClick={onPick}
-                  aria-current={active ? 'page' : undefined}
-                  data-testid={`rail-${m.key}`}
-                  className={cx(
-                    'flex flex-col items-center gap-1 rounded-xl py-2 text-[10.5px] font-medium transition-colors',
-                    active ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]',
-                  )}
-                >
+              const className = cx(
+                'flex flex-col items-center gap-1 rounded-xl py-2 text-[10.5px] font-medium transition-colors',
+                active ? 'bg-[var(--cmx-nav-active)] text-[var(--cmx-nav-active-foreground)]' : 'text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]',
+              );
+              const content = (
+                <>
                   <m.icon size={19} aria-hidden />
                   {m.label}
+                </>
+              );
+              return onSelect ? (
+                <button key={m.key} type="button" onClick={() => onSelect(m)} aria-pressed={active} data-testid={`rail-${m.key}`} className={className}>
+                  {content}
+                </button>
+              ) : (
+                <a key={m.key} href={href(first.path, m.key)} onClick={onPick} aria-current={active ? 'page' : undefined} data-testid={`rail-${m.key}`} className={className}>
+                  {content}
                 </a>
               );
             })}
@@ -512,6 +516,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const fullPath = route.segments.slice(0, 2).join('/') || 'dashboard';
   const mod = moduleOfRoute(fullPath, route.params.get('module'));
   const [drawer, setDrawer] = useState(false);
+  // in der Mobile-Schublade gewählter Bereich; beim Öffnen immer der aktuelle
+  const [drawerMod, setDrawerMod] = useState<ModuleDef>(mod);
   const [dialog, setDialog] = useState<null | 'settings' | 'lookups' | 'dashboard' | 'mock'>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>();
   useEffect(() => {
@@ -562,7 +568,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* Header */}
       <header className="col-span-full lg:col-span-1 flex items-center gap-2 md:gap-3 px-3 md:px-6 bg-[var(--cmx-chrome)] border-b border-[var(--border)] min-w-0">
         <div className="lg:hidden">
-          <IconButton icon={Menu} label="Navigation öffnen" onPress={() => setDrawer(true)} data-testid="open-drawer" />
+          <IconButton icon={Menu} label="Navigation öffnen" onPress={() => (setDrawerMod(mod), setDrawer(true))} data-testid="open-drawer" />
         </div>
         <nav aria-label="Brotkrumen" className="hidden md:flex items-center gap-2 text-sm shrink-0">
           <a href={href('dashboard', mod.key)} className="text-[var(--muted)] hover:text-[var(--foreground)]">
@@ -622,10 +628,10 @@ export function Shell({ children }: { children: ReactNode }) {
               <IconButton icon={X} label="Navigation schliessen" onPress={closeDrawer} />
             </div>
             <div className="border-r border-[var(--border)] min-h-0">
-              <Rail current={mod} onPick={closeDrawer} />
+              <Rail current={drawerMod} onSelect={setDrawerMod} />
             </div>
             <div className="min-h-0">
-              <ModuleNav mod={mod} activePath={fullPath} onPick={closeDrawer} />
+              <ModuleNav key={drawerMod.key} mod={drawerMod} activePath={drawerMod.key === mod.key ? fullPath : ''} onPick={closeDrawer} />
             </div>
           </div>
         </div>
