@@ -482,9 +482,9 @@ export const instances: Instance[] = [
 ];
 
 export const snippets: Snippet[] = [
-  { ...meta(sid(11, 1)), name: 'Dienststatus', scope: 'server', targetId: sid(7, 1), content: 'systemctl status nginx', contactId: null, responsibleUserId: null },
-  { ...meta(sid(11, 2)), name: 'Speicherplatz prüfen', scope: 'general', targetId: null, content: 'df -h', contactId: null, responsibleUserId: null },
-  { ...meta(sid(11, 3)), name: 'Build-Ausgabe auflisten', scope: 'instance', targetId: sid(10, 1), content: 'ls -la dist', contactId: null, responsibleUserId: null },
+  { ...meta(sid(11, 1)), name: 'Dienststatus', scope: 'server', content: 'systemctl status nginx', contactId: null, responsibleUserId: null },
+  { ...meta(sid(11, 2)), name: 'Speicherplatz prüfen', scope: 'general', content: 'df -h', contactId: null, responsibleUserId: null },
+  { ...meta(sid(11, 3)), name: 'Build-Ausgabe auflisten', scope: 'instance', content: 'ls -la dist', contactId: null, responsibleUserId: null },
 ];
 
 export const sshKeys: SshPublicKey[] = [

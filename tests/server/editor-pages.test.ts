@@ -9,7 +9,7 @@ describe('Snippets und Transaktionen: Kontakt und Zuständige', () => {
     const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada');
     const chef = await loginAs(srv, idp, 'chef', 'cmx_admin', 'Chef');
 
-    const data = { name: 'Uptime', scope: 'general' as const, targetId: null, content: 'uptime' };
+    const data = { name: 'Uptime', scope: 'general' as const, content: 'uptime' };
     const s = await chef.api.snippets.save({ data });
     expect(s).toMatchObject({ contactId: null, responsibleUserId: null });
     const s2 = await chef.api.snippets.save({ id: s.id, expectedVersion: s.version, data: { ...data, contactId: sid(3, 1), responsibleUserId: ada.id } });
