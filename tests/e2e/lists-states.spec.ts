@@ -342,6 +342,17 @@ test('System → Daten: Kacheln „Dateien“ und „Kontakte“ öffnen das Mod
   await expect(page.getByTestId('page-contacts')).toBeVisible();
 });
 
+test('System → Daten: „Datensätze“ nach Bereichen, zusammen die Gesamtzahl (25.12.2026)', async ({ page }) => {
+  await boot(page, 'system-data?module=system');
+  const tile = page.getByTestId('sysdata-tile-rows');
+  await expect(tile.getByRole('listitem')).toHaveCount(6);
+  await expect(tile).toContainText('Kontakte');
+  const num = (s: string) => Number(s.replace(/\D/g, ''));
+  const parts = (await tile.getByRole('listitem').allInnerTexts()).map(num);
+  expect(parts.reduce((a, b) => a + b, 0)).toBe(num(await tile.getByText('insgesamt').innerText()));
+  await expect(page.getByText('Bleibt immer')).toHaveCount(0);
+});
+
 test('System → Daten: exportieren, alles löschen, ZIP wieder einspielen (22.12.2026)', async ({ page }) => {
   test.skip(!BACKEND, 'Rundlauf braucht den Server');
   await boot(page, 'system-data?module=system');
