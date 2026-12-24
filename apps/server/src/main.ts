@@ -30,6 +30,7 @@ import { startNoticeWorker } from './notices';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
+import { startAgentWorker } from './monitoring/agents';
 import { startAddressSyncWorker } from './dav/address-sync';
 import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
@@ -103,6 +104,8 @@ async function main(): Promise<void> {
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)
   const stopTermix = config.env === 'test' ? () => undefined : startTermixAutoSync(db, config.termix, (m) => console.log(m));
+  // Überwachungs-Agenten (Beszel, Wazuh, PatchMon, Fleet) auf jedem verwalteten Server (Regel 131)
+  const stopAgents = config.env === 'test' || process.env.CMX_AGENT_WORKER === '0' ? () => undefined : startAgentWorker(db, config, (m) => console.log(m));
   const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
@@ -148,6 +151,7 @@ async function main(): Promise<void> {
     stopTranscript();
     stopSites();
     stopTermix();
+    stopAgents();
     stopPlatform();
     stopText();
     stopWorker();

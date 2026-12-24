@@ -12,7 +12,7 @@ export interface HostingStep {
   state: HostingStepState;
   msg: string;
 }
-export type HostingRunKind = 'bootstrap' | 'create' | 'deploy' | 'promote' | 'rollback' | 'backup' | 'remove';
+export type HostingRunKind = 'bootstrap' | 'create' | 'deploy' | 'promote' | 'rollback' | 'backup' | 'remove' | 'agents';
 export interface HostingRun {
   id: Id;
   kind: HostingRunKind;

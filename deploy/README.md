@@ -86,6 +86,12 @@ Uptime Kuma, PatchMon, Wazuh und der Ordner in Termix. Termix-Theme „CMX Blau�
 Caddy enthält das Modul `replace-response` (Dockerfile), damit eigenes CSS und Anmelde-Skripte in Beszel, PatchMon,
 FleetDM und MiroTalk eingefügt werden.
 
+Weitere Server (Regel 131): CMX richtet auf jedem verwalteten Server mit geprüftem Zugang die Agenten von Beszel, Wazuh,
+PatchMon und Fleet selbst ein (`apps/server/src/monitoring/agents.ts`, Skript `deploy/hosting/cmx-agents` über das
+Termix-Plugin ab 3.9.0; „Server vorbereiten“ nutzt dasselbe Skript). Die Anmeldedaten schreibt `services/setup.sh` nach
+`secrets/*_hosting_*` (Fleet: `services/fleet/hosting.sh`). Der Server braucht Ubuntu oder Debian, root oder sudo ohne Passwort und
+Zugriff auf GitHub-Releases, den Wazuh-Paketserver und `updates.fleetdm.com`.
+
 Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
 Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,
 Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niemand.

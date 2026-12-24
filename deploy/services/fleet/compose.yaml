@@ -50,9 +50,13 @@ services:
     environment:
       CMX_FLEET_URL: http://fleet:8080
       CMX_FLEET_TOKEN_FILE: /run/secrets/fleet_api_token
-    secrets: [fleet_api_token]
+      # Andere Server melden ihren Agenten damit an (services/fleet/hosting.sh legt das Enroll-Secret ab)
+      CMX_HOSTING_FLEET_URL: https://${CMX_FLEET_HOST:-fleet.invalid}
+      CMX_HOSTING_FLEET_ENROLL_SECRET_FILE: /run/secrets/fleet_hosting_enroll_secret
+    secrets: [fleet_api_token, fleet_hosting_enroll_secret]
 secrets:
   fleet_api_token: { file: ./secrets/fleet_api_token }
+  fleet_hosting_enroll_secret: { file: ./secrets/fleet_hosting_enroll_secret }
 volumes:
   fleet_db:
   fleet_redis:

@@ -435,6 +435,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
         ['PATCHMON_URL', e.CMX_HOSTING_PATCHMON_URL],
         ['PATCHMON_ENROLL_KEY', secret(e, 'CMX_HOSTING_PATCHMON_ENROLL_KEY')],
         ['PATCHMON_ENROLL_SECRET', secret(e, 'CMX_HOSTING_PATCHMON_ENROLL_SECRET')],
+        ['FLEET_URL', e.CMX_HOSTING_FLEET_URL],
+        ['FLEET_ENROLL_SECRET', secret(e, 'CMX_HOSTING_FLEET_ENROLL_SECRET')],
         // NetBird (VPN, 20.12.2026): Hosting-Server treten dem Netz bei; SSH danach nur über NetBird und die Notzugang-IPs
         ['NETBIRD_URL', e.CMX_HOSTING_NETBIRD_URL],
         ['NETBIRD_SETUP_KEY', secret(e, 'CMX_HOSTING_NETBIRD_SETUP_KEY')],

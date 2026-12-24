@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.2.3"
+BOOTSTRAP_VERSION="1.3.0"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -23,7 +23,6 @@ CADDY_BUILDER="caddy:2.11.9-builder"
 # Module fest: coraza-caddy 2.7.1 verlangt Caddy ≥ 2.11.9. Bei einer Änderung den Tag erhöhen (sonst kein Neubau).
 CADDY_MODULES="github.com/corazawaf/coraza-caddy/v2@v2.7.1 github.com/porech/caddy-maxmind-geolocation@v1.0.3"
 CADDY_WAF_IMAGE="cmx/caddy:2.11.9-waf1"
-BESZEL_AGENT_IMAGE="henrygd/beszel-agent:0.21.2"
 MARIADB_IMAGE="mariadb:11.4"
 WP_VERSION="6.8"
 PHP_VERSION="8.3"
@@ -525,112 +524,11 @@ s_backup() {
 step backup "Backup" s_backup
 
 # ---------------------------------------------------------------------------------------------------- Überwachung
-# Die Anmeldedaten der Agenten stellt CMX in einer Datei (600) bereit, die nach dem Lauf gelöscht wird; fehlt ein Wert,
-# wird der jeweilige Agent übersprungen (Warnung). Alle drei melden sich mit einem Anmeldetoken selbst an, der Name im
-# Dienst ist der Servername „Domain · Hosting“:
-#  - Beszel: Agent verbindet sich selbst zum Hub (WebSocket, HUB_URL + Universal-Token + Hub-Schlüssel), kein offener Port
-#  - Wazuh 5: Anmeldetoken (CMX_HOSTING_WAZUH_TOKEN), Port 1517
-#  - PatchMon: Auto-Enrollment-Token des CMX-Servers, danach Agent mit eigenen Zugangsdaten
-#  - NetBird: Einrichtungsschlüssel der Hosting-Server (Gruppe CMX-Hosting), SSH_ALLOW = Notzugang-IPs
-MON_KEYS="BESZEL_URL BESZEL_KEY BESZEL_TOKEN WAZUH_ENROLLMENT_TOKEN PATCHMON_URL PATCHMON_ENROLL_KEY PATCHMON_ENROLL_SECRET NETBIRD_URL NETBIRD_SETUP_KEY SSH_ALLOW"
-# Werte nur zeilenweise übernehmen, nie als Shell-Code ausführen (der Beszel-Schlüssel enthält ein Leerzeichen)
-read_monitor_env() {
-  local line k v
-  [ -n "$MONITOR_ENV" ] && [ -f "$MONITOR_ENV" ] || return 0
-  while IFS= read -r line || [ -n "$line" ]; do
-    k=${line%%=*}; v=${line#*=}
-    [ "$k" != "$line" ] && [[ " $MON_KEYS " == *" $k "* ]] && printf -v "$k" '%s' "$v"
-  done <"$MONITOR_ENV"
-}
-mon_beszel() {
-  if [ -z "${BESZEL_URL:-}" ] || [ -z "${BESZEL_KEY:-}" ] || [ -z "${BESZEL_TOKEN:-}" ]; then echo "Beszel übersprungen"; return; fi
-  mkdir -p "$CMX/monitor"
-  cat >"$CMX/monitor/compose.yaml" <<EOF
-# CMX One – Beszel-Agent (verbindet sich selbst zum Hub, kein offener Port)
-services:
-  beszel-agent:
-    image: $BESZEL_AGENT_IMAGE
-    container_name: cmx-beszel-agent
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - beszel_agent_data:/var/lib/beszel-agent
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    environment:
-      TZ: Europe/Zurich
-      HUB_URL: "$BESZEL_URL"
-      TOKEN: "$BESZEL_TOKEN"
-      KEY: "$BESZEL_KEY"
-      SYSTEM_NAME: "$NAME"
-      DISABLE_SSH: "true"
-      DATA_DIR: /var/lib/beszel-agent
-volumes:
-  beszel_agent_data: {}
-EOF
-  chmod 600 "$CMX/monitor/compose.yaml"
-  if docker compose -f "$CMX/monitor/compose.yaml" -p cmx-monitor up -d --quiet-pull >/dev/null 2>&1; then
-    sleep 5
-    [ "$(docker inspect -f '{{.State.Running}}' cmx-beszel-agent 2>/dev/null)" = true ] && echo "Beszel ok" || echo "Beszel fehlgeschlagen (Agent läuft nicht)"
-  else echo "Beszel fehlgeschlagen"; fi
-}
-mon_wazuh() {
-  # Wazuh 5 (20.12.2026): Anmeldung nur mit Token (von CMX erzeugt), Port 1517. Ein Agent 4.x wird entfernt und neu
-  # angemeldet: der neue Manager kennt die alten Agentenschlüssel nicht
-  if [ -z "${WAZUH_ENROLLMENT_TOKEN:-}" ]; then echo "Wazuh übersprungen"; return; fi
-  # Agentenname nur aus A–Z, 0–9, „.“, „_“, „-“ (sonst baut der Agent keine Anmeldung: „Invalid agent name“, 21.12.2026)
-  local wname have
-  wname=$(wazuh_agent_name "$NAME")
-  have=$(sed -n 's:.*<agent_name>\(.*\)</agent_name>.*:\1:p' /var/ossec/etc/ossec.conf 2>/dev/null | head -n 1)
-  # neu installieren: andere Version, noch nie angemeldet (keine client.keys) oder falscher Name aus 1.0.39/1.0.40
-  if [ "$(dpkg-query -W -f='${Version}' wazuh-agent 2>/dev/null)" != "5.0.0-1" ] || [ ! -s /var/ossec/etc/client.keys ] || [ "$have" != "$wname" ]; then
-    rm -f /usr/share/keyrings/wazuh.gpg
-    curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1
-    chmod 644 /usr/share/keyrings/wazuh.gpg
-    grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
-    echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
-    apt-get update -qq >/dev/null 2>&1
-    if dpkg -s wazuh-agent >/dev/null 2>&1; then
-      apt-mark unhold wazuh-agent >/dev/null 2>&1 || true; systemctl stop wazuh-agent 2>/dev/null || true
-      DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq wazuh-agent >/dev/null 2>&1 || true; rm -rf /var/ossec
-    fi
-    WAZUH_ENROLLMENT_TOKEN="$WAZUH_ENROLLMENT_TOKEN" WAZUH_AGENT_NAME="$wname" DEBIAN_FRONTEND=noninteractive \
-      apt-get install -y -qq -o Dpkg::Options::=--force-confold wazuh-agent=5.0.0-1 >/dev/null 2>&1 || { echo "Wazuh fehlgeschlagen (Paket)"; return; }
-    apt-mark hold wazuh-agent >/dev/null 2>&1 || true
-  fi
-  systemctl enable wazuh-agent >/dev/null 2>&1
-  systemctl is-active -q wazuh-agent || { systemctl restart wazuh-agent >/dev/null 2>&1; sleep 5; }
-  # „läuft“ reicht nicht: angemeldet ist der Agent erst mit client.keys (bis 90 s warten)
-  local i; for i in $(seq 1 18); do [ -s /var/ossec/etc/client.keys ] && break; sleep 5; done
-  if systemctl is-active -q wazuh-agent && [ -s /var/ossec/etc/client.keys ]; then echo "Wazuh ok ($wname)"
-  else echo "Wazuh fehlgeschlagen ($(grep -E 'ERROR|CRITICAL' /var/ossec/logs/ossec.log 2>/dev/null | tail -n 1 | cut -c1-160))"; fi
-}
-# gültiger Wazuh-Agentenname aus dem Servernamen, z. B. „kunde.ch · Hosting“ → „kunde.ch-Hosting“ (2–128 Zeichen)
-wazuh_agent_name() {
-  local n
-  n=$(printf %s "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | tr -s '-' | sed -E 's/^[.-]+//; s/-+$//' | cut -c1-128)
-  [ ${#n} -ge 2 ] || n=$(hostname | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | cut -c1-128)
-  printf %s "$n"
-}
-mon_patchmon() {
-  if [ -z "${PATCHMON_URL:-}" ] || [ -z "${PATCHMON_ENROLL_KEY:-}" ] || [ -z "${PATCHMON_ENROLL_SECRET:-}" ]; then echo "PatchMon übersprungen"; return; fi
-  if { [ -s /etc/patchmon/config.yml ] || [ -s /etc/patchmon/credentials.yml ]; } && systemctl is-active -q patchmon-agent 2>/dev/null; then echo "PatchMon ok"; return; fi
-  # Zugangsdaten dieses Servers aufbewahren, damit eine Wiederholung keinen zweiten Host in PatchMon anlegt
-  local cred=/root/.cmx-patchmon r aid akey body
-  if [ ! -s "$cred" ]; then
-    body=$(jq -cn --arg n "$NAME" --arg m "$(cat /etc/machine-id 2>/dev/null)" --arg h "$HOSTNAME_FQDN" \
-      '{friendly_name:$n, metadata:{hostname:$h}} + (if $m == "" then {} else {machine_id:$m} end)')
-    r=$(curl -fsS --max-time 30 -X POST "$PATCHMON_URL/api/v1/auto-enrollment/enroll" -H 'Content-Type: application/json' \
-      -H "X-Auto-Enrollment-Key: $PATCHMON_ENROLL_KEY" -H "X-Auto-Enrollment-Secret: $PATCHMON_ENROLL_SECRET" -d "$body" 2>/dev/null)
-    aid=$(jq -r '(.host // .).api_id // empty' <<<"$r" 2>/dev/null); akey=$(jq -r '(.host // .).api_key // empty' <<<"$r" 2>/dev/null)
-    [ -n "$aid" ] && [ -n "$akey" ] || { echo "PatchMon fehlgeschlagen (Anmeldung)"; return; }
-    (umask 077; printf '%s\n%s\n' "$aid" "$akey" >"$cred")
-  fi
-  aid=$(sed -n 1p "$cred"); akey=$(sed -n 2p "$cred")
-  if curl -fsS --max-time 60 -H "X-API-ID: $aid" -H "X-API-KEY: $akey" "$PATCHMON_URL/api/v1/hosts/install" -o /tmp/cmx-patchmon-install.sh \
-     && bash /tmp/cmx-patchmon-install.sh >/var/log/cmx-patchmon-install.log 2>&1; then echo "PatchMon ok"
-  else echo "PatchMon fehlgeschlagen (Installation, /var/log/cmx-patchmon-install.log)"; fi
-  rm -f /tmp/cmx-patchmon-install.sh
-}
+# Die Anmeldedaten stellt CMX in einer Datei (600) bereit, die nach dem Lauf gelöscht wird; fehlt ein Wert, wird der
+# jeweilige Agent übersprungen (Warnung). Die Agenten (Beszel, Wazuh, PatchMon, Fleet) installiert cmx-agents, dasselbe
+# Skript wie auf allen anderen verwalteten Servern (Regel 131). NetBird: Einrichtungsschlüssel der Hosting-Server
+# (Gruppe CMX-Hosting), SSH_ALLOW = Notzugang-IPs.
+. "$(dirname "$(readlink -f "$0")")/cmx-agents" || { emit monitoring fail "cmx-agents fehlt neben dem Bootstrap-Skript."; exit 1; }
 # Fehler hier sind Warnungen: ohne NetBird läuft der Server weiter, SSH bleibt dann öffentlich (wie vor 1.2.0)
 s_netbird() {
   local ip a allow="" name key
@@ -670,7 +568,7 @@ step netbird "NetBird (VPN)" s_netbird
 s_monitoring() {
   local notes
   read_monitor_env
-  notes="$(mon_beszel); $(mon_wazuh); $(mon_patchmon)"
+  notes="$(mon_beszel); $(mon_wazuh); $(mon_patchmon); $(mon_fleet)"
   [ -n "$MONITOR_ENV" ] && rm -f "$MONITOR_ENV"
   case "$notes" in *übersprungen*|*fehlgeschlagen*) echo "WARN:$notes" ;; *) echo "$notes" ;; esac
 }

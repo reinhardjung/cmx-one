@@ -175,7 +175,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token netbird_hosting_key; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token fleet_hosting_enroll_secret gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token netbird_hosting_key; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 
@@ -331,6 +331,8 @@ if has vpn; then bash services/vpn/setup.sh </dev/null || { echo "✗ NetBird ni
 
 # ------------------------------------------------------------------ FleetDM: Administrator, eigener Server per fleetd
 if has fleet; then bash services/fleet/bootstrap.sh </dev/null || { echo "✗ FleetDM nicht vollständig eingerichtet"; FAILED+=" fleet"; }; fi
+# Enroll-Secret für die Agenten anderer Server; die App liest es beim Neustart am Ende
+if has fleet; then rc=0; bash services/fleet/hosting.sh </dev/null || rc=$?; [[ $rc == 0 || $rc == 10 ]] || { echo "✗ FleetDM: Anmeldung für andere Server fehlt"; FAILED+=" fleet"; }; fi
 # Lesezugang für CMX (Geräte pro Kunde); die App liest das Token beim Neustart am Ende
 if has fleet; then rc=0; bash services/fleet/reader.sh </dev/null || rc=$?; [[ $rc == 0 || $rc == 10 ]] || { echo "✗ FleetDM: Lesezugang für CMX fehlt"; FAILED+=" fleet"; }; fi
 
