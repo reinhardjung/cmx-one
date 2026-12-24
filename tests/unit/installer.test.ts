@@ -139,3 +139,25 @@ linux('install.sh: Anmeldebefehl nach der Schlüsselfrage', () => {
     expect(config).toContain('IdentityFile ~/.ssh/cmx-one');
   });
 });
+
+linux('services/setup.sh: KI-Modell', () => {
+  const setup = readFileSync(join(ROOT, 'deploy/services/setup.sh'), 'utf8');
+  const from = setup.indexOf('if [[ "${CMX_OLLAMA:-0}" == "1" && -z');
+  const block = setup.slice(from, setup.indexOf('# ------', from));
+  const lauf = (cmx: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cmx-ki-'));
+    writeFileSync(join(dir, 'cmx.sh'), `#!/usr/bin/env bash\n${cmx}\n`, { mode: 0o755 });
+    return bash(`cd "${dir}"; CMX_OLLAMA=1 FAILED=''; ok() { echo "✓ $*"; }; set_env() { echo "$1=$2"; }\n${block}\necho "weiter FAILED=$FAILED"`);
+  };
+  it('ein gescheiterter Download beendet die Einrichtung der übrigen Dienste nicht', () => {
+    const r = lauf('exit 1');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('nicht geladen');
+    expect(r.out).toContain('weiter FAILED= ollama');
+  });
+  it('gibt ein geladenes Modell frei', () => {
+    const r = lauf('echo "  CMX_AI_MODEL_DIGEST=abc"');
+    expect(r.out).toContain('CMX_AI_MODEL_DIGEST=abc');
+    expect(r.out).toMatch(/weiter FAILED=$/m);
+  });
+});

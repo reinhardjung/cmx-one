@@ -362,8 +362,10 @@ if [[ "${CMX_OLLAMA:-0}" == "1" && -z "${CMX_AI_MODEL_DIGEST:-}" ]]; then
     if (( $(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo) >= 15000 )); then m=qwen2.5:7b
     else m=qwen2.5:1.5b; echo "! Ollama: unter 16 GB RAM, darum das kleine Modell $m (MailScan kann damit nur beobachten)"; fi
   fi
-  d="$(./cmx.sh ai-model "$m" </dev/null 2>/dev/null | sed -n 's/^  CMX_AI_MODEL_DIGEST=//p')"
-  if [[ -n "$d" ]]; then set_env CMX_AI_URL http://ollama:11434; set_env CMX_AI_MODEL "$m"; set_env CMX_AI_MODEL_DIGEST "$d"; ok "Ollama: Modell $m freigegeben"; fi
+  # Ein gescheiterter Download (rund 5 GB) darf die übrige Einrichtung nicht abbrechen (24.12.2026)
+  d="$({ ./cmx.sh ai-model "$m" </dev/null 2>/dev/null || true; } | sed -n 's/^  CMX_AI_MODEL_DIGEST=//p')"
+  if [[ -n "$d" ]]; then set_env CMX_AI_URL http://ollama:11434; set_env CMX_AI_MODEL "$m"; set_env CMX_AI_MODEL_DIGEST "$d"; ok "Ollama: Modell $m freigegeben"
+  else echo "✗ Ollama: Modell $m nicht geladen (services/setup.sh erneut ausführen)"; FAILED+=" ollama"; fi
 fi
 
 # ------------------------------------------------------------------ Uptime Kuma: Administrator, API-Schlüssel, Monitore aller Dienste
